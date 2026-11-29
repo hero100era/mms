@@ -129,7 +129,9 @@ insert into audit_trail.event_type (code, description, regulated, reason_require
   ('qual.qualification.revoked', 'Staff qualification revoked', true, true, 'RC-1'),
   ('core.upload.failed', 'Upload failed or was abandoned before becoming a document', true, false, 'RC-4'),
   ('core.document.promoted', 'Quarantined clean document version promoted to permanent storage', true, false, 'RC-4'),
-  ('fleet.ship.status_changed', 'Vessel service status changed', true, true, 'RC-3')
+  ('fleet.ship.status_changed', 'Vessel service status changed', true, true, 'RC-3'),
+  ('fleet.certificate.created', 'Vessel certificate recorded', true, false, 'RC-3'),
+  ('fleet.survey_audit.created', 'Vessel survey or audit schedule recorded', true, false, 'RC-3')
 on conflict (code) do update
   set description = excluded.description,
       regulated = excluded.regulated,
@@ -144,8 +146,7 @@ insert into private.approved_scanner_engine (engine, description, production) va
   ('defender', 'Microsoft Defender for Storage (blob index tags)', true),
   ('mock', 'Deterministic test double; never scans real bytes', false)
 on conflict (engine) do update
-  set description = excluded.description,
-      production = excluded.production;
+  set description = excluded.description;
 
 
 -- ---------------------------------------------------------------------------
@@ -492,7 +493,43 @@ insert into core.survey_audit_catalog (
   ('INF-R', 'Carriage of INF Cargo - Renewal Survey', 'INF Code Ch. 1 5-year renewal survey', 'survey', 'INF', 'R', interval '5 years', interval '3 months', interval '0 days', true, false, true),
 
   -- International Tonnage (ITC 1969)
-  ('TM-I', 'International Tonnage (ITC 69) - Initial Survey', 'ITC 1969 Art. 7 initial tonnage measurement survey', 'survey', 'TM', 'I', null, null, null, true, true, false)
+  ('TM-I', 'International Tonnage (ITC 69) - Initial Survey', 'ITC 1969 Art. 7 initial tonnage measurement survey', 'survey', 'TM', 'I', null, null, null, true, true, false),
+
+  -- Classification & Class Notation Surveys (IACS UR Z / Class Rules)
+  ('CL-I', 'Classification - Initial Survey', 'Class Rules / IACS UR Z1 initial classification survey for newbuilding or admission to class', 'survey', 'CL', 'I', null, null, null, false, true, false),
+  ('CL-A', 'Classification - Annual Survey', 'Class Rules / IACS UR Z7 annual hull and machinery class survey', 'survey', 'CL', 'A', interval '1 year', interval '3 months', interval '3 months', false, true, true),
+  ('CL-In', 'Classification - Intermediate Survey', 'Class Rules / IACS UR Z7 intermediate class survey (2nd or 3rd annual survey)', 'survey', 'CL', 'In', interval '5 years', interval '6 months', interval '6 months', false, true, true),
+  ('CL-R', 'Classification - Special Survey (Renewal)', 'Class Rules / IACS UR Z7 5-year special hull and machinery class renewal survey', 'survey', 'CL', 'R', interval '5 years', interval '3 months', interval '0 days', false, true, true),
+  ('CL-It', 'Classification - Interim Survey', 'Interim Certificate of Class issuance or short-term class condition verification', 'survey', 'CL', 'It', null, null, null, false, false, false),
+  ('CL-Ad', 'Classification - Occasional / Additional Survey', 'Occasional class survey for damage, repair, modification, or Condition of Class clearance', 'survey', 'CL', 'Ad', null, null, null, false, false, false),
+  ('CL-O', 'Classification - Other Class Survey', 'Other non-routine classification survey or attendance', 'survey', 'CL', 'O', null, null, null, false, false, false),
+
+  -- Specialized Periodical & Machinery Class Component Surveys (linked to CL certificate)
+  ('CL-CMS', 'Continuous Machinery Survey (CMS)', 'IACS UR Z16 5-year cycle continuous examination of main and auxiliary machinery items', 'survey', 'CL', null, interval '5 years', null, null, false, false, true),
+  ('CL-CHS', 'Continuous Hull Survey (CHS)', 'IACS UR Z7 continuous examination of hull structure, tanks, and holds over 5-year class cycle', 'survey', 'CL', null, interval '5 years', null, null, false, false, true),
+  ('CL-CBM', 'Condition Based Maintenance (CBM) Survey', 'Annual class machinery verification under approved Condition Based Maintenance scheme', 'survey', 'CL', null, interval '1 year', interval '3 months', interval '3 months', false, false, true),
+  ('CL-DS', 'Class Docking Survey (Drydock)', 'Bottom, sea valves, rudder, and appendage examination in drydock (max 36 months between dockings)', 'survey', 'CL', null, interval '3 years', interval '3 months', interval '0 days', false, true, true),
+  ('CL-UWILD', 'In-Water Survey (UWILD)', 'IACS UR Z10/Z7 approved diver/ROV underwater inspection in lieu of intermediate drydocking', 'survey', 'CL', null, interval '5 years', interval '6 months', interval '6 months', false, false, true),
+  ('CL-TS', 'Tailshaft / Screwshaft Survey', 'IACS UR Z21 propeller shaft, stern tube bearing, and sealing arrangement survey', 'survey', 'CL', null, interval '5 years', interval '3 months', interval '0 days', false, true, true),
+  ('CL-BO', 'Main & Auxiliary Boiler Survey', 'IACS UR Z7 internal and external pressure examination of main and auxiliary boilers', 'survey', 'CL', null, interval '30 months', interval '3 months', interval '3 months', false, true, true),
+  ('CL-ESP', 'Enhanced Survey Programme (ESP) Survey', 'IACS UR Z10 close-up and thickness measurement survey for bulk carriers and oil tankers', 'survey', 'CL', null, interval '5 years', interval '3 months', interval '0 days', false, false, true),
+  ('CL-THK', 'Hull Thickness Measurement (TM) Survey', 'Approved service supplier ultrasonic thickness gauging verification by class surveyor', 'survey', 'CL', null, interval '5 years', interval '3 months', interval '0 days', false, false, true),
+  ('CL-AUT', 'UMS / Automation Notation Survey', 'Periodic examination of unattended machinery space automation, alarms, and safety controls', 'survey', 'CL', null, interval '1 year', interval '3 months', interval '3 months', false, false, true),
+  ('CL-IG', 'Inert Gas System (IGS) Class Survey', 'Annual/renewal class survey of tanker inert gas plant, scrubbers, deck seal, and alarms', 'survey', 'CL', null, interval '1 year', interval '3 months', interval '3 months', false, false, true),
+  ('CL-COW', 'Crude Oil Washing (COW) System Survey', 'Tanker crude oil washing piping, machines, stripping, and manual compliance survey', 'survey', 'CL', null, interval '1 year', interval '3 months', interval '3 months', false, false, true),
+  ('CL-DP', 'Dynamic Positioning (DP) Class Survey', 'Annual and 5-year FMEA proving trials for DP1/DP2/DP3 class notations', 'survey', 'CL', null, interval '1 year', interval '3 months', interval '3 months', false, false, true),
+  ('CL-ICE', 'Ice Class Hull & Machinery Survey', 'Annual/special verification of Ice Class strengthening and low-temperature systems', 'survey', 'CL', null, interval '1 year', interval '3 months', interval '3 months', false, false, true),
+  ('CL-TOC', 'Transfer of Class (TOC) Survey', 'IACS PR1A admission to class survey for existing vessel transferring from another IACS society', 'survey', 'CL', null, null, null, null, false, false, false),
+  ('CL-REC', 'Reclassification / Reactivation Survey', 'Class survey for re-entry into class or reactivation after extended lay-up', 'survey', 'CL', null, null, null, null, false, false, false),
+  ('CL-LAY', 'Class Lay-up Initial & Annual Survey', 'Verification of preservation, moorings, and lay-up arrangements for laid-up vessels', 'survey', 'CL', null, interval '1 year', interval '1 month', interval '1 month', false, false, true),
+
+  -- Additional Class Notation / Appliance Surveys (linked to REFCS & ILO152)
+  ('REFCS-I', 'Refrigerated Cargo Installation - Initial Survey', 'Class REFCS initial installation, insulation, and cooling test survey', 'survey', 'REFCS', 'I', null, null, null, false, false, false),
+  ('REFCS-A', 'Refrigerated Cargo Installation - Annual Survey', 'Class REFCS annual refrigerating machinery and hold survey', 'survey', 'REFCS', 'A', interval '1 year', interval '3 months', interval '3 months', false, false, true),
+  ('REFCS-R', 'Refrigerated Cargo Installation - Renewal Survey', 'Class REFCS 5-year special renewal survey', 'survey', 'REFCS', 'R', interval '5 years', interval '3 months', interval '0 days', false, false, true),
+  ('CG-I', 'Cargo Gear & Lifting Appliances - Initial Survey', 'ILO 152 / Class initial load test and thorough examination of derricks/cranes', 'survey', 'ILO152', 'I', null, null, null, false, false, false),
+  ('CG-A', 'Cargo Gear & Lifting Appliances - Annual Survey', 'ILO 152 / Class annual thorough examination of lifting appliances and loose gear', 'survey', 'ILO152', 'A', interval '1 year', interval '3 months', interval '3 months', false, false, true),
+  ('CG-R', 'Cargo Gear & Lifting Appliances - 5-Year Renewal Test', 'ILO 152 / Class 5-year proof load test and thorough examination', 'survey', 'ILO152', 'R', interval '5 years', interval '3 months', interval '0 days', false, false, true)
 on conflict (code) do update set
   name = excluded.name,
   description = excluded.description,

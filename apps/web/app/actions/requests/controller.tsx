@@ -16,7 +16,7 @@ import {
 } from '../validation.ts'
 import { loadSurveyDetail, loadSurveyFormLookups } from './loaders.ts'
 
-export default createController(routes.survey, {
+export default createController(routes.requests, {
   actions: {
     async index(context) {
       let auth = requireAuth(context)
@@ -43,6 +43,22 @@ export default createController(routes.survey, {
       let client = getPgrst(context)
       let [ships, stations, orgs] = await loadSurveyFormLookups(client)
 
+      let url = context.url ?? new URL(context.request.url)
+      let shipId = parseUuidOrNull(url.searchParams.get('ship_id')) ?? undefined
+      let surveyTypes = url.searchParams
+        .getAll('survey_types')
+        .map((s) => s.trim())
+        .filter((s) => s.length > 0 && s.length <= 64)
+      let scopeDescription = (url.searchParams.get('scope_description') ?? '').trim().slice(0, 500) || undefined
+      let initialValues =
+        shipId || surveyTypes.length > 0 || scopeDescription
+          ? {
+              ship_id: shipId,
+              survey_types: surveyTypes.length > 0 ? surveyTypes : undefined,
+              scope_description: scopeDescription,
+            }
+          : undefined
+
       return render(
         context,
         <NewSurveyRequestPage
@@ -50,6 +66,7 @@ export default createController(routes.survey, {
           ships={ships || []}
           stations={stations || []}
           orgs={orgs || []}
+          values={initialValues}
         />,
       )
     },
@@ -152,7 +169,7 @@ export default createController(routes.survey, {
           })
         }
 
-        return redirect(routes.survey.detail.href({ id: newId }))
+        return redirect(routes.requests.detail.href({ id: newId }))
       } catch (error: any) {
         if (isJsonOrProblemRequest(context.request)) {
           return actionProblemResponse(context, error)
@@ -259,7 +276,7 @@ export default createController(routes.survey, {
           p_id: id,
           p_reason: reason,
         })
-        return redirect(routes.survey.detail.href({ id }))
+        return redirect(routes.requests.detail.href({ id }))
       } catch (error: any) {
         if (isJsonOrProblemRequest(context.request)) {
           return actionProblemResponse(context, error)

@@ -88,7 +88,7 @@ export function SurveyListPage(handle: Handle<SurveyListProps>) {
             </div>
             <div mix={actionGroupStyle}>
               {canCreateSurvey ? (
-                <a href={routes.survey.new.href()} mix={primaryLinkButtonStyle}>
+                <a href={routes.requests.new.href()} mix={primaryLinkButtonStyle}>
                   + New Survey Request
                 </a>
               ) : null}
@@ -123,7 +123,7 @@ export function SurveyListPage(handle: Handle<SurveyListProps>) {
                 <p>No survey requests found.</p>
                 {canCreateSurvey ? (
                   <p>
-                    <a href={routes.survey.new.href()}>Create a survey request</a> to schedule
+                    <a href={routes.requests.new.href()}>Create a survey request</a> to schedule
                     attendance with a classification station.
                   </p>
                 ) : null}
@@ -154,7 +154,7 @@ export function SurveyListPage(handle: Handle<SurveyListProps>) {
                     {requests.map((r) => (
                       <tr key={r.id} mix={tableTrStyle}>
                         <td mix={tableTdBoldStyle}>
-                          <a href={routes.survey.detail.href({ id: r.id })} mix={monoTextStyle}>
+                          <a href={routes.requests.detail.href({ id: r.id })} mix={monoTextStyle}>
                             {r.request_no}
                           </a>
                         </td>
@@ -173,7 +173,7 @@ export function SurveyListPage(handle: Handle<SurveyListProps>) {
                         </td>
                         <td mix={tableTdStyle}>
                           <a
-                            href={routes.survey.detail.href({ id: r.id })}
+                            href={routes.requests.detail.href({ id: r.id })}
                             mix={compactActionLinkStyle}
                           >
                             View / Submit

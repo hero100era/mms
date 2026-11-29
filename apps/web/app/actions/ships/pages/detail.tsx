@@ -4,8 +4,10 @@ import { css } from 'remix/component'
 import { Document } from '../../document.tsx'
 import {
   actionGroupStyle,
+  alertBannerStyle,
   badgeToneStyles,
   breadcrumbNavStyle,
+  compactActionLinkStyle,
   countPillStyle,
   dataTableStyle,
   heroHeaderStyle,
@@ -23,6 +25,7 @@ import {
   secondaryLinkButtonStyle,
   sectionHeaderRowStyle,
   sectionTitleStyle,
+  successBannerStyle,
   tableCaptionStyle,
   tableHeadStyle,
   tableRegionStyle,
@@ -32,8 +35,9 @@ import {
   tableTrStyle,
 } from '../../theme.ts'
 import { routes } from '../../../routes.ts'
-import { StatusBadge } from '../../survey/components/status-badge.tsx'
+import { StatusBadge } from '../../requests/components/status-badge.tsx'
 import {
+  evaluateSurveyScheduleWindow,
   formatDate,
   formatNumber,
   formatPartyRole,
@@ -42,6 +46,67 @@ import {
   formatText,
 } from '../presenters.ts'
 import type { ShipDetailProps } from '../types.ts'
+
+function buildRequestSurveyHref(
+  shipId: string,
+  sa: { description: string; survey_catalog_code?: string | null },
+): string {
+  let params = new URLSearchParams({ ship_id: shipId })
+  if (sa.survey_catalog_code) {
+    params.set('survey_types', sa.survey_catalog_code)
+  }
+  if (sa.description) {
+    params.set('scope_description', sa.description)
+  }
+  return `${routes.requests.new.href()}?${params.toString()}`
+}
+
+const formDetailsStyle = css({
+  marginBottom: '1rem',
+  border: '1px solid var(--line)',
+  borderRadius: '10px',
+  background: 'var(--panel-subtle)',
+  padding: '0.75rem 1rem',
+})
+
+const formSummaryStyle = css({
+  cursor: 'pointer',
+  fontWeight: 600,
+  fontSize: '0.92rem',
+  color: 'var(--ink)',
+})
+
+const formGridStyle = css({
+  display: 'grid',
+  gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))',
+  gap: '0.75rem',
+  marginTop: '0.85rem',
+})
+
+const fieldLabelStyle = css({
+  display: 'flex',
+  flexDirection: 'column',
+  gap: '0.3rem',
+  fontSize: '0.82rem',
+  fontWeight: 600,
+  color: 'var(--ink)',
+})
+
+const fieldInputStyle = css({
+  padding: '0.45rem 0.6rem',
+  border: '1px solid var(--line-strong, var(--line))',
+  borderRadius: '7px',
+  background: 'var(--panel)',
+  color: 'var(--ink)',
+  fontSize: '0.88rem',
+  fontFamily: 'inherit',
+})
+
+const submitRowStyle = css({
+  marginTop: '0.85rem',
+  display: 'flex',
+  justifyContent: 'flex-end',
+})
 
 const titleRowStyle = css({ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' })
 const particularsGridStyle = css({
@@ -110,6 +175,9 @@ const STATUS_BADGE_MAP: Record<string, { tone: keyof typeof badgeToneStyles; sym
 export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
   return () => {
     let {
+      csrf,
+      canManageSchedule,
+      canRequestSurvey,
       ship,
       parties,
       notations,
@@ -120,6 +188,9 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
       breakdownNodes,
       breakdownParticulars,
       surveyRequests,
+      lookups,
+      message,
+      error,
     } = handle.props
 
     let particularsByNode = new Map<number, typeof breakdownParticulars>()
@@ -170,14 +241,27 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
               </p>
             </div>
             <div mix={actionGroupStyle}>
-              <a href={routes.survey.new.href()} mix={primaryLinkButtonStyle}>
-                + Request Survey
-              </a>
+              {canRequestSurvey ? (
+                <a href={`${routes.requests.new.href()}?ship_id=${encodeURIComponent(ship.id)}`} mix={primaryLinkButtonStyle}>
+                  + Request Survey
+                </a>
+              ) : null}
               <a href={routes.ships.index.href()} mix={secondaryLinkButtonStyle}>
                 &larr; Fleet List
               </a>
             </div>
           </header>
+
+          {message ? (
+            <div role="status" mix={successBannerStyle}>
+              {message}
+            </div>
+          ) : null}
+          {error ? (
+            <div role="alert" mix={alertBannerStyle}>
+              {error}
+            </div>
+          ) : null}
 
           {/* Key Vessel Metrics */}
           <section aria-label="Key vessel figures" mix={kpiGridStyle}>
@@ -479,6 +563,100 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
                 Certificates <span mix={countPillStyle}>{certificates.length}</span>
               </h2>
             </div>
+            {canManageSchedule && lookups ? (
+              <details mix={formDetailsStyle}>
+                <summary mix={formSummaryStyle}>+ Add Certificate</summary>
+                <form method="post" action={routes.ships.addCertificate.href({ id: ship.id })}>
+                  <input type="hidden" name="_csrf" value={csrf} />
+                  <div mix={formGridStyle}>
+                    <label mix={fieldLabelStyle}>
+                      Certificate Type *
+                      <select name="cert_code" required mix={fieldInputStyle}>
+                        <option value="">Select certificate type...</option>
+                        {lookups.certificateTypes.map((ct) => (
+                          <option key={ct.code} value={ct.code}>
+                            {ct.code} &mdash; {ct.description}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label mix={fieldLabelStyle}>
+                      Issuing Society
+                      <select name="issuing_society_code" defaultValue="CCS" mix={fieldInputStyle}>
+                        {lookups.classificationSocieties.map((soc) => (
+                          <option key={soc.code} value={soc.code}>
+                            {soc.code} &mdash; {soc.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label mix={fieldLabelStyle}>
+                      Status
+                      <select name="status" defaultValue="V" mix={fieldInputStyle}>
+                        {lookups.certificateStatuses.map((st) => (
+                          <option key={st.code} value={st.code}>
+                            {st.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label mix={fieldLabelStyle}>
+                      Validity Type
+                      <select name="validity_type" defaultValue="F" mix={fieldInputStyle}>
+                        {lookups.certificateValidityTypes.map((vt) => (
+                          <option key={vt.code} value={vt.code}>
+                            {vt.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label mix={fieldLabelStyle}>
+                      Category
+                      <select name="category" defaultValue="IC" mix={fieldInputStyle}>
+                        {lookups.certificateCategories.map((cat) => (
+                          <option key={cat.code} value={cat.code}>
+                            {cat.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label mix={fieldLabelStyle}>
+                      Internal Category
+                      <select name="internal_category" defaultValue="ST" mix={fieldInputStyle}>
+                        {lookups.certificateInternalCategories.map((icat) => (
+                          <option key={icat.code} value={icat.code}>
+                            {icat.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label mix={fieldLabelStyle}>
+                      Issue Date *
+                      <input type="date" name="issue_date" required mix={fieldInputStyle} />
+                    </label>
+                    <label mix={fieldLabelStyle}>
+                      Expiry Date
+                      <input type="date" name="expiry_date" mix={fieldInputStyle} />
+                    </label>
+                    <label mix={fieldLabelStyle}>
+                      Extended Date
+                      <input type="date" name="extended_date" mix={fieldInputStyle} />
+                    </label>
+                    <label mix={fieldLabelStyle}>
+                      Description
+                      <input type="text" name="description" maxLength={500} placeholder="Optional override description" mix={fieldInputStyle} />
+                    </label>
+                    <label mix={fieldLabelStyle}>
+                      Remarks
+                      <input type="text" name="remarks" maxLength={1000} placeholder="Optional remarks" mix={fieldInputStyle} />
+                    </label>
+                  </div>
+                  <div mix={submitRowStyle}>
+                    <button type="submit" mix={primaryLinkButtonStyle}>Save Certificate</button>
+                  </div>
+                </form>
+              </details>
+            ) : null}
             {certificates.length === 0 ? (
               <p mix={mutedNoteStyle}>No certificates issued for this vessel.</p>
             ) : (
@@ -528,6 +706,86 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
                 Survey &amp; Audit Schedule <span mix={countPillStyle}>{surveyAudits.length}</span>
               </h2>
             </div>
+            {canManageSchedule && lookups ? (
+              <details mix={formDetailsStyle}>
+                <summary mix={formSummaryStyle}>+ Add Survey &amp; Audit Schedule</summary>
+                <form method="post" action={routes.ships.addSurveyAudit.href({ id: ship.id })}>
+                  <input type="hidden" name="_csrf" value={csrf} />
+                  <div mix={formGridStyle}>
+                    <label mix={fieldLabelStyle}>
+                      Survey / Audit Catalog
+                      <select name="survey_catalog_id" mix={fieldInputStyle}>
+                        <option value="">-- Custom description --</option>
+                        {lookups.surveyAuditCatalog.map((item) => (
+                          <option key={item.id} value={String(item.id)}>
+                            [{item.item_kind}] {item.name} ({item.code})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label mix={fieldLabelStyle}>
+                      Linked Certificate
+                      <select name="certificate_id" mix={fieldInputStyle}>
+                        <option value="">None</option>
+                        {certificates.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            #{c.certificate_no} &mdash; {c.cert_code}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label mix={fieldLabelStyle}>
+                      Description
+                      <input
+                        type="text"
+                        name="description"
+                        maxLength={500}
+                        placeholder="Required if no catalog item selected"
+                        mix={fieldInputStyle}
+                      />
+                    </label>
+                    <label mix={fieldLabelStyle}>
+                      Last Held Date *
+                      <input type="date" name="last_held_date" required mix={fieldInputStyle} />
+                    </label>
+                    <label mix={fieldLabelStyle}>
+                      Place Held *
+                      <input type="text" name="place_held" required maxLength={200} placeholder="e.g. Singapore" mix={fieldInputStyle} />
+                    </label>
+                    <label mix={fieldLabelStyle}>
+                      Next Due Date
+                      <input type="date" name="next_due_date" mix={fieldInputStyle} />
+                    </label>
+                    <label mix={fieldLabelStyle}>
+                      Window From
+                      <input type="date" name="range_from_date" mix={fieldInputStyle} />
+                    </label>
+                    <label mix={fieldLabelStyle}>
+                      Window To
+                      <input type="date" name="range_to_date" mix={fieldInputStyle} />
+                    </label>
+                    <label mix={fieldLabelStyle}>
+                      Postponement Date
+                      <input type="date" name="postponement_date" mix={fieldInputStyle} />
+                    </label>
+                    <label mix={fieldLabelStyle}>
+                      Schedule Status
+                      <select name="schedule_status" defaultValue="" mix={fieldInputStyle}>
+                        <option value="">Auto / None</option>
+                        {lookups.surveyAuditStatuses.map((st) => (
+                          <option key={st.code} value={st.code}>
+                            {st.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                  <div mix={submitRowStyle}>
+                    <button type="submit" mix={primaryLinkButtonStyle}>Save Schedule Item</button>
+                  </div>
+                </form>
+              </details>
+            ) : null}
             {surveyAudits.length === 0 ? (
               <p mix={mutedNoteStyle}>No scheduled survey or audit items.</p>
             ) : (
@@ -547,21 +805,39 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
                       <th scope="col" mix={tableThStyle}>Next Due</th>
                       <th scope="col" mix={tableThStyle}>Window</th>
                       <th scope="col" mix={tableThStyle}>Status</th>
+                      <th scope="col" mix={tableThStyle}>Actions</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {surveyAudits.map((sa) => (
-                      <tr key={sa.id} mix={tableTrStyle}>
-                        <td mix={tableTdBoldStyle}>{sa.description}</td>
-                        <td mix={tableTdStyle}>{formatDate(sa.last_held_date)}</td>
-                        <td mix={tableTdStyle}>{sa.place_held}</td>
-                        <td mix={tableTdStyle}>{formatDate(sa.next_due_date)}</td>
-                        <td mix={tableTdStyle}>
-                          {formatDate(sa.range_from_date)} &ndash; {formatDate(sa.range_to_date)}
-                        </td>
-                        <td mix={tableTdStyle}>{formatText(sa.schedule_status_name ?? sa.schedule_status)}</td>
-                      </tr>
-                    ))}
+                    {surveyAudits.map((sa) => {
+                      let win = evaluateSurveyScheduleWindow(sa)
+                      return (
+                        <tr key={sa.id} mix={tableTrStyle}>
+                          <td mix={tableTdBoldStyle}>{sa.description}</td>
+                          <td mix={tableTdStyle}>{formatDate(sa.last_held_date)}</td>
+                          <td mix={tableTdStyle}>{sa.place_held}</td>
+                          <td mix={tableTdStyle}>{formatDate(sa.next_due_date)}</td>
+                          <td mix={tableTdStyle}>
+                            {formatDate(sa.range_from_date)} &ndash; {formatDate(sa.range_to_date)}
+                          </td>
+                          <td mix={tableTdStyle}>
+                            <span mix={badgeToneStyles[win.tone]}>{win.label}</span>
+                          </td>
+                          <td mix={tableTdStyle}>
+                            {win.requestable && canRequestSurvey ? (
+                              <a
+                                href={buildRequestSurveyHref(ship.id, sa)}
+                                mix={compactActionLinkStyle}
+                              >
+                                Request Survey
+                              </a>
+                            ) : (
+                              '—'
+                            )}
+                          </td>
+                        </tr>
+                      )
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -646,7 +922,7 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
                     {surveyRequests.map((r) => (
                       <tr key={r.id} mix={tableTrStyle}>
                         <td mix={tableTdBoldStyle}>
-                          <a href={routes.survey.detail.href({ id: r.id })} mix={monoTextStyle}>
+                          <a href={routes.requests.detail.href({ id: r.id })} mix={monoTextStyle}>
                             {r.request_no}
                           </a>
                         </td>

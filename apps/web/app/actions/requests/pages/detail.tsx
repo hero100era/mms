@@ -135,7 +135,7 @@ export function SurveyDetailPage(handle: Handle<SurveyDetailProps>) {
           <nav aria-label="Breadcrumb" mix={breadcrumbNavStyle}>
             <a href={routes.session.home.href()}>Home</a>
             <span aria-hidden="true">/</span>
-            <a href={routes.survey.index.href()}>Survey Requests</a>
+            <a href={routes.requests.index.href()}>Survey Requests</a>
             <span aria-hidden="true">/</span>
             <span aria-current="page">{request.request_no}</span>
           </nav>
@@ -164,7 +164,7 @@ export function SurveyDetailPage(handle: Handle<SurveyDetailProps>) {
                   Open Triage Review &rarr;
                 </a>
               ) : null}
-              <a href={routes.survey.index.href()} mix={secondaryLinkButtonStyle}>
+              <a href={routes.requests.index.href()} mix={secondaryLinkButtonStyle}>
                 &larr; Back to Survey Requests
               </a>
             </div>
@@ -258,7 +258,7 @@ export function SurveyDetailPage(handle: Handle<SurveyDetailProps>) {
                   ? 'You have updated information or uploaded requested documents. Submit this request back to the station coordinator.'
                   : 'Submit this draft request to the attending station to initiate formal review and surveyor assignment.'}
               </p>
-              <form method="post" action={routes.survey.submit.href({ id: request.id })}>
+              <form method="post" action={routes.requests.submit.href({ id: request.id })}>
                 <input type="hidden" name="_csrf" value={csrf} />
                 <div mix={submitFormRowStyle}>
                   <input

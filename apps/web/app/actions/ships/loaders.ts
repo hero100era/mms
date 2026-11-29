@@ -141,3 +141,36 @@ export async function loadShipDetail(
     surveyRequests: surveyRequests ?? [],
   }
 }
+
+export async function loadShipScheduleLookups(client: PgrstClient) {
+  let [
+    certificateTypes,
+    classificationSocieties,
+    certificateStatuses,
+    certificateValidityTypes,
+    certificateCategories,
+    certificateInternalCategories,
+    surveyAuditCatalog,
+    surveyAuditStatuses,
+  ] = await Promise.all([
+    client.select('certificate_types', { order: 'description.asc,code.asc' }).catch(() => []),
+    client.select('classification_societies', { order: 'name.asc,code.asc' }).catch(() => []),
+    client.select('certificate_statuses', { order: 'code.asc' }).catch(() => []),
+    client.select('certificate_validity_types', { order: 'code.asc' }).catch(() => []),
+    client.select('certificate_categories', { order: 'code.asc' }).catch(() => []),
+    client.select('certificate_internal_categories', { order: 'code.asc' }).catch(() => []),
+    client.select('survey_audit_catalog', { order: 'item_kind.asc,name.asc,code.asc' }).catch(() => []),
+    client.select('survey_audit_statuses', { order: 'code.asc' }).catch(() => []),
+  ])
+
+  return {
+    certificateTypes: certificateTypes ?? [],
+    classificationSocieties: classificationSocieties ?? [],
+    certificateStatuses: certificateStatuses ?? [],
+    certificateValidityTypes: certificateValidityTypes ?? [],
+    certificateCategories: certificateCategories ?? [],
+    certificateInternalCategories: certificateInternalCategories ?? [],
+    surveyAuditCatalog: surveyAuditCatalog ?? [],
+    surveyAuditStatuses: surveyAuditStatuses ?? [],
+  }
+}

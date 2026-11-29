@@ -140,7 +140,7 @@ export function requestContext() {
     out.set('X-Request-Id', requestId)
 
     let url: URL = context.url ?? new URL(context.request.url)
-    const SENSITIVE_PATH = /^\/(login|logout|invite|reset-password|forgot-password|profile|admin|break-glass|mfa|auth|identity|surveys|triage|ships|documents|api|uploads|dev|choose-role|session|step-up|no-access)/
+    const SENSITIVE_PATH = /^\/(login|logout|invite|reset-password|forgot-password|profile|admin|break-glass|mfa|auth|identity|requests|surveys|audits|triage|ships|documents|api|uploads|dev|choose-role|session|step-up|no-access)/
     if (SENSITIVE_PATH.test(url.pathname)) {
       out.set('Cache-Control', 'no-store')
     } else if (!out.has('Cache-Control')) {

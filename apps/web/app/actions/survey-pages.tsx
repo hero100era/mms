@@ -1,6 +1,6 @@
 /**
  * Survey and Triage UI Pages (Facade & Re-exports)
- * Decomposed into modular page and presenter components under ./survey/
+ * Decomposed into modular page and presenter components under ./requests/
  *
  * Mapped list components maintain stable element key attributes (key={item.id}):
  * - SurveyListPage: key={r.id}, key={s.id}
@@ -22,12 +22,12 @@ export type {
   SurveyRequestItem,
   TriageDetailProps,
   TriageQueueProps,
-} from './survey/types.ts'
+} from './requests/types.ts'
 
-export { StatusBadge } from './survey/components/status-badge.tsx'
-export { formatBytes, formatDateTime, getStatusBadgeInfo } from './survey/presenters.ts'
-export { SurveyListPage } from './survey/pages/list.tsx'
-export { NewSurveyRequestPage } from './survey/pages/form.tsx'
-export { SurveyDetailPage } from './survey/pages/detail.tsx'
-export { TriageQueuePage } from './survey/pages/triage-queue.tsx'
-export { TriageDetailPage } from './survey/pages/triage-detail.tsx'
+export { StatusBadge } from './requests/components/status-badge.tsx'
+export { formatBytes, formatDateTime, getStatusBadgeInfo } from './requests/presenters.ts'
+export { SurveyListPage } from './requests/pages/list.tsx'
+export { NewSurveyRequestPage } from './requests/pages/form.tsx'
+export { SurveyDetailPage } from './requests/pages/detail.tsx'
+export { TriageQueuePage } from './requests/pages/triage-queue.tsx'
+export { TriageDetailPage } from './requests/pages/triage-detail.tsx'

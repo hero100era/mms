@@ -321,8 +321,8 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
   // ----------------------------------------------------
   it('unauthenticated access redirects to /login', async () => {
     let endpoints = [
-      routes.survey.index.href(),
-      routes.survey.new.href(),
+      routes.requests.index.href(),
+      routes.requests.new.href(),
       routes.triage.queue.href(),
       routes.triage.detail.href({ id: '00000000-0000-0000-0000-000000000001' }),
     ]
@@ -366,7 +366,7 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
   // 3. Flow 1: External User Creates Draft Request
   // ----------------------------------------------------
   it('Flow 1: external user A creates survey request as draft', async () => {
-    let newPageRes = await router.fetch(new URL(routes.survey.new.href(), 'http://localhost'), {
+    let newPageRes = await router.fetch(new URL(routes.requests.new.href(), 'http://localhost'), {
       headers: { cookie: userA.cookie },
     })
     assert.equal(newPageRes.status, 200)
@@ -392,16 +392,16 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
     form.set('agent_phone', '+86 21 5555 1234')
     form.set('submit_action', 'draft')
 
-    let createRes = await router.fetch(new URL(routes.survey.create.href(), 'http://localhost'), {
+    let createRes = await router.fetch(new URL(routes.requests.create.href(), 'http://localhost'), {
       method: 'POST',
       headers: { cookie: userA.cookie },
       body: form,
     })
     assert.equal(createRes.status, 302)
     let location = createRes.headers.get('location') ?? ''
-    assert.ok(location.startsWith('/surveys/'), `expected /surveys/:id, got ${location}`)
+    assert.ok(location.startsWith('/requests/'), `expected /requests/:id, got ${location}`)
 
-    createdRequestId = location.split('/surveys/')[1] ?? ''
+    createdRequestId = location.split('/requests/')[1] ?? ''
     assert.ok(createdRequestId.length > 20)
 
     // Verify DB state
@@ -431,7 +431,7 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
     form.set('reason', 'Notice of upcoming arrival at Shanghai Yangshan port')
 
     let submitRes = await router.fetch(
-      new URL(routes.survey.submit.href({ id: createdRequestId }), 'http://localhost'),
+      new URL(routes.requests.submit.href({ id: createdRequestId }), 'http://localhost'),
       {
         method: 'POST',
         headers: { cookie: userA.cookie },
@@ -439,7 +439,7 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
       },
     )
     assert.equal(submitRes.status, 302)
-    assert.equal(submitRes.headers.get('location'), `/surveys/${createdRequestId}`)
+    assert.equal(submitRes.headers.get('location'), `/requests/${createdRequestId}`)
 
     // Check DB status is submitted
     let rowRes = await adminPool.query(`select status, updated_by from survey.survey_request where id = $1`, [
@@ -464,7 +464,7 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
   it('Flow 3: Org B cannot view, list, or submit Org A survey requests (404/RLS)', async () => {
     // Org B detail view -> 404
     let detailRes = await router.fetch(
-      new URL(routes.survey.detail.href({ id: createdRequestId }), 'http://localhost'),
+      new URL(routes.requests.detail.href({ id: createdRequestId }), 'http://localhost'),
       {
         headers: { cookie: userB.cookie },
       },
@@ -477,7 +477,7 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
     form.set('reason', 'Unauthorized submission from Org B')
 
     let submitRes = await router.fetch(
-      new URL(routes.survey.submit.href({ id: createdRequestId }), 'http://localhost'),
+      new URL(routes.requests.submit.href({ id: createdRequestId }), 'http://localhost'),
       {
         method: 'POST',
         headers: { cookie: userB.cookie },
@@ -490,7 +490,7 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
     )
 
     // Org B list view -> does not contain Org A's request
-    let listRes = await router.fetch(new URL(routes.survey.index.href(), 'http://localhost'), {
+    let listRes = await router.fetch(new URL(routes.requests.index.href(), 'http://localhost'), {
       headers: { cookie: userB.cookie },
     })
     assert.equal(listRes.status, 200)
@@ -509,7 +509,7 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
     fakeCreateForm.append('survey_types', 'annual_hull')
     fakeCreateForm.set('submit_action', 'draft')
 
-    let fakeCreateRes = await router.fetch(new URL(routes.survey.create.href(), 'http://localhost'), {
+    let fakeCreateRes = await router.fetch(new URL(routes.requests.create.href(), 'http://localhost'), {
       method: 'POST',
       headers: { cookie: userB.cookie },
       body: fakeCreateForm,
@@ -769,7 +769,7 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
 
     // Client views detail page and sees clarification requested notice
     let clientDetailRes = await router.fetch(
-      new URL(routes.survey.detail.href({ id: createdRequestId }), 'http://localhost'),
+      new URL(routes.requests.detail.href({ id: createdRequestId }), 'http://localhost'),
       {
         headers: { cookie: userA.cookie },
       },
@@ -827,7 +827,7 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
 
     // Client detail page now shows attached document
     let detailWithDoc = await router.fetch(
-      new URL(routes.survey.detail.href({ id: createdRequestId }), 'http://localhost'),
+      new URL(routes.requests.detail.href({ id: createdRequestId }), 'http://localhost'),
       {
         headers: { cookie: userA.cookie },
       },
@@ -858,7 +858,7 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
     resubmitForm.set('reason', 'Uploaded BDN certificate; berth 4 confirmed with port authority')
 
     let resubmitRes = await router.fetch(
-      new URL(routes.survey.submit.href({ id: createdRequestId }), 'http://localhost'),
+      new URL(routes.requests.submit.href({ id: createdRequestId }), 'http://localhost'),
       {
         method: 'POST',
         headers: { cookie: userA.cookie },
@@ -1043,14 +1043,14 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
     form.set('scope_description', 'Emergency drydock inspection following minor hull abrasion')
     form.set('submit_action', 'submit') // Single-step create & submit
 
-    let createRes = await router.fetch(new URL(routes.survey.create.href(), 'http://localhost'), {
+    let createRes = await router.fetch(new URL(routes.requests.create.href(), 'http://localhost'), {
       method: 'POST',
       headers: { cookie: userA.cookie },
       body: form,
     })
     assert.equal(createRes.status, 302)
     let loc = createRes.headers.get('location') ?? ''
-    let req2Id = loc.split('/surveys/')[1] ?? ''
+    let req2Id = loc.split('/requests/')[1] ?? ''
 
     // Directly in submitted state
     let rowRes = await adminPool.query(`select status from survey.survey_request where id = $1`, [req2Id])
@@ -1093,7 +1093,7 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
     reSubmitForm.set('_csrf', userA.csrf)
     reSubmitForm.set('reason', 'Attempting resubmit on rejected request')
     let reSubmitRes = await router.fetch(
-      new URL(routes.survey.submit.href({ id: req2Id }), 'http://localhost'),
+      new URL(routes.requests.submit.href({ id: req2Id }), 'http://localhost'),
       {
         method: 'POST',
         headers: { cookie: userA.cookie },
@@ -1122,7 +1122,7 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
     form.set('submit_action', 'submit')
     // Deliberately no survey_types appended
 
-    let emptyTypeRes = await router.fetch(new URL(routes.survey.create.href(), 'http://localhost'), {
+    let emptyTypeRes = await router.fetch(new URL(routes.requests.create.href(), 'http://localhost'), {
       method: 'POST',
       headers: { cookie: userA.cookie },
       body: form,

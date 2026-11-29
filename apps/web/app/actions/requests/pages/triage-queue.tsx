@@ -96,7 +96,7 @@ export function TriageQueuePage(handle: Handle<TriageQueueProps>) {
               </p>
             </div>
             <div mix={actionGroupStyle}>
-              <a href={routes.survey.index.href()} mix={secondaryLinkButtonStyle}>
+              <a href={routes.requests.index.href()} mix={secondaryLinkButtonStyle}>
                 Fleet View
               </a>
               <a href={routes.session.profile.href()} mix={secondaryLinkButtonStyle}>

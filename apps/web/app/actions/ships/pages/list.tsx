@@ -98,7 +98,7 @@ export function ShipsListPage(handle: Handle<ShipsListProps>) {
             <span aria-hidden="true">/</span>
             <span aria-current="page">Fleet Vessels</span>
             <span aria-hidden="true">&middot;</span>
-            <a href={routes.survey.index.href()}>Survey Requests</a>
+            <a href={routes.requests.index.href()}>Survey Requests</a>
             {isInternal ? (
               <>
                 <span aria-hidden="true">&middot;</span>
@@ -118,11 +118,11 @@ export function ShipsListPage(handle: Handle<ShipsListProps>) {
             </div>
             <div mix={actionGroupStyle}>
               {canCreateSurvey ? (
-                <a href={routes.survey.new.href()} mix={primaryLinkButtonStyle}>
+                <a href={routes.requests.new.href()} mix={primaryLinkButtonStyle}>
                   + New Survey Request
                 </a>
               ) : null}
-              <a href={routes.survey.index.href()} mix={secondaryLinkButtonStyle}>
+              <a href={routes.requests.index.href()} mix={secondaryLinkButtonStyle}>
                 Survey Requests
               </a>
             </div>

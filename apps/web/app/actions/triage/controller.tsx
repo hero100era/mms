@@ -12,7 +12,7 @@ import {
   requireBoundedReason,
   requireUuid,
 } from '../validation.ts'
-import { loadSurveyDetail } from '../survey/loaders.ts'
+import { loadSurveyDetail } from '../requests/loaders.ts'
 
 async function runTriageMutation(
   context: any,

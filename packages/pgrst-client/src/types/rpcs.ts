@@ -293,4 +293,37 @@ export interface ApiRpcs {
     }
     result: ExplainAuthorityResult[]
   }
+  ship_certificate_create: {
+    args: {
+      p_ship_id: string
+      p_cert_code: string
+      p_issue_date: string
+      p_issuing_society_code?: string
+      p_status?: string
+      p_validity_type?: string
+      p_category?: string
+      p_internal_category?: string
+      p_expiry_date?: string | null
+      p_extended_date?: string | null
+      p_description?: string | null
+      p_remarks?: string | null
+    }
+    result: string
+  }
+  ship_survey_audit_create: {
+    args: {
+      p_ship_id: string
+      p_last_held_date: string
+      p_place_held: string
+      p_certificate_id?: string | null
+      p_survey_catalog_id?: number | null
+      p_description?: string | null
+      p_next_due_date?: string | null
+      p_range_from_date?: string | null
+      p_range_to_date?: string | null
+      p_postponement_date?: string | null
+      p_schedule_status?: string | null
+    }
+    result: string
+  }
 }

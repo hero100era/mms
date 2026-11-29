@@ -142,7 +142,7 @@ describe('R4.3: Request-body and upload limits with streaming quarantine', () =>
       form.set('_csrf', coordinatorCsrf)
       form.set('scope_description', oversized)
 
-      let res = await router.fetch(new URL(routes.survey.create.href(), 'http://localhost'), {
+      let res = await router.fetch(new URL(routes.requests.create.href(), 'http://localhost'), {
         method: 'POST',
         headers: {
           'Sec-Fetch-Site': 'same-origin',

@@ -283,7 +283,7 @@ describe('R4.2: Action response standardization and HTTP correctness', () => {
       form.set('agent_email', 'agent@test.example.com')
       form.set('agent_phone', '+65 6123 4567')
 
-      let res = await router.fetch(new URL(routes.survey.create.href(), 'http://localhost'), {
+      let res = await router.fetch(new URL(routes.requests.create.href(), 'http://localhost'), {
         method: 'POST',
         headers: {
           'Sec-Fetch-Site': 'same-origin',
@@ -315,7 +315,7 @@ describe('R4.2: Action response standardization and HTTP correctness', () => {
       form.set('_csrf', coordinatorCsrf)
       form.set('ship_id', 'invalid-uuid')
 
-      let res = await router.fetch(new URL(routes.survey.create.href(), 'http://localhost'), {
+      let res = await router.fetch(new URL(routes.requests.create.href(), 'http://localhost'), {
         method: 'POST',
         headers: {
           'Sec-Fetch-Site': 'same-origin',

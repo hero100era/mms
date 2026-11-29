@@ -532,6 +532,50 @@ export interface MyQualificationRow {
   valid_until: string | null
 }
 
+export interface CertificateTypeRow {
+  code: string
+  description: string
+}
+
+export interface ClassificationSocietyRow {
+  code: string
+  name: string
+}
+
+export interface CertificateStatusRow {
+  code: string
+  name: string
+}
+
+export interface CertificateValidityTypeRow {
+  code: string
+  name: string
+}
+
+export interface CertificateCategoryRow {
+  code: string
+  name: string
+}
+
+export interface CertificateInternalCategoryRow {
+  code: string
+  name: string
+  description: string
+}
+
+export interface SurveyAuditCatalogRow {
+  id: number
+  code: string
+  name: string
+  item_kind: 'SURVEY' | 'AUDIT'
+  description: string | null
+}
+
+export interface SurveyAuditStatusRow {
+  code: string
+  name: string
+}
+
 export interface ApiViews {
   survey_requests: SurveyRequestRow
   ships: ShipRow
@@ -543,6 +587,14 @@ export interface ApiViews {
   ship_breakdowns: ShipBreakdownRow
   ship_breakdown_nodes: ShipBreakdownNodeRow
   ship_breakdown_node_particulars: ShipBreakdownNodeParticularRow
+  certificate_types: CertificateTypeRow
+  classification_societies: ClassificationSocietyRow
+  certificate_statuses: CertificateStatusRow
+  certificate_validity_types: CertificateValidityTypeRow
+  certificate_categories: CertificateCategoryRow
+  certificate_internal_categories: CertificateInternalCategoryRow
+  survey_audit_catalog: SurveyAuditCatalogRow
+  survey_audit_statuses: SurveyAuditStatusRow
   org_units: OrgUnitRow
   org_unit_hierarchy: OrgUnitHierarchyRow
   org_chart_nodes: OrgChartNodeRow

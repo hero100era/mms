@@ -56,7 +56,7 @@ describe('public-paths', () => {
   })
 
   it('MFA gate blocks the OAuth upgrade path and app pages', () => {
-    for (let path of ['/auth/google/callback', '/auth/microsoft/start', '/profile', '/admin/positions', '/surveys']) {
+    for (let path of ['/auth/google/callback', '/auth/microsoft/start', '/profile', '/admin/positions', '/requests']) {
       assert.equal(isMfaPublicPath(path), false, `${path} must not bypass MFA`)
     }
     assert.equal(isMfaPublicPath('/mfa'), true)

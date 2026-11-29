@@ -54,6 +54,8 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
     )
     await adminPool.query(`delete from iam.staff_position where user_id = any($1::uuid[])`, [testUserIds])
     await adminPool.query(`delete from iam.org_membership where user_id = any($1::uuid[])`, [testUserIds])
+    await adminPool.query(`delete from fleet.survey_audit where ship_id in ($1, $2)`, [shipAId, shipBId])
+    await adminPool.query(`delete from fleet.certificate where ship_id in ($1, $2)`, [shipAId, shipBId])
     await adminPool.query(`delete from fleet.finding_comment where ship_id in ($1, $2)`, [shipAId, shipBId])
     await adminPool.query(`delete from fleet.ship_breakdown where ship_id in ($1, $2)`, [shipAId, shipBId])
     await adminPool.query(`delete from fleet.ship_party where ship_id in ($1, $2)`, [shipAId, shipBId])
@@ -163,6 +165,8 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
     )
     await adminPool.query(`delete from iam.staff_position where user_id = any($1::uuid[])`, [testUserIds])
     await adminPool.query(`delete from iam.org_membership where user_id = any($1::uuid[])`, [testUserIds])
+    await adminPool.query(`delete from fleet.survey_audit where ship_id in ($1, $2)`, [shipAId, shipBId])
+    await adminPool.query(`delete from fleet.certificate where ship_id in ($1, $2)`, [shipAId, shipBId])
     await adminPool.query(`delete from fleet.finding_comment where ship_id in ($1, $2)`, [shipAId, shipBId])
     await adminPool.query(`delete from fleet.ship_breakdown where ship_id in ($1, $2)`, [shipAId, shipBId])
     await adminPool.query(`delete from fleet.ship_party where ship_id in ($1, $2)`, [shipAId, shipBId])
@@ -283,5 +287,172 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
     let detailHtml = await detailRes.text()
     assert.ok(detailHtml.includes('Public Hold Note'))
     assert.ok(detailHtml.includes('Internal Surveyor Note'))
+  })
+
+  it('denies certificate & schedule creation to ext_user, allows int_surveyor, and enables Request Survey when in window', async () => {
+    let certTypeRes = await adminPool.query<{ code: string }>(
+      `select code from core.certificate_type order by code limit 1`,
+    )
+    let catalogRes = await adminPool.query<{ id: number; code: string; name: string }>(
+      `select id, code, name from core.survey_audit_catalog where is_active is true order by id limit 1`,
+    )
+    let certCode = certTypeRes.rows[0]?.code
+    let catalogItem = catalogRes.rows[0]
+    assert.ok(certCode, 'Expected at least one core.certificate_type row')
+    assert.ok(catalogItem, 'Expected at least one core.survey_audit_catalog row')
+
+    // 1. ext_user does not see add forms and gets 403 on POST
+    let extDetailRes = await router.fetch(new URL(routes.ships.detail.href({ id: shipAId }), 'http://localhost'), {
+      headers: { cookie: userA.cookie },
+    })
+    let extDetailHtml = await extDetailRes.text()
+    assert.ok(!extDetailHtml.includes('Add Certificate'))
+    assert.ok(!extDetailHtml.includes('Add Survey &amp; Audit Schedule'))
+
+    let forbiddenCertRes = await router.fetch(
+      new URL(routes.ships.addCertificate.href({ id: shipAId }), 'http://localhost'),
+      {
+        method: 'POST',
+        headers: {
+          cookie: userA.cookie,
+          'content-type': 'application/x-www-form-urlencoded',
+          Accept: 'application/problem+json',
+        },
+        body: new URLSearchParams({
+          _csrf: 'csrf-' + userAId,
+          cert_code: certCode,
+          issue_date: '2026-01-15',
+        }),
+      },
+    )
+    assert.equal(forbiddenCertRes.status, 403)
+
+    let forbiddenScheduleRes = await router.fetch(
+      new URL(routes.ships.addSurveyAudit.href({ id: shipAId }), 'http://localhost'),
+      {
+        method: 'POST',
+        headers: {
+          cookie: userA.cookie,
+          'content-type': 'application/x-www-form-urlencoded',
+          Accept: 'application/problem+json',
+        },
+        body: new URLSearchParams({
+          _csrf: 'csrf-' + userAId,
+          last_held_date: '2025-11-01',
+          place_held: 'Singapore',
+          description: 'Unauthorized schedule attempt',
+        }),
+      },
+    )
+    assert.equal(forbiddenScheduleRes.status, 403)
+
+    // 2. int_surveyor sees add forms and can create a Certificate + In Window & Scheduled survey items
+    let survDetailRes = await router.fetch(new URL(routes.ships.detail.href({ id: shipAId }), 'http://localhost'), {
+      headers: { cookie: surveyor.cookie },
+    })
+    let survDetailHtml = await survDetailRes.text()
+    assert.ok(survDetailHtml.includes('Add Certificate'))
+    assert.ok(survDetailHtml.includes('Save Certificate'))
+    assert.ok(survDetailHtml.includes('Add Survey &amp; Audit Schedule'))
+    assert.ok(survDetailHtml.includes('Save Schedule Item'))
+    assert.ok(!survDetailHtml.includes('--primary'), 'Must not reference undefined CSS token --primary')
+
+    let addCertRes = await router.fetch(
+      new URL(routes.ships.addCertificate.href({ id: shipAId }), 'http://localhost'),
+      {
+        method: 'POST',
+        headers: {
+          cookie: surveyor.cookie,
+          'content-type': 'application/x-www-form-urlencoded',
+        },
+        body: new URLSearchParams({
+          _csrf: 'csrf-' + surveyorId,
+          cert_code: certCode,
+          issue_date: '2026-01-15',
+          expiry_date: '2031-01-14',
+        }),
+      },
+    )
+    assert.equal(addCertRes.status, 302)
+
+    let isoDay = (offsetDays: number) => {
+      let d = new Date(Date.now() + offsetDays * 86400_000)
+      return d.toISOString().slice(0, 10)
+    }
+
+    // In-window schedule item (catalog-linked)
+    let addInWindowRes = await router.fetch(
+      new URL(routes.ships.addSurveyAudit.href({ id: shipAId }), 'http://localhost'),
+      {
+        method: 'POST',
+        headers: {
+          cookie: surveyor.cookie,
+          'content-type': 'application/x-www-form-urlencoded',
+        },
+        body: new URLSearchParams({
+          _csrf: 'csrf-' + surveyorId,
+          survey_catalog_id: String(catalogItem.id),
+          last_held_date: isoDay(-360),
+          place_held: 'Shanghai',
+          range_from_date: isoDay(-10),
+          next_due_date: isoDay(20),
+          range_to_date: isoDay(50),
+        }),
+      },
+    )
+    assert.equal(addInWindowRes.status, 302)
+
+    // Future scheduled item (not in window yet)
+    let addFutureRes = await router.fetch(
+      new URL(routes.ships.addSurveyAudit.href({ id: shipAId }), 'http://localhost'),
+      {
+        method: 'POST',
+        headers: {
+          cookie: surveyor.cookie,
+          'content-type': 'application/x-www-form-urlencoded',
+        },
+        body: new URLSearchParams({
+          _csrf: 'csrf-' + surveyorId,
+          description: 'Future Special Survey 2028',
+          last_held_date: isoDay(-30),
+          place_held: 'Singapore',
+          range_from_date: isoDay(90),
+          next_due_date: isoDay(120),
+          range_to_date: isoDay(150),
+        }),
+      },
+    )
+    assert.equal(addFutureRes.status, 302)
+
+    // 3. ext_user sees the certificate, In Window badge, Request Survey link for in-window item, and Scheduled (no Request Survey link) for future item
+    let updatedExtRes = await router.fetch(new URL(routes.ships.detail.href({ id: shipAId }), 'http://localhost'), {
+      headers: { cookie: userA.cookie },
+    })
+    assert.equal(updatedExtRes.status, 200)
+    let updatedExtHtml = await updatedExtRes.text()
+    assert.ok(updatedExtHtml.includes(certCode), 'Should display newly created certificate')
+    assert.ok(updatedExtHtml.includes(catalogItem.name), 'Should display catalog survey name')
+    assert.ok(updatedExtHtml.includes('In Window'), 'Should display In Window badge')
+    assert.ok(updatedExtHtml.includes('Future Special Survey 2028'), 'Should display future scheduled item')
+
+    let expectedHrefPrefix = `/requests/new?ship_id=${shipAId}&amp;survey_types=${encodeURIComponent(catalogItem.code)}`
+    assert.ok(
+      updatedExtHtml.includes(expectedHrefPrefix),
+      `Expected Request Survey link starting with ${expectedHrefPrefix}`,
+    )
+
+    // 4. Following the Request Survey link pre-populates /requests/new
+    let prefillUrl = new URL(
+      `${routes.requests.new.href()}?ship_id=${shipAId}&survey_types=${encodeURIComponent(catalogItem.code)}&scope_description=${encodeURIComponent(catalogItem.name)}`,
+      'http://localhost',
+    )
+    let newSurveyRes = await router.fetch(prefillUrl, {
+      headers: { cookie: userA.cookie },
+    })
+    assert.equal(newSurveyRes.status, 200)
+    let newSurveyHtml = await newSurveyRes.text()
+    assert.ok(newSurveyHtml.includes(`value="${shipAId}" selected`), 'Should pre-select vessel')
+    assert.ok(newSurveyHtml.includes(`value="${catalogItem.code}"`), 'Should render catalog survey_types checkbox')
+    assert.ok(newSurveyHtml.includes(catalogItem.name), 'Should prefill scope_description')
   })
 })

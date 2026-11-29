@@ -74,7 +74,7 @@ export function NewSurveyRequestPage(handle: Handle<NewSurveyProps>) {
           <nav aria-label="Breadcrumb" mix={breadcrumbNavStyle}>
             <a href={routes.session.home.href()}>Home</a>
             <span aria-hidden="true">/</span>
-            <a href={routes.survey.index.href()}>Survey Requests</a>
+            <a href={routes.requests.index.href()}>Survey Requests</a>
             <span aria-hidden="true">/</span>
             <span aria-current="page">New Request</span>
           </nav>
@@ -97,7 +97,7 @@ export function NewSurveyRequestPage(handle: Handle<NewSurveyProps>) {
               <strong>No eligible vessels found:</strong> You must have an active affiliation with at least one classed vessel to submit a request.
             </div>
           ) : (
-            <form method="post" action={routes.survey.create.href()} mix={formContainerStyle}>
+            <form method="post" action={routes.requests.create.href()} mix={formContainerStyle}>
               <input type="hidden" name="_csrf" value={csrf} />
 
               {/* Vessel selection */}
@@ -289,6 +289,30 @@ export function NewSurveyRequestPage(handle: Handle<NewSurveyProps>) {
                     />
                     Damage / Occasional Inspection
                   </label>
+                  {(values?.survey_types ?? [])
+                    .filter(
+                      (code) =>
+                        ![
+                          'annual_hull',
+                          'annual_machinery',
+                          'docking',
+                          'intermediate',
+                          'special_survey',
+                          'ism_renewal',
+                          'damage_survey',
+                        ].includes(code),
+                    )
+                    .map((code) => (
+                      <label key={code} mix={checkboxLabelStyle}>
+                        <input
+                          type="checkbox"
+                          name="survey_types"
+                          value={code}
+                          defaultChecked={true}
+                        />
+                        {code}
+                      </label>
+                    ))}
                 </div>
               </div>
 

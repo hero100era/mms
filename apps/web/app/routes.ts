@@ -126,15 +126,17 @@ export const routes = route({
   ships: {
     index: get('/ships'),
     detail: get('/ships/:id'),
+    addCertificate: post('/ships/:id/certificates'),
+    addSurveyAudit: post('/ships/:id/survey-audits'),
   },
 
   // SLICE-01: the external survey request and the station triage queue.
-  survey: {
-    index: get('/surveys'),
-    new: get('/surveys/new'),
-    create: post('/surveys/create'),
-    detail: get('/surveys/:id'),
-    submit: post('/surveys/:id/submit'),
+  requests: {
+    index: get('/requests'),
+    new: get('/requests/new'),
+    create: post('/requests/create'),
+    detail: get('/requests/:id'),
+    submit: post('/requests/:id/submit'),
   },
   triage: {
     queue: get('/triage'),
