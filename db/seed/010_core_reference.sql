@@ -500,7 +500,6 @@ insert into core.survey_audit_catalog (
   ('CL-A', 'Classification - Annual Survey', 'Class Rules / IACS UR Z7 annual hull and machinery class survey', 'survey', 'CL', 'A', interval '1 year', interval '3 months', interval '3 months', false, true, true),
   ('CL-In', 'Classification - Intermediate Survey', 'Class Rules / IACS UR Z7 intermediate class survey (2nd or 3rd annual survey)', 'survey', 'CL', 'In', interval '5 years', interval '6 months', interval '6 months', false, true, true),
   ('CL-R', 'Classification - Special Survey (Renewal)', 'Class Rules / IACS UR Z7 5-year special hull and machinery class renewal survey', 'survey', 'CL', 'R', interval '5 years', interval '3 months', interval '0 days', false, true, true),
-  ('CL-It', 'Classification - Interim Survey', 'Interim Certificate of Class issuance or short-term class condition verification', 'survey', 'CL', 'It', null, null, null, false, false, false),
   ('CL-Ad', 'Classification - Occasional / Additional Survey', 'Occasional class survey for damage, repair, modification, or Condition of Class clearance', 'survey', 'CL', 'Ad', null, null, null, false, false, false),
   ('CL-O', 'Classification - Other Class Survey', 'Other non-routine classification survey or attendance', 'survey', 'CL', 'O', null, null, null, false, false, false),
 
@@ -590,4 +589,3 @@ insert into core.flag (code, name, fullname) values
 on conflict (code) do update set
   name = excluded.name,
   fullname = excluded.fullname;
-

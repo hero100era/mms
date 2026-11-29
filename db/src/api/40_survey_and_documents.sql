@@ -166,7 +166,8 @@ select
   sa.is_ordered,
   sa.is_active,
   sa.created_at,
-  sa.updated_at
+  sa.updated_at,
+  sac.is_periodical as survey_catalog_is_periodical
 from fleet.survey_audit sa
 left join core.survey_audit_catalog sac on sac.id = sa.survey_catalog_id
 left join core.survey_audit_status sas on sas.code = sa.schedule_status;
@@ -1051,7 +1052,9 @@ select code, name, description
 create view api.survey_audit_catalog
 with (security_invoker = true)
 as
-select id, code, name, item_kind, description
+select id, code, name, item_kind, description,
+       certificate_type_code, survey_audit_type_code,
+       is_statutory, is_mandatory, is_periodical
   from core.survey_audit_catalog
  where is_active is true
  order by item_kind, name, code;

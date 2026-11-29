@@ -173,6 +173,7 @@ export interface ShipSurveyAuditRow {
   is_active: boolean
   created_at: string
   updated_at: string
+  survey_catalog_is_periodical: boolean | null
 }
 
 export interface ShipFindingCommentRow {
@@ -567,8 +568,13 @@ export interface SurveyAuditCatalogRow {
   id: number
   code: string
   name: string
-  item_kind: 'SURVEY' | 'AUDIT'
+  item_kind: 'survey' | 'audit' | 'doc'
   description: string | null
+  certificate_type_code: string | null
+  survey_audit_type_code: string | null
+  is_statutory: boolean
+  is_mandatory: boolean
+  is_periodical: boolean
 }
 
 export interface SurveyAuditStatusRow {

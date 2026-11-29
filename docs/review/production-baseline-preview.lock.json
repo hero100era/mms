@@ -104,5 +104,6 @@
   "20261127T104258Z_refactor-fleet-ship-consolidation": "a5fbbeb64a9ad0413821e4b57ce1c3d307a837310d8a9c5db858f846b1ab5fe3",
   "20261127T104555Z_refactor-fleet-register-and-qual": "1087d33db5a0629bd0909b73702a54c9f8693b9fb3ca5b9cc8d190934856c9e9",
   "20261128T132314Z_remediate-db-security-scope-and-constraints": "2c4d20944094aaee29757c55e491e4a1e9d87b09f9a42875f78d648f3f74cc5f",
-  "20261129T020053Z_ship-certificate-and-schedule-creation": "d47b4e7556671d31aa3805d335140fa30ab4b16f1c175c81fffe0742a86c8694"
+  "20261129T020053Z_ship-certificate-and-schedule-creation": "d47b4e7556671d31aa3805d335140fa30ab4b16f1c175c81fffe0742a86c8694",
+  "20261129T091927Z_expose-catalog-periodical-columns": "e6b42264c67ed4fbb4df6c5489c9088ad0097fe64311d9a7144038df3d9f9df4"
 }

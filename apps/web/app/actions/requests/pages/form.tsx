@@ -14,6 +14,7 @@ import {
   secondaryLinkButtonStyle,
 } from '../../theme.ts'
 import { routes } from '../../../routes.ts'
+import { ShipSurveySelector } from '../public/ship-survey-selector.tsx'
 import type { NewSurveyProps } from '../types.ts'
 
 const warningBannerStyle = css({
@@ -39,16 +40,6 @@ const hintTextStyle = css({ color: 'var(--muted)', display: 'block', marginTop: 
 const portGridStyle = css({ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr', gap: '0.75rem', marginBottom: '1.25rem' })
 const textInputStyle = css(inputChrome)
 const datesGridStyle = css({ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '1.25rem' })
-const surveyTypesContainerStyle = css({
-  marginBottom: '1.25rem',
-  padding: '1rem',
-  backgroundColor: 'var(--panel-subtle)',
-  border: '1px solid var(--line)',
-  borderRadius: '8px',
-})
-const surveyTypesLabelStyle = css({ display: 'block', fontWeight: 600, marginBottom: '0.5rem' })
-const surveyTypesGridStyle = css({ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(14rem, 1fr))', gap: '0.5rem' })
-const checkboxLabelStyle = css({ display: 'flex', alignItems: 'center', gap: '0.45rem' })
 const agentSectionStyle = css({
   marginBottom: '1.5rem',
   padding: '1rem',
@@ -66,7 +57,16 @@ const submitButtonStyle = primaryLinkButtonStyle
 
 export function NewSurveyRequestPage(handle: Handle<NewSurveyProps>) {
   return () => {
-    let { csrf, ships, stations, orgs, error, values } = handle.props
+    let {
+      csrf,
+      ships,
+      stations,
+      orgs,
+      periodicalByShip,
+      nonPeriodicalSurveys,
+      error,
+      values,
+    } = handle.props
 
     return (
       <Document title="Create Survey Request">
@@ -100,20 +100,14 @@ export function NewSurveyRequestPage(handle: Handle<NewSurveyProps>) {
             <form method="post" action={routes.requests.create.href()} mix={formContainerStyle}>
               <input type="hidden" name="_csrf" value={csrf} />
 
-              {/* Vessel selection */}
-              <div mix={formGroupStyle}>
-                <label mix={fieldLabelStyle}>
-                  Vessel *
-                </label>
-                <select name="ship_id" required mix={selectFieldStyle}>
-                  <option value="">-- Select Vessel --</option>
-                  {ships.map((s) => (
-                    <option key={s.id} value={s.id} selected={values?.ship_id === s.id}>
-                      {s.name} (IMO {s.imo_number}) &mdash; {s.type_iacs_name ?? s.type_iacs}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {/* Vessel selection & dynamic Requested Survey Types */}
+              <ShipSurveySelector
+                ships={ships}
+                initialShipId={values?.ship_id}
+                initialSurveyTypes={values?.survey_types}
+                periodicalByShip={periodicalByShip}
+                nonPeriodicalSurveys={nonPeriodicalSurveys}
+              />
 
               {/* Organization (if multiple) */}
               {orgs.length > 1 ? (
@@ -217,102 +211,6 @@ export function NewSurveyRequestPage(handle: Handle<NewSurveyProps>) {
                     required
                     mix={textInputStyle}
                   />
-                </div>
-              </div>
-
-              {/* Survey types checkboxes */}
-              <div mix={surveyTypesContainerStyle}>
-                <label mix={surveyTypesLabelStyle}>
-                  Requested Survey Types *
-                </label>
-                <div mix={surveyTypesGridStyle}>
-                  <label mix={checkboxLabelStyle}>
-                    <input
-                      type="checkbox"
-                      name="survey_types"
-                      value="annual_hull"
-                      defaultChecked={values?.survey_types ? values.survey_types.includes('annual_hull') : true}
-                    />
-                    Annual Hull Survey
-                  </label>
-                  <label mix={checkboxLabelStyle}>
-                    <input
-                      type="checkbox"
-                      name="survey_types"
-                      value="annual_machinery"
-                      defaultChecked={values?.survey_types ? values.survey_types.includes('annual_machinery') : true}
-                    />
-                    Annual Machinery Survey
-                  </label>
-                  <label mix={checkboxLabelStyle}>
-                    <input
-                      type="checkbox"
-                      name="survey_types"
-                      value="docking"
-                      defaultChecked={values?.survey_types ? values.survey_types.includes('docking') : false}
-                    />
-                    Docking Survey / Drydock
-                  </label>
-                  <label mix={checkboxLabelStyle}>
-                    <input
-                      type="checkbox"
-                      name="survey_types"
-                      value="intermediate"
-                      defaultChecked={values?.survey_types ? values.survey_types.includes('intermediate') : false}
-                    />
-                    Intermediate Class Survey
-                  </label>
-                  <label mix={checkboxLabelStyle}>
-                    <input
-                      type="checkbox"
-                      name="survey_types"
-                      value="special_survey"
-                      defaultChecked={values?.survey_types ? values.survey_types.includes('special_survey') : false}
-                    />
-                    Special Class Renewal
-                  </label>
-                  <label mix={checkboxLabelStyle}>
-                    <input
-                      type="checkbox"
-                      name="survey_types"
-                      value="ism_renewal"
-                      defaultChecked={values?.survey_types ? values.survey_types.includes('ism_renewal') : false}
-                    />
-                    ISM Code Verification / Renewal
-                  </label>
-                  <label mix={checkboxLabelStyle}>
-                    <input
-                      type="checkbox"
-                      name="survey_types"
-                      value="damage_survey"
-                      defaultChecked={values?.survey_types ? values.survey_types.includes('damage_survey') : false}
-                    />
-                    Damage / Occasional Inspection
-                  </label>
-                  {(values?.survey_types ?? [])
-                    .filter(
-                      (code) =>
-                        ![
-                          'annual_hull',
-                          'annual_machinery',
-                          'docking',
-                          'intermediate',
-                          'special_survey',
-                          'ism_renewal',
-                          'damage_survey',
-                        ].includes(code),
-                    )
-                    .map((code) => (
-                      <label key={code} mix={checkboxLabelStyle}>
-                        <input
-                          type="checkbox"
-                          name="survey_types"
-                          value={code}
-                          defaultChecked={true}
-                        />
-                        {code}
-                      </label>
-                    ))}
                 </div>
               </div>
 

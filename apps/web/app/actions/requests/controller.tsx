@@ -41,7 +41,13 @@ export default createController(routes.requests, {
       let auth = requireAuth(context)
 
       let client = getPgrst(context)
-      let [ships, stations, orgs] = await loadSurveyFormLookups(client)
+      let {
+        ships,
+        stations,
+        orgs,
+        periodicalByShip,
+        nonPeriodicalSurveys,
+      } = await loadSurveyFormLookups(client)
 
       let url = context.url ?? new URL(context.request.url)
       let shipId = parseUuidOrNull(url.searchParams.get('ship_id')) ?? undefined
@@ -66,6 +72,8 @@ export default createController(routes.requests, {
           ships={ships || []}
           stations={stations || []}
           orgs={orgs || []}
+          periodicalByShip={periodicalByShip}
+          nonPeriodicalSurveys={nonPeriodicalSurveys}
           values={initialValues}
         />,
       )
@@ -117,6 +125,23 @@ export default createController(routes.requests, {
         let scopeDescription = validateOptionalString(rawScopeDescription, 'scope_description')
         let submitAction = validateOptionalString(rawSubmitAction, 'submit_action')
         let surveyTypes = rawSurveyTypes
+        if (surveyTypes.length === 0) {
+          throw new ValidationError({ survey_types: 'survey_types_required' })
+        }
+
+        let lookups = await loadSurveyFormLookups(client)
+        if (lookups.ships.some((s) => s.id === shipId)) {
+          let allowedCodes = new Set<string>([
+            ...lookups.nonPeriodicalSurveys.map((item) => item.code),
+            ...(lookups.periodicalByShip[shipId] ?? []).map((item) => item.code),
+          ])
+          let invalidCode = surveyTypes.find((code) => !allowedCodes.has(code))
+          if (invalidCode) {
+            throw new ValidationError({
+              survey_types: `Survey type "${invalidCode}" is not eligible for this vessel`,
+            })
+          }
+        }
 
         let arrivalDate = rawEstimatedArrival
           ? new Date(rawEstimatedArrival)
@@ -139,7 +164,7 @@ export default createController(routes.requests, {
 
         let orgId = rawOrgId ? validateUuid(rawOrgId, 'org_id') : null
         if (!orgId) {
-          let orgs = await client.select('organizations', { limit: '1' })
+          let orgs = lookups.orgs
           if (orgs && orgs.length > 0) {
             orgId = orgs[0].id
           }
@@ -179,7 +204,13 @@ export default createController(routes.requests, {
           return forbiddenResponse(context, 'Forbidden')
         }
 
-        let [ships, stations, orgs] = await loadSurveyFormLookups(client)
+        let {
+          ships,
+          stations,
+          orgs,
+          periodicalByShip,
+          nonPeriodicalSurveys,
+        } = await loadSurveyFormLookups(client)
 
         return render(
           context,
@@ -188,6 +219,8 @@ export default createController(routes.requests, {
             ships={ships || []}
             stations={stations || []}
             orgs={orgs || []}
+            periodicalByShip={periodicalByShip}
+            nonPeriodicalSurveys={nonPeriodicalSurveys}
             values={{
               ship_id: rawShipId,
               org_id: rawOrgId,
@@ -203,7 +236,11 @@ export default createController(routes.requests, {
               agent_email: rawAgentEmail ?? undefined,
               agent_phone: rawAgentPhone ?? undefined,
             }}
-            error={safeActionError(error, 'Failed to create survey request')}
+            error={
+              error instanceof ValidationError
+                ? Object.values(error.fields)[0] ?? error.message
+                : safeActionError(error, 'Failed to create survey request')
+            }
           />,
           { status: 422 },
         )

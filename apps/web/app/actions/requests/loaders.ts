@@ -1,4 +1,10 @@
-import type { PgrstClient } from '@mms/pgrst-client'
+import type {
+  PgrstClient,
+  ShipSurveyAuditRow,
+  SurveyAuditCatalogRow,
+} from '@mms/pgrst-client'
+import { evaluateSurveyScheduleWindow, formatDate } from '../ships/presenters.ts'
+import type { NonPeriodicalCatalogOption, PeriodicalScheduleOption } from './types.ts'
 
 export interface SurveyDetailResult {
   request: any
@@ -74,18 +80,100 @@ export async function loadSurveyDetail(
   }
 }
 
-export async function loadSurveyFormLookups(
-  client: PgrstClient,
-): Promise<[any[], any[], any[]]> {
-  let [ships, stations, orgs] = await Promise.all([
+export function buildSurveyTypeOptions(
+  shipSurveyAudits: ShipSurveyAuditRow[],
+  catalogSurveys: SurveyAuditCatalogRow[],
+  now: Date = new Date(),
+): {
+  periodicalByShip: Record<string, PeriodicalScheduleOption[]>
+  nonPeriodicalSurveys: NonPeriodicalCatalogOption[]
+} {
+  let periodicalByShip: Record<string, PeriodicalScheduleOption[]> = {}
+  let seenByShip = new Map<string, Set<string>>()
+
+  for (let sa of shipSurveyAudits) {
+    if (!sa.ship_id || sa.is_active === false) continue
+    if (sa.item_kind === 'audit' || sa.item_kind === 'doc') continue
+    if (sa.survey_catalog_is_periodical === false) continue
+    if (!sa.next_due_date || (!sa.range_from_date && !sa.range_to_date)) continue
+
+    let win = evaluateSurveyScheduleWindow(sa, now)
+    if (!win.requestable || win.tone === 'neutral') continue
+
+    let code = (sa.survey_catalog_code ?? sa.description).trim().slice(0, 64)
+    if (!code) continue
+
+    let seen = seenByShip.get(sa.ship_id)
+    if (!seen) {
+      seen = new Set<string>()
+      seenByShip.set(sa.ship_id, seen)
+    }
+    if (seen.has(code)) continue
+    seen.add(code)
+
+    let list = periodicalByShip[sa.ship_id] ?? []
+    list.push({
+      id: sa.id,
+      shipId: sa.ship_id,
+      code,
+      description: sa.description,
+      nextDueDate: formatDate(sa.next_due_date),
+      rangeFromDate: sa.range_from_date ? formatDate(sa.range_from_date) : null,
+      rangeToDate: sa.range_to_date ? formatDate(sa.range_to_date) : null,
+      statusLabel: win.label,
+      tone: win.tone,
+    })
+    periodicalByShip[sa.ship_id] = list
+  }
+
+  let nonPeriodicalSurveys: NonPeriodicalCatalogOption[] = catalogSurveys
+    .filter((item) => item.item_kind === 'survey' && item.is_periodical === false)
+    .map((item) => ({
+      id: item.id,
+      code: item.code,
+      name: item.name,
+      description: item.description,
+    }))
+
+  return { periodicalByShip, nonPeriodicalSurveys }
+}
+
+export async function loadSurveyFormLookups(client: PgrstClient) {
+  let [ships, stations, orgs, catalogSurveys, shipSurveyAudits] = await Promise.all([
     client.select('ships', { order: 'name.asc' }).catch(() => []),
-    client.select('org_units', {
-      unit_type: 'eq.station',
-      active: 'eq.true',
-      order: 'name.asc',
-    }).catch(() => []),
+    client
+      .select('org_units', {
+        unit_type: 'eq.station',
+        active: 'eq.true',
+        order: 'name.asc',
+      })
+      .catch(() => []),
     client.select('organizations', { order: 'name.asc' }).catch(() => []),
+    client
+      .select('survey_audit_catalog', {
+        item_kind: 'eq.survey',
+        is_periodical: 'eq.false',
+        order: 'name.asc,code.asc',
+      })
+      .catch(() => []),
+    client
+      .select('ship_survey_audits', {
+        is_active: 'eq.true',
+        order: 'next_due_date.asc',
+      })
+      .catch(() => []),
   ])
 
-  return [ships ?? [], stations ?? [], orgs ?? []]
+  let { periodicalByShip, nonPeriodicalSurveys } = buildSurveyTypeOptions(
+    shipSurveyAudits ?? [],
+    catalogSurveys ?? [],
+  )
+
+  return {
+    ships: ships ?? [],
+    stations: stations ?? [],
+    orgs: orgs ?? [],
+    periodicalByShip,
+    nonPeriodicalSurveys,
+  }
 }

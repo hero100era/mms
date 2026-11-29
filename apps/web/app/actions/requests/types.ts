@@ -23,11 +23,32 @@ export type SurveyListProps = {
   error?: string
 }
 
+export interface PeriodicalScheduleOption {
+  id: string
+  shipId: string
+  code: string
+  description: string
+  nextDueDate: string
+  rangeFromDate: string | null
+  rangeToDate: string | null
+  statusLabel: string
+  tone: 'danger' | 'warn' | 'info'
+}
+
+export interface NonPeriodicalCatalogOption {
+  id: number
+  code: string
+  name: string
+  description: string | null
+}
+
 export type NewSurveyProps = {
   csrf: string
   ships: ShipItem[]
   stations: StationItem[]
   orgs: OrgItem[]
+  periodicalByShip: Record<string, PeriodicalScheduleOption[]>
+  nonPeriodicalSurveys: NonPeriodicalCatalogOption[]
   error?: string
   values?: {
     ship_id?: string

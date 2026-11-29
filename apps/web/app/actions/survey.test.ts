@@ -115,6 +115,7 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
       [orgAId, orgBId],
     )
     await adminPool.query(`delete from survey.survey_request where org_id in ($1, $2)`, [orgAId, orgBId])
+    await adminPool.query(`delete from fleet.survey_audit where ship_id in ($1, $2)`, [shipAId, shipBId])
     await adminPool.query(`delete from fleet.ship_party where ship_id in ($1, $2)`, [shipAId, shipBId])
     await adminPool.query(`delete from fleet.ship where id in ($1, $2)`, [shipAId, shipBId])
     await adminPool.query(`delete from iam.app_user where id = any($1::uuid[])`, [testUserIds])
@@ -139,6 +140,18 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
         ('${shipAId}', '${orgAId}', 'registered_owner', tstzrange(now() - interval '1 year', null)),
         ('${shipBId}', '${orgBId}', 'registered_owner', tstzrange(now() - interval '1 year', null))
       on conflict do nothing;
+
+      insert into fleet.survey_audit (
+        ship_id, survey_catalog_id, description, last_held_date, place_held,
+        next_due_date, range_from_date, range_to_date, schedule_status, is_active
+      )
+      select '${shipAId}'::uuid, id, name, current_date - 350, 'Shanghai',
+             current_date + 15, current_date - 15, current_date + 45, 'D', true
+        from core.survey_audit_catalog where code = 'CL-A'
+      union all
+      select '${shipAId}'::uuid, id, name, current_date - 60, 'Singapore',
+             current_date + 150, current_date + 120, current_date + 180, 'B', true
+        from core.survey_audit_catalog where code = 'SC-R';
     `)
 
     // 5. Seed Users
@@ -307,6 +320,7 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
         [orgAId, orgBId],
       )
       await adminPool.query(`delete from survey.survey_request where org_id in ($1, $2)`, [orgAId, orgBId])
+      await adminPool.query(`delete from fleet.survey_audit where ship_id in ($1, $2)`, [shipAId, shipBId])
       await adminPool.query(`delete from fleet.ship_party where ship_id in ($1, $2)`, [shipAId, shipBId])
       await adminPool.query(`delete from fleet.ship where id in ($1, $2)`, [shipAId, shipBId])
       await adminPool.query(`delete from iam.app_user where id = any($1::uuid[])`, [testUserIds])
@@ -373,6 +387,20 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
     let pageHtml = await newPageRes.text()
     assert.ok(pageHtml.includes('MV Acme Horizon'), 'lists eligible fleet vessel')
     assert.ok(pageHtml.includes('Shanghai Station'), 'lists active attending station')
+    assert.ok(pageHtml.includes('value="CL-A"'), 'includes scheduled periodical survey with due date & window')
+    assert.ok(
+      /<input[^>]*value="CL-A"[^>]*checked/i.test(pageHtml),
+      'periodical survey in window/due/overdue is checked by default',
+    )
+    assert.ok(pageHtml.includes('value="CL-I"'), 'includes non-periodical catalog survey')
+    assert.ok(
+      !/<input[^>]*value="CL-I"[^>]*checked/i.test(pageHtml),
+      'non-periodical catalog survey is not checked by default',
+    )
+    assert.ok(pageHtml.includes('+ Add Non-Periodical Surveys'), 'renders collapsible add toggle for non-periodical surveys')
+    assert.ok(!/<details\b[^>]*\bopen\b/i.test(pageHtml), 'non-periodical surveys section starts collapsed by default')
+    assert.ok(!pageHtml.includes('value="SC-R"'), 'excludes future scheduled periodical survey outside window')
+    assert.ok(!pageHtml.includes('value="SC-A"'), 'excludes unscheduled periodical catalog survey')
 
     let form = new FormData()
     form.set('_csrf', userA.csrf)
@@ -384,8 +412,8 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
     form.set('port_code', 'CNSHA')
     form.set('estimated_arrival', new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 16))
     form.set('estimated_departure', new Date(Date.now() + 8 * 86400000).toISOString().slice(0, 16))
-    form.append('survey_types', 'annual_hull')
-    form.append('survey_types', 'annual_machinery')
+    form.append('survey_types', 'CL-A')
+    form.append('survey_types', 'CL-I')
     form.set('scope_description', 'Annual class surveys and intermediate drydock inspection.')
     form.set('agent_name', 'Oceanic Port Services')
     form.set('agent_email', 'ops.sha@oceanic.example.com')
@@ -412,7 +440,7 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
     assert.equal(r.ship_id, shipAId)
     assert.equal(r.org_id, orgAId)
     assert.equal(r.office_unit_id, shaStationId)
-    assert.deepEqual(r.survey_types, ['annual_hull', 'annual_machinery'])
+    assert.deepEqual(r.survey_types, ['CL-A', 'CL-I'])
 
     // Verify Audit Event
     let eventRes = await adminPool.query(
@@ -506,7 +534,7 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
     fakeCreateForm.set('office_unit_id', shaStationId)
     fakeCreateForm.set('port_name', 'Port of Shanghai')
     fakeCreateForm.set('port_country', 'CN')
-    fakeCreateForm.append('survey_types', 'annual_hull')
+    fakeCreateForm.append('survey_types', 'CL-I')
     fakeCreateForm.set('submit_action', 'draft')
 
     let fakeCreateRes = await router.fetch(new URL(routes.requests.create.href(), 'http://localhost'), {
@@ -1039,7 +1067,7 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
     form.set('port_code', 'CNSHA')
     form.set('estimated_arrival', new Date(Date.now() + 10 * 86400000).toISOString().slice(0, 16))
     form.set('estimated_departure', new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 16))
-    form.append('survey_types', 'docking')
+    form.append('survey_types', 'CL-Ad')
     form.set('scope_description', 'Emergency drydock inspection following minor hull abrasion')
     form.set('submit_action', 'submit') // Single-step create & submit
 
@@ -1131,7 +1159,27 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
     let emptyHtml = await emptyTypeRes.text()
     assert.ok(emptyHtml.includes('survey_types_required') || emptyHtml.includes('Failed to create'), 'displays constraint error')
 
-    // 2. Triage queue with invalid statusFilter parameter
+    // 2. Rejects periodical survey type not eligible/in-window on this vessel's schedule
+    let unscheduledForm = new FormData()
+    unscheduledForm.set('_csrf', userA.csrf)
+    unscheduledForm.set('ship_id', shipAId)
+    unscheduledForm.set('org_id', orgAId)
+    unscheduledForm.set('office_unit_id', shaStationId)
+    unscheduledForm.set('port_name', 'Port of Shanghai')
+    unscheduledForm.set('port_country', 'CN')
+    unscheduledForm.set('estimated_arrival', new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 16))
+    unscheduledForm.set('estimated_departure', new Date(Date.now() + 8 * 86400000).toISOString().slice(0, 16))
+    unscheduledForm.append('survey_types', 'SC-R')
+    let unscheduledRes = await router.fetch(new URL(routes.requests.create.href(), 'http://localhost'), {
+      method: 'POST',
+      headers: { cookie: userA.cookie },
+      body: unscheduledForm,
+    })
+    assert.equal(unscheduledRes.status, 422, 'out-of-window / unscheduled periodical survey type must be rejected')
+    let unscheduledHtml = await unscheduledRes.text()
+    assert.ok(unscheduledHtml.includes('not eligible for this vessel'))
+
+    // 3. Triage queue with invalid statusFilter parameter
     let filterRes = await router.fetch(
       new URL(routes.triage.queue.href() + '?status=invalid_status_injection', 'http://localhost'),
       {
