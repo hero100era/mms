@@ -18,16 +18,61 @@ import {
 } from '../errors.ts'
 import { parseUuidOrNull } from '../utils.ts'
 import { optionalText, optionalUuid, requireText, ValidationError } from '../validation.ts'
-import { loadShipDetail, loadShipScheduleLookups, loadShipsList } from './loaders.ts'
+import { loadShipDetail, loadShipRegistrationLookups, loadShipScheduleLookups, loadShipsList } from './loaders.ts'
 import { ShipDetailPage } from './pages/detail.tsx'
 import { ShipsListPage } from './pages/list.tsx'
+import { ShipRegisterPage } from './pages/register.tsx'
+import { PARTY_ROLE_LABELS } from './presenters.ts'
+import type { ShipPartyAffiliationInput, ShipRegisterFormValues } from './types.ts'
 
-const SCHEDULE_MANAGER_ROLES = new Set([
+const FLEET_MANAGER_ROLES = new Set([
   'int_surveyor',
   'int_auditor',
   'int_coordinator',
   'int_manager',
 ])
+
+const ALLOWED_PARTY_ROLES = new Set(Object.keys(PARTY_ROLE_LABELS))
+
+function extractRawPartyAffiliations(formData: FormData): ShipPartyAffiliationInput[] {
+  let orgEntries = formData.getAll('party_org_id')
+  let roleEntries = formData.getAll('party_role')
+  let count = Math.max(orgEntries.length, roleEntries.length)
+  let raw: ShipPartyAffiliationInput[] = []
+  for (let i = 0; i < count; i++) {
+    let rawOrg = orgEntries[i]
+    let rawRole = roleEntries[i]
+    let orgVal = typeof rawOrg === 'string' ? rawOrg.trim() : ''
+    let roleVal = typeof rawRole === 'string' ? rawRole.trim() : 'registered_owner'
+    raw.push({
+      org_id: orgVal.slice(0, 64),
+      party_role: (roleVal || 'registered_owner').slice(0, 40),
+    })
+  }
+  return raw
+}
+
+function validatePartyAffiliations(raw: ShipPartyAffiliationInput[]): ShipPartyAffiliationInput[] {
+  let parsed: ShipPartyAffiliationInput[] = []
+  let seen = new Set<string>()
+  for (let item of raw) {
+    if (!item.org_id) continue
+    let orgUuid = parseUuidOrNull(item.org_id)
+    if (!orgUuid) {
+      throw new ValidationError({ parties: 'Each selected client organization must be valid.' })
+    }
+    if (!ALLOWED_PARTY_ROLES.has(item.party_role)) {
+      throw new ValidationError({ parties: 'Invalid organization party role.' })
+    }
+    let key = `${orgUuid}:${item.party_role}`
+    if (seen.has(key)) {
+      throw new ValidationError({ parties: 'Each organization and role pair may only be added once.' })
+    }
+    seen.add(key)
+    parsed.push({ org_id: orgUuid, party_role: item.party_role })
+  }
+  return parsed
+}
 
 const SURVEY_REQUEST_ROLES = new Set([
   'ext_user',
@@ -134,6 +179,152 @@ export default createController(routes.ships, {
       )
     },
 
+    async new(context) {
+      let auth = requireAuth(context)
+      if (!FLEET_MANAGER_ROLES.has(auth.activeRole)) {
+        return forbiddenResponse(context, 'Only authorized operational staff can register vessels')
+      }
+
+      let client = getPgrst(context)
+      let lookups = await loadShipRegistrationLookups(client)
+      return render(
+        context,
+        <ShipRegisterPage
+          csrf={getCsrfToken(context)}
+          lookups={lookups}
+        />,
+      )
+    },
+
+    async create(context) {
+      let auth = requireAuth(context)
+      if (!FLEET_MANAGER_ROLES.has(auth.activeRole)) {
+        return forbiddenResponse(context, 'Only authorized operational staff can register vessels')
+      }
+
+      let client = getPgrst(context)
+      let values: ShipRegisterFormValues = {}
+      try {
+        let formData = (await context.get(FormData)) as FormData
+        let rawParties = extractRawPartyAffiliations(formData)
+        values = {
+          name: optionalText(formData, 'name', 200) ?? '',
+          imo_number: optionalText(formData, 'imo_number', 20) ?? '',
+          flag_code: optionalText(formData, 'flag_code', 3) ?? 'PA',
+          type_iacs: optionalText(formData, 'type_iacs', 2) ?? 'BC',
+          type_mms: optionalText(formData, 'type_mms', 2) ?? 'OC',
+          status: optionalText(formData, 'status', 20) ?? 'in_service',
+          administration_type: optionalText(formData, 'administration_type', 2) ?? 'C',
+          classed_by: optionalText(formData, 'classed_by', 20) ?? '',
+          class_status: optionalText(formData, 'class_status', 2) ?? '',
+          main_class: optionalText(formData, 'main_class', 30) ?? '',
+          gross_tonnage: optionalText(formData, 'gross_tonnage', 20) ?? '',
+          deadweight: optionalText(formData, 'deadweight', 20) ?? '',
+          build_year: optionalText(formData, 'build_year', 10) ?? '',
+          port_of_registry: optionalText(formData, 'port_of_registry', 50) ?? '',
+          call_sign: optionalText(formData, 'call_sign', 10) ?? '',
+          mmsi_number: optionalText(formData, 'mmsi_number', 10) ?? '',
+          responsible_mts_unit_id: optionalText(formData, 'responsible_mts_unit_id', 64) ?? '',
+          parties: rawParties,
+        }
+
+        let name = requireText(formData, 'name', { maxLength: 200 })
+        let imoNumber = requireText(formData, 'imo_number', { maxLength: 20 })
+        if (!/^[0-9]{7}$/.test(imoNumber)) {
+          throw new ValidationError({ imo_number: 'IMO number must be exactly 7 digits.' })
+        }
+
+        let grossTonnage: number | null = null
+        if (values.gross_tonnage) {
+          let parsed = Number(values.gross_tonnage)
+          if (!Number.isFinite(parsed) || parsed <= 0) {
+            throw new ValidationError({ gross_tonnage: 'Gross tonnage must be greater than 0.' })
+          }
+          grossTonnage = parsed
+        }
+
+        let deadweight: number | null = null
+        if (values.deadweight) {
+          let parsed = Number(values.deadweight)
+          if (!Number.isInteger(parsed) || parsed <= 0) {
+            throw new ValidationError({ deadweight: 'Deadweight must be a positive whole number.' })
+          }
+          deadweight = parsed
+        }
+
+        let buildYear: number | null = null
+        if (values.build_year) {
+          let parsed = Number(values.build_year)
+          if (!Number.isInteger(parsed) || parsed < 1900 || parsed > 2100) {
+            throw new ValidationError({ build_year: 'Build year must be between 1900 and 2100.' })
+          }
+          buildYear = parsed
+        }
+
+        let responsibleMtsUnitId = optionalUuid(formData, 'responsible_mts_unit_id')
+        let parties = validatePartyAffiliations(rawParties)
+
+        let shipId = await client.rpc('ship_create', {
+          p_imo_number: imoNumber,
+          p_name: name,
+          p_flag_code: values.flag_code,
+          p_type_iacs: values.type_iacs,
+          p_type_mms: values.type_mms,
+          p_status: values.status,
+          p_administration_type: values.administration_type,
+          p_classed_by: values.classed_by || null,
+          p_class_status: values.class_status || null,
+          p_main_class: values.main_class || null,
+          p_gross_tonnage: grossTonnage,
+          p_deadweight: deadweight,
+          p_build_year: buildYear,
+          p_port_of_registry: values.port_of_registry || null,
+          p_call_sign: values.call_sign || null,
+          p_mmsi_number: values.mmsi_number || null,
+          p_responsible_mts_unit_id: responsibleMtsUnitId,
+          p_parties: parties,
+        })
+
+        if (isJsonOrProblemRequest(context.request)) {
+          return Response.json({ id: shipId }, { status: 201, headers: { 'Cache-Control': 'no-store' } })
+        }
+        return redirect(
+          `${routes.ships.detail.href({ id: shipId })}?message=${encodeURIComponent('Vessel registered in fleet database.')}`,
+        )
+      } catch (err) {
+        if (isJsonOrProblemRequest(context.request)) {
+          return actionProblemResponse(context, err)
+        }
+        let kind = classifyActionError(err)
+        if (kind === 'privilege') {
+          return forbiddenResponse(context, 'Forbidden')
+        }
+        let status = err instanceof ValidationError ? 400 : kind === 'conflict' ? 409 : 422
+        let rawMsg = typeof (err as { message?: unknown })?.message === 'string'
+          ? (err as { message: string }).message
+          : ''
+        let errMsg =
+          err instanceof ValidationError
+            ? Object.values(err.fields)[0] ?? err.message
+            : rawMsg.includes('duplicate_ship_party')
+              ? 'Each organization and role pair may only be added once.'
+              : rawMsg.includes('imo_number_already_exists') || kind === 'conflict'
+                ? 'A vessel with this IMO number is already registered.'
+                : safeActionError(err, 'Unable to register vessel.')
+        let lookups = await loadShipRegistrationLookups(client)
+        return render(
+          context,
+          <ShipRegisterPage
+            csrf={getCsrfToken(context as any)}
+            lookups={lookups}
+            error={errMsg}
+            values={values}
+          />,
+          { status },
+        )
+      }
+    },
+
     async detail(context) {
       let auth = requireAuth(context)
 
@@ -168,7 +359,7 @@ export default createController(routes.ships, {
         return Response.json(detail, { headers: { 'Cache-Control': 'no-store' } })
       }
 
-      let canManageSchedule = SCHEDULE_MANAGER_ROLES.has(auth.activeRole)
+      let canManageSchedule = FLEET_MANAGER_ROLES.has(auth.activeRole)
       let canRequestSurvey = SURVEY_REQUEST_ROLES.has(auth.activeRole)
       let lookups = canManageSchedule ? await loadShipScheduleLookups(client) : undefined
       let url = context.url ?? new URL(context.request.url)
@@ -201,7 +392,7 @@ export default createController(routes.ships, {
 
     async addCertificate(context) {
       let auth = requireAuth(context)
-      if (!SCHEDULE_MANAGER_ROLES.has(auth.activeRole)) {
+      if (!FLEET_MANAGER_ROLES.has(auth.activeRole)) {
         return forbiddenResponse(context, 'Only authorized operational staff can add vessel certificates')
       }
 
@@ -268,7 +459,7 @@ export default createController(routes.ships, {
 
     async addSurveyAudit(context) {
       let auth = requireAuth(context)
-      if (!SCHEDULE_MANAGER_ROLES.has(auth.activeRole)) {
+      if (!FLEET_MANAGER_ROLES.has(auth.activeRole)) {
         return forbiddenResponse(
           context,
           'Only authorized operational staff can add survey & audit schedule items',

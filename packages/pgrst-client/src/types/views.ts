@@ -575,9 +575,38 @@ export interface SurveyAuditCatalogRow {
   is_statutory: boolean
   is_mandatory: boolean
   is_periodical: boolean
+  window_before: string | null
+  window_after: string | null
+  has_window_period: boolean
 }
 
 export interface SurveyAuditStatusRow {
+  code: string
+  name: string
+}
+
+export interface FlagRow {
+  code: string
+  name: string
+  fullname: string
+}
+
+export interface VesselTypeRow {
+  code: string
+  name: string
+}
+
+export interface ShipStatusRow {
+  code: string
+  name: string
+}
+
+export interface AdministrationTypeRow {
+  code: string
+  name: string
+}
+
+export interface ClassStatusRow {
   code: string
   name: string
 }
@@ -601,6 +630,12 @@ export interface ApiViews {
   certificate_internal_categories: CertificateInternalCategoryRow
   survey_audit_catalog: SurveyAuditCatalogRow
   survey_audit_statuses: SurveyAuditStatusRow
+  flags: FlagRow
+  vessel_types_iacs: VesselTypeRow
+  vessel_types_mms: VesselTypeRow
+  ship_statuses: ShipStatusRow
+  administration_types: AdministrationTypeRow
+  class_statuses: ClassStatusRow
   org_units: OrgUnitRow
   org_unit_hierarchy: OrgUnitHierarchyRow
   org_chart_nodes: OrgChartNodeRow

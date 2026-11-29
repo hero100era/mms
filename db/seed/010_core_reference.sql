@@ -130,6 +130,7 @@ insert into audit_trail.event_type (code, description, regulated, reason_require
   ('core.upload.failed', 'Upload failed or was abandoned before becoming a document', true, false, 'RC-4'),
   ('core.document.promoted', 'Quarantined clean document version promoted to permanent storage', true, false, 'RC-4'),
   ('fleet.ship.status_changed', 'Vessel service status changed', true, true, 'RC-3'),
+  ('fleet.ship.registered', 'Vessel registered in fleet database', true, false, 'RC-3'),
   ('fleet.certificate.created', 'Vessel certificate recorded', true, false, 'RC-3'),
   ('fleet.survey_audit.created', 'Vessel survey or audit schedule recorded', true, false, 'RC-3')
 on conflict (code) do update

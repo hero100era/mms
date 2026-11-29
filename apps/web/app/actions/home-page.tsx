@@ -61,6 +61,7 @@ const ROLE_NAV: Record<string, NavItem[]> = {
   ],
   int_coordinator: [
     { href: routes.ships.index.href(), label: 'Fleet vessels', description: 'Vessel register and particulars' },
+    { href: routes.ships.new.href(), label: 'Register ship', description: 'Register a new vessel in the fleet database' },
     { href: routes.requests.index.href(), label: 'Survey requests', description: 'Requests in your scope' },
     { href: routes.requests.new.href(), label: 'New survey request', description: 'Create a survey request in your station' },
     { href: routes.triage.queue.href(), label: 'Triage queue', description: 'Station triage worklist' },
@@ -69,8 +70,23 @@ const ROLE_NAV: Record<string, NavItem[]> = {
   ],
   int_manager: [
     { href: routes.ships.index.href(), label: 'Fleet vessels', description: 'Vessel register and particulars' },
+    { href: routes.ships.new.href(), label: 'Register ship', description: 'Register a new vessel in the fleet database' },
     { href: routes.requests.index.href(), label: 'Survey requests', description: 'Requests in your scope' },
     { href: routes.requests.new.href(), label: 'New survey request', description: 'Create a survey request in your scope' },
+    { href: routes.triage.queue.href(), label: 'Triage queue', description: 'Station triage worklist' },
+    { href: routes.session.profile.href(), label: 'Profile', description: 'Sign-in methods and sessions' },
+  ],
+  int_surveyor: [
+    { href: routes.ships.index.href(), label: 'Fleet vessels', description: 'Vessel register and particulars' },
+    { href: routes.ships.new.href(), label: 'Register ship', description: 'Register a new vessel in the fleet database' },
+    { href: routes.requests.index.href(), label: 'Survey requests', description: 'Requests in your scope' },
+    { href: routes.triage.queue.href(), label: 'Triage queue', description: 'Station triage worklist' },
+    { href: routes.session.profile.href(), label: 'Profile', description: 'Sign-in methods and sessions' },
+  ],
+  int_auditor: [
+    { href: routes.ships.index.href(), label: 'Fleet vessels', description: 'Vessel register and particulars' },
+    { href: routes.ships.new.href(), label: 'Register ship', description: 'Register a new vessel in the fleet database' },
+    { href: routes.requests.index.href(), label: 'Survey requests', description: 'Requests in your scope' },
     { href: routes.triage.queue.href(), label: 'Triage queue', description: 'Station triage worklist' },
     { href: routes.session.profile.href(), label: 'Profile', description: 'Sign-in methods and sessions' },
   ],

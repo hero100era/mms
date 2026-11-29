@@ -326,4 +326,30 @@ export interface ApiRpcs {
     }
     result: string
   }
+  ship_create: {
+    args: {
+      p_imo_number: string
+      p_name: string
+      p_flag_code?: string
+      p_type_iacs?: string
+      p_type_mms?: string
+      p_status?: string
+      p_administration_type?: string
+      p_classed_by?: string | null
+      p_class_status?: string | null
+      p_main_class?: string | null
+      p_gross_tonnage?: number | null
+      p_deadweight?: number | null
+      p_build_year?: number | null
+      p_port_of_registry?: string | null
+      p_call_sign?: string | null
+      p_mmsi_number?: string | null
+      p_responsible_mts_unit_id?: string | null
+      p_parties?: Array<{
+        org_id: string
+        party_role: string
+      }>
+    }
+    result: string
+  }
 }

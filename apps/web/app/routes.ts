@@ -124,6 +124,8 @@ export const routes = route({
   // Fleet / vessel register and particulars.
   ships: {
     index: get('/ships'),
+    new: get('/ships/new'),
+    create: post('/ships/create'),
     detail: get('/ships/:id'),
     addCertificate: post('/ships/:id/certificates'),
     addSurveyAudit: post('/ships/:id/survey-audits'),

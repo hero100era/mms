@@ -56,8 +56,14 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
     await adminPool.query(`delete from fleet.certificate where ship_id in ($1, $2)`, [shipAId, shipBId])
     await adminPool.query(`delete from fleet.finding_comment where ship_id in ($1, $2)`, [shipAId, shipBId])
     await adminPool.query(`delete from fleet.ship_breakdown where ship_id in ($1, $2)`, [shipAId, shipBId])
-    await adminPool.query(`delete from fleet.ship_party where ship_id in ($1, $2)`, [shipAId, shipBId])
-    await adminPool.query(`delete from fleet.ship where id in ($1, $2)`, [shipAId, shipBId])
+    await adminPool.query(
+      `delete from fleet.ship_party where ship_id in (select id from fleet.ship where imo_number in ('9777099', '9777098')) or ship_id in ($1, $2)`,
+      [shipAId, shipBId],
+    )
+    await adminPool.query(
+      `delete from fleet.ship where id in ($1, $2) or imo_number in ('9777099', '9777098')`,
+      [shipAId, shipBId],
+    )
     await adminPool.query(`delete from iam.app_user where id = any($1::uuid[])`, [testUserIds])
     await adminPool.query(`delete from party.organization where id in ($1, $2)`, [orgAId, orgBId])
 
@@ -167,8 +173,14 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
     await adminPool.query(`delete from fleet.certificate where ship_id in ($1, $2)`, [shipAId, shipBId])
     await adminPool.query(`delete from fleet.finding_comment where ship_id in ($1, $2)`, [shipAId, shipBId])
     await adminPool.query(`delete from fleet.ship_breakdown where ship_id in ($1, $2)`, [shipAId, shipBId])
-    await adminPool.query(`delete from fleet.ship_party where ship_id in ($1, $2)`, [shipAId, shipBId])
-    await adminPool.query(`delete from fleet.ship where id in ($1, $2)`, [shipAId, shipBId])
+    await adminPool.query(
+      `delete from fleet.ship_party where ship_id in (select id from fleet.ship where imo_number in ('9777099', '9777098')) or ship_id in ($1, $2)`,
+      [shipAId, shipBId],
+    )
+    await adminPool.query(
+      `delete from fleet.ship where id in ($1, $2) or imo_number in ('9777099', '9777098')`,
+      [shipAId, shipBId],
+    )
     await adminPool.query(`delete from iam.app_user where id = any($1::uuid[])`, [testUserIds])
     await adminPool.query(`delete from party.organization where id in ($1, $2)`, [orgAId, orgBId])
     await adminPool.end()
@@ -292,12 +304,18 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
       `select code from core.certificate_type order by code limit 1`,
     )
     let catalogRes = await adminPool.query<{ id: number; code: string; name: string }>(
-      `select id, code, name from core.survey_audit_catalog where is_active is true order by id limit 1`,
+      `select id, code, name
+         from core.survey_audit_catalog
+        where is_active is true
+          and item_kind = 'survey'
+          and is_periodical is true
+          and (window_before is not null or window_after is not null)
+        order by id limit 1`,
     )
     let certCode = certTypeRes.rows[0]?.code
     let catalogItem = catalogRes.rows[0]
     assert.ok(certCode, 'Expected at least one core.certificate_type row')
-    assert.ok(catalogItem, 'Expected at least one core.survey_audit_catalog row')
+    assert.ok(catalogItem, 'Expected at least one periodical catalog survey with window period')
 
     // 1. ext_user does not see add forms and gets 403 on POST
     let extDetailRes = await router.fetch(new URL(routes.ships.detail.href({ id: shipAId }), 'http://localhost'), {
@@ -353,6 +371,22 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
     assert.ok(survDetailHtml.includes('Save Certificate'))
     assert.ok(survDetailHtml.includes('Add Survey &amp; Audit Schedule'))
     assert.ok(survDetailHtml.includes('Save Schedule Item'))
+    assert.ok(
+      survDetailHtml.includes('Classification - Annual Survey (CL-A)'),
+      'Schedule catalog includes periodical survey with window period set',
+    )
+    assert.ok(
+      !survDetailHtml.includes('Classification - Initial Survey (CL-I)'),
+      'Schedule catalog excludes non-periodical survey',
+    )
+    assert.ok(
+      !survDetailHtml.includes('(CL-CMS)'),
+      'Schedule catalog excludes periodical survey without window period set',
+    )
+    assert.ok(
+      !survDetailHtml.includes('(B)</option>'),
+      'Schedule catalog excludes unwindowed bottom survey',
+    )
     assert.ok(!survDetailHtml.includes('--primary'), 'Must not reference undefined CSS token --primary')
 
     let addCertRes = await router.fetch(
@@ -452,5 +486,174 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
     assert.ok(newSurveyHtml.includes(`value="${shipAId}" selected`), 'Should pre-select vessel')
     assert.ok(newSurveyHtml.includes(`value="${catalogItem.code}"`), 'Should render catalog survey_types checkbox')
     assert.ok(newSurveyHtml.includes(catalogItem.name), 'Should prefill scope_description')
+  })
+
+  it('registers a new ship (/ships/new, /ships/create) for authorized staff, denies ext_user, and links client org', async () => {
+    // 1. Unauthenticated access redirects to /login
+    let unauthRes = await router.fetch(new URL(routes.ships.new.href(), 'http://localhost'), {
+      headers: { Accept: 'text/html' },
+    })
+    assert.equal(unauthRes.status, 302)
+    assert.equal(unauthRes.headers.get('location'), '/login?returnTo=%2Fships%2Fnew')
+
+    // 2. ext_user does not see + Register Ship CTA and gets 403 on GET /ships/new and POST /ships/create
+    let extListRes = await router.fetch(new URL(routes.ships.index.href(), 'http://localhost'), {
+      headers: { cookie: userA.cookie },
+    })
+    let extListHtml = await extListRes.text()
+    assert.ok(!extListHtml.includes('+ Register Ship'), 'External user must not see Register Ship button')
+
+    let extNewRes = await router.fetch(new URL(routes.ships.new.href(), 'http://localhost'), {
+      headers: { cookie: userA.cookie },
+    })
+    assert.equal(extNewRes.status, 403)
+
+    let extCreateRes = await router.fetch(new URL(routes.ships.create.href(), 'http://localhost'), {
+      method: 'POST',
+      headers: {
+        cookie: userA.cookie,
+        'content-type': 'application/x-www-form-urlencoded',
+      },
+      body: new URLSearchParams({
+        _csrf: 'csrf-' + userAId,
+        name: 'MV Unauthorized Attempt',
+        imo_number: '9777098',
+      }),
+    })
+    assert.equal(extCreateRes.status, 403)
+
+    // 3. int_surveyor sees + Register Ship on /ships and can open /ships/new
+    let survListRes = await router.fetch(new URL(routes.ships.index.href(), 'http://localhost'), {
+      headers: { cookie: surveyor.cookie },
+    })
+    let survListHtml = await survListRes.text()
+    assert.ok(survListHtml.includes('+ Register Ship'), 'Authorized operational staff sees Register Ship button')
+
+    let newRes = await router.fetch(new URL(routes.ships.new.href(), 'http://localhost'), {
+      headers: { cookie: surveyor.cookie },
+    })
+    assert.equal(newRes.status, 200)
+    let newHtml = await newRes.text()
+    assert.ok(newHtml.includes('Register New Vessel'))
+    assert.ok(newHtml.includes('ShipTest Maritime Ltd'), 'Lists active organizations for optional ship_party link')
+    assert.ok(newHtml.includes('Republic of Panama'), 'Lists flag lookup options')
+    assert.ok(!/\sstyle\s*=/i.test(newHtml), 'Rendered /ships/new HTML must not contain inline style attributes')
+
+    // 4. Invalid IMO returns 400 and preserves entered fields
+    let badRes = await router.fetch(new URL(routes.ships.create.href(), 'http://localhost'), {
+      method: 'POST',
+      headers: {
+        cookie: surveyor.cookie,
+        'content-type': 'application/x-www-form-urlencoded',
+      },
+      body: new URLSearchParams({
+        _csrf: 'csrf-' + surveyorId,
+        name: 'MV Bad IMO Preserve',
+        imo_number: '123',
+        flag_code: 'SG',
+      }),
+    })
+    assert.equal(badRes.status, 400)
+    let badHtml = await badRes.text()
+    assert.ok(badHtml.includes('IMO number must be exactly 7 digits.'))
+    assert.ok(badHtml.includes('MV Bad IMO Preserve'), 'Preserves vessel name after validation failure')
+
+    // 5. Valid submission registers the vessel with multiple client organization affiliations
+    let multiPartyBody = new URLSearchParams({
+      _csrf: 'csrf-' + surveyorId,
+      name: 'MV ShipTest Registered',
+      imo_number: '9777099',
+      flag_code: 'SG',
+      type_iacs: 'BC',
+      type_mms: 'BC',
+      status: 'in_service',
+      administration_type: 'C',
+      classed_by: 'CCS',
+      class_status: 'V',
+      main_class: '*CSA Bulk Carrier',
+      gross_tonnage: '48200',
+      deadweight: '82000',
+      build_year: '2025',
+      port_of_registry: 'Singapore',
+    })
+    multiPartyBody.append('party_org_id', orgAId)
+    multiPartyBody.append('party_role', 'registered_owner')
+    multiPartyBody.append('party_org_id', orgBId)
+    multiPartyBody.append('party_role', 'doc_company')
+
+    // Rejects duplicate (org_id, party_role) pair with 400 preserving selections
+    let dupPartyBody = new URLSearchParams(multiPartyBody)
+    dupPartyBody.append('party_org_id', orgAId)
+    dupPartyBody.append('party_role', 'registered_owner')
+    let dupPartyRes = await router.fetch(new URL(routes.ships.create.href(), 'http://localhost'), {
+      method: 'POST',
+      headers: {
+        cookie: surveyor.cookie,
+        'content-type': 'application/x-www-form-urlencoded',
+      },
+      body: dupPartyBody,
+    })
+    assert.equal(dupPartyRes.status, 400)
+    let dupPartyHtml = await dupPartyRes.text()
+    assert.ok(dupPartyHtml.includes('only be added once'))
+
+    let okRes = await router.fetch(new URL(routes.ships.create.href(), 'http://localhost'), {
+      method: 'POST',
+      headers: {
+        cookie: surveyor.cookie,
+        'content-type': 'application/x-www-form-urlencoded',
+      },
+      body: multiPartyBody,
+    })
+    assert.equal(okRes.status, 302)
+    let loc = okRes.headers.get('location') ?? ''
+    assert.ok(loc.startsWith('/ships/'), `Expected redirect to /ships/:id, got ${loc}`)
+    let createdShipId = loc.split('/ships/')[1]?.split('?')[0] ?? ''
+    assert.ok(createdShipId.length > 20)
+
+    // 6. Newly registered ship renders both affiliated parties for internal staff, and own affiliation only for ext_user
+    let survCreatedDetail = await router.fetch(
+      new URL(routes.ships.detail.href({ id: createdShipId }), 'http://localhost'),
+      { headers: { cookie: surveyor.cookie } },
+    )
+    assert.equal(survCreatedDetail.status, 200)
+    let survCreatedHtml = await survCreatedDetail.text()
+    assert.ok(survCreatedHtml.includes('MV ShipTest Registered'))
+    assert.ok(survCreatedHtml.includes('9777099'))
+    assert.ok(survCreatedHtml.includes('ShipTest Maritime Ltd'))
+    assert.ok(survCreatedHtml.includes('ShipTest Rival Shipping'))
+    assert.ok(survCreatedHtml.includes('DOC Company'))
+
+    let extCreatedDetail = await router.fetch(
+      new URL(routes.ships.detail.href({ id: createdShipId }), 'http://localhost'),
+      { headers: { cookie: userA.cookie } },
+    )
+    assert.equal(extCreatedDetail.status, 200)
+    let extCreatedHtml = await extCreatedDetail.text()
+    assert.ok(extCreatedHtml.includes('MV ShipTest Registered'))
+    assert.ok(extCreatedHtml.includes('ShipTest Maritime Ltd'))
+    assert.ok(!extCreatedHtml.includes('ShipTest Rival Shipping'), 'RLS must hide rival party row from ext_user')
+
+    // 7. Duplicate IMO submission returns 409 conflict
+    let dupRes = await router.fetch(new URL(routes.ships.create.href(), 'http://localhost'), {
+      method: 'POST',
+      headers: {
+        cookie: surveyor.cookie,
+        'content-type': 'application/x-www-form-urlencoded',
+      },
+      body: new URLSearchParams({
+        _csrf: 'csrf-' + surveyorId,
+        name: 'MV Duplicate IMO',
+        imo_number: '9777099',
+        flag_code: 'PA',
+        type_iacs: 'BC',
+        type_mms: 'OC',
+        status: 'in_service',
+        administration_type: 'C',
+      }),
+    })
+    assert.equal(dupRes.status, 409)
+    let dupHtml = await dupRes.text()
+    assert.ok(dupHtml.includes('already registered'))
   })
 })

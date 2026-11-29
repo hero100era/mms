@@ -1,10 +1,15 @@
 import type {
+  AdministrationTypeRow,
   CertificateCategoryRow,
   CertificateInternalCategoryRow,
   CertificateStatusRow,
   CertificateTypeRow,
   CertificateValidityTypeRow,
+  ClassStatusRow,
   ClassificationSocietyRow,
+  FlagRow,
+  OrgUnitRow,
+  OrganizationRow,
   ShipBreakdownNodeParticularRow,
   ShipBreakdownNodeRow,
   ShipBreakdownRow,
@@ -13,10 +18,12 @@ import type {
   ShipFindingCommentRow,
   ShipPartyRow,
   ShipRow,
+  ShipStatusRow,
   ShipSurveyAuditRow,
   SurveyAuditCatalogRow,
   SurveyAuditStatusRow,
   SurveyRequestRow,
+  VesselTypeRow,
 } from '@mms/pgrst-client'
 
 export interface ShipTypeOption {
@@ -67,4 +74,49 @@ export type ShipDetailProps = {
   lookups?: ShipScheduleLookups
   message?: string
   error?: string
+}
+
+export type ShipRegistrationLookups = {
+  flags: FlagRow[]
+  vesselTypesIacs: VesselTypeRow[]
+  vesselTypesMms: VesselTypeRow[]
+  shipStatuses: ShipStatusRow[]
+  administrationTypes: AdministrationTypeRow[]
+  classificationSocieties: ClassificationSocietyRow[]
+  classStatuses: ClassStatusRow[]
+  mtsUnits: OrgUnitRow[]
+  organizations: OrganizationRow[]
+}
+
+export type ShipPartyAffiliationInput = {
+  org_id: string
+  party_role: string
+}
+
+export type ShipRegisterFormValues = {
+  name?: string
+  imo_number?: string
+  flag_code?: string
+  type_iacs?: string
+  type_mms?: string
+  status?: string
+  administration_type?: string
+  classed_by?: string
+  class_status?: string
+  main_class?: string
+  gross_tonnage?: string
+  deadweight?: string
+  build_year?: string
+  port_of_registry?: string
+  call_sign?: string
+  mmsi_number?: string
+  responsible_mts_unit_id?: string
+  parties?: ShipPartyAffiliationInput[]
+}
+
+export type ShipRegisterProps = {
+  csrf: string
+  lookups: ShipRegistrationLookups
+  error?: string
+  values?: ShipRegisterFormValues
 }

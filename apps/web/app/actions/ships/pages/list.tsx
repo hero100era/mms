@@ -86,6 +86,7 @@ export function ShipsListPage(handle: Handle<ShipsListProps>) {
   return () => {
     let { role, ships, filters, availableTypes, error } = handle.props
     let isInternal = role.startsWith('int_')
+    let canRegisterShip = ['int_surveyor', 'int_auditor', 'int_coordinator', 'int_manager'].includes(role)
     let canCreateSurvey = ['ext_user', 'int_coordinator', 'int_manager', 'int_sysadmin'].includes(role)
     let inServiceCount = ships.filter((s) => s.status === 'in_service').length
     let distinctTypeCount = new Set(ships.map((s) => s.type_iacs).filter(Boolean)).size
@@ -117,8 +118,16 @@ export function ShipsListPage(handle: Handle<ShipsListProps>) {
               </p>
             </div>
             <div mix={actionGroupStyle}>
+              {canRegisterShip ? (
+                <a href={routes.ships.new.href()} mix={primaryLinkButtonStyle}>
+                  + Register Ship
+                </a>
+              ) : null}
               {canCreateSurvey ? (
-                <a href={routes.requests.new.href()} mix={primaryLinkButtonStyle}>
+                <a
+                  href={routes.requests.new.href()}
+                  mix={canRegisterShip ? secondaryLinkButtonStyle : primaryLinkButtonStyle}
+                >
                   + New Survey Request
                 </a>
               ) : null}

@@ -1,7 +1,7 @@
 begin;
 set search_path = extensions, public;
 
-select plan(105);
+select plan(113);
 
 \i db/fixtures/org.sql
 delete from survey.survey_request;
@@ -1304,6 +1304,88 @@ select is(
   (select office_unit_id from api.survey_requests where id = _get_test_id('req_auto_fallback')),
   _unit('SHA'),
   'Unrecognized port falls back to default active intake station (SHA)'
+);
+
+-- 24. Ship Registration (api.ship_create)
+select throws_ok(
+  $$ select api.ship_create('9788801', 'MV Denied External') $$,
+  '42501',
+  null,
+  'ext_user cannot execute api.ship_create'
+);
+
+reset role;
+select _set_context('c0000000-0000-0000-0000-000000000041', 'int_sysadmin');
+set local role int_sysadmin;
+select throws_ok(
+  $$ select api.ship_create('9788801', 'MV Denied Sysadmin') $$,
+  '42501',
+  null,
+  'int_sysadmin cannot execute api.ship_create (SoD isolation)'
+);
+
+reset role;
+select _set_context('c0000000-0000-0000-0000-000000000041', 'int_coordinator');
+set local role int_coordinator;
+
+select throws_ok(
+  $$ select api.ship_create('12345', 'MV Invalid IMO') $$,
+  '22023',
+  'invalid_imo_number',
+  'api.ship_create rejects non-7-digit IMO numbers'
+);
+
+select lives_ok(
+  $$ select _set_test_id('ship_reg_1', api.ship_create(
+       p_imo_number => '9788801',
+       p_name => 'MV Registered Horizon',
+       p_flag_code => 'SG',
+       p_type_iacs => 'BC',
+       p_type_mms => 'BC',
+       p_status => 'in_service',
+       p_administration_type => 'C',
+       p_classed_by => 'CCS',
+       p_class_status => 'V',
+       p_main_class => '*CSA Bulk Carrier',
+       p_gross_tonnage => 41200,
+       p_deadweight => 74000,
+       p_build_year => 2024,
+       p_port_of_registry => 'Singapore',
+       p_parties => '[
+         {"org_id": "c0000000-0000-0000-0000-000000000001", "party_role": "registered_owner"},
+         {"org_id": "c0000000-0000-0000-0000-000000000002", "party_role": "doc_company"}
+       ]'::jsonb
+     )) $$,
+  'Operational coordinator can register a vessel with multiple organization affiliations'
+);
+
+select is(
+  (select imo_number || ':' || flag_code from api.ships where id = _get_test_id('ship_reg_1')),
+  '9788801:SG',
+  'Registered vessel appears in api.ships'
+);
+
+select is(
+  (select count(*) from api.ship_parties where ship_id = _get_test_id('ship_reg_1') and (
+     (org_id = 'c0000000-0000-0000-0000-000000000001' and party_role = 'registered_owner')
+     or (org_id = 'c0000000-0000-0000-0000-000000000002' and party_role = 'doc_company')
+   )),
+  2::bigint,
+  'Multiple ship_party links are recorded for affiliated client organizations'
+);
+
+select throws_ok(
+  $$ select api.ship_create('9788801', 'MV Duplicate IMO') $$,
+  '23505',
+  'imo_number_already_exists',
+  'Duplicate IMO number is rejected with imo_number_already_exists'
+);
+
+reset role;
+select is(
+  (select count(*) from audit_trail.event where subject_type = 'ship' and subject_id = _get_test_id('ship_reg_1') and event_type = 'fleet.ship.registered'),
+  1::bigint,
+  'Audit trail emits fleet.ship.registered event'
 );
 
 select * from finish();

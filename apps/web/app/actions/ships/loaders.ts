@@ -159,7 +159,14 @@ export async function loadShipScheduleLookups(client: PgrstClient) {
     client.select('certificate_validity_types', { order: 'code.asc' }).catch(() => []),
     client.select('certificate_categories', { order: 'code.asc' }).catch(() => []),
     client.select('certificate_internal_categories', { order: 'code.asc' }).catch(() => []),
-    client.select('survey_audit_catalog', { order: 'item_kind.asc,name.asc,code.asc' }).catch(() => []),
+    client
+      .select('survey_audit_catalog', {
+        item_kind: 'eq.survey',
+        is_periodical: 'eq.true',
+        has_window_period: 'eq.true',
+        order: 'name.asc,code.asc',
+      })
+      .catch(() => []),
     client.select('survey_audit_statuses', { order: 'code.asc' }).catch(() => []),
   ])
 
@@ -172,5 +179,43 @@ export async function loadShipScheduleLookups(client: PgrstClient) {
     certificateInternalCategories: certificateInternalCategories ?? [],
     surveyAuditCatalog: surveyAuditCatalog ?? [],
     surveyAuditStatuses: surveyAuditStatuses ?? [],
+  }
+}
+
+export async function loadShipRegistrationLookups(client: PgrstClient) {
+  let [
+    flags,
+    vesselTypesIacs,
+    vesselTypesMms,
+    shipStatuses,
+    administrationTypes,
+    classificationSocieties,
+    classStatuses,
+    mtsUnits,
+    organizations,
+  ] = await Promise.all([
+    client.select('flags', { order: 'fullname.asc,code.asc' }).catch(() => []),
+    client.select('vessel_types_iacs', { order: 'code.asc' }).catch(() => []),
+    client.select('vessel_types_mms', { order: 'code.asc' }).catch(() => []),
+    client.select('ship_statuses', { order: 'code.asc' }).catch(() => []),
+    client.select('administration_types', { order: 'code.asc' }).catch(() => []),
+    client.select('classification_societies', { order: 'name.asc,code.asc' }).catch(() => []),
+    client.select('class_statuses', { order: 'code.asc' }).catch(() => []),
+    client
+      .select('org_units', { unit_type: 'eq.mts_centre', active: 'eq.true', order: 'name.asc' })
+      .catch(() => []),
+    client.select('organizations', { status: 'eq.active', order: 'name.asc' }).catch(() => []),
+  ])
+
+  return {
+    flags: flags ?? [],
+    vesselTypesIacs: vesselTypesIacs ?? [],
+    vesselTypesMms: vesselTypesMms ?? [],
+    shipStatuses: shipStatuses ?? [],
+    administrationTypes: administrationTypes ?? [],
+    classificationSocieties: classificationSocieties ?? [],
+    classStatuses: classStatuses ?? [],
+    mtsUnits: mtsUnits ?? [],
+    organizations: organizations ?? [],
   }
 }
