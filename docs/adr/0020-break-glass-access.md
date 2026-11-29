@@ -93,7 +93,7 @@ only ever authorised by the window.
   may execute four fixed runbook functions, each of which records its reason. It is a
   break-glass for the database, and it is deliberately not the same mechanism as the
   break-glass accounts, because the accounts need the application to work.
-- The drill is a control with a clock: `last_drill_at` older than 100 days reports
+- The drill is a control with a clock: `last_drill_at` older than 92 days reports
   `drill_overdue` on the page and through `api.break_glass_state()`. An account that
   has not been exercised is an assumption, not a control.
 - Not built here, and needed before production acceptance: recovery when *both*

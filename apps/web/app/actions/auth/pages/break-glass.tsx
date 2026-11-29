@@ -2,6 +2,12 @@ import type { Handle } from 'remix/component'
 import { css } from 'remix/component'
 
 import { Document } from '../../document.tsx'
+import {
+  alertBannerStyle,
+  pageShellStyle,
+  panelCardStyle,
+  primaryLinkButtonStyle,
+} from '../../theme.ts'
 import { routes } from '../../../routes.ts'
 
 export type BreakGlassProps = {
@@ -14,33 +20,48 @@ export type BreakGlassProps = {
   error?: string
 }
 
-const mainStyle = css({ fontFamily: 'system-ui', maxWidth: '34rem', margin: '4rem auto', padding: '0 1rem' })
-const errorAlertStyle = css({ color: 'red' })
-const warningAlertStyle = css({ color: '#b45309' })
-const fullWidthInputStyle = css({ width: '100%' })
-const hintTextStyle = css({ fontSize: '0.9rem' })
-const footerTextStyle = css({ marginTop: '2rem' })
+const narrowBoxStyle = css({ maxWidth: '40rem', marginInline: 'auto' })
+const warningAlertStyle = css({
+  padding: '0.85rem 1rem',
+  borderRadius: '8px',
+  border: '1px solid var(--warn-line)',
+  backgroundColor: 'var(--warn-bg)',
+  color: 'var(--warn-ink)',
+  marginBottom: '1rem',
+})
+const fullWidthInputStyle = css({
+  width: '100%',
+  padding: '0.5rem 0.65rem',
+  borderRadius: '6px',
+  border: '1px solid var(--line-strong)',
+  backgroundColor: 'var(--panel)',
+  color: 'var(--ink)',
+})
+const hintTextStyle = css({ fontSize: '0.9rem', color: 'var(--muted)' })
+const footerTextStyle = css({ marginTop: '1.5rem', color: 'var(--muted)', fontSize: '0.9rem' })
 
 export function BreakGlassPage(handle: Handle<BreakGlassProps>) {
   return () => {
     let { csrf, label, dormant, validUntil, reason, drillOverdue, error } = handle.props
     return (
       <Document title="Break-glass access">
-        <main mix={mainStyle}>
-          <h1>Break-glass access</h1>
-          <p>
-            This is the emergency account <strong>{label}</strong>. It holds no authority
-            until an activation is recorded, and every activation is reported to IT
-            security and HO Compliance.
-          </p>
-          {error ? <p role="alert" mix={errorAlertStyle}>{error}</p> : null}
-          {drillOverdue ? (
-            <p role="alert" mix={warningAlertStyle}>
-              This account has not been drilled in over 100 days. The drill is part of the
-              control, not an optional check: activate, do one harmless thing, let the
-              window expire, then record the review.
-            </p>
-          ) : null}
+        <main mix={pageShellStyle}>
+          <section mix={narrowBoxStyle}>
+            <div mix={panelCardStyle}>
+              <h1>Break-glass access</h1>
+              <p>
+                This is the emergency account <strong>{label}</strong>. It holds no authority
+                until an activation is recorded, and every activation is reported to IT
+                security and HO Compliance.
+              </p>
+              {error ? <p role="alert" mix={alertBannerStyle}>{error}</p> : null}
+              {drillOverdue ? (
+                <p role="alert" mix={warningAlertStyle}>
+                  This account has not been drilled in over 92 days. The drill is part of the
+                  control, not an optional check: activate, do one harmless thing, let the
+                  window expire, then record the review.
+                </p>
+              ) : null}
           {dormant ? (
             <>
               <p>
@@ -93,7 +114,7 @@ export function BreakGlassPage(handle: Handle<BreakGlassProps>) {
                     mix={fullWidthInputStyle}
                   />
                 </p>
-                <button type="submit">Deactivate and revoke the window</button>
+                <button type="submit" mix={primaryLinkButtonStyle}>Deactivate and revoke the window</button>
               </form>
             </>
           )}
@@ -102,6 +123,8 @@ export function BreakGlassPage(handle: Handle<BreakGlassProps>) {
             It cannot approve business records, and no certificate or report can be signed
             with break-glass authority.
           </p>
+            </div>
+          </section>
         </main>
       </Document>
     )

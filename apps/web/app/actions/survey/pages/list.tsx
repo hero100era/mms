@@ -60,6 +60,7 @@ export function SurveyListPage(handle: Handle<SurveyListProps>) {
   return () => {
     let { role, requests, ships, message, error } = handle.props
     let isInternal = role.startsWith('int_')
+    let canCreateSurvey = ['ext_user', 'int_coordinator', 'int_manager', 'int_sysadmin'].includes(role)
 
     return (
       <Document title="Survey Requests | MMS">
@@ -86,9 +87,11 @@ export function SurveyListPage(handle: Handle<SurveyListProps>) {
               </p>
             </div>
             <div mix={actionGroupStyle}>
-              <a href={routes.survey.new.href()} mix={primaryLinkButtonStyle}>
-                + New Survey Request
-              </a>
+              {canCreateSurvey ? (
+                <a href={routes.survey.new.href()} mix={primaryLinkButtonStyle}>
+                  + New Survey Request
+                </a>
+              ) : null}
               {isInternal ? (
                 <a href={routes.triage.queue.href()} mix={secondaryLinkButtonStyle}>
                   Station Triage Queue &rarr;
@@ -118,10 +121,12 @@ export function SurveyListPage(handle: Handle<SurveyListProps>) {
             {requests.length === 0 ? (
               <div mix={emptyStateStyle}>
                 <p>No survey requests found.</p>
-                <p>
-                  <a href={routes.survey.new.href()}>Create a survey request</a> to schedule
-                  attendance with a classification station.
-                </p>
+                {canCreateSurvey ? (
+                  <p>
+                    <a href={routes.survey.new.href()}>Create a survey request</a> to schedule
+                    attendance with a classification station.
+                  </p>
+                ) : null}
               </div>
             ) : (
               <div

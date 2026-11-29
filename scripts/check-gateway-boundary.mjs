@@ -36,7 +36,7 @@ function walk(dir) {
 }
 walk(root)
 if (offenders.length > 0) {
-  console.error('auth_gateway client imported outside app/auth/:')
+  console.error('restricted DB client imported outside allowed directory:')
   for (let path of offenders) console.error(`  ${path}`)
   process.exit(1)
 }

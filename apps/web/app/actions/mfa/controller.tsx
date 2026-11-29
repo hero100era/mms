@@ -59,9 +59,19 @@ export default createController(routes.mfa, {
     async submit(context) {
       let auth = requireAuth(context)
       let form = (await context.get(FormData)) as FormData
-      let code = requireText(form, 'code')
-      let returnTo = safeReturnTo(optionalText(form, 'returnTo'))
       let session = getSession(context)
+      let code = ''
+      let returnTo = routes.session.profile.href()
+      try {
+        code = requireText(form, 'code')
+        returnTo = safeReturnTo(optionalText(form, 'returnTo'))
+      } catch {
+        return render(
+          context,
+          <MfaPage csrf={getCsrfToken(context)} returnTo={returnTo} error="Please enter the 6-digit verification code." />,
+          { status: 422 },
+        )
+      }
 
       let ok = false
       try {
@@ -128,7 +138,6 @@ export default createController(routes.mfa, {
     async enrolSubmit(context) {
       let auth = requireAuth(context)
       let form = (await context.get(FormData)) as FormData
-      let code = requireText(form, 'code')
       let session = getSession(context)
       let pending = session.get('totpEnrol') as { secret: string; userId: string } | undefined
 
@@ -144,6 +153,29 @@ export default createController(routes.mfa, {
 
       if (!pending || pending.userId !== auth.userId) {
         return redirect(routes.mfa.enrol.href())
+      }
+
+      let code = ''
+      try {
+        code = requireText(form, 'code')
+      } catch {
+        if (isJsonOrProblemRequest(context.request)) {
+          return actionProblemResponse(context, new Error('invalid_mfa_code'), {
+            status: 422,
+            detail: 'Please enter the 6-digit code from your authenticator app.',
+            extra: { error: 'invalid_mfa_code' },
+          })
+        }
+        return render(
+          context,
+          <MfaEnrolPage
+            csrf={getCsrfToken(context)}
+            otpauthUri={buildOtpauthUri({ secret: pending.secret, accountName: auth.email ?? auth.userId })}
+            secretLabel={formatSecretForDisplay(pending.secret)}
+            error="Please enter the 6-digit code from your authenticator app."
+          />,
+          { status: 422 },
+        )
       }
 
       // Verify the submitted code against the pending secret BEFORE persisting to
@@ -244,10 +276,26 @@ export default createController(routes.mfa, {
     async stepUpSubmit(context) {
       let auth = requireAuth(context)
       let form = (await context.get(FormData)) as FormData
-      let password = requireText(form, 'password')
-      let returnTo = safeReturnTo(optionalText(form, 'returnTo'))
       let session = getSession(context)
       let ip = clientIp(context)
+      let password = ''
+      let returnTo = routes.session.profile.href()
+      try {
+        password = requireText(form, 'password')
+        returnTo = safeReturnTo(optionalText(form, 'returnTo'))
+      } catch {
+        return render(
+          context,
+          <StepUpPage
+            csrf={getCsrfToken(context)}
+            returnTo={returnTo}
+            entraEnabled={entraConfigured()}
+            googleEnabled={googleConfigured()}
+            error="Password is required."
+          />,
+          { status: 422 },
+        )
+      }
 
       // 1. Check dedicated step-up throttle before password verification
       if (await isStepUpThrottled(auth.userId, ip, session.id)) {

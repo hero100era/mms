@@ -83,5 +83,4 @@ if (errors.length > 0) {
   for (let error of errors) console.error(`migrations: ${error}`)
   process.exit(1)
 }
-fs.writeFileSync(lockFile, `${JSON.stringify(lock, null, 2)}\n`)
 console.log(`migration checks passed (${directories.length} migrations)`)

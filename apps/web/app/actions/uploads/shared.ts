@@ -133,10 +133,10 @@ export async function executeVersionScanOrPromote(
   try {
     versions = await client.select('document_versions', { id: `eq.${versionId}` })
   } catch {
-    return actionProblemResponse(context, new Error('unauthorized'), {
+    return actionProblemResponse(context, new Error('forbidden'), {
       status: 403,
-      detail: 'Unauthorized',
-      extra: { error: 'unauthorized' },
+      detail: 'Forbidden',
+      extra: { error: 'forbidden' },
     })
   }
   if (!versions || versions.length === 0) {

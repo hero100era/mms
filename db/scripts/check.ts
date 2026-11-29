@@ -66,7 +66,7 @@ where t.table_type = 'BASE TABLE'
   )
 `]).stdout.trim()
 if (auditLint) {
-  console.error(`A-01 audit exclusion lint failed:\n`)
+  console.error(`A-01 audit exclusion lint failed:\n${auditLint}`)
   failed = true
 }
 

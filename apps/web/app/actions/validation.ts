@@ -103,9 +103,23 @@ export function optionalFile(form: FormData, name: string): File | null {
 export function optionalInteger(
   form: FormData,
   name: string,
+  options: { min?: number; max?: number; defaultValue: number },
+): number
+export function optionalInteger(
+  form: FormData,
+  name: string,
+  options?: { min?: number; max?: number },
+): number | null
+export function optionalInteger(
+  form: FormData,
+  name: string,
   options?: { min?: number; max?: number; defaultValue?: number },
-): number {
-  return validateInteger(form.get(name), name, options)
+): number | null {
+  let val = form.get(name)
+  if (val === undefined || val === null || (typeof val === 'string' && val.trim() === '')) {
+    return options?.defaultValue ?? null
+  }
+  return validateInteger(val, name, options)
 }
 
 /** Validates and canonicalizes a UUID. */
@@ -189,6 +203,9 @@ export function validateInteger(
   fieldName = 'value',
   options?: { min?: number; max?: number; defaultValue?: number },
 ): number {
+  if (typeof (val as any)?.arrayBuffer === 'function' || val instanceof Blob) {
+    throw new ValidationError({ [fieldName]: `${fieldName} must be an integer, not a file` })
+  }
   if (val === undefined || val === null || String(val).trim() === '') {
     if (options?.defaultValue !== undefined) return options.defaultValue
     throw new ValidationError({ [fieldName]: `${fieldName} is required` })

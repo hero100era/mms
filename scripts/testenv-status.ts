@@ -27,7 +27,7 @@ export async function checkTestenvStatus(databaseUrl?: string): Promise<{
   }
   let parsed = parseDatabaseUrl(rawUrl)
   let pgrstUrl = process.env.MMS_PGRST_URL ?? 'http://127.0.0.1:3001'
-  let webUrl = process.env.APPLICATION_BASE_URL ?? 'http://localhost:3000'
+  let webUrl = process.env.APPLICATION_BASE_URL ?? 'http://localhost:44100'
 
   let services: ServiceStatus[] = []
   let identities: IdentityStatus[] = []

@@ -98,6 +98,9 @@ create table fleet.ship_party (
       'mlc_owner'
     )
   ),
+  constraint ship_party_valid_bounds_ck check (
+    isempty(valid) or (lower_inc(valid) and not upper_inc(valid))
+  ),
   constraint ship_party_ex exclude using gist (ship_id with =, org_id with =, party_role with =, valid with &&)
 );
 create index ship_party_ship_ix on fleet.ship_party (ship_id);

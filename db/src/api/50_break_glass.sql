@@ -74,6 +74,11 @@ begin
    where id = p_user_id
      and status <> 'suspended';
   get diagnostics v_changed = row_count;
+  if v_changed > 0 then
+    perform private.emit_event(
+      'auth.user.suspended', 'success', 'app_user', p_user_id, null, p_reason,
+      jsonb_build_object('via', 'emergency_suspend_user'));
+  end if;
   return v_changed > 0;
 end;
 $$;

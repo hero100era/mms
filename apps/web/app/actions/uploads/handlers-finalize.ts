@@ -36,10 +36,11 @@ export async function handleFinalize(context: AnyRequestContext): Promise<Respon
   try {
     params = parseFinalizeParams(form)
   } catch (err: unknown) {
+    let msg = safeActionError(err, 'invalid_finalize_parameters')
     return actionProblemResponse(context, err, {
       status: 400,
-      detail: safeActionError(err, 'invalid_finalize_parameters'),
-      extra: { error: safeActionError(err, 'invalid_finalize_parameters') },
+      detail: msg,
+      extra: { error: msg },
     })
   }
 
@@ -130,10 +131,11 @@ export async function handleFinalize(context: AnyRequestContext): Promise<Respon
         },
       })
     }
+    let msg = safeActionError(err, 'quarantine_verification_failed')
     return actionProblemResponse(context, err, {
       status: 400,
-      detail: safeActionError(err, 'quarantine_verification_failed'),
-      extra: { error: safeActionError(err, 'quarantine_verification_failed') },
+      detail: msg,
+      extra: { error: msg },
     })
   }
 
@@ -209,10 +211,11 @@ export async function handleFinalize(context: AnyRequestContext): Promise<Respon
       scanStatus: scanSettled ? 'clean' : 'pending',
     })
   } catch (err: unknown) {
+    let msg = safeActionError(err, 'document_create_version_failed')
     return actionProblemResponse(context, err, {
       status: 400,
-      detail: safeActionError(err, 'document_create_version_failed'),
-      extra: { error: safeActionError(err, 'document_create_version_failed') },
+      detail: msg,
+      extra: { error: msg },
     })
   }
 }

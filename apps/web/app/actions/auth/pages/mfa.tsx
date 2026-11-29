@@ -2,6 +2,13 @@ import type { Handle } from 'remix/component'
 import { css } from 'remix/component'
 
 import { Document } from '../../document.tsx'
+import {
+  alertBannerStyle,
+  pageShellStyle,
+  panelCardStyle,
+  primaryLinkButtonStyle,
+  successBannerStyle,
+} from '../../theme.ts'
 import { routes } from '../../../routes.ts'
 
 export type StepUpProps = {
@@ -12,13 +19,10 @@ export type StepUpProps = {
   entraEnabled?: boolean
 }
 
-const mainContainerStyle = css({ fontFamily: 'system-ui', maxWidth: '34rem', margin: '4rem auto', padding: '0 1rem' })
-const errorAlertStyle = css({ color: 'red' })
-const statusSuccessStyle = css({ color: 'green' })
-const oauthSectionStyle = css({ marginTop: '2rem', borderTop: '1px solid #ccc', paddingTop: '1.5rem' })
-const inlineOAuthFormStyle = css({ display: 'inline', marginRight: '1rem' })
+const narrowBoxStyle = css({ maxWidth: '38rem', marginInline: 'auto' })
+const oauthSectionStyle = css({ marginTop: '1.5rem', borderTop: '1px solid var(--line)', paddingTop: '1.25rem' })
+const inlineOAuthFormStyle = css({ display: 'inline', marginRight: '0.75rem' })
 const inlineFormStyle = css({ display: 'inline' })
-const linksMarginStyle = css({ marginTop: '2rem' })
 const breakAllStyle = css({ wordBreak: 'break-all' })
 
 export function StepUpPage(handle: Handle<StepUpProps>) {
@@ -26,10 +30,12 @@ export function StepUpPage(handle: Handle<StepUpProps>) {
     let { csrf, returnTo, error, googleEnabled, entraEnabled } = handle.props
     return (
       <Document title="Confirm identity">
-        <main mix={mainContainerStyle}>
-          <h1>Security verification</h1>
-          <p>Recent authentication is required to perform this action. Please confirm your identity.</p>
-          {error ? <p role="alert" mix={errorAlertStyle}>{error}</p> : null}
+        <main mix={pageShellStyle}>
+          <section mix={narrowBoxStyle}>
+            <div mix={panelCardStyle}>
+              <h1>Security verification</h1>
+              <p>Recent authentication is required to perform this action. Please confirm your identity.</p>
+              {error ? <p role="alert" mix={alertBannerStyle}>{error}</p> : null}
           <form method="post" action={routes.mfa.stepUpSubmit.href()}>
             <input type="hidden" name="_csrf" value={csrf} />
             <input type="hidden" name="returnTo" value={returnTo} />
@@ -58,8 +64,10 @@ export function StepUpPage(handle: Handle<StepUpProps>) {
                   <button type="submit">Confirm with Google</button>
                 </form>
               ) : null}
+              </div>
+            ) : null}
             </div>
-          ) : null}
+          </section>
         </main>
       </Document>
     )
@@ -77,10 +85,12 @@ export function MfaPage(handle: Handle<MfaProps>) {
     let { csrf, returnTo, error } = handle.props
     return (
       <Document title="Two-step verification">
-        <main mix={mainContainerStyle}>
-          <h1>Two-step verification</h1>
-          <p>Enter the six-digit code from your authenticator app.</p>
-          {error ? <p role="alert" mix={errorAlertStyle}>{error}</p> : null}
+        <main mix={pageShellStyle}>
+          <section mix={narrowBoxStyle}>
+            <div mix={panelCardStyle}>
+              <h1>Two-step verification</h1>
+              <p>Enter the six-digit code from your authenticator app.</p>
+              {error ? <p role="alert" mix={alertBannerStyle}>{error}</p> : null}
           <form method="post" action={routes.mfa.submit.href()}>
             <input type="hidden" name="_csrf" value={csrf} />
             <input type="hidden" name="returnTo" value={returnTo} />
@@ -99,9 +109,11 @@ export function MfaPage(handle: Handle<MfaProps>) {
                 />
               </label>
             </p>
-            <button type="submit">Verify</button>
+            <button type="submit" mix={primaryLinkButtonStyle}>Verify</button>
           </form>
           {/* Unenrolled users are redirected to /mfa/enrol automatically by challenge(). */}
+            </div>
+          </section>
         </main>
       </Document>
     )
@@ -122,10 +134,12 @@ export function MfaEnrolPage(handle: Handle<MfaEnrolProps>) {
     let { csrf, otpauthUri, secretLabel, error, message } = handle.props
     return (
       <Document title="Set up two-step verification">
-        <main mix={mainContainerStyle}>
-          <h1>Set up two-step verification</h1>
-          {message ? <p role="status" mix={statusSuccessStyle}>{message}</p> : null}
-          {error ? <p role="alert" mix={errorAlertStyle}>{error}</p> : null}
+        <main mix={pageShellStyle}>
+          <section mix={narrowBoxStyle}>
+            <div mix={panelCardStyle}>
+              <h1>Set up two-step verification</h1>
+              {message ? <p role="status" mix={successBannerStyle}>{message}</p> : null}
+              {error ? <p role="alert" mix={alertBannerStyle}>{error}</p> : null}
           {otpauthUri ? (
             <>
               <p>
@@ -161,9 +175,11 @@ export function MfaEnrolPage(handle: Handle<MfaEnrolProps>) {
           ) : (
             <form method="post" action={routes.mfa.enrolSubmit.href()}>
               <input type="hidden" name="_csrf" value={csrf} />
-              <button type="submit">Generate a key</button>
+              <button type="submit" mix={primaryLinkButtonStyle}>Generate a key</button>
             </form>
           )}
+            </div>
+          </section>
         </main>
       </Document>
     )

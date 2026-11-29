@@ -3,6 +3,7 @@ import { describe, it } from 'node:test'
 
 import {
   ensureText,
+  optionalInteger,
   validateEmail,
   validateEnum,
   validateFilename,
@@ -73,6 +74,11 @@ describe('R4.1: Shared validation layer', () => {
     // Clamps to maxLimit
     assert.throws(() => validatePagination('150', '0', 100), ValidationError)
     assert.throws(() => validatePagination('-1', '0'), ValidationError)
+
+    let form = new FormData()
+    assert.equal(optionalInteger(form, 'count'), null)
+    assert.equal(optionalInteger(form, 'count', { defaultValue: 5 }), 5)
+    assert.throws(() => validateInteger(new Blob(['x']), 'count'), ValidationError)
   })
 
   it('validates filenames rejecting path traversal', () => {

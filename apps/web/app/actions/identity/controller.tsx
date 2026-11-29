@@ -115,8 +115,18 @@ export default createController(routes.identity, {
         return new Response('Invalid token', { status: 400 })
       }
       let form = (await context.get(FormData)) as FormData
-      let password = requireText(form, 'password')
-      let confirmPassword = requireText(form, 'confirmPassword')
+      let password = ''
+      let confirmPassword = ''
+      try {
+        password = requireText(form, 'password')
+        confirmPassword = requireText(form, 'confirmPassword')
+      } catch {
+        return render(
+          context,
+          <InvitePage token={token} csrf={getCsrfToken(context)} error="Please enter and confirm your password." />,
+          { status: 422 },
+        )
+      }
 
       if (password !== confirmPassword) {
         return render(

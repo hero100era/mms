@@ -60,7 +60,7 @@ async function main() {
   console.log('✅ Schema lint, zero drift, and pgschema spike passed.\n')
 
   // Step 4: pgTAP suites and live invariants
-  console.log('Step 4/7: Running 23 pgTAP suites and live catalog verification...')
+  console.log('Step 4/7: Running pgTAP suites and live catalog verification...')
   run('npm', ['run', 'db:test'])
   run('npm', ['run', 'db:verify'])
   console.log('✅ pgTAP tests and live invariants passed.\n')

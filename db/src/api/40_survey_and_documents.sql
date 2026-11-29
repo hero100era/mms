@@ -373,7 +373,7 @@ grant select on api.documents to
 
 grant select on api.document_versions to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin, worker;
+  int_compliance, int_hr, int_finance, int_sysadmin;
 
 create function api.survey_request_create(
   p_ship_id uuid,
@@ -875,9 +875,10 @@ declare
   v_version core.document_version;
   v_doc core.document;
   v_req survey.survey_request;
-  v_role text := private.active_role();
+  v_role text := coalesce(private.active_role(), '');
 begin
-  if v_role in ('ext_user', 'int_viewer', 'int_compliance') then
+  if v_role in ('', 'ext_user', 'int_viewer', 'int_compliance')
+     and not private.is_worker() then
     raise exception 'insufficient_privilege' using errcode = '42501';
   end if;
 
@@ -904,7 +905,7 @@ begin
     if not found then
       raise exception 'survey_request_not_found' using errcode = '22023';
     end if;
-    if v_role not in ('int_sysadmin', 'worker') then
+    if v_role <> 'int_sysadmin' and not private.is_worker() then
       perform private.assert_in_scope(v_req.office_unit_id);
     end if;
   end if;
@@ -925,6 +926,19 @@ begin
          scan_status = 'clean',
          scanned_at = coalesce(scanned_at, clock_timestamp())
    where id = p_version_id;
+
+  perform private.emit_event(
+    'core.document.promoted',
+    'success',
+    'document_version',
+    p_version_id,
+    case when v_doc.entity_type = 'survey_request' then v_req.office_unit_id else null end,
+    null,
+    jsonb_build_object(
+      'document_id', v_version.document_id,
+      'storage_path', p_storage_path
+    )
+  );
 end;
 $$;
 
@@ -963,13 +977,13 @@ grant execute on function api.survey_request_create(uuid, uuid, uuid, text, text
 grant execute on function api.survey_request_submit(uuid, text) to
   ext_user, int_coordinator, int_manager, int_sysadmin;
 grant execute on function api.survey_request_accept(uuid, text, text) to
-  int_viewer, int_coordinator, int_manager, int_compliance;
+  int_coordinator, int_manager;
 grant execute on function api.survey_request_request_clarification(uuid, text, text) to
-  int_viewer, int_coordinator, int_manager, int_compliance;
+  int_coordinator, int_manager;
 grant execute on function api.survey_request_reject(uuid, text, text) to
-  int_viewer, int_coordinator, int_manager, int_compliance;
+  int_coordinator, int_manager;
 grant execute on function api.survey_request_transfer(uuid, uuid, text) to
-  int_viewer, int_coordinator, int_manager, int_compliance;
+  int_coordinator, int_manager;
 -- R1.2: int_viewer and int_compliance are always rejected by
 -- document_create_version's body (insufficient_privilege before any work), so
 -- they must not hold EXECUTE. ext_user is granted deliberately: it passes the

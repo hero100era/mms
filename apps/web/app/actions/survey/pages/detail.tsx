@@ -125,8 +125,9 @@ const auditReasonStyle = css({ marginTop: '0.35rem', fontSize: '0.9rem' })
 export function SurveyDetailPage(handle: Handle<SurveyDetailProps>) {
   return () => {
     let { csrf, role, request, versions = [], auditEvents, message, error } = handle.props
-    let isReadOnly = ['int_viewer', 'int_compliance'].includes(role)
-    let canSubmit = (request.status === 'draft' || request.status === 'clarification_requested') && !isReadOnly
+    let canSubmit =
+      (request.status === 'draft' || request.status === 'clarification_requested') &&
+      ['ext_user', 'int_coordinator', 'int_manager', 'int_sysadmin'].includes(role)
 
     return (
       <Document title={`Survey Request ${request.request_no} | MMS`}>

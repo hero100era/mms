@@ -91,7 +91,7 @@ export async function resetAcceptanceEnvironment(
       console.log(`  PostgREST responding at ${pgrstUrl} (status ${res.status})`)
     }
   } catch {
-    console.log(`  Note: PostgREST is not currently running on ${pgrstUrl}. Start it with 'npm run postgrest:test'.`)
+    console.log(`  Note: PostgREST is not currently running on ${pgrstUrl}. Start it with 'npm run testenv:start'.`)
   }
 
   console.log(`================================================================`)

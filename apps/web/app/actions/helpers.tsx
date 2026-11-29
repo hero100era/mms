@@ -26,7 +26,8 @@ import {
 } from '../auth/service.ts'
 import { clientIp } from '../middleware/request-context.ts'
 import { LoginPage, NoAccessPage } from './auth-pages.tsx'
-import { authData, devEnabled, parseUuidOrNull, safeReturnTo } from './utils.ts'
+import { authData, parseUuidOrNull, safeReturnTo } from './utils.ts'
+import { isDevLoginAllowed } from '../auth/dev-stub.ts'
 import { safeActionError } from './errors.ts'
 import { asErrorLike } from './uploads/shared.ts'
 
@@ -260,7 +261,7 @@ export async function handleOAuthCallback(
       csrf={getCsrfToken(context as RequestContext<any, any>)}
       entraEnabled={entraConfigured()}
       googleEnabled={googleConfigured()}
-      devEnabled={devEnabled()}
+      devEnabled={isDevLoginAllowed()}
       error="This account is not linked to any MMS user."
     />,
     { status: 401 },

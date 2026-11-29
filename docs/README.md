@@ -12,7 +12,7 @@ The documentation is organized into modular categories:
 docs/
 ├── architecture/     # High-level architecture, BFF patterns, and refactoring analysis
 ├── plans/            # Canonical implementation plans, rectification records, and baselines
-├── adr/              # Architecture Decision Records (ADRs 0001–0030)
+├── adr/              # Architecture Decision Records (ADRs 0001–0035)
 ├── compliance/       # Statutory compliance control matrices and evidence requirements
 ├── domain/           # Maritime domain workflows and business model specifications
 ├── org/              # Organizational hierarchy, job titles, and role allocation rules
@@ -60,7 +60,7 @@ Formal architecture decisions documenting rationale, trade-offs, and consequence
 | [0004](adr/0004-bff-jwt.md) | BFF-issued JWT | Accepted | Short-lived ES256 session token issued by BFF |
 | [0005](adr/0005-principal-id.md) | Principal identity | Accepted | Principal identification across identity providers |
 | [0006](adr/0006-schema-boundaries.md) | Schema boundaries | Accepted | PostgreSQL schema decoupling (`core`, `iam`, `audit`, etc.) |
-| [0007](adr/0007-tiered-audit_trail.md) | Tiered audit | Accepted | Dual-tier audit: transactional log + WORM archive |
+| [0007](adr/0007-tiered-audit.md) | Tiered audit | Accepted | Dual-tier audit: transactional log + WORM archive |
 | [0008](adr/0008-four-dimension-auth.md) | Four authorization dimensions | Accepted | Role, authority, scope type, and unit relationship |
 | [0009](adr/0009-scoping-patterns.md) | Two scoping patterns | Accepted | Hierarchical and direct unit resource scoping |
 | [0010](adr/0010-pgschema.md) | pgschema for declarative schema | Accepted | Declarative schema diffing and forward-only migrations |
@@ -88,6 +88,7 @@ Formal architecture decisions documenting rationale, trade-offs, and consequence
 | [0032](adr/0032-production-baseline-and-migration-immutability.md) | Baseline freeze & migration immutability | Accepted | Permanent immutability lock for baseline migrations |
 | [0033](adr/0033-upload-web-worker-boundary.md) | Web/worker boundary for uploads | Proposed | RPC-based privilege boundary separating web from worker |
 | [0034](adr/0034-use-identity-columns-instead-of-serial.md) | SQL-standard identity columns vs. serial | Accepted | Mandates `GENERATED ALWAYS AS IDENTITY` over legacy `serial` |
+| [0035](adr/0035-org-chart-reporting-visibility.md) | Org chart reporting visibility | Accepted | Reporting chain visibility and org chart scoping |
 
 ---
 

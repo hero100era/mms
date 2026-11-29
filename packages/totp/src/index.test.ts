@@ -26,6 +26,7 @@ test('base32Decode round-trips and ignores grouping', () => {
     base32Decode('gezd gnbv gy3t qojq gezd gnbv gy3t qojq').toString('ascii'),
     '12345678901234567890',
   )
+  assert.throws(() => base32Decode('ABCD189!'), /invalid base32/)
 })
 
 test('generateTotpSecret produces 160 bits of base32', () => {

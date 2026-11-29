@@ -147,12 +147,12 @@ stateDiagram-v2
 
 | Transition Function | Permitted Current States | Next State | Permitted Actors | Pre-conditions & Invariants | Emitted Event Type |
 |---|---|---|---|---|---|
-| **`api.survey_request_create`** | *(New)* | `draft` | `ext_user` (`requester`, `org_admin`) | Caller organization must have active `ship_party` relationship on the vessel. | `survey.request.created` |
-| **`api.survey_request_submit`** | `draft`, `clarification_requested`, `submitted` | `submitted` | `ext_user` (`requester`, `org_admin`) | Idempotent: submitting an already `submitted` request succeeds without duplicate state change. Validates presence of port, dates, and survey types. | `survey.request.submitted` |
-| **`api.survey_request_accept`** | `submitted` | `accepted` | `int_coordinator`, `int_manager` | Caller must be in scope (`assert_in_scope(office_unit_id)`). Caller must satisfy `assert_authority('survey.request.triage')`. Mandatory triage notes / reason. | `survey.request.accepted` |
-| **`api.survey_request_request_clarification`** | `submitted` | `clarification_requested` | `int_coordinator`, `int_manager` | In-scope coordinator. Mandatory reason explaining required clarification. Request returns to client editable queue. | `survey.request.clarification_requested` |
-| **`api.survey_request_reject`** | `submitted` | `rejected` | `int_coordinator`, `int_manager` | In-scope coordinator. Mandatory justification reason. Terminal state. | `survey.request.rejected` |
-| **`api.survey_request_transfer`** | `submitted` | `submitted` (target `office_unit_id` updated) | `int_coordinator`, `int_manager` | Caller must hold authority on the *source* station. Target unit must be a valid active station. Mandatory justification reason. | `survey.request.transferred` |
+| **`api.survey_request_create`** | *(New)* | `draft` | `ext_user`, `int_coordinator`, `int_manager`, `int_sysadmin` | External callers require an active `ship_party` relationship on the vessel; internal callers require active org/vessel and station scope (except sysadmin). | `survey.request.created` |
+| **`api.survey_request_submit`** | `draft`, `clarification_requested`, `submitted` | `submitted` | `ext_user`, `int_coordinator`, `int_manager`, `int_sysadmin` | Idempotent: submitting an already `submitted` request succeeds without duplicate state change. Validates presence of port, dates, and survey types. | `survey.request.submitted` |
+| **`api.survey_request_accept`** | `submitted` | `accepted` | `int_coordinator` (and `int_manager` only when permitted by authority rule) | Caller must be in scope (`assert_in_scope(office_unit_id)`). Caller must satisfy `assert_authority('survey.request.triage')`. Mandatory triage notes / reason. | `survey.request.accepted` |
+| **`api.survey_request_request_clarification`** | `submitted` | `clarification_requested` | `int_coordinator` (and `int_manager` only when permitted by authority rule) | In-scope coordinator holding `survey.request.triage`. Mandatory reason explaining required clarification. Request returns to client editable queue. | `survey.request.clarification_requested` |
+| **`api.survey_request_reject`** | `submitted` | `rejected` | `int_coordinator` (and `int_manager` only when permitted by authority rule) | In-scope coordinator holding `survey.request.triage`. Mandatory justification reason. Terminal state. | `survey.request.rejected` |
+| **`api.survey_request_transfer`** | `submitted` | `submitted` (target `office_unit_id` updated) | `int_coordinator` (and `int_manager` only when permitted by authority rule) | Caller must hold authority on the *source* station. Target unit must be a valid active station. Mandatory justification reason. | `survey.request.transferred` |
 
 ---
 
@@ -163,7 +163,7 @@ MMS enforces authorization at the database level across four dimensions (§7.3):
 ### 4.1 Dimension 1: Capability Role
 - `ext_user`: Authorized only to draft, edit, and submit survey requests for ships affiliated with their organization (`party.organization`). Excluded from all triage, accept, reject, or transfer functions.
 - `int_coordinator`: Station operations administrators. Authorized to triage, accept, reject, and transfer requests assigned to stations within their scope.
-- `int_manager`: Station and area managers. Holds triage and supervisory authority within their organizational coverage.
+- `int_manager`: Station and area managers. Holds supervisory visibility over requests in their organizational coverage; triage transitions require an explicit `survey.request.triage` authority rule.
 - `int_surveyor` / `int_auditor`: Technical inspectors. Hold read access to incoming requests in their station for resource planning.
 - `int_viewer` (Interns): Read-only within their assigned station. Grade 0 interns fail authority checks.
 - `int_compliance`: Worldwide read-only access. Barred from executing survey triage or approvals.
@@ -177,10 +177,10 @@ MMS enforces authorization at the database level across four dimensions (§7.3):
 - External users are scoped by organization: `survey_request.org_id in (select unnest(private.my_org_ids()))`.
 
 ### 4.3 Dimension 3: Position & Authority Rules
-- The authority rule `survey.request.triage` requires:
-  - `min_grade = 2` (Junior Surveyors/Coordinators Grade 1 and Interns Grade 0 are denied).
-  - Job family `office_admin` or `management`.
-  - Unit type `station` or `regional_office`.
+- The default authority rule `survey.request.triage` requires:
+  - `db_role = 'int_coordinator'`, `min_grade = 2` (Grade 1/0 denied).
+  - Job family `office_admin`.
+  - Unit type `station`.
 
 ### 4.4 Segregation of Duties (SoD)
 - External users cannot accept or reject their own requests.

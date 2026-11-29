@@ -31,6 +31,7 @@ export default createController(routes.admin.proposals, {
         context,
         <PositionProposalsPage
           csrf={getCsrfToken(context)}
+          canDecide={auth.activeRole === 'int_hr'}
           proposals={proposals}
           jobTitles={jobTitles}
           units={units}

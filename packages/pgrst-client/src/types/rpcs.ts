@@ -2,6 +2,7 @@ import type {
   AssignableRoleRow,
   ExplainAuthorityResult,
   ExternalUserRow,
+  MyQualificationRow,
   StaffAssignmentRow,
   StaffDirectoryRow,
 } from './views.ts'
@@ -26,9 +27,9 @@ export interface ApiRpcs {
   survey_request_submit: {
     args: {
       p_id: string
-      p_reason: string
+      p_reason?: string
     }
-    result: void
+    result: string
   }
   survey_request_accept: {
     args: {
@@ -111,12 +112,12 @@ export interface ApiRpcs {
       p_user_id: string
       p_job_title_code: string
       p_unit_id: string
-      p_family_override?: string | null
-      p_line_manager_id?: string | null
-      p_valid_from?: string | null
+      p_family_override: string | null
+      p_line_manager_id: string | null
+      p_valid_from: string | null
       p_reason: string
     }
-    result: void
+    result: string
   }
   staff_position_close: {
     args: {
@@ -130,10 +131,10 @@ export interface ApiRpcs {
       p_user_id: string
       p_db_role: string
       p_scope_type: string
-      p_scope_unit_id?: string | null
+      p_scope_unit_id: string | null
       p_reason: string
     }
-    result: void
+    result: string
   }
   role_assignment_revoke: {
     args: {
@@ -164,14 +165,119 @@ export interface ApiRpcs {
   position_proposal_confirm: {
     args: {
       p_id: string
-      p_job_title_code?: string
-      p_unit_id?: string
-      p_line_manager_id?: string | null
+      p_job_title_code: string | null
+      p_unit_id: string | null
+      p_line_manager_id: string | null
+      p_reason: string
+    }
+    result: string
+  }
+  position_proposal_reject: {
+    args: {
+      p_id: string
       p_reason: string
     }
     result: void
   }
-  position_proposal_reject: {
+  org_unit_create: {
+    args: {
+      p_code: string
+      p_name: string
+      p_unit_type: string
+      p_parent_id: string | null
+      p_region_code: string | null
+      p_function_code: string | null
+      p_reason: string
+    }
+    result: string
+  }
+  org_unit_update: {
+    args: {
+      p_id: string
+      p_name: string
+      p_parent_id: string | null
+      p_region_code: string | null
+      p_function_code: string | null
+      p_reason: string
+    }
+    result: void
+  }
+  org_unit_close: {
+    args: {
+      p_id: string
+      p_reason: string
+    }
+    result: void
+  }
+  org_coverage_set: {
+    args: {
+      p_unit_id: string
+      p_covered_unit_id: string
+      p_reason: string
+    }
+    result: string
+  }
+  org_coverage_end: {
+    args: {
+      p_id: string
+      p_reason: string
+    }
+    result: void
+  }
+  routing_rule_set: {
+    args: {
+      p_work_type: string
+      p_region_code: string | null
+      p_handling_unit_id: string
+      p_reason: string
+    }
+    result: string
+  }
+  user_suspend: {
+    args: {
+      p_user_id: string
+      p_reason: string
+    }
+    result: void
+  }
+  user_reactivate: {
+    args: {
+      p_user_id: string
+      p_reason: string
+    }
+    result: void
+  }
+  membership_grant: {
+    args: {
+      p_user_id: string
+      p_org_id: string
+      p_member_role: string
+      p_reason: string
+    }
+    result: string
+  }
+  membership_revoke: {
+    args: {
+      p_id: string
+      p_reason: string
+    }
+    result: void
+  }
+  my_qualifications: {
+    args?: Record<string, never> | Record<string, unknown>
+    result: MyQualificationRow[]
+  }
+  staff_qualification_grant: {
+    args: {
+      p_user_id: string
+      p_qualification_code: string
+      p_valid_from?: string | null
+      p_valid_until?: string | null
+      p_reason?: string | null
+    }
+    result: string
+  }
+  staff_qualification_revoke: {
     args: {
       p_id: string
       p_reason: string

@@ -2,6 +2,13 @@ import type { Handle } from 'remix/component'
 import { css } from 'remix/component'
 
 import { Document } from '../../document.tsx'
+import {
+  alertBannerStyle,
+  pageShellStyle,
+  panelCardStyle,
+  primaryLinkButtonStyle,
+  successBannerStyle,
+} from '../../theme.ts'
 import { routes } from '../../../routes.ts'
 import { DEV_PERSONAS, type DevPersona } from '../../../auth/dev-personas.ts'
 
@@ -14,49 +21,42 @@ export type LoginProps = {
   error?: string
 }
 
-const mainContainerStyle = css({ fontFamily: 'system-ui', maxWidth: '34rem', margin: '4rem auto', padding: '0 1rem' })
-const successMessageStyle = css({ color: 'green' })
-const errorAlertStyle = css({ color: 'red' })
-const passwordFormStyle = css({ marginTop: '2rem' })
-const forgotPasswordLinkStyle = css({ marginTop: '1rem' })
-const devBoxStyle = css({ marginTop: '2rem', padding: '1rem', border: '1px solid #d0d7de', borderRadius: '6px', background: '#f6f8fa' })
-const devHeadingStyle = css({ margin: '0 0 0.5rem 0', fontSize: '1.1rem' })
-const devDescriptionStyle = css({ margin: '0 0 1rem 0', fontSize: '0.85rem', color: '#57606a' })
-const devSelectStyle = css({ padding: '0.4rem', borderRadius: '4px', border: '1px solid #d0d7de', maxWidth: '100%' })
-const devButtonStyle = css({
-  padding: '0.4rem 1rem',
-  cursor: 'pointer',
-  background: '#0969da',
-  color: 'white',
-  border: 'none',
-  borderRadius: '4px',
-  fontWeight: 600,
+const mainContainerStyle = css({ maxWidth: '38rem', marginInline: 'auto' })
+const devBoxStyle = css({
+  marginTop: '1.5rem',
+  padding: '1.15rem',
+  border: '1px solid var(--line)',
+  borderRadius: '10px',
+  backgroundColor: 'var(--panel)',
 })
-const devBrowseSpanStyle = css({ marginLeft: '1rem', fontSize: '0.85rem' })
-const devPageMainStyle = css({ fontFamily: 'system-ui', maxWidth: '56rem', margin: '2rem auto', padding: '0 1rem' })
+const devHeadingStyle = css({ margin: '0 0 0.5rem 0', fontSize: '1.1rem' })
+const devDescriptionStyle = css({ margin: '0 0 1rem 0', fontSize: '0.88rem', color: 'var(--muted)' })
+const devSelectStyle = css({
+  padding: '0.45rem 0.65rem',
+  borderRadius: '6px',
+  border: '1px solid var(--line-strong)',
+  backgroundColor: 'var(--panel-subtle)',
+  color: 'var(--ink)',
+  maxWidth: '100%',
+})
+const devButtonStyle = primaryLinkButtonStyle
+const devBrowseSpanStyle = css({ marginLeft: '1rem', fontSize: '0.88rem' })
 const devGridStyle = css({ display: 'grid', gap: '1rem', marginTop: '1.5rem' })
 const devCardStyle = css({
-  border: '1px solid #d0d7de',
-  borderRadius: '6px',
-  padding: '1rem',
+  border: '1px solid var(--line)',
+  borderRadius: '10px',
+  padding: '1rem 1.2rem',
   display: 'flex',
   justifyContent: 'space-between',
   alignItems: 'center',
-  background: '#f6f8fa',
+  gap: '1rem',
+  backgroundColor: 'var(--panel)',
 })
 const devCardHeadingStyle = css({ margin: '0 0 0.25rem 0' })
-const devCardSubStyle = css({ fontSize: '0.85rem', color: '#57606a' })
-const devCardScopeStyle = css({ fontSize: '0.85rem', color: '#57606a', marginTop: '0.25rem' })
-const devCardNotesStyle = css({ fontSize: '0.8rem', color: '#6e7781', fontStyle: 'italic', marginTop: '0.25rem' })
-const devCardSubmitStyle = css({
-  padding: '0.5rem 1.25rem',
-  cursor: 'pointer',
-  background: '#0969da',
-  color: 'white',
-  border: 'none',
-  borderRadius: '4px',
-  fontWeight: 600,
-})
+const devCardSubStyle = css({ fontSize: '0.85rem', color: 'var(--muted)' })
+const devCardScopeStyle = css({ fontSize: '0.85rem', color: 'var(--muted)', marginTop: '0.25rem' })
+const devCardNotesStyle = css({ fontSize: '0.82rem', color: 'var(--muted)', fontStyle: 'italic', marginTop: '0.25rem' })
+const devCardSubmitStyle = primaryLinkButtonStyle
 const returnLinkStyle = css({ marginTop: '2rem' })
 
 export function LoginPage(handle: Handle<LoginProps>) {
@@ -64,45 +64,48 @@ export function LoginPage(handle: Handle<LoginProps>) {
     let { csrf, entraEnabled, googleEnabled, devEnabled, message, error } = handle.props
     return (
       <Document title="Sign in">
-        <main mix={mainContainerStyle}>
-          <h1>MMS</h1>
-          {message ? <p role="status" mix={successMessageStyle}>{message}</p> : null}
-          {error ? <p role="alert" mix={errorAlertStyle}>{error}</p> : null}
-          {entraEnabled ? (
-            <p>
-              <a href={routes.auth.start.href()}>Sign in with Microsoft</a>
-            </p>
-          ) : (
-            <p>Microsoft sign-in is not configured in this environment.</p>
-          )}
+        <main mix={pageShellStyle}>
+          <div mix={mainContainerStyle}>
+            <section mix={panelCardStyle}>
+              <h1>MMS</h1>
+              {message ? <p role="status" mix={successBannerStyle}>{message}</p> : null}
+              {error ? <p role="alert" mix={alertBannerStyle}>{error}</p> : null}
+              {entraEnabled ? (
+                <p>
+                  <a href={routes.auth.start.href()}>Sign in with Microsoft</a>
+                </p>
+              ) : (
+                <p>Microsoft sign-in is not configured in this environment.</p>
+              )}
 
-          {googleEnabled ? (
-            <p>
-              <a href={routes.auth.googleStart.href()}>Sign in with Google</a>
-            </p>
-          ) : null}
+              {googleEnabled ? (
+                <p>
+                  <a href={routes.auth.googleStart.href()}>Sign in with Google</a>
+                </p>
+              ) : null}
 
-          <form method="post" action={routes.session.loginPassword.href()} mix={passwordFormStyle}>
-            <input type="hidden" name="_csrf" value={csrf} />
-            <h2>External account sign-in</h2>
-            <p>
-              <label>
-                Email <input type="email" name="email" required />
-              </label>
-            </p>
-            <p>
-              <label>
-                Password <input type="password" name="password" required />
-              </label>
-            </p>
-            <button type="submit">Sign in with password</button>
-          </form>
+              <form method="post" action={routes.session.loginPassword.href()}>
+                <input type="hidden" name="_csrf" value={csrf} />
+                <h2>External account sign-in</h2>
+                <p>
+                  <label>
+                    Email <input type="email" name="email" required />
+                  </label>
+                </p>
+                <p>
+                  <label>
+                    Password <input type="password" name="password" required />
+                  </label>
+                </p>
+                <button type="submit" mix={primaryLinkButtonStyle}>Sign in with password</button>
+              </form>
 
-          <p mix={forgotPasswordLinkStyle}>
-            <a href={routes.session.forgotPassword.href()}>Forgot password?</a>
-          </p>
+              <p>
+                <a href={routes.session.forgotPassword.href()}>Forgot password?</a>
+              </p>
+            </section>
 
-          {devEnabled ? (
+            {devEnabled ? (
             <div mix={devBoxStyle}>
               <h2 mix={devHeadingStyle}>Development Sign-in</h2>
               <p mix={devDescriptionStyle}>
@@ -134,6 +137,7 @@ export function LoginPage(handle: Handle<LoginProps>) {
               </form>
             </div>
           ) : null}
+          </div>
         </main>
       </Document>
     )
@@ -143,9 +147,13 @@ export function LoginPage(handle: Handle<LoginProps>) {
 export function NoAccessPage() {
   return () => (
     <Document title="No access assigned">
-      <main mix={mainContainerStyle}>
-        <h1>No access assigned</h1>
-        <p>Contact HR to assign a position or role.</p>
+      <main mix={pageShellStyle}>
+        <section mix={mainContainerStyle}>
+          <div mix={panelCardStyle}>
+            <h1>No access assigned</h1>
+            <p>Contact HR to assign a position or role.</p>
+          </div>
+        </section>
       </main>
     </Document>
   )
@@ -163,13 +171,13 @@ export function DevLoginPage(handle: Handle<DevLoginProps>) {
     let { csrf, personas, returnTo, error } = handle.props
     return (
       <Document title="MMS Dev Persona Login">
-        <main mix={devPageMainStyle}>
+        <main mix={pageShellStyle}>
           <h1>R8.6 Acceptance Test Persona Sign-In</h1>
           <p>
             Select a synthetic test persona to establish an acceptance testing session.
             All sessions use normal MMS session handling, PostgREST authorization, and PostgreSQL RLS.
           </p>
-          {error ? <p role="alert" mix={errorAlertStyle}>{error}</p> : null}
+          {error ? <p role="alert" mix={alertBannerStyle}>{error}</p> : null}
 
           <div mix={devGridStyle}>
             {personas.map((persona) => (

@@ -2,6 +2,12 @@ import type { Handle } from 'remix/component'
 import { css } from 'remix/component'
 
 import { Document } from '../../document.tsx'
+import {
+  alertBannerStyle,
+  pageShellStyle,
+  panelCardStyle,
+  successBannerStyle,
+} from '../../theme.ts'
 import { routes } from '../../../routes.ts'
 
 export type ForgotPasswordProps = {
@@ -10,12 +16,10 @@ export type ForgotPasswordProps = {
   error?: string
 }
 
-const mainContainerStyle = css({ fontFamily: 'system-ui', maxWidth: '34rem', margin: '4rem auto', padding: '0 1rem' })
-const successBoxStyle = css({ color: 'green', marginTop: '1rem', marginBottom: '1.5rem' })
-const errorAlertStyle = css({ color: 'red' })
-const backLinkParagraphStyle = css({ marginTop: '1.5rem' })
-const oauthSectionStyle = css({ marginTop: '2rem', borderTop: '1px solid #ccc', paddingTop: '1.5rem' })
-const inlineOAuthFormStyle = css({ display: 'inline', marginRight: '1rem' })
+const narrowBoxStyle = css({ maxWidth: '38rem', marginInline: 'auto' })
+const backLinkParagraphStyle = css({ marginTop: '1.25rem' })
+const oauthSectionStyle = css({ marginTop: '1.5rem', borderTop: '1px solid var(--line)', paddingTop: '1.25rem' })
+const inlineOAuthFormStyle = css({ display: 'inline', marginRight: '0.75rem' })
 const inlineFormStyle = css({ display: 'inline' })
 
 export function ForgotPasswordPage(handle: Handle<ForgotPasswordProps>) {
@@ -23,19 +27,21 @@ export function ForgotPasswordPage(handle: Handle<ForgotPasswordProps>) {
     let { csrf, submitted, error } = handle.props
     return (
       <Document title="Reset password">
-        <main mix={mainContainerStyle}>
-          <h1>Reset password</h1>
-          {submitted ? (
-            <div role="status" mix={successBoxStyle}>
-              <p>If an account with that email exists, we have sent instructions to reset your password.</p>
-              <p>
-                <a href={routes.session.login.href()}>Return to sign in</a>
-              </p>
-            </div>
-          ) : (
-            <>
-              <p>Enter the email address associated with your external account and we will send you a reset link.</p>
-              {error ? <p role="alert" mix={errorAlertStyle}>{error}</p> : null}
+        <main mix={pageShellStyle}>
+          <section mix={narrowBoxStyle}>
+            <div mix={panelCardStyle}>
+              <h1>Reset password</h1>
+              {submitted ? (
+                <div role="status" mix={successBannerStyle}>
+                  <p>If an account with that email exists, we have sent instructions to reset your password.</p>
+                  <p>
+                    <a href={routes.session.login.href()}>Return to sign in</a>
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <p>Enter the email address associated with your external account and we will send you a reset link.</p>
+                  {error ? <p role="alert" mix={alertBannerStyle}>{error}</p> : null}
               <form method="post" action={routes.session.forgotPasswordSubmit.href()}>
                 <input type="hidden" name="_csrf" value={csrf} />
                 <p>
@@ -48,8 +54,10 @@ export function ForgotPasswordPage(handle: Handle<ForgotPasswordProps>) {
               <p mix={backLinkParagraphStyle}>
                 <a href={routes.session.login.href()}>Back to sign in</a>
               </p>
-            </>
-          )}
+              </>
+              )}
+            </div>
+          </section>
         </main>
       </Document>
     )
@@ -67,10 +75,12 @@ export function ResetPasswordPage(handle: Handle<ResetPasswordProps>) {
     let { token, csrf, error } = handle.props
     return (
       <Document title="Set new password">
-        <main mix={mainContainerStyle}>
-          <h1>Set new password</h1>
-          <p>Please enter your new password (minimum 12 characters).</p>
-          {error ? <p role="alert" mix={errorAlertStyle}>{error}</p> : null}
+        <main mix={pageShellStyle}>
+          <section mix={narrowBoxStyle}>
+            <div mix={panelCardStyle}>
+              <h1>Set new password</h1>
+              <p>Please enter your new password (minimum 12 characters).</p>
+              {error ? <p role="alert" mix={alertBannerStyle}>{error}</p> : null}
           <form method="post" action={routes.session.resetPasswordSubmit.href({ token })}>
             <input type="hidden" name="_csrf" value={csrf} />
             <p>
@@ -87,9 +97,11 @@ export function ResetPasswordPage(handle: Handle<ResetPasswordProps>) {
             </p>
             <button type="submit">Reset password</button>
           </form>
-          <p mix={backLinkParagraphStyle}>
-            <a href={routes.session.login.href()}>Back to sign in</a>
-          </p>
+              <p mix={backLinkParagraphStyle}>
+                <a href={routes.session.login.href()}>Back to sign in</a>
+              </p>
+            </div>
+          </section>
         </main>
       </Document>
     )
@@ -107,10 +119,12 @@ export function InvitePage(handle: Handle<InviteProps>) {
     let { token, csrf, error } = handle.props
     return (
       <Document title="Accept invitation">
-        <main mix={mainContainerStyle}>
-          <h1>Welcome to MMS</h1>
-          <p>Please set your password to activate your account (minimum 12 characters).</p>
-          {error ? <p role="alert" mix={errorAlertStyle}>{error}</p> : null}
+        <main mix={pageShellStyle}>
+          <section mix={narrowBoxStyle}>
+            <div mix={panelCardStyle}>
+              <h1>Welcome to MMS</h1>
+              <p>Please set your password to activate your account (minimum 12 characters).</p>
+              {error ? <p role="alert" mix={alertBannerStyle}>{error}</p> : null}
           <form method="post" action={routes.identity.accept.href({ token })}>
             <input type="hidden" name="_csrf" value={csrf} />
             <p>
@@ -138,7 +152,9 @@ export function InvitePage(handle: Handle<InviteProps>) {
               <input type="hidden" name="_csrf" value={csrf} />
               <button type="submit">Activate with Google</button>
             </form>
-          </div>
+              </div>
+            </div>
+          </section>
         </main>
       </Document>
     )

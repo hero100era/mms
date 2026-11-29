@@ -2,49 +2,67 @@ import type { Handle } from 'remix/component'
 import { css } from 'remix/component'
 
 import { Document } from '../../document.tsx'
+import {
+  alertBannerStyle,
+  breadcrumbNavStyle,
+  heroHeaderStyle,
+  heroSubtitleStyle,
+  heroTitleStyle,
+  pageShellStyle,
+  panelCardStyle,
+  primaryLinkButtonStyle,
+  secondaryLinkButtonStyle,
+} from '../../theme.ts'
 import { routes } from '../../../routes.ts'
 import type { NewSurveyProps } from '../types.ts'
 
-const mainContainerStyle = css({ fontFamily: 'system-ui', maxWidth: '44rem', margin: '2rem auto', padding: '0 1rem' })
-const subtitleStyle = css({ color: '#555' })
-const errorBannerStyle = css({ padding: '0.75rem', background: '#f8d7da', color: '#842029', borderRadius: '4px' })
-const warningBannerStyle = css({ padding: '1rem', background: '#fff3cd', color: '#664d03', borderRadius: '4px' })
-const formContainerStyle = css({ marginTop: '1.5rem' })
+const warningBannerStyle = css({
+  padding: '1rem',
+  backgroundColor: 'var(--warn-bg)',
+  color: 'var(--warn-ink)',
+  border: '1px solid var(--warn-line)',
+  borderRadius: '8px',
+})
+const formContainerStyle = css({ marginTop: '0.5rem' })
 const formGroupStyle = css({ marginBottom: '1.25rem' })
-const fieldLabelStyle = css({ display: 'block', fontWeight: 'bold', marginBottom: '0.3rem' })
-const selectFieldStyle = css({ width: '100%', padding: '0.5rem', fontSize: '1rem' })
-const hintTextStyle = css({ color: '#666', display: 'block', marginTop: '0.2rem' })
+const fieldLabelStyle = css({ display: 'block', fontWeight: 600, marginBottom: '0.35rem', color: 'var(--ink)' })
+const inputChrome = {
+  width: '100%',
+  padding: '0.5rem 0.65rem',
+  borderRadius: '7px',
+  border: '1px solid var(--line-strong)',
+  backgroundColor: 'var(--panel)',
+  color: 'var(--ink)',
+}
+const selectFieldStyle = css({ ...inputChrome, fontSize: '0.95rem' })
+const hintTextStyle = css({ color: 'var(--muted)', display: 'block', marginTop: '0.25rem', fontSize: '0.84rem' })
 const portGridStyle = css({ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr', gap: '0.75rem', marginBottom: '1.25rem' })
-const textInputStyle = css({ width: '100%', padding: '0.5rem', boxSizing: 'border-box' })
+const textInputStyle = css(inputChrome)
 const datesGridStyle = css({ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '1.25rem' })
-const surveyTypesContainerStyle = css({ marginBottom: '1.25rem', padding: '1rem', background: '#f8f9fa', borderRadius: '4px' })
-const surveyTypesLabelStyle = css({ display: 'block', fontWeight: 'bold', marginBottom: '0.5rem' })
-const surveyTypesGridStyle = css({ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' })
-const checkboxLabelStyle = css({ display: 'flex', alignItems: 'center', gap: '0.4rem' })
-const agentSectionStyle = css({ marginBottom: '1.5rem', padding: '1rem', border: '1px solid #e0e0e0', borderRadius: '4px' })
-const agentHeadingStyle = css({ margin: '0 0 0.5rem' })
-const agentGridStyle = css({ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.5rem' })
-const agentLabelStyle = css({ display: 'block', fontSize: '0.85rem' })
-const agentInputStyle = css({ width: '100%', padding: '0.4rem', boxSizing: 'border-box' })
-const buttonsContainerStyle = css({ display: 'flex', gap: '1rem' })
-const draftButtonStyle = css({
-  padding: '0.6rem 1.2rem',
-  background: '#6c757d',
-  color: '#fff',
-  border: 'none',
-  borderRadius: '4px',
-  fontWeight: 'bold',
-  cursor: 'pointer',
+const surveyTypesContainerStyle = css({
+  marginBottom: '1.25rem',
+  padding: '1rem',
+  backgroundColor: 'var(--panel-subtle)',
+  border: '1px solid var(--line)',
+  borderRadius: '8px',
 })
-const submitButtonStyle = css({
-  padding: '0.6rem 1.2rem',
-  background: '#0d6efd',
-  color: '#fff',
-  border: 'none',
-  borderRadius: '4px',
-  fontWeight: 'bold',
-  cursor: 'pointer',
+const surveyTypesLabelStyle = css({ display: 'block', fontWeight: 600, marginBottom: '0.5rem' })
+const surveyTypesGridStyle = css({ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(14rem, 1fr))', gap: '0.5rem' })
+const checkboxLabelStyle = css({ display: 'flex', alignItems: 'center', gap: '0.45rem' })
+const agentSectionStyle = css({
+  marginBottom: '1.5rem',
+  padding: '1rem',
+  border: '1px solid var(--line)',
+  backgroundColor: 'var(--panel-subtle)',
+  borderRadius: '8px',
 })
+const agentHeadingStyle = css({ margin: '0 0 0.65rem' })
+const agentGridStyle = css({ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(12rem, 1fr))', gap: '0.65rem' })
+const agentLabelStyle = css({ display: 'block', fontSize: '0.85rem', color: 'var(--muted)', marginBottom: '0.25rem' })
+const agentInputStyle = css(inputChrome)
+const buttonsContainerStyle = css({ display: 'flex', gap: '0.85rem', flexWrap: 'wrap' })
+const draftButtonStyle = secondaryLinkButtonStyle
+const submitButtonStyle = primaryLinkButtonStyle
 
 export function NewSurveyRequestPage(handle: Handle<NewSurveyProps>) {
   return () => {
@@ -52,16 +70,27 @@ export function NewSurveyRequestPage(handle: Handle<NewSurveyProps>) {
 
     return (
       <Document title="Create Survey Request">
-        <main mix={mainContainerStyle}>
-          <p>
-            <a href={routes.survey.index.href()}>&larr; Back to Survey Requests</a>
-          </p>
-          <h1>Create Survey Request</h1>
-          <p mix={subtitleStyle}>
-            Submit notice of upcoming port call for classification attendance.
-          </p>
+        <main mix={pageShellStyle}>
+          <nav aria-label="Breadcrumb" mix={breadcrumbNavStyle}>
+            <a href={routes.session.home.href()}>Home</a>
+            <span aria-hidden="true">/</span>
+            <a href={routes.survey.index.href()}>Survey Requests</a>
+            <span aria-hidden="true">/</span>
+            <span aria-current="page">New Request</span>
+          </nav>
 
-          {error ? <p role="alert" mix={errorBannerStyle}>{error}</p> : null}
+          <header mix={heroHeaderStyle}>
+            <div>
+              <h1 mix={heroTitleStyle}>Create Survey Request</h1>
+              <p mix={heroSubtitleStyle}>
+                Submit notice of upcoming port call for classification attendance.
+              </p>
+            </div>
+          </header>
+
+          {error ? <p role="alert" mix={alertBannerStyle}>{error}</p> : null}
+
+          <section mix={panelCardStyle}>
 
           {ships.length === 0 ? (
             <div mix={warningBannerStyle}>
@@ -335,6 +364,7 @@ export function NewSurveyRequestPage(handle: Handle<NewSurveyProps>) {
               </div>
             </form>
           )}
+          </section>
         </main>
       </Document>
     )

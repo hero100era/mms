@@ -2,66 +2,70 @@ import type { Handle } from 'remix/component'
 import { css } from 'remix/component'
 
 import { Document } from '../../document.tsx'
+import {
+  alertBannerStyle,
+  badgeToneStyles,
+  pageShellStyle,
+  panelCardStyle,
+  primaryLinkButtonStyle,
+  secondaryLinkButtonStyle,
+  successBannerStyle,
+} from '../../theme.ts'
 import { routes } from '../../../routes.ts'
 import type { UserSession } from '../../../auth/service.ts'
 
 export type ChooseRoleProps = { csrf: string; roles: string[]; current: string }
 
-const mainContainerStyle = css({ fontFamily: 'system-ui', maxWidth: '34rem', margin: '4rem auto', padding: '0 1rem' })
-const successMessageStyle = css({ color: 'green' })
-const errorAlertStyle = css({ color: 'red' })
-const sectionDividerStyle = css({ marginTop: '2rem', borderTop: '1px solid #ccc', paddingTop: '1.5rem' })
-const sessionListStyle = css({ listStyle: 'none', padding: 0 })
+const narrowSectionStyle = css({ maxWidth: '42rem', marginInline: 'auto' })
+const sectionDividerStyle = css({ marginTop: '1.5rem', borderTop: '1px solid var(--line)', paddingTop: '1.25rem' })
+const sessionListStyle = css({ listStyle: 'none', padding: 0, margin: 0 })
 const sessionCardCurrentStyle = css({
-  marginBottom: '1rem',
-  padding: '0.75rem',
-  border: '1px solid #ddd',
-  borderRadius: '4px',
-  background: '#f0f8ff',
+  marginBottom: '0.85rem',
+  padding: '0.85rem 1rem',
+  border: '1px solid var(--accent)',
+  borderRadius: '8px',
+  backgroundColor: 'var(--accent-soft)',
 })
 const sessionCardOtherStyle = css({
-  marginBottom: '1rem',
-  padding: '0.75rem',
-  border: '1px solid #ddd',
-  borderRadius: '4px',
-  background: '#fff',
+  marginBottom: '0.85rem',
+  padding: '0.85rem 1rem',
+  border: '1px solid var(--line)',
+  borderRadius: '8px',
+  backgroundColor: 'var(--panel-subtle)',
 })
-const currentBadgeStyle = css({
-  marginLeft: '0.5rem',
-  padding: '0.1rem 0.4rem',
-  background: '#28a745',
-  color: '#fff',
-  borderRadius: '3px',
-  fontSize: '0.8rem',
-})
-const sessionMetaStyle = css({ fontSize: '0.85rem', color: '#555', marginTop: '0.25rem' })
-const sessionSubMetaStyle = css({ fontSize: '0.8rem', color: '#777', marginTop: '0.25rem' })
+const currentBadgeStyle = badgeToneStyles.success
+const sessionMetaStyle = css({ fontSize: '0.85rem', color: 'var(--muted)', marginTop: '0.25rem' })
+const sessionSubMetaStyle = css({ fontSize: '0.8rem', color: 'var(--muted)', marginTop: '0.25rem' })
 const sessionActionFormStyle = css({ marginTop: '0.5rem' })
 const marginTop1RemStyle = css({ marginTop: '1rem' })
 const identityItemStyle = css({ marginBottom: '0.75rem' })
 const unlinkFormStyle = css({ display: 'inline', marginLeft: '1rem' })
-const inlineOAuthMarginStyle = css({ display: 'inline', marginRight: '1rem' })
+const inlineOAuthMarginStyle = css({ display: 'inline', marginRight: '0.75rem' })
 const inlineFormStyle = css({ display: 'inline' })
-const logoutFormStyle = css({ marginTop: '2rem' })
+const logoutFormStyle = css({ marginTop: '1.5rem' })
 
 export function ChooseRolePage(handle: Handle<ChooseRoleProps>) {
   return () => {
     let { csrf, roles, current } = handle.props
     return (
       <Document title="Choose a role">
-        <main mix={mainContainerStyle}>
-          <h1>Choose a role</h1>
-          <form method="post" action={routes.session.sessionRole.href()}>
-            <input type="hidden" name="_csrf" value={csrf} />
-            <p>
-              <select name="role" defaultValue={current}>
-                {roles.map((role) => (
-                  <option key={role} value={role}>{role}</option>
-                ))}
-              </select>
-            </p>
-            <button type="submit">Continue</button>
-          </form>
+        <main mix={pageShellStyle}>
+          <section mix={narrowSectionStyle}>
+            <div mix={panelCardStyle}>
+              <h1>Choose a role</h1>
+              <form method="post" action={routes.session.sessionRole.href()}>
+                <input type="hidden" name="_csrf" value={csrf} />
+                <p>
+                  <select name="role" defaultValue={current}>
+                    {roles.map((role) => (
+                      <option key={role} value={role}>{role}</option>
+                    ))}
+                  </select>
+                </p>
+                <button type="submit" mix={primaryLinkButtonStyle}>Continue</button>
+              </form>
+            </div>
+          </section>
         </main>
       </Document>
     )
@@ -93,10 +97,12 @@ export function ProfilePage(handle: Handle<ProfileProps>) {
     let { userId, role, roles, csrf, kind, identities, sessions, message, error } = handle.props
     return (
       <Document title="Profile">
-        <main mix={mainContainerStyle}>
-          <h1>Profile</h1>
-          {message ? <p role="status" mix={successMessageStyle}>{message}</p> : null}
-          {error ? <p role="alert" mix={errorAlertStyle}>{error}</p> : null}
+        <main mix={pageShellStyle}>
+          <section mix={narrowSectionStyle}>
+            <div mix={panelCardStyle}>
+              <h1>Profile</h1>
+              {message ? <p role="status" mix={successBannerStyle}>{message}</p> : null}
+              {error ? <p role="alert" mix={alertBannerStyle}>{error}</p> : null}
           <p>User: {userId}</p>
           <p>Active role: {role}</p>
           <p>Assignable roles: {roles.join(', ') || 'none'}</p>
@@ -181,8 +187,10 @@ export function ProfilePage(handle: Handle<ProfileProps>) {
 
           <form method="post" action={routes.session.logout.href()} mix={logoutFormStyle}>
             <input type="hidden" name="_csrf" value={csrf} />
-            <button type="submit">Sign out</button>
+            <button type="submit" mix={secondaryLinkButtonStyle}>Sign out</button>
           </form>
+            </div>
+          </section>
         </main>
       </Document>
     )

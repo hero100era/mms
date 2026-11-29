@@ -525,6 +525,9 @@ grant insert on audit_trail.seal to audit_sealer;
 grant select on audit_trail.controlled_column to
   int_compliance, int_sysadmin, int_manager, audit_sealer, worker;
 
+grant select on audit_trail.excluded_column to
+  int_compliance, int_sysadmin, audit_sealer, worker;
+
 grant select, insert on audit_trail.reconciliation_run to audit_sealer, worker;
 grant select on audit_trail.reconciliation_run to int_compliance, int_sysadmin;
 

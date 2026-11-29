@@ -134,7 +134,7 @@ evidence. The audit event is.
 
 ## The drill (quarterly)
 
-Every emergency account must be exercised at least once every **100 days**. The
+Every emergency account must be exercised at least once every **92 days**. The
 registry reports `drill_overdue` through the page and through
 `api.break_glass_state()`, so an overdue account is visible without a scheduler.
 

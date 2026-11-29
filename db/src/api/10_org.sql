@@ -189,6 +189,7 @@ as $$
 declare
   v_id uuid;
   v_actor uuid := nullif(private.claim('sub'), '')::uuid;
+  v_now timestamptz;
 begin
   perform private.assert_sysadmin();
   perform private.set_change_context(p_reason);
@@ -201,18 +202,26 @@ begin
     raise exception 'cannot_change_own_coverage' using errcode = '42501';
   end if;
 
-  -- R2.5: serialise coverage changes for this subject unit before closing the
-  -- open period and opening a new one.
-  perform 1 from core.org_unit where id = p_unit_id for update;
+  if not exists (select 1 from core.org_unit where id = p_unit_id and active) then
+    raise exception 'org_unit_not_found';
+  end if;
+  if not exists (select 1 from core.org_unit where id = p_covered_unit_id and active) then
+    raise exception 'covered_unit_not_found';
+  end if;
 
+  -- R2.5: serialise coverage changes for the participating units in deterministic
+  -- UUID order before closing the open period and opening a new one.
+  perform 1 from core.org_unit where id in (p_unit_id, p_covered_unit_id) order by id for update;
+
+  v_now := clock_timestamp();
   update core.org_unit_coverage
-     set valid = tstzrange(lower(valid), now())
+     set valid = tstzrange(lower(valid), greatest(lower(valid), v_now))
    where unit_id = p_unit_id
      and covered_unit_id = p_covered_unit_id
      and upper_inf(valid);
 
-  insert into core.org_unit_coverage (unit_id, covered_unit_id, set_by, reason)
-  values (p_unit_id, p_covered_unit_id, v_actor, p_reason)
+  insert into core.org_unit_coverage (unit_id, covered_unit_id, valid, set_by, reason)
+  values (p_unit_id, p_covered_unit_id, tstzrange(v_now, null), v_actor, p_reason)
   returning id into v_id;
 
   perform private.emit_event(
@@ -245,7 +254,7 @@ begin
   end if;
 
   update core.org_unit_coverage
-     set valid = tstzrange(lower(valid), now())
+     set valid = tstzrange(lower(valid), greatest(lower(valid), clock_timestamp()))
    where id = p_id;
 
   perform private.emit_event(
@@ -267,18 +276,24 @@ set search_path = ''
 as $$
 declare
   v_id uuid;
+  v_now timestamptz;
 begin
   perform private.assert_sysadmin();
   perform private.set_change_context(p_reason);
 
+  if not exists (select 1 from core.org_unit where id = p_handling_unit_id and active) then
+    raise exception 'handling_unit_not_found';
+  end if;
+
+  v_now := clock_timestamp();
   update core.routing_rule
-     set valid = tstzrange(lower(valid), now())
+     set valid = tstzrange(lower(valid), greatest(lower(valid), v_now))
    where work_type = p_work_type
      and region_code is not distinct from p_region_code
      and upper_inf(valid);
 
-  insert into core.routing_rule (work_type, region_code, handling_unit_id)
-  values (p_work_type, p_region_code, p_handling_unit_id)
+  insert into core.routing_rule (work_type, region_code, handling_unit_id, valid)
+  values (p_work_type, p_region_code, p_handling_unit_id, tstzrange(v_now, null))
   returning id into v_id;
 
   perform private.emit_event(

@@ -48,7 +48,13 @@ insert into audit_trail.table_retention_policy (schema_name, table_name, retenti
   ('party', 'organization', 'RC-6', 'Customer and partner organizations'),
   ('qual', 'staff_qualification', 'RC-1', 'Staff qualification authorizations and history'),
   ('qual', 'qualification', 'RC-6', 'Qualification catalog'),
-  ('qual', 'qualification_action', 'RC-6', 'Qualification action mappings')
+  ('qual', 'qualification_action', 'RC-6', 'Qualification action mappings'),
+  ('iam', 'position_proposal', 'RC-1', 'Directory-derived staff position proposals'),
+  ('iam', 'org_membership', 'RC-1', 'External organization user memberships'),
+  ('core', 'org_unit_coverage', 'RC-6', 'Temporary organizational unit coverage delegations'),
+  ('core', 'routing_rule', 'RC-6', 'Work-type and regional routing rules'),
+  ('fleet', 'ship_party', 'RC-3', 'Vessel company and party role associations'),
+  ('survey', 'job', 'RC-2', 'Statutory survey and audit jobs')
 on conflict (schema_name, table_name) do update
   set retention_class = excluded.retention_class,
       description = excluded.description;
@@ -121,7 +127,9 @@ insert into audit_trail.event_type (code, description, regulated, reason_require
   ('audit_trail.retention.hold_applied', 'Retention hold applied to records', true, true, 'RC-6'),
   ('qual.qualification.granted', 'Staff qualification granted', true, true, 'RC-1'),
   ('qual.qualification.revoked', 'Staff qualification revoked', true, true, 'RC-1'),
-  ('core.upload.failed', 'Upload failed or was abandoned before becoming a document', true, false, 'RC-4')
+  ('core.upload.failed', 'Upload failed or was abandoned before becoming a document', true, false, 'RC-4'),
+  ('core.document.promoted', 'Quarantined clean document version promoted to permanent storage', true, false, 'RC-4'),
+  ('fleet.ship.status_changed', 'Vessel service status changed', true, true, 'RC-3')
 on conflict (code) do update
   set description = excluded.description,
       regulated = excluded.regulated,

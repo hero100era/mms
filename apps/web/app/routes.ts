@@ -13,9 +13,9 @@ import { get, post, put, route } from 'remix/routes'
  *
  * `href()` is unchanged by nesting; only the property path gets longer:
  *
- *   routes.mfa.challenge.href()                         // /mfa
+ *   routes.mfa.challenge.href()                     // /mfa
  *   routes.admin.proposals.confirm.href()           // /admin/proposals/confirm
- *   routes.session.identity.unlink.href()           // /profile/identities/unlink
+ *   routes.identity.unlink.href()                   // /profile/identities/unlink
  *
  * A leaf that is a page and an action at the same URL stays one route in its group: `mfa`
  * and `stepUp` carry both the GET (`index`/`enrol`) and the POST (`submit`), so the two

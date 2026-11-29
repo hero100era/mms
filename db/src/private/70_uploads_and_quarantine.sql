@@ -251,11 +251,9 @@ revoke all on function private.list_pending_quarantine_scans(int) from public;
 revoke all on function private.get_quarantine_scan_target(uuid) from public;
 revoke all on function private.record_malware_scan_run(text, bytea, bigint, text, text, text, text, text, text, jsonb, uuid, uuid) from public;
 
--- H-05: the scan verdict is recorded only by the worker that performed the scan.
--- `document_version_record_scan` moves the version out of quarantine atomically
--- with its status, so no staff role needs a second, independent promotion path
--- (`api.document_version_promote` pointed at a clean path would otherwise let a
--- caller assert a verdict for a file that was never scanned).
+-- H-05 / ADR-0023 §8: only the scan worker records a verdict via `document_version_record_scan`.
+-- Promoting an already-clean version out of quarantine (`api.document_version_promote`)
+-- requires `scan_status = 'clean'` and `scanned_at is not null`.
 grant execute on function private.document_version_record_scan(uuid, text, text, text, text, jsonb) to worker, int_sysadmin;
 grant execute on function private.list_pending_quarantine_scans(int) to worker, int_sysadmin;
 grant execute on function private.get_quarantine_scan_target(uuid) to worker, int_sysadmin;
@@ -298,7 +296,7 @@ as $$
 $$;
 
 revoke all on function private.is_approved_scanner(text) from public;
-grant execute on function private.is_approved_scanner(text) to web_anon, worker;
+grant execute on function private.is_approved_scanner(text) to worker;
 
 create function private.upload_prepare(
   p_upload_id uuid,

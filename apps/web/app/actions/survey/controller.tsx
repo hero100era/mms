@@ -6,7 +6,14 @@ import { getPgrst, render, requireAuth, forbiddenResponse } from '../context.ts'
 import { NewSurveyRequestPage, SurveyDetailPage, SurveyListPage } from '../survey-pages.tsx'
 import { parseUuidOrNull } from '../utils.ts'
 import { actionProblemResponse, classifyActionError, isJsonOrProblemRequest, safeActionError } from '../errors.ts'
-import { ensureText, optionalText, validateOptionalString, validateReason, validateUuid } from '../validation.ts'
+import {
+  ensureText,
+  optionalText,
+  validateOptionalString,
+  validateReason,
+  validateUuid,
+  ValidationError,
+} from '../validation.ts'
 import { loadSurveyDetail, loadSurveyFormLookups } from './loaders.ts'
 
 export default createController(routes.survey, {
@@ -52,36 +59,60 @@ export default createController(routes.survey, {
       let form = (await context.get(FormData)) as FormData
       let client = getPgrst(context)
 
-      let rawShipId = optionalText(form, 'ship_id')
-      let rawOfficeUnitId = optionalText(form, 'office_unit_id')
-      let rawPortName = optionalText(form, 'port_name')
-      let rawPortCountry = optionalText(form, 'port_country') || 'CN'
-      let rawPortCode = optionalText(form, 'port_code')
-      let rawEstimatedArrival = optionalText(form, 'estimated_arrival')
-      let rawEstimatedDeparture = optionalText(form, 'estimated_departure')
-      let rawScopeDescription = optionalText(form, 'scope_description')
-      let rawSubmitAction = optionalText(form, 'submit_action')
-      let rawSurveyTypes = form.getAll('survey_types').filter(Boolean).map(String)
-      if (rawSurveyTypes.length === 0) {
-        let single = optionalText(form, 'survey_types')
-        if (single) rawSurveyTypes = [single]
-      }
-      let rawAgentName = optionalText(form, 'agent_name')
-      let rawAgentEmail = optionalText(form, 'agent_email')
-      let rawAgentPhone = optionalText(form, 'agent_phone')
-      let rawOrgId = optionalText(form, 'org_id')
+      let rawShipId = ''
+      let rawOrgId = ''
+      let rawOfficeUnitId = ''
+      let rawPortName = ''
+      let rawPortCountry = 'CN'
+      let rawPortCode: string | null = null
+      let rawEstimatedArrival: string | null = null
+      let rawEstimatedDeparture: string | null = null
+      let rawSurveyTypes: string[] = []
+      let rawScopeDescription: string | null = null
+      let rawAgentName: string | null = null
+      let rawAgentEmail: string | null = null
+      let rawAgentPhone: string | null = null
 
       try {
+        rawShipId = optionalText(form, 'ship_id') ?? ''
+        rawOfficeUnitId = optionalText(form, 'office_unit_id') ?? ''
+        rawPortName = optionalText(form, 'port_name') ?? ''
+        rawPortCountry = optionalText(form, 'port_country') || 'CN'
+        rawPortCode = optionalText(form, 'port_code')
+        rawEstimatedArrival = optionalText(form, 'estimated_arrival')
+        rawEstimatedDeparture = optionalText(form, 'estimated_departure')
+        rawScopeDescription = optionalText(form, 'scope_description')
+        let rawSubmitAction = optionalText(form, 'submit_action')
+        rawSurveyTypes = form
+          .getAll('survey_types')
+          .map((entry) => ensureText(entry, 'survey_types', { allowEmpty: true }))
+          .filter(Boolean)
+        rawAgentName = optionalText(form, 'agent_name')
+        rawAgentEmail = optionalText(form, 'agent_email')
+        rawAgentPhone = optionalText(form, 'agent_phone')
+        rawOrgId = optionalText(form, 'org_id') ?? ''
+
         let shipId = validateUuid(rawShipId, 'ship_id')
         let officeUnitId = validateUuid(rawOfficeUnitId, 'office_unit_id')
         let portName = ensureText(rawPortName, 'port_name')
         let portCountry = validateOptionalString(rawPortCountry, 'port_country') || 'CN'
         let portCode = validateOptionalString(rawPortCode, 'port_code')
-        let estimatedArrival = rawEstimatedArrival
-        let estimatedDeparture = rawEstimatedDeparture
         let scopeDescription = validateOptionalString(rawScopeDescription, 'scope_description')
         let submitAction = validateOptionalString(rawSubmitAction, 'submit_action')
         let surveyTypes = rawSurveyTypes
+
+        let arrivalDate = rawEstimatedArrival
+          ? new Date(rawEstimatedArrival)
+          : new Date(Date.now() + 7 * 86400000)
+        if (Number.isNaN(arrivalDate.getTime())) {
+          throw new ValidationError({ estimated_arrival: 'Estimated arrival must be a valid date/time' })
+        }
+        let departureDate = rawEstimatedDeparture
+          ? new Date(rawEstimatedDeparture)
+          : new Date(Date.now() + 10 * 86400000)
+        if (Number.isNaN(departureDate.getTime())) {
+          throw new ValidationError({ estimated_departure: 'Estimated departure must be a valid date/time' })
+        }
 
         let agentContact = {
           name: validateOptionalString(rawAgentName, 'agent_name') || undefined,
@@ -89,27 +120,26 @@ export default createController(routes.survey, {
           phone: validateOptionalString(rawAgentPhone, 'agent_phone') || undefined,
         }
 
-        let orgId = parseUuidOrNull(rawOrgId)
+        let orgId = rawOrgId ? validateUuid(rawOrgId, 'org_id') : null
         if (!orgId) {
           let orgs = await client.select('organizations', { limit: '1' })
           if (orgs && orgs.length > 0) {
             orgId = orgs[0].id
           }
         }
+        if (!orgId) {
+          throw new ValidationError({ org_id: 'Requesting organization is required' })
+        }
 
         let newId = await client.rpc('survey_request_create', {
           p_ship_id: shipId,
-          p_org_id: orgId!,
+          p_org_id: orgId,
           p_office_unit_id: officeUnitId,
           p_port_name: portName,
           p_port_country: portCountry,
           p_port_code: portCode,
-          p_estimated_arrival: estimatedArrival
-            ? new Date(estimatedArrival).toISOString()
-            : new Date(Date.now() + 7 * 86400000).toISOString(),
-          p_estimated_departure: estimatedDeparture
-            ? new Date(estimatedDeparture).toISOString()
-            : new Date(Date.now() + 10 * 86400000).toISOString(),
+          p_estimated_arrival: arrivalDate.toISOString(),
+          p_estimated_departure: departureDate.toISOString(),
           p_survey_types: surveyTypes,
           p_scope_description: scopeDescription,
           p_agent_contact: agentContact,
@@ -142,10 +172,10 @@ export default createController(routes.survey, {
             stations={stations || []}
             orgs={orgs || []}
             values={{
-              ship_id: String(rawShipId ?? ''),
-              org_id: String(rawOrgId ?? ''),
-              office_unit_id: String(rawOfficeUnitId ?? ''),
-              port_name: String(rawPortName ?? ''),
+              ship_id: rawShipId,
+              org_id: rawOrgId,
+              office_unit_id: rawOfficeUnitId,
+              port_name: rawPortName,
               port_country: rawPortCountry,
               port_code: rawPortCode ?? undefined,
               estimated_arrival: rawEstimatedArrival ?? '',
@@ -221,10 +251,10 @@ export default createController(routes.survey, {
       }
 
       let form = (await context.get(FormData)) as FormData
-      let reason = validateReason(optionalText(form, 'reason') || 'Submitted survey request')
       let client = getPgrst(context)
 
       try {
+        let reason = validateReason(optionalText(form, 'reason') || 'Submitted survey request')
         await client.rpc('survey_request_submit', {
           p_id: id,
           p_reason: reason,

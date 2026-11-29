@@ -107,9 +107,7 @@ as $$
 declare
   v_proposal iam.position_proposal;
 begin
-  if coalesce(private.active_role(), '') <> 'int_hr' then
-    raise exception 'insufficient_authority' using errcode = '42501';
-  end if;
+  perform private.assert_authority('hr.position.set');
   perform private.assert_not_break_glass('hr.position.set');
 
   if p_reason is null or btrim(p_reason) = '' then
@@ -122,6 +120,12 @@ begin
   end if;
   if v_proposal.status <> 'pending' then
     raise exception 'position_proposal_already_decided' using errcode = '22023';
+  end if;
+  if v_proposal.user_id = private.uid() then
+    raise exception 'cannot_reject_own_proposal' using errcode = '42501';
+  end if;
+  if v_proposal.unit_id is not null then
+    perform private.assert_in_scope(v_proposal.unit_id);
   end if;
 
   perform private.set_change_context(p_reason);

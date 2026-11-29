@@ -27,7 +27,6 @@ export interface SurveyRequestRow {
   created_by: string | null
   updated_at: string
   updated_by: string | null
-  office_unit_code?: string
 }
 
 export interface ShipRow {
@@ -255,18 +254,58 @@ export interface OrgUnitRow {
   code: string
   name: string
   unit_type: string
-  parent_id?: string | null
+  parent_id: string | null
   region_code: string | null
-  function_code?: string | null
+  function_code: string | null
   active: boolean
-  valid?: string
+  valid: string
+}
+
+export interface OrgUnitHierarchyRow {
+  id: string
+  code: string
+  name: string
+  unit_type: string
+  parent_id: string | null
+  region_code: string | null
+  function_code: string | null
+  active: boolean
+  level: number
+  path: string
+  full_path: string
+  path_ids: string[]
+  path_codes: string[]
+  direct_staff_count: number
+}
+
+export interface OrgChartNodeRow {
+  user_id: string
+  display_name: string
+  email: string | null
+  status: string
+  job_title_code: string | null
+  job_title: string | null
+  job_title_zh: string | null
+  job_family: string | null
+  unit_id: string | null
+  unit_code: string | null
+  unit_name: string | null
+  unit_type: string | null
+  region_code: string | null
+  unit_path: string | null
+  line_manager_id: string | null
+  manager_name: string | null
+  manager_email: string | null
+  manager_job_title_code: string | null
+  manager_job_title: string | null
+  direct_reports_count: number
 }
 
 export interface OrganizationRow {
   id: string
   name: string
   org_type: string
-  status?: string
+  status: string
 }
 
 export interface DocumentRow {
@@ -275,27 +314,24 @@ export interface DocumentRow {
   entity_id: string
   doc_type: string
   title: string
-  status?: string
+  status: string
   created_at: string
-  updated_at?: string
-  created_by?: string | null
+  updated_at: string
 }
 
 export interface DocumentVersionRow {
   id: string
   document_id: string
   revision_no: number
-  version_no?: number
   file_name: string
   mime_type: string
   byte_size: number
   sha256: string
-  sha256_hex?: string
   storage_path: string
-  scan_status?: string
-  scanned_at?: string | null
-  threat_name?: string | null
-  is_quarantined?: boolean
+  scan_status: string
+  scanned_at: string | null
+  threat_name: string | null
+  scanner_engine: string | null
   created_at: string
   created_by: string | null
 }
@@ -304,75 +340,71 @@ export interface StaffPositionRow {
   id: string
   user_id: string
   display_name: string
-  kind?: string
   job_title_code: string
   job_family: string
-  grade?: string | number
   unit_id: string
-  unit_code?: string
-  unit_name?: string
-  unit_type?: string
-  line_manager_id?: string | null
+  line_manager_id: string | null
   valid: string
-  set_by?: string
-  reason?: string
+  set_by: string
+  reason: string
 }
 
 export interface PositionProposalRow {
   id: string
   user_id: string
   display_name: string
-  email: string
+  email: string | null
   status: string
   job_title_code: string | null
-  proposed_job_title_code?: string
   job_title_label: string | null
   unit_id: string | null
-  proposed_unit_id?: string
   unit_code: string | null
   unit_name: string | null
   entra_job_title: string | null
   entra_department: string | null
   entra_office: string | null
-  proposed_line_manager_id?: string | null
   source: string
   proposed_at: string
-  decided_at?: string | null
-  decided_by?: string | null
-  decision_reason?: string | null
-  staff_position_id?: string | null
-  notes?: string | null
+  decided_at: string | null
+  decided_by: string | null
+  decision_reason: string | null
+  staff_position_id: string | null
 }
 
 export interface PositionJobTitleRow {
   code: string
   label_en: string
-  name?: string
-  label_zh?: string | null
-  job_family?: string | null
-  grade?: number | string
+  label_zh: string | null
+  job_family: string
+  grade: number
 }
 
 export interface PositionUnitRow {
   id: string
   code: string
   name: string
-  unit_type?: string
-  region_code?: string | null
+  unit_type: string
 }
 
 export interface BreakGlassAccountRow {
   user_id: string
+  display_name: string
   label: string
-  last_drill_at?: string | null
-  created_at: string
+  enabled: boolean
+  activated_at: string | null
+  valid_until: string | null
+  reason: string | null
+  last_drill_at: string | null
 }
 
 export interface UserDirectoryRow {
   id: string
   display_name: string
-  kind: string
-  status: string
+  email: string | null
+  title: string | null
+  unit_id: string | null
+  grade: number | null
+  line_manager_id: string | null
 }
 
 export interface ExternalUserRow {
@@ -418,48 +450,86 @@ export interface ExplainAuthorityResult {
 }
 
 export interface AuditEventRow {
-  id: string
+  id: number
   occurred_at: string
   tx_id: string
   event_type: string
   outcome: string
   actor_id: string | null
-  session_id?: string | null
+  session_id: string | null
   db_role: string
+  auth_method: string | null
+  on_behalf_of: string | null
+  initiated_by: string | null
   actor_title: string | null
   actor_grade: number | null
   actor_unit_id: string | null
   authority_rule_id: string | null
   subject_type: string | null
   subject_id: string | null
-  subject_revision?: number | null
+  subject_revision: number | null
   scope_unit_id: string | null
-  request_id?: string | null
-  trace_id?: string | null
-  source?: string | null
-  client_ip?: string | null
-  user_agent?: string | null
+  request_id: string | null
+  trace_id: string | null
+  source: string
+  client_ip: string | null
+  user_agent: string | null
   reason: string | null
-  detail: Record<string, any>
-  action?: string
+  detail: Record<string, unknown>
 }
 
 export interface AuditChangeRow {
-  id: string
+  id: number
   occurred_at: string
   tx_id: string
   schema_name: string
   table_name: string
   op: 'I' | 'U' | 'D'
-  row_id?: string | null
+  row_id: string | null
+  old_row: Record<string, unknown> | null
+  new_row: Record<string, unknown> | null
+  changed_cols: string[] | null
+  actor_id: string | null
+  actor_label: string | null
+  db_role: string
+  session_id: string | null
+  auth_method: string | null
+  on_behalf_of: string | null
+  initiated_by: string | null
+  request_id: string | null
+  trace_id: string | null
+  source: string
+  client_ip: string | null
+  reason: string | null
+}
+
+export interface MyActivityRow {
+  id: number
+  occurred_at: string
+  event_type: string
+  outcome: string
+  subject_type: string | null
+  subject_id: string | null
+  reason: string | null
+  detail: Record<string, unknown>
 }
 
 export interface QualificationRow {
+  code: string
+  name: string
+  action_codes: string[]
+  job_family: string | null
+  description: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface MyQualificationRow {
   qualification_code: string
   name: string
   action_codes: string[]
-  valid_from?: string
-  valid_until?: string | null
+  valid_from: string
+  valid_until: string | null
 }
 
 export interface ApiViews {
@@ -474,6 +544,8 @@ export interface ApiViews {
   ship_breakdown_nodes: ShipBreakdownNodeRow
   ship_breakdown_node_particulars: ShipBreakdownNodeParticularRow
   org_units: OrgUnitRow
+  org_unit_hierarchy: OrgUnitHierarchyRow
+  org_chart_nodes: OrgChartNodeRow
   organizations: OrganizationRow
   documents: DocumentRow
   document_versions: DocumentVersionRow
@@ -483,9 +555,8 @@ export interface ApiViews {
   position_units: PositionUnitRow
   break_glass_accounts: BreakGlassAccountRow
   user_directory: UserDirectoryRow
-  external_users: ExternalUserRow
-  staff_directory: StaffDirectoryRow
   audit_events: AuditEventRow
   audit_changes: AuditChangeRow
+  my_activity: MyActivityRow
   qualifications: QualificationRow
 }

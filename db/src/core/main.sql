@@ -33,7 +33,10 @@ create table core.org_unit (
   constraint org_unit_region_fk foreign key (region_code) references core.region (code),
   constraint org_unit_parent_ck check (parent_id is distinct from id),
   constraint org_unit_level_ck check (level >= 0),
-  constraint org_unit_function_ck check ((unit_type = 'ho_department') = (function_code is not null))
+  constraint org_unit_function_ck check ((unit_type = 'ho_department') = (function_code is not null)),
+  constraint org_unit_valid_bounds_ck check (
+    isempty(valid) or (lower_inc(valid) and not upper_inc(valid))
+  )
 );
 create index org_unit_parent_ix on core.org_unit (parent_id);
 create index org_unit_region_ix on core.org_unit (region_code);
@@ -67,6 +70,9 @@ create table core.routing_rule (
   constraint routing_rule_pk primary key (id),
   constraint routing_rule_region_fk foreign key (region_code) references core.region (code),
   constraint routing_rule_handling_fk foreign key (handling_unit_id) references core.org_unit (id),
+  constraint routing_rule_valid_bounds_ck check (
+    isempty(valid) or (lower_inc(valid) and not upper_inc(valid))
+  ),
   constraint routing_rule_ex exclude using gist (work_type with =, (coalesce(region_code, '*')) with =, valid with &&)
 );
 create index routing_rule_handling_ix on core.routing_rule (handling_unit_id);
@@ -855,7 +861,7 @@ create trigger breakdown_template_node_audit_capture
   after insert or update or delete on core.breakdown_template_node
   for each row execute function private.audit_capture();
 
--- Wave 2 (H-12): Enable RLS and read policies on all 36 core catalogue tables
+-- Wave 2 (H-12): Enable RLS and read policies on all 37 core catalogue tables
 alter table core.administration_type enable row level security;
 alter table core.class_status enable row level security;
 alter table core.ship_status enable row level security;

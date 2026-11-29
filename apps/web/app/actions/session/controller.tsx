@@ -12,6 +12,7 @@ import { clientIp } from '../../middleware/request-context.ts'
 import { ChooseRolePage, DevLoginPage, ForgotPasswordPage, LoginPage, NoAccessPage, ProfilePage, ResetPasswordPage } from '../auth-pages.tsx'
 import { HomePage } from '../home-page.tsx'
 import { devEnabled, authData, parseUuidOrNull, safeReturnTo } from '../utils.ts'
+import { actionProblemResponse, isJsonOrProblemRequest } from '../errors.ts'
 import { isDevLoginAllowed } from '../../auth/dev-stub.ts'
 import { ensureText, optionalText, requireText, validateEmail } from '../validation.ts'
 import { DEV_PERSONAS, findDevPersona, type DevPersona } from '../../auth/dev-personas.ts'
@@ -94,8 +95,27 @@ export default createController(routes.session, {
     },
     async loginPassword(context) {
       let form = (await context.get(FormData)) as FormData
-      let email = requireText(form, 'email').toLowerCase()
-      let password = requireText(form, 'password')
+      let email = ''
+      let password = ''
+      try {
+        email = requireText(form, 'email').toLowerCase()
+        password = requireText(form, 'password')
+      } catch (err) {
+        if (isJsonOrProblemRequest(context.request)) {
+          return actionProblemResponse(context, err)
+        }
+        return render(
+          context,
+          <LoginPage
+            csrf={getCsrfToken(context)}
+            entraEnabled={entraConfigured()}
+            googleEnabled={googleConfigured()}
+            devEnabled={isDevLoginAllowed()}
+            error="Please enter both email and password."
+          />,
+          { status: 422 },
+        )
+      }
       let ip = clientIp(context)
       let ua = context.request.headers.get('user-agent') ?? 'unknown'
 
@@ -107,7 +127,7 @@ export default createController(routes.session, {
             csrf={getCsrfToken(context)}
             entraEnabled={entraConfigured()}
             googleEnabled={googleConfigured()}
-            devEnabled={devEnabled()}
+            devEnabled={isDevLoginAllowed()}
             error="Too many failed attempts. Account is temporarily locked."
           />,
           { status: 429 },
@@ -157,7 +177,7 @@ export default createController(routes.session, {
             csrf={getCsrfToken(context)}
             entraEnabled={entraConfigured()}
             googleEnabled={googleConfigured()}
-            devEnabled={devEnabled()}
+            devEnabled={isDevLoginAllowed()}
             error="Invalid email or password."
           />,
           { status: 401 },
@@ -210,7 +230,12 @@ export default createController(routes.session, {
     async sessionRole(context) {
       let auth = requireAuth(context)
       let form = (await context.get(FormData)) as FormData
-      let role = requireText(form, 'role')
+      let role = ''
+      try {
+        role = requireText(form, 'role')
+      } catch {
+        return new Response('Role is required', { status: 400 })
+      }
       if (!(auth.assignableRoles ?? []).includes(role)) {
         return forbiddenResponse(context, 'Role is not assigned to this user')
       }
@@ -229,6 +254,7 @@ export default createController(routes.session, {
       }
       let sessions = await userSessions(session.id)
       let success = context.url.searchParams.get('success')
+      let errorParam = context.url.searchParams.get('error')
       let msg =
         success === 'linked'
           ? 'Account linked successfully.'
@@ -238,6 +264,12 @@ export default createController(routes.session, {
           ? 'Session revoked successfully.'
           : success === 'all_sessions_revoked'
           ? 'All other sessions revoked successfully.'
+          : undefined
+      let errMsg =
+        errorParam === 'session_revoke_failed'
+          ? 'Failed to revoke session.'
+          : errorParam === 'sessions_revoke_failed'
+          ? 'Failed to revoke other sessions.'
           : undefined
       return render(
         context,
@@ -250,6 +282,7 @@ export default createController(routes.session, {
           identities={identities}
           sessions={sessions}
           message={msg}
+          error={errMsg}
         />,
       )
     },
@@ -286,6 +319,9 @@ export default createController(routes.session, {
     },
     resetPassword(context) {
       let token = context.params.token
+      if (!token || !validateToken(token)) {
+        return new Response('Invalid token', { status: 400 })
+      }
       return render(
         context,
         <ResetPasswordPage token={token} csrf={getCsrfToken(context)} />,
@@ -336,9 +372,14 @@ export default createController(routes.session, {
     async profileSessionRevoke(context) {
       let auth = requireAuth(context)
       let form = (await context.get(FormData)) as FormData
-      let sessionId = requireText(form, 'sessionId')
+      let sessionId: string | null = null
+      try {
+        sessionId = parseUuidOrNull(requireText(form, 'sessionId'))
+      } catch {
+        sessionId = null
+      }
       let currentSession = getSession(context)
-      if (!sessionId || !parseUuidOrNull(sessionId)) {
+      if (!sessionId) {
         return new Response('Invalid session id', { status: 400 })
       }
       try {
@@ -359,7 +400,7 @@ export default createController(routes.session, {
         await revokeAllSessions(currentSession.id, true)
         return redirect(`${routes.session.profile.href()}?success=all_sessions_revoked`)
       } catch {
-        return redirect(routes.session.profile.href())
+        return redirect(`${routes.session.profile.href()}?error=sessions_revoke_failed`)
       }
     },
   },

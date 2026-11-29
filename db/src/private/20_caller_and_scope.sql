@@ -166,12 +166,23 @@ stable
 security definer
 set search_path = ''
 as $$
-  select case when s.is_global then
+  with s as (select * from private.my_scope()),
+  roots as (
+    select unnest(s.unit_ids) as id from s
+    union
+    select c.covered_unit_id
+      from s
+      join core.org_unit_coverage c on c.unit_id = any (s.unit_ids)
+     where c.valid @> now()
+  )
+  select case when (select is_global from s) then
            (select coalesce(array_agg(u.id), '{}') from core.org_unit u where u.active)
          else
-           (select coalesce(array_agg(distinct d.id), '{}') from core.org_unit_descendants(s.unit_ids) d)
-         end
-  from private.my_scope() s;
+           (select coalesce(array_agg(distinct d.id), '{}')
+              from core.org_unit_descendants(array(select id from roots)) d
+              join core.org_unit u on u.id = d.id
+             where u.active)
+         end;
 $$;
 
 create function private.my_offices()
@@ -389,7 +400,8 @@ begin
     select 1 from iam.break_glass_account b
      where b.user_id = (c ->> 'sub')::uuid
        and (
-         (b.valid_until is not null and now() >= b.valid_until)
+         not b.enabled
+         or (b.valid_until is not null and now() >= b.valid_until)
          or (c ->> 'src' = 'break_glass' and (b.valid_until is null or now() >= b.valid_until))
        )
   ) then

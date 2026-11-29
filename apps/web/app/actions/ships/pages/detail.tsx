@@ -32,6 +32,7 @@ import {
   tableTrStyle,
 } from '../../theme.ts'
 import { routes } from '../../../routes.ts'
+import { StatusBadge } from '../../survey/components/status-badge.tsx'
 import {
   formatDate,
   formatNumber,
@@ -652,7 +653,7 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
                         <td mix={tableTdStyle}>{r.port_name}</td>
                         <td mix={tableTdStyle}>{r.station_name}</td>
                         <td mix={tableTdStyle}>{formatDate(r.estimated_arrival)}</td>
-                        <td mix={tableTdStyle}>{r.status}</td>
+                        <td mix={tableTdStyle}><StatusBadge status={r.status} /></td>
                       </tr>
                     ))}
                   </tbody>

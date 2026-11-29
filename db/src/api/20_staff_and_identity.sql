@@ -98,9 +98,23 @@ declare
   v_valid_from timestamptz;
 begin
   perform private.assert_authority('hr.position.set');
+  perform private.assert_not_break_glass('hr.position.set');
   perform private.assert_in_scope(p_unit_id);
   if p_user_id = private.uid() then
     raise exception 'cannot_set_own_position' using errcode = '42501';
+  end if;
+  if p_line_manager_id is not null then
+    if p_line_manager_id = p_user_id then
+      raise exception 'cannot_manage_self' using errcode = '22023';
+    end if;
+    if not exists (
+      select 1 from iam.app_user m
+       where m.id = p_line_manager_id
+         and m.kind = 'internal'
+         and m.status = 'active'
+    ) then
+      raise exception 'invalid_line_manager' using errcode = '22023';
+    end if;
   end if;
   perform private.set_change_context(p_reason);
 
@@ -138,11 +152,28 @@ begin
     raise exception 'valid_from_precedes_current_position' using errcode = '22023';
   end if;
 
-  update iam.role_assignment
-     set revoked_at = now(), revoked_by = private.uid(), revoke_reason = p_reason
-   where user_id = p_user_id
-     and source = 'position'
-     and revoked_at is null;
+  if v_valid_from > now() then
+    update iam.role_assignment
+       set revoked_at = now(), revoked_by = private.uid(), revoke_reason = p_reason
+     where user_id = p_user_id
+       and source = 'position'
+       and revoked_at is null
+       and lower(valid) >= v_valid_from;
+
+    update iam.role_assignment
+       set valid = tstzrange(lower(valid), v_valid_from)
+     where user_id = p_user_id
+       and source = 'position'
+       and revoked_at is null
+       and lower(valid) < v_valid_from
+       and (upper_inf(valid) or upper(valid) > v_valid_from);
+  else
+    update iam.role_assignment
+       set revoked_at = now(), revoked_by = private.uid(), revoke_reason = p_reason
+     where user_id = p_user_id
+       and source = 'position'
+       and revoked_at is null;
+  end if;
 
   if v_old_position_id is not null and v_old_lower = v_valid_from then
     update iam.staff_position
@@ -218,8 +249,10 @@ set search_path = ''
 as $$
 declare
   v_unit uuid;
+  v_suspended_count integer := 0;
 begin
   perform private.assert_authority('hr.position.set');
+  perform private.assert_not_break_glass('hr.position.set');
   if p_user_id = private.uid() then
     raise exception 'cannot_close_own_position' using errcode = '42501';
   end if;
@@ -249,10 +282,17 @@ begin
      where user_id = p_user_id and revoked_at is null and valid @> now()
   ) then
     update iam.app_user set status = 'suspended' where id = p_user_id and status = 'active';
+    get diagnostics v_suspended_count = row_count;
   end if;
 
   perform private.emit_event(
     'iam.position.closed', 'success', 'app_user', p_user_id, v_unit, p_reason, '{}'::jsonb);
+
+  if v_suspended_count > 0 then
+    perform private.emit_event(
+      'auth.user.suspended', 'success', 'app_user', p_user_id, v_unit, p_reason,
+      jsonb_build_object('via', 'staff_position_close'));
+  end if;
 end;
 $$;
 

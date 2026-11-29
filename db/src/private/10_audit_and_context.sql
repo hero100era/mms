@@ -467,7 +467,7 @@ begin
     event_type, outcome, actor_id, session_id, db_role, auth_method,
     on_behalf_of, initiated_by, actor_title, actor_grade, actor_unit_id,
     authority_rule_id, subject_type, subject_id, scope_unit_id,
-    request_id, trace_id, source, client_ip, reason, detail
+    request_id, trace_id, source, client_ip, user_agent, reason, detail
   ) values (
     p_event_type,
     p_outcome,
@@ -488,6 +488,7 @@ begin
     split_part(h ->> 'traceparent', '-', 2),
     private.audit_source(),
     nullif(h ->> 'x-client-ip', '')::inet,
+    nullif(h ->> 'user-agent', ''),
     v_reason,
     p_detail
   );

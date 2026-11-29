@@ -83,12 +83,26 @@ export function verifyBaseline(options: VerifyBaselineOptions = {}): BaselineVer
   let manifestKeys = Object.keys(manifest).sort()
   let allowedFiles = new Set(['schema.sql', 'nontx.sql', 'pre.sql', 'post.sql', 'REVIEW.md'])
 
-  // Check 1: Directory count vs manifest
+  // Check 1: Directory count vs manifest and baseline record
   if (status === 'NOT_ESTABLISHED') {
     // In pre-production preview, manifest must cover exactly all migration directories
     if (manifestKeys.length !== directories.length) {
       errors.push(
         `Preview manifest entry count (${manifestKeys.length}) does not match migration directory count (${directories.length})`,
+      )
+    }
+    if (
+      typeof baselineRecord.totalNormalizedMigrations === 'number' &&
+      baselineRecord.totalNormalizedMigrations !== directories.length
+    ) {
+      errors.push(
+        `FIRST_PRODUCTION_BASELINE.json totalNormalizedMigrations (${baselineRecord.totalNormalizedMigrations}) does not match migration directory count (${directories.length})`,
+      )
+    }
+    let lastDir = directories[directories.length - 1]
+    if (baselineRecord.lastMigration && lastDir && baselineRecord.lastMigration !== lastDir) {
+      errors.push(
+        `FIRST_PRODUCTION_BASELINE.json lastMigration (${baselineRecord.lastMigration}) does not match latest migration (${lastDir})`,
       )
     }
   } else {

@@ -18,7 +18,7 @@ Every authorization decision in MMS is evaluated across ten explicit dimensions.
 | **6. Qualification Validity** | Regulated maritime technical qualifications, competencies, and delegated authorities. | `qual.staff_qualification`, `iam.authority_rule.requires_qualification`, `qual.qualification_action` |
 | **7. Workflow State** | Operational lifecycle state of the target entity (e.g., `draft` -> `submitted` -> `accepted` / `rejected`). Transitions require row locks and exact-state predicates. | Atomic updates with `WHERE id = p_id AND status = <expected>`, `ROW_COUNT = 1` |
 | **8. Record Ownership / Assignment** | Direct relationship to the controlled record: client organization ownership, creator identity, or designated attending surveyor. | `created_by`, `org_id`, `fleet.ship_party`, `survey.survey_job.attending_surveyor_id` |
-| **9. Step-Up Requirement** | Mandatory re-authentication (MFA verification or password check within the last 15 minutes) for sensitive administrative or credential mutations. | `iam.session.auth_time`, `isStepUpValid()`, `safeReturnTo()` |
+| **9. Step-Up Requirement** | Mandatory re-authentication (MFA verification or password check within the last 10 minutes) for sensitive administrative or credential mutations. | `iam.session.step_up_at`, `isStepUpValid()`, `safeReturnTo()` |
 | **10. Segregation of Duties (SoD)** | Mandatory separation of conflicting responsibilities: four-eyes review, sysadmin isolation from business operations, non-self-approval of qualifications/positions, and break-glass restrictions. | `iam.authority_rule_sysadmin_ck`, `iam.break_glass_forbidden_action`, `creator_cannot_approve` guards |
 
 ---
@@ -158,8 +158,8 @@ returns table(
 - `break_glass_forbidden`: Operation is prohibited for emergency break-glass sessions.
 - `sysadmin_cannot_approve`: System administrators cannot execute regulated business workflows.
 - `creator_cannot_approve`: Segregation of duties violation: creator cannot approve their own controlled record.
-- `cannot_approve_own`: User cannot approve their own position proposal or HR profile.
-- `cannot_grant_self`: Approver cannot grant qualifications to themselves.
+- `cannot_confirm_own_proposal` / `cannot_reject_own_proposal` / `cannot_set_own_position`: User cannot confirm, reject, or mutate their own HR position or proposal.
+- `cannot_grant_self` / `cannot_revoke_self`: Approver cannot grant roles/qualifications to themselves or revoke their own qualifications.
 - `no_position`: Principal has no active staff position in `iam.staff_position`.
 - `out_of_scope`: Target organizational unit is outside the caller's authorized unit hierarchy.
 - `rule_not_found`: No authority rule permits this role for the specified action code.

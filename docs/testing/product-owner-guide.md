@@ -32,7 +32,7 @@ npm run dev
 ```
 
 Then open your browser to:
-[http://localhost:3000/dev/login](http://localhost:3000/dev/login)
+[http://localhost:44100/dev/login](http://localhost:44100/dev/login)
 
 ---
 

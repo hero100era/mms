@@ -61,6 +61,7 @@ jobs:
       - run: npm run db:bootstrap
       - run: npm run db:check
       - run: npm run db:spike
+      - run: npm run db:migrate
       - run: npm run db:test
       - run: npm run db:verify
       - name: Verify Baseline Preview & Policy Integrity

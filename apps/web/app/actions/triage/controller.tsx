@@ -5,12 +5,12 @@ import { getCsrfToken } from 'remix/middleware/csrf'
 import { redirect } from 'remix/response/redirect'
 import { getPgrst, render, requireAuth, requireRole, forbiddenResponse } from '../context.ts'
 import { TriageDetailPage, TriageQueuePage } from '../survey-pages.tsx'
-import { actionProblemResponse, classifyActionError, isJsonOrProblemRequest, safeActionError, toDomainErrorCode } from '../errors.ts'
+import { parseUuidOrNull } from '../utils.ts'
+import { actionProblemResponse, classifyActionError, isJsonOrProblemRequest, safeActionError } from '../errors.ts'
 import {
   optionalText,
   requireBoundedReason,
   requireUuid,
-  requireUuidFromParams,
 } from '../validation.ts'
 import { loadSurveyDetail } from '../survey/loaders.ts'
 
@@ -18,8 +18,19 @@ async function runTriageMutation(
   context: any,
   fn: (id: string, form: FormData, client: PgrstClient) => Promise<void>,
 ): Promise<Response> {
-  requireRole(context, ['int_coordinator', 'int_manager'])
-  let id = requireUuidFromParams(context.params, 'id')
+  let auth = requireRole(context, ['int_coordinator', 'int_manager'])
+  let id = parseUuidOrNull(context.params.id)
+  if (!id) {
+    if (isJsonOrProblemRequest(context.request)) {
+      return actionProblemResponse(context, new Error('Survey request not found'), {
+        status: 404,
+        title: 'Not Found',
+        code: 'NOT_FOUND',
+        detail: 'Survey request not found',
+      })
+    }
+    return new Response('Not Found', { status: 404 })
+  }
   let client = getPgrst(context)
   let form = (await context.get(FormData)) as FormData
 
@@ -37,7 +48,25 @@ async function runTriageMutation(
     if (kind === 'not_found') {
       return new Response('Not Found', { status: 404 })
     }
-    return new Response(safeActionError(error, 'Triage action failed'), { status: 422 })
+    let errMsg = safeActionError(error, 'Triage action failed')
+    let detail = await loadSurveyDetail(client, id, { includeStations: true, includeAudit: true }).catch(() => null)
+    if (detail) {
+      return render(
+        context,
+        <TriageDetailPage
+          csrf={getCsrfToken(context)}
+          role={auth.activeRole}
+          request={detail.request}
+          documents={detail.documents}
+          versions={detail.versions}
+          stations={detail.stations}
+          auditEvents={detail.auditEvents}
+          error={errMsg}
+        />,
+        { status: 422 },
+      )
+    }
+    return new Response(errMsg, { status: 422 })
   }
 }
 
@@ -50,7 +79,7 @@ export default createController(routes.triage, {
       }
 
       let client = getPgrst(context)
-      let url = new URL(context.request.url)
+      let url: URL = context.url ?? new URL(context.request.url)
       let statusFilter = url.searchParams.get('status') || 'all'
       let allowedFilters = ['all', 'submitted', 'clarification_requested', 'accepted', 'rejected']
       if (!allowedFilters.includes(statusFilter)) {
@@ -80,7 +109,18 @@ export default createController(routes.triage, {
         return forbiddenResponse(context, 'Triage is restricted to internal staff')
       }
 
-      let id = requireUuidFromParams(context.params, 'id')
+      let id = parseUuidOrNull(context.params.id)
+      if (!id) {
+        if (isJsonOrProblemRequest(context.request)) {
+          return actionProblemResponse(context, new Error('Survey request not found'), {
+            status: 404,
+            title: 'Not Found',
+            code: 'NOT_FOUND',
+            detail: 'Survey request not found',
+          })
+        }
+        return new Response('Not Found', { status: 404 })
+      }
       let client = getPgrst(context)
 
       let detail = await loadSurveyDetail(client, id, { includeStations: true, includeAudit: true })

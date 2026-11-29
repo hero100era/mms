@@ -2,6 +2,21 @@ import type { Handle } from 'remix/component'
 import type { StaffAssignmentRow } from '@mms/pgrst-client'
 
 import { Document } from '../../document.tsx'
+import {
+  alertBannerStyle,
+  breadcrumbNavStyle,
+  dataTableStyle,
+  heroHeaderStyle,
+  heroTitleStyle,
+  pageShellStyle,
+  panelCardStyle,
+  primaryLinkButtonStyle,
+  tableHeadStyle,
+  tableRegionStyle,
+  tableTdStyle,
+  tableThStyle,
+  tableTrStyle,
+} from '../../theme.ts'
 import { routes } from '../../../routes.ts'
 import type { UnitOption, UserRow } from './positions.tsx'
 
@@ -30,12 +45,21 @@ export function AssignmentsPage(handle: Handle<AssignmentsProps>) {
 
     return (
       <Document title="Assignments">
-        <main>
-          <h1>Role assignments</h1>
-          <p>
-            <a href={routes.session.home.href()}>Home</a> | <a href={routes.admin.positions.href()}>Positions</a>
-          </p>
-          {handle.props.error ? <p role="alert">{handle.props.error}</p> : null}
+        <main mix={pageShellStyle}>
+          <nav aria-label="Breadcrumb" mix={breadcrumbNavStyle}>
+            <a href={routes.session.home.href()}>Home</a>
+            <span aria-hidden="true">/</span>
+            <a href={routes.admin.proposals.index.href()}>Proposals</a>
+            <span aria-hidden="true">/</span>
+            <span aria-current="page">Role Assignments</span>
+          </nav>
+
+          <header mix={heroHeaderStyle}>
+            <h1 mix={heroTitleStyle}>Role assignments</h1>
+          </header>
+
+          {handle.props.error ? <p role="alert" mix={alertBannerStyle}>{handle.props.error}</p> : null}
+          <section mix={panelCardStyle}>
           <form method="post" action={routes.admin.assignmentGrant.href()}>
             <input type="hidden" name="_csrf" value={handle.props.csrf} />
             <p>
@@ -82,7 +106,7 @@ export function AssignmentsPage(handle: Handle<AssignmentsProps>) {
                       value={u.id}
                       selected={handle.props.values?.scope_unit_id === u.id}
                     >
-                      {u.code} — {u.name} ({u.unit_type}{u.region_code ? `, ${u.region_code}` : ''})
+                      {u.code} — {u.name} ({u.unit_type})
                     </option>
                   ))}
                 </select>
@@ -94,59 +118,64 @@ export function AssignmentsPage(handle: Handle<AssignmentsProps>) {
                 <input name="reason" required minLength={5} placeholder="Reason for granting role" defaultValue={handle.props.values?.reason ?? ''} />
               </label>
             </p>
-            <button type="submit">Grant</button>
+            <button type="submit" mix={primaryLinkButtonStyle}>Grant</button>
           </form>
-          <h2>Assignments</h2>
-          <table>
-            <thead>
-              <tr>
-                <th>Person</th>
-                <th>Role</th>
-                <th>Scope</th>
-                <th>Source</th>
-                <th>Revoked</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {handle.props.assignments.map((a) => {
-                let u = a.scope_unit_id ? unitMap.get(a.scope_unit_id) : null
-                let scopeLabel =
-                  a.scope_type === 'unit'
-                    ? `unit: ${u ? `${u.code} (${u.name})` : a.scope_unit_id}`
-                    : 'global'
-
-                return (
-                  <tr key={a.id}>
-                    <td>{a.display_name}</td>
-                    <td>{a.db_role}</td>
-                    <td>{scopeLabel}</td>
-                    <td>{a.source}</td>
-                    <td>{a.revoked_at ?? ''}</td>
-                    <td>
-                      {a.revoked_at ? null : (
-                        <form method="post" action={routes.admin.assignmentRevoke.href()}>
-                          <input type="hidden" name="_csrf" value={handle.props.csrf} />
-                          <input type="hidden" name="id" value={a.id} />
-                          <label>
-                            Revocation reason:
-                            <input
-                              type="text"
-                              name="reason"
-                              placeholder="Reason for revoking role"
-                              required
-                              minLength={5}
-                            />
-                          </label>
-                          <button type="submit">Revoke</button>
-                        </form>
-                      )}
-                    </td>
+          </section>
+          <section mix={panelCardStyle}>
+            <h2>Assignments</h2>
+            <div mix={tableRegionStyle}>
+              <table mix={dataTableStyle}>
+                <thead mix={tableHeadStyle}>
+                  <tr>
+                    <th scope="col" mix={tableThStyle}>Person</th>
+                    <th scope="col" mix={tableThStyle}>Role</th>
+                    <th scope="col" mix={tableThStyle}>Scope</th>
+                    <th scope="col" mix={tableThStyle}>Source</th>
+                    <th scope="col" mix={tableThStyle}>Revoked</th>
+                    <th scope="col" mix={tableThStyle} />
                   </tr>
-                )
-              })}
-            </tbody>
-          </table>
+                </thead>
+                <tbody>
+                  {handle.props.assignments.map((a) => {
+                    let u = a.scope_unit_id ? unitMap.get(a.scope_unit_id) : null
+                    let scopeLabel =
+                      a.scope_type === 'unit'
+                        ? `unit: ${u ? `${u.code} (${u.name})` : a.scope_unit_id}`
+                        : 'global'
+
+                    return (
+                      <tr key={a.id} mix={tableTrStyle}>
+                        <td mix={tableTdStyle}>{a.display_name}</td>
+                        <td mix={tableTdStyle}>{a.db_role}</td>
+                        <td mix={tableTdStyle}>{scopeLabel}</td>
+                        <td mix={tableTdStyle}>{a.source}</td>
+                        <td mix={tableTdStyle}>{a.revoked_at ?? ''}</td>
+                        <td mix={tableTdStyle}>
+                          {a.revoked_at ? null : (
+                            <form method="post" action={routes.admin.assignmentRevoke.href()}>
+                              <input type="hidden" name="_csrf" value={handle.props.csrf} />
+                              <input type="hidden" name="id" value={a.id} />
+                              <label>
+                                Revocation reason:{' '}
+                                <input
+                                  type="text"
+                                  name="reason"
+                                  placeholder="Reason for revoking role"
+                                  required
+                                  minLength={5}
+                                />
+                              </label>{' '}
+                              <button type="submit">Revoke</button>
+                            </form>
+                          )}
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
         </main>
       </Document>
     )

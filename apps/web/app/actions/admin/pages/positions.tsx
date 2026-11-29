@@ -7,6 +7,21 @@ import type {
 } from '@mms/pgrst-client'
 
 import { Document } from '../../document.tsx'
+import {
+  alertBannerStyle,
+  breadcrumbNavStyle,
+  dataTableStyle,
+  heroHeaderStyle,
+  heroTitleStyle,
+  pageShellStyle,
+  panelCardStyle,
+  primaryLinkButtonStyle,
+  tableHeadStyle,
+  tableRegionStyle,
+  tableTdStyle,
+  tableThStyle,
+  tableTrStyle,
+} from '../../theme.ts'
 import { routes } from '../../../routes.ts'
 
 export type PositionRow = StaffPositionRow
@@ -39,12 +54,21 @@ export function PositionsPage(handle: Handle<PositionsProps>) {
 
     return (
       <Document title="Positions">
-        <main>
-          <h1>Staff positions</h1>
-          <p>
-            <a href={routes.session.home.href()}>Home</a> | <a href={routes.admin.assignments.href()}>Assignments</a>
-          </p>
-          {handle.props.error ? <p role="alert">{handle.props.error}</p> : null}
+        <main mix={pageShellStyle}>
+          <nav aria-label="Breadcrumb" mix={breadcrumbNavStyle}>
+            <a href={routes.session.home.href()}>Home</a>
+            <span aria-hidden="true">/</span>
+            <a href={routes.admin.proposals.index.href()}>Proposals</a>
+            <span aria-hidden="true">/</span>
+            <span aria-current="page">Positions</span>
+          </nav>
+
+          <header mix={heroHeaderStyle}>
+            <h1 mix={heroTitleStyle}>Staff positions</h1>
+          </header>
+
+          {handle.props.error ? <p role="alert" mix={alertBannerStyle}>{handle.props.error}</p> : null}
+          <section mix={panelCardStyle}>
           <form method="post" action={routes.admin.positionSet.href()}>
             <input type="hidden" name="_csrf" value={handle.props.csrf} />
             <p>
@@ -87,7 +111,7 @@ export function PositionsPage(handle: Handle<PositionsProps>) {
                       value={u.id}
                       selected={handle.props.values?.unit_id === u.id}
                     >
-                      {u.code} — {u.name} ({u.unit_type}{u.region_code ? `, ${u.region_code}` : ''})
+                      {u.code} — {u.name} ({u.unit_type})
                     </option>
                   ))}
                 </select>
@@ -118,34 +142,39 @@ export function PositionsPage(handle: Handle<PositionsProps>) {
                 <input name="reason" required minLength={5} placeholder="Reason for position assignment" defaultValue={handle.props.values?.reason ?? ''} />
               </label>
             </p>
-            <button type="submit">Set position</button>
+            <button type="submit" mix={primaryLinkButtonStyle}>Set position</button>
           </form>
-          <h2>Current positions</h2>
-          <table>
-            <thead>
-              <tr>
-                <th>Person</th>
-                <th>Title</th>
-                <th>Family</th>
-                <th>Unit</th>
-                <th>Valid</th>
-              </tr>
-            </thead>
-            <tbody>
-              {handle.props.positions.map((p) => {
-                let u = unitMap.get(p.unit_id)
-                return (
-                  <tr key={p.id}>
-                    <td>{p.display_name}</td>
-                    <td>{p.job_title_code}</td>
-                    <td>{p.job_family}</td>
-                    <td>{u ? `${u.code} — ${u.name}` : p.unit_id}</td>
-                    <td>{p.valid}</td>
+          </section>
+          <section mix={panelCardStyle}>
+            <h2>Current positions</h2>
+            <div mix={tableRegionStyle}>
+              <table mix={dataTableStyle}>
+                <thead mix={tableHeadStyle}>
+                  <tr>
+                    <th scope="col" mix={tableThStyle}>Person</th>
+                    <th scope="col" mix={tableThStyle}>Title</th>
+                    <th scope="col" mix={tableThStyle}>Family</th>
+                    <th scope="col" mix={tableThStyle}>Unit</th>
+                    <th scope="col" mix={tableThStyle}>Valid</th>
                   </tr>
-                )
-              })}
-            </tbody>
-          </table>
+                </thead>
+                <tbody>
+                  {handle.props.positions.map((p) => {
+                    let u = unitMap.get(p.unit_id)
+                    return (
+                      <tr key={p.id} mix={tableTrStyle}>
+                        <td mix={tableTdStyle}>{p.display_name}</td>
+                        <td mix={tableTdStyle}>{p.job_title_code}</td>
+                        <td mix={tableTdStyle}>{p.job_family}</td>
+                        <td mix={tableTdStyle}>{u ? `${u.code} — ${u.name}` : p.unit_id}</td>
+                        <td mix={tableTdStyle}>{p.valid}</td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
         </main>
       </Document>
     )

@@ -24,7 +24,7 @@ export function base32Encode(bytes: Buffer): string {
 }
 
 export function base32Decode(text: string): Buffer {
-  let clean = text.toUpperCase().replace(/[^A-Z2-7]/g, '')
+  let clean = text.toUpperCase().replace(/[\s=-]+/g, '')
   let bits = 0
   let value = 0
   let out: number[] = []

@@ -2,108 +2,130 @@ import type { Handle } from 'remix/component'
 import { css } from 'remix/component'
 
 import { Document } from '../../document.tsx'
+import {
+  alertBannerStyle,
+  breadcrumbNavStyle,
+  compactActionLinkStyle,
+  dataTableStyle,
+  heroHeaderStyle,
+  heroSubtitleStyle,
+  heroTitleStyle,
+  mutedNoteStyle,
+  pageShellStyle,
+  panelCardStyle,
+  sectionTitleStyle,
+  successBannerStyle,
+  tableHeadStyle,
+  tableRegionStyle,
+  tableTdBoldStyle,
+  tableTdStyle,
+  tableThStyle,
+  tableTrStyle,
+} from '../../theme.ts'
 import { routes } from '../../../routes.ts'
 import { StatusBadge } from '../components/status-badge.tsx'
 import type { TriageDetailProps } from '../types.ts'
 
-const mainContainerStyle = css({ fontFamily: 'system-ui', maxWidth: '64rem', margin: '2rem auto', padding: '0 1rem' })
-const headerFlexStyle = css({ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderBottom: '1px solid #ddd', paddingBottom: '1rem', marginBottom: '1.5rem' })
-const titleRowStyle = css({ display: 'flex', alignItems: 'center', gap: '0.75rem' })
-const zeroMarginStyle = css({ margin: 0 })
-const headerSubtitleStyle = css({ margin: '0.35rem 0 0', color: '#555' })
-const stationLabelStyle = css({ fontSize: '0.9rem', color: '#666' })
-const stationValueStyle = css({ fontSize: '1.1rem' })
-const successBannerStyle = css({ padding: '0.75rem', background: '#d1e7dd', color: '#0f5132', borderRadius: '4px' })
-const errorBannerStyle = css({ padding: '0.75rem', background: '#f8d7da', color: '#842029', borderRadius: '4px' })
-const readOnlyNoticeStyle = css({ padding: '0.75rem 1rem', background: '#fff3cd', color: '#664d03', borderRadius: '4px', marginBottom: '1.5rem' })
-const detailsGridStyle = css({ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.5rem', marginBottom: '2rem' })
-const detailsCardStyle = css({ background: '#f8f9fa', padding: '1rem', borderRadius: '6px' })
-const cardHeadingStyle = css({ margin: '0 0 0.75rem' })
-const cardParagraphStyle = css({ margin: '0 0 0.4rem' })
+const titleRowStyle = css({ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' })
+const stationLabelStyle = css({ fontSize: '0.88rem', color: 'var(--muted)' })
+const stationValueStyle = css({ fontSize: '1.05rem', color: 'var(--ink)' })
+const readOnlyNoticeStyle = css({
+  padding: '0.85rem 1rem',
+  backgroundColor: 'var(--warn-bg)',
+  color: 'var(--warn-ink)',
+  border: '1px solid var(--warn-line)',
+  borderRadius: '8px',
+  marginBottom: '1.5rem',
+})
+const detailsGridStyle = css({
+  display: 'grid',
+  gridTemplateColumns: 'repeat(auto-fit, minmax(20rem, 1fr))',
+  gap: '1.25rem',
+  marginBottom: '1.5rem',
+})
+const detailsCardStyle = css({
+  backgroundColor: 'var(--panel)',
+  border: '1px solid var(--line)',
+  padding: '1.15rem 1.35rem',
+  borderRadius: '10px',
+})
+const cardHeadingStyle = css({ margin: '0 0 0.75rem', borderBottom: '1px solid var(--line)', paddingBottom: '0.45rem' })
+const cardParagraphStyle = css({ margin: '0 0 0.45rem', fontSize: '0.92rem' })
 const marginBottomHalfRem = css({ marginBottom: '0.5rem' })
-const tagsContainerStyle = css({ display: 'flex', flexWrap: 'wrap', gap: '0.3rem', marginTop: '0.3rem' })
-const tagBadgeStyle = css({ padding: '0.2rem 0.5rem', background: '#e2f0d9', color: '#276a3c', borderRadius: '3px', fontSize: '0.8rem', fontWeight: 'bold' })
-const noneSpecifiedStyle = css({ color: '#888' })
-const scopeParagraphStyle = css({ margin: '0.5rem 0 0.4rem' })
-const agentInfoStyle = css({ marginTop: '0.5rem', fontSize: '0.85rem' })
-const documentsSectionStyle = css({ marginBottom: '2rem' })
-const documentsHeadingStyle = css({ margin: '0 0 0.75rem' })
-const noDocumentsStyle = css({ color: '#888', fontStyle: 'italic' })
-const tableStyle = css({ width: '100%', borderCollapse: 'collapse', textAlign: 'left' })
-const tableHeaderRowStyle = css({ borderBottom: '2px solid #333' })
-const tableHeaderCellStyle = css({ padding: '0.5rem' })
-const tableRowStyle = css({ borderBottom: '1px solid #eee' })
-const tableCellBoldStyle = css({ padding: '0.5rem', fontWeight: 'bold' })
-const tableCellStyle = css({ padding: '0.5rem' })
-const tableCellSmallStyle = css({ padding: '0.5rem', fontSize: '0.85rem' })
-const downloadLinkStyle = css({
-  padding: '0.2rem 0.5rem',
-  border: '1px solid #333',
-  borderRadius: '3px',
-  textDecoration: 'none',
+const tagsContainerStyle = css({ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', marginTop: '0.35rem' })
+const tagBadgeStyle = css({
+  padding: '0.2rem 0.55rem',
+  backgroundColor: 'var(--success-bg)',
+  color: 'var(--success-ink)',
+  border: '1px solid var(--success-line)',
+  borderRadius: '6px',
   fontSize: '0.8rem',
+  fontWeight: 600,
 })
-const decisionSectionStyle = css({ border: '2px solid #0d6efd', borderRadius: '8px', padding: '1.5rem', background: '#fdfefe', marginBottom: '2.5rem' })
-const decisionHeadingStyle = css({ margin: '0 0 1rem', color: '#084298' })
-const decisionDescriptionStyle = css({ color: '#555', marginBottom: '1.5rem' })
-const decisionGridStyle = css({ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.5rem' })
-const acceptCardStyle = css({ padding: '1rem', border: '1px solid #198754', borderRadius: '6px', background: '#f8fff9' })
-const acceptHeadingStyle = css({ margin: '0 0 0.5rem', color: '#198754' })
+const scopeParagraphStyle = css({ margin: '0.5rem 0 0.4rem', fontSize: '0.92rem' })
+const agentInfoStyle = css({ marginTop: '0.5rem', fontSize: '0.85rem', color: 'var(--muted)' })
+const decisionSectionStyle = css({
+  border: '2px solid var(--accent)',
+  borderRadius: '10px',
+  padding: '1.5rem',
+  backgroundColor: 'var(--panel)',
+  marginBottom: '1.5rem',
+})
+const decisionHeadingStyle = css({ margin: '0 0 0.75rem', color: 'var(--accent)' })
+const decisionDescriptionStyle = css({ color: 'var(--muted)', marginBottom: '1.25rem' })
+const decisionGridStyle = css({
+  display: 'grid',
+  gridTemplateColumns: 'repeat(auto-fit, minmax(18rem, 1fr))',
+  gap: '1.25rem',
+})
+const decisionCardBase = {
+  padding: '1rem 1.1rem',
+  borderRadius: '8px',
+  borderStyle: 'solid',
+  borderWidth: '1px',
+}
+const acceptCardStyle = css({ ...decisionCardBase, borderColor: 'var(--success-line)', backgroundColor: 'var(--panel-subtle)' })
+const acceptHeadingStyle = css({ margin: '0 0 0.5rem', color: 'var(--success-ink)' })
+const clarifyCardStyle = css({ ...decisionCardBase, borderColor: 'var(--warn-line)', backgroundColor: 'var(--panel-subtle)' })
+const clarifyHeadingStyle = css({ margin: '0 0 0.5rem', color: 'var(--warn-ink)' })
+const transferCardStyle = css({ ...decisionCardBase, borderColor: 'var(--info-line)', backgroundColor: 'var(--panel-subtle)' })
+const transferHeadingStyle = css({ margin: '0 0 0.5rem', color: 'var(--info-ink)' })
+const rejectCardStyle = css({ ...decisionCardBase, borderColor: 'var(--danger-line)', backgroundColor: 'var(--panel-subtle)' })
+const rejectHeadingStyle = css({ margin: '0 0 0.5rem', color: 'var(--danger-ink)' })
 const formFieldGroupStyle = css({ marginBottom: '0.75rem' })
-const fieldLabelBoldStyle = css({ display: 'block', fontSize: '0.85rem', fontWeight: 'bold' })
-const textInputStyle = css({ width: '100%', padding: '0.4rem', boxSizing: 'border-box' })
-const fieldLabelStyle = css({ display: 'block', fontSize: '0.85rem' })
-const acceptButtonStyle = css({
-  padding: '0.5rem 1rem',
-  background: '#198754',
-  color: '#fff',
-  border: 'none',
-  borderRadius: '4px',
-  fontWeight: 'bold',
-  cursor: 'pointer',
+const fieldLabelBoldStyle = css({ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.25rem' })
+const fieldLabelStyle = css({ display: 'block', fontSize: '0.85rem', marginBottom: '0.25rem', color: 'var(--muted)' })
+const textInputStyle = css({
+  width: '100%',
+  padding: '0.45rem 0.65rem',
+  border: '1px solid var(--line-strong)',
+  borderRadius: '6px',
+  backgroundColor: 'var(--panel)',
+  color: 'var(--ink)',
 })
-const clarifyCardStyle = css({ padding: '1rem', border: '1px solid #fd7e14', borderRadius: '6px', background: '#fffcf8' })
-const clarifyHeadingStyle = css({ margin: '0 0 0.5rem', color: '#fd7e14' })
-const clarifyButtonStyle = css({
+const actionBtnBase = {
   padding: '0.5rem 1rem',
-  background: '#fd7e14',
-  color: '#fff',
-  border: 'none',
-  borderRadius: '4px',
-  fontWeight: 'bold',
+  border: '1px solid transparent',
+  borderRadius: '6px',
+  fontWeight: 600,
   cursor: 'pointer',
+}
+const acceptButtonStyle = css({ ...actionBtnBase, backgroundColor: 'var(--success-bg)', color: 'var(--success-ink)', borderColor: 'var(--success-line)' })
+const clarifyButtonStyle = css({ ...actionBtnBase, backgroundColor: 'var(--warn-bg)', color: 'var(--warn-ink)', borderColor: 'var(--warn-line)' })
+const transferButtonStyle = css({ ...actionBtnBase, backgroundColor: 'var(--info-bg)', color: 'var(--info-ink)', borderColor: 'var(--info-line)' })
+const rejectButtonStyle = css({ ...actionBtnBase, backgroundColor: 'var(--danger-bg)', color: 'var(--danger-ink)', borderColor: 'var(--danger-line)' })
+const statusBoxStyle = css({
+  padding: '1rem 1.25rem',
+  backgroundColor: 'var(--panel-subtle)',
+  border: '1px solid var(--line)',
+  borderRadius: '8px',
+  marginBottom: '1.5rem',
 })
-const transferCardStyle = css({ padding: '1rem', border: '1px solid #0dcaf0', borderRadius: '6px', background: '#f8fcfe' })
-const transferHeadingStyle = css({ margin: '0 0 0.5rem', color: '#055160' })
-const selectTargetStationStyle = css({ width: '100%', padding: '0.4rem' })
-const transferButtonStyle = css({
-  padding: '0.5rem 1rem',
-  background: '#055160',
-  color: '#fff',
-  border: 'none',
-  borderRadius: '4px',
-  fontWeight: 'bold',
-  cursor: 'pointer',
-})
-const rejectCardStyle = css({ padding: '1rem', border: '1px solid #dc3545', borderRadius: '6px', background: '#fff8f8' })
-const rejectHeadingStyle = css({ margin: '0 0 0.5rem', color: '#dc3545' })
-const rejectButtonStyle = css({
-  padding: '0.5rem 1rem',
-  background: '#dc3545',
-  color: '#fff',
-  border: 'none',
-  borderRadius: '4px',
-  fontWeight: 'bold',
-  cursor: 'pointer',
-})
-const statusBoxStyle = css({ padding: '1rem', background: '#f8f9fa', border: '1px solid #ddd', borderRadius: '6px', marginBottom: '2.5rem' })
 const triageNotesMarginStyle = css({ margin: '0.5rem 0 0' })
-const auditSectionStyle = css({ borderTop: '2px solid #ddd', paddingTop: '1.5rem' })
-const auditDescriptionStyle = css({ color: '#666', fontSize: '0.9rem' })
-const auditTableStyle = css({ width: '100%', borderCollapse: 'collapse', textAlign: 'left', marginTop: '1rem', fontSize: '0.85rem' })
-const actorIdSubStyle = css({ fontSize: '0.75rem', color: '#777' })
-const dashMutedStyle = css({ color: '#999' })
-const auditDetailCellStyle = css({ padding: '0.5rem', fontSize: '0.8rem', color: '#555' })
+const auditDescriptionStyle = css({ color: 'var(--muted)', fontSize: '0.9rem' })
+const actorIdSubStyle = css({ fontSize: '0.75rem', color: 'var(--muted)' })
+const dashMutedStyle = css({ color: 'var(--muted)' })
+const auditDetailCellStyle = css({ padding: '0.6rem 0.75rem', fontSize: '0.8rem', color: 'var(--muted)' })
 
 export function TriageDetailPage(handle: Handle<TriageDetailProps>) {
   return () => {
@@ -117,18 +139,22 @@ export function TriageDetailPage(handle: Handle<TriageDetailProps>) {
 
     return (
       <Document title={`Triage ${request.request_no}`}>
-        <main mix={mainContainerStyle}>
-          <p>
-            <a href={routes.triage.queue.href()}>&larr; Back to Triage Queue</a>
-          </p>
+        <main mix={pageShellStyle}>
+          <nav aria-label="Breadcrumb" mix={breadcrumbNavStyle}>
+            <a href={routes.session.home.href()}>Home</a>
+            <span aria-hidden="true">/</span>
+            <a href={routes.triage.queue.href()}>Triage Queue</a>
+            <span aria-hidden="true">/</span>
+            <span aria-current="page">{request.request_no}</span>
+          </nav>
 
-          <header mix={headerFlexStyle}>
+          <header mix={heroHeaderStyle}>
             <div>
               <div mix={titleRowStyle}>
-                <h1 mix={zeroMarginStyle}>Triage: {request.request_no}</h1>
+                <h1 mix={heroTitleStyle}>Triage: {request.request_no}</h1>
                 <StatusBadge status={request.status} />
               </div>
-              <p mix={headerSubtitleStyle}>
+              <p mix={heroSubtitleStyle}>
                 Vessel:{' '}
                 <strong>
                   <a href={routes.ships.detail.href({ id: request.ship_id })}>{request.ship_name}</a>
@@ -143,7 +169,7 @@ export function TriageDetailPage(handle: Handle<TriageDetailProps>) {
           </header>
 
           {message ? <p role="status" mix={successBannerStyle}>{message}</p> : null}
-          {error ? <p role="alert" mix={errorBannerStyle}>{error}</p> : null}
+          {error ? <p role="alert" mix={alertBannerStyle}>{error}</p> : null}
 
           {/* Read-only notification for interns / compliance */}
           {isReadOnly ? (
@@ -182,7 +208,7 @@ export function TriageDetailPage(handle: Handle<TriageDetailProps>) {
                       </span>
                     ))
                   ) : (
-                    <span mix={noneSpecifiedStyle}>None</span>
+                    <span mix={mutedNoteStyle}>None</span>
                   )}
                 </div>
               </div>
@@ -200,42 +226,44 @@ export function TriageDetailPage(handle: Handle<TriageDetailProps>) {
           </section>
 
           {/* Attached documents */}
-          <section mix={documentsSectionStyle}>
-            <h3 mix={documentsHeadingStyle}>Attached Documents ({versions.length})</h3>
+          <section mix={panelCardStyle}>
+            <h3 mix={sectionTitleStyle}>Attached Documents ({versions.length})</h3>
             {versions.length === 0 ? (
-              <p mix={noDocumentsStyle}>No documents attached by client.</p>
+              <p mix={mutedNoteStyle}>No documents attached by client.</p>
             ) : (
-              <table mix={tableStyle}>
-                <thead>
-                  <tr mix={tableHeaderRowStyle}>
-                    <th mix={tableHeaderCellStyle}>File Name</th>
-                    <th mix={tableHeaderCellStyle}>Revision</th>
-                    <th mix={tableHeaderCellStyle}>MIME</th>
-                    <th mix={tableHeaderCellStyle}>Size</th>
-                    <th mix={tableHeaderCellStyle}>Uploaded</th>
-                    <th mix={tableHeaderCellStyle}>Download</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {versions.map((v) => (
-                    <tr key={v.id} mix={tableRowStyle}>
-                      <td mix={tableCellBoldStyle}>{v.file_name}</td>
-                      <td mix={tableCellStyle}>r{v.revision_no}</td>
-                      <td mix={tableCellSmallStyle}>{v.mime_type}</td>
-                      <td mix={tableCellStyle}>{(v.byte_size / 1024).toFixed(1)} KB</td>
-                      <td mix={tableCellSmallStyle}>{new Date(v.created_at).toLocaleDateString()}</td>
-                      <td mix={tableCellStyle}>
-                        <a
-                          href={routes.uploads.documentDownload.href({ documentId: v.document_id, versionId: v.id })}
-                          mix={downloadLinkStyle}
-                        >
-                          Download
-                        </a>
-                      </td>
+              <div mix={tableRegionStyle}>
+                <table mix={dataTableStyle}>
+                  <thead mix={tableHeadStyle}>
+                    <tr>
+                      <th scope="col" mix={tableThStyle}>File Name</th>
+                      <th scope="col" mix={tableThStyle}>Revision</th>
+                      <th scope="col" mix={tableThStyle}>MIME</th>
+                      <th scope="col" mix={tableThStyle}>Size</th>
+                      <th scope="col" mix={tableThStyle}>Uploaded</th>
+                      <th scope="col" mix={tableThStyle}>Download</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {versions.map((v) => (
+                      <tr key={v.id} mix={tableTrStyle}>
+                        <td mix={tableTdBoldStyle}>{v.file_name}</td>
+                        <td mix={tableTdStyle}>r{v.revision_no}</td>
+                        <td mix={tableTdStyle}>{v.mime_type}</td>
+                        <td mix={tableTdStyle}>{(v.byte_size / 1024).toFixed(1)} KB</td>
+                        <td mix={tableTdStyle}>{new Date(v.created_at).toLocaleDateString()}</td>
+                        <td mix={tableTdStyle}>
+                          <a
+                            href={routes.uploads.documentDownload.href({ documentId: v.document_id, versionId: v.id })}
+                            mix={compactActionLinkStyle}
+                          >
+                            Download
+                          </a>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
           </section>
 
@@ -331,7 +359,7 @@ export function TriageDetailPage(handle: Handle<TriageDetailProps>) {
                       <label mix={fieldLabelBoldStyle}>
                         Target Station *
                       </label>
-                      <select name="new_office_unit_id" required mix={selectTargetStationStyle}>
+                      <select name="new_office_unit_id" required mix={textInputStyle}>
                         <option value="">-- Select Destination Station --</option>
                         {otherStations.map((st) => (
                           <option key={st.id} value={st.id}>
@@ -407,54 +435,56 @@ export function TriageDetailPage(handle: Handle<TriageDetailProps>) {
           ) : null}
 
           {/* Reconstructable Operating History (Audit Trail) */}
-          <section mix={auditSectionStyle}>
-            <h2>Reconstructable Operating History (audit_trail.*)</h2>
+          <section mix={panelCardStyle}>
+            <h2 mix={sectionTitleStyle}>Reconstructable Operating History (audit_trail.*)</h2>
             <p mix={auditDescriptionStyle}>
               Statutory audit trail capturing all lifecycle transitions with actor authority snapshots (job title, grade, unit).
             </p>
 
             {auditEvents && auditEvents.length > 0 ? (
-              <table mix={auditTableStyle}>
-                <thead>
-                  <tr mix={tableHeaderRowStyle}>
-                    <th mix={tableHeaderCellStyle}>Occurred At</th>
-                    <th mix={tableHeaderCellStyle}>Event Type</th>
-                    <th mix={tableHeaderCellStyle}>Actor</th>
-                    <th mix={tableHeaderCellStyle}>Title & Grade</th>
-                    <th mix={tableHeaderCellStyle}>Reason</th>
-                    <th mix={tableHeaderCellStyle}>Detail</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {auditEvents.map((e) => (
-                    <tr key={e.id} mix={tableRowStyle}>
-                      <td mix={tableCellStyle}>{new Date(e.occurred_at).toLocaleString()}</td>
-                      <td mix={tableCellBoldStyle}>
-                        <code>{e.event_type}</code>
-                      </td>
-                      <td mix={tableCellStyle}>
-                        {e.db_role}
-                        {e.actor_id ? <div mix={actorIdSubStyle}>{e.actor_id.slice(0, 8)}...</div> : null}
-                      </td>
-                      <td mix={tableCellStyle}>
-                        {e.actor_title ? (
-                          <span>
-                            {e.actor_title} (Grade {e.actor_grade})
-                          </span>
-                        ) : (
-                          <span mix={dashMutedStyle}>&mdash;</span>
-                        )}
-                      </td>
-                      <td mix={tableCellStyle}>{e.reason ?? <span mix={dashMutedStyle}>&mdash;</span>}</td>
-                      <td mix={auditDetailCellStyle}>
-                        {e.detail && Object.keys(e.detail).length > 0 ? JSON.stringify(e.detail) : '—'}
-                      </td>
+              <div mix={tableRegionStyle}>
+                <table mix={dataTableStyle}>
+                  <thead mix={tableHeadStyle}>
+                    <tr>
+                      <th scope="col" mix={tableThStyle}>Occurred At</th>
+                      <th scope="col" mix={tableThStyle}>Event Type</th>
+                      <th scope="col" mix={tableThStyle}>Actor</th>
+                      <th scope="col" mix={tableThStyle}>Title &amp; Grade</th>
+                      <th scope="col" mix={tableThStyle}>Reason</th>
+                      <th scope="col" mix={tableThStyle}>Detail</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {auditEvents.map((e) => (
+                      <tr key={e.id} mix={tableTrStyle}>
+                        <td mix={tableTdStyle}>{new Date(e.occurred_at).toLocaleString()}</td>
+                        <td mix={tableTdBoldStyle}>
+                          <code>{e.event_type}</code>
+                        </td>
+                        <td mix={tableTdStyle}>
+                          {e.db_role}
+                          {e.actor_id ? <div mix={actorIdSubStyle}>{e.actor_id.slice(0, 8)}...</div> : null}
+                        </td>
+                        <td mix={tableTdStyle}>
+                          {e.actor_title ? (
+                            <span>
+                              {e.actor_title} (Grade {e.actor_grade})
+                            </span>
+                          ) : (
+                            <span mix={dashMutedStyle}>&mdash;</span>
+                          )}
+                        </td>
+                        <td mix={tableTdStyle}>{e.reason ?? <span mix={dashMutedStyle}>&mdash;</span>}</td>
+                        <td mix={auditDetailCellStyle}>
+                          {e.detail && Object.keys(e.detail).length > 0 ? JSON.stringify(e.detail) : '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             ) : (
-              <p mix={noDocumentsStyle}>No audit trail records visible for current session scope.</p>
+              <p mix={mutedNoteStyle}>No audit trail records visible for current session scope.</p>
             )}
           </section>
         </main>
