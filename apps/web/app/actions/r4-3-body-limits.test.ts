@@ -7,7 +7,6 @@ import { ensureTestJwtKey, extractFirstCookie, getTestDbUrl } from '@mms/test-ut
 import { router } from '../router.ts'
 import { routes } from '../routes.ts'
 import { sessionStorage, sessionCookie } from '../auth/session-cookie.ts'
-import { clearSessionCaches } from '../auth/session-storage.ts'
 import { sessionCreate } from '../auth/service.ts'
 import {
   DOCUMENT_CATEGORY_LIMITS,
@@ -19,7 +18,7 @@ import {
 } from '../storage/service.ts'
 import { sha256Hex } from '../storage/sniff.ts'
 import { MAX_FORM_BODY_BYTES, MAX_JSON_BODY_BYTES } from '../middleware/body-limits.ts'
-import { readJsonWithLimit } from './uploads/controller.tsx'
+import { readJsonWithLimit } from './uploads/validation.ts'
 
 const dbUrl = getTestDbUrl()
 
@@ -45,7 +44,6 @@ describe('R4.3: Request-body and upload limits with streaming quarantine', () =>
     ensureTestJwtKey(import.meta.url)
 
     pool = new Pool({ connectionString: dbUrl })
-    clearSessionCaches()
     resetStorageForTest()
 
     // 1. Clean previous artifacts

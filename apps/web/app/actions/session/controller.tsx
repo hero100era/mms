@@ -11,7 +11,7 @@ import { devMailbox } from '../../jobs/dev-mailbox.ts'
 import { clientIp } from '../../middleware/request-context.ts'
 import { ChooseRolePage, DevLoginPage, ForgotPasswordPage, LoginPage, NoAccessPage, ProfilePage, ResetPasswordPage } from '../auth-pages.tsx'
 import { HomePage } from '../home-page.tsx'
-import { devEnabled, authData, parseUuidOrNull, safeReturnTo } from '../utils.ts'
+import { devEnabled, parseUuidOrNull, safeReturnTo } from '../utils.ts'
 import { actionProblemResponse, isJsonOrProblemRequest } from '../errors.ts'
 import { isDevLoginAllowed } from '../../auth/dev-stub.ts'
 import { ensureText, optionalText, requireText, validateEmail } from '../validation.ts'
@@ -41,27 +41,6 @@ export default createController(routes.session, {
         />,
       )
     },
-    async loginDev(context) {
-      if (!isDevLoginAllowed()) return new Response('Not Found', { status: 404 })
-      let form = (await context.get(FormData)) as FormData
-      let personaKey = optionalText(form, 'personaKey') ?? optionalText(form, 'userId') ?? ''
-      let persona = findDevPersona(personaKey)
-      if (!persona) {
-        return render(
-          context,
-          <LoginPage
-            csrf={getCsrfToken(context)}
-            entraEnabled={entraConfigured()}
-            googleEnabled={googleConfigured()}
-            devEnabled={isDevLoginAllowed()}
-            error="Please select an approved test persona. Caller-supplied roles and arbitrary identities are strictly prohibited."
-          />,
-          { status: 422 },
-        )
-      }
-      let returnTo = optionalText(form, 'returnTo') ?? ''
-      return authenticateDevPersona(context, persona, returnTo)
-    },
     devLogin(context) {
       if (!isDevLoginAllowed()) return new Response('Not Found', { status: 404 })
       let returnTo = context.url.searchParams.get('returnTo') ?? undefined
@@ -77,7 +56,7 @@ export default createController(routes.session, {
     async devLoginSubmit(context) {
       if (!isDevLoginAllowed()) return new Response('Not Found', { status: 404 })
       let form = (await context.get(FormData)) as FormData
-      let personaKey = optionalText(form, 'personaKey') ?? optionalText(form, 'userId') ?? ''
+      let personaKey = optionalText(form, 'personaKey') ?? ''
       let persona = findDevPersona(personaKey)
       if (!persona) {
         return render(

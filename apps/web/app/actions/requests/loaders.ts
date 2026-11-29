@@ -139,15 +139,8 @@ export function buildSurveyTypeOptions(
 }
 
 export async function loadSurveyFormLookups(client: PgrstClient) {
-  let [ships, stations, orgs, catalogSurveys, shipSurveyAudits] = await Promise.all([
+  let [ships, orgs, catalogSurveys, shipSurveyAudits] = await Promise.all([
     client.select('ships', { order: 'name.asc' }).catch(() => []),
-    client
-      .select('org_units', {
-        unit_type: 'eq.station',
-        active: 'eq.true',
-        order: 'name.asc',
-      })
-      .catch(() => []),
     client.select('organizations', { order: 'name.asc' }).catch(() => []),
     client
       .select('survey_audit_catalog', {
@@ -171,7 +164,6 @@ export async function loadSurveyFormLookups(client: PgrstClient) {
 
   return {
     ships: ships ?? [],
-    stations: stations ?? [],
     orgs: orgs ?? [],
     periodicalByShip,
     nonPeriodicalSurveys,

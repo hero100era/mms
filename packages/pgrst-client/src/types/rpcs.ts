@@ -12,7 +12,7 @@ export interface ApiRpcs {
     args: {
       p_ship_id: string
       p_org_id: string
-      p_office_unit_id: string
+      p_office_unit_id: string | null
       p_port_name: string
       p_port_country?: string
       p_port_code?: string | null

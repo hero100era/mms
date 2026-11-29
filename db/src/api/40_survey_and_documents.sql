@@ -399,8 +399,61 @@ declare
   v_request_no text;
   v_role text := private.active_role();
   v_station_type text;
+  v_office_unit_id uuid := p_office_unit_id;
+  v_port_code_upper text := nullif(upper(btrim(p_port_code)), '');
+  v_port_name_lower text := nullif(lower(btrim(p_port_name)), '');
 begin
-  select unit_type into v_station_type from core.org_unit where id = p_office_unit_id and active;
+  if p_port_name is null or btrim(p_port_name) = '' then
+    raise exception 'port_name_required' using errcode = '22023';
+  end if;
+
+  if v_office_unit_id is null then
+    if v_role in ('int_coordinator', 'int_manager') then
+      select u.id into v_office_unit_id
+        from core.org_unit u
+       where u.unit_type = 'station'
+         and u.active
+         and u.id = any (private.my_offices())
+       order by
+         case
+           when v_port_code_upper is not null and (v_port_code_upper = upper(u.code) or right(v_port_code_upper, 3) = upper(u.code)) then 0
+           when v_port_name_lower is not null and (
+             v_port_name_lower like '%' || lower(u.code) || '%'
+             or (length(regexp_replace(lower(u.name), '\s+station$', '')) >= 3 and v_port_name_lower like '%' || regexp_replace(lower(u.name), '\s+station$', '') || '%')
+           ) then 1
+           else 2
+         end,
+         u.code asc
+       limit 1;
+    end if;
+
+    if v_office_unit_id is null then
+      select u.id into v_office_unit_id
+        from core.org_unit u
+       where u.unit_type = 'station'
+         and u.active
+       order by
+         case
+           when v_port_code_upper is not null and (v_port_code_upper = upper(u.code) or right(v_port_code_upper, 3) = upper(u.code)) then 0
+           when v_port_name_lower is not null and (
+             v_port_name_lower = lower(u.code)
+             or (length(regexp_replace(lower(u.name), '\s+station$', '')) >= 3 and v_port_name_lower like '%' || regexp_replace(lower(u.name), '\s+station$', '') || '%')
+           ) then 1
+           when exists (
+             select 1 from core.routing_rule rr
+              where rr.work_type = 'survey.request'
+                and rr.handling_unit_id = u.id
+                and rr.valid @> now()
+           ) then 2
+           when u.code = 'SHA' then 3
+           else 4
+         end,
+         u.code asc
+       limit 1;
+    end if;
+  end if;
+
+  select unit_type into v_station_type from core.org_unit where id = v_office_unit_id and active;
   if v_station_type is distinct from 'station' then
     raise exception 'office_unit_id must reference an active station' using errcode = '23514';
   end if;
@@ -425,14 +478,10 @@ begin
       raise exception 'ship_not_found' using errcode = '22023';
     end if;
     if v_role <> 'int_sysadmin' then
-      perform private.assert_in_scope(p_office_unit_id);
+      perform private.assert_in_scope(v_office_unit_id);
     end if;
   else
     raise exception 'insufficient_privilege' using errcode = '42501';
-  end if;
-
-  if p_port_name is null or btrim(p_port_name) = '' then
-    raise exception 'port_name_required' using errcode = '22023';
   end if;
 
   if p_estimated_departure < p_estimated_arrival then
@@ -447,15 +496,15 @@ begin
     estimated_arrival, estimated_departure, agent_contact, scope_description,
     created_by
   ) values (
-    v_request_no, p_ship_id, p_org_id, p_office_unit_id, 'draft',
+    v_request_no, p_ship_id, p_org_id, v_office_unit_id, 'draft',
     p_survey_types, p_port_name, p_port_country, p_port_code,
     p_estimated_arrival, p_estimated_departure, p_agent_contact, p_scope_description,
     private.uid()
   ) returning id into v_id;
 
   perform private.emit_event(
-    'survey.request.created', 'success', 'survey_request', v_id, p_office_unit_id, null,
-    jsonb_build_object('request_no', v_request_no, 'ship_id', p_ship_id, 'org_id', p_org_id)
+    'survey.request.created', 'success', 'survey_request', v_id, v_office_unit_id, null,
+    jsonb_build_object('request_no', v_request_no, 'ship_id', p_ship_id, 'org_id', p_org_id, 'office_unit_id', v_office_unit_id)
   );
 
   return v_id;

@@ -7,7 +7,6 @@ import { ensureTestJwtKey, extractCsrfToken, extractFirstCookie, getTestDbUrl } 
 import { router } from '../router.ts'
 import { routes } from '../routes.ts'
 import { sessionStorage, sessionCookie } from '../auth/session-cookie.ts'
-import { clearSessionCaches } from '../auth/session-storage.ts'
 import { sessionCreate } from '../auth/service.ts'
 
 const dbUrl = getTestDbUrl()
@@ -42,7 +41,6 @@ describe('R4.2: Action response standardization and HTTP correctness', () => {
     ensureTestJwtKey(import.meta.url)
 
     pool = new Pool({ connectionString: dbUrl })
-    clearSessionCaches()
 
     // 1. Clean previous test artifacts
     await pool.query(`delete from iam.session where user_id = $1`, [testUserId])

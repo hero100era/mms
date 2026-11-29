@@ -37,7 +37,7 @@ const inputChrome = {
 }
 const selectFieldStyle = css({ ...inputChrome, fontSize: '0.95rem' })
 const hintTextStyle = css({ color: 'var(--muted)', display: 'block', marginTop: '0.25rem', fontSize: '0.84rem' })
-const portGridStyle = css({ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr', gap: '0.75rem', marginBottom: '1.25rem' })
+const portGridStyle = css({ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr', gap: '0.75rem' })
 const textInputStyle = css(inputChrome)
 const datesGridStyle = css({ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '1.25rem' })
 const agentSectionStyle = css({
@@ -60,7 +60,6 @@ export function NewSurveyRequestPage(handle: Handle<NewSurveyProps>) {
     let {
       csrf,
       ships,
-      stations,
       orgs,
       periodicalByShip,
       nonPeriodicalSurveys,
@@ -125,26 +124,9 @@ export function NewSurveyRequestPage(handle: Handle<NewSurveyProps>) {
                 <input type="hidden" name="org_id" value={values?.org_id ?? orgs[0].id} />
               ) : null}
 
-              {/* Attending Station */}
-              <div mix={formGroupStyle}>
-                <label mix={fieldLabelStyle}>
-                  Attending Station *
-                </label>
-                <select name="office_unit_id" required mix={selectFieldStyle}>
-                  <option value="">-- Select Attending Station --</option>
-                  {stations.map((st) => (
-                    <option key={st.id} value={st.id} selected={values?.office_unit_id === st.id}>
-                      {st.name} ({st.code})
-                    </option>
-                  ))}
-                </select>
-                <small mix={hintTextStyle}>
-                  Select the society office responsible for survey attendance at the port of call.
-                </small>
-              </div>
-
               {/* Port details */}
-              <div mix={portGridStyle}>
+              <div mix={formGroupStyle}>
+                <div mix={portGridStyle}>
                 <div>
                   <label mix={fieldLabelStyle}>
                     Port Name *
@@ -184,6 +166,10 @@ export function NewSurveyRequestPage(handle: Handle<NewSurveyProps>) {
                     mix={textInputStyle}
                   />
                 </div>
+                </div>
+                <small mix={hintTextStyle}>
+                  Attending station is automatically assigned by port. Our intake team can transfer it to another station during triage if needed.
+                </small>
               </div>
 
               {/* Port schedule */}

@@ -1,7 +1,6 @@
 import * as assert from 'remix/assert'
 import { after, before, describe, it } from 'remix/test'
 
-import { clearSessionCaches } from '../auth/session-storage.ts'
 import { sessionCookie, sessionStorage } from '../auth/session-cookie.ts'
 import { routes } from '../routes.ts'
 import {
@@ -68,7 +67,6 @@ describe('Card I-08: External OAuth - Callback, Step-Up, and Link Intent flows',
          )
        where user_id = $1
     `, [userId])
-    clearSessionCaches()
 
     // Try initiating link without fresh step-up
     let profileCsrf = await env.sessionCsrf(authedCookie)
@@ -105,7 +103,6 @@ describe('Card I-08: External OAuth - Callback, Step-Up, and Link Intent flows',
       'delete from iam.session where user_id in (select id from iam.app_user where email = $1)',
       ['oauth_test_stepup@example.com'],
     )
-    clearSessionCaches()
 
     // External user with password logs in (fresh step-up)
     await env.clearThrottleFor('oauth_test_stepup@example.com')
@@ -275,7 +272,6 @@ describe('Card I-08: External OAuth - Callback, Step-Up, and Link Intent flows',
          )
        where user_id = $1
     `, [userId])
-    clearSessionCaches()
 
     // 2. Visit /step-up with an external open-redirect URL
     let { csrf: stepUpCsrf, cookie: stepUpCookie } = await env.getCsrfAndCookie(
@@ -362,7 +358,6 @@ describe('Card I-08: External OAuth - Callback, Step-Up, and Link Intent flows',
          )
        where user_id = $1
     `, [userId])
-    clearSessionCaches()
 
     // Initiate OAuth step-up via POST /step-up/oauth/google
     let { csrf, cookie: freshCookie } = await env.getCsrfAndCookie(routes.mfa.stepUp.href(), authedCookie)
@@ -531,7 +526,6 @@ describe('Card I-08: External OAuth - Callback, Step-Up, and Link Intent flows',
        where id = $2`,
       [userId, sid, otherUserId],
     )
-    clearSessionCaches()
 
     let code2 = 'code-p05-mismatch-user'
     let token2 = env.makeGoogleToken({ nonce: 'nonce-p05-2', sub: 'google-p05-sub-2' })
@@ -615,7 +609,6 @@ describe('Card I-08: External OAuth - Callback, Step-Up, and Link Intent flows',
        where id = $2`,
       [userId, sid],
     )
-    clearSessionCaches()
 
     let codeProv = 'code-p05-prov'
     env.activeTokens.set(codeProv, env.makeGoogleToken({ nonce: 'nonce-p05-p', sub: 'google-sub-p' }))
@@ -644,7 +637,6 @@ describe('Card I-08: External OAuth - Callback, Step-Up, and Link Intent flows',
        where id = $2`,
       [userId, sid],
     )
-    clearSessionCaches()
 
     let codeExp = 'code-p05-exp'
     env.activeTokens.set(codeExp, env.makeGoogleToken({ nonce: 'nonce-p05-e', sub: 'google-sub-e' }))

@@ -9,8 +9,6 @@ import {
   handleScan,
 } from './handlers.ts'
 
-export { readJsonWithLimit } from './validation.ts'
-
 export default createController(routes.uploads, {
   actions: {
     prepare: handlePrepare,

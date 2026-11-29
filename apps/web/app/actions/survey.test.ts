@@ -4,7 +4,6 @@ import { Pool } from 'pg'
 import { ensureTestJwtKey, extractFirstCookie, getTestDbUrl } from '@mms/test-utils'
 
 import { sessionStorage, sessionCookie } from '../auth/session-cookie.ts'
-import { clearSessionCaches } from '../auth/session-storage.ts'
 import { sessionCreate } from '../auth/service.ts'
 import { router } from '../router.ts'
 import { routes } from '../routes.ts'
@@ -69,7 +68,6 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
     ensureTestJwtKey(import.meta.url)
 
     adminPool = new Pool({ connectionString: adminUrl })
-    clearSessionCaches()
     resetStorageForTest()
 
     // 1. Fetch station IDs
@@ -386,7 +384,12 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
     assert.equal(newPageRes.status, 200)
     let pageHtml = await newPageRes.text()
     assert.ok(pageHtml.includes('MV Acme Horizon'), 'lists eligible fleet vessel')
-    assert.ok(pageHtml.includes('Shanghai Station'), 'lists active attending station')
+    assert.ok(!pageHtml.includes('name="office_unit_id"'), 'omits station selection dropdown from request form')
+    assert.ok(!pageHtml.includes('Preferred Attending Station'), 'removes Preferred Attending Station label')
+    assert.ok(
+      pageHtml.includes('Attending station is automatically assigned by port'),
+      'explains automatic port-based station assignment and triage transfer',
+    )
     assert.ok(pageHtml.includes('value="CL-A"'), 'includes scheduled periodical survey with due date & window')
     assert.ok(
       /<input[^>]*value="CL-A"[^>]*checked/i.test(pageHtml),
@@ -406,7 +409,6 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
     form.set('_csrf', userA.csrf)
     form.set('ship_id', shipAId)
     form.set('org_id', orgAId)
-    form.set('office_unit_id', shaStationId)
     form.set('port_name', 'Port of Shanghai (Yangshan)')
     form.set('port_country', 'CN')
     form.set('port_code', 'CNSHA')
@@ -531,7 +533,6 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
     fakeCreateForm.set('_csrf', userB.csrf)
     fakeCreateForm.set('ship_id', shipAId)
     fakeCreateForm.set('org_id', orgBId)
-    fakeCreateForm.set('office_unit_id', shaStationId)
     fakeCreateForm.set('port_name', 'Port of Shanghai')
     fakeCreateForm.set('port_country', 'CN')
     fakeCreateForm.append('survey_types', 'CL-I')
@@ -1061,7 +1062,6 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
     form.set('_csrf', userA.csrf)
     form.set('ship_id', shipAId)
     form.set('org_id', orgAId)
-    form.set('office_unit_id', shaStationId)
     form.set('port_name', 'Port of Shanghai (Waigaoqiao)')
     form.set('port_country', 'CN')
     form.set('port_code', 'CNSHA')
@@ -1142,7 +1142,6 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
     form.set('_csrf', userA.csrf)
     form.set('ship_id', shipAId)
     form.set('org_id', orgAId)
-    form.set('office_unit_id', shaStationId)
     form.set('port_name', 'Port of Shanghai')
     form.set('port_country', 'CN')
     form.set('estimated_arrival', new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 16))
@@ -1164,7 +1163,6 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
     unscheduledForm.set('_csrf', userA.csrf)
     unscheduledForm.set('ship_id', shipAId)
     unscheduledForm.set('org_id', orgAId)
-    unscheduledForm.set('office_unit_id', shaStationId)
     unscheduledForm.set('port_name', 'Port of Shanghai')
     unscheduledForm.set('port_country', 'CN')
     unscheduledForm.set('estimated_arrival', new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 16))
@@ -1189,5 +1187,57 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
     assert.equal(filterRes.status, 200, 'invalid status filter safely returns 200')
     let filterHtml = await filterRes.text()
     assert.ok(filterHtml.includes('Station Triage Queue'), 'renders queue with fallback')
+  })
+
+  it('POST /requests/create auto-assigns station by port or fallback without office_unit_id', async () => {
+    // 1. Port of Ningbo (CNNGB) -> routes to NGB station
+    let ngbForm = new FormData()
+    ngbForm.set('_csrf', userA.csrf)
+    ngbForm.set('ship_id', shipAId)
+    ngbForm.set('org_id', orgAId)
+    ngbForm.set('port_name', 'Port of Ningbo')
+    ngbForm.set('port_country', 'CN')
+    ngbForm.set('port_code', 'CNNGB')
+    ngbForm.set('estimated_arrival', new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 16))
+    ngbForm.set('estimated_departure', new Date(Date.now() + 8 * 86400000).toISOString().slice(0, 16))
+    ngbForm.append('survey_types', 'CL-I')
+
+    let ngbRes = await router.fetch(new URL(routes.requests.create.href(), 'http://localhost'), {
+      method: 'POST',
+      headers: { cookie: userA.cookie },
+      body: ngbForm,
+    })
+    assert.equal(ngbRes.status, 302)
+    let ngbReqId = (ngbRes.headers.get('location') ?? '').split('/requests/')[1] ?? ''
+    let ngbRow = await adminPool.query<{ office_unit_id: string }>(
+      `select office_unit_id from survey.survey_request where id = $1`,
+      [ngbReqId],
+    )
+    assert.equal(ngbRow.rows[0]?.office_unit_id, ngbStationId, 'CNNGB routes to Ningbo Station')
+
+    // 2. Unrecognized foreign port without office_unit_id -> falls back to default active station (SHA)
+    let fallbackForm = new FormData()
+    fallbackForm.set('_csrf', userA.csrf)
+    fallbackForm.set('ship_id', shipAId)
+    fallbackForm.set('org_id', orgAId)
+    fallbackForm.set('port_name', 'Port of Rotterdam')
+    fallbackForm.set('port_country', 'NL')
+    fallbackForm.set('port_code', 'NLRTM')
+    fallbackForm.set('estimated_arrival', new Date(Date.now() + 6 * 86400000).toISOString().slice(0, 16))
+    fallbackForm.set('estimated_departure', new Date(Date.now() + 9 * 86400000).toISOString().slice(0, 16))
+    fallbackForm.append('survey_types', 'CL-I')
+
+    let fbRes = await router.fetch(new URL(routes.requests.create.href(), 'http://localhost'), {
+      method: 'POST',
+      headers: { cookie: userA.cookie },
+      body: fallbackForm,
+    })
+    assert.equal(fbRes.status, 302)
+    let fbReqId = (fbRes.headers.get('location') ?? '').split('/requests/')[1] ?? ''
+    let fbRow = await adminPool.query<{ office_unit_id: string }>(
+      `select office_unit_id from survey.survey_request where id = $1`,
+      [fbReqId],
+    )
+    assert.equal(fbRow.rows[0]?.office_unit_id, shaStationId, 'Fallback station assigns SHA')
   })
 })

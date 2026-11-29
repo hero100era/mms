@@ -19,21 +19,3 @@ export function getStatusBadgeInfo(status: string): { bg: string; label: string;
   }
   return { bg, label, isLight: status === 'draft' }
 }
-
-export function formatDateTime(isoString?: string | null): string {
-  if (!isoString) return '-'
-  try {
-    let d = new Date(isoString)
-    return Number.isNaN(d.getTime()) ? String(isoString) : d.toLocaleString()
-  } catch {
-    return String(isoString)
-  }
-}
-
-export function formatBytes(bytes: number): string {
-  if (bytes === 0) return '0 B'
-  let k = 1024
-  let sizes = ['B', 'KB', 'MB', 'GB']
-  let i = Math.floor(Math.log(bytes) / Math.log(k))
-  return `${(bytes / Math.pow(k, i)).toFixed(1)} ${sizes[i]}`
-}

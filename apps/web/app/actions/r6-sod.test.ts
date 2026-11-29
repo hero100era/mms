@@ -4,7 +4,6 @@ import { Pool } from 'pg'
 import { ensureTestJwtKey, extractFirstCookie, getTestDbUrl } from '@mms/test-utils'
 
 import { sessionStorage, sessionCookie } from '../auth/session-cookie.ts'
-import { clearSessionCaches } from '../auth/session-storage.ts'
 import { sessionCreate } from '../auth/service.ts'
 import { router } from '../router.ts'
 import { routes } from '../routes.ts'
@@ -52,7 +51,6 @@ describe('Phase R6: Consolidated Authorization Matrix & Segregation of Duties (S
     ensureTestJwtKey(import.meta.url)
 
     adminPool = new Pool({ connectionString: adminUrl })
-    clearSessionCaches()
 
     // Clean up any stale data
     await adminPool.query(`delete from survey.survey_request where ship_id = $1`, [shipId])
@@ -205,7 +203,6 @@ describe('Phase R6: Consolidated Authorization Matrix & Segregation of Duties (S
     await adminPool.query(`delete from fleet.ship where id = $1`, [shipId])
     await adminPool.query(`delete from party.organization where id = $1`, [orgId])
     await adminPool.end()
-    clearSessionCaches()
   })
 
   // --------------------------------------------------------------------------

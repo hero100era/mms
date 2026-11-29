@@ -4,7 +4,6 @@ import { Pool } from 'pg'
 import { ensureTestJwtKey, extractCsrfToken, extractFirstCookie, getTestDbUrl } from '@mms/test-utils'
 
 import { sessionStorage, sessionCookie } from '../auth/session-cookie.ts'
-import { clearSessionCaches } from '../auth/session-storage.ts'
 import { sessionCreate } from '../auth/service.ts'
 import { router as appRouter } from '../router.ts'
 import { routes } from '../routes.ts'
@@ -78,7 +77,6 @@ describe('Card S-03: Uploads short-lived write-only SAS to quarantine -> finaliz
     ensureTestJwtKey(import.meta.url)
 
     adminPool = new Pool({ connectionString: adminUrl })
-    clearSessionCaches()
     resetStorageForTest()
 
     let userIds = [userAId, userBId, coordShaId, internId, compId]

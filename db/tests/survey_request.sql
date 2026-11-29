@@ -1,7 +1,7 @@
 begin;
 set search_path = extensions, public;
 
-select plan(101);
+select plan(105);
 
 \i db/fixtures/org.sql
 delete from survey.survey_request;
@@ -1255,6 +1255,55 @@ select throws_ok(
   '42501',
   null,
   'Direct UPDATE on survey.survey_request denied to capability roles'
+);
+
+-- 23. Auto-routing when external client leaves p_office_unit_id null
+reset role;
+select _set_context('c0000000-0000-0000-0000-000000000031', 'ext_user');
+set local role ext_user;
+
+select lives_ok(
+  $$ select _set_test_id('req_auto_ngb', api.survey_request_create(
+       'c0000000-0000-0000-0000-000000000010',
+       'c0000000-0000-0000-0000-000000000001',
+       null,
+       'Port of Ningbo',
+       'CN',
+       'CNNGB',
+       now() + interval '4 days',
+       now() + interval '6 days',
+       array['CL-I'],
+       'Auto-routed via UN/LOCODE CNNGB'
+     )) $$,
+  'External user can omit p_office_unit_id when port matches station'
+);
+
+select is(
+  (select office_unit_id from api.survey_requests where id = _get_test_id('req_auto_ngb')),
+  _unit('NGB'),
+  'CNNGB / Port of Ningbo auto-routes to Ningbo Station (NGB)'
+);
+
+select lives_ok(
+  $$ select _set_test_id('req_auto_fallback', api.survey_request_create(
+       'c0000000-0000-0000-0000-000000000010',
+       'c0000000-0000-0000-0000-000000000001',
+       null,
+       'Port of Rotterdam',
+       'NL',
+       'NLRTM',
+       now() + interval '5 days',
+       now() + interval '7 days',
+       array['CL-I'],
+       'Auto-routed via fallback intake station'
+     )) $$,
+  'External user can omit p_office_unit_id even for unrecognized port'
+);
+
+select is(
+  (select office_unit_id from api.survey_requests where id = _get_test_id('req_auto_fallback')),
+  _unit('SHA'),
+  'Unrecognized port falls back to default active intake station (SHA)'
 );
 
 select * from finish();

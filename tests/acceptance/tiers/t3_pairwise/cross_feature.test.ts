@@ -424,7 +424,7 @@ export async function runSuite(options: SuiteOptions = {}): Promise<SuiteResult>
     // =========================================================================
     await step('C-15', 'P2.1 x P3.3', 'Activating break-glass rotates session ID and invalidates concurrent dormant session', async () => {
       const clientDormant = createAnonymousClient({ baseUrl })
-      const loginRes = await clientDormant.postForm(routes.session.loginDev.href(), {
+      const loginRes = await clientDormant.postForm(routes.session.devLoginSubmit.href(), {
         personaKey: 'breakglass.test',
       })
       await assertStatus(loginRes, 302)

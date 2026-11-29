@@ -4,7 +4,6 @@ import { Pool } from 'pg'
 import { ensureTestJwtKey, getTestDbUrl } from '@mms/test-utils'
 
 import { sessionCookie, sessionStorage } from '../auth/session-cookie.ts'
-import { clearSessionCaches } from '../auth/session-storage.ts'
 import { sessionCreate } from '../auth/service.ts'
 import { router } from '../router.ts'
 import { routes } from '../routes.ts'
@@ -110,7 +109,6 @@ describe('Card H-13: position proposals (HR review)', () => {
   before(async () => {
     ensureTestJwtKey(import.meta.url)
     adminPool = new Pool({ connectionString: adminUrl })
-    clearSessionCaches()
 
     await deleteUser(hrId)
     await deleteUser(starterId)
@@ -158,7 +156,6 @@ describe('Card H-13: position proposals (HR review)', () => {
     await deleteUser(starterId)
     await deleteUser(secondId)
     await adminPool.end()
-    clearSessionCaches()
   })
 
   it('renders the pending queue for an HR user', async () => {

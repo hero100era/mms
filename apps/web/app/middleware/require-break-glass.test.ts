@@ -4,7 +4,6 @@ import { generateKeyPairSync } from 'node:crypto'
 import { Pool } from 'pg'
 
 import { sessionCookie } from '../auth/session-cookie.ts'
-import { clearSessionCaches } from '../auth/session-storage.ts'
 import { withRole } from '../db/role-pool.ts'
 import { router } from '../router.ts'
 import { routes } from '../routes.ts'
@@ -45,7 +44,6 @@ describe('Card H-10: break-glass gate', () => {
       process.env.MMS_JWT_PRIVATE_KEY = pair.privateKey.export({ type: 'pkcs8', format: 'pem' }) as string
     }
     adminPool = new Pool({ connectionString: adminUrl })
-    clearSessionCaches()
 
     await adminPool.query('delete from iam.role_assignment where user_id = $1', [userId])
     await adminPool.query('delete from iam.break_glass_account where user_id = $1', [userId])
@@ -83,7 +81,6 @@ describe('Card H-10: break-glass gate', () => {
   })
 
   after(async () => {
-    clearSessionCaches()
     await adminPool.query('delete from iam.role_assignment where user_id = $1', [userId])
     await adminPool.query('delete from iam.break_glass_account where user_id = $1', [userId])
     await adminPool.query('delete from iam.session where user_id = $1', [userId])
@@ -114,7 +111,6 @@ describe('Card H-10: break-glass gate', () => {
       `select auth.break_glass_activate($1, 'window opened by the test suite')`,
       [userId],
     )
-    clearSessionCaches()
     let res = await router.fetch(new URL(routes.session.profile.href(), 'http://localhost'), {
       headers: { cookie },
     })
@@ -126,7 +122,6 @@ describe('Card H-10: break-glass gate', () => {
       `select auth.break_glass_deactivate($1, 'window closed by the test suite')`,
       [userId],
     )
-    clearSessionCaches()
     let res = await router.fetch(new URL(routes.session.profile.href(), 'http://localhost'), {
       headers: { cookie },
     })

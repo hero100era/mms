@@ -1,20 +1,20 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { clientIp, requestContext, resolveClientIp, setPeerAddress } from './request-context.ts'
+import { ClientIpKey, clientIp, requestContext, RequestIdKey, resolveClientIp, setPeerAddress } from './request-context.ts'
 
 function makeContext(headers: Record<string, string> = {}) {
-  let values = new Map<string, unknown>()
+  let values = new Map<unknown, unknown>()
   let request = new Request('http://localhost/', { headers })
   let context: any = {
     request,
     url: new URL('http://localhost/'),
     headers: new Headers(request.headers),
     get(key: unknown) {
-      return typeof key === 'string' ? values.get(key) : undefined
+      return values.get(key)
     },
     set(key: unknown, value: unknown) {
-      if (typeof key === 'string') values.set(key, value)
+      values.set(key, value)
     },
   }
   return { context, values, request }
@@ -126,15 +126,15 @@ describe('requestContext', () => {
     assert.notEqual(request.headers.get('X-Request-Id'), 'spoofed-id')
     assert.match(request.headers.get('X-Request-Id') ?? '', /^[0-9a-f-]{36}$/)
     assert.equal(context.headers.get('X-Request-Id'), request.headers.get('X-Request-Id'))
-    assert.equal(values.get('requestId'), request.headers.get('X-Request-Id'))
-    assert.equal(request.headers.get('x-client-ip'), values.get('clientIp'))
+    assert.equal(values.get(RequestIdKey), request.headers.get('X-Request-Id'))
+    assert.equal(request.headers.get('x-client-ip'), values.get(ClientIpKey))
     assert.equal(request.headers.get('idempotency-key'), null, 'inbound idempotency key must be stripped')
     assert.equal(context.headers.get('idempotency-key'), null)
     assert.match(request.headers.get('traceparent') ?? '', /^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/)
     assert.equal(request.headers.get('user-agent'), 'legit-agent', 'unowned headers survive')
-    assert.equal(response.headers.get('X-Request-Id'), values.get('requestId'))
+    assert.equal(response.headers.get('X-Request-Id'), values.get(RequestIdKey))
     assert.equal(response.headers.get('Cache-Control'), 'no-store')
-    assert.equal(clientIp(context), values.get('clientIp'))
+    assert.equal(clientIp(context), values.get(ClientIpKey))
   })
 
   it('strips x-test-clock when NODE_ENV is not test', async () => {

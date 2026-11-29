@@ -4,7 +4,8 @@ import { routes } from '../../routes.ts'
 import { getCsrfToken } from 'remix/middleware/csrf'
 import { redirect } from 'remix/response/redirect'
 import { getPgrst, render, requireAuth, requireRole, forbiddenResponse } from '../context.ts'
-import { TriageDetailPage, TriageQueuePage } from '../survey-pages.tsx'
+import { TriageDetailPage } from '../requests/pages/triage-detail.tsx'
+import { TriageQueuePage } from '../requests/pages/triage-queue.tsx'
 import { parseUuidOrNull } from '../utils.ts'
 import { actionProblemResponse, classifyActionError, isJsonOrProblemRequest, safeActionError } from '../errors.ts'
 import {
@@ -163,7 +164,7 @@ export default createController(routes.triage, {
     async clarify(context) {
       return runTriageMutation(context, async (id, form, client) => {
         let reason = requireBoundedReason(form, 'reason', 5)
-        let notes = optionalText(form, 'notes') || optionalText(form, 'triage_notes')
+        let notes = optionalText(form, 'notes')
         await client.rpc('survey_request_request_clarification', {
           p_id: id,
           p_reason: reason,
@@ -174,7 +175,7 @@ export default createController(routes.triage, {
     async reject(context) {
       return runTriageMutation(context, async (id, form, client) => {
         let reason = requireBoundedReason(form, 'reason', 5)
-        let notes = optionalText(form, 'notes') || optionalText(form, 'triage_notes')
+        let notes = optionalText(form, 'notes')
         await client.rpc('survey_request_reject', {
           p_id: id,
           p_reason: reason,

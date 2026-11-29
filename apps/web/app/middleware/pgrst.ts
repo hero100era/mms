@@ -30,9 +30,9 @@ export function pgrst() {
         new PgrstClient({
           baseUrl: process.env.MMS_PGRST_URL ?? 'http://127.0.0.1:3001',
           token,
-          requestId: context.get(RequestIdKey) ?? context.get('requestId'),
-          traceparent: context.get(TraceparentKey) ?? context.get('traceparent'),
-          clientIp: context.get(ClientIpKey) ?? context.get('clientIp'),
+          requestId: context.get(RequestIdKey),
+          traceparent: context.get(TraceparentKey),
+          clientIp: context.get(ClientIpKey),
         }),
       )
     }

@@ -1,11 +1,5 @@
 // The OAuth callback state machine shared by the auth action groups.
-//
-// The pure helpers that used to live here now live in ./utils.ts: importing
-// this module pulls in the auth views, the Document shell, the asset pipeline,
-// session secrets and the provider configs, which a controller that only
-// wants `parseUuidOrNull` should not have to load. They are re-exported here
-// so the original import surface keeps working.
-export { authData, devEnabled, isStepUpValid, parseUuidOrNull, safeReturnTo } from './utils.ts'
+// Pure request/auth helpers live in ./utils.ts.
 
 import type { RequestContext } from 'remix/router'
 import type { AnyRequestContext } from './context.ts'

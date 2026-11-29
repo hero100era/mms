@@ -104,7 +104,7 @@ export async function verifyAuditSeals(
     if (whereClauses.length > 0) {
       query += ` WHERE ${whereClauses.join(' AND ')}`
     }
-    query += ` ORDER BY id ASC`
+    query += ` ORDER BY audit_trail.seal.id ASC`
 
     let sealRes = await client.query<{
       id: string
@@ -132,7 +132,7 @@ export async function verifyAuditSeals(
       // 1. Verify Hash Chain Continuity
       if (index === 0) {
         let precedingRes = await client.query<{ id: string; to_xid: string; seal_hash: string }>(
-          'SELECT id::text, to_xid::text, seal_hash FROM audit_trail.seal WHERE id < $1::bigint ORDER BY id DESC LIMIT 1',
+          'SELECT id::text, to_xid::text, seal_hash FROM audit_trail.seal WHERE id < $1::bigint ORDER BY audit_trail.seal.id DESC LIMIT 1',
           [seal.id],
         )
         if (precedingRes.rows.length === 0) {

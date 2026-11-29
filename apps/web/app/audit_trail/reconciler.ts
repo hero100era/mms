@@ -164,20 +164,20 @@ export async function reconcileAuditEvents(
 
     // 2. Fetch change_log rows within window or horizon (including DELETE operations)
     let changeSql = `
-      SELECT id::text, tx_id::text, occurred_at::text, schema_name, table_name, op,
-             row_id::text, old_row, new_row, changed_cols, actor_id::text, db_role, source, reason
-      FROM audit_trail.change_log
-      WHERE op IN ('I', 'U', 'D')
+      SELECT c.id::text, c.tx_id::text, c.occurred_at::text, c.schema_name, c.table_name, c.op,
+             c.row_id::text, c.old_row, c.new_row, c.changed_cols, c.actor_id::text, c.db_role, c.source, c.reason
+      FROM audit_trail.change_log c
+      WHERE c.op IN ('I', 'U', 'D')
     `
     let queryParams: unknown[] = []
     if (fromXid && toXid) {
-      changeSql += ` AND tx_id >= $1::xid8 AND tx_id < $2::xid8`
+      changeSql += ` AND c.tx_id >= $1::xid8 AND c.tx_id < $2::xid8`
       queryParams.push(fromXid, toXid)
     } else {
-      changeSql += ` AND occurred_at >= $1 AND occurred_at <= $2`
+      changeSql += ` AND c.occurred_at >= $1 AND c.occurred_at <= $2`
       queryParams.push(windowStart.toISOString(), windowEnd.toISOString())
     }
-    changeSql += ` ORDER BY tx_id, id`
+    changeSql += ` ORDER BY c.tx_id, c.id`
 
     let changeRes = await client.query<ChangeLogRow>(changeSql, queryParams)
     let changes = changeRes.rows

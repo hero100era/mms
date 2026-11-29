@@ -19,7 +19,6 @@ const SHARED_PREFIXES = ['/assets/']
 /** Routes reachable while authenticating as an external password user without MFA. */
 const MFA_EXACT = new Set<string>([
   routes.session.login.href(),
-  routes.session.loginDev.href(),
   routes.session.devLogin.href(),
   routes.session.devLoginSubmit.href(),
   routes.session.loginPassword.href(),

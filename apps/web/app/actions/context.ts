@@ -132,7 +132,7 @@ export function render(
 
 export function getRequestId(context: AnyRequestContext): string | undefined {
   let ctx = context as RequestContextLike
-  let fromCtx = typeof ctx?.get === 'function' ? (ctx.get(RequestIdKey) ?? ctx.get('requestId')) : undefined
+  let fromCtx = typeof ctx?.get === 'function' ? ctx.get(RequestIdKey) : undefined
   if (typeof fromCtx === 'string' && fromCtx.length > 0) return fromCtx
   return ctx?.request?.headers?.get('x-request-id') ?? ctx?.request?.headers?.get('x-correlation-id') ?? undefined
 }

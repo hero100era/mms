@@ -3,7 +3,9 @@ import { routes } from '../../routes.ts'
 import { getCsrfToken } from 'remix/middleware/csrf'
 import { redirect } from 'remix/response/redirect'
 import { getPgrst, render, requireAuth, forbiddenResponse } from '../context.ts'
-import { NewSurveyRequestPage, SurveyDetailPage, SurveyListPage } from '../survey-pages.tsx'
+import { SurveyDetailPage } from './pages/detail.tsx'
+import { NewSurveyRequestPage } from './pages/form.tsx'
+import { SurveyListPage } from './pages/list.tsx'
 import { parseUuidOrNull } from '../utils.ts'
 import { actionProblemResponse, classifyActionError, isJsonOrProblemRequest, safeActionError } from '../errors.ts'
 import {
@@ -43,7 +45,6 @@ export default createController(routes.requests, {
       let client = getPgrst(context)
       let {
         ships,
-        stations,
         orgs,
         periodicalByShip,
         nonPeriodicalSurveys,
@@ -70,7 +71,6 @@ export default createController(routes.requests, {
         <NewSurveyRequestPage
           csrf={getCsrfToken(context)}
           ships={ships || []}
-          stations={stations || []}
           orgs={orgs || []}
           periodicalByShip={periodicalByShip}
           nonPeriodicalSurveys={nonPeriodicalSurveys}
@@ -86,7 +86,6 @@ export default createController(routes.requests, {
 
       let rawShipId = ''
       let rawOrgId = ''
-      let rawOfficeUnitId = ''
       let rawPortName = ''
       let rawPortCountry = 'CN'
       let rawPortCode: string | null = null
@@ -100,7 +99,6 @@ export default createController(routes.requests, {
 
       try {
         rawShipId = optionalText(form, 'ship_id') ?? ''
-        rawOfficeUnitId = optionalText(form, 'office_unit_id') ?? ''
         rawPortName = optionalText(form, 'port_name') ?? ''
         rawPortCountry = optionalText(form, 'port_country') || 'CN'
         rawPortCode = optionalText(form, 'port_code')
@@ -118,7 +116,6 @@ export default createController(routes.requests, {
         rawOrgId = optionalText(form, 'org_id') ?? ''
 
         let shipId = validateUuid(rawShipId, 'ship_id')
-        let officeUnitId = validateUuid(rawOfficeUnitId, 'office_unit_id')
         let portName = ensureText(rawPortName, 'port_name')
         let portCountry = validateOptionalString(rawPortCountry, 'port_country') || 'CN'
         let portCode = validateOptionalString(rawPortCode, 'port_code')
@@ -176,7 +173,7 @@ export default createController(routes.requests, {
         let newId = await client.rpc('survey_request_create', {
           p_ship_id: shipId,
           p_org_id: orgId,
-          p_office_unit_id: officeUnitId,
+          p_office_unit_id: null,
           p_port_name: portName,
           p_port_country: portCountry,
           p_port_code: portCode,
@@ -206,7 +203,6 @@ export default createController(routes.requests, {
 
         let {
           ships,
-          stations,
           orgs,
           periodicalByShip,
           nonPeriodicalSurveys,
@@ -217,14 +213,12 @@ export default createController(routes.requests, {
           <NewSurveyRequestPage
             csrf={getCsrfToken(context)}
             ships={ships || []}
-            stations={stations || []}
             orgs={orgs || []}
             periodicalByShip={periodicalByShip}
             nonPeriodicalSurveys={nonPeriodicalSurveys}
             values={{
               ship_id: rawShipId,
               org_id: rawOrgId,
-              office_unit_id: rawOfficeUnitId,
               port_name: rawPortName,
               port_country: rawPortCountry,
               port_code: rawPortCode ?? undefined,

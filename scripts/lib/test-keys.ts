@@ -78,12 +78,6 @@ export function ensureAcceptanceKeys(options: { rotate?: boolean; kid?: string; 
         alg: 'ES256',
         use: 'sig',
       },
-      ...(kid !== 'test'
-        ? [{ ...publicJwk, kid: 'test', alg: 'ES256', use: 'sig' }]
-        : []),
-      ...(kid !== 'dev'
-        ? [{ ...publicJwk, kid: 'dev', alg: 'ES256', use: 'sig' }]
-        : []),
     ],
   }
 

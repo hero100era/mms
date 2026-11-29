@@ -4,7 +4,6 @@ import { generateKeyPairSync } from 'node:crypto'
 import { Pool } from 'pg'
 
 import { sessionCookie } from '../auth/session-cookie.ts'
-import { clearSessionCaches } from '../auth/session-storage.ts'
 import { devMailbox } from '../jobs/dev-mailbox.ts'
 import { pollOnce } from '../jobs/poller.ts'
 import { router } from '../router.ts'
@@ -57,7 +56,6 @@ describe('Card I-09: Reset, logout, sessions', () => {
 
     adminPool = new Pool({ connectionString: adminUrl })
     devMailbox.clear()
-    clearSessionCaches()
 
     // Clean any prior state
     await adminPool.query(
@@ -99,7 +97,6 @@ describe('Card I-09: Reset, logout, sessions', () => {
   })
 
   after(async () => {
-    clearSessionCaches()
     await adminPool.query(
       `delete from iam.session where user_id = $1`,
       [testUserId],
@@ -358,7 +355,6 @@ describe('Card I-09: Reset, logout, sessions', () => {
   })
 
   it('AC 4: Flow G — My sessions list and revoke one / revoke all other sessions', async () => {
-    clearSessionCaches()
 
     // 1. Create session A and session B
     let sA = await adminPool.query<{ id: string }>(
@@ -472,7 +468,6 @@ describe('Card I-09: Reset, logout, sessions', () => {
   })
 
   it('Flow G: POST /logout revokes current session and redirects to /login', async () => {
-    clearSessionCaches()
     let sLogout = await adminPool.query<{ id: string }>(
       `insert into iam.session (user_id, user_kind, active_role, auth_method, idle_expires_at, expires_at)
        values ($1, 'external', 'ext_user', 'pwd', now() + interval '30 minutes', now() + interval '8 hours')
@@ -523,7 +518,6 @@ describe('Card I-09: Reset, logout, sessions', () => {
   })
 
   it('Flow G: Entra logout redirects to Entra end-session endpoint', async () => {
-    clearSessionCaches()
     process.env.MMS_ENTRA_TENANT_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
     process.env.MMS_ENTRA_CLIENT_ID = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
     process.env.MMS_ENTRA_CLIENT_SECRET = 'entra-secret'
@@ -679,7 +673,6 @@ describe('Card I-09: Reset, logout, sessions', () => {
 
   it('POST /reset-password/:token invalidates current browser session and terminates access immediately', async () => {
     devMailbox.clear()
-    clearSessionCaches()
 
     // 1. Create an active session
     let sRes = await adminPool.query<{ id: string }>(
@@ -753,7 +746,6 @@ describe('Card I-09: Reset, logout, sessions', () => {
   })
 
   it('POST /profile/sessions/revoke cannot revoke another user session', async () => {
-    clearSessionCaches()
 
     // User A session
     let sA = await adminPool.query<{ id: string }>(
@@ -828,7 +820,6 @@ describe('Card I-09: Reset, logout, sessions', () => {
   })
 
   it('Session rotation does NOT emit auth.logout, but explicit logout does', async () => {
-    clearSessionCaches()
 
     let countBefore = await adminPool.query<{ count: string }>(
       `select count(*) from audit_trail.event where event_type = 'auth.logout'`,

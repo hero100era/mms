@@ -45,7 +45,6 @@ export interface NonPeriodicalCatalogOption {
 export type NewSurveyProps = {
   csrf: string
   ships: ShipItem[]
-  stations: StationItem[]
   orgs: OrgItem[]
   periodicalByShip: Record<string, PeriodicalScheduleOption[]>
   nonPeriodicalSurveys: NonPeriodicalCatalogOption[]
@@ -53,7 +52,6 @@ export type NewSurveyProps = {
   values?: {
     ship_id?: string
     org_id?: string
-    office_unit_id?: string
     port_name?: string
     port_country?: string
     port_code?: string
@@ -62,7 +60,6 @@ export type NewSurveyProps = {
     scope_description?: string
     survey_types?: string[]
     agent_name?: string
-    agent_company?: string
     agent_email?: string
     agent_phone?: string
   }

@@ -98,7 +98,7 @@ export function resolveClientIp(context: any): string {
  * into `X-Client-Ip`; callers outside that middleware fall back to the resolver.
  */
 export function clientIp(context: any): string {
-  let resolved = context.get?.(ClientIpKey) ?? context.get?.('clientIp')
+  let resolved = context.get?.(ClientIpKey)
   if (typeof resolved === 'string' && resolved.length > 0) return resolved
   return resolveClientIp(context)
 }
@@ -112,11 +112,8 @@ export function requestContext() {
     let traceparent = `00-${randomBytes(16).toString('hex')}-${randomBytes(8).toString('hex')}-01`
 
     context.set(RequestIdKey, requestId)
-    context.set('requestId', requestId)
     context.set(TraceparentKey, traceparent)
-    context.set('traceparent', traceparent)
     context.set(ClientIpKey, clientIp)
-    context.set('clientIp', clientIp)
 
     // Strip every owned header from the original request as well, so code that
     // reads `context.request.headers` cannot see a forged value either. Request
@@ -140,7 +137,7 @@ export function requestContext() {
     out.set('X-Request-Id', requestId)
 
     let url: URL = context.url ?? new URL(context.request.url)
-    const SENSITIVE_PATH = /^\/(login|logout|invite|reset-password|forgot-password|profile|admin|break-glass|mfa|auth|identity|requests|surveys|audits|triage|ships|documents|api|uploads|dev|choose-role|session|step-up|no-access)/
+    const SENSITIVE_PATH = /^\/(login|logout|invite|reset-password|forgot-password|profile|admin|break-glass|mfa|auth|identity|requests|audits|triage|ships|documents|api|uploads|dev|choose-role|session|step-up|no-access)/
     if (SENSITIVE_PATH.test(url.pathname)) {
       out.set('Cache-Control', 'no-store')
     } else if (!out.has('Cache-Control')) {

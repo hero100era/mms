@@ -6,7 +6,6 @@ import * as assert from 'remix/assert'
 import { router as _router } from '../router.ts'
 import { resetEntraProvider } from '../auth/entra.ts'
 import { resetGoogleProvider } from '../auth/google.ts'
-import { clearSessionCaches } from '../auth/session-storage.ts'
 import { withRole } from '../db/role-pool.ts'
 
 export const staffTenantId = '11111111-1111-1111-1111-111111111111'
@@ -271,7 +270,6 @@ export async function createOauthTestEnvironment(testIp: string): Promise<OauthT
         where user_id = $1`,
       [userId],
     )
-    clearSessionCaches()
   }
 
   async function grantStepUp(cookie: string): Promise<void> {
@@ -295,7 +293,6 @@ export async function createOauthTestEnvironment(testIp: string): Promise<OauthT
     } finally {
       await gateway.end()
     }
-    clearSessionCaches()
   }
 
   async function clearThrottleFor(loginName: string): Promise<void> {

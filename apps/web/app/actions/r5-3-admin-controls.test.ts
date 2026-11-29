@@ -7,7 +7,6 @@ import { ensureTestJwtKey, extractFirstCookie, getTestDbUrl } from '@mms/test-ut
 import { router } from '../router.ts'
 import { routes } from '../routes.ts'
 import { sessionStorage, sessionCookie } from '../auth/session-cookie.ts'
-import { clearSessionCaches } from '../auth/session-storage.ts'
 import { sessionCreate } from '../auth/service.ts'
 
 const dbUrl = getTestDbUrl()
@@ -39,7 +38,6 @@ describe('R5.3: Replace raw UUID administration with authorized controls', () =>
     ensureTestJwtKey(import.meta.url)
 
     pool = new Pool({ connectionString: dbUrl })
-    clearSessionCaches()
 
     // 1. Fetch real unit IDs
     let unitRes = await pool.query<{ id: string; code: string }>(

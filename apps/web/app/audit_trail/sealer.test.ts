@@ -318,7 +318,7 @@ describe('Card H-01: Tier-2 Audit Horizon Sealing, WORM Export & Compliance Veri
   it('Flow 8: Tamper Test 1 — detects unauthorized mutation of live database row (DATABASE_DIVERGENCE)', async () => {
     // 1. Pick a sealed row in audit_trail.change_log
     let rowRes = await adminPool.query<{ id: string; reason: string | null }>(
-      'SELECT id::text, reason FROM audit_trail.change_log ORDER BY id ASC LIMIT 1',
+      'SELECT c.id::text, c.reason FROM audit_trail.change_log c ORDER BY c.id ASC LIMIT 1',
     )
     if (rowRes.rows.length === 0) return
 
@@ -491,7 +491,7 @@ describe('Card H-01: Tier-2 Audit Horizon Sealing, WORM Export & Compliance Veri
   it('Flow 11: Tamper Test 4 — detects broken hash chain in audit_trail.seal', async () => {
     // Tamper with prev_seal_hash of a seal in audit_trail.seal
     let sealRes = await adminPool.query<{ id: string; prev_seal_hash: string }>(
-      'SELECT id::text, prev_seal_hash FROM audit_trail.seal ORDER BY id DESC LIMIT 1',
+      'SELECT s.id::text, s.prev_seal_hash FROM audit_trail.seal s ORDER BY s.id DESC LIMIT 1',
     )
     let targetId = sealRes.rows[0].id
     let originalPrevHash = sealRes.rows[0].prev_seal_hash

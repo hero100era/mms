@@ -3,7 +3,7 @@ import { after, before, describe, it } from 'node:test'
 import { Pool } from 'pg'
 import { Session } from 'remix/session'
 
-import { clearSessionCaches, DbSessionStorage } from './session-storage.ts'
+import { DbSessionStorage } from './session-storage.ts'
 import { createRolePool, withRole } from '../db/role-pool.ts'
 
 const adminUrl =
@@ -83,17 +83,14 @@ describe('DbSessionStorage', { skip: !enabled }, () => {
   it('rejects idle-expired and revoked sessions', async () => {
     let cookie = await storage.save(session())
     await pool.query(`update iam.session set idle_expires_at = now() - interval '1 second' where id = $1`, [cookie])
-    clearSessionCaches()
     assert.equal((await storage.read(cookie)).get('auth'), undefined)
 
     let cookie2 = await storage.save(session())
     await pool.query(`update iam.session set expires_at = now() - interval '1 second' where id = $1`, [cookie2])
-    clearSessionCaches()
     assert.equal((await storage.read(cookie2)).get('auth'), undefined)
 
     let cookie3 = await storage.save(session())
     await pool.query(`update iam.session set revoked_at = now() where id = $1`, [cookie3])
-    clearSessionCaches()
     assert.equal((await storage.read(cookie3)).get('auth'), undefined)
   })
 })

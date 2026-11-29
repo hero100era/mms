@@ -31,7 +31,6 @@ export const routes = route({
   session: {
     home: get('/'),
     login: get('/login'),
-    loginDev: post('/login/dev'),
     devLogin: get('/dev/login'),
     devLoginSubmit: post('/dev/login'),
     loginPassword: post('/login/password'),

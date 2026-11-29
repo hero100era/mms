@@ -247,13 +247,13 @@ export class LogForwarder {
         db_role: string
         reason: string | null
       }>(
-        `SELECT id::text, tx_id::text, occurred_at::text, schema_name, table_name, op,
-                row_id::text, old_row, new_row, changed_cols, actor_id::text, actor_label,
-                db_role, reason
-         FROM audit_trail.change_log
-         WHERE id > $1::bigint
-           AND tx_id < $3::xid8
-         ORDER BY id ASC
+        `SELECT c.id::text, c.tx_id::text, c.occurred_at::text, c.schema_name, c.table_name, c.op,
+                c.row_id::text, c.old_row, c.new_row, c.changed_cols, c.actor_id::text, c.actor_label,
+                c.db_role, c.reason
+         FROM audit_trail.change_log c
+         WHERE c.id > $1::bigint
+           AND c.tx_id < $3::xid8
+         ORDER BY c.id ASC
          LIMIT $2`,
         [watermark.lastChangeLogId, changeLimit, horizonXid],
       )
@@ -277,12 +277,12 @@ export class LogForwarder {
             reason: string | null
             detail: Record<string, unknown>
           }>(
-            `SELECT id::text, tx_id::text, occurred_at::text, event_type, outcome,
-                    actor_id::text, subject_type, subject_id::text, reason, detail
-             FROM audit_trail.event
-             WHERE id > $1::bigint
-               AND tx_id < $3::xid8
-             ORDER BY id ASC
+            `SELECT e.id::text, e.tx_id::text, e.occurred_at::text, e.event_type, e.outcome,
+                    e.actor_id::text, e.subject_type, e.subject_id::text, e.reason, e.detail
+             FROM audit_trail.event e
+             WHERE e.id > $1::bigint
+               AND e.tx_id < $3::xid8
+             ORDER BY e.id ASC
              LIMIT $2`,
             [watermark.lastEventId, eventLimit, horizonXid],
           )

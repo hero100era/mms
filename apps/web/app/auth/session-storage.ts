@@ -23,12 +23,6 @@ type SessionRow = {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-// Kept as no-op compatibility exports now that session reads and pre-auth state
-// are authoritative in PostgreSQL with no process-local read cache.
-export function invalidateCachedSession(_id: string): void {}
-export function invalidateAllCachedSessions(_keepId?: string): void {}
-export function clearSessionCaches(): void {}
-
 export class DbSessionStorage implements SessionStorage {
   async read(cookie: string | null): Promise<Session> {
     if (!cookie) return new Session()
