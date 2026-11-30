@@ -14,7 +14,7 @@ Replaces single-organization parameters (`p_org_id`, `p_party_role`) on `api.shi
 
 ## Destructive changes
 
-`DROP FUNCTION IF EXISTS api.ship_create(..., uuid, uuid, text)` removes the superseded pre-release 19-argument signature (no table/column data dropped).
+allow-destructive: REVOKE EXECUTE / DROP FUNCTION IF EXISTS api.ship_create(..., uuid, uuid, text) — FLEET-REG — Remove the superseded single-organization signature in favor of p_parties jsonb with no backward-compatibility overload.
 
 ## Rollback / Forward-Fix Strategy
 

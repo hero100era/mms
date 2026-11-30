@@ -106,5 +106,8 @@
   "20261128T132314Z_remediate-db-security-scope-and-constraints": "2c4d20944094aaee29757c55e491e4a1e9d87b09f9a42875f78d648f3f74cc5f",
   "20261129T020053Z_ship-certificate-and-schedule-creation": "d47b4e7556671d31aa3805d335140fa30ab4b16f1c175c81fffe0742a86c8694",
   "20261129T091927Z_expose-catalog-periodical-columns": "e6b42264c67ed4fbb4df6c5489c9088ad0097fe64311d9a7144038df3d9f9df4",
-  "20261129T114903Z_auto-route-survey-request-station": "603cdbf100f7c65de8cbf37f54064b4c538b56b67c013213fe62830aab0b61bf"
+  "20261129T114903Z_auto-route-survey-request-station": "603cdbf100f7c65de8cbf37f54064b4c538b56b67c013213fe62830aab0b61bf",
+  "20261129T135611Z_ship-create-register": "6573b42074d3362d6ebdd7b05678bb1ae619f2089f2d6b2a775637e03614e593",
+  "20261129T140341Z_ship-create-multi-parties": "5fdbbdabab674cdc7e158dc7b2b5488ce284c0194802d4f8c9be9c13e78086a2",
+  "20261129T142529Z_catalog-window-filter": "907cf7ff24d73a259b3d5d7bde4fff5c280d928f8d3f39419c86e5e5863cf9aa"
 }

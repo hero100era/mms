@@ -14,7 +14,7 @@ Adds read-only core lookup views (`api.flags`, `api.vessel_types_iacs`, `api.ves
 
 ## Destructive changes
 
-None.
+allow-destructive: REVOKE EXECUTE ON FUNCTION ship_create FROM PUBLIC — FLEET-REG — Standard security lockdown restricting newly added api.ship_create to authorized operational staff.
 
 ## Rollback / Forward-Fix Strategy
 
