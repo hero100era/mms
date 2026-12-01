@@ -261,7 +261,7 @@ begin
     raise exception 'cannot_grant_self' using errcode = '42501';
   end if;
 
-  if not exists (select 1 from iam.app_user where id = p_user_id and status <> 'deactivated') then
+  if not exists (select 1 from iam.app_user where id = p_user_id and kind = 'internal' and status <> 'deactivated') then
     raise exception 'user_not_found' using errcode = '22023';
   end if;
 

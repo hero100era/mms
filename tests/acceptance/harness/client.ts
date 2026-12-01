@@ -58,6 +58,12 @@ export class CookieJar {
         if (lowerKey === 'path') entry.path = v
         else if (lowerKey === 'domain') entry.domain = v
         else if (lowerKey === 'expires' && v) entry.expires = new Date(v)
+        else if (lowerKey === 'max-age' && v !== undefined) {
+          const maxAge = Number.parseInt(v, 10)
+          if (Number.isFinite(maxAge)) {
+            entry.expires = new Date(Date.now() + maxAge * 1000)
+          }
+        }
         else if (lowerKey === 'httponly') entry.httpOnly = true
         else if (lowerKey === 'secure') entry.secure = true
         else if (lowerKey === 'samesite') entry.sameSite = v

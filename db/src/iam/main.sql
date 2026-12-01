@@ -79,7 +79,11 @@ create table iam.authority_rule (
       'billing.credit_note.approve',
       'hr.position.set',
       'qual.grant',
-      'qual.revoke'
+      'qual.revoke',
+      'cert.issue',
+      'cert.cancel',
+      'cert.revoke',
+      'compliance.record.hold'
     ))
   )
 );
@@ -364,6 +368,8 @@ create table iam.login_attempt (
   constraint login_attempt_pk primary key (id),
   constraint login_attempt_name_lower_ck check (login_name is null or login_name = lower(login_name))
 );
+create index login_attempt_name_at_ix on iam.login_attempt (login_name, at);
+create index login_attempt_ip_at_ix on iam.login_attempt (client_ip, at);
 
 -- R2-H01: Multi-replica pre-authentication session store (CSRF tokens and OAuth
 -- PKCE/state/nonce transactions before login promotes the session into iam.session).

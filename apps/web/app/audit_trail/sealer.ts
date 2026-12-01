@@ -121,21 +121,9 @@ export async function sealHorizon(options: SealHorizonOptions = {}): Promise<Sea
       }
     }
 
-    // 1. Snapshot Horizon Determination
+    // 1. Snapshot Horizon Determination (defer alert emission until after tx closes)
     let lagCheck = await checkHorizonLag(client, maxLagThreshold)
-    if (lagCheck.hasWarning && options.alerter) {
-      await options.alerter.emit(
-        'SEAL_LAG_EXCEEDED',
-        'WARNING',
-        'AuditSealer',
-        lagCheck.warningMessage ?? 'Audit horizon lag warning',
-        {
-          currentXid: lagCheck.currentXid,
-          horizonXid: lagCheck.horizonXid,
-          lagXids: lagCheck.lagXids.toString(),
-        },
-      )
-    }
+    let pendingLagAlert = lagCheck.hasWarning ? lagCheck : null
     let horizonXid = options.forceHorizonXid ?? lagCheck.horizonXid
 
     // 2. Query latest seal for sequential chaining & gap detection
@@ -305,16 +293,10 @@ export async function sealHorizon(options: SealHorizonOptions = {}): Promise<Sea
         }
       }
       if (!recovered) {
-        if (options.alerter) {
-          await options.alerter.emit(
-            'WORM_COLLISION_OR_CORRUPTION',
-            'CRITICAL',
-            'AuditSealer',
-            `WORM export failed or collision detected at ${wormUri}: ${err instanceof Error ? err.message : String(err)}`,
-            { wormUri, error: String(err) },
-          )
-        }
-        throw err
+        throw Object.assign(
+          err instanceof Error ? err : new Error(String(err)),
+          { __wormAlertUri: wormUri },
+        )
       }
     }
 
@@ -346,6 +328,20 @@ export async function sealHorizon(options: SealHorizonOptions = {}): Promise<Sea
 
     await client.query('COMMIT')
 
+    if (pendingLagAlert && options.alerter) {
+      await options.alerter.emit(
+        'SEAL_LAG_EXCEEDED',
+        'WARNING',
+        'AuditSealer',
+        pendingLagAlert.warningMessage ?? 'Audit horizon lag warning',
+        {
+          currentXid: pendingLagAlert.currentXid,
+          horizonXid: pendingLagAlert.horizonXid,
+          lagXids: pendingLagAlert.lagXids.toString(),
+        },
+      )
+    }
+
     return {
       sealed: true,
       sealId: insertRes.rows[0].id,
@@ -365,6 +361,16 @@ export async function sealHorizon(options: SealHorizonOptions = {}): Promise<Sea
       await client.query('ROLLBACK')
     } catch {
       // Ignore rollback failure if already rolled back
+    }
+    if (options.alerter && error && typeof error === 'object' && '__wormAlertUri' in error) {
+      let alertUri = String((error as { __wormAlertUri: unknown }).__wormAlertUri)
+      await options.alerter.emit(
+        'WORM_COLLISION_OR_CORRUPTION',
+        'CRITICAL',
+        'AuditSealer',
+        `WORM export failed or collision detected at ${alertUri}: ${error instanceof Error ? error.message : String(error)}`,
+        { wormUri: alertUri, error: String(error) },
+      )
     }
     throw error
   } finally {

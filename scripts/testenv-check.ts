@@ -27,8 +27,10 @@ export async function runTestenvCheck(options: { databaseUrl?: string; pgrstUrl?
   let nodeVersion = process.version
   let pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'))
   let expectedNode = pkg.engines?.node ?? '^24.7.0 || ^26.0.0'
-  let nodeMajor = Number.parseInt(nodeVersion.replace(/^v/, '').split('.')[0]!, 10)
-  let nodePassed = nodeMajor === 24 || nodeMajor === 26
+  let [majorStr, minorStr] = nodeVersion.replace(/^v/, '').split('.')
+  let nodeMajor = Number.parseInt(majorStr!, 10)
+  let nodeMinor = Number.parseInt(minorStr ?? '0', 10)
+  let nodePassed = (nodeMajor === 24 && nodeMinor >= 7) || nodeMajor === 26
   results.push({
     name: 'Node.js runtime',
     passed: nodePassed,

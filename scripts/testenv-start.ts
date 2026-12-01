@@ -75,7 +75,7 @@ export async function startAcceptanceEnvironment(): Promise<void> {
     let pgrstDbUri =
       process.env.PGRST_DB_URI ??
       (process.env.LOCAL_AUTHENTICATOR_PASSWORD
-        ? `postgres://authenticator:${process.env.LOCAL_AUTHENTICATOR_PASSWORD}@${parsed.host}:${parsed.port}/${parsed.database}`
+        ? `postgres://authenticator:${encodeURIComponent(process.env.LOCAL_AUTHENTICATOR_PASSWORD)}@${parsed.host}:${parsed.port}/${parsed.database}`
         : `postgres://authenticator@${parsed.host}:${parsed.port}/${parsed.database}`)
 
     let pgrstEnv: Record<string, string> = {
@@ -83,7 +83,7 @@ export async function startAcceptanceEnvironment(): Promise<void> {
       PGRST_DB_URI: pgrstDbUri,
       PGRST_DB_SCHEMAS: 'api',
       PGRST_DB_ANON_ROLE: 'web_anon',
-      PGRST_SERVER_PORT: '3001',
+      PGRST_SERVER_PORT: process.env.PGRST_SERVER_PORT ?? '3001',
       PGRST_JWT_AUD: 'mms-api',
       PGRST_JWT_ROLE_CLAIM_KEY: '$.role',
       PGRST_DB_PRE_REQUEST: 'private.pre_request',

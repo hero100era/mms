@@ -49,8 +49,7 @@ if (process.env.NODE_ENV !== 'production' && process.env.APP_ENV !== 'production
 } catch {}
 
 function getPasswordForRole(host: string, port: string, role: string, db: string): string | undefined {
-  if (process.env.PGPASSWORD) return process.env.PGPASSWORD
-  // Role-specific database URLs loaded from environment / .env
+  // Role-specific database URLs take precedence over global PGPASSWORD
   let roleEnvMap: Record<string, string | undefined> = {
     auth_gateway: process.env.AUTH_GATEWAY_DATABASE_URL || process.env.MMS_GATEWAY_DATABASE_URL,
     worker: process.env.WORKER_DATABASE_URL || process.env.MMS_WORKER_DATABASE_URL,
@@ -65,6 +64,7 @@ function getPasswordForRole(host: string, port: string, role: string, db: string
       if (parsed.password) return parsed.password
     } catch {}
   }
+  if (process.env.PGPASSWORD) return process.env.PGPASSWORD
   if (process.env.NODE_ENV === 'production' || process.env.APP_ENV === 'production') {
     return undefined
   }

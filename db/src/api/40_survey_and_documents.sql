@@ -459,7 +459,7 @@ begin
   end if;
 
   if v_role = 'ext_user' then
-    if not (p_org_id = any (private.my_org_ids())) then
+    if not (p_org_id = any (private.my_writable_org_ids())) then
       raise exception 'unauthorized_org' using errcode = '42501';
     end if;
     if not exists (
@@ -531,7 +531,7 @@ begin
   end if;
 
   if v_role = 'ext_user' then
-    if not (v_req.org_id = any (private.my_org_ids())) then
+    if not (v_req.org_id = any (private.my_writable_org_ids())) then
       raise exception 'unauthorized_org' using errcode = '42501';
     end if;
   elsif v_role in ('int_coordinator', 'int_manager', 'int_sysadmin') then
@@ -835,7 +835,7 @@ begin
       raise exception 'survey_request_not_found' using errcode = '22023';
     end if;
     if v_role = 'ext_user' then
-      if not (v_req.org_id = any (private.my_org_ids())) then
+      if not (v_req.org_id = any (private.my_writable_org_ids())) then
         raise exception 'unauthorized' using errcode = '42501';
       end if;
     elsif v_role in ('int_viewer', 'int_compliance') then

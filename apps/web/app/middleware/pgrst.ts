@@ -11,11 +11,16 @@ export let PgrstKey = createContextKey<PgrstClient>()
 export function pgrst() {
   return async (context: any, next: () => Promise<Response>) => {
     let auth = context.get(AuthKey) as SessionAuth | null
-    if (auth) {
+    let isPreMfaExternal =
+      auth?.kind === 'external' && auth.authMethod === 'pwd' && !auth.mfaVerifiedAt
+    if (auth && !isPreMfaExternal) {
       // H-10: a break-glass session carries `src` and the end of its window, so the
       // audit trail attributes every act to the activation and PostgREST can name the
       // moment access ends even before the assignment row is revoked.
       let window = isBreakGlassAuth(auth) ? await breakGlassClaims(auth.userId) : null
+      if (isBreakGlassAuth(auth) && !window) {
+        return next()
+      }
       let base = {
         userId: auth.userId,
         role: auth.activeRole,

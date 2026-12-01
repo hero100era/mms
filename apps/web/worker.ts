@@ -6,6 +6,8 @@
 // the Entra deprovisioning sync and the malware scanner. Splitting this out of the web
 // process is what lets the web tier hold no `worker` credential at all.
 
+import crypto from 'node:crypto'
+import os from 'node:os'
 import { drainBreakGlassDrillScheduler, startBreakGlassDrillScheduler } from './app/jobs/break-glass-alerts.ts'
 import { drainEntraSyncScheduler, startEntraSyncScheduler } from './app/jobs/entra-sync.ts'
 import { drainMalwareScanScheduler, startMalwareScanScheduler } from './app/jobs/malware-scanner.ts'
@@ -26,8 +28,9 @@ if (!plan.jobs) {
   )
 }
 
+const workerInstanceId = `worker-${os.hostname()}-${process.pid}-${crypto.randomUUID().slice(0, 8)}`
 defaultAlerter.addSink(new OutboxAlertSink(getWorkerPool()))
-startOutboxPoller(undefined, { keepAlive: true })
+startOutboxPoller(undefined, { keepAlive: true, workerId: workerInstanceId })
 startEntraSyncScheduler()
 startMalwareScanScheduler()
 startQuarantineSweepScheduler()

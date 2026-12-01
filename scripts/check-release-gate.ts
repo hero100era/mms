@@ -51,7 +51,7 @@ export function runReleaseGateCheck(options: { checkCandidateReviews?: boolean }
     }
 
     let review = fs.readFileSync(reviewFile, 'utf8')
-    let sql = ['schema.sql', 'nontx.sql']
+    let sql = ['pre.sql', 'schema.sql', 'post.sql', 'nontx.sql']
       .map((file) => path.join(dir, file))
       .filter((file) => fs.existsSync(file))
       .map((file) => fs.readFileSync(file, 'utf8'))
@@ -159,7 +159,11 @@ if (process.argv[1] && process.argv[1].endsWith('check-release-gate.ts')) {
     let { psql, requireDatabaseUrl } = await import('../db/scripts/lib.ts')
     let testConn = psql(requireDatabaseUrl(), ['-tA', '-c', 'SELECT 1;'], { allowFailure: true })
     if (testConn.status !== 0) {
-      console.log('Database unreachable; skipping live evidence check.')
+      if (process.env.DATABASE_URL) {
+        console.error('EVIDENCE GATE FAILED: DATABASE_URL is set but database is unreachable.')
+        process.exit(1)
+      }
+      console.log('Database unreachable (no DATABASE_URL set); skipping live evidence check.')
     } else {
       let { collectAndVerifyEvidence } = await import('./verify-migration-evidence.ts')
       let ev = collectAndVerifyEvidence()

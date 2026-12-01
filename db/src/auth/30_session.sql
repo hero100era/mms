@@ -30,7 +30,7 @@ begin
   -- the account holds no assignment until `auth.break_glass_activate` runs, and
   -- `private.pre_request` checks exactly that, so PostgREST refuses every call
   -- in the meantime.
-  if exists (select 1 from iam.break_glass_account b where b.user_id = p_user_id) then
+  if exists (select 1 from iam.break_glass_account b where b.user_id = p_user_id and b.enabled) then
     if p_active_role <> 'int_sysadmin' then
       raise exception 'break_glass_requires_sysadmin_session' using errcode = '42501';
     end if;

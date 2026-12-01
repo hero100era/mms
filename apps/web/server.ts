@@ -45,8 +45,12 @@ const requestListener = createRequestListener(
 
 const server = http.createServer(requestListener)
 
-const host =
-  process.env.HOST ?? (process.env.MMS_AUTH_STUB === '1' || isHmr ? '127.0.0.1' : '0.0.0.0')
+const allowDevLoopback =
+  process.env.MMS_AUTH_STUB === '1' ||
+  process.env.ALLOW_DEV_LOGIN === 'true' ||
+  process.env.ALLOW_DEV_LOGIN === '1' ||
+  isHmr
+const host = process.env.HOST ?? (allowDevLoopback ? '127.0.0.1' : '0.0.0.0')
 
 server.listen(port, host, () => {
   if (isHmr) {

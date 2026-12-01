@@ -314,7 +314,7 @@ create table core.upload (
     references core.document_version (id),
   constraint upload_entity_type_ck check (entity_type in ('survey_request')),
   constraint upload_state_ck check (
-    upload_state in ('prepared', 'uploaded', 'pending_scan', 'clean', 'infected', 'error', 'abandoned')
+    upload_state in ('prepared', 'uploaded', 'finalizing', 'pending_scan', 'clean', 'infected', 'error', 'abandoned')
   ),
   constraint upload_expiry_ck check (expires_at > created_at),
   constraint upload_sha256_ck check (sha256 is null or octet_length(sha256) = 32),

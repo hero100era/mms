@@ -36,8 +36,10 @@ export async function parseRequestFormData(context: AnyRequestContext): Promise<
   if (contentType.includes('application/json')) {
     let body = await readJsonWithLimit(req!, MAX_JSON_BODY_BYTES)
     let form = new FormData()
-    if (body && typeof body === 'object') {
+    if (body && typeof body === 'object' && !Array.isArray(body)) {
       for (let [key, value] of Object.entries(body)) {
+        if (value === null || value === undefined) continue
+        if (typeof value === 'object') continue
         form.append(key, String(value))
       }
     }
@@ -62,8 +64,15 @@ export async function assertUploadEntityAccess(
   entityId: string,
   actionName: 'prepare' | 'finalize' = 'prepare',
 ): Promise<Response | null> {
+  const SURVEY_UPLOAD_ROLES = new Set([
+    'ext_user',
+    'int_surveyor',
+    'int_coordinator',
+    'int_manager',
+    'int_sysadmin',
+  ])
   if (entityType === 'survey_request') {
-    if (auth.activeRole === 'int_viewer' || auth.activeRole === 'int_compliance') {
+    if (!SURVEY_UPLOAD_ROLES.has(auth.activeRole)) {
       return actionProblemResponse(context, new Error('insufficient_privilege'), {
         status: 403,
         detail: `Insufficient privileges to ${actionName} upload`,

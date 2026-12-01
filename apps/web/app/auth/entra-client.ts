@@ -112,7 +112,10 @@ export class DefaultEntraDirectoryClient implements EntraDirectoryClient {
     if (process.env.MMS_ENTRA_AUTHORITY) {
       return process.env.MMS_ENTRA_AUTHORITY.replace(/\/+$/, '')
     }
-    let tid = tenantId || process.env.MMS_ENTRA_TENANT_ID || 'common'
+    let tid = (tenantId || process.env.MMS_ENTRA_TENANT_ID || 'common').trim()
+    if (tid !== 'common' && tid !== 'organizations' && !DefaultEntraDirectoryClient.UUID_RE.test(tid)) {
+      throw new Error(`Invalid Entra tenantId format: ${tid}`)
+    }
     return `https://login.microsoftonline.com/${tid}`
   }
 
@@ -311,13 +314,13 @@ export class DefaultEntraDirectoryClient implements EntraDirectoryClient {
 
     let { roleId: targetRoleId, resourceId: targetResourceId } = await this.resolveAppRoleId(token)
 
+    let envRoleId = process.env.MMS_ENTRA_APP_ROLE_ID
     let hasRole = assignments.some((a) => {
       let resourceMatches = !targetResourceId || !a.resourceId || a.resourceId === targetResourceId
       let roleMatches =
         (Boolean(targetRoleId) && a.appRoleId === targetRoleId) ||
         a.appRoleId === this.requiredAppRole ||
-        a.resourceDisplayName === this.requiredAppRole ||
-        (process.env.MMS_ENTRA_APP_ROLE_ID && a.appRoleId === process.env.MMS_ENTRA_APP_ROLE_ID)
+        (Boolean(envRoleId) && a.appRoleId === envRoleId)
       return resourceMatches && roleMatches
     })
 

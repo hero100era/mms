@@ -262,8 +262,8 @@ describe('Card H-05: Malware Scanner Engine & Protocol Clients', () => {
         assert.equal(result.status, 'infected')
         assert.equal(result.threatName, 'Win.Trojan.NotOK')
         assert.equal(result.scannerEngine, 'clamav')
-        assert.equal(result.engineVersion, 'ClamAV 1.4.1')
-        assert.equal(result.signatureVersion, '27000')
+        assert.equal(result.engineVersion, 'clamd')
+        assert.equal(result.signatureVersion, 'unknown')
       } finally {
         server.close()
       }
@@ -324,8 +324,8 @@ describe('Card H-05: Malware Scanner Engine & Protocol Clients', () => {
 
         assert.equal(result.status, 'error')
         assert.equal(result.scannerEngine, 'clamav')
-        assert.equal(result.engineVersion, 'ClamAV 1.4.1')
-        assert.equal(result.signatureVersion, '27000')
+        assert.equal(result.engineVersion, 'clamd')
+        assert.equal(result.signatureVersion, 'unknown')
         assert.match(String(result.details?.error), /timed out/i)
         assert.ok(elapsed >= 70 && elapsed < 2000, `Expected watchdog timeout near 80ms, took ${elapsed}ms`)
       } finally {

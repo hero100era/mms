@@ -29,6 +29,81 @@ begin
 end;
 $$;
 
+create function private.job_claim(
+  p_limit int default 10,
+  p_lease_seconds int default 60,
+  p_worker_id text default null
+)
+returns table(
+  id uuid,
+  kind text,
+  payload jsonb,
+  attempts int,
+  max_attempts int,
+  lease_expires_at timestamptz,
+  leased_by text,
+  enqueued_by uuid
+)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_worker_id uuid;
+  v_worker_name text;
+  v_worker_tag text;
+  v_lease interval := (greatest(coalesce(p_lease_seconds, 60), 1) || ' seconds')::interval;
+begin
+  if not private.is_worker() then
+    raise exception 'worker_role_required' using errcode = '42501';
+  end if;
+
+  select u.id, u.display_name into v_worker_id, v_worker_name
+    from iam.app_user u
+   where u.kind = 'service' and u.service_name = 'worker' and u.status = 'active';
+
+  if v_worker_id is null then
+    insert into iam.app_user (id, kind, display_name, service_name, status)
+    values ('00000000-0000-0000-0000-000000000001', 'service', 'Outbox Worker', 'worker', 'active')
+    on conflict (service_name) do update set status = 'active'
+    returning iam.app_user.id, iam.app_user.display_name into v_worker_id, v_worker_name;
+  end if;
+
+  v_worker_tag := coalesce(nullif(btrim(p_worker_id), ''), v_worker_id::text);
+
+  perform set_config('request.jwt.claims',
+    jsonb_build_object(
+      'sub', v_worker_id::text,
+      'name', coalesce(v_worker_name, 'worker'),
+      'role', 'worker',
+      'src', 'job'
+    )::text, true);
+
+  return query
+  with candidate as (
+    select o.id
+      from core.outbox o
+     where ((o.status = 'pending' and o.next_at <= now())
+            or (o.status = 'processing' and o.lease_expires_at is not null and o.lease_expires_at < now()))
+     order by o.next_at, o.created_at
+     limit least(greatest(coalesce(p_limit, 10), 1), 100)
+       for update skip locked
+  ),
+  claimed as (
+    update core.outbox o
+       set status = 'processing',
+           attempts = o.attempts + 1,
+           lease_expires_at = now() + v_lease,
+           leased_by = v_worker_tag
+      from candidate c
+     where o.id = c.id
+     returning o.id, o.kind, o.payload, o.attempts, o.max_attempts,
+               o.lease_expires_at, o.leased_by, o.enqueued_by
+  )
+  select * from claimed;
+end;
+$$;
+
 create function private.job_begin(
   p_job_id uuid,
   p_lease_seconds int default 60,
@@ -117,7 +192,8 @@ create function private.job_complete(
   p_status text default 'done',
   p_error text default null,
   p_error_class text default null,
-  p_retry_delay_seconds int default null
+  p_retry_delay_seconds int default null,
+  p_worker_id text default null
 )
 returns void
 language plpgsql
@@ -140,7 +216,9 @@ begin
 
   select * into v_job
     from core.outbox
-   where id = p_job_id and status = 'processing'
+   where id = p_job_id
+     and status = 'processing'
+     and (p_worker_id is null or leased_by = p_worker_id)
      for update;
 
   if not found then
@@ -169,7 +247,8 @@ begin
     update core.outbox
        set status = 'done',
            lease_expires_at = null,
-           leased_by = null
+           leased_by = null,
+           payload = payload - 'token'
      where id = p_job_id;
   elsif p_status = 'dead_letter' then
     update core.outbox
@@ -177,10 +256,10 @@ begin
            lease_expires_at = null,
            leased_by = null,
            last_error_class = coalesce(p_error_class, 'terminal'),
-           payload = case
+           payload = (case
              when p_error is not null then jsonb_set(payload, '{error}', to_jsonb(p_error))
              else payload
-           end
+           end) - 'token'
      where id = p_job_id;
   elsif p_status = 'retry' then
     if v_job.attempts >= v_job.max_attempts or coalesce(p_error_class, '') = 'fatal' then
@@ -195,7 +274,7 @@ begin
              end
        where id = p_job_id;
     else
-      v_retry_delay := coalesce(p_retry_delay_seconds, least(300, (5 * power(2, greatest(v_job.attempts - 1, 0)))::int));
+      v_retry_delay := coalesce(p_retry_delay_seconds, least(300, (5 * power(2, least(greatest(v_job.attempts - 1, 0), 10)))::int));
       update core.outbox
          set status = 'pending',
              next_at = now() + (v_retry_delay || ' seconds')::interval,
@@ -225,7 +304,8 @@ $$;
 
 create function private.job_heartbeat(
   p_job_id uuid,
-  p_extend_seconds int default 60
+  p_extend_seconds int default 60,
+  p_worker_id text default null
 )
 returns void
 language plpgsql
@@ -240,7 +320,8 @@ begin
   update core.outbox
      set lease_expires_at = now() + (greatest(coalesce(p_extend_seconds, 60), 1) || ' seconds')::interval
    where id = p_job_id
-     and status = 'processing';
+     and status = 'processing'
+     and (p_worker_id is null or leased_by = p_worker_id);
 
   if not found then
     raise exception 'job_not_processing';
@@ -249,15 +330,17 @@ end;
 $$;
 
 revoke all on function private.job_poll(int) from public;
+revoke all on function private.job_claim(int, int, text) from public;
 revoke all on function private.job_begin(uuid, int, text) from public;
-revoke all on function private.job_complete(uuid, text, text, text, int) from public;
-revoke all on function private.job_heartbeat(uuid, int) from public;
+revoke all on function private.job_complete(uuid, text, text, text, int, text) from public;
+revoke all on function private.job_heartbeat(uuid, int, text) from public;
 
 grant usage on schema private to worker;
 grant execute on function private.job_poll(int) to worker;
+grant execute on function private.job_claim(int, int, text) to worker;
 grant execute on function private.job_begin(uuid, int, text) to worker;
-grant execute on function private.job_complete(uuid, text, text, text, int) to worker;
-grant execute on function private.job_heartbeat(uuid, int) to worker;
+grant execute on function private.job_complete(uuid, text, text, text, int, text) to worker;
+grant execute on function private.job_heartbeat(uuid, int, text) to worker;
 
 -- R8.5: Transactional security alert enqueuing into core.outbox.
 -- Security-critical events (break-glass, seal failure, reconciliation discrepancy,

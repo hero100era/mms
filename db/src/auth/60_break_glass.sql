@@ -274,7 +274,7 @@ as $$
 $$;
 
 revoke all on function auth.break_glass_drill_overdue() from public;
-grant execute on function auth.break_glass_drill_overdue() to auth_gateway;
+grant execute on function auth.break_glass_drill_overdue() to auth_gateway, worker;
 
 -- R8.5: Asynchronous cleanup for expired break-glass accounts.
 -- Synchronous denial in private.pre_request() immediately denies requests the moment

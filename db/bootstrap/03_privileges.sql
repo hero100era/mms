@@ -37,4 +37,4 @@ grant usage on schema iam to
 -- H-10 S3: the emergency role reaches iam only through the runbook functions in api,
 -- which is why it needs USAGE on the schema those functions run their SQL against and
 -- nothing else: no SELECT, INSERT, UPDATE or DELETE on any iam table is granted to it.
-grant usage on schema iam to mms_emergency;
+grant usage on schema api, private, iam to mms_emergency;

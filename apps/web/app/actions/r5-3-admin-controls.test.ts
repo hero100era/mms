@@ -133,8 +133,8 @@ describe('R5.3: Replace raw UUID administration with authorized controls', () =>
       let html = await res.text()
 
       // Must have select controls for unit_id and job_title_code
-      assert.ok(html.includes('<select name="unit_id"'), 'unit_id must be a select element')
-      assert.ok(html.includes('<select name="job_title_code"'), 'job_title_code must be a select element')
+      assert.ok(/<select\b[^>]*\bname="unit_id"/.test(html), 'unit_id must be a select element')
+      assert.ok(/<select\b[^>]*\bname="job_title_code"/.test(html), 'job_title_code must be a select element')
 
       // Must NOT have raw text inputs with placeholder="uuid"
       assert.ok(!html.includes('placeholder="uuid"'), 'raw uuid input placeholder must be removed')
@@ -153,11 +153,11 @@ describe('R5.3: Replace raw UUID administration with authorized controls', () =>
       let html = await res.text()
 
       // Must have select control for scope_unit_id
-      assert.ok(html.includes('<select name="scope_unit_id"'), 'scope_unit_id must be a select element')
+      assert.ok(/<select\b[^>]*\bname="scope_unit_id"/.test(html), 'scope_unit_id must be a select element')
       assert.ok(html.includes('SHA — Shanghai Station'))
 
       // Must have database-provided grantable roles dropdown
-      assert.ok(html.includes('<select name="db_role"'))
+      assert.ok(/<select\b[^>]*\bname="db_role"/.test(html))
       assert.ok(html.includes('int_surveyor'))
       assert.ok(html.includes('int_coordinator'))
 

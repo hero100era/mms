@@ -170,6 +170,7 @@ export async function runAcceptanceSuite(options: AcceptanceRunnerOptions = {}):
       const files = fs
         .readdirSync(targetDir)
         .filter((f) => f.endsWith('.test.ts') || f.endsWith('.test.js'))
+        .sort()
 
       for (const file of files) {
         const filePath = path.join(targetDir, file)

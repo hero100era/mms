@@ -121,7 +121,7 @@ export function toDomainErrorCode(error: unknown): DomainErrorCode {
     return 'FORBIDDEN'
   }
   if (msg.includes('duplicate')) return 'CONFLICT'
-  if (msg.includes('payload too large') || msg.includes('exceeds')) return 'PAYLOAD_TOO_LARGE'
+  if (msg.includes('payload too large') || msg.includes('exceeds maximum') || msg.includes('body exceeds')) return 'PAYLOAD_TOO_LARGE'
 
   if (err?.status === 400) return 'BAD_REQUEST'
   if (err?.status === 401 || err?.name === 'UnauthorizedError') return 'UNAUTHORIZED'
@@ -252,9 +252,10 @@ export function toProblemDetails(
   let meta = DOMAIN_ERROR_METADATA[domainCode] ?? DOMAIN_ERROR_METADATA.INTERNAL_ERROR
   let err = error as { message?: string } | null | undefined
   let rawMsg = typeof err?.message === 'string' ? err.message.trim() : undefined
-  let allowlisted = rawMsg && EXACT_MESSAGE_ALLOWLIST[rawMsg]
-    ? EXACT_MESSAGE_ALLOWLIST[rawMsg].publicMessage
-    : undefined
+  let allowlisted =
+    rawMsg && Object.hasOwn(EXACT_MESSAGE_ALLOWLIST, rawMsg)
+      ? EXACT_MESSAGE_ALLOWLIST[rawMsg].publicMessage
+      : undefined
 
   let detail = options?.detail ?? options?.fallbackMessage ?? allowlisted ?? meta.title
   let correlationId = options?.correlationId

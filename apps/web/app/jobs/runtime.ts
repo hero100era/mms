@@ -60,7 +60,10 @@ export function runtimePlan(env: NodeJS.ProcessEnv = process.env): RuntimePlan {
  * worker deployment that silently served no HTTP would look healthy in a load balancer
  * check while every job stalled.
  */
-export function assertPlan(plan: RuntimePlan): void {
+export function assertPlan(plan: RuntimePlan, env: NodeJS.ProcessEnv = process.env): void {
+  if (env.NODE_ENV === 'production' && plan.role === 'all') {
+    throw new Error('MMS_RUNTIME_ROLE=all is prohibited in production; run web, worker, and sealer separately')
+  }
   if (plan.role === 'worker' && plan.http) {
     throw new Error('a worker process must not serve HTTP')
   }

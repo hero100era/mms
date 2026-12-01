@@ -1,6 +1,7 @@
 import type { AnyRequestContext } from '../context.ts'
 import { getPgrst, requireAuth } from '../context.ts'
 import {
+  dbUploadClaimForFinalize,
   dbUploadGetForFinalize,
   dbUploadMarkVerdict,
   recordMalwareScanRun,
@@ -66,10 +67,26 @@ export async function handleFinalize(context: AnyRequestContext): Promise<Respon
   let accessError = await assertUploadEntityAccess(context, auth, entityType, entityId, 'finalize')
   if (accessError) return accessError
 
-  let uploadRow = await dbUploadGetForFinalize(parsedUploadId)
+  let uploadRow = await dbUploadClaimForFinalize(parsedUploadId)
+  if (!uploadRow) {
+    let existing = await dbUploadGetForFinalize(parsedUploadId)
+    if (existing && existing.upload_state === 'finalizing') {
+      return actionProblemResponse(context, new Error('upload_finalize_in_progress'), {
+        status: 409,
+        title: 'Conflict',
+        code: 'CONFLICT',
+        type: 'https://mms.local/problems/conflict',
+        detail: 'Upload finalization is already in progress',
+        extra: { error: 'upload_finalize_in_progress' },
+      })
+    }
+    return actionProblemResponse(context, new Error('upload_binding_mismatch'), {
+      status: 403,
+      detail: 'Upload does not belong to this user, entity, or document category',
+      extra: { error: 'upload_binding_mismatch' },
+    })
+  }
   if (
-    !uploadRow ||
-    uploadRow.upload_state !== 'uploaded' ||
     uploadRow.entity_type !== entityType ||
     uploadRow.entity_id !== entityId ||
     uploadRow.doc_type !== docType ||
@@ -195,7 +212,9 @@ export async function handleFinalize(context: AnyRequestContext): Promise<Respon
           state: 'pending_scan',
           engine: 'pending',
         })
-      } catch {}
+      } catch (pendingErr) {
+        console.error('Failed to mark upload pending_scan:', pendingErr)
+      }
     }
 
     return Response.json({

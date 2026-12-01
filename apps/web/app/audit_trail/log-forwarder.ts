@@ -183,7 +183,10 @@ export class LogForwarder {
 
       let latestTime = res.rows[0]?.latest_time ? new Date(res.rows[0].latest_time).getTime() : Date.now()
       let lastForwardedTime = new Date(watermark.lastForwardedAt).getTime()
-      let lagSeconds = Math.max(0, Math.floor((latestTime - lastForwardedTime) / 1000))
+      let lagSeconds =
+        lastForwardedTime <= 0
+          ? 0
+          : Math.max(0, Math.floor((latestTime - lastForwardedTime) / 1000))
 
       let hasWarning =
         (lagRecords > this.maxLagRecordsThreshold) ||
@@ -351,11 +354,11 @@ export class LogForwarder {
         }
       }
 
-      // Sort deterministically by (occurredAt, table, numeric id)
+      // Sort deterministically by (occurredAt epoch ms, table, numeric id)
       records.sort((a, b) => {
-        let timeComp = a.occurredAt.localeCompare(b.occurredAt)
-        if (timeComp !== 0) return timeComp
-        let tableComp = a.table.localeCompare(b.table)
+        let timeComp = Date.parse(a.occurredAt) - Date.parse(b.occurredAt)
+        if (Number.isFinite(timeComp) && timeComp !== 0) return timeComp
+        let tableComp = a.table < b.table ? -1 : a.table > b.table ? 1 : 0
         if (tableComp !== 0) return tableComp
         let aId = BigInt(a.id)
         let bId = BigInt(b.id)

@@ -166,21 +166,53 @@ export function createAzureBlobFileStorage(options: AzureBlobOptions): FileStora
   }
 
   return {
-    async get(key: string): Promise<File | null> {
+    async get(key: string, maxBytes: number = 100 * 1024 * 1024): Promise<File | null> {
       let url = new URL(getBlobUrl(key))
       let headers: Record<string, string> = {}
       signRequest('GET', url, headers)
 
-      let res = await customFetch(url.toString(), { method: 'GET', headers })
+      let res = await customFetch(url.toString(), {
+        method: 'GET',
+        headers,
+        signal: AbortSignal.timeout(30_000),
+      })
       if (res.status === 404) return null
       if (!res.ok) {
         throw new Error(`AzureBlob.get failed: ${res.status} ${res.statusText}`)
       }
 
-      let arrayBuffer = await res.arrayBuffer()
+      let contentLengthHeader = res.headers.get('content-length')
+      if (contentLengthHeader) {
+        let declared = Number.parseInt(contentLengthHeader, 10)
+        if (Number.isFinite(declared) && declared > maxBytes) {
+          await res.body?.cancel().catch(() => {})
+          throw new Error(`AzureBlob.get payload exceeds maximum size: ${declared} > ${maxBytes}`)
+        }
+      }
+
+      let chunks: Uint8Array[] = []
+      let total = 0
+      if (res.body) {
+        for await (let chunk of res.body as AsyncIterable<Uint8Array>) {
+          let bytes = chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk)
+          total += bytes.byteLength
+          if (total > maxBytes) {
+            await res.body.cancel().catch(() => {})
+            throw new Error(`AzureBlob.get payload exceeds maximum size: ${total} > ${maxBytes}`)
+          }
+          chunks.push(bytes)
+        }
+      } else {
+        let ab = await res.arrayBuffer()
+        if (ab.byteLength > maxBytes) {
+          throw new Error(`AzureBlob.get payload exceeds maximum size: ${ab.byteLength} > ${maxBytes}`)
+        }
+        chunks.push(new Uint8Array(ab))
+      }
+
       let contentType = res.headers.get('content-type') || 'application/octet-stream'
       let fileName = key.split('/').pop() || 'file'
-      return new File([arrayBuffer], fileName, { type: contentType })
+      return new File(chunks, fileName, { type: contentType })
     },
 
     async has(key: string): Promise<boolean> {
@@ -188,9 +220,16 @@ export function createAzureBlobFileStorage(options: AzureBlobOptions): FileStora
       let headers: Record<string, string> = {}
       signRequest('HEAD', url, headers)
 
-      let res = await customFetch(url.toString(), { method: 'HEAD', headers })
+      let res = await customFetch(url.toString(), {
+        method: 'HEAD',
+        headers,
+        signal: AbortSignal.timeout(30_000),
+      })
       if (res.status === 404) return false
-      return res.ok
+      if (!res.ok) {
+        throw new Error(`AzureBlob.has failed: ${res.status} ${res.statusText}`)
+      }
+      return true
     },
 
     async set(key: string, file: FileLike, options?: { ifNoneMatch?: boolean }): Promise<void> {

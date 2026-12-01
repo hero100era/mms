@@ -86,8 +86,14 @@ export function collectAndVerifyEvidence(dbUrl?: string): AuditTrailEvidence {
     })
   }
 
-  if (tables.length !== expectedTables.length) {
-    errors.push(`Expected exactly ${expectedTables.length} tables in audit_trail, found ${tables.length}`)
+  const actualTableSet = new Set(tables.map((t) => t.name))
+  const expectedTableSet = new Set(expectedTables)
+  const missingTables = expectedTables.filter((t) => !actualTableSet.has(t))
+  const unexpectedTables = tables.map((t) => t.name).filter((t) => !expectedTableSet.has(t))
+  if (missingTables.length > 0 || unexpectedTables.length > 0) {
+    errors.push(
+      `audit_trail table set mismatch (missing: [${missingTables.join(', ')}], unexpected: [${unexpectedTables.join(', ')}])`,
+    )
   }
 
   for (const table of tables) {

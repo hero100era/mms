@@ -338,8 +338,14 @@ export async function promoteQuarantinedBlob(
   entityType: string,
   entityId: string,
   fileName: string,
+  expectedSha256Hex?: string,
 ): Promise<{ promotedPath: string; sha256Hex: string; byteSize: number; mimeType: string }> {
   let inspected = await inspectQuarantineFile(quarantinePath)
+  if (expectedSha256Hex && inspected.sha256Hex !== expectedSha256Hex) {
+    throw new Error(
+      `quarantine_digest_mismatch: expected ${expectedSha256Hex}, got ${inspected.sha256Hex}`,
+    )
+  }
   let storage = getStorage()
   return promoteInspectedBlob(storage, quarantinePath, inspected, entityType, entityId, fileName)
 }

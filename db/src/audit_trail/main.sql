@@ -139,9 +139,10 @@ create table audit_trail.seal (
   constraint seal_pk primary key (id),
   constraint seal_xid_range_ck check (from_xid <= to_xid),
   constraint seal_counts_ck check (change_log_count >= 0 and event_count >= 0),
+  constraint seal_hash_uk unique (seal_hash),
   constraint seal_hashes_length_ck check (
-    length(batch_hash) = 64 and length(prev_seal_hash) = 64 and
-    length(seal_hash) = 64 and length(worm_sha256) = 64
+    batch_hash ~ '^[0-9a-f]{64}$' and prev_seal_hash ~ '^[0-9a-f]{64}$' and
+    seal_hash ~ '^[0-9a-f]{64}$' and worm_sha256 ~ '^[0-9a-f]{64}$'
   )
 );
 create index seal_xid_ix on audit_trail.seal (from_xid, to_xid);
@@ -195,6 +196,7 @@ create table audit_trail.reconciliation_discrepancy (
 );
 create index reconciliation_discrepancy_run_ix on audit_trail.reconciliation_discrepancy (run_id);
 create index reconciliation_discrepancy_tx_ix on audit_trail.reconciliation_discrepancy (tx_id);
+create index reconciliation_discrepancy_change_ix on audit_trail.reconciliation_discrepancy (change_log_id);
 
 create table audit_trail.forwarder_watermark (
   sink_id                text not null,
@@ -546,7 +548,7 @@ grant select on audit_trail.table_retention_policy to
 
 grant select on audit_trail.crypto_shred_key to
   int_compliance, int_sysadmin;
-grant select, insert, update on audit_trail.crypto_shred_key to
+grant select, insert on audit_trail.crypto_shred_key to
   audit_sealer, worker, int_sysadmin;
 
 grant select on audit_trail.retention_purge_run to

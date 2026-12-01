@@ -29,10 +29,11 @@ export function assertDevAuthAllowed(): void {
     return
   }
 
-  if (process.env.MMS_AUTH_STUB !== '1') return
+  let devAuthEnabled = process.env.MMS_AUTH_STUB === '1' || isDevLoginAllowed()
+  if (!devAuthEnabled) return
 
   let host = process.env.HOST ?? '127.0.0.1'
   if (!['127.0.0.1', 'localhost', '::1'].includes(host)) {
-    throw new Error(`MMS_AUTH_STUB is not allowed on host ${host}`)
+    throw new Error(`Dev auth (MMS_AUTH_STUB / ALLOW_DEV_LOGIN) is not allowed on host ${host}`)
   }
 }

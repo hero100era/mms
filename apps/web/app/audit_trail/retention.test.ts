@@ -367,15 +367,16 @@ describe('Card H-03: Audit Retention Classes, Crypto-Shredding & Partitioning Sa
       'Rejects purging perpetual schema changes',
     )
 
-    // 3. Create a change_log record to be sealed
+    // 3. Create an expired change_log record (older than RC-1's 2-year active DB window) to be sealed
+    let expiredOccurredAt = new Date(Date.now() - 3 * 365 * 86400 * 1000)
     let sealedSubject = crypto.randomUUID()
     await adminPool.query(
       `INSERT INTO audit_trail.change_log (
-         schema_name, table_name, op, row_id, new_row, db_role, source, reason
+         occurred_at, schema_name, table_name, op, row_id, new_row, db_role, source, reason
        ) VALUES (
-         'iam', 'app_user', 'I', $1, $2, 'int_sysadmin', 'web', 'Sealed historical user'
+         $1, 'iam', 'app_user', 'I', $2, $3, 'int_sysadmin', 'web', 'Sealed historical user'
        )`,
-      [sealedSubject, JSON.stringify({ id: sealedSubject, username: 'sealed_user' })],
+      [expiredOccurredAt, sealedSubject, JSON.stringify({ id: sealedSubject, username: 'sealed_user' })],
     )
 
     // Seal the horizon into Tier-2 WORM storage
@@ -385,23 +386,36 @@ describe('Card H-03: Audit Retention Classes, Crypto-Shredding & Partitioning Sa
     })
     assert.ok(sealResult, 'Horizon was sealed')
 
-    // 4. NOW: Create an UNSEALED record after the seal horizon (tx_id >= to_xid)
+    // 4. NOW: Create an UNSEALED record after the seal horizon (tx_id >= to_xid), also past the retention cutoff
     let unsealedSubject = crypto.randomUUID()
     let unsealedInsert = await adminPool.query(
       `INSERT INTO audit_trail.change_log (
-         schema_name, table_name, op, row_id, new_row, db_role, source, reason
+         occurred_at, schema_name, table_name, op, row_id, new_row, db_role, source, reason
        ) VALUES (
-         'iam', 'app_user', 'I', $1, $2, 'int_sysadmin', 'web', 'Unsealed fresh user'
+         $1, 'iam', 'app_user', 'I', $2, $3, 'int_sysadmin', 'web', 'Unsealed fresh user'
        ) RETURNING id, tx_id::text`,
-      [unsealedSubject, JSON.stringify({ id: unsealedSubject, username: 'unsealed_user' })],
+      [expiredOccurredAt, unsealedSubject, JSON.stringify({ id: unsealedSubject, username: 'unsealed_user' })],
     )
     let unsealedId = unsealedInsert.rows[0].id
 
-    // 5. Execute prune for RC-1 with future cutoff and specific audit reason
+    // 4b. Cutoff inside RC-1's 2-year active retention window is rejected
+    await assert.rejects(
+      async () => {
+        await pruneSealedAudit({
+          pool: adminPool,
+          retentionClass: 'RC-1',
+          olderThan: new Date(),
+        })
+      },
+      /within the 2-year active DB retention window/,
+      'Rejects pruning within active DB retention window',
+    )
+
+    // 5. Execute prune for RC-1 with a cutoff past the 2-year active retention window
     let pruneResult = await pruneSealedAudit({
       pool: adminPool,
       retentionClass: 'RC-1',
-      olderThan: new Date(Date.now() + 86400000), // future cutoff to match test records
+      olderThan: new Date(Date.now() - (2 * 365 + 10) * 86400 * 1000),
       maxRows: 100,
       reason: 'Scheduled statutory WORM retention purge for RC-1',
       alerter,

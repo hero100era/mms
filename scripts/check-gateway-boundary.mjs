@@ -5,7 +5,7 @@ const root = 'apps/web/app'
 const offenders = []
 function walk(dir) {
   for (let entry of readdirSync(dir)) {
-    let path = join(dir, entry)
+    let path = join(dir, entry).replace(/\\/g, '/')
     if (statSync(path).isDirectory()) {
       walk(path)
       continue

@@ -120,9 +120,12 @@ begin
 
   v_valid_from := coalesce(p_valid_from, now());
 
-  select * into v_user from iam.app_user where id = p_user_id and kind = 'internal' for update;
+  select * into v_user from iam.app_user where id = p_user_id and kind = 'internal' and status <> 'deactivated' for update;
   if not found then
     raise exception 'internal_user_not_found';
+  end if;
+  if exists (select 1 from iam.break_glass_account b where b.user_id = p_user_id) then
+    raise exception 'break_glass_cannot_hold_position' using errcode = '42501';
   end if;
   select * into v_unit from core.org_unit where id = p_unit_id and active;
   if not found then

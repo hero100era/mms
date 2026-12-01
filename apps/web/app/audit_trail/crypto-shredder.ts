@@ -220,7 +220,7 @@ export class CryptoShredder {
     if (!payload || typeof payload !== 'object' || !payload.enc || payload.alg !== 'AES-256-GCM') {
       throw new Error(`Unsupported encryption payload format or algorithm: ${payload?.alg}`)
     }
-    if (!payload.subjectId || !payload.iv || !payload.tag || !payload.ciphertext) {
+    if (!payload.subjectId || !payload.iv || !payload.tag || typeof payload.ciphertext !== 'string') {
       throw new Error('Encryption payload is missing required cryptographic fields')
     }
 

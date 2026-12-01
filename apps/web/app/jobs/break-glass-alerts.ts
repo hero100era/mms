@@ -1,5 +1,4 @@
 import { defaultAlerter } from '../audit_trail/alerter.ts'
-import { breakGlassDrillOverdue } from '../auth/service.ts'
 import { createScheduler } from './scheduler.ts'
 import { getWorkerPool } from './worker-client.ts'
 
@@ -34,7 +33,13 @@ export function alertBreakGlassActivated(
  * is untested", not "the checker ran".
  */
 export async function checkBreakGlassDrills(): Promise<number> {
-  let overdue = await breakGlassDrillOverdue()
+  let res = await getWorkerPool().query<{
+    user_id: string
+    label: string
+    last_drill_at: string | null
+    days_since_drill: number | null
+  }>('select user_id, label, last_drill_at, days_since_drill from auth.break_glass_drill_overdue()')
+  let overdue = res.rows
   for (let account of overdue) {
     await defaultAlerter.emit(
       'BREAK_GLASS_DRILL_OVERDUE',

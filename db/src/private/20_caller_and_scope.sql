@@ -207,8 +207,22 @@ as $$
            (select coalesce(array_agg(distinct d.id), '{}')
               from core.org_unit_descendants(array(select id from roots)) d
               join core.org_unit u on u.id = d.id
-             where u.unit_type = 'station')
+             where u.unit_type = 'station' and u.active)
          end;
+$$;
+
+create function private.my_writable_org_ids()
+returns uuid[]
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select coalesce(array_agg(m.org_id), '{}')
+    from iam.org_membership m
+   where m.user_id = private.uid()
+     and m.revoked_at is null
+     and m.member_role in ('org_admin', 'requester');
 $$;
 
 create function private.my_org_ids()
@@ -267,6 +281,7 @@ revoke all on function private.stamp() from public;
 revoke all on function private.my_scope() from public;
 revoke all on function private.my_units() from public;
 revoke all on function private.my_offices() from public;
+revoke all on function private.my_writable_org_ids() from public;
 revoke all on function private.my_org_ids() from public;
 revoke all on function private.my_position() from public;
 revoke all on function private.my_reports() from public;
@@ -330,6 +345,7 @@ set search_path = ''
 as $$
 begin
   if new.revoked_at is null then
+    perform 1 from iam.app_user where id = new.user_id for update;
     if new.db_role = 'int_sysadmin' then
       if exists (
         select 1 from iam.role_assignment a

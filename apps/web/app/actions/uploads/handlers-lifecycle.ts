@@ -1,6 +1,8 @@
 import type { AnyRequestContext } from '../context.ts'
 import { getPgrst, requireAuth } from '../context.ts'
+import { getAppBaseUrl } from '../../auth/entra.ts'
 import {
+  dbUploadGetForFinalize,
   dbUploadMarkUploaded,
   dbUploadPrepare,
 } from '../../storage/upload-repository.ts'
@@ -64,7 +66,7 @@ export async function handlePrepare(context: AnyRequestContext): Promise<Respons
     docType,
     fileName,
     expiresInMinutes,
-    baseUrl: new URL(context.request?.url ?? 'http://localhost').origin,
+    baseUrl: getAppBaseUrl(),
   })
 
   try {
@@ -158,6 +160,22 @@ export async function handleQuarantine(context: AnyRequestContext): Promise<Resp
       })
     }
     return new Response('Bad Request: empty upload body', { status: 400 })
+  }
+
+  try {
+    let existingUpload = await dbUploadGetForFinalize(uploadId)
+    if (existingUpload && existingUpload.upload_state !== 'prepared') {
+      return actionProblemResponse(context, new Error('upload_already_submitted'), {
+        status: 409,
+        title: 'Conflict',
+        code: 'CONFLICT',
+        type: 'https://mms.local/problems/conflict',
+        detail: 'Upload URL has already been used or is no longer in prepared state',
+        extra: { error: 'upload_already_submitted' },
+      })
+    }
+  } catch {
+    // Unit tests without a live worker pool continue; DB mark_uploaded enforces prepared state.
   }
 
   let safeName = sanitizeFileName(fileName)

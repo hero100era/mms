@@ -46,6 +46,15 @@ export async function dbUploadGetForFinalize(uploadId: string): Promise<UploadRe
   return res.rows[0] ?? null
 }
 
+export async function dbUploadClaimForFinalize(uploadId: string): Promise<UploadRecord | null> {
+  let pool = getWorkerPool()
+  let res = await pool.query<UploadRecord>(
+    `select * from private.upload_claim_for_finalize($1)`,
+    [uploadId],
+  )
+  return res.rows[0] ?? null
+}
+
 export async function dbUploadMarkUploaded(params: {
   uploadId: string
   sha256Hex: string

@@ -74,10 +74,16 @@ const sealScheduler = createScheduler({
   keepAlive: true,
 })
 
-const RECONCILE_INTERVAL_MS =
-  Number.parseInt(process.env.MMS_RECONCILE_INTERVAL_SECONDS ?? '3600', 10) * 1000
-const VERIFY_INTERVAL_MS =
-  Number.parseInt(process.env.MMS_VERIFY_INTERVAL_SECONDS ?? '21600', 10) * 1000
+function parseIntervalMs(raw: string | undefined, fallbackSeconds: number, minSeconds = 10): number {
+  let parsed = Number.parseInt(raw ?? String(fallbackSeconds), 10)
+  if (!Number.isFinite(parsed) || parsed < minSeconds) {
+    return fallbackSeconds * 1000
+  }
+  return parsed * 1000
+}
+
+const RECONCILE_INTERVAL_MS = parseIntervalMs(process.env.MMS_RECONCILE_INTERVAL_SECONDS, 3600)
+const VERIFY_INTERVAL_MS = parseIntervalMs(process.env.MMS_VERIFY_INTERVAL_SECONDS, 21600)
 
 const reconcileScheduler = createScheduler({
   label: 'audit reconciliation',

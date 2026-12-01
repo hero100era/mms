@@ -89,8 +89,9 @@ export function run(
     status: result.status ?? 1,
   }
   if (output.status !== 0 && !options.allowFailure) {
+    let safeArgs = args.map((a) => (/^postgres(ql)?:\/\//i.test(a) ? redactDatabaseUrl(a) : a))
     throw new Error(
-      `${command} ${args.join(' ')} failed with exit ${output.status}\n${output.stderr}\n${output.stdout}`,
+      `${command} ${safeArgs.join(' ')} failed with exit ${output.status}\n${output.stderr}\n${output.stdout}`,
     )
   }
   return output
@@ -103,18 +104,32 @@ export function psql(
 ): { stdout: string; stderr: string; status: number } {
   let parts = parseDatabaseUrl(url)
   let password = parts.password || (process.env.NODE_ENV === 'test' && parts.user !== 'postgres' ? 'devpassword' : '')
+  let pgEnv: Record<string, string> = {
+    PGHOST: parts.host,
+    PGPORT: String(parts.port),
+    PGUSER: parts.user,
+    PGDATABASE: parts.database,
+  }
+  if (password) {
+    pgEnv.PGPASSWORD = password
+  }
   return run(
     'psql',
-    [url, '-v', 'ON_ERROR_STOP=1', ...args],
+    ['-v', 'ON_ERROR_STOP=1', ...args],
     {
       cwd: options.cwd,
       allowFailure: options.allowFailure,
-      env: password ? { PGPASSWORD: password } : undefined,
+      env: pgEnv,
     },
   )
 }
 
+const SAFE_DB_IDENT = /^[a-zA-Z_][a-zA-Z0-9_]*$/
+
 export function recreateDatabase(url: string, database: string): void {
+  if (!SAFE_DB_IDENT.test(database)) {
+    throw new Error(`Invalid database identifier: ${database}`)
+  }
   let adminUrl = withDatabase(url, 'postgres')
   psql(adminUrl, ['-c', `drop database if exists "${database}" with (force)`])
   psql(adminUrl, ['-c', `create database "${database}"`])

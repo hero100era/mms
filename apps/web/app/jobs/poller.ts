@@ -22,8 +22,12 @@ export interface PollOptions {
   defaultRetryDelaySeconds?: number
 }
 
-export async function heartbeatJob(jobId: string, extendSeconds = 60): Promise<void> {
-  await getWorkerPool().query('select private.job_heartbeat($1, $2)', [jobId, extendSeconds])
+export async function heartbeatJob(
+  jobId: string,
+  extendSeconds = 60,
+  workerId: string | null = null,
+): Promise<void> {
+  await getWorkerPool().query('select private.job_heartbeat($1, $2, $3)', [jobId, extendSeconds, workerId])
 }
 
 export async function pollOnce(options?: PollOptions): Promise<number> {
@@ -37,30 +41,26 @@ export async function pollOnce(options?: PollOptions): Promise<number> {
   // R8.5: Asynchronous cleanup of expired break-glass accounts
   await sweepExpiredBreakGlass().catch(() => 0)
 
-  let pollRes = await pool.query<OutboxJob>(
-    'select id, kind, payload, attempts, enqueued_by from private.job_poll($1)',
-    [limit],
+  let claimRes = await pool.query<OutboxJob & { leased_by: string | null }>(
+    'select id, kind, payload, attempts, enqueued_by, leased_by from private.job_claim($1, $2, $3)',
+    [limit, leaseSeconds, workerId],
   )
-  let jobs = pollRes.rows
+  let jobs = claimRes.rows
   if (jobs.length === 0) return 0
 
   let processedCount = 0
   for (let job of jobs) {
-    let begun = false
+    let begun = true
+    let leaseOwner = workerId ?? job.leased_by ?? null
     let heartbeatTimer: ReturnType<typeof setInterval> | undefined
     try {
-      let beginRes = await pool.query<{ job: { id: string; kind: string; payload: Record<string, unknown> } }>(
-        'select private.job_begin($1, $2, $3) as job',
-        [job.id, leaseSeconds, workerId],
-      )
-      begun = true
-      let currentJob = beginRes.rows[0]?.job ?? job
+      let currentJob = job
 
       // Renew lease periodically while long-running jobs execute so another
       // worker cannot reclaim and run the same job concurrently.
       let heartbeatIntervalMs = Math.max(1000, Math.floor((leaseSeconds * 1000) / 2))
       heartbeatTimer = setInterval(() => {
-        void heartbeatJob(job.id, leaseSeconds).catch((err) => {
+        void heartbeatJob(job.id, leaseSeconds, leaseOwner).catch((err) => {
           console.error(`Failed to heartbeat outbox job ${job.id}:`, err)
         })
       }, heartbeatIntervalMs)
@@ -98,8 +98,12 @@ export async function pollOnce(options?: PollOptions): Promise<number> {
         await runEntraDeprovisionSync()
       } else if (currentJob.kind === 'malware_scan') {
         let versionId = String(currentJob.payload.versionId ?? '')
-        if (versionId) {
-          await scanQuarantinedDocumentVersion(versionId)
+        if (!versionId) {
+          throw new Error('unknown_outbox_kind: malware_scan missing versionId')
+        }
+        let scanOutcome = await scanQuarantinedDocumentVersion(versionId)
+        if (scanOutcome.status === 'error') {
+          throw new Error(`malware_scan_transient_error: ${scanOutcome.error ?? 'scanner_error'}`)
         }
       } else if (currentJob.kind === 'break_glass_alert') {
         // R1.6: activation writes two outbox rows transactionally (IT security
@@ -124,7 +128,14 @@ export async function pollOnce(options?: PollOptions): Promise<number> {
         throw new Error(`unknown_outbox_kind: ${currentJob.kind}`)
       }
 
-      await pool.query('select private.job_complete($1, $2)', [job.id, 'done'])
+      await pool.query('select private.job_complete($1, $2, $3, $4, $5, $6)', [
+        job.id,
+        'done',
+        null,
+        null,
+        null,
+        leaseOwner,
+      ])
       processedCount++
     } catch (error) {
       if (begun) {
@@ -134,19 +145,22 @@ export async function pollOnce(options?: PollOptions): Promise<number> {
             let isFatal = /unknown_outbox_kind/.test(msg)
             let status = isFatal ? 'dead_letter' : 'retry'
             let errorClass = isFatal ? 'fatal' : 'transient'
-            await pool.query('select private.job_complete($1, $2, $3, $4, $5)', [
+            await pool.query('select private.job_complete($1, $2, $3, $4, $5, $6)', [
               job.id,
               status,
               msg,
               errorClass,
               retryDelay,
+              leaseOwner,
             ])
           } else {
-            await pool.query('select private.job_complete($1, $2, $3, $4)', [
+            await pool.query('select private.job_complete($1, $2, $3, $4, $5, $6)', [
               job.id,
               'failed',
               msg,
               'unhandled',
+              null,
+              leaseOwner,
             ])
           }
           processedCount++
@@ -161,14 +175,22 @@ export async function pollOnce(options?: PollOptions): Promise<number> {
   return processedCount
 }
 
+let activeWorkerId: string | undefined
+
 const outboxScheduler = createScheduler({
   label: 'outbox poller',
   intervalMs: 5000,
-  run: () => pollOnce({ retryTransient: true }),
+  run: () => pollOnce({ retryTransient: true, workerId: activeWorkerId }),
   onError: (error) => console.error('outbox poller error:', error),
 })
 
-export function startOutboxPoller(intervalMs = 5000, options?: { keepAlive?: boolean }): void {
+export function startOutboxPoller(
+  intervalMs = 5000,
+  options?: { keepAlive?: boolean; workerId?: string },
+): void {
+  if (options?.workerId) {
+    activeWorkerId = options.workerId
+  }
   outboxScheduler.start(intervalMs, options)
 }
 

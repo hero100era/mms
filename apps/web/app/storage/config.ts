@@ -133,5 +133,7 @@ export const DOCUMENT_CATEGORY_LIMITS: Record<string, number> = {
 
 export function getMaxUploadBytesForDocType(docType: string): number {
   let key = (docType || '').toLowerCase().trim()
-  return DOCUMENT_CATEGORY_LIMITS[key] ?? DOCUMENT_CATEGORY_LIMITS.default
+  return Object.hasOwn(DOCUMENT_CATEGORY_LIMITS, key)
+    ? DOCUMENT_CATEGORY_LIMITS[key]
+    : DOCUMENT_CATEGORY_LIMITS.default
 }

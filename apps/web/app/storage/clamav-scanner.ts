@@ -23,7 +23,8 @@ export class ClamAvScannerClient implements MalwareScannerClient {
     this.host = options?.host ?? process.env.CLAMAV_HOST ?? '127.0.0.1'
     this.port = options?.port ?? Number.parseInt(process.env.CLAMAV_PORT ?? '3310', 10)
     this.timeoutMs = options?.timeoutMs ?? Number.parseInt(process.env.CLAMAV_TIMEOUT_MS ?? '30000', 10)
-    this.chunkSize = options?.chunkSize ?? 4096
+    let requestedChunkSize = options?.chunkSize ?? 4096
+    this.chunkSize = Number.isFinite(requestedChunkSize) && requestedChunkSize > 0 ? Math.floor(requestedChunkSize) : 4096
   }
 
   async scanBuffer(buffer: Buffer, fileName: string): Promise<MalwareScanResult> {
@@ -36,18 +37,21 @@ export class ClamAvScannerClient implements MalwareScannerClient {
       let responseData = ''
       let isDone = false
 
+      let engineVersion = process.env.CLAMAV_ENGINE_VERSION || 'clamd'
+      let signatureVersion = process.env.CLAMAV_SIGNATURE_VERSION || 'unknown'
       let overallTimer = setTimeout(() => {
         finish({
           status: 'error',
           scannerEngine: this.name,
-          engineVersion: 'ClamAV 1.4.1',
-          signatureVersion: '27000',
+          engineVersion,
+          signatureVersion,
           scannedAt,
           fileSha256: sha256,
           fileByteSize,
           details: { error: `ClamAV scan timed out after ${this.timeoutMs}ms (overall watchdog)` },
         })
       }, this.timeoutMs)
+      overallTimer.unref()
 
       let finish = (result: MalwareScanResult) => {
         if (isDone) return
@@ -61,39 +65,47 @@ export class ClamAvScannerClient implements MalwareScannerClient {
 
       let evaluateResponse = (text: string): MalwareScanResult | null => {
         let trimmed = text.replace(/\0/g, '').trim()
-        if (trimmed.includes('FOUND')) {
-          let match = trimmed.match(/stream:\s*(.+)\s+FOUND/i)
-          let threatName = match?.[1]?.trim() || 'Unknown.Malware.Found'
-          return {
-            status: 'infected',
-            threatName,
-            scannerEngine: this.name,
-            engineVersion: 'ClamAV 1.4.1',
-            signatureVersion: '27000',
-            scannedAt,
-            fileSha256: sha256,
-            fileByteSize,
-            details: { response: trimmed },
+        let lines = trimmed
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .filter(Boolean)
+        for (let line of lines) {
+          let foundMatch = line.match(/^stream:\s*(.+)\s+FOUND$/i)
+          if (foundMatch) {
+            let threatName = foundMatch[1]?.trim() || 'Unknown.Malware.Found'
+            return {
+              status: 'infected',
+              threatName,
+              scannerEngine: this.name,
+              engineVersion,
+              signatureVersion,
+              scannedAt,
+              fileSha256: sha256,
+              fileByteSize,
+              details: { response: trimmed },
+            }
           }
         }
-        if (trimmed.includes('ERROR')) {
-          return {
-            status: 'error',
-            scannerEngine: this.name,
-            engineVersion: 'ClamAV 1.4.1',
-            signatureVersion: '27000',
-            scannedAt,
-            fileSha256: sha256,
-            fileByteSize,
-            details: { error: trimmed },
+        for (let line of lines) {
+          if (/ERROR$/i.test(line) || /^stream:.*\bERROR\b/i.test(line)) {
+            return {
+              status: 'error',
+              scannerEngine: this.name,
+              engineVersion,
+              signatureVersion,
+              scannedAt,
+              fileSha256: sha256,
+              fileByteSize,
+              details: { error: trimmed },
+            }
           }
         }
-        if (/stream:\s*OK$/i.test(trimmed)) {
+        if (lines.length > 0 && lines.every((line) => /^stream:\s*OK$/i.test(line))) {
           return {
             status: 'clean',
             scannerEngine: this.name,
-            engineVersion: 'ClamAV 1.4.1',
-            signatureVersion: '27000',
+            engineVersion,
+            signatureVersion,
             scannedAt,
             fileSha256: sha256,
             fileByteSize,
@@ -104,8 +116,8 @@ export class ClamAvScannerClient implements MalwareScannerClient {
           return {
             status: 'error',
             scannerEngine: this.name,
-            engineVersion: 'ClamAV 1.4.1',
-            signatureVersion: '27000',
+            engineVersion,
+            signatureVersion,
             scannedAt,
             fileSha256: sha256,
             fileByteSize,
@@ -146,6 +158,19 @@ export class ClamAvScannerClient implements MalwareScannerClient {
 
         socket.on('data', (chunk) => {
           responseData += chunk.toString('utf8')
+          if (responseData.length > 4096) {
+            finish({
+              status: 'error',
+              scannerEngine: this.name,
+              engineVersion,
+              signatureVersion,
+              scannedAt,
+              fileSha256: sha256,
+              fileByteSize,
+              details: { error: 'clamd response exceeded 4096 byte safety limit' },
+            })
+            return
+          }
           if (responseData.includes('\0') || responseData.includes('\n')) {
             let res = evaluateResponse(responseData)
             if (res) {
@@ -163,8 +188,8 @@ export class ClamAvScannerClient implements MalwareScannerClient {
             finish({
               status: 'error',
               scannerEngine: this.name,
-              engineVersion: 'ClamAV 1.4.1',
-              signatureVersion: '27000',
+              engineVersion,
+              signatureVersion,
               scannedAt,
               fileSha256: sha256,
               fileByteSize,
@@ -181,8 +206,8 @@ export class ClamAvScannerClient implements MalwareScannerClient {
             finish({
               status: 'error',
               scannerEngine: this.name,
-              engineVersion: 'ClamAV 1.4.1',
-              signatureVersion: '27000',
+              engineVersion,
+              signatureVersion,
               scannedAt,
               fileSha256: sha256,
               fileByteSize,
@@ -195,8 +220,8 @@ export class ClamAvScannerClient implements MalwareScannerClient {
           finish({
             status: 'error',
             scannerEngine: this.name,
-            engineVersion: 'ClamAV 1.4.1',
-            signatureVersion: '27000',
+            engineVersion,
+            signatureVersion,
             scannedAt,
             fileSha256: sha256,
             fileByteSize,
@@ -212,8 +237,8 @@ export class ClamAvScannerClient implements MalwareScannerClient {
             finish({
               status: 'error',
               scannerEngine: this.name,
-              engineVersion: 'ClamAV 1.4.1',
-              signatureVersion: '27000',
+              engineVersion,
+              signatureVersion,
               scannedAt,
               fileSha256: sha256,
               fileByteSize,
@@ -225,8 +250,8 @@ export class ClamAvScannerClient implements MalwareScannerClient {
         finish({
           status: 'error',
           scannerEngine: this.name,
-          engineVersion: 'ClamAV 1.4.1',
-          signatureVersion: '27000',
+          engineVersion,
+          signatureVersion,
           scannedAt,
           fileSha256: sha256,
           fileByteSize,

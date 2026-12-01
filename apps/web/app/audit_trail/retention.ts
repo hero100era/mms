@@ -109,7 +109,7 @@ export function isStatutorilyExpired(
     return false // perpetual retention
   }
   let cutoff = new Date(occurredAt)
-  cutoff.setFullYear(cutoff.getFullYear() + def.statutoryRetentionYears)
+  cutoff.setUTCFullYear(cutoff.getUTCFullYear() + def.statutoryRetentionYears)
   return referenceDate.getTime() >= cutoff.getTime()
 }
 
@@ -129,7 +129,7 @@ export function isEligibleForActiveDbPrune(
     return false // never purged from active DB
   }
   let cutoff = new Date(occurredAt)
-  cutoff.setFullYear(cutoff.getFullYear() + def.activeDbRetentionYears)
+  cutoff.setUTCFullYear(cutoff.getUTCFullYear() + def.activeDbRetentionYears)
   return referenceDate.getTime() >= cutoff.getTime()
 }
 
@@ -165,6 +165,13 @@ export async function pruneSealedAudit(options: PruneAuditOptions): Promise<Prun
 
   if (def.activeDbRetentionYears === null) {
     throw new Error(`Retention class ${retentionClass} has perpetual active DB retention and cannot be purged.`)
+  }
+  let maxAllowedCutoff = new Date()
+  maxAllowedCutoff.setUTCFullYear(maxAllowedCutoff.getUTCFullYear() - def.activeDbRetentionYears)
+  if (olderThan.getTime() > maxAllowedCutoff.getTime()) {
+    throw new Error(
+      `Cutoff ${olderThan.toISOString()} is within the ${def.activeDbRetentionYears}-year active DB retention window for ${retentionClass}.`,
+    )
   }
 
   let client = await pool.connect()

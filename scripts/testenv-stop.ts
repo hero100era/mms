@@ -1,13 +1,16 @@
 import { spawnSync } from 'node:child_process'
+import path from 'node:path'
+
+const repoRoot = path.resolve(import.meta.dirname, '..')
 
 export function stopAcceptanceProcesses(): { stopped: string[] } {
   let stopped: string[] = []
 
-  // Patterns of acceptance test processes (excluding postgres)
+  // Patterns scoped to this repository path (excluding postgres)
   let patterns = [
-    { name: 'MMS Web Server', pattern: 'server.ts' },
-    { name: 'MMS Worker', pattern: 'worker.ts' },
-    { name: 'MMS Sealer', pattern: 'sealer.ts' },
+    { name: 'MMS Web Server', pattern: `${repoRoot}.*server\.ts` },
+    { name: 'MMS Worker', pattern: `${repoRoot}.*worker\.ts` },
+    { name: 'MMS Sealer', pattern: `${repoRoot}.*sealer\.ts` },
     { name: 'PostgREST Daemon', pattern: 'postgrest', exact: true },
   ]
 

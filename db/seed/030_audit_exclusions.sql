@@ -12,6 +12,7 @@ insert into audit_trail.excluded_column (schema_name, table_name, column_name, m
   ('audit_trail', 'crypto_shred_key', 'encrypted_key', 'omit', 'encrypted data encryption key material'),
   ('audit_trail', 'crypto_shred_key', 'key_fingerprint', 'omit', 'crypto shred key fingerprint'),
   ('audit_trail', 'crypto_shred_key', 'key_status', 'omit', 'crypto shred key lifecycle status'),
+  ('audit_trail', 'change_log', 'row_key', 'omit', 'change log composite row key metadata'),
   ('core', 'breakdown_template_node_particular', 'attr_key', 'omit', 'attribute specification key'),
   ('core', 'checklist_item_particular', 'attr_key', 'omit', 'attribute specification key'),
   ('fleet', 'ship_breakdown_node_particular', 'attr_key', 'omit', 'attribute specification key'),

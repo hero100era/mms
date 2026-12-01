@@ -315,11 +315,40 @@ set search_path = ''
 as $$
 declare
   v_actor uuid;
+  v_role text;
+  v_req survey.survey_request;
 begin
+  if p_quarantine_path is null
+     or p_quarantine_path !~ '^quarantine/[A-Za-z0-9._/-]+$'
+     or position('..' in p_quarantine_path) > 0 then
+    raise exception 'invalid_quarantine_path' using errcode = '22023';
+  end if;
+
   if not private.is_worker() then
     v_actor := private.uid();
     if v_actor is null then
       raise exception 'authentication_required' using errcode = '42501';
+    end if;
+    v_role := private.active_role();
+    if p_entity_type = 'survey_request' then
+      select * into v_req from survey.survey_request where id = p_entity_id;
+      if not found then
+        raise exception 'survey_request_not_found' using errcode = '22023';
+      end if;
+      if v_role = 'ext_user' then
+        if not (v_req.org_id = any (private.my_writable_org_ids())) then
+          raise exception 'unauthorized' using errcode = '42501';
+        end if;
+      elsif v_role in ('int_viewer', 'int_compliance') then
+        raise exception 'insufficient_privilege' using errcode = '42501';
+      else
+        perform private.assert_in_scope(v_req.office_unit_id);
+      end if;
+      if v_req.status = 'rejected' then
+        raise exception 'invalid_state: cannot attach document to rejected request' using errcode = '22023';
+      end if;
+    else
+      raise exception 'unsupported_entity_type: %', p_entity_type using errcode = '22023';
     end if;
   else
     v_actor := coalesce(p_created_by, private.uid());
@@ -360,6 +389,38 @@ begin
          u.quarantine_path, u.upload_state, u.created_by
     from core.upload u
    where u.id = p_upload_id;
+end;
+$$;
+
+create function private.upload_claim_for_finalize(p_upload_id uuid)
+returns table (
+  id uuid,
+  entity_type text,
+  entity_id uuid,
+  doc_type text,
+  file_name text,
+  quarantine_path text,
+  upload_state text,
+  created_by uuid
+)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if not private.is_worker_or_admin() then
+    raise exception 'worker_or_admin_role_required' using errcode = '42501';
+  end if;
+
+  return query
+  update core.upload u
+     set upload_state = 'finalizing',
+         updated_at = clock_timestamp(),
+         updated_by = coalesce(private.uid(), u.updated_by)
+   where u.id = p_upload_id
+     and u.upload_state = 'uploaded'
+   returning u.id, u.entity_type, u.entity_id, u.doc_type, u.file_name,
+             u.quarantine_path, u.upload_state, u.created_by;
 end;
 $$;
 
@@ -432,7 +493,10 @@ begin
   if v_current_state in ('clean', 'infected', 'abandoned') then
     raise exception 'upload_state_terminal: %', v_current_state using errcode = '22023';
   end if;
-  if v_current_state not in ('uploaded', 'pending_scan', 'error') then
+  if p_state in ('clean', 'infected') and not private.is_approved_scanner(p_engine) then
+    raise exception 'unapproved_scanner_engine: %', coalesce(p_engine, '<null>') using errcode = '22023';
+  end if;
+  if v_current_state not in ('uploaded', 'finalizing', 'pending_scan', 'error') then
     raise exception 'upload_state_transition_invalid: % -> %', v_current_state, p_state using errcode = '22023';
   end if;
 
@@ -471,8 +535,9 @@ begin
   with expired as (
     select u.id, u.quarantine_path, encode(u.sha256, 'hex') as sha256, u.byte_size, u.upload_state, u.created_by
       from core.upload u
-     where u.upload_state in ('prepared', 'uploaded', 'pending_scan', 'error')
-       and (u.expires_at < clock_timestamp() or u.created_at < clock_timestamp() - p_retention_interval)
+     where (u.upload_state = 'prepared' and u.expires_at < clock_timestamp())
+        or (u.upload_state in ('uploaded', 'finalizing', 'pending_scan', 'error')
+            and u.created_at < clock_timestamp() - p_retention_interval)
      for update skip locked
   ),
   updated as (
@@ -490,12 +555,14 @@ $$;
 
 revoke all on function private.upload_prepare(uuid, text, uuid, text, text, text, timestamptz, uuid) from public;
 revoke all on function private.upload_get_for_finalize(uuid) from public;
+revoke all on function private.upload_claim_for_finalize(uuid) from public;
 revoke all on function private.upload_mark_uploaded(uuid, bytea, bigint, text) from public;
 revoke all on function private.upload_mark_verdict(uuid, text, text, text, uuid) from public;
 revoke all on function private.quarantine_sweep_expired(interval) from public;
 
 grant execute on function private.upload_prepare(uuid, text, uuid, text, text, text, timestamptz, uuid) to ext_user, int_surveyor, int_auditor, int_coordinator, int_manager, int_sysadmin, worker;
 grant execute on function private.upload_get_for_finalize(uuid) to worker, int_sysadmin;
+grant execute on function private.upload_claim_for_finalize(uuid) to worker, int_sysadmin;
 grant execute on function private.upload_mark_uploaded(uuid, bytea, bigint, text) to ext_user, int_surveyor, int_auditor, int_coordinator, int_manager, int_sysadmin, worker;
 grant execute on function private.upload_mark_verdict(uuid, text, text, text, uuid) to worker, int_sysadmin;
 grant execute on function private.quarantine_sweep_expired(interval) to worker, int_sysadmin;

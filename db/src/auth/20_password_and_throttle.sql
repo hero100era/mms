@@ -119,8 +119,7 @@ begin
   select count(*), min(a.at)
     into v_ip_count, v_ip_oldest
     from iam.step_up_attempt a
-   where a.user_id = p_user_id
-     and a.client_ip = p_ip
+   where a.client_ip = p_ip
      and a.outcome = 'failure'
      and a.at > v_cutoff;
 
@@ -128,8 +127,7 @@ begin
     select count(*), min(a.at)
       into v_sess_count, v_sess_oldest
       from iam.step_up_attempt a
-     where a.user_id = p_user_id
-       and a.session_id = p_session_id
+     where a.session_id = p_session_id
        and a.outcome = 'failure'
        and a.at > v_cutoff;
   end if;

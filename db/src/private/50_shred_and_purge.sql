@@ -97,17 +97,28 @@ declare
   v_max_sealed_xid xid8;
   v_purged_change_logs int := 0;
   v_purged_events int := 0;
-  v_class_exists boolean;
+  v_active_years int;
+  v_disposition text;
+  v_max_rows int := least(greatest(coalesce(p_max_rows, 1000), 1), 10000);
   v_purge_run_id bigint;
   v_reason text := coalesce(nullif(btrim(p_reason), ''), 'Lifecycle retention purge of sealed audit records');
 begin
   if private.caller_role() not in ('audit_sealer', 'worker', 'int_sysadmin', 'mms_owner', 'migrator', 'postgres') then
     raise exception 'retention_purge_role_required' using errcode = '42501';
   end if;
-  select exists (select 1 from audit_trail.retention_class where class_code = p_retention_class)
-  into v_class_exists;
-  if not v_class_exists then
+  select active_db_retention_years, disposition_policy
+    into v_active_years, v_disposition
+    from audit_trail.retention_class
+   where class_code = p_retention_class;
+  if not found then
     raise exception 'invalid_retention_class: %', p_retention_class using errcode = '22023';
+  end if;
+  if v_disposition = 'perpetual' or v_active_years is null then
+    raise exception 'perpetual_retention_class_cannot_be_purged: %', p_retention_class using errcode = '42501';
+  end if;
+  if p_older_than is null or p_older_than > now() - make_interval(years => v_active_years) then
+    raise exception 'retention_cutoff_within_active_window: class % requires % years', p_retention_class, v_active_years
+      using errcode = '22023';
   end if;
 
   select max(to_xid) into v_max_sealed_xid from audit_trail.seal;
@@ -131,8 +142,13 @@ begin
     )
       and c.occurred_at < p_older_than
       and c.tx_id < v_max_sealed_xid
+      and not exists (
+        select 1
+          from audit_trail.reconciliation_discrepancy rd
+         where rd.change_log_id = c.id
+      )
     order by c.id
-    limit coalesce(p_max_rows, 1000)
+    limit v_max_rows
     for update skip locked
   ),
   deleted_changes as (
@@ -152,7 +168,7 @@ begin
       and e.occurred_at < p_older_than
       and e.tx_id < v_max_sealed_xid
     order by e.id
-    limit coalesce(p_max_rows, 1000)
+    limit v_max_rows
     for update skip locked
   ),
   deleted_events as (

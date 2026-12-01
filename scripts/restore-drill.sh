@@ -67,7 +67,12 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "1/5 Dumping $DATABASE_URL"
+REDACTED_DB_URL="$(node -e "
+  const u = new URL(process.argv[1]);
+  if (u.password) u.password = '***';
+  console.log(u.toString());
+" "$DATABASE_URL")"
+echo "1/5 Dumping $REDACTED_DB_URL"
 # Ownership and ACLs are part of the dump on purpose: a restore that loses grants and
 # owners produces a database whose tests fail for reasons that have nothing to do with the
 # data, and the drill would then be testing pg_dump rather than our recovery procedure.
@@ -81,28 +86,39 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "create database \"$SCRATCH_DB\"" >/d
 echo "3/5 Restoring into $SCRATCH_DB"
 pg_restore --dbname="$SCRATCH_URL" --exit-on-error "$DUMP_FILE"
 
+if [[ -n "${MMS_SEALER_DATABASE_URL:-}" ]]; then
+  SEALER_SCRATCH_URL="$(node -e "
+    const u = new URL(process.argv[1]);
+    u.pathname = '/' + process.argv[2];
+    console.log(u.toString());
+  " "$MMS_SEALER_DATABASE_URL" "$SCRATCH_DB")"
+else
+  SEALER_SCRATCH_URL="$SCRATCH_URL"
+fi
+
 echo "4/5 Verifying the restored copy (pgTAP invariants against $SCRATCH_DB)"
-DATABASE_URL="$SCRATCH_URL" npm run db:verify
+DATABASE_URL="$SCRATCH_URL" \
+  AUDIT_SEALER_DATABASE_URL="$SEALER_SCRATCH_URL" \
+  MMS_SEALER_DATABASE_URL="$SEALER_SCRATCH_URL" \
+  npm run db:verify
 
 echo "5/5 Verifying the Tier-2 seal chain against the WORM store"
 SEAL_COUNT=$(psql "$SCRATCH_URL" -tAc "select count(*) from audit_trail.seal")
 if [[ "$SEAL_COUNT" -eq 0 ]]; then
   echo "    no seals in the source database yet; the chain check has nothing to compare"
 else
-  if [[ -n "${MMS_SEALER_DATABASE_URL:-}" ]]; then
-    SEALER_SCRATCH_URL="$(node -e "
-      const u = new URL(process.argv[1]);
-      u.pathname = '/' + process.argv[2];
-      console.log(u.toString());
-    " "$MMS_SEALER_DATABASE_URL" "$SCRATCH_DB")"
-  else
-    SEALER_SCRATCH_URL="$SCRATCH_URL"
-  fi
+  set +e
   VERIFY_OUTPUT=$(DATABASE_URL="$SCRATCH_URL" \
     AUDIT_SEALER_DATABASE_URL="$SEALER_SCRATCH_URL" \
     MMS_SEALER_DATABASE_URL="$SEALER_SCRATCH_URL" \
     npm run audit_trail:verify 2>&1)
+  VERIFY_STATUS=$?
+  set -e
   echo "$VERIFY_OUTPUT" | tail -12
+  if [[ "$VERIFY_STATUS" -ne 0 ]]; then
+    echo "audit_trail:verify failed with exit code $VERIFY_STATUS" >&2
+    exit "$VERIFY_STATUS"
+  fi
   # A verifier that analyzes zero seals prints the same reassuring sentence as one that
   # analyzed every seal, so a mismatched MMS_WORM_DIR would look like a pass. Tie the
   # result to the number of seals the restored database actually holds.

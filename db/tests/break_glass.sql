@@ -372,8 +372,10 @@ select ok(
   'mms_emergency cannot read app users or the audit trail directly');
 
 select ok(
-  has_function_privilege('mms_emergency', 'api.emergency_suspend_user(uuid, text)', 'execute')
+  has_schema_privilege('mms_emergency', 'api', 'usage')
+  and has_schema_privilege('mms_emergency', 'private', 'usage')
+  and has_function_privilege('mms_emergency', 'api.emergency_suspend_user(uuid, text)', 'execute')
   and has_function_privilege('mms_emergency', 'api.emergency_revoke_sessions(uuid, text)', 'execute'),
-  'mms_emergency may execute the fixed runbook functions');
+  'mms_emergency has schema USAGE on api/private and may execute the fixed runbook functions');
 
 rollback;

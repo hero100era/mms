@@ -39,9 +39,13 @@ function isHttpsRequest(context: any): boolean {
   if (!Number.isFinite(hops) || hops <= 0) return false
   let forwarded = context.request.headers.get('x-forwarded-proto')
   if (!forwarded) return false
-  return forwarded
+  let parts = forwarded
     .split(',')
-    .some((value: string) => value.trim().toLowerCase() === 'https')
+    .map((value: string) => value.trim().toLowerCase())
+    .filter(Boolean)
+  if (parts.length === 0) return false
+  let trustedIndex = Math.max(0, parts.length - hops)
+  return parts[trustedIndex] === 'https'
 }
 
 export function securityHeaders() {

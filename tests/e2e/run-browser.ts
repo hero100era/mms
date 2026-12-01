@@ -57,8 +57,14 @@ export async function runBrowserE2ESuite(): Promise<void> {
     console.log(`Acceptance server listening on ${baseUrl}`)
   }
 
-  process.on('uncaughtException', (err) => console.error('UNCAUGHT EXCEPTION:', err))
-  process.on('unhandledRejection', (err) => console.error('UNHANDLED REJECTION:', err))
+  process.on('uncaughtException', (err) => {
+    console.error('UNCAUGHT EXCEPTION:', err)
+    process.exitCode = 1
+  })
+  process.on('unhandledRejection', (err) => {
+    console.error('UNHANDLED REJECTION:', err)
+    process.exitCode = 1
+  })
 
   try {
     console.log('----------------------------------------------------------------')

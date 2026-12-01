@@ -28,13 +28,19 @@ as $$
   -- window is open, so a captured token degrades to its unprivileged default
   -- (`web`, or `dba` for a request that carries no claims at all) instead of
   -- claiming break-glass authority in the audit trail after the fact.
-  select coalesce(
-    case when private.claims() ->> 'src' = 'break_glass'
-          and (private.claims() ->> 'bg')::bigint > extract(epoch from now())::bigint
-         then 'break_glass' end,
-    private.claims() ->> 'src',
-    case when private.claims() = '{}'::jsonb then 'dba' else 'web' end
-  );
+  select case
+    when private.claims() ->> 'src' = 'break_glass' then
+      case
+        when (private.claims() ->> 'bg') ~ '^[0-9]+$'
+         and (private.claims() ->> 'bg')::bigint > extract(epoch from now())::bigint
+        then 'break_glass'
+        else 'web'
+      end
+    else coalesce(
+      nullif(private.claims() ->> 'src', ''),
+      case when private.claims() = '{}'::jsonb then 'dba' else 'web' end
+    )
+  end;
 $$;
 
 create function private.audit_redact(p_schema text, p_table text, p_row jsonb)

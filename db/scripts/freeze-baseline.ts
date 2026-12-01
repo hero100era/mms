@@ -231,7 +231,7 @@ See ADR-0032 and docs/plans/implementation_plan_v4.2.md.`,
     console.log('✅ Replay from empty database passed cleanly.\n')
 
     // If running in test mode with skip gates flag, gates can be skipped for fast test isolation
-    if (process.env.MMS_FREEZE_SKIP_GATES !== 'true') {
+    if (!(isTestMode && process.env.MMS_FREEZE_SKIP_GATES === 'true')) {
       console.log('Running full gate checks against scratch database...')
       console.log('1/5: db:check (schema lint, migration check, desired state drift)...')
       run('npm', ['run', 'db:check'], { cwd: root, env: { DATABASE_URL: scratchUrl } })
