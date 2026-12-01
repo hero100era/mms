@@ -5,13 +5,23 @@ import type { ExternalUserRow } from '@mms/pgrst-client'
 import { Document } from './document.tsx'
 import {
   alertBannerStyle,
+  badgeToneStyles,
   breadcrumbNavStyle,
+  compactSecondaryButtonStyle,
+  countPillStyle,
   dataTableStyle,
+  fieldGroupStyle,
+  fieldLabelStyle,
+  formGridStyle,
   heroHeaderStyle,
+  heroSubtitleStyle,
   heroTitleStyle,
+  inputFieldStyle,
   pageShellStyle,
   panelCardStyle,
   primaryLinkButtonStyle,
+  sectionHeaderRowStyle,
+  sectionTitleStyle,
   tableHeadStyle,
   tableRegionStyle,
   tableTdStyle,
@@ -33,13 +43,35 @@ type ExternalUsersProps = {
   }
 }
 
-const inlineFormStyle = css({ display: 'inline' })
+const inlineFormStyle = css({
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'center',
+  gap: '0.5rem',
+})
+const compactInputStyle = css({
+  minBlockSize: '32px',
+  padding: '0.3rem 0.6rem',
+  borderRadius: '6px',
+  border: '1px solid var(--line-strong)',
+  backgroundColor: 'var(--panel-subtle)',
+  color: 'var(--ink)',
+  fontFamily: 'inherit',
+  fontSize: '0.86rem',
+})
+
+function statusBadgeTone(status: string): keyof typeof badgeToneStyles {
+  if (status === 'active') return 'success'
+  if (status === 'invited') return 'info'
+  if (status === 'suspended') return 'danger'
+  return 'neutral'
+}
 
 export function ExternalUsersPage(handle: Handle<ExternalUsersProps>) {
   return () => {
     let { users, csrf, error, values } = handle.props
     return (
-      <Document title="External Users">
+      <Document title="External Users | MMS">
         <main mix={pageShellStyle}>
           <nav aria-label="Breadcrumb" mix={breadcrumbNavStyle}>
             <a href={routes.session.home.href()}>Home</a>
@@ -48,36 +80,79 @@ export function ExternalUsersPage(handle: Handle<ExternalUsersProps>) {
           </nav>
 
           <header mix={heroHeaderStyle}>
-            <h1 mix={heroTitleStyle}>External User Provisioning</h1>
+            <div>
+              <h1 mix={heroTitleStyle}>External User Provisioning</h1>
+              <p mix={heroSubtitleStyle}>
+                Provision external client accounts and issue or resend invitation links.
+              </p>
+            </div>
           </header>
 
           {error ? <p role="alert" mix={alertBannerStyle}>{error}</p> : null}
 
           <section mix={panelCardStyle}>
-            <h2>Invite New External User</h2>
+            <div mix={sectionHeaderRowStyle}>
+              <h2 mix={sectionTitleStyle}>Invite New External User</h2>
+            </div>
             <form method="post" action={routes.admin.externalUsers.create.href()}>
               <input type="hidden" name="_csrf" value={csrf} />
-              <p>
-                <label>
-                  Email <input type="email" name="email" required defaultValue={values?.email ?? ''} />
-                </label>
-              </p>
-              <p>
-                <label>
-                  Display Name <input type="text" name="display_name" required defaultValue={values?.display_name ?? ''} />
-                </label>
-              </p>
-              <p>
-                <label>
-                  Reason <input type="text" name="reason" placeholder="e.g. client onboarding" required defaultValue={values?.reason ?? ''} />
-                </label>
-              </p>
+              <div mix={formGridStyle}>
+                <div mix={fieldGroupStyle}>
+                  <label htmlFor="ext-email" mix={fieldLabelStyle}>
+                    Email
+                  </label>
+                  <input
+                    id="ext-email"
+                    type="email"
+                    name="email"
+                    autoComplete="email"
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    required
+                    defaultValue={values?.email ?? ''}
+                    mix={inputFieldStyle}
+                  />
+                </div>
+                <div mix={fieldGroupStyle}>
+                  <label htmlFor="ext-name" mix={fieldLabelStyle}>
+                    Display Name
+                  </label>
+                  <input
+                    id="ext-name"
+                    type="text"
+                    name="display_name"
+                    required
+                    defaultValue={values?.display_name ?? ''}
+                    mix={inputFieldStyle}
+                  />
+                </div>
+                <div mix={fieldGroupStyle}>
+                  <label htmlFor="ext-reason" mix={fieldLabelStyle}>
+                    Reason
+                  </label>
+                  <input
+                    id="ext-reason"
+                    type="text"
+                    name="reason"
+                    placeholder="e.g. client onboarding"
+                    required
+                    defaultValue={values?.reason ?? ''}
+                    mix={inputFieldStyle}
+                  />
+                </div>
+              </div>
               <button type="submit" mix={primaryLinkButtonStyle}>Provision &amp; Invite User</button>
             </form>
           </section>
 
           <section mix={panelCardStyle}>
-            <h2>Existing External Users</h2>
+            <div mix={sectionHeaderRowStyle}>
+              <h2 mix={sectionTitleStyle}>
+                Existing External Users
+                <span mix={countPillStyle}>{users.length}</span>
+              </h2>
+            </div>
             <div mix={tableRegionStyle}>
               <table mix={dataTableStyle}>
                 <thead mix={tableHeadStyle}>
@@ -95,34 +170,41 @@ export function ExternalUsersPage(handle: Handle<ExternalUsersProps>) {
                       <td colSpan={5} mix={tableTdStyle}>No external users found.</td>
                     </tr>
                   ) : (
-                    users.map((u) => (
-                      <tr key={u.id} mix={tableTrStyle}>
-                        <td mix={tableTdStyle}>{u.display_name}</td>
-                        <td mix={tableTdStyle}>{u.email}</td>
-                        <td mix={tableTdStyle}>{u.status}</td>
-                        <td mix={tableTdStyle}>{new Date(u.created_at).toLocaleDateString()}</td>
-                        <td mix={tableTdStyle}>
-                          {u.status === 'invited' ? (
-                            <form method="post" action={routes.admin.externalUsers.invite.href()} mix={inlineFormStyle}>
-                              <input type="hidden" name="_csrf" value={csrf} />
-                              <input type="hidden" name="user_id" value={u.id} />
-                              <label>
-                                Reason:{' '}
+                    users.map((u) => {
+                      let reinviteReasonId = `reinvite-reason-${u.id}`
+                      return (
+                        <tr key={u.id} mix={tableTrStyle}>
+                          <td mix={tableTdStyle}>{u.display_name}</td>
+                          <td mix={tableTdStyle}>{u.email}</td>
+                          <td mix={tableTdStyle}>
+                            <span mix={badgeToneStyles[statusBadgeTone(u.status)]}>{u.status}</span>
+                          </td>
+                          <td mix={tableTdStyle}>{new Date(u.created_at).toLocaleDateString()}</td>
+                          <td mix={tableTdStyle}>
+                            {u.status === 'invited' ? (
+                              <form method="post" action={routes.admin.externalUsers.invite.href()} mix={inlineFormStyle}>
+                                <input type="hidden" name="_csrf" value={csrf} />
+                                <input type="hidden" name="user_id" value={u.id} />
+                                <label htmlFor={reinviteReasonId} mix={fieldLabelStyle}>
+                                  Reason:
+                                </label>
                                 <input
+                                  id={reinviteReasonId}
                                   type="text"
                                   name="reason"
                                   placeholder="Reason for re-inviting"
                                   required
                                   minLength={5}
                                   defaultValue="Token expired, client requested resend"
+                                  mix={compactInputStyle}
                                 />
-                              </label>{' '}
-                              <button type="submit">Re-invite</button>
-                            </form>
-                          ) : null}
-                        </td>
-                      </tr>
-                    ))
+                                <button type="submit" mix={compactSecondaryButtonStyle}>Re-invite</button>
+                              </form>
+                            ) : null}
+                          </td>
+                        </tr>
+                      )
+                    })
                   )}
                 </tbody>
               </table>

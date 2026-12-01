@@ -3,10 +3,25 @@ import { css } from 'remix/component'
 
 import { Document } from '../../document.tsx'
 import {
+  actionGroupStyle,
   alertBannerStyle,
+  badgeToneStyles,
+  breadcrumbNavStyle,
+  countPillStyle,
+  fieldGroupStyle,
+  fieldLabelStyle,
+  heroHeaderStyle,
+  heroSubtitleStyle,
+  heroTitleStyle,
+  hintTextStyle,
+  inputFieldStyle,
+  mutedNoteStyle,
   pageShellStyle,
   panelCardStyle,
   primaryLinkButtonStyle,
+  secondaryLinkButtonStyle,
+  sectionHeaderRowStyle,
+  sectionTitleStyle,
   successBannerStyle,
 } from '../../theme.ts'
 import { routes } from '../../../routes.ts'
@@ -21,122 +36,174 @@ export type LoginProps = {
   error?: string
 }
 
-const mainContainerStyle = css({ maxWidth: '38rem', marginInline: 'auto' })
-const devBoxStyle = css({
-  marginTop: '1.5rem',
-  padding: '1.15rem',
-  border: '1px solid var(--line)',
-  borderRadius: '10px',
-  backgroundColor: 'var(--panel)',
+const narrowContainerStyle = css({ maxWidth: '42rem', marginInline: 'auto' })
+const sectionDividerStyle = css({
+  marginBlockStart: '1.5rem',
+  paddingBlockStart: '1.25rem',
+  borderTop: '1px solid var(--line)',
 })
-const devHeadingStyle = css({ margin: '0 0 0.5rem 0', fontSize: '1.1rem' })
-const devDescriptionStyle = css({ margin: '0 0 1rem 0', fontSize: '0.88rem', color: 'var(--muted)' })
-const devSelectStyle = css({
-  padding: '0.45rem 0.65rem',
-  borderRadius: '6px',
-  border: '1px solid var(--line-strong)',
-  backgroundColor: 'var(--panel-subtle)',
-  color: 'var(--ink)',
-  maxWidth: '100%',
+const subHeadingStyle = css({ margin: '0 0 0.75rem', fontSize: '1.05rem', color: 'var(--ink)' })
+const oauthRowStyle = css({
+  display: 'flex',
+  flexWrap: 'wrap',
+  gap: '0.65rem',
+  marginBlockEnd: '0.5rem',
 })
-const devButtonStyle = primaryLinkButtonStyle
-const devBrowseSpanStyle = css({ marginLeft: '1rem', fontSize: '0.88rem' })
-const devGridStyle = css({ display: 'grid', gap: '1rem', marginTop: '1.5rem' })
+const devGridStyle = css({
+  display: 'grid',
+  gap: '0.85rem',
+})
 const devCardStyle = css({
   border: '1px solid var(--line)',
   borderRadius: '10px',
-  padding: '1rem 1.2rem',
+  padding: '1rem 1.25rem',
   display: 'flex',
   justifyContent: 'space-between',
   alignItems: 'center',
   gap: '1rem',
   backgroundColor: 'var(--panel)',
+  '@media (max-width: 640px)': {
+    flexDirection: 'column',
+    alignItems: 'stretch',
+  },
 })
-const devCardHeadingStyle = css({ margin: '0 0 0.25rem 0' })
-const devCardSubStyle = css({ fontSize: '0.85rem', color: 'var(--muted)' })
-const devCardScopeStyle = css({ fontSize: '0.85rem', color: 'var(--muted)', marginTop: '0.25rem' })
-const devCardNotesStyle = css({ fontSize: '0.82rem', color: 'var(--muted)', fontStyle: 'italic', marginTop: '0.25rem' })
-const devCardSubmitStyle = primaryLinkButtonStyle
-const returnLinkStyle = css({ marginTop: '2rem' })
+const devCardInfoStyle = css({ display: 'flex', flexDirection: 'column', gap: '0.3rem', minWidth: 0 })
+const devCardHeaderStyle = css({
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'center',
+  gap: '0.5rem',
+})
+const devCardHeadingStyle = css({ margin: 0, fontSize: '1.02rem' })
+const devCardMetaStyle = css({ fontSize: '0.86rem', color: 'var(--muted)', wordBreak: 'break-word' })
+const devCardNotesStyle = css({ fontSize: '0.83rem', color: 'var(--muted)', fontStyle: 'italic' })
+const footerActionStyle = css({ marginBlockStart: '1.25rem' })
 
 export function LoginPage(handle: Handle<LoginProps>) {
   return () => {
     let { csrf, entraEnabled, googleEnabled, devEnabled, message, error } = handle.props
     return (
-      <Document title="Sign in">
+      <Document title="Sign in | MMS">
         <main mix={pageShellStyle}>
-          <div mix={mainContainerStyle}>
-            <section mix={panelCardStyle}>
-              <h1>MMS</h1>
-              {message ? <p role="status" mix={successBannerStyle}>{message}</p> : null}
-              {error ? <p role="alert" mix={alertBannerStyle}>{error}</p> : null}
-              {entraEnabled ? (
-                <p>
-                  <a href={routes.auth.start.href()}>Sign in with Microsoft</a>
+          <div mix={narrowContainerStyle}>
+            <nav aria-label="Breadcrumb" mix={breadcrumbNavStyle}>
+              <a href={routes.session.home.href()}>Home</a>
+              <span aria-hidden="true">/</span>
+              <span aria-current="page">Sign in</span>
+            </nav>
+
+            <header mix={heroHeaderStyle}>
+              <div>
+                <h1 mix={heroTitleStyle}>MMS Sign In</h1>
+                <p mix={heroSubtitleStyle}>
+                  Authenticate with your organisation identity provider or external credentials.
                 </p>
+              </div>
+            </header>
+
+            {message ? <p role="status" mix={successBannerStyle}>{message}</p> : null}
+            {error ? <p role="alert" mix={alertBannerStyle}>{error}</p> : null}
+
+            <section mix={panelCardStyle}>
+              <h2 mix={subHeadingStyle}>Single Sign-On</h2>
+              {entraEnabled || googleEnabled ? (
+                <div mix={oauthRowStyle}>
+                  {entraEnabled ? (
+                    <a href={routes.auth.start.href()} mix={primaryLinkButtonStyle}>
+                      Sign in with Microsoft
+                    </a>
+                  ) : null}
+                  {googleEnabled ? (
+                    <a href={routes.auth.googleStart.href()} mix={secondaryLinkButtonStyle}>
+                      Sign in with Google
+                    </a>
+                  ) : null}
+                </div>
               ) : (
-                <p>Microsoft sign-in is not configured in this environment.</p>
+                <p mix={mutedNoteStyle}>Microsoft sign-in is not configured in this environment.</p>
               )}
 
-              {googleEnabled ? (
-                <p>
-                  <a href={routes.auth.googleStart.href()}>Sign in with Google</a>
-                </p>
-              ) : null}
-
-              <form method="post" action={routes.session.loginPassword.href()}>
-                <input type="hidden" name="_csrf" value={csrf} />
-                <h2>External account sign-in</h2>
-                <p>
-                  <label>
-                    Email <input type="email" name="email" required />
-                  </label>
-                </p>
-                <p>
-                  <label>
-                    Password <input type="password" name="password" required />
-                  </label>
-                </p>
-                <button type="submit" mix={primaryLinkButtonStyle}>Sign in with password</button>
-              </form>
-
-              <p>
-                <a href={routes.session.forgotPassword.href()}>Forgot password?</a>
-              </p>
+              <div mix={sectionDividerStyle}>
+                <h2 mix={subHeadingStyle}>External account sign-in</h2>
+                <form method="post" action={routes.session.loginPassword.href()}>
+                  <input type="hidden" name="_csrf" value={csrf} />
+                  <div mix={fieldGroupStyle}>
+                    <label htmlFor="login-email" mix={fieldLabelStyle}>
+                      Email
+                    </label>
+                    <input
+                      id="login-email"
+                      type="email"
+                      name="email"
+                      autoComplete="username"
+                      autoCorrect="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      required
+                      mix={inputFieldStyle}
+                    />
+                  </div>
+                  <div mix={fieldGroupStyle}>
+                    <label htmlFor="login-password" mix={fieldLabelStyle}>
+                      Password
+                    </label>
+                    <input
+                      id="login-password"
+                      type="password"
+                      name="password"
+                      autoComplete="current-password"
+                      required
+                      mix={inputFieldStyle}
+                    />
+                  </div>
+                  <div mix={actionGroupStyle}>
+                    <button type="submit" mix={primaryLinkButtonStyle}>
+                      Sign in with password
+                    </button>
+                    <a href={routes.session.forgotPassword.href()} mix={secondaryLinkButtonStyle}>
+                      Forgot password?
+                    </a>
+                  </div>
+                </form>
+              </div>
             </section>
 
             {devEnabled ? (
-            <div mix={devBoxStyle}>
-              <h2 mix={devHeadingStyle}>Development Sign-in</h2>
-              <p mix={devDescriptionStyle}>
-                Select an approved test persona. Dev login establishes identity only; roles and scopes are resolved through the normal server-side path.
-              </p>
-              <form method="post" action={routes.session.devLoginSubmit.href()}>
-                <input type="hidden" name="_csrf" value={csrf} />
-                <p>
-                  <label>
-                    Test Persona{' '}
-                    <select name="personaKey" required mix={devSelectStyle}>
+              <section aria-labelledby="dev-signin-heading" mix={panelCardStyle}>
+                <div mix={sectionHeaderRowStyle}>
+                  <h2 id="dev-signin-heading" mix={sectionTitleStyle}>
+                    Development Sign-in
+                  </h2>
+                  <span mix={badgeToneStyles.info}>Acceptance / Dev</span>
+                </div>
+                <p mix={hintTextStyle}>
+                  Select an approved test persona. Dev login establishes identity only; roles and scopes are resolved through the normal server-side path.
+                </p>
+                <form method="post" action={routes.session.devLoginSubmit.href()} mix={footerActionStyle}>
+                  <input type="hidden" name="_csrf" value={csrf} />
+                  <div mix={fieldGroupStyle}>
+                    <label htmlFor="dev-persona-select" mix={fieldLabelStyle}>
+                      Test Persona
+                    </label>
+                    <select id="dev-persona-select" name="personaKey" required mix={inputFieldStyle}>
                       {DEV_PERSONAS.map((p) => (
                         <option key={p.key} value={p.key}>
                           {p.name} ({p.role} &mdash; {p.category})
                         </option>
                       ))}
                     </select>
-                  </label>
-                </p>
-                <button
-                  type="submit"
-                  mix={devButtonStyle}
-                >
-                  Sign in as Persona
-                </button>
-                <span mix={devBrowseSpanStyle}>
-                  or <a href={routes.session.devLogin.href()}>Browse all personas &rarr;</a>
-                </span>
-              </form>
-            </div>
-          ) : null}
+                  </div>
+                  <div mix={actionGroupStyle}>
+                    <button type="submit" mix={primaryLinkButtonStyle}>
+                      Sign in as Persona
+                    </button>
+                    <a href={routes.session.devLogin.href()} mix={secondaryLinkButtonStyle}>
+                      Browse all personas &rarr;
+                    </a>
+                  </div>
+                </form>
+              </section>
+            ) : null}
           </div>
         </main>
       </Document>
@@ -146,14 +213,31 @@ export function LoginPage(handle: Handle<LoginProps>) {
 
 export function NoAccessPage() {
   return () => (
-    <Document title="No access assigned">
+    <Document title="No access assigned | MMS">
       <main mix={pageShellStyle}>
-        <section mix={mainContainerStyle}>
-          <div mix={panelCardStyle}>
-            <h1>No access assigned</h1>
+        <div mix={narrowContainerStyle}>
+          <nav aria-label="Breadcrumb" mix={breadcrumbNavStyle}>
+            <a href={routes.session.home.href()}>Home</a>
+            <span aria-hidden="true">/</span>
+            <span aria-current="page">No Access</span>
+          </nav>
+
+          <header mix={heroHeaderStyle}>
+            <div>
+              <h1 mix={heroTitleStyle}>No access assigned</h1>
+              <p mix={heroSubtitleStyle}>Your account does not currently hold an active role assignment.</p>
+            </div>
+          </header>
+
+          <section mix={panelCardStyle}>
             <p>Contact HR to assign a position or role.</p>
-          </div>
-        </section>
+            <div mix={actionGroupStyle}>
+              <a href={routes.session.login.href()} mix={secondaryLinkButtonStyle}>
+                Return to sign in
+              </a>
+            </div>
+          </section>
+        </div>
       </main>
     </Document>
   )
@@ -166,56 +250,81 @@ export type DevLoginProps = {
   error?: string
 }
 
+function personaBadgeTone(persona: DevPersona): keyof typeof badgeToneStyles {
+  if (persona.key === 'breakglass.test') return 'warn'
+  if (persona.key === 'surveyor.expired') return 'danger'
+  if (persona.kind === 'external') return 'neutral'
+  return 'info'
+}
+
 export function DevLoginPage(handle: Handle<DevLoginProps>) {
   return () => {
     let { csrf, personas, returnTo, error } = handle.props
     return (
       <Document title="MMS Dev Persona Login">
         <main mix={pageShellStyle}>
-          <h1>R8.6 Acceptance Test Persona Sign-In</h1>
-          <p>
-            Select a synthetic test persona to establish an acceptance testing session.
-            All sessions use normal MMS session handling, PostgREST authorization, and PostgreSQL RLS.
-          </p>
+          <nav aria-label="Breadcrumb" mix={breadcrumbNavStyle}>
+            <a href={routes.session.home.href()}>Home</a>
+            <span aria-hidden="true">/</span>
+            <a href={routes.session.login.href()}>Sign in</a>
+            <span aria-hidden="true">/</span>
+            <span aria-current="page">Dev Personas</span>
+          </nav>
+
+          <header mix={heroHeaderStyle}>
+            <div>
+              <h1 mix={heroTitleStyle}>R8.6 Acceptance Test Persona Sign-In</h1>
+              <p mix={heroSubtitleStyle}>
+                Select a synthetic test persona to establish an acceptance testing session.
+                All sessions use normal MMS session handling, PostgREST authorization, and PostgreSQL RLS.
+              </p>
+            </div>
+            <a href={routes.session.login.href()} mix={secondaryLinkButtonStyle}>
+              &larr; Regular sign-in
+            </a>
+          </header>
+
           {error ? <p role="alert" mix={alertBannerStyle}>{error}</p> : null}
 
-          <div mix={devGridStyle}>
-            {personas.map((persona) => (
-              <div
-                key={persona.key}
-                mix={devCardStyle}
-              >
-                <div>
-                  <h3 mix={devCardHeadingStyle}>{persona.name} ({persona.role})</h3>
-                  <div mix={devCardSubStyle}>
-                    <strong>Category:</strong> {persona.category} | <strong>Email:</strong> {persona.email}
-                  </div>
-                  <div mix={devCardScopeStyle}>
-                    <strong>Scope:</strong> {persona.scope}
-                  </div>
-                  {persona.notes ? (
-                    <div mix={devCardNotesStyle}>
-                      {persona.notes}
+          <section aria-labelledby="personas-heading" mix={panelCardStyle}>
+            <div mix={sectionHeaderRowStyle}>
+              <h2 id="personas-heading" mix={sectionTitleStyle}>
+                Approved Test Personas
+                <span mix={countPillStyle}>{personas.length}</span>
+              </h2>
+            </div>
+
+            <div mix={devGridStyle}>
+              {personas.map((persona) => (
+                <div key={persona.key} mix={devCardStyle}>
+                  <div mix={devCardInfoStyle}>
+                    <div mix={devCardHeaderStyle}>
+                      <h3 mix={devCardHeadingStyle}>
+                        {persona.name} ({persona.role})
+                      </h3>
+                      <span mix={badgeToneStyles[personaBadgeTone(persona)]}>
+                        {persona.category}
+                      </span>
                     </div>
-                  ) : null}
+                    <div mix={devCardMetaStyle}>
+                      <strong>Email:</strong> {persona.email} &middot; <strong>Scope:</strong> {persona.scope}
+                    </div>
+                    {persona.notes ? (
+                      <div mix={devCardNotesStyle}>{persona.notes}</div>
+                    ) : null}
+                  </div>
+                  <form method="post" action={routes.session.devLoginSubmit.href()}>
+                    <input type="hidden" name="_csrf" value={csrf} />
+                    <input type="hidden" name="personaKey" value={persona.key} />
+                    {returnTo ? <input type="hidden" name="returnTo" value={returnTo} /> : null}
+                    <button type="submit" mix={primaryLinkButtonStyle}>
+                      Sign In
+                    </button>
+                  </form>
                 </div>
-                <form method="post" action={routes.session.devLoginSubmit.href()}>
-                  <input type="hidden" name="_csrf" value={csrf} />
-                  <input type="hidden" name="personaKey" value={persona.key} />
-                  {returnTo ? <input type="hidden" name="returnTo" value={returnTo} /> : null}
-                  <button
-                    type="submit"
-                    mix={devCardSubmitStyle}
-                  >
-                    Sign In
-                  </button>
-                </form>
-              </div>
-            ))}
-          </div>
-          <p mix={returnLinkStyle}>
-            <a href={routes.session.login.href()}>&larr; Return to regular sign-in</a>
-          </p>
+              ))}
+            </div>
+          </section>
         </main>
       </Document>
     )

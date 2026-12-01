@@ -16,6 +16,20 @@ import { css } from 'remix/component'
 import type { SessionAuth } from '../auth/context.ts'
 import { routes } from '../routes.ts'
 import { Document } from './document.tsx'
+import {
+  badgeToneStyles,
+  countPillStyle,
+  heroHeaderStyle,
+  heroSubtitleStyle,
+  heroTitleStyle,
+  monoTextStyle,
+  pageShellStyle,
+  panelCardStyle,
+  primaryLinkButtonStyle,
+  secondaryLinkButtonStyle,
+  sectionHeaderRowStyle,
+  sectionTitleStyle,
+} from './theme.ts'
 
 export interface HomePageProps {
   auth: SessionAuth | null
@@ -130,60 +144,80 @@ export function HomePage(handle: Handle<HomePageProps>) {
 
     return (
       <Document title="MMS">
-        <main mix={pageStyle}>
-          <header mix={headerStyle}>
-            <h1 mix={titleStyle}>Marine Management System</h1>
-            <p mix={subtitleStyle}>
-              Survey and inspection operations for the fleet, with organisation-scoped access.
-            </p>
+        <main mix={pageShellStyle}>
+          <header mix={heroHeaderStyle}>
+            <div>
+              <h1 mix={heroTitleStyle}>Marine Management System</h1>
+              <p mix={heroSubtitleStyle}>
+                Survey and inspection operations for the fleet, with organisation-scoped access.
+              </p>
+            </div>
+            {auth ? (
+              <form method="post" action={routes.session.logout.href()}>
+                <input type="hidden" name="_csrf" value={csrf} />
+                <button type="submit" mix={secondaryLinkButtonStyle}>
+                  Sign out
+                </button>
+              </form>
+            ) : (
+              <a href={routes.session.login.href()} mix={primaryLinkButtonStyle}>
+                Continue to sign in
+              </a>
+            )}
           </header>
 
           {auth ? (
-            <section aria-labelledby="session-heading" mix={panelStyle}>
-              <h2 id="session-heading" mix={sectionHeadingStyle}>
-                Signed in
-              </h2>
+            <section aria-labelledby="session-heading" mix={panelCardStyle}>
+              <div mix={sectionHeaderRowStyle}>
+                <h2 id="session-heading" mix={sectionTitleStyle}>
+                  Signed in
+                </h2>
+                <span mix={badgeToneStyles.info}>
+                  {ROLE_LABELS[auth.activeRole] ?? auth.activeRole}
+                </span>
+              </div>
               <dl mix={definitionListStyle}>
                 <dt mix={termStyle}>Account</dt>
                 <dd mix={detailStyle}>{auth.email ?? auth.userId}</dd>
                 <dt mix={termStyle}>Active role</dt>
                 <dd mix={detailStyle}>
                   {ROLE_LABELS[auth.activeRole] ?? auth.activeRole}{' '}
-                  <span mix={codeStyle}>{auth.activeRole}</span>
+                  <span mix={monoTextStyle}>{auth.activeRole}</span>
                 </dd>
                 <dt mix={termStyle}>Signed in with</dt>
                 <dd mix={detailStyle}>{auth.authMethod}</dd>
               </dl>
-              <form method="post" action={routes.session.logout.href()}>
-                <input type="hidden" name="_csrf" value={csrf} />
-                <button type="submit" mix={secondaryButtonStyle}>
-                  Sign out
-                </button>
-              </form>
             </section>
           ) : (
-            <section aria-labelledby="signin-heading" mix={panelStyle}>
-              <h2 id="signin-heading" mix={sectionHeadingStyle}>
-                Sign in
-              </h2>
+            <section aria-labelledby="signin-heading" mix={panelCardStyle}>
+              <div mix={sectionHeaderRowStyle}>
+                <h2 id="signin-heading" mix={sectionTitleStyle}>
+                  Sign in
+                </h2>
+              </div>
               <p mix={bodyStyle}>
                 MMS uses your organisation account. Continue to the sign-in page to choose a
                 provider.
               </p>
-              <a href={routes.session.login.href()} mix={primaryLinkStyle}>
-                Continue to sign in
-              </a>
+              <div mix={actionRowStyle}>
+                <a href={routes.session.login.href()} mix={primaryLinkButtonStyle}>
+                  Continue to sign in
+                </a>
+              </div>
             </section>
           )}
 
           {nav.length > 0 ? (
-            <nav aria-labelledby="nav-heading" mix={panelStyle}>
-              <h2 id="nav-heading" mix={sectionHeadingStyle}>
-                Available to you
-              </h2>
+            <nav aria-labelledby="nav-heading" mix={panelCardStyle}>
+              <div mix={sectionHeaderRowStyle}>
+                <h2 id="nav-heading" mix={sectionTitleStyle}>
+                  Available to you
+                  <span mix={countPillStyle}>{nav.length}</span>
+                </h2>
+              </div>
               <ul mix={listStyle}>
                 {nav.map((item) => (
-                  <li key={item.href}>
+                  <li key={item.href} mix={navCardStyle}>
                     <a href={item.href} mix={navLinkStyle}>
                       {item.label}
                     </a>
@@ -205,112 +239,50 @@ export function HomePage(handle: Handle<HomePageProps>) {
   }
 }
 
-const FONT_STACK = 'system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif'
-
-const pageStyle = css({
-  '--surface': '#f7fbff',
-  '--panel': '#ffffff',
-  '--ink': '#1f2429',
-  '--muted': '#5a6169',
-  '--line': '#d5dbe1',
-  '--accent': '#0b6bcb',
-  '@media (prefers-color-scheme: dark)': {
-    '--surface': '#1e2226',
-    '--panel': '#2a2f34',
-    '--ink': '#e6eaee',
-    '--muted': '#a8b0b8',
-    '--line': '#3a4148',
-    '--accent': '#6cb6ff',
-  },
-  boxSizing: 'border-box',
-  minHeight: '100vh',
-  margin: 0,
-  padding: '32px 16px 48px',
-  background: 'var(--surface)',
-  color: 'var(--ink)',
-  fontFamily: FONT_STACK,
-  fontSize: '15px',
-  lineHeight: 1.6,
-  '& *, & *::before, & *::after': { boxSizing: 'border-box' },
-  display: 'flex',
-  flexDirection: 'column',
-  gap: '20px',
-  maxWidth: '60rem',
-  marginInline: 'auto',
-})
-
-const headerStyle = css({ display: 'flex', flexDirection: 'column', gap: '4px' })
-const titleStyle = css({ margin: 0, fontSize: '26px', lineHeight: 1.25 })
-const subtitleStyle = css({ margin: 0, color: 'var(--muted)' })
-
-const panelStyle = css({
-  background: 'var(--panel)',
-  border: '1px solid var(--line)',
-  borderRadius: '8px',
-  padding: '20px',
-  display: 'flex',
-  flexDirection: 'column',
-  gap: '12px',
-})
-
-const sectionHeadingStyle = css({ margin: 0, fontSize: '17px', lineHeight: 1.3 })
 const bodyStyle = css({ margin: 0 })
+const actionRowStyle = css({ marginBlockStart: '1rem' })
 const definitionListStyle = css({
   margin: 0,
   display: 'grid',
   gridTemplateColumns: 'max-content 1fr',
-  columnGap: '16px',
-  rowGap: '4px',
-  '@media (max-width: 480px)': { gridTemplateColumns: '1fr', rowGap: 0 },
+  columnGap: '1.25rem',
+  rowGap: '0.4rem',
+  '@media (max-width: 480px)': { gridTemplateColumns: '1fr', rowGap: '0.15rem' },
 })
-const termStyle = css({ margin: 0, color: 'var(--muted)', fontWeight: 400 })
+const termStyle = css({ margin: 0, color: 'var(--muted)', fontWeight: 500 })
 const detailStyle = css({ margin: 0, wordBreak: 'break-word' })
-const codeStyle = css({
-  fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
-  fontSize: '13px',
-  color: 'var(--muted)',
-})
 
 const listStyle = css({
   listStyle: 'none',
   margin: 0,
   padding: 0,
   display: 'grid',
-  gap: '12px',
+  gap: '0.85rem',
   gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
+})
+
+const navCardStyle = css({
+  padding: '0.9rem 1rem',
+  borderRadius: '8px',
+  border: '1px solid var(--line)',
+  backgroundColor: 'var(--panel-subtle)',
+  display: 'flex',
+  flexDirection: 'column',
+  gap: '0.25rem',
 })
 
 const navLinkStyle = css({
   color: 'var(--accent)',
   fontWeight: 600,
-  textDecoration: 'underline',
-  '&:focus-visible': { outline: '3px solid var(--accent)', outlineOffset: '2px' },
-})
-const navDescriptionStyle = css({ margin: '2px 0 0', color: 'var(--muted)', fontSize: '14px' })
-
-const primaryLinkStyle = css({
-  alignSelf: 'flex-start',
-  background: 'var(--accent)',
-  color: '#ffffff',
-  borderRadius: '6px',
-  padding: '10px 16px',
-  fontWeight: 600,
   textDecoration: 'none',
-  '&:focus-visible': { outline: '3px solid var(--accent)', outlineOffset: '2px' },
+  '&:hover': { textDecoration: 'underline' },
 })
+const navDescriptionStyle = css({ margin: 0, color: 'var(--muted)', fontSize: '0.875rem' })
 
-const secondaryButtonStyle = css({
-  alignSelf: 'flex-start',
-  background: 'transparent',
-  color: 'var(--ink)',
-  border: '1px solid var(--line)',
-  borderRadius: '6px',
-  padding: '8px 14px',
-  font: 'inherit',
-  cursor: 'pointer',
-  '&:focus-visible': { outline: '3px solid var(--accent)', outlineOffset: '2px' },
+const footerStyle = css({
+  color: 'var(--muted)',
+  fontSize: '0.84rem',
+  paddingBlockStart: '0.25rem',
 })
-
-const footerStyle = css({ color: 'var(--muted)', fontSize: '13px' })
 
 export type { RemixNode }

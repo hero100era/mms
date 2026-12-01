@@ -171,7 +171,7 @@ export const DEV_PERSONAS: DevPersona[] = [
     name: 'Test Break Glass',
     email: 'breakglass.test@test.mms.local',
     kind: 'internal',
-    role: 'int_viewer',
+    role: 'int_sysadmin',
     category: 'Emergency Access',
     scope: 'Head Office (HO)',
     notes: 'Registered break-glass account; dormant until explicit emergency activation',

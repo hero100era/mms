@@ -3,10 +3,19 @@ import { css } from 'remix/component'
 
 import { Document } from '../../document.tsx'
 import {
+  actionGroupStyle,
   alertBannerStyle,
+  fieldGroupStyle,
+  fieldLabelStyle,
+  heroHeaderStyle,
+  heroSubtitleStyle,
+  heroTitleStyle,
+  inputFieldStyle,
+  monoTextStyle,
   pageShellStyle,
   panelCardStyle,
   primaryLinkButtonStyle,
+  secondaryLinkButtonStyle,
   successBannerStyle,
 } from '../../theme.ts'
 import { routes } from '../../../routes.ts'
@@ -20,54 +29,84 @@ export type StepUpProps = {
 }
 
 const narrowBoxStyle = css({ maxWidth: '38rem', marginInline: 'auto' })
-const oauthSectionStyle = css({ marginTop: '1.5rem', borderTop: '1px solid var(--line)', paddingTop: '1.25rem' })
-const inlineOAuthFormStyle = css({ display: 'inline', marginRight: '0.75rem' })
-const inlineFormStyle = css({ display: 'inline' })
-const breakAllStyle = css({ wordBreak: 'break-all' })
+const oauthSectionStyle = css({ marginBlockStart: '1.5rem', borderTop: '1px solid var(--line)', paddingBlockStart: '1.25rem' })
+const subHeadingStyle = css({ margin: '0 0 0.75rem', fontSize: '1.02rem' })
+const codeBoxStyle = css({
+  padding: '0.75rem 0.9rem',
+  borderRadius: '8px',
+  border: '1px solid var(--line)',
+  backgroundColor: 'var(--panel-subtle)',
+  wordBreak: 'break-all',
+  marginBlockEnd: '1rem',
+})
 
 export function StepUpPage(handle: Handle<StepUpProps>) {
   return () => {
     let { csrf, returnTo, error, googleEnabled, entraEnabled } = handle.props
     return (
-      <Document title="Confirm identity">
+      <Document title="Confirm identity | MMS">
         <main mix={pageShellStyle}>
-          <section mix={narrowBoxStyle}>
-            <div mix={panelCardStyle}>
-              <h1>Security verification</h1>
-              <p>Recent authentication is required to perform this action. Please confirm your identity.</p>
-              {error ? <p role="alert" mix={alertBannerStyle}>{error}</p> : null}
-          <form method="post" action={routes.mfa.stepUpSubmit.href()}>
-            <input type="hidden" name="_csrf" value={csrf} />
-            <input type="hidden" name="returnTo" value={returnTo} />
-            <p>
-              <label>
-                Password <input type="password" name="password" required />
-              </label>
-            </p>
-            <button type="submit">Confirm password</button>
-          </form>
-
-          {entraEnabled || googleEnabled ? (
-            <div mix={oauthSectionStyle}>
-              <h2>Or confirm with linked account</h2>
-              {entraEnabled ? (
-                <form method="post" action={routes.mfa.stepUpOAuth.href({ provider: 'microsoft' })} mix={inlineOAuthFormStyle}>
-                  <input type="hidden" name="_csrf" value={csrf} />
-                  <input type="hidden" name="returnTo" value={returnTo} />
-                  <button type="submit">Confirm with Microsoft</button>
-                </form>
-              ) : null}
-              {googleEnabled ? (
-                <form method="post" action={routes.mfa.stepUpOAuth.href({ provider: 'google' })} mix={inlineFormStyle}>
-                  <input type="hidden" name="_csrf" value={csrf} />
-                  <input type="hidden" name="returnTo" value={returnTo} />
-                  <button type="submit">Confirm with Google</button>
-                </form>
-              ) : null}
+          <div mix={narrowBoxStyle}>
+            <header mix={heroHeaderStyle}>
+              <div>
+                <h1 mix={heroTitleStyle}>Security verification</h1>
+                <p mix={heroSubtitleStyle}>
+                  Recent authentication is required to perform this action. Please confirm your identity.
+                </p>
               </div>
-            ) : null}
-            </div>
-          </section>
+            </header>
+
+            {error ? <p role="alert" mix={alertBannerStyle}>{error}</p> : null}
+
+            <section mix={panelCardStyle}>
+              <form method="post" action={routes.mfa.stepUpSubmit.href()}>
+                <input type="hidden" name="_csrf" value={csrf} />
+                <input type="hidden" name="returnTo" value={returnTo} />
+                <div mix={fieldGroupStyle}>
+                  <label htmlFor="stepup-password" mix={fieldLabelStyle}>
+                    Password
+                  </label>
+                  <input
+                    id="stepup-password"
+                    type="password"
+                    name="password"
+                    autoComplete="current-password"
+                    required
+                    mix={inputFieldStyle}
+                  />
+                </div>
+                <button type="submit" mix={primaryLinkButtonStyle}>
+                  Confirm password
+                </button>
+              </form>
+
+              {entraEnabled || googleEnabled ? (
+                <div mix={oauthSectionStyle}>
+                  <h2 mix={subHeadingStyle}>Or confirm with linked account</h2>
+                  <div mix={actionGroupStyle}>
+                    {entraEnabled ? (
+                      <form method="post" action={routes.mfa.stepUpOAuth.href({ provider: 'microsoft' })}>
+                        <input type="hidden" name="_csrf" value={csrf} />
+                        <input type="hidden" name="returnTo" value={returnTo} />
+                        <button type="submit" mix={secondaryLinkButtonStyle}>
+                          Confirm with Microsoft
+                        </button>
+                      </form>
+                    ) : null}
+                    {googleEnabled ? (
+                      <form method="post" action={routes.mfa.stepUpOAuth.href({ provider: 'google' })}>
+                        <input type="hidden" name="_csrf" value={csrf} />
+                        <input type="hidden" name="returnTo" value={returnTo} />
+                        <button type="submit" mix={secondaryLinkButtonStyle}>
+                          Confirm with Google
+                        </button>
+                      </form>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
+            </section>
+          </div>
         </main>
       </Document>
     )
@@ -84,36 +123,49 @@ export function MfaPage(handle: Handle<MfaProps>) {
   return () => {
     let { csrf, returnTo, error } = handle.props
     return (
-      <Document title="Two-step verification">
+      <Document title="Two-step verification | MMS">
         <main mix={pageShellStyle}>
-          <section mix={narrowBoxStyle}>
-            <div mix={panelCardStyle}>
-              <h1>Two-step verification</h1>
-              <p>Enter the six-digit code from your authenticator app.</p>
-              {error ? <p role="alert" mix={alertBannerStyle}>{error}</p> : null}
-          <form method="post" action={routes.mfa.submit.href()}>
-            <input type="hidden" name="_csrf" value={csrf} />
-            <input type="hidden" name="returnTo" value={returnTo} />
-            <p>
-              <label>
-                Code{' '}
-                <input
-                  type="text"
-                  name="code"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  pattern="[0-9]{6,8}"
-                  maxLength={8}
-                  required
-                  autoFocus
-                />
-              </label>
-            </p>
-            <button type="submit" mix={primaryLinkButtonStyle}>Verify</button>
-          </form>
-          {/* Unenrolled users are redirected to /mfa/enrol automatically by challenge(). */}
-            </div>
-          </section>
+          <div mix={narrowBoxStyle}>
+            <header mix={heroHeaderStyle}>
+              <div>
+                <h1 mix={heroTitleStyle}>Two-step verification</h1>
+                <p mix={heroSubtitleStyle}>Enter the six-digit code from your authenticator app.</p>
+              </div>
+            </header>
+
+            {error ? <p role="alert" mix={alertBannerStyle}>{error}</p> : null}
+
+            <section mix={panelCardStyle}>
+              <form method="post" action={routes.mfa.submit.href()}>
+                <input type="hidden" name="_csrf" value={csrf} />
+                <input type="hidden" name="returnTo" value={returnTo} />
+                <div mix={fieldGroupStyle}>
+                  <label htmlFor="mfa-code" mix={fieldLabelStyle}>
+                    Code
+                  </label>
+                  <input
+                    id="mfa-code"
+                    type="text"
+                    name="code"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    pattern="[0-9]{6,8}"
+                    maxLength={8}
+                    required
+                    autoFocus
+                    mix={inputFieldStyle}
+                  />
+                </div>
+                <button type="submit" mix={primaryLinkButtonStyle}>
+                  Verify
+                </button>
+              </form>
+              {/* Unenrolled users are redirected to /mfa/enrol automatically by challenge(). */}
+            </section>
+          </div>
         </main>
       </Document>
     )
@@ -133,53 +185,73 @@ export function MfaEnrolPage(handle: Handle<MfaEnrolProps>) {
   return () => {
     let { csrf, otpauthUri, secretLabel, error, message } = handle.props
     return (
-      <Document title="Set up two-step verification">
+      <Document title="Set up two-step verification | MMS">
         <main mix={pageShellStyle}>
-          <section mix={narrowBoxStyle}>
-            <div mix={panelCardStyle}>
-              <h1>Set up two-step verification</h1>
-              {message ? <p role="status" mix={successBannerStyle}>{message}</p> : null}
-              {error ? <p role="alert" mix={alertBannerStyle}>{error}</p> : null}
-          {otpauthUri ? (
-            <>
-              <p>
-                Add this account to your authenticator app, then confirm with the code it shows.
-              </p>
-              <p>
-                Manual entry key: <code>{secretLabel}</code>
-              </p>
-              <p mix={breakAllStyle}>
-                <code>{otpauthUri}</code>
-              </p>
-              {secretLabel ? (
+          <div mix={narrowBoxStyle}>
+            <header mix={heroHeaderStyle}>
+              <div>
+                <h1 mix={heroTitleStyle}>Set up two-step verification</h1>
+                <p mix={heroSubtitleStyle}>
+                  Protect your account with a time-based one-time passcode authenticator app.
+                </p>
+              </div>
+            </header>
+
+            {message ? <p role="status" mix={successBannerStyle}>{message}</p> : null}
+            {error ? <p role="alert" mix={alertBannerStyle}>{error}</p> : null}
+
+            <section mix={panelCardStyle}>
+              {otpauthUri ? (
+                <>
+                  <p>
+                    Add this account to your authenticator app, then confirm with the code it shows.
+                  </p>
+                  <div mix={codeBoxStyle}>
+                    <div>
+                      <strong>Manual entry key:</strong> <code mix={monoTextStyle}>{secretLabel}</code>
+                    </div>
+                    <div>
+                      <code mix={monoTextStyle}>{otpauthUri}</code>
+                    </div>
+                  </div>
+                  {secretLabel ? (
+                    <form method="post" action={routes.mfa.enrolSubmit.href()}>
+                      <input type="hidden" name="_csrf" value={csrf} />
+                      <div mix={fieldGroupStyle}>
+                        <label htmlFor="mfa-enrol-code" mix={fieldLabelStyle}>
+                          Code from the app
+                        </label>
+                        <input
+                          id="mfa-enrol-code"
+                          type="text"
+                          name="code"
+                          inputMode="numeric"
+                          autoComplete="one-time-code"
+                          autoCorrect="off"
+                          autoCapitalize="none"
+                          spellCheck={false}
+                          pattern="[0-9]{6,8}"
+                          maxLength={8}
+                          required
+                          mix={inputFieldStyle}
+                        />
+                      </div>
+                      <button type="submit" mix={primaryLinkButtonStyle}>
+                        Confirm and enable
+                      </button>
+                    </form>
+                  ) : null}
+                </>
+              ) : (
                 <form method="post" action={routes.mfa.enrolSubmit.href()}>
                   <input type="hidden" name="_csrf" value={csrf} />
-                  <p>
-                    <label>
-                      Code from the app{' '}
-                      <input
-                        type="text"
-                        name="code"
-                        inputMode="numeric"
-                        autoComplete="one-time-code"
-                        pattern="[0-9]{6,8}"
-                        maxLength={8}
-                        required
-                      />
-                    </label>
-                  </p>
-                  <button type="submit">Confirm and enable</button>
+                  <button type="submit" mix={primaryLinkButtonStyle}>
+                    Generate a key
+                  </button>
                 </form>
-              ) : null}
-            </>
-          ) : (
-            <form method="post" action={routes.mfa.enrolSubmit.href()}>
-              <input type="hidden" name="_csrf" value={csrf} />
-              <button type="submit" mix={primaryLinkButtonStyle}>Generate a key</button>
-            </form>
-          )}
-            </div>
-          </section>
+              )}
+            </section>
+          </div>
         </main>
       </Document>
     )

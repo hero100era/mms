@@ -184,4 +184,36 @@ describe('Dev Persona Login (/dev/login)', () => {
     assert.ok(!profileHtml.includes('int_sysadmin'), 'Must not grant injected caller-supplied role')
     assert.ok(profileHtml.includes('ext_user'), 'Must resolve genuine persona role ext_user')
   })
+
+  it('POST /dev/login establishes dormant break-glass session for breakglass.test and redirects to /break-glass', async () => {
+    let pageRes = await router.fetch('/dev/login')
+    let html = await pageRes.text()
+    let csrf = extractCsrfToken(html)
+    let cookie = extractFirstCookie(pageRes.headers.get('set-cookie'))
+
+    let postRes = await router.fetch('/dev/login', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/x-www-form-urlencoded',
+        cookie,
+      },
+      body: new URLSearchParams({
+        _csrf: csrf,
+        personaKey: 'breakglass.test',
+      }).toString(),
+    })
+
+    assert.equal(postRes.status, 302)
+    assert.equal(postRes.headers.get('location'), '/break-glass')
+    let sessionCookie = postRes.headers.get('set-cookie') ?? ''
+    assert.ok(sessionCookie, 'Must set session cookie on break-glass login')
+
+    let bgRes = await router.fetch('/break-glass', {
+      headers: { cookie: extractFirstCookie(sessionCookie) },
+    })
+    assert.equal(bgRes.status, 200)
+    let bgHtml = await bgRes.text()
+    assert.ok(bgHtml.includes('Break-glass access'))
+    assert.ok(bgHtml.includes('name="reason"'))
+  })
 })

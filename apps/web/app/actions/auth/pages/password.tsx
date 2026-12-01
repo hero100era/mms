@@ -3,9 +3,19 @@ import { css } from 'remix/component'
 
 import { Document } from '../../document.tsx'
 import {
+  actionGroupStyle,
   alertBannerStyle,
+  breadcrumbNavStyle,
+  fieldGroupStyle,
+  fieldLabelStyle,
+  heroHeaderStyle,
+  heroSubtitleStyle,
+  heroTitleStyle,
+  inputFieldStyle,
   pageShellStyle,
   panelCardStyle,
+  primaryLinkButtonStyle,
+  secondaryLinkButtonStyle,
   successBannerStyle,
 } from '../../theme.ts'
 import { routes } from '../../../routes.ts'
@@ -17,20 +27,34 @@ export type ForgotPasswordProps = {
 }
 
 const narrowBoxStyle = css({ maxWidth: '38rem', marginInline: 'auto' })
-const backLinkParagraphStyle = css({ marginTop: '1.25rem' })
-const oauthSectionStyle = css({ marginTop: '1.5rem', borderTop: '1px solid var(--line)', paddingTop: '1.25rem' })
-const inlineOAuthFormStyle = css({ display: 'inline', marginRight: '0.75rem' })
-const inlineFormStyle = css({ display: 'inline' })
+const oauthSectionStyle = css({ marginBlockStart: '1.5rem', borderTop: '1px solid var(--line)', paddingBlockStart: '1.25rem' })
+const subHeadingStyle = css({ margin: '0 0 0.75rem', fontSize: '1.02rem' })
 
 export function ForgotPasswordPage(handle: Handle<ForgotPasswordProps>) {
   return () => {
     let { csrf, submitted, error } = handle.props
     return (
-      <Document title="Reset password">
+      <Document title="Reset password | MMS">
         <main mix={pageShellStyle}>
-          <section mix={narrowBoxStyle}>
-            <div mix={panelCardStyle}>
-              <h1>Reset password</h1>
+          <div mix={narrowBoxStyle}>
+            <nav aria-label="Breadcrumb" mix={breadcrumbNavStyle}>
+              <a href={routes.session.home.href()}>Home</a>
+              <span aria-hidden="true">/</span>
+              <a href={routes.session.login.href()}>Sign in</a>
+              <span aria-hidden="true">/</span>
+              <span aria-current="page">Reset password</span>
+            </nav>
+
+            <header mix={heroHeaderStyle}>
+              <div>
+                <h1 mix={heroTitleStyle}>Reset password</h1>
+                <p mix={heroSubtitleStyle}>
+                  Request a password reset link for your external MMS account.
+                </p>
+              </div>
+            </header>
+
+            <section mix={panelCardStyle}>
               {submitted ? (
                 <div role="status" mix={successBannerStyle}>
                   <p>If an account with that email exists, we have sent instructions to reset your password.</p>
@@ -42,22 +66,37 @@ export function ForgotPasswordPage(handle: Handle<ForgotPasswordProps>) {
                 <>
                   <p>Enter the email address associated with your external account and we will send you a reset link.</p>
                   {error ? <p role="alert" mix={alertBannerStyle}>{error}</p> : null}
-              <form method="post" action={routes.session.forgotPasswordSubmit.href()}>
-                <input type="hidden" name="_csrf" value={csrf} />
-                <p>
-                  <label>
-                    Email <input type="email" name="email" required />
-                  </label>
-                </p>
-                <button type="submit">Send reset link</button>
-              </form>
-              <p mix={backLinkParagraphStyle}>
-                <a href={routes.session.login.href()}>Back to sign in</a>
-              </p>
-              </>
+                  <form method="post" action={routes.session.forgotPasswordSubmit.href()}>
+                    <input type="hidden" name="_csrf" value={csrf} />
+                    <div mix={fieldGroupStyle}>
+                      <label htmlFor="forgot-email" mix={fieldLabelStyle}>
+                        Email
+                      </label>
+                      <input
+                        id="forgot-email"
+                        type="email"
+                        name="email"
+                        autoComplete="email"
+                        autoCorrect="off"
+                        autoCapitalize="none"
+                        spellCheck={false}
+                        required
+                        mix={inputFieldStyle}
+                      />
+                    </div>
+                    <div mix={actionGroupStyle}>
+                      <button type="submit" mix={primaryLinkButtonStyle}>
+                        Send reset link
+                      </button>
+                      <a href={routes.session.login.href()} mix={secondaryLinkButtonStyle}>
+                        Back to sign in
+                      </a>
+                    </div>
+                  </form>
+                </>
               )}
-            </div>
-          </section>
+            </section>
+          </div>
         </main>
       </Document>
     )
@@ -74,34 +113,60 @@ export function ResetPasswordPage(handle: Handle<ResetPasswordProps>) {
   return () => {
     let { token, csrf, error } = handle.props
     return (
-      <Document title="Set new password">
+      <Document title="Set new password | MMS">
         <main mix={pageShellStyle}>
-          <section mix={narrowBoxStyle}>
-            <div mix={panelCardStyle}>
-              <h1>Set new password</h1>
-              <p>Please enter your new password (minimum 12 characters).</p>
-              {error ? <p role="alert" mix={alertBannerStyle}>{error}</p> : null}
-          <form method="post" action={routes.session.resetPasswordSubmit.href({ token })}>
-            <input type="hidden" name="_csrf" value={csrf} />
-            <p>
-              <label>
-                New password{' '}
-                <input type="password" name="password" minLength={12} required />
-              </label>
-            </p>
-            <p>
-              <label>
-                Confirm password{' '}
-                <input type="password" name="confirmPassword" minLength={12} required />
-              </label>
-            </p>
-            <button type="submit">Reset password</button>
-          </form>
-              <p mix={backLinkParagraphStyle}>
-                <a href={routes.session.login.href()}>Back to sign in</a>
-              </p>
-            </div>
-          </section>
+          <div mix={narrowBoxStyle}>
+            <header mix={heroHeaderStyle}>
+              <div>
+                <h1 mix={heroTitleStyle}>Set new password</h1>
+                <p mix={heroSubtitleStyle}>Please enter your new password (minimum 12 characters).</p>
+              </div>
+            </header>
+
+            {error ? <p role="alert" mix={alertBannerStyle}>{error}</p> : null}
+
+            <section mix={panelCardStyle}>
+              <form method="post" action={routes.session.resetPasswordSubmit.href({ token })}>
+                <input type="hidden" name="_csrf" value={csrf} />
+                <div mix={fieldGroupStyle}>
+                  <label htmlFor="reset-password" mix={fieldLabelStyle}>
+                    New password
+                  </label>
+                  <input
+                    id="reset-password"
+                    type="password"
+                    name="password"
+                    autoComplete="new-password"
+                    minLength={12}
+                    required
+                    mix={inputFieldStyle}
+                  />
+                </div>
+                <div mix={fieldGroupStyle}>
+                  <label htmlFor="reset-confirm" mix={fieldLabelStyle}>
+                    Confirm password
+                  </label>
+                  <input
+                    id="reset-confirm"
+                    type="password"
+                    name="confirmPassword"
+                    autoComplete="new-password"
+                    minLength={12}
+                    required
+                    mix={inputFieldStyle}
+                  />
+                </div>
+                <div mix={actionGroupStyle}>
+                  <button type="submit" mix={primaryLinkButtonStyle}>
+                    Reset password
+                  </button>
+                  <a href={routes.session.login.href()} mix={secondaryLinkButtonStyle}>
+                    Back to sign in
+                  </a>
+                </div>
+              </form>
+            </section>
+          </div>
         </main>
       </Document>
     )
@@ -118,43 +183,75 @@ export function InvitePage(handle: Handle<InviteProps>) {
   return () => {
     let { token, csrf, error } = handle.props
     return (
-      <Document title="Accept invitation">
+      <Document title="Accept invitation | MMS">
         <main mix={pageShellStyle}>
-          <section mix={narrowBoxStyle}>
-            <div mix={panelCardStyle}>
-              <h1>Welcome to MMS</h1>
-              <p>Please set your password to activate your account (minimum 12 characters).</p>
-              {error ? <p role="alert" mix={alertBannerStyle}>{error}</p> : null}
-          <form method="post" action={routes.identity.accept.href({ token })}>
-            <input type="hidden" name="_csrf" value={csrf} />
-            <p>
-              <label>
-                New password{' '}
-                <input type="password" name="password" minLength={12} required />
-              </label>
-            </p>
-            <p>
-              <label>
-                Confirm password{' '}
-                <input type="password" name="confirmPassword" minLength={12} required />
-              </label>
-            </p>
-            <button type="submit">Set password and sign in</button>
-          </form>
-
-          <div mix={oauthSectionStyle}>
-            <h2>Or activate by linking an account</h2>
-            <form method="post" action={routes.identity.linkInvite.href({ token, provider: 'microsoft' })} mix={inlineOAuthFormStyle}>
-              <input type="hidden" name="_csrf" value={csrf} />
-              <button type="submit">Activate with Microsoft</button>
-            </form>
-            <form method="post" action={routes.identity.linkInvite.href({ token, provider: 'google' })} mix={inlineFormStyle}>
-              <input type="hidden" name="_csrf" value={csrf} />
-              <button type="submit">Activate with Google</button>
-            </form>
+          <div mix={narrowBoxStyle}>
+            <header mix={heroHeaderStyle}>
+              <div>
+                <h1 mix={heroTitleStyle}>Welcome to MMS</h1>
+                <p mix={heroSubtitleStyle}>
+                  Please set your password to activate your account (minimum 12 characters).
+                </p>
               </div>
-            </div>
-          </section>
+            </header>
+
+            {error ? <p role="alert" mix={alertBannerStyle}>{error}</p> : null}
+
+            <section mix={panelCardStyle}>
+              <form method="post" action={routes.identity.accept.href({ token })}>
+                <input type="hidden" name="_csrf" value={csrf} />
+                <div mix={fieldGroupStyle}>
+                  <label htmlFor="invite-password" mix={fieldLabelStyle}>
+                    New password
+                  </label>
+                  <input
+                    id="invite-password"
+                    type="password"
+                    name="password"
+                    autoComplete="new-password"
+                    minLength={12}
+                    required
+                    mix={inputFieldStyle}
+                  />
+                </div>
+                <div mix={fieldGroupStyle}>
+                  <label htmlFor="invite-confirm" mix={fieldLabelStyle}>
+                    Confirm password
+                  </label>
+                  <input
+                    id="invite-confirm"
+                    type="password"
+                    name="confirmPassword"
+                    autoComplete="new-password"
+                    minLength={12}
+                    required
+                    mix={inputFieldStyle}
+                  />
+                </div>
+                <button type="submit" mix={primaryLinkButtonStyle}>
+                  Set password and sign in
+                </button>
+              </form>
+
+              <div mix={oauthSectionStyle}>
+                <h2 mix={subHeadingStyle}>Or activate by linking an account</h2>
+                <div mix={actionGroupStyle}>
+                  <form method="post" action={routes.identity.linkInvite.href({ token, provider: 'microsoft' })}>
+                    <input type="hidden" name="_csrf" value={csrf} />
+                    <button type="submit" mix={secondaryLinkButtonStyle}>
+                      Activate with Microsoft
+                    </button>
+                  </form>
+                  <form method="post" action={routes.identity.linkInvite.href({ token, provider: 'google' })}>
+                    <input type="hidden" name="_csrf" value={csrf} />
+                    <button type="submit" mix={secondaryLinkButtonStyle}>
+                      Activate with Google
+                    </button>
+                  </form>
+                </div>
+              </div>
+            </section>
+          </div>
         </main>
       </Document>
     )

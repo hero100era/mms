@@ -150,7 +150,7 @@ export const primaryLinkButtonStyle = css({
   fontWeight: 600,
   fontSize: '0.9rem',
   cursor: 'pointer',
-  '&:hover': { backgroundColor: 'var(--accent-hover)' },
+  '&:hover:not(:disabled)': { backgroundColor: 'var(--accent-hover)' },
 })
 
 export const secondaryLinkButtonStyle = css({
@@ -167,7 +167,7 @@ export const secondaryLinkButtonStyle = css({
   fontWeight: 600,
   fontSize: '0.9rem',
   cursor: 'pointer',
-  '&:hover': { backgroundColor: 'var(--row-hover)' },
+  '&:hover:not(:disabled)': { backgroundColor: 'var(--row-hover)' },
 })
 
 export const panelCardStyle = css({
@@ -416,4 +416,79 @@ export const compactActionLinkStyle = css({
     backgroundColor: 'var(--accent)',
     color: 'var(--accent-ink)',
   },
+})
+
+export const compactSecondaryButtonStyle = css({
+  display: 'inline-flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  minBlockSize: '32px',
+  padding: '0.35rem 0.75rem',
+  backgroundColor: 'var(--panel-subtle)',
+  color: 'var(--ink)',
+  border: '1px solid var(--line-strong)',
+  borderRadius: '6px',
+  fontFamily: 'inherit',
+  fontSize: '0.84rem',
+  fontWeight: 600,
+  whiteSpace: 'nowrap',
+  cursor: 'pointer',
+  '&:hover:not(:disabled)': { backgroundColor: 'var(--row-hover)' },
+})
+
+export const compactDangerButtonStyle = css({
+  display: 'inline-flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  minBlockSize: '32px',
+  padding: '0.35rem 0.75rem',
+  backgroundColor: 'var(--danger-bg)',
+  color: 'var(--danger-ink)',
+  border: '1px solid var(--danger-line)',
+  borderRadius: '6px',
+  fontFamily: 'inherit',
+  fontSize: '0.84rem',
+  fontWeight: 600,
+  whiteSpace: 'nowrap',
+  cursor: 'pointer',
+  '&:hover:not(:disabled)': { filter: 'brightness(0.95)' },
+})
+
+export const formGridStyle = css({
+  display: 'grid',
+  gridTemplateColumns: 'repeat(auto-fit, minmax(15rem, 1fr))',
+  gap: '1rem',
+  marginBlockEnd: '1rem',
+})
+
+export const fieldGroupStyle = css({
+  display: 'flex',
+  flexDirection: 'column',
+  gap: '0.35rem',
+  marginBlockEnd: '1rem',
+})
+
+export const fieldLabelStyle = css({
+  fontSize: '0.88rem',
+  fontWeight: 600,
+  color: 'var(--ink)',
+})
+
+export const inputFieldStyle = css({
+  width: '100%',
+  minBlockSize: '42px',
+  padding: '0.5rem 0.75rem',
+  borderRadius: '7px',
+  border: '1px solid var(--line-strong)',
+  backgroundColor: 'var(--panel-subtle)',
+  color: 'var(--ink)',
+  fontFamily: 'inherit',
+  fontSize: 'max(1rem, 1em)',
+  lineHeight: 1.4,
+})
+
+export const hintTextStyle = css({
+  margin: 0,
+  fontSize: '0.84rem',
+  color: 'var(--muted)',
 })
