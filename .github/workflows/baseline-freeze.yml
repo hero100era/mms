@@ -86,6 +86,8 @@ jobs:
           fi
 
       - name: Execute One-Way Baseline Freeze
+        env:
+          MMS_FREEZE_PRE_TAG: "true"
         run: npm run db:baseline:freeze
 
       - name: Commit Freeze Manifests and Create Annotated Release Tag

@@ -354,6 +354,22 @@ describe('Card I-09: Reset, logout, sessions', () => {
     assert.match(replayText, /Invalid or expired reset token\./)
   })
 
+  it('Rejects a live session UUID passed as a reset or invite credential (400)', async () => {
+    let sessRes = await adminPool.query<{ id: string }>(
+      `insert into iam.session (user_id, user_kind, active_role, auth_method, idle_expires_at, expires_at)
+       values ($1, 'external', 'ext_user', 'pwd', now() + interval '1 hour', now() + interval '8 hours')
+       returning id`,
+      [testUserId],
+    )
+    let liveSid = sessRes.rows[0]!.id
+
+    let resetGet = await router.fetch(new URL(routes.session.resetPassword.href({ token: liveSid }), 'http://localhost'))
+    assert.equal(resetGet.status, 400)
+
+    let inviteGet = await router.fetch(new URL(routes.identity.invite.href({ token: liveSid }), 'http://localhost'))
+    assert.equal(inviteGet.status, 400)
+  })
+
   it('AC 4: Flow G — My sessions list and revoke one / revoke all other sessions', async () => {
 
     // 1. Create session A and session B
@@ -634,115 +650,161 @@ describe('Card I-09: Reset, logout, sessions', () => {
     assert.equal(res2.headers.get('location'), '/login?reset=success')
   })
 
-  it('Expired reset token (> 30 minutes) is rejected', async () => {
+  it('Rate limit throttles excess reset requests after 5 per 15 minutes for one user', async () => {
     devMailbox.clear()
     let { csrf, cookie } = await getCsrfAndCookie(routes.session.forgotPassword.href())
     let form = new FormData()
     form.set('_csrf', csrf)
     form.set('email', testEmail)
-    await router.fetch(new URL(routes.session.forgotPasswordSubmit.href(), 'http://localhost'), {
+    let res = await router.fetch(new URL(routes.session.forgotPasswordSubmit.href(), 'http://localhost'), {
       method: 'POST',
       headers: { cookie },
       body: form,
     })
+    assert.equal(res.status, 200)
     await pollOnce()
-    let mail = devMailbox.findPasswordReset(testEmail)!
-    let token = String(mail.payload.token)
+    assert.equal(devMailbox.findPasswordReset(testEmail), undefined)
+  })
 
-    // Manually expire the token in database
-    await adminPool.query(
-      `update iam.one_time_token set expires_at = now() - interval '1 minute'
-       where user_id = $1 and purpose = 'password_reset' and used_at is null`,
-      [testUserId],
+  it('Expired reset token (> 30 minutes) is rejected', async () => {
+    devMailbox.clear()
+    let expEmail = `reset_expired_${Date.now()}@example.com`
+    let uRes = await adminPool.query<{ id: string }>(
+      `insert into iam.app_user (kind, email, display_name, status)
+       values ('external', $1, 'Expired Reset User', 'active')
+       returning id`,
+      [expEmail],
     )
+    let expUserId = uRes.rows[0].id
+    try {
+      let { csrf, cookie } = await getCsrfAndCookie(routes.session.forgotPassword.href())
+      let form = new FormData()
+      form.set('_csrf', csrf)
+      form.set('email', expEmail)
+      await router.fetch(new URL(routes.session.forgotPasswordSubmit.href(), 'http://localhost'), {
+        method: 'POST',
+        headers: { cookie },
+        body: form,
+      })
+      await pollOnce()
+      let mail = devMailbox.findPasswordReset(expEmail)!
+      let token = String(mail.payload.token)
 
-    let { csrf: cExp, cookie: ckExp } = await getCsrfAndCookie(routes.session.resetPassword.href({ token }))
-    let fExp = new FormData()
-    fExp.set('_csrf', cExp)
-    fExp.set('password', 'ValidPassword123!')
-    fExp.set('confirmPassword', 'ValidPassword123!')
+      // Manually expire the token in database
+      await adminPool.query(
+        `update iam.one_time_token set expires_at = now() - interval '1 minute'
+         where user_id = $1 and purpose = 'password_reset' and used_at is null`,
+        [expUserId],
+      )
 
-    let res = await router.fetch(new URL(routes.session.resetPasswordSubmit.href({ token }), 'http://localhost'), {
-      method: 'POST',
-      headers: { cookie: ckExp },
-      body: fExp,
-    })
-    assert.ok([200, 422].includes(res.status))
-    assert.match(await res.text(), /Invalid or expired reset token\./)
+      let { csrf: cExp, cookie: ckExp } = await getCsrfAndCookie(routes.session.resetPassword.href({ token }))
+      let fExp = new FormData()
+      fExp.set('_csrf', cExp)
+      fExp.set('password', 'ValidPassword123!')
+      fExp.set('confirmPassword', 'ValidPassword123!')
+
+      let res = await router.fetch(new URL(routes.session.resetPasswordSubmit.href({ token }), 'http://localhost'), {
+        method: 'POST',
+        headers: { cookie: ckExp },
+        body: fExp,
+      })
+      assert.ok([200, 422].includes(res.status))
+      assert.match(await res.text(), /Invalid or expired reset token\./)
+    } finally {
+      await adminPool.query(`delete from iam.one_time_token where user_id = $1`, [expUserId])
+      await adminPool.query(`delete from core.outbox where payload->>'user_id' = $1`, [expUserId])
+      await adminPool.query(`delete from iam.app_user where id = $1`, [expUserId])
+    }
   })
 
   it('POST /reset-password/:token invalidates current browser session and terminates access immediately', async () => {
     devMailbox.clear()
-
-    // 1. Create an active session
-    let sRes = await adminPool.query<{ id: string }>(
-      `insert into iam.session (user_id, user_kind, active_role, auth_method, idle_expires_at, expires_at)
-       values ($1, 'external', 'ext_user', 'pwd', now() + interval '30 minutes', now() + interval '8 hours')
+    let revEmail = `reset_invalidate_${Date.now()}@example.com`
+    let uRes = await adminPool.query<{ id: string }>(
+      `insert into iam.app_user (kind, email, display_name, status)
+       values ('external', $1, 'Session Reset User', 'active')
        returning id`,
-      [testUserId],
+      [revEmail],
     )
-    let sid = sRes.rows[0].id
+    let revUserId = uRes.rows[0].id
 
-    await adminPool.query(
-      `update iam.session set data = jsonb_build_array(jsonb_build_object(
-         'auth', jsonb_build_object(
-           'userId', $1::text,
-           'kind', 'external',
-           'activeRole', 'ext_user',
-           'authMethod', 'pwd',
-           -- The test signs in at the password step; H-09 was satisfied here.
-           'mfaVerifiedAt', now()::text,
-           'authTime', now()::text,
-           'assignableRoles', jsonb_build_array('ext_user')
-         ),
-         '_csrf', 'test-csrf-token-active'
-       ), jsonb_build_object())
-       where id = $2`,
-      [testUserId, sid],
-    )
+    try {
+      // 1. Create an active session
+      let sRes = await adminPool.query<{ id: string }>(
+        `insert into iam.session (user_id, user_kind, active_role, auth_method, idle_expires_at, expires_at)
+         values ($1, 'external', 'ext_user', 'pwd', now() + interval '30 minutes', now() + interval '8 hours')
+         returning id`,
+        [revUserId],
+      )
+      let sid = sRes.rows[0].id
 
-    let signedCookie = await makeSignedSessionCookie(sid)
+      await adminPool.query(
+        `update iam.session set data = jsonb_build_array(jsonb_build_object(
+           'auth', jsonb_build_object(
+             'userId', $1::text,
+             'kind', 'external',
+             'activeRole', 'ext_user',
+             'authMethod', 'pwd',
+             -- The test signs in at the password step; H-09 was satisfied here.
+             'mfaVerifiedAt', now()::text,
+             'authTime', now()::text,
+             'assignableRoles', jsonb_build_array('ext_user')
+           ),
+           '_csrf', 'test-csrf-token-active'
+         ), jsonb_build_object())
+         where id = $2`,
+        [revUserId, sid],
+      )
 
-    // Verify session is active before reset
-    let profResBefore = await router.fetch(new URL(routes.session.profile.href(), 'http://localhost'), {
-      headers: { cookie: signedCookie },
-    })
-    assert.equal(profResBefore.status, 200)
+      let signedCookie = await makeSignedSessionCookie(sid)
 
-    // Request reset
-    let { csrf: cForgot, cookie: ckForgot } = await getCsrfAndCookie(routes.session.forgotPassword.href())
-    let fForgot = new FormData()
-    fForgot.set('_csrf', cForgot)
-    fForgot.set('email', testEmail)
-    await router.fetch(new URL(routes.session.forgotPasswordSubmit.href(), 'http://localhost'), {
-      method: 'POST',
-      headers: { cookie: ckForgot },
-      body: fForgot,
-    })
-    await pollOnce()
-    let mail = devMailbox.findPasswordReset(testEmail)!
-    let token = String(mail.payload.token)
+      // Verify session is active before reset
+      let profResBefore = await router.fetch(new URL(routes.session.profile.href(), 'http://localhost'), {
+        headers: { cookie: signedCookie },
+      })
+      assert.equal(profResBefore.status, 200)
 
-    // Submit reset using the active session's cookie
-    let csrfReset = await getAuthenticatedCsrf(signedCookie)
-    let fReset = new FormData()
-    fReset.set('_csrf', csrfReset)
-    fReset.set('password', 'AnotherStrongPassword999!')
-    fReset.set('confirmPassword', 'AnotherStrongPassword999!')
+      // Request reset
+      let { csrf: cForgot, cookie: ckForgot } = await getCsrfAndCookie(routes.session.forgotPassword.href())
+      let fForgot = new FormData()
+      fForgot.set('_csrf', cForgot)
+      fForgot.set('email', revEmail)
+      await router.fetch(new URL(routes.session.forgotPasswordSubmit.href(), 'http://localhost'), {
+        method: 'POST',
+        headers: { cookie: ckForgot },
+        body: fForgot,
+      })
+      await pollOnce()
+      let mail = devMailbox.findPasswordReset(revEmail)!
+      let token = String(mail.payload.token)
 
-    let resetRes = await router.fetch(new URL(routes.session.resetPasswordSubmit.href({ token }), 'http://localhost'), {
-      method: 'POST',
-      headers: { cookie: signedCookie },
-      body: fReset,
-    })
-    assert.equal(resetRes.status, 302)
+      // Submit reset using the active session's cookie
+      let csrfReset = await getAuthenticatedCsrf(signedCookie)
+      let fReset = new FormData()
+      fReset.set('_csrf', csrfReset)
+      fReset.set('password', 'AnotherStrongPassword999!')
+      fReset.set('confirmPassword', 'AnotherStrongPassword999!')
 
-    // Trying to access /profile with the old session now fails immediately (redirects to /login)
-    let profResAfter = await router.fetch(new URL(routes.session.profile.href(), 'http://localhost'), {
-      headers: { cookie: signedCookie },
-    })
-    assert.equal(profResAfter.status, 302)
-    assert.ok(profResAfter.headers.get('location')?.startsWith('/login'))
+      let resetRes = await router.fetch(new URL(routes.session.resetPasswordSubmit.href({ token }), 'http://localhost'), {
+        method: 'POST',
+        headers: { cookie: signedCookie },
+        body: fReset,
+      })
+      assert.equal(resetRes.status, 302)
+
+      // Trying to access /profile with the old session now fails immediately (redirects to /login)
+      let profResAfter = await router.fetch(new URL(routes.session.profile.href(), 'http://localhost'), {
+        headers: { cookie: signedCookie },
+      })
+      assert.equal(profResAfter.status, 302)
+      assert.ok(profResAfter.headers.get('location')?.startsWith('/login'))
+    } finally {
+      await adminPool.query(`delete from iam.session where user_id = $1`, [revUserId])
+      await adminPool.query(`delete from iam.password_credential where user_id = $1`, [revUserId])
+      await adminPool.query(`delete from iam.one_time_token where user_id = $1`, [revUserId])
+      await adminPool.query(`delete from core.outbox where payload->>'user_id' = $1`, [revUserId])
+      await adminPool.query(`delete from iam.app_user where id = $1`, [revUserId])
+    }
   })
 
   it('POST /profile/sessions/revoke cannot revoke another user session', async () => {

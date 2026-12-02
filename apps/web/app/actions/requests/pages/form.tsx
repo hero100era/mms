@@ -178,7 +178,7 @@ export function NewSurveyRequestPage(handle: Handle<NewSurveyProps>) {
               <div mix={datesGridStyle}>
                 <div>
                   <label mix={fieldLabelStyle}>
-                    Estimated Arrival (ETA) *
+                    Estimated Arrival (ETA, UTC) *
                   </label>
                   <input
                     type="datetime-local"
@@ -190,7 +190,7 @@ export function NewSurveyRequestPage(handle: Handle<NewSurveyProps>) {
                 </div>
                 <div>
                   <label mix={fieldLabelStyle}>
-                    Estimated Departure (ETD) *
+                    Estimated Departure (ETD, UTC) *
                   </label>
                   <input
                     type="datetime-local"

@@ -63,6 +63,7 @@ export function bodyLimits(): Middleware {
           method: context.request.method,
           headers: context.request.headers,
           body: boundedBody,
+          signal: context.request.signal,
           duplex: 'half',
         } as RequestInit)
       }

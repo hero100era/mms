@@ -129,7 +129,27 @@ select v.action_code, v.db_role, v.job_family, v.unit_type, v.min_grade, v.max_a
     -- close descendants; re-parenting and coverage stay sysadmin-only.
     ('org.unit.create', 'int_coordinator', null, 'regional_office', 3, null, null, false),
     ('org.unit.create', 'int_manager', null, 'regional_office', 3, null, null, false),
-    ('org.unit.close', 'int_manager', null, 'regional_office', 4, null, null, false)
+    ('org.unit.close', 'int_manager', null, 'regional_office', 4, null, null, false),
+    ('fleet.ship.create', 'int_surveyor', null, null, 2, null, null, false),
+    ('fleet.ship.create', 'int_auditor', null, null, 2, null, null, false),
+    ('fleet.ship.create', 'int_coordinator', null, null, 2, null, null, false),
+    ('fleet.ship.create', 'int_manager', null, null, 4, null, null, false),
+    ('fleet.ship.responsible_office.set', 'int_surveyor', null, null, 2, null, null, false),
+    ('fleet.ship.responsible_office.set', 'int_auditor', null, null, 2, null, null, false),
+    ('fleet.ship.responsible_office.set', 'int_coordinator', null, null, 2, null, null, false),
+    ('fleet.ship.responsible_office.set', 'int_manager', null, null, 4, null, null, false),
+    ('fleet.survey_audit.create', 'int_surveyor', null, null, 2, null, null, false),
+    ('fleet.survey_audit.create', 'int_auditor', null, null, 2, null, null, false),
+    ('fleet.survey_audit.create', 'int_coordinator', null, null, 2, null, null, false),
+    ('fleet.survey_audit.create', 'int_manager', null, null, 4, null, null, false),
+    ('certificate.issue', 'int_surveyor', null, null, 2, null, null, false),
+    ('certificate.issue', 'int_auditor', null, null, 2, null, null, false),
+    ('certificate.issue', 'int_coordinator', null, null, 2, null, null, false),
+    ('certificate.issue', 'int_manager', null, null, 4, null, null, false),
+    ('party.organization.responsible_office.set', 'int_surveyor', null, null, 2, null, null, false),
+    ('party.organization.responsible_office.set', 'int_auditor', null, null, 2, null, null, false),
+    ('party.organization.responsible_office.set', 'int_coordinator', null, null, 2, null, null, false),
+    ('party.organization.responsible_office.set', 'int_manager', null, null, 4, null, null, false)
   ) as v(action_code, db_role, job_family, unit_type, min_grade, max_amount, currency, requires_qualification)
  where not exists (
    select 1 from iam.authority_rule r
@@ -162,6 +182,10 @@ select v.action_code, v.description
     ('qual.revoke', 'Qualification decision: revoke staff qualification'),
     ('certificate.issue', 'Certificate issuance (R9 reserved code)'),
     ('certificate.sign', 'Certificate signing (R9 reserved code)'),
+    ('fleet.ship.create', 'Operational decision: register a vessel'),
+    ('fleet.ship.responsible_office.set', 'Operational decision: assign vessel responsible office'),
+    ('fleet.survey_audit.create', 'Operational decision: record vessel survey or audit schedule'),
+    ('party.organization.responsible_office.set', 'Operational decision: assign company responsible office'),
     ('cert.issue', 'Certificate issuance'),
     ('cert.cancel', 'Certificate cancellation'),
     ('cert.revoke', 'Certificate revocation'),

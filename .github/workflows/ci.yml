@@ -10,6 +10,7 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -17,7 +18,9 @@ jobs:
           node-version: "24.7.0"
           cache: npm
       - run: npm ci
-      - run: npm run check
+      - run: npm run typecheck
+      - run: npm run check:boundary
+      - run: npm run test:unit
       - run: npm run doctor
       - name: Verify Baseline Preview & Policy Integrity
         run: npm run db:baseline:verify
@@ -25,6 +28,7 @@ jobs:
 
   db:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     services:
       postgres:
         image: postgres:18.7
@@ -40,6 +44,8 @@ jobs:
           --health-retries 20
     env:
       DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/mms_dev
+      MMS_DEV_ROLE_PASSWORD: postgres
+      LOCAL_AUTHENTICATOR_PASSWORD: postgres
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -57,21 +63,35 @@ jobs:
           chmod +x /tmp/pgschema
           sudo mv /tmp/pgschema /usr/local/bin/pgschema
           pgschema --version
+      - name: Install PostgREST 16.5
+        run: |
+          set -euo pipefail
+          curl -fsSL https://github.com/PostgREST/postgrest/releases/download/v16.5/postgrest-v16.5-linux-static-x64.tar.xz | tar -xJ -C /tmp
+          sudo mv /tmp/postgrest /usr/local/bin/postgrest
+          postgrest --version
       - run: npm ci
       - run: npm run db:bootstrap
       - run: npm run db:check
       - run: npm run db:spike
       - run: npm run db:migrate
+      - run: npm run db:seed:test
       - run: npm run db:test
       - run: npm run db:verify
+      - run: npm run testenv:start
+      - run: npm test
+      - if: always()
+        run: npm run testenv:stop
       - name: Verify Baseline Preview & Policy Integrity
         run: npm run db:baseline:verify
       - run: npm run release:check
 
   security:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: "24.7.0"
@@ -87,6 +107,7 @@ jobs:
   provenance:
     needs: [check, db, security]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:

@@ -59,12 +59,17 @@ const PARALLEL_SAFE_FILES = [
   'app/middleware/security-headers.test.ts',
 ]
 
-function parseArgs(argv: string[]): { only?: string[]; customFiles?: string[] } {
+const PURE_UNIT_FILES = PARALLEL_SAFE_FILES.slice(0, 23)
+
+function parseArgs(argv: string[]): { only?: string[]; customFiles?: string[]; unitOnly: boolean } {
   let only: string[] = []
   let customFiles: string[] = []
+  let unitOnly = false
   for (let i = 0; i < argv.length; i++) {
     let arg = argv[i]!
-    if (arg === '--only' && i + 1 < argv.length) {
+    if (arg === '--unit') {
+      unitOnly = true
+    } else if (arg === '--only' && i + 1 < argv.length) {
       only.push(argv[++i]!)
     } else if (arg.startsWith('--only=')) {
       only.push(arg.slice('--only='.length))
@@ -75,10 +80,28 @@ function parseArgs(argv: string[]): { only?: string[]; customFiles?: string[] } 
   return {
     only: only.length > 0 ? only : undefined,
     customFiles: customFiles.length > 0 ? customFiles : undefined,
+    unitOnly,
   }
 }
 
-let { only, customFiles } = parseArgs(process.argv.slice(2))
+let { only, customFiles, unitOnly } = parseArgs(process.argv.slice(2))
+
+let parallelConcurrency = Math.min(8, Math.max(2, os.availableParallelism()))
+
+if (unitOnly) {
+  console.log(`[unit] Running ${PURE_UNIT_FILES.length} unit suites without DB dependency (concurrency=${parallelConcurrency}, pool=threads)`)
+  let unitCode = await runRemixTest({
+    cwd: webDir,
+    pool: 'threads',
+    concurrency: parallelConcurrency,
+    only,
+    glob: {
+      test: PURE_UNIT_FILES,
+      exclude: ['node_modules/**'],
+    },
+  })
+  process.exit(unitCode)
+}
 
 if (customFiles) {
   let code = await runRemixTest({
@@ -90,8 +113,6 @@ if (customFiles) {
   })
   process.exit(code)
 }
-
-let parallelConcurrency = Math.min(8, Math.max(2, os.availableParallelism()))
 
 console.log(`[phase 1/2] Running ${PARALLEL_SAFE_FILES.length} isolated suites (concurrency=${parallelConcurrency}, pool=threads)`)
 let parallelCode = await runRemixTest({

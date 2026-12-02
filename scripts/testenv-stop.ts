@@ -1,7 +1,14 @@
+import * as fs from 'node:fs'
+import * as os from 'node:os'
+import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import path from 'node:path'
 
 const repoRoot = path.resolve(import.meta.dirname, '..')
+const pgrstPidFile = path.join(
+  os.tmpdir(),
+  `mms-postgrest-${createHash('sha256').update(repoRoot).digest('hex').slice(0, 12)}.pid`,
+)
 
 export function stopAcceptanceProcesses(): { stopped: string[] } {
   let stopped: string[] = []
@@ -11,12 +18,10 @@ export function stopAcceptanceProcesses(): { stopped: string[] } {
     { name: 'MMS Web Server', pattern: `${repoRoot}.*server\.ts` },
     { name: 'MMS Worker', pattern: `${repoRoot}.*worker\.ts` },
     { name: 'MMS Sealer', pattern: `${repoRoot}.*sealer\.ts` },
-    { name: 'PostgREST Daemon', pattern: 'postgrest', exact: true },
   ]
 
-  for (let { name, pattern, exact } of patterns) {
-    let args = exact ? ['-x', pattern] : ['-f', pattern]
-    let pgrep = spawnSync('pgrep', args, { encoding: 'utf8' })
+  for (let { name, pattern } of patterns) {
+    let pgrep = spawnSync('pgrep', ['-f', pattern], { encoding: 'utf8' })
     if (pgrep.status === 0 && pgrep.stdout.trim()) {
       let pids = pgrep.stdout.trim().split('\n').filter(Boolean)
       for (let pid of pids) {
@@ -26,6 +31,19 @@ export function stopAcceptanceProcesses(): { stopped: string[] } {
         }
       }
     }
+  }
+
+  // Stop only the PostgREST daemon spawned for this repository via its PID file.
+  if (fs.existsSync(pgrstPidFile)) {
+    let rawPid = fs.readFileSync(pgrstPidFile, 'utf8').trim()
+    if (/^\d+$/.test(rawPid) && rawPid !== String(process.pid)) {
+      let comm = spawnSync('ps', ['-p', rawPid, '-o', 'comm='], { encoding: 'utf8' })
+      if (comm.status === 0 && comm.stdout.trim() === 'postgrest') {
+        spawnSync('kill', ['-15', rawPid])
+        stopped.push(`PostgREST Daemon (PID ${rawPid})`)
+      }
+    }
+    fs.rmSync(pgrstPidFile, { force: true })
   }
 
   return { stopped }

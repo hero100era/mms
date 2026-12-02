@@ -111,5 +111,6 @@
   "20261129T140341Z_ship-create-multi-parties": "5fdbbdabab674cdc7e158dc7b2b5488ce284c0194802d4f8c9be9c13e78086a2",
   "20261129T142529Z_catalog-window-filter": "907cf7ff24d73a259b3d5d7bde4fff5c280d928f8d3f39419c86e5e5863cf9aa",
   "20261201T075855Z_security-and-worker-hardening": "de367d68763f12788a85f417360028a035a678708efee8f8d64b309bce220621",
-  "20261201T085146Z_vessel-company-responsible-office": "03ea5b622a47e1ecc870f4040c49679114a3428eafda2eb5dd21d83ae7e0cbf1"
+  "20261201T085146Z_vessel-company-responsible-office": "03ea5b622a47e1ecc870f4040c49679114a3428eafda2eb5dd21d83ae7e0cbf1",
+  "20261202T054644Z_security-and-upload-hardening": "7f11d6acbf0f035f82dd0b7e983f1d5fee925adfa6f9955dca8580b4d16e1845"
 }

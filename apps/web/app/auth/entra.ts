@@ -194,6 +194,10 @@ export function entraProvider(): OAuthProvider<EntraClaims, 'microsoft'> {
   return client.provider()
 }
 
+export function entraStepUpProvider(): OAuthProvider<EntraClaims, 'microsoft'> {
+  return client.stepUpProvider()
+}
+
 export async function validateIdToken(
   idToken: string,
   c: EntraConfig,

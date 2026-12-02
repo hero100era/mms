@@ -260,19 +260,19 @@ export async function runSuite(options: SuiteOptions): Promise<{ total: number; 
 
   await step('P4.3', 'T1_P4_3_04', 'Vessel survey options render distinct options for each customer vessel', async () => {
     const client = await createPersonaClient('customer.a', { baseUrl })
-    const res = await client.get('/surveys/new', { accept: 'html' })
+    const res = await client.get('/requests/new', { accept: 'html' })
     assert.equal(res.status, 200)
     const html = await res.text()
     assert.ok(html.includes('MV TEST ALPHA') || html.includes('MV TEST BRAVO'), 'Customer A must see assigned vessels')
   })
 
-  await step('P4.3', 'T1_P4_3_05', 'Survey pages JSX source contains stable element keys', async () => {
-    const surveyPagesPath = path.join(projectRoot, 'apps/web/app/actions/survey-pages.tsx')
-    assert.ok(fs.existsSync(surveyPagesPath), 'survey-pages.tsx must exist')
-    const content = fs.readFileSync(surveyPagesPath, 'utf8')
+  await step('P4.3', 'T1_P4_3_05', 'Request form JSX source contains stable element keys', async () => {
+    const requestFormPath = path.join(projectRoot, 'apps/web/app/actions/requests/pages/form.tsx')
+    assert.ok(fs.existsSync(requestFormPath), 'requests/pages/form.tsx must exist')
+    const content = fs.readFileSync(requestFormPath, 'utf8')
     assert.ok(
       content.includes('key={') || content.includes('key='),
-      'survey-pages.tsx should utilize stable key attributes in mapped lists',
+      'requests/pages/form.tsx should utilize stable key attributes in mapped lists',
     )
   })
 

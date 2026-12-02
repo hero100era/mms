@@ -7,7 +7,7 @@ import { sessionStorage, sessionCookie } from '../auth/session-cookie.ts'
 import { sessionCreate } from '../auth/service.ts'
 import { router as appRouter } from '../router.ts'
 import { routes } from '../routes.ts'
-import { resetStorageForTest } from '../storage/service.ts'
+import { putQuarantineFile, resetStorageForTest } from '../storage/service.ts'
 import { sha256Hex } from '../storage/sniff.ts'
 import { dbUploadMarkUploaded } from '../storage/upload-repository.ts'
 
@@ -863,6 +863,57 @@ describe('Card S-03: Uploads short-lived write-only SAS to quarantine -> finaliz
       // Server sniffed type must NOT be application/pdf
       assert.notEqual(fin.mimeType, 'application/pdf')
       assert.equal(fin.mimeType, 'text/plain')
+    })
+
+    it('direct-to-storage SAS upload in prepared state finalizes without /uploads/quarantine callback', async () => {
+      let prepRes = await router.fetch(new URL(routes.uploads.prepare.href(), 'http://localhost'), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          cookie: userA.cookie,
+          'X-Csrf-Token': userA.csrf,
+        },
+        body: JSON.stringify({
+          entityType: 'survey_request',
+          entityId: testReqActiveId,
+          docType: 'specification',
+          fileName: 'direct-sas.pdf',
+        }),
+      })
+      assert.equal(prepRes.status, 200)
+      let prep = await prepRes.json()
+
+      // Simulate browser PUT straight to Azure SAS: blob is written to quarantine storage,
+      // while core.upload remains in 'prepared' state.
+      await putQuarantineFile(
+        prep.quarantinePath,
+        Buffer.from('%PDF-1.4 Direct Azure SAS body\n'),
+        'direct-sas.pdf',
+        'application/pdf',
+      )
+
+      let finRes = await router.fetch(new URL(routes.uploads.finalize.href(), 'http://localhost'), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          cookie: userA.cookie,
+          'X-Csrf-Token': userA.csrf,
+        },
+        body: JSON.stringify({
+          uploadId: prep.uploadId,
+          quarantinePath: prep.quarantinePath,
+          entityType: 'survey_request',
+          entityId: testReqActiveId,
+          docType: 'specification',
+          title: 'Direct SAS Plan',
+          fileName: 'direct-sas.pdf',
+        }),
+      })
+      assert.equal(finRes.status, 200)
+      let fin = await finRes.json()
+      assert.equal(fin.success, true)
+      assert.equal(fin.scanStatus, 'clean')
+      assert.equal(fin.mimeType, 'application/pdf')
     })
 })
 

@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import type { AnyRequestContext } from '../context.ts'
 import { actionProblemResponse, isJsonOrProblemRequest } from '../errors.ts'
-import { entraConfigured, entraProvider } from '../../auth/entra.ts'
-import { googleConfigured, googleProvider } from '../../auth/google.ts'
+import { entraConfigured, entraProvider, entraStepUpProvider } from '../../auth/entra.ts'
+import { googleConfigured, googleProvider, googleStepUpProvider } from '../../auth/google.ts'
 
 export type SupportedOAuthProvider = 'microsoft' | 'google'
 
@@ -21,6 +21,7 @@ export interface SetLinkIntentParams {
 export function resolveOAuthProvider(
   context: AnyRequestContext,
   providerName: unknown,
+  options?: { stepUp?: boolean },
 ): ResolvedOAuthProvider {
   if (providerName !== 'microsoft' && providerName !== 'google') {
     if (isJsonOrProblemRequest(context.request)) {
@@ -64,7 +65,14 @@ export function resolveOAuthProvider(
 
   return {
     provider: providerName,
-    providerInstance: providerName === 'microsoft' ? entraProvider() : googleProvider(),
+    providerInstance:
+      providerName === 'microsoft'
+        ? options?.stepUp
+          ? entraStepUpProvider()
+          : entraProvider()
+        : options?.stepUp
+          ? googleStepUpProvider()
+          : googleProvider(),
   }
 }
 

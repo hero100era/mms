@@ -4,7 +4,8 @@ import { actionProblemResponse, safeActionError } from '../errors.ts'
 import { MAX_JSON_BODY_BYTES } from '../../middleware/body-limits.ts'
 import { readJsonWithLimit } from './validation.ts'
 import { parseUuidOrNull } from '../utils.ts'
-import { scanQuarantinedDocumentVersion } from '../../jobs/malware-scanner.ts'
+import { runtimePlan } from '../../jobs/runtime.ts'
+import { promoteQuarantinedBlob } from '../../storage/service.ts'
 import type { SessionAuth } from '../../auth/context.ts'
 
 export interface ErrorLike {
@@ -222,7 +223,51 @@ export async function executeVersionScanOrPromote(
   }
   let doc = docs[0]
 
+  if (!runtimePlan().jobs) {
+    if (mode === 'promote') {
+      if (version.scan_status !== 'clean') {
+        return actionProblemResponse(context, new Error('unscanned_document_cannot_be_promoted'), {
+          status: 403,
+          detail: 'Unscanned document cannot be promoted before worker malware scan completes',
+          extra: { error: 'unscanned_document_cannot_be_promoted', scanStatus: version.scan_status },
+        })
+      }
+      let promoted = await promoteQuarantinedBlob(
+        version.storage_path,
+        doc.entity_type,
+        doc.entity_id,
+        version.file_name,
+        version.sha256,
+      )
+      await client.rpc('document_version_promote', {
+        p_version_id: versionId,
+        p_promoted_path: promoted.promotedPath,
+      })
+      return Response.json({
+        success: true,
+        versionId,
+        promotedPath: promoted.promotedPath,
+        scanStatus: 'clean',
+        sha256: version.sha256,
+        mimeType: version.mime_type,
+        byteSize: version.byte_size,
+      })
+    }
+
+    await client.rpc('upload_enqueue_scan', { p_version_id: versionId })
+    return Response.json(
+      {
+        success: true,
+        versionId,
+        queued: true,
+        scanStatus: version.scan_status,
+      },
+      { status: 202 },
+    )
+  }
+
   try {
+    const { scanQuarantinedDocumentVersion } = await import('../../jobs/malware-scanner.ts')
     let outcome = await scanQuarantinedDocumentVersion({
       version_id: version.id,
       document_id: version.document_id,

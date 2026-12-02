@@ -1,4 +1,7 @@
 import * as fs from 'node:fs'
+import * as os from 'node:os'
+import * as path from 'node:path'
+import { createHash } from 'node:crypto'
 import { spawn, spawnSync } from 'node:child_process'
 import { parseDatabaseUrl, psql, repoRoot, requireDatabaseUrl } from '../db/scripts/lib.ts'
 import { verifyPostgresVersion } from '../db/scripts/postgres-policy.ts'
@@ -100,6 +103,13 @@ export async function startAcceptanceEnvironment(): Promise<void> {
       stdio: 'ignore',
     })
     pgrstProc.unref()
+    if (pgrstProc.pid) {
+      let pidFile = path.join(
+        os.tmpdir(),
+        `mms-postgrest-${createHash('sha256').update(repoRoot).digest('hex').slice(0, 12)}.pid`,
+      )
+      fs.writeFileSync(pidFile, `${pgrstProc.pid}\n`)
+    }
     console.log(`✓ Spawned native PostgREST ${pgrstMajor}.${pgrstMinor} background process (PID ${pgrstProc.pid})`)
   }
 

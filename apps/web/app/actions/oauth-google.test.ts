@@ -93,7 +93,7 @@ describe('Card I-08: External OAuth - Google Provider flows', () => {
   })
 
   it('AC 8: Flow D - Linking during invite activates user, sets email_verified_at, and links identity', async () => {
-    let tokenVal = 'invite-token-flow-d-oauth'
+    let tokenVal = '3333333333333333333333333333333333333333333333333333333333333308'
     let tokenHash = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(tokenVal)))
 
     let userRes = await env.adminPool.query<{ id: string }>(`
@@ -164,7 +164,7 @@ describe('Card I-08: External OAuth - Google Provider flows', () => {
   })
 
   it('AC 6: Denies duplicate link across active users (409)', async () => {
-    let tokenVal = 'invite-token-dup-test'
+    let tokenVal = '4444444444444444444444444444444444444444444444444444444444444406'
     let tokenHash = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(tokenVal)))
 
     let userRes = await env.adminPool.query<{ id: string }>(`

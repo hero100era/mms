@@ -512,6 +512,40 @@ begin
 end;
 $$;
 
+create function private.upload_mark_verdict_by_path(
+  p_quarantine_path text,
+  p_state text,
+  p_engine text,
+  p_threat text default null,
+  p_doc_version_id uuid default null
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_upload_id uuid;
+begin
+  if not private.is_worker_or_admin() then
+    raise exception 'worker_or_admin_role_required' using errcode = '42501';
+  end if;
+
+  select id into v_upload_id
+    from core.upload
+   where quarantine_path = p_quarantine_path
+     and upload_state in ('uploaded', 'finalizing', 'pending_scan', 'error');
+
+  if v_upload_id is null then
+    return;
+  end if;
+
+  perform private.upload_mark_verdict(
+    v_upload_id, p_state, p_engine, p_threat, p_doc_version_id
+  );
+end;
+$$;
+
 create function private.quarantine_sweep_expired(
   p_retention_interval interval default interval '24 hours'
 )
@@ -536,8 +570,19 @@ begin
     select u.id, u.quarantine_path, encode(u.sha256, 'hex') as sha256, u.byte_size, u.upload_state, u.created_by
       from core.upload u
      where (u.upload_state = 'prepared' and u.expires_at < clock_timestamp())
-        or (u.upload_state in ('uploaded', 'finalizing', 'pending_scan', 'error')
-            and u.created_at < clock_timestamp() - p_retention_interval)
+        or (
+          u.upload_state in ('uploaded', 'finalizing', 'error')
+          and u.created_at < clock_timestamp() - p_retention_interval
+        )
+        or (
+          u.upload_state = 'pending_scan'
+          and u.created_at < clock_timestamp() - p_retention_interval
+          and not exists (
+            select 1 from core.document_version dv
+             where dv.storage_path = u.quarantine_path
+               and dv.scan_status = 'pending'
+          )
+        )
      for update skip locked
   ),
   updated as (
@@ -565,5 +610,7 @@ grant execute on function private.upload_get_for_finalize(uuid) to worker, int_s
 grant execute on function private.upload_claim_for_finalize(uuid) to worker, int_sysadmin;
 grant execute on function private.upload_mark_uploaded(uuid, bytea, bigint, text) to ext_user, int_surveyor, int_auditor, int_coordinator, int_manager, int_sysadmin, worker;
 grant execute on function private.upload_mark_verdict(uuid, text, text, text, uuid) to worker, int_sysadmin;
+revoke all on function private.upload_mark_verdict_by_path(text, text, text, text, uuid) from public;
+grant execute on function private.upload_mark_verdict_by_path(text, text, text, text, uuid) to worker, int_sysadmin;
 grant execute on function private.quarantine_sweep_expired(interval) to worker, int_sysadmin;
 

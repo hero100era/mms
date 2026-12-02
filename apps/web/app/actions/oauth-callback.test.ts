@@ -167,7 +167,7 @@ describe('Card I-08: External OAuth - Callback, Step-Up, and Link Intent flows',
   })
 
   it('AC 5: Stale and replayed linkIntent is rejected', async () => {
-    let tokenVal = 'invite-token-stale-intent'
+    let tokenVal = '1111111111111111111111111111111111111111111111111111111111111105'
     let tokenHash = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(tokenVal)))
 
     let userRes = await env.adminPool.query<{ id: string }>(`

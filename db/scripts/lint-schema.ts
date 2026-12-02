@@ -75,27 +75,37 @@ if (fs.existsSync(repeatable) && fs.readdirSync(repeatable).length > 0) {
 // Only function bodies are affected. A table column default such as
 // `sealed_by text not null default session_user` records the connection that
 // inserted the row and is unaffected by the definer switch, so it stays allowed.
-let isCallerCheckAllowed = (relative: string) =>
-  relative === 'db/src/private/main.sql' || relative.startsWith('db/src/private/')
-
-function functionBodies(sql: string): string[] {
-  let bodies: string[] = []
-  // `as $$ ... $$` / `as $tag$ ... $tag$`; nested blocks are not used in db/src.
-  let pattern = /\bas\s+(\$[A-Za-z_]*\$)([\s\S]*?)\$[A-Za-z_]*\$/gi
+function functionEntries(sql: string): Array<{ name: string; body: string }> {
+  let entries: Array<{ name: string; body: string }> = []
+  let dollarPattern =
+    /\bcreate\s+(?:or\s+replace\s+)?function\s+([a-zA-Z0-9_."]+)\s*\([\s\S]*?\bas\s+(\$[A-Za-z_]*\$)([\s\S]*?)\2/gi
   let match: RegExpExecArray | null
-  while ((match = pattern.exec(sql)) !== null) bodies.push(match[2]!)
-  return bodies
+  while ((match = dollarPattern.exec(sql)) !== null) {
+    entries.push({ name: match[1]!.replace(/"/g, '').toLowerCase(), body: match[3]! })
+  }
+  let singleQuotePattern =
+    /\bcreate\s+(?:or\s+replace\s+)?function\s+([a-zA-Z0-9_."]+)\s*\([\s\S]*?\bas\s+'((?:''|[^'])*)'/gi
+  while ((match = singleQuotePattern.exec(sql)) !== null) {
+    entries.push({
+      name: match[1]!.replace(/"/g, '').toLowerCase(),
+      body: match[2]!.replace(/''/g, "'"),
+    })
+  }
+  return entries
 }
 
 for (let file of walk(srcDir).filter((file) => file.endsWith('.sql'))) {
   let relative = path.relative(repoRoot, file)
-  if (isCallerCheckAllowed(relative)) continue
   let sql = fs.readFileSync(file, 'utf8')
-  for (let body of functionBodies(sql)) {
-    let match = body.match(/\b(session_user|current_user)\b/i)
+  for (let entry of functionEntries(sql)) {
+    if (entry.name === 'private.caller_role') continue
+    let bodyWithoutComments = entry.body
+      .replace(/--[^\n]*/g, '')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+    let match = bodyWithoutComments.match(/\b(session_user|current_user)\b/i)
     if (match) {
       errors.push(
-        `${relative} uses ${match[1]} inside a function body; there it reports the definer, not the caller — use private.is_worker() or private.caller_role()`,
+        `${relative} (${entry.name}) uses ${match[1]} inside a function body; there it reports the definer, not the caller — use private.is_worker() or private.caller_role()`,
       )
       break
     }

@@ -181,8 +181,13 @@ export function sniffMimeType(
   }
 
   if (isText) {
-    let textPrefix = buf.subarray(0, checkLen).toString('utf8').trim()
-    if (textPrefix.startsWith('<svg') || (textPrefix.startsWith('<?xml') && textPrefix.includes('<svg'))) {
+    let textPrefix = buf.subarray(0, checkLen).toString('utf8').replace(/^\uFEFF/, '').trim()
+    let lowerPrefix = textPrefix.toLowerCase()
+    if (
+      lowerPrefix.startsWith('<svg') ||
+      lowerPrefix.startsWith('<!doctype svg') ||
+      ((lowerPrefix.startsWith('<?xml') || lowerPrefix.startsWith('<!--')) && lowerPrefix.includes('<svg'))
+    ) {
       return { mimeType: 'image/svg+xml', isKnown: true }
     }
     if (ext === '.csv') {

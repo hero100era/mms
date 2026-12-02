@@ -10,7 +10,7 @@ export async function runCustomerIsolationTest(baseUrl: string): Promise<void> {
   // 1. Customer A signs in and navigates to surveys list and new survey page
   let customerASession = await createPersonaContext(baseUrl, 'customer.a')
 
-  let newSurveyPageRes = await customerASession.context.get('/surveys/new')
+  let newSurveyPageRes = await customerASession.context.get('/requests/new')
   assert.equal(newSurveyPageRes.status(), 200)
   let htmlA = await newSurveyPageRes.text()
 
@@ -28,7 +28,7 @@ export async function runCustomerIsolationTest(baseUrl: string): Promise<void> {
   let csrfMatch = htmlA.match(/name="_csrf"\s+value="([^"]+)"/)
   let csrf = csrfMatch ? csrfMatch[1]! : customerASession.csrf
 
-  let forgedCreateRes = await customerASession.context.post('/surveys/create', {
+  let forgedCreateRes = await customerASession.context.post('/requests/create', {
     form: {
       _csrf: csrf,
       ship_id: charlieShipId,
@@ -50,7 +50,7 @@ export async function runCustomerIsolationTest(baseUrl: string): Promise<void> {
 
   // 3. Customer B signs in and verifies reciprocal isolation
   let customerBSession = await createPersonaContext(baseUrl, 'customer.b')
-  let pageBRes = await customerBSession.context.get('/surveys/new')
+  let pageBRes = await customerBSession.context.get('/requests/new')
   assert.equal(pageBRes.status(), 200)
   let htmlB = await pageBRes.text()
 

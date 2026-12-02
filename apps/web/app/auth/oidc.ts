@@ -75,6 +75,7 @@ export type OidcSpec<Claims extends OidcClaims, Name extends string> = {
 
 export type OidcClient<Claims extends OidcClaims, Name extends string> = {
   provider(): OAuthProvider<Claims, Name>
+  stepUpProvider(): OAuthProvider<Claims, Name>
   validateIdToken(
     idToken: string,
     config: OidcConfig,
@@ -94,6 +95,7 @@ export function createOidcClient<Claims extends OidcClaims, Name extends string>
   spec: OidcSpec<Claims, Name>,
 ): OidcClient<Claims, Name> {
   let cachedProvider: OAuthProvider<Claims, Name> | undefined
+  let cachedStepUpProvider: OAuthProvider<Claims, Name> | undefined
   // Keyed by the endpoint set, not module-global: two providers (or two test
   // authorities) must never reuse each other's signing keys.
   let jwksCache = new Map<string, JwksCacheEntry>()
@@ -107,16 +109,25 @@ export function createOidcClient<Claims extends OidcClaims, Name extends string>
 
     let firstFailureStatus = 0
     let attempt = (index: number): Promise<Record<string, unknown>[]> =>
-      fetch(urls[index]!, { signal: AbortSignal.timeout(OIDC_HTTP_TIMEOUT_MS) }).then(async (response) => {
-        if (!response.ok) {
-          if (firstFailureStatus === 0) firstFailureStatus = response.status
+      fetch(urls[index]!, { signal: AbortSignal.timeout(OIDC_HTTP_TIMEOUT_MS) })
+        .then(async (response) => {
+          if (!response.ok) {
+            if (firstFailureStatus === 0) firstFailureStatus = response.status
+            if (index + 1 < urls.length) return attempt(index + 1)
+            throw new Error(`jwks_fetch_failed:${firstFailureStatus}`)
+          }
+          let json = (await response.json()) as { keys?: unknown }
+          if (!Array.isArray(json?.keys)) {
+            throw new Error('jwks_malformed')
+          }
+          let keys = json.keys as Record<string, unknown>[]
+          jwksCache.set(key, { keys, at: Date.now() })
+          return keys
+        })
+        .catch((err) => {
           if (index + 1 < urls.length) return attempt(index + 1)
-          throw new Error(`jwks_fetch_failed:${firstFailureStatus}`)
-        }
-        let json = (await response.json()) as { keys: Record<string, unknown>[] }
-        jwksCache.set(key, { keys: json.keys, at: Date.now() })
-        return json.keys
-      })
+          throw err
+        })
 
     return attempt(0)
   }
@@ -137,6 +148,7 @@ export function createOidcClient<Claims extends OidcClaims, Name extends string>
       throw new Error('id_token_malformed')
     }
     if (header.alg !== 'RS256') throw new Error('id_token_alg')
+    if (typeof header.kid !== 'string' || header.kid.length === 0) throw new Error('id_token_kid')
 
     let endpoints = spec.endpoints(config)
     let matchesSigningKey = (candidate: Record<string, unknown>) =>
@@ -172,6 +184,7 @@ export function createOidcClient<Claims extends OidcClaims, Name extends string>
       throw new Error('id_token_malformed')
     }
     let now = Math.floor(Date.now() / 1000)
+    if (typeof claims.sub !== 'string' || claims.sub.length === 0) throw new Error('id_token_sub')
     if (typeof claims.exp !== 'number' || claims.exp <= now) throw new Error('id_token_expired')
     if (typeof claims.nbf === 'number' && claims.nbf > now + 60) {
       throw new Error('id_token_not_yet_valid')
@@ -235,6 +248,7 @@ export function createOidcClient<Claims extends OidcClaims, Name extends string>
     config: OidcConfig,
     endpoints: OidcEndpoints,
     transaction: OAuthTransaction,
+    stepUp = false,
   ): URL {
     let nonce = randomBytes(24).toString('base64url')
     transaction.providerState = nonce
@@ -246,6 +260,10 @@ export function createOidcClient<Claims extends OidcClaims, Name extends string>
     url.searchParams.set('scope', SCOPE)
     url.searchParams.set('state', transaction.state)
     url.searchParams.set('nonce', nonce)
+    if (stepUp) {
+      url.searchParams.set('prompt', 'login')
+      url.searchParams.set('max_age', '0')
+    }
     url.searchParams.set(
       'code_challenge',
       createHash('sha256').update(transaction.codeVerifier).digest('base64url'),
@@ -254,13 +272,12 @@ export function createOidcClient<Claims extends OidcClaims, Name extends string>
     return url
   }
 
-  function provider(): OAuthProvider<Claims, Name> {
-    if (cachedProvider) return cachedProvider
+  function buildProvider(stepUp = false): OAuthProvider<Claims, Name> {
     let config = spec.config()
     let endpoints = spec.endpoints(config)
-    cachedProvider = createOAuthProvider<Claims, Name>(spec.name, {
+    return createOAuthProvider<Claims, Name>(spec.name, {
       createAuthorizationURL(transaction) {
-        return createAuthorizationUrl(config, endpoints, transaction)
+        return createAuthorizationUrl(config, endpoints, transaction, stepUp)
       },
       async handleCallback(context, transaction) {
         let code = context.url.searchParams.get('code')
@@ -281,14 +298,25 @@ export function createOidcClient<Claims extends OidcClaims, Name extends string>
         }
       },
     })
+  }
+
+  function provider(): OAuthProvider<Claims, Name> {
+    if (!cachedProvider) cachedProvider = buildProvider(false)
     return cachedProvider
+  }
+
+  function stepUpProvider(): OAuthProvider<Claims, Name> {
+    if (!cachedStepUpProvider) cachedStepUpProvider = buildProvider(true)
+    return cachedStepUpProvider
   }
 
   return {
     provider,
+    stepUpProvider,
     validateIdToken,
     reset() {
       cachedProvider = undefined
+      cachedStepUpProvider = undefined
       jwksCache.clear()
     },
   }

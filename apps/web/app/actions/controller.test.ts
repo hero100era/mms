@@ -108,7 +108,14 @@ describe('root controller', () => {
   })
 
   it('GET /invite/:token renders invite accept form', async () => {
-    let response = await router.fetch(new URL(routes.identity.invite.href({ token: 'test-token-xyz' }), 'http://localhost'))
+    let response = await router.fetch(
+      new URL(
+        routes.identity.invite.href({
+          token: '1111111111111111111111111111111111111111111111111111111111111111',
+        }),
+        'http://localhost',
+      ),
+    )
 
     assert.ok([200, 401, 422].includes(response.status))
     let text = await response.text()
@@ -117,7 +124,7 @@ describe('root controller', () => {
   })
 
   it('POST /invite/:token with mismatched passwords shows error', async () => {
-    let token = 'test-token-123'
+    let token = '2222222222222222222222222222222222222222222222222222222222222222'
     let { csrf, cookie } = await getCsrfAndCookie(routes.identity.invite.href({ token }))
     let form = new FormData()
     form.set('_csrf', csrf)
@@ -136,7 +143,7 @@ describe('root controller', () => {
   })
 
   it('POST /invite/:token with too short password shows policy error', async () => {
-    let token = 'test-token-123'
+    let token = '2222222222222222222222222222222222222222222222222222222222222222'
     let { csrf, cookie } = await getCsrfAndCookie(routes.identity.invite.href({ token }))
     let form = new FormData()
     form.set('_csrf', csrf)
@@ -155,7 +162,7 @@ describe('root controller', () => {
   })
 
   it('POST /invite/:token with blocklisted password shows policy error', async () => {
-    let token = 'test-token-123'
+    let token = '2222222222222222222222222222222222222222222222222222222222222222'
     let { csrf, cookie } = await getCsrfAndCookie(routes.identity.invite.href({ token }))
     let form = new FormData()
     form.set('_csrf', csrf)
@@ -173,8 +180,13 @@ describe('root controller', () => {
     assert.match(text, /too common or easily guessed/i)
   })
 
-  it('POST /invite/:token with invalid token shows error', async () => {
-    let token = 'non-existent-token-xyz'
+  it('POST /invite/:token with unknown 64-hex token shows error and non-hex returns 400', async () => {
+    let malformedRes = await router.fetch(
+      new URL(routes.identity.invite.href({ token: 'non-existent-token-xyz' }), 'http://localhost'),
+    )
+    assert.equal(malformedRes.status, 400)
+
+    let token = 'deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef'
     let { csrf, cookie } = await getCsrfAndCookie(routes.identity.invite.href({ token }))
     let form = new FormData()
     form.set('_csrf', csrf)
@@ -193,7 +205,7 @@ describe('root controller', () => {
   })
 
   it('POST /invite/:token with valid token sets password, activates user, and creates session', async () => {
-    let token = 'flow-d-invite-token-1234567890'
+    let token = '000000000000000000000000000000000000000000000000000000000000000d'
     let tokenHash = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token)))
 
     let userRes = await adminPool.query<{ id: string }>(`

@@ -101,7 +101,7 @@ describe('Card I-08: External OAuth - Microsoft Entra flows', () => {
   })
 
   it('Refuses to link internal staff Microsoft account to external user', async () => {
-    let tokenVal = 'invite-token-staff-reject'
+    let tokenVal = '2222222222222222222222222222222222222222222222222222222222222201'
     let tokenHash = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(tokenVal)))
 
     let userRes = await env.adminPool.query<{ id: string }>(`

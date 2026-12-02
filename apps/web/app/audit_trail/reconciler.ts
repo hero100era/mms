@@ -361,46 +361,53 @@ export async function reconcileAuditEvents(
     let status: 'clean' | 'discrepancies_found' =
       discrepancies.length === 0 ? 'clean' : 'discrepancies_found'
 
-    // 4. Record run in audit_trail.reconciliation_run
-    let runRes = await client.query<{ id: string }>(
-      `INSERT INTO audit_trail.reconciliation_run
-        (window_start, window_end, from_xid, to_xid, checked_change_count, checked_event_count, discrepancy_count, status, detail)
-       VALUES
-        ($1, $2, $3::xid8, $4::xid8, $5, $6, $7, $8, $9)
-       RETURNING id::text`,
-      [
-        windowStart.toISOString(),
-        windowEnd.toISOString(),
-        fromXid ?? null,
-        toXid ?? null,
-        checkedChangeCount,
-        eventRes.rows.length,
-        discrepancies.length,
-        status,
-        JSON.stringify({ controlled_column_count: controlledColumns.length }),
-      ],
-    )
-    let runId = runRes.rows[0].id
-
-    // 5. Record each discrepancy in audit_trail.reconciliation_discrepancy
-    for (let disc of discrepancies) {
-      await client.query(
-        `INSERT INTO audit_trail.reconciliation_discrepancy
-          (run_id, change_log_id, tx_id, schema_name, table_name, column_name, row_id, discrepancy_type, details)
+    // 4-5. Record run and discrepancies atomically so a failure never leaves a run without its rows
+    let runId: string
+    await client.query('BEGIN')
+    try {
+      let runRes = await client.query<{ id: string }>(
+        `INSERT INTO audit_trail.reconciliation_run
+          (window_start, window_end, from_xid, to_xid, checked_change_count, checked_event_count, discrepancy_count, status, detail)
          VALUES
-          ($1, $2, $3::xid8, $4, $5, $6, $7::uuid, $8, $9)`,
+          ($1, $2, $3::xid8, $4::xid8, $5, $6, $7, $8, $9)
+         RETURNING id::text`,
         [
-          runId,
-          disc.changeLogId,
-          disc.txId,
-          disc.schemaName,
-          disc.tableName,
-          disc.columnName,
-          disc.rowId ?? null,
-          disc.discrepancyType,
-          JSON.stringify(disc.details),
+          windowStart.toISOString(),
+          windowEnd.toISOString(),
+          fromXid ?? null,
+          toXid ?? null,
+          checkedChangeCount,
+          eventRes.rows.length,
+          discrepancies.length,
+          status,
+          JSON.stringify({ controlled_column_count: controlledColumns.length }),
         ],
       )
+      runId = runRes.rows[0].id
+
+      for (let disc of discrepancies) {
+        await client.query(
+          `INSERT INTO audit_trail.reconciliation_discrepancy
+            (run_id, change_log_id, tx_id, schema_name, table_name, column_name, row_id, discrepancy_type, details)
+           VALUES
+            ($1, $2, $3::xid8, $4, $5, $6, $7::uuid, $8, $9)`,
+          [
+            runId,
+            disc.changeLogId,
+            disc.txId,
+            disc.schemaName,
+            disc.tableName,
+            disc.columnName,
+            disc.rowId ?? null,
+            disc.discrepancyType,
+            JSON.stringify(disc.details),
+          ],
+        )
+      }
+      await client.query('COMMIT')
+    } catch (persistErr) {
+      await client.query('ROLLBACK').catch(() => {})
+      throw persistErr
     }
 
     // 6. Security alerting

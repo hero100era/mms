@@ -7,7 +7,11 @@ const output = execFileSync('npx', ['remix', 'assets'], {
 const forbidden = [
   /app\/auth\//,
   /app\/audit_trail\//,
+  /app\/db\//,
   /app\/jobs\//,
+  /app\/middleware\//,
+  /app\/storage\//,
+  /role-pool/,
   /token-signer/,
   /gateway-client/,
   /worker-client/,

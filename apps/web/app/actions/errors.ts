@@ -85,7 +85,7 @@ export const SQLSTATE_TO_DOMAIN_CODE: Record<string, DomainErrorCode> = {
   PGRST116: 'NOT_FOUND',
   P0002: 'NOT_FOUND',
   '42883': 'NOT_FOUND',
-  '42P01': 'NOT_FOUND',
+  '42P01': 'INTERNAL_ERROR',
   // Conflicts / constraints
   '23505': 'CONFLICT',
   '55P03': 'CONFLICT',

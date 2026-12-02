@@ -127,6 +127,8 @@ export class DefaultEntraDirectoryClient implements EntraDirectoryClient {
     return process.env.MMS_ENTRA_APP_ROLE ?? 'MMS.User'
   }
 
+  private tokenInFlight = new Map<string, Promise<string>>()
+
   private async getAccessToken(tenantId: string): Promise<string> {
     let now = Date.now()
     let cached = this.cachedTokens.get(tenantId)
@@ -134,36 +136,48 @@ export class DefaultEntraDirectoryClient implements EntraDirectoryClient {
       return cached.token
     }
 
-    let clientId = process.env.MMS_ENTRA_CLIENT_ID
-    let clientSecret = process.env.MMS_ENTRA_CLIENT_SECRET
-    if (!clientId || !clientSecret) {
-      throw new Error('MMS_ENTRA_CLIENT_ID and MMS_ENTRA_CLIENT_SECRET must be configured for Microsoft Graph sync')
+    let pending = this.tokenInFlight.get(tenantId)
+    if (pending) return pending
+
+    let promise = (async () => {
+      let clientId = process.env.MMS_ENTRA_CLIENT_ID
+      let clientSecret = process.env.MMS_ENTRA_CLIENT_SECRET
+      if (!clientId || !clientSecret) {
+        throw new Error('MMS_ENTRA_CLIENT_ID and MMS_ENTRA_CLIENT_SECRET must be configured for Microsoft Graph sync')
+      }
+
+      let tokenUrl = `${this.getAuthority(tenantId)}/oauth2/v2.0/token`
+      let body = new URLSearchParams({
+        client_id: clientId,
+        client_secret: clientSecret,
+        grant_type: 'client_credentials',
+        scope: 'https://graph.microsoft.com/.default',
+      })
+
+      let res = await fetchWithGraphRetry(tokenUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body,
+      })
+
+      if (!res.ok) {
+        throw new Error(`Failed to acquire Graph access token: HTTP ${res.status} ${res.statusText}`)
+      }
+
+      let json = (await res.json()) as { access_token: string; expires_in: number }
+      this.cachedTokens.set(tenantId, {
+        token: json.access_token,
+        expiresAt: Date.now() + json.expires_in * 1000,
+      })
+      return json.access_token
+    })()
+
+    this.tokenInFlight.set(tenantId, promise)
+    try {
+      return await promise
+    } finally {
+      this.tokenInFlight.delete(tenantId)
     }
-
-    let tokenUrl = `${this.getAuthority(tenantId)}/oauth2/v2.0/token`
-    let body = new URLSearchParams({
-      client_id: clientId,
-      client_secret: clientSecret,
-      grant_type: 'client_credentials',
-      scope: 'https://graph.microsoft.com/.default',
-    })
-
-    let res = await fetchWithGraphRetry(tokenUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body,
-    })
-
-    if (!res.ok) {
-      throw new Error(`Failed to acquire Graph access token: HTTP ${res.status} ${res.statusText}`)
-    }
-
-    let json = (await res.json()) as { access_token: string; expires_in: number }
-    this.cachedTokens.set(tenantId, {
-      token: json.access_token,
-      expiresAt: now + json.expires_in * 1000,
-    })
-    return json.access_token
   }
 
   /**
@@ -172,6 +186,7 @@ export class DefaultEntraDirectoryClient implements EntraDirectoryClient {
    * lookup against the Service Principal in Microsoft Graph.
    */
   private cachedServicePrincipalId?: string
+  private appRoleInFlight?: Promise<{ roleId?: string; resourceId?: string }>
 
   private static readonly UUID_RE =
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -185,41 +200,51 @@ export class DefaultEntraDirectoryClient implements EntraDirectoryClient {
       return { roleId: this.cachedAppRoleId, resourceId: this.cachedServicePrincipalId }
     }
 
+    if (this.appRoleInFlight) return this.appRoleInFlight
+
     let clientId = process.env.MMS_ENTRA_CLIENT_ID
     if (!clientId || !/^[a-zA-Z0-9_-]+$/.test(clientId)) {
       return { roleId: envRoleId }
     }
 
-    try {
-      let filter = encodeURIComponent(`appId eq '${clientId}'`)
-      let spUrl = `${this.graphBaseUrl}/servicePrincipals?$filter=${filter}&$select=id,appRoles`
-      let spRes = await fetchWithGraphRetry(spUrl, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          Accept: 'application/json',
-        },
-      })
-      if (spRes.ok) {
-        let spData = (await spRes.json()) as {
-          value?: Array<{
-            id: string
-            appRoles?: Array<{ id: string; value?: string; displayName?: string }>
-          }>
+    this.appRoleInFlight = (async () => {
+      try {
+        let filter = encodeURIComponent(`appId eq '${clientId}'`)
+        let spUrl = `${this.graphBaseUrl}/servicePrincipals?$filter=${filter}&$select=id,appRoles`
+        let spRes = await fetchWithGraphRetry(spUrl, {
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: 'application/json',
+          },
+        })
+        if (spRes.ok) {
+          let spData = (await spRes.json()) as {
+            value?: Array<{
+              id: string
+              appRoles?: Array<{ id: string; value?: string; displayName?: string }>
+            }>
+          }
+          let sp = spData.value?.[0]
+          if (sp?.id) this.cachedServicePrincipalId = sp.id
+          let role = sp?.appRoles?.find(
+            (r) => r.value === this.requiredAppRole || r.displayName === this.requiredAppRole,
+          )
+          if (role) {
+            this.cachedAppRoleId = role.id
+          }
+          return { roleId: envRoleId ?? this.cachedAppRoleId, resourceId: this.cachedServicePrincipalId }
         }
-        let sp = spData.value?.[0]
-        if (sp?.id) this.cachedServicePrincipalId = sp.id
-        let role = sp?.appRoles?.find(
-          (r) => r.value === this.requiredAppRole || r.displayName === this.requiredAppRole,
-        )
-        if (role) {
-          this.cachedAppRoleId = role.id
-        }
-        return { roleId: envRoleId ?? this.cachedAppRoleId, resourceId: this.cachedServicePrincipalId }
+      } catch {
+        // Non-fatal fallback to envRoleId
       }
-    } catch {
-      // Non-fatal fallback to envRoleId
+      return { roleId: envRoleId ?? this.cachedAppRoleId, resourceId: this.cachedServicePrincipalId }
+    })()
+
+    try {
+      return await this.appRoleInFlight
+    } finally {
+      this.appRoleInFlight = undefined
     }
-    return { roleId: envRoleId ?? this.cachedAppRoleId, resourceId: this.cachedServicePrincipalId }
   }
 
   async getUserStatus(tenantId: string, objectId: string): Promise<EntraUserDirectoryStatus> {
@@ -323,6 +348,17 @@ export class DefaultEntraDirectoryClient implements EntraDirectoryClient {
         (Boolean(envRoleId) && a.appRoleId === envRoleId)
       return resourceMatches && roleMatches
     })
+
+    if (
+      !hasRole &&
+      !targetRoleId &&
+      !envRoleId &&
+      !DefaultEntraDirectoryClient.UUID_RE.test(this.requiredAppRole)
+    ) {
+      throw new Error(
+        `Failed to resolve Entra app role ID for '${this.requiredAppRole}'; refusing to deprovision without a role GUID`,
+      )
+    }
 
     return {
       exists: true,

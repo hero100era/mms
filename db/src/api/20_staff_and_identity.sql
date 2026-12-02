@@ -292,6 +292,8 @@ begin
     'iam.position.closed', 'success', 'app_user', p_user_id, v_unit, p_reason, '{}'::jsonb);
 
   if v_suspended_count > 0 then
+    perform private.assert_authority('hr.position.set');
+    perform private.set_change_context(p_reason);
     perform private.emit_event(
       'auth.user.suspended', 'success', 'app_user', p_user_id, v_unit, p_reason,
       jsonb_build_object('via', 'staff_position_close'));
@@ -432,6 +434,10 @@ declare
 begin
   if v_role not in ('int_surveyor', 'int_auditor', 'int_coordinator', 'int_manager', 'int_sysadmin') then
     raise exception 'insufficient_privilege' using errcode = '42501';
+  end if;
+  perform private.assert_not_break_glass('party.organization.responsible_office.set');
+  if v_role <> 'int_sysadmin' then
+    perform private.assert_authority('party.organization.responsible_office.set');
   end if;
 
   select * into v_org from party.organization where id = p_org_id for update;
@@ -1061,6 +1067,10 @@ begin
     jsonb_build_object('email', lower(p_email), 'kind', 'external')
   );
 
+  if coalesce(private.claim('role'), '') <> 'int_sysadmin' then
+    perform private.assert_authority('iam.external_user.create');
+  end if;
+  perform private.set_change_context(p_reason);
   perform private.emit_event(
     'auth.invite.created', 'success', 'app_user', v_user_id, null, p_reason,
     jsonb_build_object('expires_at', v_expires)
@@ -1149,6 +1159,29 @@ as $$
   select u.id, u.email, u.display_name, u.status, u.created_at, u.email_verified_at
     from iam.app_user u
    where u.kind = 'external'
+     and (
+       private.caller_role() in ('mms_owner', 'migrator', 'postgres')
+       or coalesce(private.active_role(), '') = 'int_sysadmin'
+       or (
+         coalesce(private.active_role(), '') = 'int_coordinator'
+         and (
+           u.created_by = private.uid()
+           or exists (
+             select 1
+               from iam.org_membership m
+               join party.organization o on o.id = m.org_id
+              where m.user_id = u.id
+                and m.revoked_at is null
+                and m.valid @> now()
+                and (
+                  o.responsible_office_unit_id is null
+                  or o.responsible_office_unit_id = any (private.my_units())
+                  or o.responsible_office_unit_id = any (private.my_offices())
+                )
+           )
+         )
+       )
+     )
    order by u.created_at desc;
 $$;
 

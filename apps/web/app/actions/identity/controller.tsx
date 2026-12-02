@@ -16,6 +16,9 @@ export default createController(routes.identity, {
   actions: {
     async linkInvite(context) {
       let token = context.params.token
+      if (!token || !validateToken(token)) {
+        return new Response('Invalid token', { status: 400 })
+      }
       let resolved = resolveOAuthProvider(context, context.params.provider)
       if ('errorResponse' in resolved) {
         return resolved.errorResponse

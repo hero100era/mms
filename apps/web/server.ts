@@ -2,11 +2,14 @@ import * as http from 'node:http'
 import { createRequestListener } from 'remix/node-fetch-server'
 
 import { assertDevAuthAllowed } from './app/auth/dev-stub.ts'
-import { startBreakGlassDrillScheduler, stopBreakGlassDrillScheduler } from './app/jobs/break-glass-alerts.ts'
-import { startEntraSyncScheduler, stopEntraSyncScheduler } from './app/jobs/entra-sync.ts'
-import { startMalwareScanScheduler, stopMalwareScanScheduler } from './app/jobs/malware-scanner.ts'
-import { startQuarantineSweepScheduler, stopQuarantineSweepScheduler } from './app/jobs/quarantine-sweep.ts'
-import { startOutboxPoller, stopOutboxPoller } from './app/jobs/poller.ts'
+import {
+  drainBreakGlassDrillScheduler,
+  startBreakGlassDrillScheduler,
+} from './app/jobs/break-glass-alerts.ts'
+import { drainEntraSyncScheduler, startEntraSyncScheduler } from './app/jobs/entra-sync.ts'
+import { drainMalwareScanScheduler, startMalwareScanScheduler } from './app/jobs/malware-scanner.ts'
+import { drainQuarantineSweepScheduler, startQuarantineSweepScheduler } from './app/jobs/quarantine-sweep.ts'
+import { drainOutboxPoller, startOutboxPoller } from './app/jobs/poller.ts'
 import { assertPlan, runtimePlan } from './app/jobs/runtime.ts'
 import { closeGatewayPool } from './app/auth/gateway-client.ts'
 import { closeWorkerPool } from './app/jobs/worker-client.ts'
@@ -69,17 +72,12 @@ server.listen(port, host, () => {
 
 let shuttingDown = false
 
-function shutdown() {
+async function shutdown() {
   if (shuttingDown) {
     return
   }
 
   shuttingDown = true
-  stopQuarantineSweepScheduler()
-  stopMalwareScanScheduler()
-  stopEntraSyncScheduler()
-  stopBreakGlassDrillScheduler()
-  stopOutboxPoller()
 
   let forceTimer = setTimeout(() => {
     server.closeAllConnections()
@@ -87,13 +85,27 @@ function shutdown() {
   }, 10_000)
   forceTimer.unref()
 
-  server.close(() => {
-    Promise.allSettled([closeWorkerPool(), closeGatewayPool()]).finally(() => {
-      clearTimeout(forceTimer)
-      process.exit(0)
-    })
+  let httpClosed = new Promise<void>((resolve) => {
+    server.close(() => resolve())
+    server.closeIdleConnections()
   })
-  server.closeIdleConnections()
+
+  await Promise.allSettled([
+    httpClosed,
+    ...(plan.jobs
+      ? [
+          drainQuarantineSweepScheduler(8_000),
+          drainMalwareScanScheduler(8_000),
+          drainEntraSyncScheduler(8_000),
+          drainBreakGlassDrillScheduler(8_000),
+          drainOutboxPoller(8_000),
+        ]
+      : []),
+  ])
+
+  await Promise.allSettled([closeWorkerPool(), closeGatewayPool()])
+  clearTimeout(forceTimer)
+  process.exit(0)
 }
 
 process.on('SIGINT', shutdown)

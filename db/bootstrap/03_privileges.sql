@@ -26,6 +26,9 @@ grant usage on schema api, private to
 grant usage on schema core, party, fleet, survey to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_finance, int_sysadmin;
+grant usage on schema qual to
+  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_finance, int_sysadmin;
 
 grant usage on schema audit_trail to
   int_compliance, int_sysadmin, int_manager, audit_sealer, worker;

@@ -232,7 +232,7 @@ select throws_ok(
 update iam.app_user set status = 'deactivated' where email = 'ext2@example.com';
 select throws_ok(
   $$select auth.set_password(
-      (select payload ->> 'token' from core.outbox where payload ->> 'email' = 'ext2@example.com' limit 1),
+      (select (job -> 'payload') ->> 'token' from _worker_fail_job),
       '$argon2id$v=19$m=19456,t=2,p=1$mocknonce$mockhashvalue1234567890'
     )$$,
   '42501', 'user_inactive', 'deactivated external user cannot set password'

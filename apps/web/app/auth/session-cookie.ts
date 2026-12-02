@@ -10,7 +10,12 @@ let devSessionSecret: string | undefined
 
 function sessionSecret(): string {
   let secret = process.env.MMS_SESSION_SECRET
-  if (secret) return secret
+  if (secret) {
+    if (process.env.NODE_ENV === 'production' && secret.length < 32) {
+      throw new Error('MMS_SESSION_SECRET must be at least 32 characters in production')
+    }
+    return secret
+  }
   if (process.env.NODE_ENV === 'production') {
     throw new Error('MMS_SESSION_SECRET is required in production')
   }

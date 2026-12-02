@@ -88,6 +88,26 @@ export async function dbUploadMarkVerdict(params: {
   )
 }
 
+export async function dbUploadMarkVerdictByPath(params: {
+  quarantinePath: string
+  state: 'pending_scan' | 'clean' | 'infected' | 'error' | 'abandoned'
+  engine: string
+  threatName?: string | null
+  documentVersionId?: string | null
+}): Promise<void> {
+  let pool = getWorkerPool()
+  await pool.query(
+    `select private.upload_mark_verdict_by_path($1, $2, $3, $4, $5)`,
+    [
+      params.quarantinePath,
+      params.state,
+      params.engine,
+      params.threatName ?? null,
+      params.documentVersionId ?? null,
+    ],
+  )
+}
+
 export async function recordMalwareScanRun(params: {
   versionId?: string
   documentId?: string

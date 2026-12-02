@@ -21,10 +21,12 @@ export class ClamAvScannerClient implements MalwareScannerClient {
 
   constructor(options?: ClamAvScannerOptions) {
     this.host = options?.host ?? process.env.CLAMAV_HOST ?? '127.0.0.1'
-    this.port = options?.port ?? Number.parseInt(process.env.CLAMAV_PORT ?? '3310', 10)
-    this.timeoutMs = options?.timeoutMs ?? Number.parseInt(process.env.CLAMAV_TIMEOUT_MS ?? '30000', 10)
-    let requestedChunkSize = options?.chunkSize ?? 4096
-    this.chunkSize = Number.isFinite(requestedChunkSize) && requestedChunkSize > 0 ? Math.floor(requestedChunkSize) : 4096
+    let rawPort = options?.port ?? Number.parseInt(process.env.CLAMAV_PORT ?? '3310', 10)
+    this.port = Number.isInteger(rawPort) && rawPort > 0 && rawPort <= 65535 ? rawPort : 3310
+    let rawTimeout = options?.timeoutMs ?? Number.parseInt(process.env.CLAMAV_TIMEOUT_MS ?? '30000', 10)
+    this.timeoutMs = Number.isFinite(rawTimeout) && rawTimeout > 0 ? Math.floor(rawTimeout) : 30000
+    let requestedChunkSize = options?.chunkSize ?? 65536
+    this.chunkSize = Number.isFinite(requestedChunkSize) && requestedChunkSize > 0 ? Math.floor(requestedChunkSize) : 65536
   }
 
   async scanBuffer(buffer: Buffer, fileName: string): Promise<MalwareScanResult> {
@@ -134,7 +136,7 @@ export class ClamAvScannerClient implements MalwareScannerClient {
 
           let offset = 0
           let pump = () => {
-            while (offset < buffer.length && !isDone) {
+            while (offset < buffer.length && !isDone && socket.writable && !socket.destroyed) {
               let nextOffset = Math.min(offset + this.chunkSize, buffer.length)
               let chunk = buffer.subarray(offset, nextOffset)
               let lenBuf = Buffer.alloc(4)
@@ -146,7 +148,7 @@ export class ClamAvScannerClient implements MalwareScannerClient {
                 return
               }
             }
-            if (!isDone) {
+            if (!isDone && socket.writable && !socket.destroyed) {
               let endBuf = Buffer.alloc(4)
               endBuf.writeUInt32BE(0, 0)
               socket.write(endBuf)

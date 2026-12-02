@@ -48,6 +48,9 @@ export default createController(routes.mfa, {
       let auth = requireAuth(context)
       let returnTo = safeReturnTo(context.url.searchParams.get('returnTo'))
       let status = await totpStatus(auth.userId)
+      if (!status) {
+        return forbiddenResponse(context, 'External authentication required')
+      }
       // An external user with no credential yet cannot pass a challenge, so send
       // them to enrolment instead of showing a form they can never satisfy.
       if (!status.enrolled) return redirect(`${routes.mfa.enrol.href()}?returnTo=${encodeURIComponent(returnTo)}`)
@@ -109,6 +112,9 @@ export default createController(routes.mfa, {
       // Prevent MFA bypass / TOTP secret overwrite: an already-enrolled user must
       // complete MFA and fresh step-up before re-enrolling a new authenticator.
       let status = await totpStatus(auth.userId)
+      if (!status) {
+        return forbiddenResponse(context, 'External authentication required')
+      }
       if (status.enrolled) {
         if (!auth.mfaVerifiedAt) {
           return redirect(routes.mfa.challenge.href())
@@ -142,6 +148,9 @@ export default createController(routes.mfa, {
       let pending = session.get('totpEnrol') as { secret: string; userId: string } | undefined
 
       let status = await totpStatus(auth.userId)
+      if (!status) {
+        return forbiddenResponse(context, 'External authentication required')
+      }
       if (status.enrolled) {
         if (!auth.mfaVerifiedAt) {
           return redirect(routes.mfa.challenge.href())
@@ -303,7 +312,6 @@ export default createController(routes.mfa, {
         console.warn('auth.step_up_throttled', {
           userId: auth.userId,
           ip,
-          sessionId: session.id,
           retryAfter,
         })
         return render(
@@ -355,7 +363,7 @@ export default createController(routes.mfa, {
     async stepUpOAuth(context) {
       let auth = requireAuth(context)
       if (auth.kind !== 'external') return forbiddenResponse(context, 'External authentication required')
-      let resolved = resolveOAuthProvider(context, context.params.provider)
+      let resolved = resolveOAuthProvider(context, context.params.provider, { stepUp: true })
       if ('errorResponse' in resolved) {
         return resolved.errorResponse
       }

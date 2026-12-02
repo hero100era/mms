@@ -18,6 +18,16 @@ import {
 } from '../validation.ts'
 import { loadSurveyDetail, loadSurveyFormLookups } from './loaders.ts'
 
+function parseScheduleDateTime(raw: string): Date {
+  // Bare datetime-local strings (YYYY-MM-DDTHH:MM[:SS]) carry no timezone; interpret
+  // them consistently as UTC instead of the server process's local timezone.
+  let trimmed = raw.trim()
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(trimmed)) {
+    return new Date(`${trimmed}Z`)
+  }
+  return new Date(trimmed)
+}
+
 export default createController(routes.requests, {
   actions: {
     async index(context) {
@@ -165,13 +175,13 @@ export default createController(routes.requests, {
         }
 
         let arrivalDate = rawEstimatedArrival
-          ? new Date(rawEstimatedArrival)
+          ? parseScheduleDateTime(rawEstimatedArrival)
           : new Date(Date.now() + 7 * 86400000)
         if (Number.isNaN(arrivalDate.getTime())) {
           throw new ValidationError({ estimated_arrival: 'Estimated arrival must be a valid date/time' })
         }
         let departureDate = rawEstimatedDeparture
-          ? new Date(rawEstimatedDeparture)
+          ? parseScheduleDateTime(rawEstimatedDeparture)
           : new Date(Date.now() + 10 * 86400000)
         if (Number.isNaN(departureDate.getTime())) {
           throw new ValidationError({ estimated_departure: 'Estimated departure must be a valid date/time' })
@@ -210,10 +220,17 @@ export default createController(routes.requests, {
         })
 
         if (submitAction === 'submit') {
-          await client.rpc('survey_request_submit', {
-            p_id: newId,
-            p_reason: 'Initial submission for station triage',
-          })
+          try {
+            await client.rpc('survey_request_submit', {
+              p_id: newId,
+              p_reason: 'Initial submission for station triage',
+            })
+          } catch (submitError: any) {
+            if (isJsonOrProblemRequest(context.request)) {
+              return actionProblemResponse(context, submitError)
+            }
+            return redirect(`${routes.requests.detail.href({ id: newId })}?submitError=1`)
+          }
         }
 
         return redirect(routes.requests.detail.href({ id: newId }))
@@ -298,6 +315,11 @@ export default createController(routes.requests, {
         return new Response('Not Found', { status: 404 })
       }
 
+      let submitError =
+        context.url?.searchParams.get('submitError') === '1'
+          ? 'Draft request was saved, but automatic submission failed. Please review and submit it below.'
+          : undefined
+
       return render(
         context,
         <SurveyDetailPage
@@ -307,6 +329,7 @@ export default createController(routes.requests, {
           documents={detail.documents}
           versions={detail.versions}
           auditEvents={detail.auditEvents}
+          error={submitError}
         />,
       )
     },

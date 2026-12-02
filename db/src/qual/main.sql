@@ -52,7 +52,11 @@ create table qual.staff_qualification (
     (revoked_at is null) = (revoked_by is null)
     and (revoked_at is null) = (revoke_reason is null)
   ),
+  constraint staff_qualification_valid_bounds_ck check (
+    isempty(valid) or (lower_inc(valid) and not upper_inc(valid))
+  ),
   constraint staff_qualification_ex exclude using gist (user_id with =, qualification_code with =, valid with &&)
+    where (revoked_at is null)
 );
 create index staff_qualification_user_ix on qual.staff_qualification (user_id);
 create index staff_qualification_code_ix on qual.staff_qualification (qualification_code);
@@ -95,10 +99,6 @@ create policy staff_qualification_report_read on qual.staff_qualification
 create policy staff_qualification_admin_read on qual.staff_qualification
   for select to int_hr, int_compliance, int_sysadmin
   using (true);
-
-grant usage on schema qual to
-  authenticator, web_anon, ext_user, int_viewer, int_surveyor, int_auditor,
-  int_coordinator, int_manager, int_compliance, int_hr, int_finance, int_sysadmin;
 
 grant select on qual.qualification to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,

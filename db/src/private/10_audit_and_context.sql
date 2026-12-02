@@ -71,14 +71,14 @@ language plpgsql
 security definer
 set search_path = ''
 as $$
-declare
-  v_max_sealed xid8;
 begin
   if tg_op = 'DELETE'
      and current_setting('mms.retention_purge_allowed', true) = 'true'
      and private.caller_role() in ('audit_sealer', 'worker', 'int_sysadmin', 'mms_owner', 'migrator', 'postgres') then
-    select max(to_xid) into v_max_sealed from audit_trail.seal;
-    if v_max_sealed is not null and old.tx_id < v_max_sealed then
+    if exists (
+      select 1 from audit_trail.seal s
+       where old.tx_id >= s.from_xid and old.tx_id < s.to_xid
+    ) then
       return old;
     end if;
   end if;
@@ -92,14 +92,14 @@ language plpgsql
 security definer
 set search_path = ''
 as $$
-declare
-  v_max_sealed xid8;
 begin
   if tg_op = 'DELETE'
      and current_setting('mms.retention_purge_allowed', true) = 'true'
      and private.caller_role() in ('audit_sealer', 'worker', 'int_sysadmin', 'mms_owner', 'migrator', 'postgres') then
-    select max(to_xid) into v_max_sealed from audit_trail.seal;
-    if v_max_sealed is not null and old.tx_id < v_max_sealed then
+    if exists (
+      select 1 from audit_trail.seal s
+       where old.tx_id >= s.from_xid and old.tx_id < s.to_xid
+    ) then
       return old;
     end if;
   end if;
@@ -161,6 +161,9 @@ begin
     end if;
     if old.key_status = 'active' and new.key_status not in ('active', 'shredded') then
       raise exception 'crypto_shred_key status can only transition to shredded';
+    end if;
+    if new.key_status = 'shredded' and new.encrypted_key not like 'SHREDDED_ZEROIZED_%' then
+      raise exception 'shredded key material must be zeroized';
     end if;
     return new;
   end if;

@@ -7,7 +7,7 @@
     "allowPackages": ["remix"],
     "mounts": {
       "app": "app",
-      "vendor": "../node_modules"
+      "vendor": "../../node_modules"
     }
   }
 }

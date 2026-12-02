@@ -299,6 +299,14 @@ const entraSyncScheduler = createScheduler({
 export function startEntraSyncScheduler(intervalMs = 24 * 60 * 60 * 1000): void {
   // Gracefully skip in dev/test if Entra credentials are not configured and no mock client set
   if (!process.env.MMS_ENTRA_CLIENT_SECRET && !hasCustomEntraDirectoryClient()) {
+    if (
+      process.env.NODE_ENV === 'production' &&
+      (process.env.MMS_ENTRA_CLIENT_ID || process.env.MMS_ENTRA_TENANT_ID)
+    ) {
+      throw new Error(
+        'MMS_ENTRA_CLIENT_SECRET is required in production when Entra integration is configured',
+      )
+    }
     return
   }
   entraIntervalMs = intervalMs

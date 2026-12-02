@@ -84,7 +84,11 @@ export async function verifyAuditSeals(
   let verifyLiveDb = options.verifyLiveDatabase ?? true
 
   let client = await pool.connect()
+  let inTx = false
   try {
+    await client.query('BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+    inTx = true
+
     let query = `
       SELECT id::text, sealed_at, sealed_by, from_xid::text, to_xid::text,
              change_log_count, event_count, batch_hash, prev_seal_hash,
@@ -125,9 +129,27 @@ export async function verifyAuditSeals(
     let allErrors: VerificationError[] = []
     let sealDetails: SealVerificationDetail[] = []
 
+    let tablePolicyMap = new Map<string, string>()
+    let eventTypeMap = new Map<string, string>()
+    if (verifyLiveDb && seals.length > 0) {
+      let policyRes = await client.query<{ schema_name: string; table_name: string; retention_class: string }>(
+        'SELECT schema_name, table_name, retention_class FROM audit_trail.table_retention_policy',
+      )
+      for (let row of policyRes.rows) {
+        tablePolicyMap.set(`${row.schema_name}.${row.table_name}`, row.retention_class)
+      }
+      let evTypeRes = await client.query<{ code: string; retention_class: string }>(
+        'SELECT code, retention_class FROM audit_trail.event_type',
+      )
+      for (let row of evTypeRes.rows) {
+        eventTypeMap.set(row.code, row.retention_class)
+      }
+    }
+
     for (let index = 0; index < seals.length; index++) {
       let seal = seals[index]
       let sealErrors: VerificationError[] = []
+      let parsedArtifact: ReturnType<typeof parseSealArtifact> | undefined
 
       // 1. Verify Hash Chain Continuity
       if (index === 0) {
@@ -216,17 +238,17 @@ export async function verifyAuditSeals(
         // must satisfy -- and carries its own canonical batch-hash check -- so
         // "canonical" means one thing in this codebase rather than two that agree.
         try {
-          let parsed = parseSealArtifact(wormContent)
-          let manifest = parsed.manifest
+          parsedArtifact = parseSealArtifact(wormContent)
+          let manifest = parsedArtifact.manifest
 
           let expectedRecords = seal.change_log_count + seal.event_count
-          if (parsed.records.length !== expectedRecords) {
+          if (parsedArtifact.records.length !== expectedRecords) {
             sealErrors.push({
               sealId: seal.id,
               kind: 'RECORD_COUNT_MISMATCH',
-              message: `Record count (${parsed.records.length}) does not match seal counts (${expectedRecords})`,
+              message: `Record count (${parsedArtifact.records.length}) does not match seal counts (${expectedRecords})`,
               expected: String(expectedRecords),
-              actual: String(parsed.records.length),
+              actual: String(parsedArtifact.records.length),
             })
           }
 
@@ -247,13 +269,18 @@ export async function verifyAuditSeals(
             })
           }
 
-          if (manifest.sealed_at && Math.abs(new Date(manifest.sealed_at).getTime() - seal.sealed_at.getTime()) > 1000) {
+          let manifestSealedMs = manifest.sealed_at ? new Date(manifest.sealed_at).getTime() : Number.NaN
+          if (
+            !manifest.sealed_at ||
+            Number.isNaN(manifestSealedMs) ||
+            Math.abs(manifestSealedMs - seal.sealed_at.getTime()) > 1000
+          ) {
             sealErrors.push({
               sealId: seal.id,
               kind: 'MANIFEST_CORRUPTED',
-              message: `WORM manifest sealed_at does not match audit_trail.seal.sealed_at`,
+              message: `WORM manifest sealed_at is missing or does not match audit_trail.seal.sealed_at`,
               expected: seal.sealed_at.toISOString(),
-              actual: manifest.sealed_at,
+              actual: String(manifest.sealed_at ?? ''),
             })
           }
 
@@ -298,24 +325,21 @@ export async function verifyAuditSeals(
 
       }
 
-      // 3. Verify Against Live Database Rows (if requested and not yet retention-purged)
-      let isPurgedByRetention = false
+      // 3. Verify Against Live Database Rows (including partial retention purges)
+      let overlappingPurges: Array<{ retention_class: string; cutoff_time: Date | string }> = []
       if (verifyLiveDb) {
-        let purgeRes = await client.query<{ pruned: boolean }>(
-          `SELECT EXISTS (
-             SELECT 1
-               FROM audit_trail.retention_purge_run
-              WHERE status = 'completed'
-                AND max_sealed_xid >= $1::xid8
-                AND cutoff_time >= $2::timestamptz
-                AND (change_log_purged_count > 0 OR event_purged_count > 0)
-           ) AS pruned`,
-          [seal.to_xid, seal.sealed_at.toISOString()],
+        let purgeRes = await client.query<{ retention_class: string; cutoff_time: Date | string }>(
+          `SELECT retention_class, cutoff_time
+             FROM audit_trail.retention_purge_run
+            WHERE status = 'completed'
+              AND max_sealed_xid >= $1::xid8
+              AND (change_log_purged_count > 0 OR event_purged_count > 0)`,
+          [seal.to_xid],
         )
-        isPurgedByRetention = Boolean(purgeRes.rows[0]?.pruned)
+        overlappingPurges = purgeRes.rows
       }
 
-      if (verifyLiveDb && !isPurgedByRetention) {
+      if (verifyLiveDb && overlappingPurges.length === 0) {
         let dbChangeLogRes = await client.query<Record<string, unknown>>(
           `SELECT ${selectList('change_log')}
            FROM audit_trail.change_log
@@ -370,6 +394,74 @@ export async function verifyAuditSeals(
             expected: seal.batch_hash,
             actual: dbBatchHash,
           })
+        }
+      } else if (verifyLiveDb && overlappingPurges.length > 0 && parsedArtifact) {
+        let dbChangeLogRes = await client.query<Record<string, unknown>>(
+          `SELECT ${selectList('change_log')}
+           FROM audit_trail.change_log
+           WHERE tx_id >= $1::xid8 AND tx_id < $2::xid8
+           ORDER BY ${orderBy()}`,
+          [seal.from_xid, seal.to_xid],
+        )
+        let dbEventRes = await client.query<Record<string, unknown>>(
+          `SELECT ${selectList('event')}
+           FROM audit_trail.event
+           WHERE tx_id >= $1::xid8 AND tx_id < $2::xid8
+           ORDER BY ${orderBy()}`,
+          [seal.from_xid, seal.to_xid],
+        )
+        let liveChangeLines = new Set(dbChangeLogRes.rows.map((r) => runLine({ table: 'change_log', data: r })))
+        let liveEventLines = new Set(dbEventRes.rows.map((r) => runLine({ table: 'event', data: r })))
+        let wormChangeLines = new Set<string>()
+        let wormEventLines = new Set<string>()
+
+        for (let rec of parsedArtifact.records) {
+          let canonical = runLine(rec)
+          if (rec.table === 'change_log') wormChangeLines.add(canonical)
+          else wormEventLines.add(canonical)
+
+          let cls =
+            rec.table === 'change_log'
+              ? tablePolicyMap.get(`${String(rec.data.schema_name ?? '')}.${String(rec.data.table_name ?? '')}`) ??
+                'RC-5'
+              : eventTypeMap.get(String(rec.data.event_type ?? ''))
+          let occurredMs = new Date(String(rec.data.occurred_at ?? 0)).getTime()
+          let purgeEligible =
+            Boolean(cls) &&
+            overlappingPurges.some(
+              (pr) => pr.retention_class === cls && occurredMs < new Date(pr.cutoff_time).getTime(),
+            )
+          if (!purgeEligible) {
+            let liveSet = rec.table === 'change_log' ? liveChangeLines : liveEventLines
+            if (!liveSet.has(canonical)) {
+              sealErrors.push({
+                sealId: seal.id,
+                kind: 'DATABASE_DIVERGENCE',
+                message: `Non-purged sealed ${rec.table} record missing or modified in live database`,
+              })
+              break
+            }
+          }
+        }
+        for (let line of liveChangeLines) {
+          if (!wormChangeLines.has(line)) {
+            sealErrors.push({
+              sealId: seal.id,
+              kind: 'DATABASE_DIVERGENCE',
+              message: `Live database change_log contains unsealed or tampered record inside seal horizon`,
+            })
+            break
+          }
+        }
+        for (let line of liveEventLines) {
+          if (!wormEventLines.has(line)) {
+            sealErrors.push({
+              sealId: seal.id,
+              kind: 'DATABASE_DIVERGENCE',
+              message: `Live database event contains unsealed or tampered record inside seal horizon`,
+            })
+            break
+          }
         }
       }
 
@@ -433,6 +525,9 @@ export async function verifyAuditSeals(
       residualRiskNote: RESIDUAL_RISK_NOTE,
     }
   } finally {
+    if (inTx) {
+      await client.query('COMMIT').catch(() => {})
+    }
     client.release()
   }
 }

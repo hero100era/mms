@@ -92,9 +92,22 @@ declare
   v_status text;
   v_token text;
   v_expires timestamptz;
+  v_recent_user int;
+  v_recent_ip int;
 begin
   if p_email is null or btrim(p_email) = '' or p_email not like '%@%' or p_email like '% %' then
     return;
+  end if;
+
+  if p_client_ip is not null then
+    select count(*) into v_recent_ip
+      from audit_trail.event
+     where event_type = 'auth.password.reset_requested'
+       and occurred_at > now() - interval '15 minutes'
+       and client_ip = p_client_ip;
+    if v_recent_ip >= 20 then
+      return;
+    end if;
   end if;
 
   select id, display_name, status
@@ -104,6 +117,15 @@ begin
      and kind = 'external';
 
   if v_user_id is null or v_status not in ('invited', 'active') then
+    return;
+  end if;
+
+  select count(*) into v_recent_user
+    from audit_trail.event
+   where event_type = 'auth.password.reset_requested'
+     and occurred_at > now() - interval '15 minutes'
+     and subject_id = v_user_id;
+  if v_recent_user >= 5 then
     return;
   end if;
 
@@ -151,7 +173,6 @@ set search_path = ''
 as $$
 declare
   v_user uuid;
-  v_session_user uuid;
   v_consumed jsonb;
   v_status text;
   v_email text;
@@ -160,29 +181,19 @@ begin
   if p_hash is null or length(p_hash) < 20 then
     raise exception 'invalid_password_hash' using errcode = '22023';
   end if;
-  if p_credential ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
-    select user_id into v_session_user
-      from iam.session
-     where id = p_credential::uuid
-       and revoked_at is null
-       and idle_expires_at > now()
-       and expires_at > now();
-    if v_session_user is null then
-      raise exception 'session_not_found' using errcode = '42501';
-    end if;
-    v_user := v_session_user;
-  else
-    v_consumed := auth.token_consume('password_reset', p_credential);
-    if v_consumed is not null then
-      v_is_reset := true;
-    else
-      v_consumed := auth.token_consume('invite', p_credential);
-    end if;
-    if v_consumed is null then
-      raise exception 'invalid_token' using errcode = '42501';
-    end if;
-    v_user := (v_consumed ->> 'user_id')::uuid;
+  if p_credential is null or p_credential !~ '^[0-9a-f]{64}$' then
+    raise exception 'invalid_token' using errcode = '42501';
   end if;
+  v_consumed := auth.token_consume('password_reset', p_credential);
+  if v_consumed is not null then
+    v_is_reset := true;
+  else
+    v_consumed := auth.token_consume('invite', p_credential);
+  end if;
+  if v_consumed is null then
+    raise exception 'invalid_token' using errcode = '42501';
+  end if;
+  v_user := (v_consumed ->> 'user_id')::uuid;
   select status, email into v_status, v_email from iam.app_user where id = v_user and kind = 'external';
   if not found then
     raise exception 'external_user_required' using errcode = '42501';
@@ -206,6 +217,47 @@ begin
   end if;
   update iam.session
      set revoked_at = now(), revoke_reason = case when v_is_reset then 'password_reset' else 'password_changed' end
+   where user_id = v_user and revoked_at is null;
+  return jsonb_build_object('user_id', v_user, 'email', v_email);
+end;
+$$;
+
+create function auth.change_password(p_sid uuid, p_hash text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_user uuid;
+  v_status text;
+  v_email text;
+begin
+  if p_hash is null or length(p_hash) < 20 then
+    raise exception 'invalid_password_hash' using errcode = '22023';
+  end if;
+  select user_id into v_user
+    from iam.session
+   where id = p_sid
+     and revoked_at is null
+     and idle_expires_at > now()
+     and expires_at > now();
+  if v_user is null then
+    raise exception 'session_not_found' using errcode = '42501';
+  end if;
+  select status, email into v_status, v_email from iam.app_user where id = v_user and kind = 'external';
+  if not found then
+    raise exception 'external_user_required' using errcode = '42501';
+  end if;
+  if v_status <> 'active' then
+    raise exception 'user_inactive' using errcode = '42501';
+  end if;
+  insert into iam.password_credential (user_id, hash)
+  values (v_user, p_hash)
+  on conflict (user_id) do update set hash = excluded.hash, set_at = now();
+  perform auth.log_event('auth.password.set', 'success', v_user, jsonb_build_object('method', 'password'));
+  update iam.session
+     set revoked_at = now(), revoke_reason = 'password_changed'
    where user_id = v_user and revoked_at is null;
   return jsonb_build_object('user_id', v_user, 'email', v_email);
 end;
@@ -417,6 +469,61 @@ security definer
 set search_path = ''
 as $$
   select private.emit_event(p_event_type, p_outcome, 'user', p_subject_id, null, null, p_detail);
+$$;
+
+create function auth.upload_get_state(p_upload_id uuid)
+returns table (
+  id uuid,
+  entity_type text,
+  entity_id uuid,
+  doc_type text,
+  file_name text,
+  quarantine_path text,
+  upload_state text,
+  created_by uuid
+)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  return query
+  select u.id, u.entity_type, u.entity_id, u.doc_type, u.file_name,
+         u.quarantine_path, u.upload_state, u.created_by
+    from core.upload u
+   where u.id = p_upload_id;
+end;
+$$;
+
+create function auth.upload_mark_uploaded(
+  p_upload_id uuid,
+  p_sha256 bytea,
+  p_byte_size bigint,
+  p_mime_type text
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_rows integer;
+begin
+  update core.upload
+     set upload_state = 'uploaded',
+         sha256 = p_sha256,
+         byte_size = p_byte_size,
+         mime_type = p_mime_type,
+         updated_at = clock_timestamp(),
+         updated_by = coalesce(created_by, updated_by)
+   where id = p_upload_id
+     and upload_state = 'prepared';
+
+  get diagnostics v_rows = row_count;
+  if v_rows <> 1 then
+    raise exception 'upload_not_found_or_invalid_state' using errcode = '42501';
+  end if;
+end;
 $$;
 
 revoke all on schema auth from public;

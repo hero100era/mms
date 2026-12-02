@@ -74,6 +74,10 @@ export function googleProvider(): OAuthProvider<GoogleClaims, 'google'> {
   return client.provider()
 }
 
+export function googleStepUpProvider(): OAuthProvider<GoogleClaims, 'google'> {
+  return client.stepUpProvider()
+}
+
 export function validateGoogleIdToken(
   idToken: string,
   config: GoogleConfig,

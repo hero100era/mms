@@ -2,10 +2,9 @@ import type { AnyRequestContext } from '../context.ts'
 import { getPgrst, requireAuth } from '../context.ts'
 import { getAppBaseUrl } from '../../auth/entra.ts'
 import {
-  dbUploadGetForFinalize,
-  dbUploadMarkUploaded,
-  dbUploadPrepare,
-} from '../../storage/upload-repository.ts'
+  gatewayUploadGetState,
+  gatewayUploadMarkUploaded,
+} from '../../auth/service.ts'
 import {
   MAX_UPLOAD_BYTES,
   prepareQuarantineUpload,
@@ -69,16 +68,16 @@ export async function handlePrepare(context: AnyRequestContext): Promise<Respons
     baseUrl: getAppBaseUrl(),
   })
 
+  let client = getPgrst(context)
   try {
-    await dbUploadPrepare({
-      uploadId: result.uploadId,
-      entityType,
-      entityId,
-      docType,
-      fileName,
-      quarantinePath: result.quarantinePath,
-      expiresAt: result.expiresAt,
-      createdBy: auth.userId,
+    await client.rpc('upload_prepare', {
+      p_upload_id: result.uploadId,
+      p_entity_type: entityType,
+      p_entity_id: entityId,
+      p_doc_type: docType,
+      p_file_name: fileName,
+      p_quarantine_path: result.quarantinePath,
+      p_expires_at: result.expiresAt,
     })
   } catch (uploadErr) {
     return actionProblemResponse(context, uploadErr, {
@@ -163,7 +162,7 @@ export async function handleQuarantine(context: AnyRequestContext): Promise<Resp
   }
 
   try {
-    let existingUpload = await dbUploadGetForFinalize(uploadId)
+    let existingUpload = await gatewayUploadGetState(uploadId)
     if (existingUpload && existingUpload.upload_state !== 'prepared') {
       return actionProblemResponse(context, new Error('upload_already_submitted'), {
         status: 409,
@@ -219,7 +218,7 @@ export async function handleQuarantine(context: AnyRequestContext): Promise<Resp
   }
 
   try {
-    await dbUploadMarkUploaded({
+    await gatewayUploadMarkUploaded({
       uploadId,
       sha256Hex: streamResult.sha256Hex,
       byteSize: streamResult.byteSize,

@@ -32,6 +32,7 @@ as $$
     from iam.login_attempt a
    where a.at > now() - p_window
      and a.outcome = 'failure'
+     and coalesce(a.reason, '') <> 'throttled'
      and (a.login_name = lower(p_login_name) or a.client_ip = p_ip);
 $$;
 
@@ -53,11 +54,12 @@ begin
   insert into iam.login_attempt (login_name, client_ip, outcome, reason)
   values (lower(p_login_name), p_ip, p_outcome, p_reason);
 
-  if p_outcome = 'failure' then
+  if p_outcome = 'failure' and coalesce(p_reason, '') <> 'throttled' then
     select count(*) into v_count
       from iam.login_attempt a
      where a.at > now() - interval '15 minutes'
        and a.outcome = 'failure'
+       and coalesce(a.reason, '') <> 'throttled'
        and (a.login_name = lower(p_login_name) or a.client_ip = p_ip);
 
     if v_count = 5 then

@@ -72,6 +72,9 @@ function privateKeyFor(pem: string): KeyObject {
     return key
   }
   key = createPrivateKey(pem)
+  if (key.asymmetricKeyType !== 'ec' || key.asymmetricKeyDetails?.namedCurve !== 'prime256v1') {
+    throw new Error('MMS JWT signing key must be an EC P-256 (prime256v1) key')
+  }
   if (privateKeyCache.size >= PRIVATE_KEY_CACHE_MAX) {
     let oldest = privateKeyCache.keys().next().value
     if (oldest !== undefined) {
@@ -143,13 +146,29 @@ export function clearTokenSignerCaches(): void {
 function signingKey(): SigningKey {
   let pem = readPrivateKey()
   if (!pem) throw new Error('MMS_JWT_PRIVATE_KEY or MMS_JWT_PRIVATE_KEY_FILE is required')
-  return { kid: process.env.MMS_JWT_KID ?? 'mms-dev', pem }
+  let kid = process.env.MMS_JWT_KID
+  if (!kid) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('MMS_JWT_KID is required in production')
+    }
+    kid = 'mms-dev'
+  }
+  return { kid, pem }
 }
 
 function retainedKeys(): SigningKey[] {
   let keys: SigningKey[] = []
   let nextPem = process.env.MMS_JWT_NEXT_PRIVATE_KEY
-  if (nextPem) keys.push({ kid: process.env.MMS_JWT_NEXT_KID ?? 'mms-next', pem: nextPem })
+  if (nextPem) {
+    let nextKid = process.env.MMS_JWT_NEXT_KID
+    if (!nextKid) {
+      if (process.env.NODE_ENV === 'production') {
+        throw new Error('MMS_JWT_NEXT_KID is required when MMS_JWT_NEXT_PRIVATE_KEY is set in production')
+      }
+      nextKid = 'mms-next'
+    }
+    keys.push({ kid: nextKid, pem: nextPem })
+  }
   return keys
 }
 

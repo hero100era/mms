@@ -1171,6 +1171,265 @@ grant execute on function api.document_create_version(text, uuid, text, text, te
 grant execute on function api.document_version_promote(uuid, text) to
   int_surveyor, int_auditor, int_coordinator, int_manager,
   int_hr, int_finance, int_sysadmin, worker;
+create function api.upload_prepare(
+  p_upload_id uuid,
+  p_entity_type text,
+  p_entity_id uuid,
+  p_doc_type text,
+  p_file_name text,
+  p_quarantine_path text,
+  p_expires_at timestamptz
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  perform private.upload_prepare(
+    p_upload_id, p_entity_type, p_entity_id, p_doc_type,
+    p_file_name, p_quarantine_path, p_expires_at, private.uid()
+  );
+end;
+$$;
+
+create function api.upload_get_for_finalize(p_upload_id uuid)
+returns table (
+  id uuid,
+  entity_type text,
+  entity_id uuid,
+  doc_type text,
+  file_name text,
+  quarantine_path text,
+  upload_state text,
+  created_by uuid
+)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if private.uid() is null then
+    raise exception 'authentication_required' using errcode = '42501';
+  end if;
+
+  return query
+  select u.id, u.entity_type, u.entity_id, u.doc_type, u.file_name,
+         u.quarantine_path, u.upload_state, u.created_by
+    from core.upload u
+   where u.id = p_upload_id
+     and (u.created_by = private.uid() or private.active_role() = 'int_sysadmin');
+end;
+$$;
+
+create function api.upload_mark_uploaded(
+  p_upload_id uuid,
+  p_sha256 bytea,
+  p_byte_size bigint,
+  p_mime_type text
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_rows integer;
+begin
+  if private.uid() is null then
+    raise exception 'authentication_required' using errcode = '42501';
+  end if;
+
+  update core.upload
+     set upload_state = 'uploaded',
+         sha256 = p_sha256,
+         byte_size = p_byte_size,
+         mime_type = p_mime_type,
+         updated_at = clock_timestamp(),
+         updated_by = private.uid()
+   where id = p_upload_id
+     and upload_state = 'prepared'
+     and (created_by = private.uid() or private.active_role() = 'int_sysadmin');
+
+  get diagnostics v_rows = row_count;
+  if v_rows <> 1 then
+    raise exception 'upload_not_found_or_invalid_state' using errcode = '42501';
+  end if;
+end;
+$$;
+
+create function api.upload_claim_for_finalize(
+  p_upload_id uuid,
+  p_entity_type text,
+  p_entity_id uuid,
+  p_doc_type text,
+  p_quarantine_path text
+)
+returns table (
+  id uuid,
+  entity_type text,
+  entity_id uuid,
+  doc_type text,
+  file_name text,
+  quarantine_path text,
+  upload_state text,
+  created_by uuid
+)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if private.uid() is null then
+    raise exception 'authentication_required' using errcode = '42501';
+  end if;
+
+  return query
+  update core.upload u
+     set upload_state = 'finalizing',
+         updated_at = clock_timestamp(),
+         updated_by = private.uid()
+   where u.id = p_upload_id
+     and u.upload_state = 'uploaded'
+     and (u.created_by = private.uid() or private.active_role() = 'int_sysadmin')
+     and u.entity_type = p_entity_type
+     and u.entity_id = p_entity_id
+     and u.doc_type = p_doc_type
+     and u.quarantine_path = p_quarantine_path
+   returning u.id, u.entity_type, u.entity_id, u.doc_type, u.file_name,
+             u.quarantine_path, u.upload_state, u.created_by;
+end;
+$$;
+
+create function api.upload_release_finalize_claim(p_upload_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if private.uid() is null then
+    raise exception 'authentication_required' using errcode = '42501';
+  end if;
+
+  update core.upload
+     set upload_state = 'uploaded',
+         updated_at = clock_timestamp(),
+         updated_by = private.uid()
+   where id = p_upload_id
+     and upload_state = 'finalizing'
+     and (created_by = private.uid() or private.active_role() = 'int_sysadmin');
+end;
+$$;
+
+create function api.upload_mark_pending_scan(p_upload_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_rows integer;
+begin
+  if private.uid() is null then
+    raise exception 'authentication_required' using errcode = '42501';
+  end if;
+
+  update core.upload
+     set upload_state = 'pending_scan',
+         scanner_engine = 'pending',
+         updated_at = clock_timestamp(),
+         updated_by = private.uid()
+   where id = p_upload_id
+     and upload_state = 'finalizing'
+     and (created_by = private.uid() or private.active_role() = 'int_sysadmin');
+
+  get diagnostics v_rows = row_count;
+  if v_rows <> 1 then
+    raise exception 'upload_not_found_or_invalid_state' using errcode = '42501';
+  end if;
+end;
+$$;
+
+create function api.upload_enqueue_scan(p_version_id uuid)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_version core.document_version;
+  v_doc core.document;
+  v_req survey.survey_request;
+  v_role text := coalesce(private.active_role(), '');
+  v_job_id uuid;
+begin
+  if private.uid() is null then
+    raise exception 'authentication_required' using errcode = '42501';
+  end if;
+  if v_role in ('', 'int_viewer', 'int_compliance') then
+    raise exception 'insufficient_privilege' using errcode = '42501';
+  end if;
+
+  select * into v_version from core.document_version where id = p_version_id;
+  if not found then
+    raise exception 'version_not_found' using errcode = '22023';
+  end if;
+
+  select * into v_doc from core.document where id = v_version.document_id;
+  if not found then
+    raise exception 'document_not_found' using errcode = '22023';
+  end if;
+
+  if v_doc.entity_type = 'survey_request' then
+    select * into v_req from survey.survey_request where id = v_doc.entity_id;
+    if not found then
+      raise exception 'survey_request_not_found' using errcode = '22023';
+    end if;
+    if v_role = 'ext_user' then
+      if not (v_req.org_id = any (private.my_writable_org_ids())) then
+        raise exception 'unauthorized' using errcode = '42501';
+      end if;
+    elsif v_role <> 'int_sysadmin' then
+      perform private.assert_in_scope(v_req.office_unit_id);
+    end if;
+  end if;
+
+  insert into core.outbox (kind, payload, status, enqueued_by)
+  values (
+    'malware_scan',
+    jsonb_build_object('versionId', p_version_id),
+    'pending',
+    private.uid()
+  ) returning id into v_job_id;
+
+  return v_job_id;
+end;
+$$;
+
+revoke all on function api.upload_prepare(uuid, text, uuid, text, text, text, timestamptz) from public;
+revoke all on function api.upload_get_for_finalize(uuid) from public;
+revoke all on function api.upload_mark_uploaded(uuid, bytea, bigint, text) from public;
+revoke all on function api.upload_claim_for_finalize(uuid, text, uuid, text, text) from public;
+revoke all on function api.upload_release_finalize_claim(uuid) from public;
+revoke all on function api.upload_mark_pending_scan(uuid) from public;
+revoke all on function api.upload_enqueue_scan(uuid) from public;
+
+grant execute on function api.upload_prepare(uuid, text, uuid, text, text, text, timestamptz) to
+  ext_user, int_surveyor, int_coordinator, int_manager, int_sysadmin;
+grant execute on function api.upload_get_for_finalize(uuid) to
+  ext_user, int_surveyor, int_coordinator, int_manager, int_sysadmin;
+grant execute on function api.upload_mark_uploaded(uuid, bytea, bigint, text) to
+  ext_user, int_surveyor, int_coordinator, int_manager, int_sysadmin;
+grant execute on function api.upload_claim_for_finalize(uuid, text, uuid, text, text) to
+  ext_user, int_surveyor, int_coordinator, int_manager, int_sysadmin;
+grant execute on function api.upload_release_finalize_claim(uuid) to
+  ext_user, int_surveyor, int_coordinator, int_manager, int_sysadmin;
+grant execute on function api.upload_mark_pending_scan(uuid) to
+  ext_user, int_surveyor, int_coordinator, int_manager, int_sysadmin;
+grant execute on function api.upload_enqueue_scan(uuid) to
+  ext_user, int_surveyor, int_coordinator, int_manager, int_sysadmin;
+
 grant execute on function api.document_version_record_scan(uuid, text, text, text, text, jsonb) to
   int_sysadmin, worker;
 
@@ -1293,7 +1552,7 @@ begin
   if v_role not in ('int_surveyor', 'int_auditor', 'int_coordinator', 'int_manager') then
     raise exception 'insufficient_privilege' using errcode = '42501';
   end if;
-  perform private.assert_not_break_glass('certificate.issue');
+  perform private.assert_authority('certificate.issue');
 
   if not exists (select 1 from fleet.ship where id = p_ship_id) then
     raise exception 'ship_not_found' using errcode = '22023';
@@ -1401,7 +1660,7 @@ begin
   if v_role not in ('int_surveyor', 'int_auditor', 'int_coordinator', 'int_manager') then
     raise exception 'insufficient_privilege' using errcode = '42501';
   end if;
-  perform private.assert_not_break_glass('survey.job.assign');
+  perform private.assert_authority('fleet.survey_audit.create');
 
   if not exists (select 1 from fleet.ship where id = p_ship_id) then
     raise exception 'ship_not_found' using errcode = '22023';
@@ -1633,7 +1892,7 @@ begin
   if v_role not in ('int_surveyor', 'int_auditor', 'int_coordinator', 'int_manager') then
     raise exception 'insufficient_privilege' using errcode = '42501';
   end if;
-  perform private.assert_not_break_glass('survey.job.assign');
+  perform private.assert_authority('fleet.ship.create');
 
   if v_name = '' then
     raise exception 'ship_name_required' using errcode = '22023';
@@ -1836,7 +2095,7 @@ begin
   if v_role not in ('int_surveyor', 'int_auditor', 'int_coordinator', 'int_manager') then
     raise exception 'insufficient_privilege' using errcode = '42501';
   end if;
-  perform private.assert_not_break_glass('survey.job.assign');
+  perform private.assert_authority('fleet.ship.responsible_office.set');
 
   select * into v_ship from fleet.ship where id = p_ship_id for update;
   if not found then

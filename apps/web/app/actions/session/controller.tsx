@@ -99,7 +99,6 @@ export default createController(routes.session, {
       let ua = context.request.headers.get('user-agent') ?? 'unknown'
 
       if (await isThrottled(email, ip)) {
-        await recordAttempt(email, ip, 'failure', 'throttled')
         return render(
           context,
           <LoginPage
@@ -219,7 +218,14 @@ export default createController(routes.session, {
         return forbiddenResponse(context, 'Role is not assigned to this user')
       }
       let session = getSession(context)
-      await setSessionRole(session.id, role)
+      try {
+        await setSessionRole(session.id, role)
+      } catch (err: any) {
+        if (err?.code === '42501') {
+          return forbiddenResponse(context, 'Role is not assigned to this user')
+        }
+        throw err
+      }
       session.regenerateId(true)
       session.set('auth', { ...auth, activeRole: role })
       return redirect(routes.session.profile.href())
@@ -245,9 +251,7 @@ export default createController(routes.session, {
           ? 'All other sessions revoked successfully.'
           : undefined
       let errMsg =
-        errorParam === 'session_revoke_failed'
-          ? 'Failed to revoke session.'
-          : errorParam === 'sessions_revoke_failed'
+        errorParam === 'sessions_revoke_failed'
           ? 'Failed to revoke other sessions.'
           : undefined
       return render(

@@ -97,12 +97,9 @@ export function run(
   return output
 }
 
-export function psql(
-  url: string,
-  args: string[],
-  options: { cwd?: string; allowFailure?: boolean } = {},
-): { stdout: string; stderr: string; status: number } {
+export function pgEnvFromUrl(url: string): Record<string, string> {
   let parts = parseDatabaseUrl(url)
+  let parsed = new URL(url)
   let password = parts.password || (process.env.NODE_ENV === 'test' && parts.user !== 'postgres' ? 'devpassword' : '')
   let pgEnv: Record<string, string> = {
     PGHOST: parts.host,
@@ -113,22 +110,63 @@ export function psql(
   if (password) {
     pgEnv.PGPASSWORD = password
   }
+  let sslmode = parsed.searchParams.get('sslmode')
+  if (sslmode) pgEnv.PGSSLMODE = sslmode
+  let options = parsed.searchParams.get('options')
+  if (options) pgEnv.PGOPTIONS = options
+  let connectTimeout = parsed.searchParams.get('connect_timeout')
+  if (connectTimeout) pgEnv.PGCONNECT_TIMEOUT = connectTimeout
+  let appName = parsed.searchParams.get('application_name')
+  if (appName) pgEnv.PGAPPNAME = appName
+  return pgEnv
+}
+
+export function psql(
+  url: string,
+  args: string[],
+  options: { cwd?: string; allowFailure?: boolean } = {},
+): { stdout: string; stderr: string; status: number } {
   return run(
     'psql',
     ['-v', 'ON_ERROR_STOP=1', ...args],
     {
       cwd: options.cwd,
       allowFailure: options.allowFailure,
-      env: pgEnv,
+      env: pgEnvFromUrl(url),
     },
   )
 }
 
-const SAFE_DB_IDENT = /^[a-zA-Z_][a-zA-Z0-9_]*$/
+export const SAFE_DB_IDENT = /^[a-zA-Z_][a-zA-Z0-9_]*$/
+const SAFE_SCRATCH_DB = /^(?:mms_(?:acceptance|test|check|plan|baseline|spike_[a-z0-9_]+)|.+_(?:acceptance|test|drill|scratch|restore))$/i
+const SAFE_RECREATE_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '/tmp', '/var/run/postgresql'])
 
-export function recreateDatabase(url: string, database: string): void {
+export function recreateDatabase(
+  url: string,
+  database: string,
+  options: { allowDevReset?: boolean } = {},
+): void {
   if (!SAFE_DB_IDENT.test(database)) {
     throw new Error(`Invalid database identifier: ${database}`)
+  }
+  let appEnv = (process.env.APP_ENV ?? 'local').toLowerCase().trim()
+  let nodeEnv = (process.env.NODE_ENV ?? 'development').toLowerCase().trim()
+  if (appEnv === 'production' || nodeEnv === 'production') {
+    throw new Error(`Refusing to drop and recreate "${database}" in production environment`)
+  }
+  let parts = parseDatabaseUrl(url)
+  let cleanHost = parts.host.toLowerCase().trim()
+  if (!SAFE_RECREATE_HOSTS.has(cleanHost) && !cleanHost.startsWith('/')) {
+    throw new Error(`Refusing to drop and recreate "${database}" on non-local host "${parts.host}"`)
+  }
+  let lower = database.toLowerCase()
+  if (lower === 'postgres' || lower === 'template0' || lower === 'template1' || lower.includes('prod') || lower.includes('live')) {
+    throw new Error(`Refusing to drop protected database "${database}"`)
+  }
+  if (!options.allowDevReset && !SAFE_SCRATCH_DB.test(database)) {
+    throw new Error(
+      `Refusing to drop non-disposable database "${database}". Pass a scratch/test/acceptance DB name or use db:reset -- --force.`,
+    )
   }
   let adminUrl = withDatabase(url, 'postgres')
   psql(adminUrl, ['-c', `drop database if exists "${database}" with (force)`])

@@ -31,17 +31,17 @@ if (!plan.sealer) {
 // covered, and the verifier checks the chain, so a gap is visible rather than silent.
 defaultAlerter.addSink(new OutboxAlertSink(getSealerPool()))
 
-const INTERVAL_MS = Number.parseInt(process.env.MMS_SEAL_INTERVAL_SECONDS ?? '900', 10) * 1000
+function parseIntervalMs(raw: string | undefined, fallbackSeconds: number, minSeconds = 10): number {
+  let parsed = Number.parseInt(raw ?? String(fallbackSeconds), 10)
+  if (!Number.isFinite(parsed) || parsed < minSeconds) {
+    return fallbackSeconds * 1000
+  }
+  return parsed * 1000
+}
 
-let inFlight = false
+const INTERVAL_MS = parseIntervalMs(process.env.MMS_SEAL_INTERVAL_SECONDS, 900)
 
 async function runOnce(trigger: string): Promise<void> {
-  // Overlapping runs would compute the same horizon twice and race on the chain head.
-  if (inFlight) {
-    console.log(`Sealer skipped (${trigger}): previous run still in flight`)
-    return
-  }
-  inFlight = true
   let startedAt = Date.now()
   try {
     let result = await sealHorizon({ alerter: defaultAlerter })
@@ -60,8 +60,6 @@ async function runOnce(trigger: string): Promise<void> {
     // tick retries it. It must be loud, though, because an unsealed horizon is exactly
     // what the control is there to bound.
     console.error('Sealer run failed:', error)
-  } finally {
-    inFlight = false
   }
 }
 
@@ -73,14 +71,6 @@ const sealScheduler = createScheduler({
   run: () => runOnce('scheduled'),
   keepAlive: true,
 })
-
-function parseIntervalMs(raw: string | undefined, fallbackSeconds: number, minSeconds = 10): number {
-  let parsed = Number.parseInt(raw ?? String(fallbackSeconds), 10)
-  if (!Number.isFinite(parsed) || parsed < minSeconds) {
-    return fallbackSeconds * 1000
-  }
-  return parsed * 1000
-}
 
 const RECONCILE_INTERVAL_MS = parseIntervalMs(process.env.MMS_RECONCILE_INTERVAL_SECONDS, 3600)
 const VERIFY_INTERVAL_MS = parseIntervalMs(process.env.MMS_VERIFY_INTERVAL_SECONDS, 21600)

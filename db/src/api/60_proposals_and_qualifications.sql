@@ -80,6 +80,9 @@ begin
     v_proposal.user_id, v_title, v_unit, null, p_line_manager_id, now(), p_reason
   );
 
+  perform private.assert_authority('hr.position.set');
+  perform private.set_change_context(p_reason);
+
   update iam.position_proposal
      set status = 'confirmed',
          decided_at = now(),

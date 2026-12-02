@@ -186,10 +186,23 @@ See ADR-0032 and docs/plans/implementation_plan_v4.2.md.`,
   }
   console.log(`✅ Complete lock coverage confirmed (${baselineVerification.totalMigrations} migrations).\n`)
 
-  // Guard 6: Verify release tag authenticity
-  console.log(`Verifying release tag authenticity for "${tagName}"...`)
-  let tagSha = verifyReleaseTagAuthenticity(root, tagName, commitSha)
-  console.log(`✅ Annotated tag "${tagName}" verified (object SHA: ${tagSha}, points to ${commitSha}).\n`)
+  // Guard 6: Verify release tag authenticity (unless running pre-tag inside approved CI release workflow)
+  let tagSha: string
+  let tagExists =
+    run('git', ['rev-parse', '--verify', `refs/tags/${tagName}`], {
+      cwd: root,
+      allowFailure: true,
+    }).status === 0
+  if (!tagExists && isCiRelease && process.env.MMS_FREEZE_PRE_TAG === 'true') {
+    tagSha = `PENDING_ANNOTATED_TAG:${tagName}`
+    console.log(
+      `ℹ️ Pre-tag CI release mode: annotated tag "${tagName}" will be created immediately after commit ${commitSha}.\n`,
+    )
+  } else {
+    console.log(`Verifying release tag authenticity for "${tagName}"...`)
+    tagSha = verifyReleaseTagAuthenticity(root, tagName, commitSha)
+    console.log(`✅ Annotated tag "${tagName}" verified (object SHA: ${tagSha}, points to ${commitSha}).\n`)
+  }
 
   // Guard 7: Duplicate migration ID prefix check
   let directories = fs

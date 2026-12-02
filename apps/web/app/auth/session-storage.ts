@@ -65,6 +65,9 @@ export class DbSessionStorage implements SessionStorage {
           return null
         }
       }
+      if (!session.dirty && session.size === 0) {
+        return null
+      }
       await authCall('auth.pre_auth_write', [session.id, JSON.stringify(session.data)])
       return session.id
     }

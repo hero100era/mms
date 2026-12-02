@@ -21,14 +21,14 @@ insert into iam.role_assignment (user_id, db_role, scope_type, source, granted_b
 values ('11111111-1111-1111-1111-111111111111', 'int_coordinator', 'global', 'manual',
         '22222222-2222-2222-2222-222222222222', 'test');
 
-select plan(85);
+select plan(86);
 
 select has_table('auth', 'config', 'auth.config exists');
 
 select is(
   (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'auth' and p.prokind = 'f'),
-  45::bigint, 'auth has 45 gateway functions');
+  48::bigint, 'auth has 48 gateway functions');
 
 select is(
   (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
@@ -174,10 +174,14 @@ select throws_ok(
   format('select auth.unlink_identity(%L, %L)', :'external_sid', :'identity_id'),
   '42501', 'last_sign_in_method', 'unlinking the last sign-in method is refused');
 
+select throws_ok(
+  format('select auth.set_password(%L, %L)', :'external_sid', repeat('y', 32)),
+  '42501', 'invalid_token', 'set_password rejects a session UUID as a credential');
+
 select is(
-  auth.set_password(:'external_sid'::text, repeat('y', 32)) ->> 'user_id',
+  auth.change_password(:'external_sid'::uuid, repeat('y', 32)) ->> 'user_id',
   '33333333-3333-3333-3333-333333333333',
-  'a session can set its own password');
+  'a session can set its own password via change_password');
 
 select auth.session_create('33333333-3333-3333-3333-333333333333', 'pwd', 'ext_user',
   '127.0.0.1', 'test') ->> 'session_id' as external_sid2 \gset

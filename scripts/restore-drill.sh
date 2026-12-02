@@ -60,9 +60,42 @@ WORKDIR="$(mktemp -d "${TMPDIR:-/tmp}/mms-restore-drill.XXXXXX")"
 DUMP_FILE="$WORKDIR/source.dump"
 STARTED_AT="$(date +%s)"
 
+if [[ -z "${MMS_SEALER_DATABASE_URL:-}" && -n "${AUDIT_SEALER_DATABASE_URL:-}" ]]; then
+  MMS_SEALER_DATABASE_URL="$AUDIT_SEALER_DATABASE_URL"
+fi
+
+# Strip credentials from URLs passed as command-line arguments and export PG* env vars
+# so database passwords do not appear in process listings (ps).
+url_without_password() {
+  node -e '
+    const u = new URL(process.argv[1]);
+    u.password = "";
+    console.log(u.toString());
+  ' "$1"
+}
+
+eval "$(node -e '
+  const u = new URL(process.argv[1]);
+  const q = (k, v) => v ? `export ${k}=${JSON.stringify(v)}` : "";
+  console.log(q("PGHOST", u.searchParams.get("host") || u.hostname || "localhost"));
+  console.log(q("PGPORT", u.port || "5432"));
+  console.log(q("PGUSER", decodeURIComponent(u.username || "postgres")));
+  if (u.password) console.log(q("PGPASSWORD", decodeURIComponent(u.password)));
+  console.log(q("PGSSLMODE", u.searchParams.get("sslmode") || ""));
+' "$DATABASE_URL")"
+
+ADMIN_URL=$(node -e '
+  const u = new URL(process.argv[1]);
+  u.password = "";
+  u.pathname = "/postgres";
+  console.log(u.toString());
+' "$DATABASE_URL")
+SAFE_SOURCE_URL="$(url_without_password "$DATABASE_URL")"
+SAFE_SCRATCH_URL="$(url_without_password "$SCRATCH_URL")"
+
 cleanup() {
   echo "Dropping scratch database $SCRATCH_DB"
-  psql "$DATABASE_URL" -v ON_ERROR_STOP=0 -c "drop database if exists \"$SCRATCH_DB\" with (force)" >/dev/null 2>&1 || true
+  psql "$ADMIN_URL" -v ON_ERROR_STOP=0 -c "drop database if exists \"$SCRATCH_DB\" with (force)" >/dev/null 2>&1 || true
   rm -rf "$WORKDIR"
 }
 trap cleanup EXIT
@@ -76,15 +109,15 @@ echo "1/5 Dumping $REDACTED_DB_URL"
 # Ownership and ACLs are part of the dump on purpose: a restore that loses grants and
 # owners produces a database whose tests fail for reasons that have nothing to do with the
 # data, and the drill would then be testing pg_dump rather than our recovery procedure.
-pg_dump "$DATABASE_URL" --format=custom --file="$DUMP_FILE"
+pg_dump "$SAFE_SOURCE_URL" --format=custom --file="$DUMP_FILE"
 echo "    dump size: $(du -h "$DUMP_FILE" | cut -f1)"
 
 echo "2/5 Creating scratch database $SCRATCH_DB"
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "drop database if exists \"$SCRATCH_DB\" with (force)" >/dev/null
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "create database \"$SCRATCH_DB\"" >/dev/null
+psql "$ADMIN_URL" -v ON_ERROR_STOP=1 -c "drop database if exists \"$SCRATCH_DB\" with (force)" >/dev/null
+psql "$ADMIN_URL" -v ON_ERROR_STOP=1 -c "create database \"$SCRATCH_DB\"" >/dev/null
 
 echo "3/5 Restoring into $SCRATCH_DB"
-pg_restore --dbname="$SCRATCH_URL" --exit-on-error "$DUMP_FILE"
+pg_restore --dbname="$SAFE_SCRATCH_URL" --exit-on-error "$DUMP_FILE"
 
 if [[ -n "${MMS_SEALER_DATABASE_URL:-}" ]]; then
   SEALER_SCRATCH_URL="$(node -e "
@@ -103,7 +136,7 @@ DATABASE_URL="$SCRATCH_URL" \
   npm run db:verify
 
 echo "5/5 Verifying the Tier-2 seal chain against the WORM store"
-SEAL_COUNT=$(psql "$SCRATCH_URL" -tAc "select count(*) from audit_trail.seal")
+SEAL_COUNT=$(psql "$SAFE_SCRATCH_URL" -tAc "select count(*) from audit_trail.seal")
 if [[ "$SEAL_COUNT" -eq 0 ]]; then
   echo "    no seals in the source database yet; the chain check has nothing to compare"
 else

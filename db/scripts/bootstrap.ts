@@ -22,8 +22,11 @@ for (const file of files) {
   if (result.status !== 0) process.exit(result.status ?? 1)
 }
 
-// Dev/test convenience only: never set hardcoded passwords in production.
-if (process.env.NODE_ENV !== 'production' && process.env.APP_ENV !== 'production') {
+// Dev/test convenience only: enforce explicit local/dev/test allowlist.
+const SAFE_BOOTSTRAP_ENVS = new Set(['local', 'development', 'test', 'acceptance'])
+const appEnv = (process.env.APP_ENV ?? 'local').toLowerCase().trim()
+const nodeEnv = (process.env.NODE_ENV ?? 'development').toLowerCase().trim()
+if (SAFE_BOOTSTRAP_ENVS.has(appEnv) && SAFE_BOOTSTRAP_ENVS.has(nodeEnv)) {
   let devPass = process.env.MMS_DEV_ROLE_PASSWORD ?? 'devpassword'
   let sql = [
     'migrator',

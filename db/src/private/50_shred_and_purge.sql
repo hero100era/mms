@@ -141,7 +141,12 @@ begin
       or p.retention_class = p_retention_class
     )
       and c.occurred_at < p_older_than
-      and c.tx_id < v_max_sealed_xid
+      and exists (
+        select 1
+          from audit_trail.seal s
+         where c.tx_id >= s.from_xid
+           and c.tx_id < s.to_xid
+      )
       and not exists (
         select 1
           from audit_trail.reconciliation_discrepancy rd
@@ -166,7 +171,12 @@ begin
     join audit_trail.event_type t on t.code = e.event_type
     where t.retention_class = p_retention_class
       and e.occurred_at < p_older_than
-      and e.tx_id < v_max_sealed_xid
+      and exists (
+        select 1
+          from audit_trail.seal s
+         where e.tx_id >= s.from_xid
+           and e.tx_id < s.to_xid
+      )
     order by e.id
     limit v_max_rows
     for update skip locked
@@ -186,10 +196,11 @@ begin
   insert into audit_trail.retention_purge_run (
     retention_class, cutoff_time, max_sealed_xid,
     change_log_purged_count, event_purged_count,
-    reason, status
+    executed_by, reason, status
   ) values (
     p_retention_class, p_older_than, v_max_sealed_xid,
     v_purged_change_logs, v_purged_events,
+    coalesce(nullif(private.active_role(), ''), private.caller_role()),
     v_reason,
     'completed'
   ) returning id into v_purge_run_id;

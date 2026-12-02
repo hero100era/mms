@@ -218,10 +218,10 @@ export function SurveyDetailPage(handle: Handle<SurveyDetailProps>) {
                 {request.port_code ? `(${request.port_code})` : ''}
               </p>
               <p mix={cardParagraphStyle}>
-                <strong>Arrival (ETA):</strong> {new Date(request.estimated_arrival).toLocaleString()}
+                <strong>Arrival (ETA):</strong> {new Date(request.estimated_arrival).toISOString().slice(0, 16).replace('T', ' ')} UTC
               </p>
               <p mix={cardParagraphStyle}>
-                <strong>Departure (ETD):</strong> {new Date(request.estimated_departure).toLocaleString()}
+                <strong>Departure (ETD):</strong> {new Date(request.estimated_departure).toISOString().slice(0, 16).replace('T', ' ')} UTC
               </p>
               <p mix={cardParagraphStyle}>
                 <strong>Assigned Station:</strong> {request.station_name}

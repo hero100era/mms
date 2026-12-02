@@ -30,7 +30,7 @@ export function initStorage(config?: Partial<StorageConfig>): FileStorage<File> 
   }
 
   // Check env for Azure configuration (Azurite is strictly disallowed in production)
-  let allowAzurite = process.env.AZURITE_ENABLED === '1' && process.env.NODE_ENV !== 'production'
+  let allowAzurite = process.env.AZURITE_ENABLED === '1' && isDevEnvironment()
   let accountName = process.env.AZURE_STORAGE_ACCOUNT || (allowAzurite ? 'devstoreaccount1' : '')
   let accountKey = process.env.AZURE_STORAGE_KEY || (allowAzurite ? 'Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==' : '')
   let endpoint = process.env.AZURE_STORAGE_ENDPOINT || (allowAzurite ? 'http://127.0.0.1:10000/devstoreaccount1' : '')
@@ -43,7 +43,7 @@ export function initStorage(config?: Partial<StorageConfig>): FileStorage<File> 
     return az
   }
 
-  if (process.env.NODE_ENV === 'production') {
+  if (!isDevEnvironment()) {
     throw new Error(
       'Azure Blob Storage (AZURE_STORAGE_ACCOUNT, AZURE_STORAGE_KEY, AZURE_STORAGE_ENDPOINT) is required in production',
     )

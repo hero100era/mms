@@ -46,7 +46,7 @@ export async function putQuarantineStream(
   let reader = stream.getReader()
   let totalBytes = 0
   let hash = crypto.createHash('sha256')
-  let chunks: Uint8Array[] = []
+  let chunks: Uint8Array<ArrayBuffer>[] = []
 
   try {
     while (true) {
@@ -59,7 +59,7 @@ export async function putQuarantineStream(
           throw new UploadTooLargeError(`upload_too_large: ${totalBytes} bytes exceeds limit of ${maxBytes} bytes`)
         }
         hash.update(value)
-        chunks.push(value)
+        chunks.push(value.buffer instanceof ArrayBuffer ? (value as Uint8Array<ArrayBuffer>) : new Uint8Array(value))
       }
     }
   } finally {
@@ -73,7 +73,7 @@ export async function putQuarantineStream(
   let sha256Buf = hash.digest()
   let sha256HexStr = sha256Buf.toString('hex')
   let safeName = sanitizeFileName(fileName)
-  let file = new File(chunks as any, safeName, { type: contentType || 'application/octet-stream' })
+  let file = new File(chunks, safeName, { type: contentType || 'application/octet-stream' })
 
   let storage = getStorage()
   await storage.set(quarantinePath, file)
@@ -183,9 +183,13 @@ export async function handleInfectedBlob(
   extraDetails?: Record<string, unknown>,
 ): Promise<void> {
   // Purge infected quarantine blob immediately to prevent infection persistence
+  let quarantinePurgeFailed = false
   try {
     await storage.remove(quarantinePath)
-  } catch {}
+  } catch (err) {
+    quarantinePurgeFailed = true
+    console.error(`Failed to purge infected quarantine blob ${quarantinePath}:`, err)
+  }
 
   let message =
     source === 'upload-finalizer' && extraDetails?.uploadId
@@ -197,6 +201,7 @@ export async function handleInfectedBlob(
     sha256: inspected.sha256Hex,
     threatName: scanResult.threatName,
     scannerEngine: scanResult.scannerEngine,
+    ...(quarantinePurgeFailed ? { quarantinePurgeFailed: true } : {}),
     ...extraDetails,
   }
 
@@ -217,6 +222,11 @@ export async function promoteInspectedBlob(
   if (!resolvedUploadId) {
     let parts = quarantinePath.split('/')
     resolvedUploadId = parts.length >= 3 && parts[0] === 'quarantine' ? parts[1] : crypto.randomUUID()
+  }
+  for (let seg of [entityType, entityId, resolvedUploadId]) {
+    if (!seg || seg.includes('/') || seg.includes('\\') || seg === '.' || seg === '..' || seg.includes('..')) {
+      throw new Error('invalid_promotion_path_segment')
+    }
   }
   let promotedPath = `documents/${entityType}/${entityId}/${resolvedUploadId}/${safeName}`
 
@@ -295,7 +305,9 @@ export async function finalizeUpload(params: {
     )
     try {
       await storage.remove(params.quarantinePath)
-    } catch {}
+    } catch (removeErr) {
+      console.warn(`Failed to remove promoted quarantine blob ${params.quarantinePath}:`, removeErr)
+    }
 
     return {
       sha256: inspected.sha256,

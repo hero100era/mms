@@ -50,7 +50,10 @@ export interface OAuthLinkIntent {
 
 function issuerForProvider(profile: OAuthProfileClaims, providerName: 'microsoft' | 'google'): string {
   if (providerName !== 'microsoft') {
-    return profile.iss ?? 'https://accounts.google.com'
+    if (!profile.iss || profile.iss === 'accounts.google.com') {
+      return 'https://accounts.google.com'
+    }
+    return profile.iss
   }
   let parsed = parseUuidOrNull(profile.tid)
   if (!parsed) {
@@ -202,6 +205,9 @@ export async function handleOAuthCallback(
       profile.name ?? null,
       profile.roles ?? [],
     ])
+    let staffEmail = profile.preferred_username ?? profile.email ?? undefined
+    let staffIp = clientIp(context)
+    let staffUa = context.request?.headers.get('user-agent') ?? 'unknown'
     // H-10: an emergency identity is recognised by the database, never by an email
     // address or a name in this file. It is dormant, so it has no assignable roles;
     // without this branch it would look like an account with no access and the one
@@ -209,7 +215,11 @@ export async function handleOAuthCallback(
     if (resolved.break_glass) {
       let emergencySession = completeAuth(context as any)
       emergencySession.set('auth', {
-        ...authData(resolved.user_id, 'int_sysadmin', ['int_sysadmin']),
+        ...authData(resolved.user_id, 'int_sysadmin', ['int_sysadmin'], {
+          email: staffEmail,
+          clientIp: staffIp,
+          userAgent: staffUa,
+        }),
         breakGlass: true,
       })
       return redirect(routes.breakGlass.index.href())
@@ -218,7 +228,14 @@ export async function handleOAuthCallback(
     if (roles.length === 0) return render(context, <NoAccessPage />)
     let role = roles.includes('int_viewer') ? 'int_viewer' : roles[0]!
     let newSession = completeAuth(context as any)
-    newSession.set('auth', authData(resolved.user_id, role, roles))
+    newSession.set(
+      'auth',
+      authData(resolved.user_id, role, roles, {
+        email: staffEmail,
+        clientIp: staffIp,
+        userAgent: staffUa,
+      }),
+    )
     return redirect(roles.length > 1 ? routes.session.chooseRole.href() : safeReturnTo(returnTo))
   }
 

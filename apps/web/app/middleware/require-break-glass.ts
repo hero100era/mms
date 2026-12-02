@@ -24,8 +24,8 @@ export function requireBreakGlass() {
     if (!isBreakGlassAuth(auth)) return next()
 
     let state = await breakGlassState(auth!.userId).catch(() => null)
-    // No row, or the window closed: dormant. Only the allow-list is reachable.
-    if (!state || state.dormant) {
+    // No row, disabled account, or the window closed: dormant. Only the allow-list is reachable.
+    if (!state || !state.enabled || state.dormant) {
       if (isBreakGlassPublicPath(context.url.pathname)) return next()
       return redirect(routes.breakGlass.index.href())
     }

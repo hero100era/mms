@@ -69,6 +69,41 @@ export function setPassword(credential: string, hash: string): Promise<{ user_id
   return authCall<{ user_id: string; email?: string }>('auth.set_password', [credential, hash])
 }
 
+export function changePassword(sessionId: string, hash: string): Promise<{ user_id: string; email?: string }> {
+  return authCall<{ user_id: string; email?: string }>('auth.change_password', [sessionId, hash])
+}
+
+export type GatewayUploadRecord = {
+  id: string
+  entity_type: string
+  entity_id: string
+  doc_type: string
+  file_name: string
+  quarantine_path: string
+  upload_state: string
+  created_by: string | null
+}
+
+export function gatewayUploadGetState(uploadId: string): Promise<GatewayUploadRecord | null> {
+  return authQuery<GatewayUploadRecord>('select * from auth.upload_get_state($1)', [uploadId]).then(
+    (rows) => rows[0] ?? null,
+  )
+}
+
+export function gatewayUploadMarkUploaded(params: {
+  uploadId: string
+  sha256Hex: string
+  byteSize: number
+  mimeType: string
+}): Promise<void> {
+  return authCall<void>('auth.upload_mark_uploaded', [
+    params.uploadId,
+    `\\x${params.sha256Hex}`,
+    params.byteSize,
+    params.mimeType,
+  ])
+}
+
 export type CreatedSession = {
   session_id: string
   user_id: string

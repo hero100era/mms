@@ -1,4 +1,4 @@
-import { parseDatabaseUrl, psql } from './lib.ts'
+import { parseDatabaseUrl, psql, SAFE_DB_IDENT } from './lib.ts'
 
 export interface DisposableMarkerInfo {
   isDisposable: boolean
@@ -167,6 +167,9 @@ export function assertCanDestroyDatabase(options: SafetyCheckOptions): void {
   }
 
   // 2. Database name checks
+  if (!SAFE_DB_IDENT.test(target)) {
+    throw new Error(`ABORT: Invalid database identifier "${target}".`)
+  }
   if (target === 'postgres') {
     throw new Error(`ABORT: Destructive reset of administrative database "postgres" is strictly forbidden.`)
   }

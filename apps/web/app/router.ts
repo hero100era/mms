@@ -41,7 +41,12 @@ assertDevAuthAllowed()
 export const router = createRouter({
   middleware: [
     requestContext(),
-    logger({ format: '%method %path %status %duration' }),
+    logger({
+      format: '%method %pathname %status %duration',
+      log: (message) => {
+        console.log(message.replace(/(\/(?:reset-password|invite)\/)[^\s?#]+/g, '$1[redacted]'))
+      },
+    }),
     securityHeaders(),
     contentSecurityPolicy(),
     staticFiles('./public', { index: false }),
@@ -67,7 +72,16 @@ export const router = createRouter({
             },
           })
         }
-        throw err
+        if (isJsonOrProblemRequest(context.request)) {
+          return actionProblemResponse(context, err)
+        }
+        return new Response('Internal Server Error', {
+          status: 500,
+          headers: {
+            'Content-Type': 'text/plain; charset=utf-8',
+            'Cache-Control': 'no-store',
+          },
+        })
       }
     },
     cop(),

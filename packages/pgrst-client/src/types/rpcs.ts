@@ -370,4 +370,77 @@ export interface ApiRpcs {
     }
     result: void
   }
+  upload_prepare: {
+    args: {
+      p_upload_id: string
+      p_entity_type: string
+      p_entity_id: string
+      p_doc_type: string
+      p_file_name: string
+      p_quarantine_path: string
+      p_expires_at: string
+    }
+    result: void
+  }
+  upload_get_for_finalize: {
+    args: {
+      p_upload_id: string
+    }
+    result: Array<{
+      id: string
+      entity_type: string
+      entity_id: string
+      doc_type: string
+      file_name: string
+      quarantine_path: string
+      upload_state: string
+      created_by: string | null
+    }>
+  }
+  upload_mark_uploaded: {
+    args: {
+      p_upload_id: string
+      p_sha256: string
+      p_byte_size: number
+      p_mime_type: string
+    }
+    result: void
+  }
+  upload_claim_for_finalize: {
+    args: {
+      p_upload_id: string
+      p_entity_type: string
+      p_entity_id: string
+      p_doc_type: string
+      p_quarantine_path: string
+    }
+    result: Array<{
+      id: string
+      entity_type: string
+      entity_id: string
+      doc_type: string
+      file_name: string
+      quarantine_path: string
+      upload_state: string
+      created_by: string | null
+    }>
+  }
+  upload_release_finalize_claim: {
+    args: {
+      p_upload_id: string
+    }
+    result: void
+  }
+  upload_mark_pending_scan: {
+    args: {
+      p_upload_id: string
+    }
+    result: void
+  }
+  upload_enqueue_scan: {
+    args: {
+      p_version_id: string
+    }
+    result: string
+  }
 }

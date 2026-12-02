@@ -166,13 +166,19 @@ export class LogForwarder {
         max_change_id: string | null
         max_event_id: string | null
         latest_time: string | null
+        oldest_unforwarded_time: string | null
       }>(
         `SELECT (SELECT MAX(id)::text FROM audit_trail.change_log) AS max_change_id,
                 (SELECT MAX(id)::text FROM audit_trail.event) AS max_event_id,
                 GREATEST(
                   (SELECT MAX(occurred_at) FROM audit_trail.change_log),
                   (SELECT MAX(occurred_at) FROM audit_trail.event)
-                )::text AS latest_time`,
+                )::text AS latest_time,
+                LEAST(
+                  (SELECT MIN(occurred_at) FROM audit_trail.change_log WHERE id > $1::bigint),
+                  (SELECT MIN(occurred_at) FROM audit_trail.event WHERE id > $2::bigint)
+                )::text AS oldest_unforwarded_time`,
+        [watermark.lastChangeLogId, watermark.lastEventId],
       )
 
       let maxChangeId = BigInt(res.rows[0]?.max_change_id ?? '0')
@@ -183,10 +189,17 @@ export class LogForwarder {
 
       let latestTime = res.rows[0]?.latest_time ? new Date(res.rows[0].latest_time).getTime() : Date.now()
       let lastForwardedTime = new Date(watermark.lastForwardedAt).getTime()
-      let lagSeconds =
-        lastForwardedTime <= 0
-          ? 0
-          : Math.max(0, Math.floor((latestTime - lastForwardedTime) / 1000))
+      let lagSeconds: number
+      if (lagRecords === 0) {
+        lagSeconds = 0
+      } else if (lastForwardedTime <= 0) {
+        let oldestUnforwarded = res.rows[0]?.oldest_unforwarded_time
+          ? new Date(res.rows[0].oldest_unforwarded_time).getTime()
+          : latestTime
+        lagSeconds = Math.max(0, Math.floor((Date.now() - oldestUnforwarded) / 1000))
+      } else {
+        lagSeconds = Math.max(0, Math.floor((latestTime - lastForwardedTime) / 1000))
+      }
 
       let hasWarning =
         (lagRecords > this.maxLagRecordsThreshold) ||

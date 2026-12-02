@@ -36,7 +36,6 @@ const MFA_EXACT = new Set<string>([
 const MFA_PREFIXES = [
   '/reset-password/',
   '/invite/',
-  '/step-up/',
 ]
 
 /** Routes reachable while a break-glass account is dormant (pre-activation). */

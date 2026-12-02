@@ -12,8 +12,8 @@ export async function runPW002CustomerIsolation(baseUrl: string): Promise<void> 
     let page = customerASession.page
 
     // Navigate to new survey request form
-    let navRes = await page.goto('/surveys/new', { waitUntil: 'domcontentloaded' })
-    assert.equal(navRes?.status(), 200, 'Customer A should load /surveys/new')
+    let navRes = await page.goto('/requests/new', { waitUntil: 'domcontentloaded' })
+    assert.equal(navRes?.status(), 200, 'Customer A should load /requests/new')
 
     let formContent = await page.content()
 
@@ -40,7 +40,7 @@ export async function runPW002CustomerIsolation(baseUrl: string): Promise<void> 
     let csrfToken = (await page.locator('input[name="_csrf"]').first().getAttribute('value').catch(() => null)) ?? ''
     assert.ok(csrfToken.length > 0, 'CSRF token must be present on page')
 
-    let forcedRes = await customerASession.context.request.post('/surveys/create', {
+    let forcedRes = await customerASession.context.request.post('/requests/create', {
       form: {
         _csrf: csrfToken,
         ship_id: charlieShipId,
@@ -67,7 +67,7 @@ export async function runPW002CustomerIsolation(baseUrl: string): Promise<void> 
   try {
     let page = customerBSession.page
 
-    await page.goto('/surveys/new', { waitUntil: 'domcontentloaded' })
+    await page.goto('/requests/new', { waitUntil: 'domcontentloaded' })
     let formBContent = await page.content()
 
     // Customer B must see MV TEST CHARLIE

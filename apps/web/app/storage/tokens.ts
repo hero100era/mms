@@ -14,7 +14,12 @@ let devUploadSecret: string | undefined
  */
 function uploadTokenSecretValue(): string {
   let secret = process.env.MMS_UPLOAD_SECRET
-  if (secret) return secret
+  if (secret) {
+    if (process.env.NODE_ENV === 'production' && secret.length < 24) {
+      throw new Error('MMS_UPLOAD_SECRET must be at least 24 characters in production')
+    }
+    return secret
+  }
   if (process.env.NODE_ENV === 'production' || process.env.MMS_FORCE_PROD_STORAGE === '1') {
     throw new Error('MMS_UPLOAD_SECRET is required in production')
   }
@@ -97,6 +102,9 @@ export async function prepareQuarantineUpload(params: {
   let safeName = sanitizeFileName(params.fileName)
   let quarantinePath = `quarantine/${uploadId}/${safeName}`
   let expiresInMinutes = params.expiresInMinutes ?? 15
+  if (!Number.isFinite(expiresInMinutes) || expiresInMinutes <= 0 || expiresInMinutes > 1440) {
+    throw new Error('Invalid upload expiry window')
+  }
   let expiresAtMs = Date.now() + expiresInMinutes * 60 * 1000
   let expiresAt = new Date(expiresAtMs).toISOString()
   let maxBytes = params.maxBytes ?? getMaxUploadBytesForDocType(params.docType)

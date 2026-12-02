@@ -78,13 +78,14 @@ begin
       'role', 'worker',
       'src', 'job'
     )::text, true);
+  perform set_config('mms.initiated_by', '', true);
 
   return query
   with candidate as (
     select o.id
       from core.outbox o
      where ((o.status = 'pending' and o.next_at <= now())
-            or (o.status = 'processing' and o.lease_expires_at is not null and o.lease_expires_at < now()))
+            or (o.status = 'processing' and o.lease_expires_at is not null and o.lease_expires_at < now() and o.attempts < o.max_attempts))
      order by o.next_at, o.created_at
      limit least(greatest(coalesce(p_limit, 10), 1), 100)
        for update skip locked
@@ -144,7 +145,8 @@ begin
     raise exception 'job_not_found';
   end if;
 
-  if v_job.status <> 'pending' and not (v_job.status = 'processing' and v_job.lease_expires_at < now()) then
+  if v_job.status <> 'pending'
+     and not (v_job.status = 'processing' and v_job.lease_expires_at < now() and v_job.attempts < v_job.max_attempts) then
     raise exception 'job_not_pending' using errcode = '55P03';
   end if;
 
@@ -268,10 +270,10 @@ begin
              lease_expires_at = null,
              leased_by = null,
              last_error_class = coalesce(p_error_class, 'max_attempts_exceeded'),
-             payload = case
+             payload = (case
                when p_error is not null then jsonb_set(payload, '{error}', to_jsonb(p_error))
                else payload
-             end
+             end) - 'token'
        where id = p_job_id;
     else
       v_retry_delay := coalesce(p_retry_delay_seconds, least(300, (5 * power(2, least(greatest(v_job.attempts - 1, 0), 10)))::int));
@@ -293,10 +295,10 @@ begin
            lease_expires_at = null,
            leased_by = null,
            last_error_class = coalesce(p_error_class, 'unhandled'),
-           payload = case
+           payload = (case
              when p_error is not null then jsonb_set(payload, '{error}', to_jsonb(p_error))
              else payload
-           end
+           end) - 'token'
      where id = p_job_id;
   end if;
 end;

@@ -13,14 +13,22 @@ export function devEnabled(): boolean {
   return process.env.MMS_AUTH_STUB === '1'
 }
 
-export function authData(userId: string, activeRole: string, assignableRoles: string[]): SessionAuth {
+export function authData(
+  userId: string,
+  activeRole: string,
+  assignableRoles: string[],
+  meta?: { email?: string; clientIp?: string; userAgent?: string },
+): SessionAuth {
   return {
     userId,
     kind: 'internal',
+    ...(meta?.email ? { email: meta.email } : {}),
     activeRole,
     authMethod: 'entra',
     authTime: new Date().toISOString(),
     assignableRoles,
+    ...(meta?.clientIp ? { clientIp: meta.clientIp } : {}),
+    ...(meta?.userAgent ? { userAgent: meta.userAgent } : {}),
   }
 }
 

@@ -59,8 +59,9 @@ export default createController(routes.breakGlass, {
           { status: 422 },
         )
       }
+      let activationResult: { activated: boolean; reason?: string; valid_until?: string }
       try {
-        await breakGlassActivate(auth.userId, reason)
+        activationResult = await breakGlassActivate(auth.userId, reason)
       } catch (err: any) {
         let message = String(err?.message ?? '')
         let explanation = message.includes('break_glass_disabled')
@@ -80,6 +81,9 @@ export default createController(routes.breakGlass, {
           <BreakGlassPage csrf={getCsrfToken(context)} label={auth.email ?? auth.userId} dormant error={explanation} />,
           { status: 403 },
         )
+      }
+      if (!activationResult.activated) {
+        return redirect(routes.breakGlass.index.href())
       }
       // Rotate on the privilege change and re-sign the session with the sysadmin role
       // so the next request carries a token whose assignment actually exists.
@@ -115,7 +119,14 @@ export default createController(routes.breakGlass, {
           { status: 422 },
         )
       }
-      await breakGlassDeactivate(auth.userId, reason)
+      try {
+        await breakGlassDeactivate(auth.userId, reason)
+      } catch (err: any) {
+        if (err?.code === '42501') {
+          return forbiddenResponse(context, 'Break-glass deactivation is not permitted for this session.')
+        }
+        throw err
+      }
       // Deactivation revokes every live session for the account, including this one.
       let closing = getSession(context)
       closing.destroy()

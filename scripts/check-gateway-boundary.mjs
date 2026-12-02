@@ -32,6 +32,30 @@ function walk(dir) {
     if (importsSealer && !path.startsWith('apps/web/app/audit_trail/') && !path.endsWith('.test.ts')) {
       offenders.push(`sealer-client in ${path}`)
     }
+    if (
+      (path.startsWith('apps/web/app/actions/') || path.startsWith('apps/web/app/middleware/')) &&
+      !path.endsWith('.test.ts') &&
+      !path.endsWith('-test-helper.ts')
+    ) {
+      if (/oauth-test-helper/.test(text)) {
+        offenders.push(`oauth-test-helper in ${path}`)
+      }
+      let importsRolePool =
+        /(?:from\s+|import\s*\(\s*)['"][^'"]*db\/role-pool(\.ts)?['"]/.test(text)
+      if (importsRolePool) {
+        offenders.push(`role-pool in ${path}`)
+      }
+      let importsPg =
+        /(?:from\s+|import\s*\(\s*)['"]pg['"]/.test(text)
+      if (importsPg) {
+        offenders.push(`direct pg in ${path}`)
+      }
+      let importsUploadRepo =
+        /(?:from\s+|import\s*\(\s*)['"][^'"]*upload-repository(\.ts)?['"]/.test(text)
+      if (importsUploadRepo && !text.includes('runtimePlan().jobs')) {
+        offenders.push(`unguarded upload-repository in ${path}`)
+      }
+    }
   }
 }
 walk(root)

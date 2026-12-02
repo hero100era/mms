@@ -53,11 +53,11 @@ export class CryptoShredder {
       // Sourced from environment or default dev/test key
       let envKey = process.env.MMS_CRYPTO_SHRED_MASTER_KEY || process.env.CRYPTO_SHRED_MASTER_KEY
       if (envKey) {
-        let keyBuf = Buffer.from(envKey, 'hex')
-        if (keyBuf.length !== 32) {
+        let trimmedKey = envKey.trim()
+        if (!/^[0-9a-f]{64}$/i.test(trimmedKey)) {
           throw new Error('Master key from environment must be exactly 32 bytes (64 hex characters)')
         }
-        this.masterKey = keyBuf
+        this.masterKey = Buffer.from(trimmedKey, 'hex')
       } else if (process.env.NODE_ENV === 'production') {
         // This key wraps every DEK: a published default would let anyone holding
         // a database dump decrypt the data a shred was supposed to destroy.
@@ -89,8 +89,13 @@ export class CryptoShredder {
    */
   private unwrapKey(wrappedJson: string): Buffer {
     let { iv, tag, data } = JSON.parse(wrappedJson)
-    let decipher = createDecipheriv('aes-256-gcm', this.masterKey, Buffer.from(iv, 'base64'))
-    decipher.setAuthTag(Buffer.from(tag, 'base64'))
+    let ivBuf = Buffer.from(iv, 'base64')
+    let tagBuf = Buffer.from(tag, 'base64')
+    if (ivBuf.length !== 12 || tagBuf.length !== 16) {
+      throw new Error('Invalid wrapped DEK cryptographic parameters')
+    }
+    let decipher = createDecipheriv('aes-256-gcm', this.masterKey, ivBuf)
+    decipher.setAuthTag(tagBuf)
     return Buffer.concat([decipher.update(Buffer.from(data, 'base64')), decipher.final()])
   }
 
@@ -230,8 +235,13 @@ export class CryptoShredder {
     }
 
     try {
-      let decipher = createDecipheriv('aes-256-gcm', key.keyBuffer, Buffer.from(payload.iv, 'base64'))
-      decipher.setAuthTag(Buffer.from(payload.tag, 'base64'))
+      let ivBuf = Buffer.from(payload.iv, 'base64')
+      let tagBuf = Buffer.from(payload.tag, 'base64')
+      if (ivBuf.length !== 12 || tagBuf.length !== 16) {
+        throw new Error('Invalid AES-256-GCM IV or authentication tag length')
+      }
+      let decipher = createDecipheriv('aes-256-gcm', key.keyBuffer, ivBuf)
+      decipher.setAuthTag(tagBuf)
       let decrypted = Buffer.concat([
         decipher.update(Buffer.from(payload.ciphertext, 'base64')),
         decipher.final(),

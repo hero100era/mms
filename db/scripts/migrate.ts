@@ -41,15 +41,22 @@ function ensureLedger(): void {
   ])
 }
 
-function appliedDirectories(): Set<string> {
+function appliedMigrations(): Map<string, string> {
   let result = psql(databaseUrl, [
     '-Atq',
     '-c',
     'set role mms_owner',
     '-c',
-    'select directory from public.schema_migrations order by directory',
+    "select directory || '|' || sha256 from public.schema_migrations order by directory",
   ])
-  return new Set(result.stdout.split('\n').map((line) => line.trim()).filter(Boolean))
+  let map = new Map<string, string>()
+  for (let line of result.stdout.split('\n').map((l) => l.trim()).filter(Boolean)) {
+    let sep = line.indexOf('|')
+    if (sep > 0) {
+      map.set(line.slice(0, sep), line.slice(sep + 1))
+    }
+  }
+  return map
 }
 
 function migrationFiles(directory: string): string[] {
@@ -138,12 +145,13 @@ function applyMigration(directory: string): void {
   )
   sql.push('commit;')
 
-  let temp = path.join(os.tmpdir(), `mms-migrate-${directory}.sql`)
+  let tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mms-migrate-'))
+  let temp = path.join(tmpDir, `${directory}.sql`)
   fs.writeFileSync(temp, sql.join('\n'))
   try {
     psql(databaseUrl, ['-f', temp], { cwd: repoRoot })
   } finally {
-    fs.rmSync(temp, { force: true })
+    fs.rmSync(tmpDir, { recursive: true, force: true })
   }
 
   applyNontxStatements(directory)
@@ -151,7 +159,7 @@ function applyMigration(directory: string): void {
 
 ensureLedger()
 
-let applied = appliedDirectories()
+let applied = appliedMigrations()
 let targetMigration = process.env.MIGRATE_TARGET
 let directories = fs
   .readdirSync(migrationsDir, { withFileTypes: true })
@@ -159,10 +167,24 @@ let directories = fs
   .map((entry) => entry.name)
   .sort()
 
+let missingOnDisk = [...applied.keys()].filter((dir) => !directories.includes(dir))
+if (missingOnDisk.length > 0) {
+  throw new Error(
+    `Applied migration(s) recorded in public.schema_migrations are missing from disk: ${missingOnDisk.join(', ')}`,
+  )
+}
+
 let count = 0
 for (let directory of directories) {
   if (targetMigration && directory > targetMigration) break
   if (applied.has(directory)) {
+    let diskSha = migrationHash(migrationHashFiles(directory))
+    let recordedSha = applied.get(directory)
+    if (recordedSha && recordedSha !== diskSha) {
+      throw new Error(
+        `Applied migration ${directory} was modified on disk (DB sha256=${recordedSha}, disk sha256=${diskSha}). Add a new forward migration instead of modifying applied migrations.`,
+      )
+    }
     let resumed = applyNontxStatements(directory)
     if (resumed > 0) console.log(`resumed ${resumed} nontx statement(s) for ${directory}`)
     continue

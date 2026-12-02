@@ -236,6 +236,7 @@ as $$
     from iam.org_membership m
    where m.user_id = private.uid()
      and m.revoked_at is null
+     and m.valid @> now()
      and m.member_role in ('org_admin', 'requester');
 $$;
 
@@ -405,7 +406,12 @@ declare
   c jsonb := private.claims();
   r text := c ->> 'role';
   k text;
-  v_bg bigint := nullif(c ->> 'bg', '')::bigint;
+  v_bg_raw text := nullif(c ->> 'bg', '');
+  v_sub_raw text := c ->> 'sub';
+  v_sid_raw text := c ->> 'sid';
+  v_bg bigint;
+  v_sub uuid;
+  v_sid uuid;
 begin
   select kind into k from iam.db_role where role_name = r;
   if k is null then
@@ -423,6 +429,18 @@ begin
   if k not in ('internal', 'external') then
     raise exception using errcode = 'PT403', message = 'role_not_allowed';
   end if;
+  if v_sub_raw is null or v_sub_raw !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+     or v_sid_raw is null or v_sid_raw !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+    raise exception using errcode = 'PT401', message = 'session_invalid';
+  end if;
+  v_sub := v_sub_raw::uuid;
+  v_sid := v_sid_raw::uuid;
+  if v_bg_raw is not null then
+    if v_bg_raw !~ '^[0-9]+$' then
+      raise exception using errcode = 'PT401', message = 'break_glass_expired';
+    end if;
+    v_bg := v_bg_raw::bigint;
+  end if;
   -- H-10 / R8.5: Synchronous denial. A break-glass session must satisfy at request time:
   -- session active AND break-glass activation active AND current timestamp < activation expiry.
   -- Even if physical session revocation has not yet run asynchronously, this gate immediately
@@ -432,7 +450,7 @@ begin
   end if;
   if exists (
     select 1 from iam.break_glass_account b
-     where b.user_id = (c ->> 'sub')::uuid
+     where b.user_id = v_sub
        and (
          not b.enabled
          or (b.valid_until is not null and now() >= b.valid_until)
@@ -445,8 +463,8 @@ begin
     select 1
       from iam.session s
       join iam.app_user u on u.id = s.user_id
-     where s.id = (c ->> 'sid')::uuid
-       and s.user_id = (c ->> 'sub')::uuid
+     where s.id = v_sid
+       and s.user_id = v_sub
        and s.active_role = r
        and s.revoked_at is null
        and now() < s.idle_expires_at
@@ -461,6 +479,13 @@ begin
                   and a.valid @> now())))
   ) then
     raise exception using errcode = 'PT401', message = 'session_invalid';
+  end if;
+  if exists (
+    select 1 from iam.break_glass_account b
+     where b.user_id = v_sub
+       and coalesce(c ->> 'src', '') <> 'break_glass'
+  ) then
+    raise exception using errcode = 'PT401', message = 'break_glass_expired';
   end if;
 end;
 $$;

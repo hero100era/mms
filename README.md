@@ -29,9 +29,9 @@ line.
 - `apps/web/` — the Remix app and the only deployable workspace.
   - `app/routes.ts` groups the URL contract by owning controller; `app/actions/*/controller.tsx` serve their group.
   - Root controller at `app/actions/controller.tsx` serves only `/assets` and the JWKS document.
-  - Groups: `session/`, `identity/`, `auth/`, `mfa/`, `break-glass/`, `admin/` (with `proposals/`, `external-users/`), `uploads/`, `survey/`, `triage/`.
+  - Groups: `session/`, `identity/`, `auth/`, `mfa/`, `break-glass/`, `admin/` (with `proposals/`, `external-users/`, `organizations/`, `roles/`), `uploads/`, `ships/`, `requests/`, `triage/`.
   - Shared action helpers live in `app/actions/helpers.tsx`.
-  - `app/actions/home-page.tsx` and `app/actions/document.tsx` render the starter UI.
+  - `app/actions/document.tsx` provides the shared HTML document shell and navigation layout.
   - `app/actions/public/` contains the browser runtime entry and interactive prompt button.
   - `app/routes.ts` defines the shared route contract used by server and browser modules for type-safe hrefs.
   - `app/router.ts` wires routes to handlers and installs the standard Remix component renderer used by actions.

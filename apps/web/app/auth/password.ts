@@ -111,5 +111,5 @@ export async function dummyVerifyPassword(password: string = 'dummy-password'): 
 }
 
 export function validateToken(token: string): boolean {
-  return /^[0-9a-z-]+$/i.test(token)
+  return /^[0-9a-f]{64}$/i.test(token)
 }

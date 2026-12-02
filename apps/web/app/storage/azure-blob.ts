@@ -17,6 +17,27 @@ export interface SasUrlOptions {
 }
 
 const AZURE_STORAGE_VERSION = '2021-08-06'
+const REQUEST_TIMEOUT_MS = 30_000
+
+export function assertValidStorageKey(key: string, label = 'storage key'): string {
+  if (!key || key.startsWith('/') || key.includes('\\') || key.includes('?') || key.includes('#') || /[\x00-\x1f\x7f]/.test(key)) {
+    throw new Error(`Invalid ${label}`)
+  }
+  let segments = key.split('/')
+  if (segments.some((s) => s === '.' || s === '..')) {
+    throw new Error(`Invalid ${label}: path traversal segment`)
+  }
+  return key
+}
+
+function unescapeXmlEntities(value: string): string {
+  return value
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+    .replaceAll('&quot;', '"')
+    .replaceAll('&apos;', "'")
+    .replaceAll('&amp;', '&')
+}
 
 /**
  * Generates an Azure Blob Shared Access Signature (SAS) token.
@@ -31,8 +52,11 @@ export function generateBlobSasToken(
     startsOn?: Date
     expiresOn: Date
     protocol?: 'https' | 'https,http'
+    rscd?: string
+    rsct?: string
   },
 ): { token: string; urlQuery: string } {
+  assertValidStorageKey(options.blobName, 'blobName')
   let startsOn = options.startsOn ?? new Date(Date.now() - 5 * 60 * 1000)
   let st = startsOn.toISOString().replace(/\.\d{3}Z$/, 'Z')
   let se = options.expiresOn.toISOString().replace(/\.\d{3}Z$/, 'Z')
@@ -40,6 +64,8 @@ export function generateBlobSasToken(
   let sr = 'b'
   let sv = AZURE_STORAGE_VERSION
   let spr = options.protocol ?? (process.env.AZURITE_ENABLED === '1' && process.env.NODE_ENV !== 'production' ? 'https,http' : 'https')
+  let rscd = options.rscd ?? ''
+  let rsct = options.rsct ?? ''
   let canonicalResource = `/blob/${options.accountName}/${options.container}/${options.blobName}`
 
   // Azure Storage 2020-10-02+ StringToSign format for Blob SAS:
@@ -72,10 +98,10 @@ export function generateBlobSasToken(
     '', // signedSnapshotTime
     '', // signedEncryptionScope
     '', // rscc
-    '', // rscd
+    rscd,
     '', // rsce
     '', // rscl
-    '', // rsct
+    rsct,
   ].join('\n')
 
   let keyBuffer = Buffer.from(options.accountKey, 'base64')
@@ -90,6 +116,8 @@ export function generateBlobSasToken(
     spr,
     sig,
   })
+  if (rscd) params.set('rscd', rscd)
+  if (rsct) params.set('rsct', rsct)
 
   let urlQuery = params.toString()
   return { token: urlQuery, urlQuery }
@@ -109,7 +137,10 @@ export function createAzureBlobFileStorage(options: AzureBlobOptions): FileStora
   let keyBuffer = Buffer.from(options.accountKey, 'base64')
 
   function getBlobUrl(key: string, containerName = container): string {
-    return `${endpoint}/${containerName}/${key.replace(/^\//, '')}`
+    let cleanKey = assertValidStorageKey(key.replace(/^\//, ''))
+    let cleanContainer = assertValidStorageKey(containerName, 'container')
+    let encodedKey = cleanKey.split('/').map((seg) => encodeURIComponent(seg)).join('/')
+    return `${endpoint}/${encodeURIComponent(cleanContainer)}/${encodedKey}`
   }
 
   function signRequest(
@@ -123,25 +154,34 @@ export function createAzureBlobFileStorage(options: AzureBlobOptions): FileStora
 
     let canonicalHeaders = Object.keys(headers)
       .filter((k) => k.toLowerCase().startsWith('x-ms-'))
-      .sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()))
+      .sort((a, b) => {
+        let la = a.toLowerCase()
+        let lb = b.toLowerCase()
+        return la < lb ? -1 : la > lb ? 1 : 0
+      })
       .map((k) => `${k.toLowerCase()}:${headers[k]}`)
       .join('\n')
     if (canonicalHeaders) canonicalHeaders += '\n'
 
     let pathPart = url.pathname
-    // Ensure account name prefix in canonical resource
     let canonicalResource: string
-    if (pathPart.startsWith(`/${options.accountName}`)) {
+    if (pathPart === `/${options.accountName}` || pathPart.startsWith(`/${options.accountName}/`)) {
       canonicalResource = pathPart
     } else {
       canonicalResource = `/${options.accountName}${pathPart}`
     }
 
-    let searchParams = Array.from(url.searchParams.entries()).sort(([a], [b]) =>
-      a.localeCompare(b),
-    )
-    if (searchParams.length > 0) {
-      canonicalResource += '\n' + searchParams.map(([k, v]) => `${k.toLowerCase()}:${v}`).join('\n')
+    let grouped = new Map<string, string[]>()
+    for (let [k, v] of url.searchParams.entries()) {
+      let lower = k.toLowerCase()
+      let list = grouped.get(lower)
+      if (list) list.push(v)
+      else grouped.set(lower, [v])
+    }
+    let sortedKeys = Array.from(grouped.keys()).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+    if (sortedKeys.length > 0) {
+      canonicalResource +=
+        '\n' + sortedKeys.map((k) => `${k}:${grouped.get(k)!.join(',')}`).join('\n')
     }
 
     let stringToSign = [
@@ -176,8 +216,12 @@ export function createAzureBlobFileStorage(options: AzureBlobOptions): FileStora
         headers,
         signal: AbortSignal.timeout(30_000),
       })
-      if (res.status === 404) return null
+      if (res.status === 404) {
+        await res.body?.cancel().catch(() => {})
+        return null
+      }
       if (!res.ok) {
+        await res.body?.cancel().catch(() => {})
         throw new Error(`AzureBlob.get failed: ${res.status} ${res.statusText}`)
       }
 
@@ -190,7 +234,7 @@ export function createAzureBlobFileStorage(options: AzureBlobOptions): FileStora
         }
       }
 
-      let chunks: Uint8Array[] = []
+      let chunks: Uint8Array<ArrayBuffer>[] = []
       let total = 0
       if (res.body) {
         for await (let chunk of res.body as AsyncIterable<Uint8Array>) {
@@ -200,7 +244,7 @@ export function createAzureBlobFileStorage(options: AzureBlobOptions): FileStora
             await res.body.cancel().catch(() => {})
             throw new Error(`AzureBlob.get payload exceeds maximum size: ${total} > ${maxBytes}`)
           }
-          chunks.push(bytes)
+          chunks.push(bytes.buffer instanceof ArrayBuffer ? (bytes as Uint8Array<ArrayBuffer>) : new Uint8Array(bytes))
         }
       } else {
         let ab = await res.arrayBuffer()
@@ -223,8 +267,9 @@ export function createAzureBlobFileStorage(options: AzureBlobOptions): FileStora
       let res = await customFetch(url.toString(), {
         method: 'HEAD',
         headers,
-        signal: AbortSignal.timeout(30_000),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       })
+      await res.body?.cancel().catch(() => {})
       if (res.status === 404) return false
       if (!res.ok) {
         throw new Error(`AzureBlob.has failed: ${res.status} ${res.statusText}`)
@@ -255,13 +300,16 @@ export function createAzureBlobFileStorage(options: AzureBlobOptions): FileStora
         method: 'PUT',
         headers,
         body,
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         ...(streamAvailable ? { duplex: 'half' as const } : {}),
       })
       if (!res.ok) {
+        await res.body?.cancel().catch(() => {})
         let err = new Error(`AzureBlob.set failed: ${res.status} ${res.statusText}`) as Error & { status?: number }
         err.status = res.status
         throw err
       }
+      await res.body?.cancel().catch(() => {})
     },
 
     async put(key: string, file: FileLike): Promise<File> {
@@ -276,23 +324,35 @@ export function createAzureBlobFileStorage(options: AzureBlobOptions): FileStora
       let headers: Record<string, string> = {}
       signRequest('DELETE', url, headers)
 
-      let res = await customFetch(url.toString(), { method: 'DELETE', headers })
+      let res = await customFetch(url.toString(), {
+        method: 'DELETE',
+        headers,
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      })
+      await res.body?.cancel().catch(() => {})
       if (!res.ok && res.status !== 404) {
         throw new Error(`AzureBlob.remove failed: ${res.status} ${res.statusText}`)
       }
     },
 
     async list<T extends ListOptions>(options?: T): Promise<ListResult<T>> {
-      let url = new URL(`${endpoint}/${container}?restype=container&comp=list`)
-      if (options?.prefix) url.searchParams.set('prefix', options.prefix)
+      let url = new URL(`${endpoint}/${encodeURIComponent(container)}?restype=container&comp=list`)
+      if (options?.prefix) {
+        url.searchParams.set('prefix', assertValidStorageKey(options.prefix, 'list prefix'))
+      }
       if (options?.limit) url.searchParams.set('maxresults', String(options.limit))
       if (options?.cursor) url.searchParams.set('marker', options.cursor)
 
       let headers: Record<string, string> = {}
       signRequest('GET', url, headers)
 
-      let res = await customFetch(url.toString(), { method: 'GET', headers })
+      let res = await customFetch(url.toString(), {
+        method: 'GET',
+        headers,
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      })
       if (!res.ok) {
+        await res.body?.cancel().catch(() => {})
         throw new Error(`AzureBlob.list failed: ${res.status} ${res.statusText}`)
       }
 
@@ -305,7 +365,7 @@ export function createAzureBlobFileStorage(options: AzureBlobOptions): FileStora
         let blobXml = match[1]
         let nameMatch = /<Name>([\s\S]*?)<\/Name>/.exec(blobXml)
         if (!nameMatch) continue
-        let key = nameMatch[1]
+        let key = unescapeXmlEntities(nameMatch[1])
 
         if (options?.includeMetadata) {
           let lengthMatch = /<Content-Length>(\d+)<\/Content-Length>/.exec(blobXml)
@@ -316,7 +376,7 @@ export function createAzureBlobFileStorage(options: AzureBlobOptions): FileStora
             key,
             name: key.split('/').pop() || key,
             size: lengthMatch ? parseInt(lengthMatch[1], 10) : 0,
-            type: typeMatch ? typeMatch[1] : 'application/octet-stream',
+            type: typeMatch ? unescapeXmlEntities(typeMatch[1]) : 'application/octet-stream',
             lastModified: modifiedMatch ? new Date(modifiedMatch[1]).getTime() : Date.now(),
           })
         } else {
@@ -325,7 +385,7 @@ export function createAzureBlobFileStorage(options: AzureBlobOptions): FileStora
       }
 
       let nextMarkerMatch = /<NextMarker>([\s\S]*?)<\/NextMarker>/.exec(xml)
-      let cursor = nextMarkerMatch && nextMarkerMatch[1] ? nextMarkerMatch[1] : undefined
+      let cursor = nextMarkerMatch && nextMarkerMatch[1] ? unescapeXmlEntities(nextMarkerMatch[1]) : undefined
 
       return { files, cursor } as ListResult<T>
     },
@@ -334,13 +394,17 @@ export function createAzureBlobFileStorage(options: AzureBlobOptions): FileStora
       let targetContainer = sasOptions.container ?? container
       let expiresInMinutes = sasOptions.expiresInMinutes ?? 15
       let expiresOn = new Date(Date.now() + expiresInMinutes * 60 * 1000)
+      let perms = sasOptions.permissions ?? 'c'
+      if (perms !== 'c' && perms !== 'w' && perms !== 'cw') {
+        throw new Error(`Invalid write-only SAS permissions: ${perms}`)
+      }
 
       let { urlQuery } = generateBlobSasToken({
         accountName: options.accountName,
         accountKey: options.accountKey,
         container: targetContainer,
         blobName: sasOptions.blobName,
-        permissions: sasOptions.permissions ?? 'c', // write-only 'create'
+        permissions: perms,
         expiresOn,
       })
 
@@ -355,6 +419,8 @@ export function createAzureBlobFileStorage(options: AzureBlobOptions): FileStora
       let targetContainer = sasOptions.container ?? container
       let expiresInMinutes = sasOptions.expiresInMinutes ?? 15
       let expiresOn = new Date(Date.now() + expiresInMinutes * 60 * 1000)
+      let fileName = (sasOptions.blobName.split('/').pop() || 'file').replace(/["\\;\r\n]/g, '_')
+      let isSvg = /\.svg$/i.test(fileName)
 
       let { urlQuery } = generateBlobSasToken({
         accountName: options.accountName,
@@ -363,6 +429,8 @@ export function createAzureBlobFileStorage(options: AzureBlobOptions): FileStora
         blobName: sasOptions.blobName,
         permissions: 'r', // read-only
         expiresOn,
+        rscd: `attachment; filename="${fileName}"`,
+        ...(isSvg ? { rsct: 'application/octet-stream' } : {}),
       })
 
       let baseUrl = getBlobUrl(sasOptions.blobName, targetContainer)
