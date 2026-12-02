@@ -63,6 +63,7 @@ export function collectAndVerifyEvidence(dbUrl?: string): AuditTrailEvidence {
     'retention_class',
     'retention_purge_run',
     'seal',
+    'seal_verification',
     'table_retention_policy',
   ]
 

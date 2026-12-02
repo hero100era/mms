@@ -54,3 +54,50 @@ if (fs.existsSync(baselineFile)) {
 
 fs.writeFileSync(lockFile, `${JSON.stringify(lock, null, 2)}\n`)
 console.log(`locked ${directories.length} migration(s)`)
+
+// While the production baseline is NOT_ESTABLISHED, the preview manifest under docs/review
+// is the authoritative record of what the frozen baseline would contain. Record every
+// migration whose lock entry is unchanged; an already-previewed migration that changed
+// here means a locked migration was edited, which the check above already refuses.
+let baselineRecordFile = path.join(repoRoot, 'db', 'FIRST_PRODUCTION_BASELINE.json')
+let previewFile = path.join(repoRoot, 'docs', 'review', 'production-baseline-preview.lock.json')
+if (fs.existsSync(baselineRecordFile) && fs.existsSync(previewFile)) {
+  let baselineRecord = JSON.parse(fs.readFileSync(baselineRecordFile, 'utf8'))
+  if (baselineRecord.status === 'NOT_ESTABLISHED') {
+    let currentPreview: Record<string, string> = JSON.parse(fs.readFileSync(previewFile, 'utf8'))
+    let preview: Record<string, string> = { ...currentPreview }
+    let added = 0
+    let updated = 0
+    for (let [directory, digest] of Object.entries(lock)) {
+      let hadEntry = preview[directory] !== undefined
+      if (hadEntry && preview[directory] === digest) continue
+      // A brand-new migration has no previous entry; that is the normal case. Only
+      // skip when a previous hash exists and differs, which means it was edited.
+      if (!allowRelock && existingLock[directory] !== undefined && existingLock[directory] !== digest) continue
+      preview[directory] = digest
+      if (!hadEntry) added++
+      else updated++
+    }
+    // A relock may also retire an uncommitted migration directory. Keeping its preview
+    // entry would make the manifest describe a file that no longer exists.
+    let removed = 0
+    if (allowRelock) {
+      for (let directory of Object.keys(preview)) {
+        if (lock[directory] === undefined) {
+          delete preview[directory]
+          removed++
+        }
+      }
+    }
+    let changed = added > 0 || updated > 0 || removed > 0
+    let ordered = Object.fromEntries(Object.entries(preview).sort(([a], [b]) => a.localeCompare(b)))
+    if (changed) fs.writeFileSync(previewFile, `${JSON.stringify(ordered, null, 2)}\n`)
+    let count = Object.keys(ordered).length
+    baselineRecord.totalNormalizedMigrations = count
+    baselineRecord.lastMigration = directories[directories.length - 1]
+    let note = `MMS is in pre-production prototype development. All pre-production migrations (1-${count}) conform to the normalized audit_trail schema and are previewed in docs/review/production-baseline-preview.lock.json. FIRST_PRODUCTION_BASELINE will be established only through an approved production release workflow (npm run db:baseline:freeze -- --release-id <id> --approvers <list>).`
+    baselineRecord.note = note
+    fs.writeFileSync(baselineRecordFile, `${JSON.stringify(baselineRecord, null, 2)}\n`)
+    console.log(changed ? `preview manifest updated (${added} added, ${updated} updated, ${removed} removed, ${count} total)` : `preview manifest already current (${count} entries)`)
+  }
+}

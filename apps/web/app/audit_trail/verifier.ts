@@ -6,7 +6,7 @@ import {
   sha256Hex,
 } from './canonical.ts'
 import {
-  batchHash as runBatchHash,
+  createBatchHasher,
   line as runLine,
   orderBy,
   parse as parseSealArtifact,
@@ -14,6 +14,56 @@ import {
 } from './seal-artifact.ts'
 import { getSealerPool } from './sealer-client.ts'
 import { type WormStorage, getWormStorage } from './worm-storage.ts'
+
+// Live-database verification must not load a whole seal into memory. Counts are
+// answered by the database, and rows are read in keyset pages in the protocol's order.
+const VERIFY_PAGE_SIZE = 1000
+
+async function countSealedRows(
+  client: { query<T>(sql: string, params?: unknown[]): Promise<{ rows: T[] }> },
+  table: 'change_log' | 'event',
+  fromXid: string,
+  toXid: string,
+): Promise<number> {
+  let result = await client.query<{ n: string }>(
+    `SELECT count(*)::text AS n FROM audit_trail.${table}
+      WHERE tx_id >= $1::xid8 AND tx_id < $2::xid8`,
+    [fromXid, toXid],
+  )
+  return Number.parseInt(result.rows[0]?.n ?? '0', 10)
+}
+
+export async function* streamSealedRows(
+  client: { query<T>(sql: string, params?: unknown[]): Promise<{ rows: T[] }> },
+  table: 'change_log' | 'event',
+  fromXid: string,
+  toXid: string,
+  pageSize = VERIFY_PAGE_SIZE,
+): AsyncGenerator<Record<string, unknown>> {
+  let lastTx: string | null = null
+  let lastId: string | null = null
+  while (true) {
+    let where = 'tx_id >= $1::xid8 AND tx_id < $2::xid8'
+    let params: unknown[] = [fromXid, toXid]
+    if (lastTx !== null) {
+      where += ' AND (tx_id > $3::xid8 OR (tx_id = $3::xid8 AND id > $4::bigint))'
+      params.push(lastTx, lastId)
+    }
+    let limitIndex = params.length + 1
+    params.push(pageSize)
+    let result = await client.query<Record<string, unknown>>(
+      'SELECT ' + selectList(table) + ' FROM audit_trail.' + table +
+        ' WHERE ' + where + ' ORDER BY ' + orderBy() + ' LIMIT $' + limitIndex,
+      params,
+    )
+    if (result.rows.length === 0) break
+    for (let row of result.rows) yield row
+    let last = result.rows[result.rows.length - 1]!
+    lastTx = String(last.tx_id)
+    lastId = String(last.id)
+    if (result.rows.length < pageSize) break
+  }
+}
 
 export type TamperErrorKind =
   | 'CHAIN_BROKEN'
@@ -69,7 +119,7 @@ export interface VerifyAuditSealsOptions {
 }
 
 export const RESIDUAL_RISK_NOTE =
-  'Residual Risk (ADR-0012 §6): A database superuser altering rows BEFORE sealing runs cannot be detected by cryptographic sealing alone; mitigation relies on pgaudit and off-DB append-only log forwarders.'
+  'Residual Risk (ADR-0012 §6): A database superuser altering rows BEFORE sealing runs cannot be detected by cryptographic sealing alone. The mitigations this repository implements are pgaudit and the crypto-shredded retention path; an off-database append-only log forwarder exists as a library (log-forwarder.ts) but no sink is deployed, so it is NOT currently mitigating anything.'
 
 /**
  * Independent Verification Engine for Head Office Compliance.
@@ -85,6 +135,8 @@ export async function verifyAuditSeals(
 
   let client = await pool.connect()
   let inTx = false
+  let released = false
+  let verificationRecords: Array<{ sealId: string; valid: boolean; kinds: string[] }> = []
   try {
     await client.query('BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
     inTx = true
@@ -340,51 +392,39 @@ export async function verifyAuditSeals(
       }
 
       if (verifyLiveDb && overlappingPurges.length === 0) {
-        let dbChangeLogRes = await client.query<Record<string, unknown>>(
-          `SELECT ${selectList('change_log')}
-           FROM audit_trail.change_log
-           WHERE tx_id >= $1::xid8 AND tx_id < $2::xid8
-           ORDER BY ${orderBy()}`,
-          [seal.from_xid, seal.to_xid],
-        )
+        let dbChangeLogCount = await countSealedRows(client, 'change_log', seal.from_xid, seal.to_xid)
+        let dbEventCount = await countSealedRows(client, 'event', seal.from_xid, seal.to_xid)
 
-        let dbEventRes = await client.query<Record<string, unknown>>(
-          `SELECT ${selectList('event')}
-           FROM audit_trail.event
-           WHERE tx_id >= $1::xid8 AND tx_id < $2::xid8
-           ORDER BY ${orderBy()}`,
-          [seal.from_xid, seal.to_xid],
-        )
-
-        if (dbChangeLogRes.rows.length !== seal.change_log_count) {
+        if (dbChangeLogCount !== seal.change_log_count) {
           sealErrors.push({
             sealId: seal.id,
             kind: 'DATABASE_DIVERGENCE',
-            message: `Live database change_log row count (${dbChangeLogRes.rows.length}) does not match sealed count (${seal.change_log_count})`,
+            message: `Live database change_log row count (${dbChangeLogCount}) does not match sealed count (${seal.change_log_count})`,
             expected: String(seal.change_log_count),
-            actual: String(dbChangeLogRes.rows.length),
+            actual: String(dbChangeLogCount),
           })
         }
 
-        if (dbEventRes.rows.length !== seal.event_count) {
+        if (dbEventCount !== seal.event_count) {
           sealErrors.push({
             sealId: seal.id,
             kind: 'DATABASE_DIVERGENCE',
-            message: `Live database event row count (${dbEventRes.rows.length}) does not match sealed count (${seal.event_count})`,
+            message: `Live database event row count (${dbEventCount}) does not match sealed count (${seal.event_count})`,
             expected: String(seal.event_count),
-            actual: String(dbEventRes.rows.length),
+            actual: String(dbEventCount),
           })
         }
 
-        // Reconstruct canonical lines from live DB and verify batch hash
-        let dbChangeLines = dbChangeLogRes.rows.map((r) =>
-          runLine({ table: 'change_log', data: r }),
-        )
-        let dbEventLines = dbEventRes.rows.map((r) =>
-          runLine({ table: 'event', data: r }),
-        )
-        let dbRecordLines = [...dbChangeLines, ...dbEventLines]
-        let dbBatchHash = runBatchHash(dbRecordLines)
+        // Reconstruct canonical lines in protocol order, page by page, and feed them
+        // straight into the incremental batch hasher. No full-seal array is retained.
+        let hasher = createBatchHasher()
+        for await (let row of streamSealedRows(client, 'change_log', seal.from_xid, seal.to_xid)) {
+          hasher.add(runLine({ table: 'change_log', data: row }))
+        }
+        for await (let row of streamSealedRows(client, 'event', seal.from_xid, seal.to_xid)) {
+          hasher.add(runLine({ table: 'event', data: row }))
+        }
+        let dbBatchHash = hasher.digest()
 
         if (dbBatchHash !== seal.batch_hash) {
           sealErrors.push({
@@ -466,6 +506,12 @@ export async function verifyAuditSeals(
       }
 
       let isValid = sealErrors.length === 0
+      verificationRecords.push({
+        sealId: seal.id,
+        valid: isValid,
+        kinds: sealErrors.map((e) => e.kind),
+      })
+
       sealDetails.push({
         sealId: seal.id,
         fromXid: seal.from_xid,
@@ -516,7 +562,7 @@ export async function verifyAuditSeals(
       }
     }
 
-    return {
+    let report: VerificationReport = {
       status: allErrors.length === 0 ? 'PASS' : 'FAIL',
       totalSeals: seals.length,
       validSeals: validCount,
@@ -524,10 +570,38 @@ export async function verifyAuditSeals(
       sealDetails,
       residualRiskNote: RESIDUAL_RISK_NOTE,
     }
+
+    // The verification snapshot is READ ONLY. Record the outcome with a second client
+    // after it commits; a failure here is swallowed, and purge then fails closed until
+    // a later successful verification is recorded.
+    if (inTx) {
+      await client.query('COMMIT').catch(() => {})
+      inTx = false
+    }
+    client.release()
+    released = true
+    if (verificationRecords.length > 0) {
+      try {
+        let recordClient = await pool.connect()
+        try {
+          for (let record of verificationRecords) {
+            await recordClient.query(
+              'INSERT INTO audit_trail.seal_verification (seal_id, status, detail) VALUES ($1, $2, $3)',
+              [record.sealId, record.valid ? 'PASS' : 'FAIL', JSON.stringify({ errors: record.kinds })],
+            )
+          }
+        } finally {
+          recordClient.release()
+        }
+      } catch (err) {
+        console.error('Failed to record seal verification outcome:', err)
+      }
+    }
+    return report
   } finally {
     if (inTx) {
       await client.query('COMMIT').catch(() => {})
     }
-    client.release()
+    if (!released) client.release()
   }
 }

@@ -19,8 +19,8 @@
     "@mms/pgrst-client": "*",
     "@mms/test-utils": "*",
     "@mms/totp": "*",
-    "@types/pg": "^8.23.1",
-    "pg": "^8.23.1",
+    "@types/pg": "8.23.1",
+    "pg": "8.23.1",
     "remix": "3.3.0"
   },
   "devDependencies": {

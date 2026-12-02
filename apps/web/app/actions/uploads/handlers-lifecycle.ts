@@ -1,10 +1,7 @@
 import type { AnyRequestContext } from '../context.ts'
 import { getPgrst, requireAuth } from '../context.ts'
 import { getAppBaseUrl } from '../../auth/entra.ts'
-import {
-  gatewayUploadGetState,
-  gatewayUploadMarkUploaded,
-} from '../../auth/service.ts'
+import { gatewayUploadMarkUploaded } from '../../auth/service.ts'
 import {
   MAX_UPLOAD_BYTES,
   prepareQuarantineUpload,
@@ -161,22 +158,6 @@ export async function handleQuarantine(context: AnyRequestContext): Promise<Resp
     return new Response('Bad Request: empty upload body', { status: 400 })
   }
 
-  try {
-    let existingUpload = await gatewayUploadGetState(uploadId)
-    if (existingUpload && existingUpload.upload_state !== 'prepared') {
-      return actionProblemResponse(context, new Error('upload_already_submitted'), {
-        status: 409,
-        title: 'Conflict',
-        code: 'CONFLICT',
-        type: 'https://mms.local/problems/conflict',
-        detail: 'Upload URL has already been used or is no longer in prepared state',
-        extra: { error: 'upload_already_submitted' },
-      })
-    }
-  } catch {
-    // Unit tests without a live worker pool continue; DB mark_uploaded enforces prepared state.
-  }
-
   let safeName = sanitizeFileName(fileName)
   let quarantinePath = `quarantine/${uploadId}/${safeName}`
   let contentType = req.headers.get('content-type') || 'application/octet-stream'
@@ -225,6 +206,18 @@ export async function handleQuarantine(context: AnyRequestContext): Promise<Resp
       mimeType: contentType,
     })
   } catch (markErr) {
+    // prepared -> uploaded happens once. A second PUT for the same upload id therefore
+    // means the URL was already used (or has expired), which is a conflict, not a fault.
+    if (asErrorLike(markErr).code === '42501') {
+      return actionProblemResponse(context, markErr, {
+        status: 409,
+        title: 'Conflict',
+        code: 'CONFLICT',
+        type: 'https://mms.local/problems/conflict',
+        detail: 'Upload URL has already been used or is no longer in prepared state',
+        extra: { error: 'upload_already_submitted' },
+      })
+    }
     return actionProblemResponse(context, markErr, {
       status: 500,
       detail: 'Failed to record core.upload uploaded state',

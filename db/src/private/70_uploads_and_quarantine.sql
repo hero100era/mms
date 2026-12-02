@@ -32,7 +32,7 @@ begin
 
   select * into v_version from core.document_version where id = p_version_id for update;
   if not found then
-    raise exception 'version_not_found' using errcode = '22023';
+    raise exception 'version_not_found' using errcode = 'P0002';
   end if;
 
   -- One verdict per version. Two concurrent scan requests (a double click, two
@@ -333,7 +333,7 @@ begin
     if p_entity_type = 'survey_request' then
       select * into v_req from survey.survey_request where id = p_entity_id;
       if not found then
-        raise exception 'survey_request_not_found' using errcode = '22023';
+        raise exception 'survey_request_not_found' using errcode = 'P0002';
       end if;
       if v_role = 'ext_user' then
         if not (v_req.org_id = any (private.my_writable_org_ids())) then
@@ -571,18 +571,12 @@ begin
       from core.upload u
      where (u.upload_state = 'prepared' and u.expires_at < clock_timestamp())
         or (
-          u.upload_state in ('uploaded', 'finalizing', 'error')
+          u.upload_state in ('uploaded', 'error')
           and u.created_at < clock_timestamp() - p_retention_interval
         )
-        or (
-          u.upload_state = 'pending_scan'
-          and u.created_at < clock_timestamp() - p_retention_interval
-          and not exists (
-            select 1 from core.document_version dv
-             where dv.storage_path = u.quarantine_path
-               and dv.scan_status = 'pending'
-          )
-        )
+        -- 'finalizing' and 'pending_scan' are in flight: a slow request or a scanner
+        -- outage must not have its bytes deleted underneath it. A stuck one is an
+        -- alertable condition, not a silent purge.
      for update skip locked
   ),
   updated as (
@@ -603,7 +597,27 @@ revoke all on function private.upload_get_for_finalize(uuid) from public;
 revoke all on function private.upload_claim_for_finalize(uuid) from public;
 revoke all on function private.upload_mark_uploaded(uuid, bytea, bigint, text) from public;
 revoke all on function private.upload_mark_verdict(uuid, text, text, text, uuid) from public;
+create function private.quarantine_sweep_restore(p_upload_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if not private.is_worker_or_admin() then
+    raise exception 'worker_or_admin_role_required' using errcode = '42501';
+  end if;
+  update core.upload
+     -- A retryable state: the next sweep reconsiders it once the storage error clears.
+     set upload_state = 'error',
+         updated_at = clock_timestamp()
+   where id = p_upload_id
+     and upload_state = 'abandoned';
+end;
+$$;
+
 revoke all on function private.quarantine_sweep_expired(interval) from public;
+revoke all on function private.quarantine_sweep_restore(uuid) from public;
 
 grant execute on function private.upload_prepare(uuid, text, uuid, text, text, text, timestamptz, uuid) to ext_user, int_surveyor, int_auditor, int_coordinator, int_manager, int_sysadmin, worker;
 grant execute on function private.upload_get_for_finalize(uuid) to worker, int_sysadmin;
@@ -613,4 +627,5 @@ grant execute on function private.upload_mark_verdict(uuid, text, text, text, uu
 revoke all on function private.upload_mark_verdict_by_path(text, text, text, text, uuid) from public;
 grant execute on function private.upload_mark_verdict_by_path(text, text, text, text, uuid) to worker, int_sysadmin;
 grant execute on function private.quarantine_sweep_expired(interval) to worker, int_sysadmin;
+grant execute on function private.quarantine_sweep_restore(uuid) to worker, int_sysadmin;
 

@@ -114,10 +114,8 @@ export function NewSurveyRequestPage(handle: Handle<NewSurveyProps>) {
               {/* Organization (if multiple) */}
               {orgs.length > 1 ? (
                 <div mix={formGroupStyle}>
-                  <label mix={fieldLabelStyle}>
-                    Requesting Organization *
-                  </label>
-                  <select name="org_id" required mix={selectFieldStyle}>
+                  <label htmlFor="request-org" mix={fieldLabelStyle}>Requesting Organization *</label>
+                  <select id="request-org" name="org_id" required mix={selectFieldStyle}>
                     {orgs.map((o) => (
                       <option key={o.id} value={o.id} selected={values?.org_id === o.id}>{o.name}</option>
                     ))}
@@ -131,24 +129,20 @@ export function NewSurveyRequestPage(handle: Handle<NewSurveyProps>) {
               <div mix={formGroupStyle}>
                 <div mix={portGridStyle}>
                 <div>
-                  <label mix={fieldLabelStyle}>
-                    Port Name (or Audit Location)
-                  </label>
+                  <label htmlFor="request-port-name" mix={fieldLabelStyle}>Port Name (or Audit Location)</label>
                   <input
                     type="text"
-                    name="port_name"
+                    id="request-port-name" name="port_name"
                     placeholder="e.g. Port of Shanghai"
                     defaultValue={values?.port_name ?? ''}
                     mix={textInputStyle}
                   />
                 </div>
                 <div>
-                  <label mix={fieldLabelStyle}>
-                    Country Code *
-                  </label>
+                  <label htmlFor="request-port-country" mix={fieldLabelStyle}>Country Code *</label>
                   <input
                     type="text"
-                    name="port_country"
+                    id="request-port-country" name="port_country"
                     defaultValue={values?.port_country ?? 'CN'}
                     maxLength={2}
                     required
@@ -156,12 +150,10 @@ export function NewSurveyRequestPage(handle: Handle<NewSurveyProps>) {
                   />
                 </div>
                 <div>
-                  <label mix={fieldLabelStyle}>
-                    UN/LOCODE
-                  </label>
+                  <label htmlFor="request-port-code" mix={fieldLabelStyle}>UN/LOCODE</label>
                   <input
                     type="text"
-                    name="port_code"
+                    id="request-port-code" name="port_code"
                     placeholder="e.g. CNSHA"
                     defaultValue={values?.port_code ?? ''}
                     maxLength={5}
@@ -177,24 +169,20 @@ export function NewSurveyRequestPage(handle: Handle<NewSurveyProps>) {
               {/* Port schedule */}
               <div mix={datesGridStyle}>
                 <div>
-                  <label mix={fieldLabelStyle}>
-                    Estimated Arrival (ETA, UTC) *
-                  </label>
+                  <label htmlFor="request-eta" mix={fieldLabelStyle}>Estimated Arrival (ETA, UTC) *</label>
                   <input
                     type="datetime-local"
-                    name="estimated_arrival"
+                    id="request-eta" name="estimated_arrival"
                     defaultValue={values?.estimated_arrival ?? ''}
                     required
                     mix={textInputStyle}
                   />
                 </div>
                 <div>
-                  <label mix={fieldLabelStyle}>
-                    Estimated Departure (ETD, UTC) *
-                  </label>
+                  <label htmlFor="request-etd" mix={fieldLabelStyle}>Estimated Departure (ETD, UTC) *</label>
                   <input
                     type="datetime-local"
-                    name="estimated_departure"
+                    id="request-etd" name="estimated_departure"
                     defaultValue={values?.estimated_departure ?? ''}
                     required
                     mix={textInputStyle}
@@ -204,11 +192,9 @@ export function NewSurveyRequestPage(handle: Handle<NewSurveyProps>) {
 
               {/* Scope description */}
               <div mix={formGroupStyle}>
-                <label mix={fieldLabelStyle}>
-                  Scope Description / Special Instructions
-                </label>
+                <label htmlFor="request-scope" mix={fieldLabelStyle}>Scope Description / Special Instructions</label>
                 <textarea
-                  name="scope_description"
+                  id="request-scope" name="scope_description"
                   rows={3}
                   placeholder="Detail any specific items, holds, machinery, or class conditions to be addressed..."
                   defaultValue={values?.scope_description ?? ''}
@@ -221,30 +207,30 @@ export function NewSurveyRequestPage(handle: Handle<NewSurveyProps>) {
                 <h4 mix={agentHeadingStyle}>Local Port Agent Information</h4>
                 <div mix={agentGridStyle}>
                   <div>
-                    <label mix={agentLabelStyle}>Agent Name</label>
+                    <label htmlFor="request-agent-name" mix={agentLabelStyle}>Agent Name</label>
                     <input
                       type="text"
-                      name="agent_name"
+                      id="request-agent-name" name="agent_name"
                       placeholder="Contact person"
                       defaultValue={values?.agent_name ?? ''}
                       mix={agentInputStyle}
                     />
                   </div>
                   <div>
-                    <label mix={agentLabelStyle}>Agent Email</label>
+                    <label htmlFor="request-agent-email" mix={agentLabelStyle}>Agent Email</label>
                     <input
                       type="email"
-                      name="agent_email"
+                      id="request-agent-email" name="agent_email"
                       placeholder="agent@agency.com"
                       defaultValue={values?.agent_email ?? ''}
                       mix={agentInputStyle}
                     />
                   </div>
                   <div>
-                    <label mix={agentLabelStyle}>Agent Phone</label>
+                    <label htmlFor="request-agent-phone" mix={agentLabelStyle}>Agent Phone</label>
                     <input
                       type="tel"
-                      name="agent_phone"
+                      id="request-agent-phone" name="agent_phone"
                       placeholder="+86 21 ..."
                       defaultValue={values?.agent_phone ?? ''}
                       mix={agentInputStyle}

@@ -112,5 +112,13 @@
   "20261129T142529Z_catalog-window-filter": "907cf7ff24d73a259b3d5d7bde4fff5c280d928f8d3f39419c86e5e5863cf9aa",
   "20261201T075855Z_security-and-worker-hardening": "de367d68763f12788a85f417360028a035a678708efee8f8d64b309bce220621",
   "20261201T085146Z_vessel-company-responsible-office": "03ea5b622a47e1ecc870f4040c49679114a3428eafda2eb5dd21d83ae7e0cbf1",
-  "20261202T054644Z_security-and-upload-hardening": "7f11d6acbf0f035f82dd0b7e983f1d5fee925adfa6f9955dca8580b4d16e1845"
+  "20261202T054644Z_security-and-upload-hardening": "7f11d6acbf0f035f82dd0b7e983f1d5fee925adfa6f9955dca8580b4d16e1845",
+  "20261202T071031Z_drop-client-upload-digest": "b46e5ac29ad0bdcab363aaf8e6bd3e8e22d91939907dae42a4e5dce4af07f83f",
+  "20261202T073524Z_lockout-buckets": "4c12ab068dbe3fa8cf7e6fd7e9ae3eba77f3847b3cf90e7c31921a32af66342d",
+  "20261202T075521Z_not-found-sqlstate": "3ab2b90946dca1768dc0e09beb1d90f772208078d56e47fc822c6778ee27f3d0",
+  "20261202T080238Z_seal-verification-ledger": "52f5f7e7248a1372c3d81be11f3da517deee4ae4aacdd4a65667c72ddf42b3ef",
+  "20261202T080523Z_seal-verification-cascade": "58dbed30070181ef61fdc44f7721c8f8ba79b33dc429551d37ad265bbf8e7acd",
+  "20261202T083621Z_seal-chain-guard": "7e6417de4d44e44033292b272704080a78c820f851ae17db4eb83654b314c651",
+  "20261202T083915Z_forwarder-per-table-watermark": "fdf7c66bac5a15d16378dd18c98d1fcb6f00cb3febf7b1f2cd0e8a0cfe3a483e",
+  "20261202T085350Z_quarantine-sweep-safety": "7c75f4e17d4e141d6ba2cf093a47595e18a41513cd2117e3ce7a80b71f177e0e"
 }

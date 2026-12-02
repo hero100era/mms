@@ -69,27 +69,6 @@ export function setPassword(credential: string, hash: string): Promise<{ user_id
   return authCall<{ user_id: string; email?: string }>('auth.set_password', [credential, hash])
 }
 
-export function changePassword(sessionId: string, hash: string): Promise<{ user_id: string; email?: string }> {
-  return authCall<{ user_id: string; email?: string }>('auth.change_password', [sessionId, hash])
-}
-
-export type GatewayUploadRecord = {
-  id: string
-  entity_type: string
-  entity_id: string
-  doc_type: string
-  file_name: string
-  quarantine_path: string
-  upload_state: string
-  created_by: string | null
-}
-
-export function gatewayUploadGetState(uploadId: string): Promise<GatewayUploadRecord | null> {
-  return authQuery<GatewayUploadRecord>('select * from auth.upload_get_state($1)', [uploadId]).then(
-    (rows) => rows[0] ?? null,
-  )
-}
-
 export function gatewayUploadMarkUploaded(params: {
   uploadId: string
   sha256Hex: string
@@ -330,4 +309,14 @@ export type PositionProposal = {
   decided_at: string | null
   decided_by: string | null
   decision_reason: string | null
+}
+
+/** Readiness probe: is the auth gateway reachable with this process's credentials? */
+export async function probeGateway(): Promise<boolean> {
+  try {
+    await authQuery('select 1 as ok', [])
+    return true
+  } catch {
+    return false
+  }
 }

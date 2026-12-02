@@ -29,6 +29,7 @@ function ensureLedger(): void {
        applied_by text not null default session_user,
        pgschema_version text,
        result text not null default 'applied'
+         constraint schema_migrations_result_ck check (result in ('pending', 'applied'))
      )`,
     '-c',
     `create table if not exists public.schema_migration_statements (
@@ -141,7 +142,9 @@ function applyMigration(directory: string): void {
   }
   let hashFiles = migrationHashFiles(directory)
   sql.push(
-    `insert into public.schema_migrations (directory, sha256, applied_by, pgschema_version) values ('${directory.replaceAll("'", "''")}', '${migrationHash(hashFiles)}', session_user, '${pgschemaVersion.replaceAll("'", "''")}');`,
+    // The transactional part committed, but nontx.sql has not run yet. Record that
+    // honestly so a crash mid-migration cannot leave the ledger claiming success.
+    `insert into public.schema_migrations (directory, sha256, applied_by, pgschema_version, result) values ('${directory.replaceAll("'", "''")}', '${migrationHash(hashFiles)}', session_user, '${pgschemaVersion.replaceAll("'", "''")}', 'pending');`,
   )
   sql.push('commit;')
 
@@ -155,6 +158,16 @@ function applyMigration(directory: string): void {
   }
 
   applyNontxStatements(directory)
+  markApplied(directory)
+}
+
+function markApplied(directory: string): void {
+  psql(databaseUrl, [
+    '-c',
+    'set role mms_owner',
+    '-c',
+    `update public.schema_migrations set result = 'applied' where directory = '${directory.replaceAll("'", "''")}'`,
+  ])
 }
 
 ensureLedger()
@@ -187,6 +200,7 @@ for (let directory of directories) {
     }
     let resumed = applyNontxStatements(directory)
     if (resumed > 0) console.log(`resumed ${resumed} nontx statement(s) for ${directory}`)
+    markApplied(directory)
     continue
   }
   console.log(`applying ${directory}`)

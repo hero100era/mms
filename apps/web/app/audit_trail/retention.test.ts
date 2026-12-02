@@ -386,6 +386,12 @@ describe('Card H-03: Audit Retention Classes, Crypto-Shredding & Partitioning Sa
     })
     assert.ok(sealResult, 'Horizon was sealed')
 
+    // Retention refuses to destroy live rows until the artifact has been verified.
+    await adminPool.query(
+      `INSERT INTO audit_trail.seal_verification (seal_id, status)
+       SELECT id, 'PASS' FROM audit_trail.seal ORDER BY id DESC LIMIT 1`,
+    )
+
     // 4. NOW: Create an UNSEALED record after the seal horizon (tx_id >= to_xid), also past the retention cutoff
     let unsealedSubject = crypto.randomUUID()
     let unsealedInsert = await adminPool.query(

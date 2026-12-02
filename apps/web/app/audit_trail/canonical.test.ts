@@ -2,13 +2,11 @@ import { test } from 'remix/test'
 import * as assert from 'node:assert/strict'
 import {
   canonicalizeJson,
-  computeBatchHash,
   computeSealHash,
   GENESIS_PREV_SEAL_HASH,
-  serializeRecordLine,
-  serializeManifestLine,
   sha256Hex,
 } from './canonical.ts'
+import { artifact, batchHash, line, manifest as buildManifest } from './seal-artifact.ts'
 
 test('canonicalizeJson conforms to RFC 8785 (JCS)', () => {
   // 1. Primitive types
@@ -40,22 +38,16 @@ test('canonicalizeJson conforms to RFC 8785 (JCS)', () => {
   assert.equal(canonicalizeJson({ time: date }), '{"time":"2026-10-31T12:00:00.000Z"}')
 })
 
-test('computeBatchHash is deterministic and handles empty batches', () => {
-  let emptyHash = computeBatchHash([])
+test('batchHash is deterministic and handles empty batches', () => {
+  let emptyHash = batchHash([])
   assert.equal(emptyHash, sha256Hex(''))
   assert.equal(emptyHash.length, 64)
 
-  let line1 = serializeRecordLine({
-    type: 'change_log',
-    data: { id: 1, op: 'I', table: 'ship' },
-  })
-  let line2 = serializeRecordLine({
-    type: 'event',
-    data: { id: 2, event_type: 'survey.created' },
-  })
+  let line1 = line({ table: 'change_log', data: { id: 1, op: 'I', table: 'ship' } })
+  let line2 = line({ table: 'event', data: { id: 2, event_type: 'survey.created' } })
 
-  let batchHash1 = computeBatchHash([line1, line2])
-  let batchHash2 = computeBatchHash([line1, line2])
+  let batchHash1 = batchHash([line1, line2])
+  let batchHash2 = batchHash([line1, line2])
   assert.equal(batchHash1, batchHash2)
   assert.notEqual(batchHash1, emptyHash)
 })
@@ -86,19 +78,20 @@ test('computeSealHash produces chained cryptographic digests', () => {
   assert.notEqual(hash1, hash2)
 })
 
-test('serializeManifestLine outputs canonical manifest string', () => {
-  let line = serializeManifestLine({
-    format: 'mms-audit-seal-v1',
-    sealed_at: '2026-10-31T12:00:00.000Z',
-    from_xid: '100',
-    to_xid: '200',
-    change_log_count: 1,
-    event_count: 1,
-    prev_seal_hash: GENESIS_PREV_SEAL_HASH,
-    batch_hash: 'abc',
+test('the artifact framing puts the manifest first and newline-terminates records', () => {
+  let records = [line({ table: 'change_log', data: { id: 1 } })]
+  let man = buildManifest({
+    sealedAt: '2026-10-31T12:00:00.000Z',
+    fromXid: '100',
+    toXid: '200',
+    changeLogCount: 1,
+    eventCount: 0,
+    prevSealHash: GENESIS_PREV_SEAL_HASH,
+    batchHash: batchHash(records),
   })
-
-  assert.ok(line.includes('"format":"mms-audit-seal-v1"'))
-  assert.ok(line.startsWith('{'))
-  assert.ok(line.endsWith('}'))
+  let text = artifact(man, records)
+  let lines = text.split('\n')
+  assert.ok(lines[0]!.includes('"format":"mms-audit-seal-v1"'))
+  assert.equal(lines[1], records[0])
+  assert.equal(lines[2], '')
 })

@@ -39,6 +39,21 @@ describe('R8.3 toolchain pins', () => {
     }
   })
 
+  it('pins runtime third-party dependencies exactly', () => {
+    for (let [name, manifest] of Object.entries(manifests)) {
+      for (let field of ['dependencies', 'devDependencies'] as const) {
+        for (let [dependency, range] of Object.entries(manifest[field] ?? {})) {
+          if (WORKSPACE_INTERNAL.test(dependency)) continue
+          assert.match(
+            range!,
+            /^\d+\.\d+\.\d+$/,
+            `${name} ${field}.${dependency} must be an exact version, got "${range}"`,
+          )
+        }
+      }
+    }
+  })
+
   it('pins TypeScript to an exact version everywhere it is declared', () => {
     for (let name of [
       'apps/web/package.json',

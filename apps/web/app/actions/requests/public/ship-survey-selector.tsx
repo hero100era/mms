@@ -145,6 +145,25 @@ export const ShipSurveySelector = clientEntry(
     let selectedShipId =
       initial.initialShipId || (initial.ships.length === 1 ? initial.ships[0].id : '')
 
+    // Checked codes are component state, not a snapshot of the server props. Reading
+    // them from props made a Request Type round-trip (ship -> doc -> ship) rebuild the
+    // markup from the initial values and silently discard what the user had ticked.
+    let checkedTypes = new Set<string>(initial.initialSurveyTypes ?? [])
+    let autoSelectScheduled = initial.initialSurveyTypes === undefined
+    let autoSelectedCodes = new Set<string>()
+
+    function syncScheduledSelection(shipId: string): void {
+      if (!autoSelectScheduled) return
+      for (let code of autoSelectedCodes) checkedTypes.delete(code)
+      autoSelectedCodes.clear()
+      for (let item of initial.periodicalByShip[shipId] ?? []) {
+        checkedTypes.add(item.code)
+        autoSelectedCodes.add(item.code)
+      }
+    }
+
+    syncScheduledSelection(selectedShipId)
+
     return () => {
       let {
         ships,
@@ -155,10 +174,6 @@ export const ShipSurveySelector = clientEntry(
         docSurveys,
       } = handle.props
       let scheduledSurveys = selectedShipId ? (periodicalByShip[selectedShipId] ?? []) : []
-      let selectedTypes = initialSurveyTypes ?? []
-      let autoSelectPeriodical =
-        initialSurveyTypes === undefined ||
-        (initialShipId !== undefined && selectedShipId !== initialShipId)
 
       return (
         <div>
@@ -207,7 +222,13 @@ export const ShipSurveySelector = clientEntry(
                         type="checkbox"
                         name="survey_types"
                         value={item.code}
-                        defaultChecked={selectedTypes.includes(item.code)}
+                        checked={checkedTypes.has(item.code)}
+                        mix={on('change', (event) => {
+                          let code = item.code
+                          if ((event.currentTarget as HTMLInputElement).checked) checkedTypes.add(code)
+                          else checkedTypes.delete(code)
+                          handle.update()
+                        })}
                       />
                       <span mix={optionBodyStyle}>
                         <span>
@@ -237,6 +258,7 @@ export const ShipSurveySelector = clientEntry(
                     selectFieldStyle,
                     on('change', (event) => {
                       selectedShipId = (event.currentTarget as HTMLSelectElement).value
+                      syncScheduledSelection(selectedShipId)
                       handle.update()
                     }),
                   ]}
@@ -280,9 +302,13 @@ export const ShipSurveySelector = clientEntry(
                             type="checkbox"
                             name="survey_types"
                             value={item.code}
-                            defaultChecked={
-                              autoSelectPeriodical ? true : selectedTypes.includes(item.code)
-                            }
+                            checked={checkedTypes.has(item.code)}
+                            mix={on('change', (event) => {
+                              let code = item.code
+                              if ((event.currentTarget as HTMLInputElement).checked) checkedTypes.add(code)
+                              else checkedTypes.delete(code)
+                              handle.update()
+                            })}
                           />
                           <span mix={optionBodyStyle}>
                             <span>
@@ -301,7 +327,7 @@ export const ShipSurveySelector = clientEntry(
 
                 {(() => {
                   let hasSelectedNonPeriodical = nonPeriodicalSurveys.some((item) =>
-                    selectedTypes.includes(item.code),
+                    checkedTypes.has(item.code),
                   )
                   return (
                     <details
@@ -322,7 +348,13 @@ export const ShipSurveySelector = clientEntry(
                                   type="checkbox"
                                   name="survey_types"
                                   value={item.code}
-                                  defaultChecked={selectedTypes.includes(item.code)}
+                                  checked={checkedTypes.has(item.code)}
+                                  mix={on('change', (event) => {
+                                    let code = item.code
+                                    if ((event.currentTarget as HTMLInputElement).checked) checkedTypes.add(code)
+                                    else checkedTypes.delete(code)
+                                    handle.update()
+                                  })}
                                 />
                                 <span mix={optionBodyStyle}>
                                   <span>

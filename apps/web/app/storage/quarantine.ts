@@ -43,29 +43,24 @@ export async function putQuarantineStream(
   contentType: string,
   maxBytes = MAX_UPLOAD_BYTES,
 ): Promise<QuarantineStreamResult> {
-  let reader = stream.getReader()
   let totalBytes = 0
   let hash = crypto.createHash('sha256')
-  let chunks: Uint8Array<ArrayBuffer>[] = []
 
-  try {
-    while (true) {
-      let { done, value } = await reader.read()
-      if (done) break
-      if (value) {
-        totalBytes += value.byteLength
-        if (totalBytes > maxBytes) {
-          await reader.cancel('payload_too_large').catch(() => {})
-          throw new UploadTooLargeError(`upload_too_large: ${totalBytes} bytes exceeds limit of ${maxBytes} bytes`)
-        }
-        hash.update(value)
-        chunks.push(value.buffer instanceof ArrayBuffer ? (value as Uint8Array<ArrayBuffer>) : new Uint8Array(value))
+  // Hash and enforce the byte limit in the same pass the bytes travel to storage.
+  // The old implementation accumulated every chunk into an array and then copied that
+  // array into a File, holding two full copies of a max-size upload in the web tier.
+  let guard = new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      totalBytes += chunk.byteLength
+      if (totalBytes > maxBytes) {
+        throw new UploadTooLargeError(`upload_too_large: ${totalBytes} bytes exceeds limit of ${maxBytes} bytes`)
       }
-    }
-  } finally {
-    reader.releaseLock()
-  }
+      hash.update(chunk)
+      controller.enqueue(chunk)
+    },
+  })
 
+  let blob = await new Response(stream.pipeThrough(guard)).blob()
   if (totalBytes === 0) {
     throw new UploadEmptyError('upload_empty')
   }
@@ -73,7 +68,7 @@ export async function putQuarantineStream(
   let sha256Buf = hash.digest()
   let sha256HexStr = sha256Buf.toString('hex')
   let safeName = sanitizeFileName(fileName)
-  let file = new File(chunks, safeName, { type: contentType || 'application/octet-stream' })
+  let file = new File([blob], safeName, { type: contentType || 'application/octet-stream' })
 
   let storage = getStorage()
   await storage.set(quarantinePath, file)

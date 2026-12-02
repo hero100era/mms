@@ -442,7 +442,7 @@ begin
 
   select * into v_org from party.organization where id = p_org_id for update;
   if not found then
-    raise exception 'organization_not_found' using errcode = '22023';
+    raise exception 'organization_not_found' using errcode = 'P0002';
   end if;
 
   if p_responsible_office_unit_id is not null and not exists (

@@ -16,6 +16,14 @@ as $$
   );
 $$;
 
+-- Two independent buckets, deliberately not the union of the two conditions.
+--
+-- A per-account counter keyed only on the email lets an unauthenticated caller lock a known
+-- address from one host; a shared counter that also counts failures *by IP* lets one
+-- attacker's traffic lock every account that IP has ever tried. The account bucket
+-- therefore counts only failures against that name, and the IP bucket only failures from
+-- that address. A success clears the account bucket (auth.record_attempt), because the
+-- person who owns the password has proved they are not the attacker.
 create function auth.is_throttled(
   p_login_name text,
   p_ip inet,
@@ -28,12 +36,29 @@ stable
 security definer
 set search_path = ''
 as $$
-  select count(*) >= p_max_attempts
-    from iam.login_attempt a
-   where a.at > now() - p_window
-     and a.outcome = 'failure'
-     and coalesce(a.reason, '') <> 'throttled'
-     and (a.login_name = lower(p_login_name) or a.client_ip = p_ip);
+  with account as (
+    select count(*) as n
+      from iam.login_attempt a
+     where a.at > now() - p_window
+       and a.outcome = 'failure'
+       and coalesce(a.reason, '') <> 'throttled'
+       and a.login_name = lower(p_login_name)
+       and not exists (
+         select 1 from iam.login_attempt s
+          where s.login_name = lower(p_login_name)
+            and s.outcome = 'success'
+            and s.at > a.at
+       )
+  ), address as (
+    select count(*) as n
+      from iam.login_attempt a
+     where a.at > now() - p_window
+       and a.outcome = 'failure'
+       and coalesce(a.reason, '') <> 'throttled'
+       and a.client_ip = p_ip
+  )
+  select (select n from account) >= p_max_attempts
+      or (select n from address) >= p_max_attempts;
 $$;
 
 create function auth.record_attempt(
@@ -55,12 +80,20 @@ begin
   values (lower(p_login_name), p_ip, p_outcome, p_reason);
 
   if p_outcome = 'failure' and coalesce(p_reason, '') <> 'throttled' then
+    -- Mirrors auth.is_throttled exactly: the account bucket is cleared by a later success
+    -- (see the EXISTS clause there), and the IP bucket is independent of it.
     select count(*) into v_count
       from iam.login_attempt a
      where a.at > now() - interval '15 minutes'
        and a.outcome = 'failure'
        and coalesce(a.reason, '') <> 'throttled'
-       and (a.login_name = lower(p_login_name) or a.client_ip = p_ip);
+       and a.login_name = lower(p_login_name)
+       and not exists (
+         select 1 from iam.login_attempt s
+          where s.login_name = lower(p_login_name)
+            and s.outcome = 'success'
+            and s.at > a.at
+       );
 
     if v_count = 5 then
       select id into v_user_id

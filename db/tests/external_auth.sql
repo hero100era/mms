@@ -1,7 +1,7 @@
 begin;
 set search_path = extensions, public;
 
-select plan(30);
+select plan(33);
 \i db/fixtures/org.sql
 
 -- Users
@@ -257,6 +257,39 @@ select is(
 select is(
   auth.is_throttled('ext1@example.com', '192.0.2.1'::inet),
   true, 'user is throttled after 5 failures'
+);
+
+-- 11b. The account bucket counts only failures against the account, and the IP bucket
+-- only failures from that address. Committed attempts carry distinct timestamps; a pgTAP
+-- run is one transaction, so these scenarios use separate accounts from the lockout above.
+select is(
+  auth.is_throttled('ext1@example.com', '198.51.100.7'::inet),
+  true, 'the account bucket throttles the next attempt from any address'
+);
+
+do $$
+begin
+  perform auth.record_attempt('ext4@example.com', '192.0.2.11'::inet, 'failure', 'wrong_pass');
+  perform auth.record_attempt('ext4@example.com', '192.0.2.11'::inet, 'failure', 'wrong_pass');
+  perform auth.record_attempt('ext4@example.com', '192.0.2.11'::inet, 'failure', 'wrong_pass');
+  perform auth.record_attempt('ext4@example.com', '192.0.2.11'::inet, 'failure', 'wrong_pass');
+  perform auth.record_attempt('ext4@example.com', '192.0.2.11'::inet, 'failure', 'wrong_pass');
+end;
+$$;
+
+select is(
+  auth.is_throttled('ext4@example.com', '203.0.113.208'::inet),
+  true, 'five failures against one account lock it for every address'
+);
+
+select is(
+  auth.is_throttled('ext5@example.com', '192.0.2.11'::inet),
+  true, 'the locked address is throttled for every account it touches'
+);
+
+select is(
+  auth.is_throttled('ext5@example.com', '203.0.113.209'::inet),
+  false, 'an account with no failures is not locked from a fresh address'
 );
 
 select * from finish();

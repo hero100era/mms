@@ -164,6 +164,23 @@ export function batchHash(recordLines: readonly string[]): string {
 }
 
 /**
+ * Incremental form of batchHash for readers that page through large seals. Adding a
+ * line is exactly equivalent to `join('\n') + '\n'` over all lines seen so far, so
+ * a paged verifier and an in-memory verifier always produce the same digest.
+ */
+export function createBatchHasher(): { add(line: string): void; digest(): string } {
+  let hash = crypto.createHash('sha256')
+  return {
+    add(line: string) {
+      hash.update(line + '\n')
+    },
+    digest() {
+      return hash.digest('hex')
+    },
+  }
+}
+
+/**
  * Artifact framing: manifest line, then one line per record, newline-terminated.
  * Empty batches carry the manifest line alone.
  */

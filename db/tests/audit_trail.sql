@@ -1,7 +1,7 @@
 begin;
 set search_path = extensions, public;
 
-select plan(58);
+select plan(60);
 
 select has_table('audit_trail', 'change_log', 'audit_trail.change_log exists');
 select has_table('audit_trail', 'event', 'audit_trail.event exists');
@@ -145,6 +145,16 @@ select throws_ok(
 );
 reset role;
 
+-- Chain from whatever seal is already present: the database now enforces that a seal
+-- continues the head, so a hard-coded genesis insert would fail on a database that
+-- already holds seals from a web-suite run.
+select coalesce((select seal_hash from audit_trail.seal order by id desc limit 1), repeat('0', 64)) as seal_head_hash,
+       coalesce((select to_xid::text from audit_trail.seal order by id desc limit 1), '10') as seal_from_xid
+\gset
+
+select (:seal_from_xid::bigint + 10)::text as seal_to_xid
+\gset
+
 set local role audit_sealer;
 select lives_ok(
   'select count(*) from audit_trail.change_log',
@@ -155,39 +165,46 @@ select lives_ok(
   'audit_sealer can select from audit_trail.event'
 );
 select lives_ok(
-  $$insert into audit_trail.seal (from_xid, to_xid, change_log_count, event_count, batch_hash, prev_seal_hash, seal_hash, worm_uri, worm_sha256)
-    values ('10'::xid8, '20'::xid8, 0, 0, repeat('0', 64), repeat('0', 64), repeat('0', 64), 'worm/test', repeat('0', 64))$$,
+  format($$insert into audit_trail.seal (from_xid, to_xid, change_log_count, event_count, batch_hash, prev_seal_hash, seal_hash, worm_uri, worm_sha256)
+    values (%L::xid8, %L::xid8, 0, 0, repeat('0', 64), %L, repeat('a', 64), 'worm/test', repeat('0', 64))$$, :'seal_from_xid', :'seal_to_xid', :'seal_head_hash'),
   'audit_sealer can insert into audit_trail.seal'
 );
 select throws_ok(
-  'update audit_trail.seal set worm_uri = ''tampered'' where from_xid = ''10''::xid8',
+  format('update audit_trail.seal set worm_uri = ''tampered'' where from_xid = %L::xid8', :'seal_from_xid'),
   '42501',
   null,
   'audit_sealer cannot update audit_trail.seal (grant denied)'
 );
 select throws_ok(
-  'delete from audit_trail.seal where from_xid = ''10''::xid8',
+  format('delete from audit_trail.seal where from_xid = %L::xid8', :'seal_from_xid'),
   '42501',
   null,
   'audit_sealer cannot delete from audit_trail.seal (grant denied)'
 );
 select throws_ok(
-  $$insert into audit_trail.seal (from_xid, to_xid, change_log_count, event_count, batch_hash, prev_seal_hash, seal_hash, worm_uri, worm_sha256)
-    values ('30'::xid8, '20'::xid8, 0, 0, repeat('0', 64), repeat('0', 64), repeat('0', 64), 'worm/test', repeat('0', 64))$$,
+  format($$insert into audit_trail.seal (from_xid, to_xid, change_log_count, event_count, batch_hash, prev_seal_hash, seal_hash, worm_uri, worm_sha256)
+    values (%L::xid8, %L::xid8, 0, 0, repeat('0', 64), %L, repeat('b', 64), 'worm/test', repeat('0', 64))$$, (:'seal_from_xid'::bigint + 10)::text, :'seal_to_xid', :'seal_head_hash'),
   '23514',
   null,
   'audit_trail.seal rejects from_xid > to_xid'
 );
+select throws_ok(
+  format($$insert into audit_trail.seal (from_xid, to_xid, change_log_count, event_count, batch_hash, prev_seal_hash, seal_hash, worm_uri, worm_sha256)
+    values (%L::xid8, %L::xid8, 0, 0, repeat('0', 64), %L, repeat('c', 64), 'worm/test', repeat('0', 64))$$, (:'seal_from_xid'::bigint + 100)::text, (:'seal_from_xid'::bigint + 110)::text, repeat('d', 64)),
+  '23514',
+  null,
+  'a seal that does not continue the chain head is rejected'
+);
 reset role;
 
 select throws_ok(
-  'update audit_trail.seal set worm_uri = ''tampered'' where from_xid = ''10''::xid8',
+  format('update audit_trail.seal set worm_uri = ''tampered'' where from_xid = %L::xid8', :'seal_from_xid'),
   'P0001',
   'audit_trail.seal is append-only',
   'append-only trigger blocks update on audit_trail.seal'
 );
 select throws_ok(
-  'delete from audit_trail.seal where from_xid = ''10''::xid8',
+  format('delete from audit_trail.seal where from_xid = %L::xid8', :'seal_from_xid'),
   'P0001',
   'audit_trail.seal is append-only',
   'append-only trigger blocks delete on audit_trail.seal'
@@ -347,6 +364,16 @@ select is(
   1::bigint,
   'privacy.crypto_shred.executed event was recorded once'
 );
+
+-- Purge refuses to destroy live rows until the seal artifact has been verified.
+select throws_ok(
+  $$select private.purge_sealed_audit_records('RC-1', now() - interval '100 years')$$,
+  '55000', 'cannot_purge_unverified_seal',
+  'purge refuses a seal that has no PASS verification'
+);
+
+insert into audit_trail.seal_verification (seal_id, status)
+select id, 'PASS' from audit_trail.seal;
 
 select lives_ok(
   $$select private.purge_sealed_audit_records('RC-1', now() - interval '100 years')$$,

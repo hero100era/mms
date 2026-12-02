@@ -124,7 +124,7 @@ select throws_ok(
 );
 select throws_ok(
   $$ select auth.break_glass_drill_record('f2222222-0000-0000-0000-000000000009', 'ops@example.com', 'passed') $$,
-  '22023', 'break_glass_account_not_found', 'a drill for an unknown account is rejected'
+  'P0002', 'break_glass_account_not_found', 'a drill for an unknown account is rejected'
 );
 
 select * from finish();

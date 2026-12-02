@@ -22,7 +22,10 @@ import { get, post, put, route } from 'remix/routes'
  * methods share a path without needing two groups.
  */
 export const routes = route({
-  assets: get('/assets/*path'),
+  // Unauthenticated probes for the orchestrator (see app/health.ts).
+  health: get('/healthz'),
+  ready: get('/readyz'),
+
   // Public half only (ADR-0004): PostgREST refreshes its verifier from here, so it
   // must be reachable without a session and must never include private material.
   jwks: get('/.well-known/jwks.json'),

@@ -131,6 +131,40 @@ begin
 end;
 $$;
 
+-- The seal chain is a database invariant, not a verifier convention. Without this,
+-- a second writer (a second sealer deployment, a manual insert under audit_sealer)
+-- could fork the chain or repeat a horizon, and the only thing that would notice is
+-- the next verification run. Values are rejected, never repaired.
+create function private.seal_chain_guard()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if new.from_xid > new.to_xid then
+    raise exception 'seal_from_xid_after_to_xid' using errcode = '23514';
+  end if;
+
+  if new.prev_seal_hash = repeat('0', 64) then
+    if exists (select 1 from audit_trail.seal) then
+      raise exception 'seal_genesis_must_be_first' using errcode = '23514';
+    end if;
+    return new;
+  end if;
+
+  if not exists (
+    select 1 from audit_trail.seal s
+     where s.seal_hash = new.prev_seal_hash
+       and s.to_xid = new.from_xid
+  ) then
+    raise exception 'seal_prev_hash_unknown_or_horizon_not_contiguous' using errcode = '23514';
+  end if;
+
+  return new;
+end;
+$$;
+
 create function private.reconciliation_append_only()
 returns trigger
 language plpgsql
@@ -266,6 +300,7 @@ revoke all on function private.audit_redact(text, text, jsonb) from public;
 revoke all on function private.change_log_append_only() from public;
 revoke all on function private.event_append_only() from public;
 revoke all on function private.seal_append_only() from public;
+revoke all on function private.seal_chain_guard() from public;
 revoke all on function private.reconciliation_append_only() from public;
 revoke all on function private.crypto_shred_key_guard() from public;
 revoke all on function private.retention_purge_run_append_only() from public;

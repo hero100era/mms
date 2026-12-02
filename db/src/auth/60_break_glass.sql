@@ -358,7 +358,7 @@ begin
   returning label into v_label;
 
   if not found then
-    raise exception 'break_glass_account_not_found' using errcode = '22023';
+    raise exception 'break_glass_account_not_found' using errcode = 'P0002';
   end if;
 
   perform private.emit_event(

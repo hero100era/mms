@@ -265,11 +265,11 @@ begin
   end if;
 
   if not exists (select 1 from iam.app_user where id = p_user_id and kind = 'internal' and status <> 'deactivated') then
-    raise exception 'user_not_found' using errcode = '22023';
+    raise exception 'user_not_found' using errcode = 'P0002';
   end if;
 
   if not exists (select 1 from qual.qualification where code = p_qualification_code) then
-    raise exception 'qualification_not_found' using errcode = '22023';
+    raise exception 'qualification_not_found' using errcode = 'P0002';
   end if;
 
   if p_reason is null or length(trim(p_reason)) < 3 then
@@ -333,7 +333,7 @@ begin
      for update;
 
   if not found then
-    raise exception 'qualification_not_found' using errcode = '22023';
+    raise exception 'qualification_not_found' using errcode = 'P0002';
   end if;
 
   if v_sq.revoked_at is not null then

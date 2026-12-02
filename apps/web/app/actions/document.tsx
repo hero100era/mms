@@ -10,7 +10,7 @@ export interface DocumentProps {
   title?: string
 }
 
-const DEFAULT_TITLE = readAppDisplayName('Mms')
+const DEFAULT_TITLE = 'MMS'
 const htmlStyle = css({
   colorScheme: 'light dark',
   backgroundColor: '#f3f6fa',
@@ -46,6 +46,3 @@ export function Document(handle: Handle<DocumentProps>) {
   }
 }
 
-function readAppDisplayName(value: string): string {
-  return value.startsWith('%%') ? 'Remix App' : decodeURIComponent(value)
-}

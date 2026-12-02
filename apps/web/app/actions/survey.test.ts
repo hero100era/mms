@@ -1138,6 +1138,44 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
   // ----------------------------------------------------
   // 14. Validation Edge Cases
   // ----------------------------------------------------
+  it('Bounds survey request input and never defaults the requesting organization', async () => {
+    function baseForm(): FormData {
+      let form = new FormData()
+      form.set('_csrf', userA.csrf)
+      form.set('ship_id', shipAId)
+      form.set('org_id', orgAId)
+      form.set('port_name', 'Port of Shanghai')
+      form.set('port_country', 'CN')
+      form.set('estimated_arrival', new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 16))
+      form.set('estimated_departure', new Date(Date.now() + 8 * 86400000).toISOString().slice(0, 16))
+      form.set('submit_action', 'draft')
+      return form
+    }
+
+    // 21 survey types is more than the form can produce.
+    let tooMany = baseForm()
+    for (let i = 0; i < 21; i++) tooMany.append('survey_types', `type_${i}`)
+    let capped = await router.fetch(new URL(routes.requests.create.href(), 'http://localhost'), {
+      method: 'POST',
+      headers: { cookie: userA.cookie },
+      body: tooMany,
+    })
+    assert.equal(capped.status, 422)
+    assert.match(await capped.text(), /at most 20/)
+
+    // No org_id must be rejected, not silently attributed to lookups.orgs[0].
+    let noOrg = baseForm()
+    noOrg.delete('org_id')
+    noOrg.append('survey_types', 'CL-A')
+    let rejected = await router.fetch(new URL(routes.requests.create.href(), 'http://localhost'), {
+      method: 'POST',
+      headers: { cookie: userA.cookie },
+      body: noOrg,
+    })
+    assert.equal(rejected.status, 422)
+    assert.match(await rejected.text(), /Requesting organization is required/)
+  })
+
   it('Validation edge cases: empty survey_types fails with 400; invalid triage filter safely falls back to all', async () => {
     // 1. Create with empty survey_types
     let form = new FormData()

@@ -13,6 +13,8 @@ import { drainOutboxPoller, startOutboxPoller } from './app/jobs/poller.ts'
 import { assertPlan, runtimePlan } from './app/jobs/runtime.ts'
 import { closeGatewayPool } from './app/auth/gateway-client.ts'
 import { closeWorkerPool } from './app/jobs/worker-client.ts'
+import { closeSealerPool } from './app/audit_trail/sealer-client.ts'
+import { drainSealSchedulers, primeSealSchedulers } from './app/audit_trail/seal-scheduler.ts'
 import { setPeerAddress } from './app/middleware/request-context.ts'
 import { router } from './app/router.ts'
 
@@ -60,6 +62,13 @@ server.listen(port, host, () => {
     import('remix/node-hmr/runtime').then((nodeHmr) => nodeHmr.emitServerReady())
   }
 
+  // `MMS_RUNTIME_ROLE=all` is a real plan, not a label: development must exercise
+  // sealing, or the runbook's claim that `all` seals is false and the first seal in
+  // production is the first seal anyone has seen.
+  if (plan.sealer) {
+    void primeSealSchedulers().catch((err) => console.error('Sealer startup failed:', err))
+  }
+
   if (plan.jobs) {
     startOutboxPoller()
     startEntraSyncScheduler()
@@ -92,6 +101,7 @@ async function shutdown() {
 
   await Promise.allSettled([
     httpClosed,
+    ...(plan.sealer ? [drainSealSchedulers(8_000)] : []),
     ...(plan.jobs
       ? [
           drainQuarantineSweepScheduler(8_000),
@@ -103,7 +113,7 @@ async function shutdown() {
       : []),
   ])
 
-  await Promise.allSettled([closeWorkerPool(), closeGatewayPool()])
+  await Promise.allSettled([closeWorkerPool(), closeGatewayPool(), closeSealerPool()])
   clearTimeout(forceTimer)
   process.exit(0)
 }

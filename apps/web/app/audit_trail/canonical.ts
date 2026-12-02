@@ -56,11 +56,6 @@ export function canonicalizeJson(value: unknown): string {
   throw new TypeError(`Unsupported type for canonical JSON: ${typeof value}`)
 }
 
-export interface CanonicalRecord {
-  type: 'change_log' | 'event'
-  data: Record<string, unknown>
-}
-
 export interface SealManifest {
   format: 'mms-audit-seal-v1'
   sealed_at: string
@@ -73,33 +68,10 @@ export interface SealManifest {
 }
 
 /**
- * Serializes an individual change_log or event record line.
- */
-export function serializeRecordLine(record: CanonicalRecord): string {
-  return canonicalizeJson({
-    data: record.data,
-    table: record.type,
-    type: 'record',
-  })
-}
-
-/**
  * Computes SHA-256 hex digest of a string or buffer.
  */
 export function sha256Hex(content: string | Buffer | Uint8Array): string {
   return crypto.createHash('sha256').update(content).digest('hex')
-}
-
-/**
- * Computes the batch hash over the concatenated canonical record lines.
- */
-export function computeBatchHash(recordLines: string[]): string {
-  if (recordLines.length === 0) {
-    // Empty batch hash: SHA-256 of empty string
-    return sha256Hex('')
-  }
-  let payload = recordLines.join('\n') + '\n'
-  return sha256Hex(payload)
 }
 
 export interface SealHashParams {
@@ -128,13 +100,6 @@ export function computeSealHash(params: SealHashParams): string {
   ].join(':')
 
   return sha256Hex(message)
-}
-
-/**
- * Serializes the manifest header line.
- */
-export function serializeManifestLine(manifest: SealManifest): string {
-  return canonicalizeJson(manifest)
 }
 
 export const GENESIS_PREV_SEAL_HASH = '0000000000000000000000000000000000000000000000000000000000000000'

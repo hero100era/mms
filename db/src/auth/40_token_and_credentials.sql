@@ -471,30 +471,10 @@ as $$
   select private.emit_event(p_event_type, p_outcome, 'user', p_subject_id, null, null, p_detail);
 $$;
 
-create function auth.upload_get_state(p_upload_id uuid)
-returns table (
-  id uuid,
-  entity_type text,
-  entity_id uuid,
-  doc_type text,
-  file_name text,
-  quarantine_path text,
-  upload_state text,
-  created_by uuid
-)
-language plpgsql
-security definer
-set search_path = ''
-as $$
-begin
-  return query
-  select u.id, u.entity_type, u.entity_id, u.doc_type, u.file_name,
-         u.quarantine_path, u.upload_state, u.created_by
-    from core.upload u
-   where u.id = p_upload_id;
-end;
-$$;
-
+-- The BFF reads the quarantined bytes over its own storage credential and records what
+-- it read. That is the only reason this is a gateway function: the digest must describe
+-- the bytes the server actually inspected, never a value the caller supplied.
+-- reachable only through the auth_gateway login role.
 create function auth.upload_mark_uploaded(
   p_upload_id uuid,
   p_sha256 bytea,
@@ -509,6 +489,13 @@ as $$
 declare
   v_rows integer;
 begin
+  if p_sha256 is null or octet_length(p_sha256) <> 32 then
+    raise exception using errcode = '22023', message = 'invalid_digest';
+  end if;
+  if p_byte_size is null or p_byte_size <= 0 then
+    raise exception using errcode = '22023', message = 'invalid_size';
+  end if;
+
   update core.upload
      set upload_state = 'uploaded',
          sha256 = p_sha256,
@@ -521,7 +508,7 @@ begin
 
   get diagnostics v_rows = row_count;
   if v_rows <> 1 then
-    raise exception 'upload_not_found_or_invalid_state' using errcode = '42501';
+    raise exception using errcode = '42501', message = 'upload_not_found_or_invalid_state';
   end if;
 end;
 $$;

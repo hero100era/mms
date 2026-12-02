@@ -9,6 +9,7 @@ import {
   UploadEmptyError,
   UploadTooLargeError,
 } from '../../storage/service.ts'
+import { gatewayUploadMarkUploaded } from '../../auth/service.ts'
 import { actionProblemResponse, safeActionError } from '../errors.ts'
 import { parseFinalizeParams } from './validation.ts'
 import { asErrorLike, assertUploadEntityAccess, parseRequestFormData } from './shared.ts'
@@ -128,11 +129,14 @@ export async function handleFinalize(context: AnyRequestContext): Promise<Respon
       })
     }
     try {
-      await client.rpc('upload_mark_uploaded', {
-        p_upload_id: parsedUploadId,
-        p_sha256: `\\x${inspected.sha256Hex}`,
-        p_byte_size: inspected.byteSize,
-        p_mime_type: inspected.mimeType,
+      // The digest describes bytes the server just read from quarantine. It is recorded
+      // through the auth gateway on purpose: PostgREST has no grant for this transition,
+      // so a client cannot name its own hash for an upload it created.
+      await gatewayUploadMarkUploaded({
+        uploadId: parsedUploadId,
+        sha256Hex: inspected.sha256Hex,
+        byteSize: inspected.byteSize,
+        mimeType: inspected.mimeType,
       })
     } catch {
       let current = (await client.rpc('upload_get_for_finalize', { p_upload_id: parsedUploadId }))?.[0]

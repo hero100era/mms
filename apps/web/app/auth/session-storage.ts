@@ -65,7 +65,13 @@ export class DbSessionStorage implements SessionStorage {
           return null
         }
       }
-      if (!session.dirty && session.size === 0) {
+      if (!session.dirty) {
+        return null
+      }
+      // An anonymous page view can create a fresh, empty pre-auth session. Writing it
+      // would make every unauthenticated GET an upsert the caller controls, so an empty
+      // session is left to the in-memory object and never persisted.
+      if (session.size === 0) {
         return null
       }
       await authCall('auth.pre_auth_write', [session.id, JSON.stringify(session.data)])

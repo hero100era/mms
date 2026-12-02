@@ -3,7 +3,7 @@ import type { PgrstClient } from '@mms/pgrst-client'
 import { routes } from '../../routes.ts'
 import { getCsrfToken } from 'remix/middleware/csrf'
 import { redirect } from 'remix/response/redirect'
-import { getPgrst, render, requireAuth, requireRole, forbiddenResponse } from '../context.ts'
+import { getPgrst, render, requireAuth, requireRole, forbiddenResponse, notFoundResponse } from '../context.ts'
 import { TriageDetailPage } from '../requests/pages/triage-detail.tsx'
 import { TriageQueuePage } from '../requests/pages/triage-queue.tsx'
 import { parseUuidOrNull } from '../utils.ts'
@@ -12,6 +12,7 @@ import {
   optionalText,
   requireBoundedReason,
   requireUuid,
+  validatePagination,
 } from '../validation.ts'
 import { loadSurveyDetail } from '../requests/loaders.ts'
 
@@ -21,17 +22,7 @@ async function runTriageMutation(
 ): Promise<Response> {
   let auth = requireRole(context, ['int_coordinator', 'int_manager'])
   let id = parseUuidOrNull(context.params.id)
-  if (!id) {
-    if (isJsonOrProblemRequest(context.request)) {
-      return actionProblemResponse(context, new Error('Survey request not found'), {
-        status: 404,
-        title: 'Not Found',
-        code: 'NOT_FOUND',
-        detail: 'Survey request not found',
-      })
-    }
-    return new Response('Not Found', { status: 404 })
-  }
+  if (!id) throw notFoundResponse(context)
   let client = getPgrst(context)
   let form = (await context.get(FormData)) as FormData
 
@@ -87,7 +78,15 @@ export default createController(routes.triage, {
         statusFilter = 'all'
       }
 
-      let queryOpts: Record<string, string> = { order: 'created_at.desc' }
+      let { limit, offset } = validatePagination(
+        url.searchParams.get('limit'),
+        url.searchParams.get('offset'),
+      )
+      let queryOpts: Record<string, string> = {
+        order: 'created_at.desc',
+        limit: String(limit),
+        offset: String(offset),
+      }
       if (statusFilter !== 'all') {
         queryOpts.status = `eq.${statusFilter}`
       }
@@ -111,17 +110,7 @@ export default createController(routes.triage, {
       }
 
       let id = parseUuidOrNull(context.params.id)
-      if (!id) {
-        if (isJsonOrProblemRequest(context.request)) {
-          return actionProblemResponse(context, new Error('Survey request not found'), {
-            status: 404,
-            title: 'Not Found',
-            code: 'NOT_FOUND',
-            detail: 'Survey request not found',
-          })
-        }
-        return new Response('Not Found', { status: 404 })
-      }
+      if (!id) throw notFoundResponse(context)
       let client = getPgrst(context)
 
       let detail = await loadSurveyDetail(client, id, { includeStations: true, includeAudit: true })

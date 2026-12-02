@@ -4,7 +4,7 @@ import { getCsrfToken } from 'remix/middleware/csrf'
 import { redirect } from 'remix/response/redirect'
 import { getPgrst, render, requireRole } from '../../context.ts'
 import { ExternalUsersPage } from '../../external-pages.tsx'
-import { actionProblemResponse, isJsonOrProblemRequest, safeActionError } from '../../errors.ts'
+import { actionProblemResponse, isJsonOrProblemRequest, safeActionError, actionStatusFor } from '../../errors.ts'
 import {
   requireBoundedReason,
   requireEmail,
@@ -56,7 +56,7 @@ export default createController(routes.admin.externalUsers, {
             }}
             error={safeActionError(error, 'Could not create external user')}
           />,
-          { status: 422 },
+          { status: actionStatusFor(error) },
         )
       }
     },
@@ -85,7 +85,7 @@ export default createController(routes.admin.externalUsers, {
             users={users}
             error={safeActionError(error, 'Could not re-invite external user')}
           />,
-          { status: 422 },
+          { status: actionStatusFor(error) },
         )
       }
     },

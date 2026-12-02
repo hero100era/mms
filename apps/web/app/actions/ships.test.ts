@@ -229,6 +229,23 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
     assert.equal(payload.ships[0]?.id, shipAId)
   })
 
+  it('GET /ships honours limit and offset instead of returning the whole fleet', async () => {
+    let base = routes.ships.index.href()
+    let first = await router.fetch(new URL(`${base}?limit=1&offset=0`, 'http://localhost'), {
+      headers: { cookie: userA.cookie, Accept: 'application/json' },
+    })
+    assert.equal(first.status, 200)
+    let one = (await first.json()) as { ships: Array<{ id: string }> }
+    assert.equal(one.ships.length, 1)
+
+    let second = await router.fetch(new URL(`${base}?limit=1&offset=1`, 'http://localhost'), {
+      headers: { cookie: userA.cookie, Accept: 'application/json' },
+    })
+    assert.equal(second.status, 200)
+    let next = (await second.json()) as { ships: Array<{ id: string }> }
+    assert.equal(next.ships.length, 0, 'the external user only has one affiliated vessel')
+  })
+
   it('GET /ships/:id displays vessel particulars, breakdown particulars, and public findings while hiding private findings', async () => {
     let res = await router.fetch(new URL(routes.ships.detail.href({ id: shipAId }), 'http://localhost'), {
       headers: { cookie: userA.cookie },

@@ -5,7 +5,7 @@ import { getCsrfToken } from 'remix/middleware/csrf'
 import { redirect } from 'remix/response/redirect'
 import { getPgrst, render, requireRole } from '../../context.ts'
 import { PositionProposalsPage } from '../../admin-pages.tsx'
-import { actionProblemResponse, isJsonOrProblemRequest, safeActionError } from '../../errors.ts'
+import { actionProblemResponse, isJsonOrProblemRequest, safeActionError, actionStatusFor } from '../../errors.ts'
 import {
   requireBoundedReason,
   requireText,
@@ -70,7 +70,7 @@ export default createController(routes.admin.proposals, {
             units={units}
             error={safeActionError(error, 'Could not confirm the proposal')}
           />,
-          { status: 422 },
+          { status: actionStatusFor(error) },
         )
       }
     },
@@ -101,7 +101,7 @@ export default createController(routes.admin.proposals, {
             units={units}
             error={safeActionError(error, 'Could not reject the proposal')}
           />,
-          { status: 422 },
+          { status: actionStatusFor(error) },
         )
       }
     },

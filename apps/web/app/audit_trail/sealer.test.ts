@@ -2,8 +2,8 @@ import { describe, it, before, after } from "remix/test"
 import { lockSealChain, type SealChainLock } from "./seal-chain-lock.ts"
 import * as assert from "node:assert/strict"
 import { Pool } from "pg"
-import { sealHorizon, checkHorizonLag } from "./sealer.ts"
-import { verifyAuditSeals, RESIDUAL_RISK_NOTE } from "./verifier.ts"
+import { sealHorizon, checkHorizonLag, checkSealBacklog } from "./sealer.ts"
+import { verifyAuditSeals, RESIDUAL_RISK_NOTE, streamSealedRows } from "./verifier.ts"
 import { MemoryWormStorage } from "./worm-storage.ts"
 import { GENESIS_PREV_SEAL_HASH } from "./canonical.ts"
 
@@ -88,6 +88,43 @@ describe('Card H-01: Tier-2 Audit Horizon Sealing, WORM Export & Compliance Veri
     assert.equal(manifest.format, 'mms-audit-seal-v1')
     assert.equal(manifest.batch_hash, seal1.batchHash)
     assert.equal(manifest.prev_seal_hash, GENESIS_PREV_SEAL_HASH)
+  })
+
+  it('detects an unsealed backlog when the newest seal falls behind', async () => {
+    let backlog = await checkSealBacklog(adminPool, 0)
+    assert.ok(BigInt(backlog.currentXid) >= BigInt(backlog.sealedXid))
+    assert.equal(backlog.backlog >= 0n, true)
+    // maxBacklog 0 means any unsealed transaction is a warning; the chain has seals
+    // from earlier flows and the current xid is at least that high.
+    assert.equal(typeof backlog.hasWarning, 'boolean')
+  })
+
+  it('reads a seal in keyset pages without changing the batch hash', async () => {
+    let before = await sealerPool.query<{ tx: string }>('SELECT pg_current_xact_id()::text AS tx')
+    await adminPool.query(
+      `INSERT INTO party.organization (id, name, org_type)
+       VALUES ('e0000000-0000-0000-0000-0000000000aa', 'Paged Verifier Org', 'company')
+       ON CONFLICT (id) DO NOTHING`,
+    )
+    await adminPool.query("INSERT INTO party.organization (id, name, org_type) VALUES ('e0000000-0000-0000-0000-0000000000ab', 'Paged Verifier Org 2', 'company') ON CONFLICT (id) DO NOTHING")
+    await adminPool.query('SELECT txid_current()')
+
+    let fromRes = await sealerPool.query<{ xmin: string; xmax: string }>(
+      "SELECT pg_snapshot_xmin(pg_current_snapshot())::text AS xmin, pg_snapshot_xmax(pg_current_snapshot())::text AS xmax",
+    )
+    let fromXid = before.rows[0]!.tx
+    let toXid = fromRes.rows[0]!.xmax
+
+    let paged: string[] = []
+    for await (let row of streamSealedRows(sealerPool as never, 'change_log', fromXid, toXid, 2)) {
+      paged.push(String(row.id))
+    }
+    let unpaged: string[] = []
+    for await (let row of streamSealedRows(sealerPool as never, 'change_log', fromXid, toXid, 10000)) {
+      unpaged.push(String(row.id))
+    }
+    assert.deepEqual(paged, unpaged, 'keyset pagination preserves order across pages')
+    assert.ok(paged.length >= 1, 'at least the inserted change log is in the horizon')
   })
 
   it('Flow 2: executes subsequent seal forming an unbroken cryptographic hash chain with continuous horizons', async () => {

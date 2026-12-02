@@ -28,14 +28,14 @@ line.
 
 - `apps/web/` — the Remix app and the only deployable workspace.
   - `app/routes.ts` groups the URL contract by owning controller; `app/actions/*/controller.tsx` serve their group.
-  - Root controller at `app/actions/controller.tsx` serves only `/assets` and the JWKS document.
+  - Root controller at `app/actions/controller.tsx` serves the JWKS document; `/assets/*` is served by an early router middleware, before session and PostgREST.
   - Groups: `session/`, `identity/`, `auth/`, `mfa/`, `break-glass/`, `admin/` (with `proposals/`, `external-users/`, `organizations/`, `roles/`), `uploads/`, `ships/`, `requests/`, `triage/`.
   - Shared action helpers live in `app/actions/helpers.tsx`.
-  - `app/actions/document.tsx` provides the shared HTML document shell and navigation layout.
+  - `app/actions/document.tsx` provides the shared HTML document shell.
   - `app/actions/public/` contains the browser runtime entry and interactive prompt button.
   - `app/routes.ts` defines the shared route contract used by server and browser modules for type-safe hrefs.
   - `app/router.ts` wires routes to handlers and installs the standard Remix component renderer used by actions.
-  - `app/assets.ts` owns the server-side asset pipeline used by the asset route and render middleware.
+  - `app/assets.ts` owns the server-side asset pipeline, including production fingerprinting for immutable caching.
   - `server.ts` and `hmr.ts` are the runtime entries; `public/` holds static files.
 - `packages/` — framework-agnostic libraries (`domain`, `pgrst-client`, `test-utils` as they are added).
 - `db/` — declarative schema, bootstrap, migrations, seeds and database scripts.

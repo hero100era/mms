@@ -35,6 +35,8 @@ export type ShipsFilterState = {
   q: string
   status: string
   typeIacs: string
+  limit: number
+  offset: number
 }
 
 export type ShipsListProps = {

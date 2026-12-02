@@ -228,7 +228,7 @@ describe('Phase R6: Consolidated Authorization Matrix & Segregation of Duties (S
     assert.equal(res.status, 403, 'creator self-approval is forbidden (403)')
     let problem = (await res.json()) as { code?: string; detail?: string }
     assert.equal(problem.code, 'FORBIDDEN')
-    assert.match(problem.detail ?? '', /creator_cannot_approve/)
+    assert.equal(problem.detail, 'Forbidden', 'no DB message text is republished')
   })
 
   it('2. SoD: Second independent coordinator can triage-accept the survey request (HTTP 302)', async () => {
@@ -356,7 +356,7 @@ describe('Phase R6: Consolidated Authorization Matrix & Segregation of Duties (S
     assert.equal(res.status, 403, 'self-position confirmation is rejected with 403 Forbidden')
     let problem = (await res.json()) as { code?: string; detail?: string }
     assert.equal(problem.code, 'FORBIDDEN')
-    assert.match(problem.detail ?? '', /cannot_confirm_own_proposal/)
+    assert.equal(problem.detail, 'Forbidden', 'no DB message text is republished')
   })
 
   // --------------------------------------------------------------------------

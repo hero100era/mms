@@ -26,7 +26,7 @@ npm run db:dump        # schema-only dump for inspection
 npm run db:fixtures    # development organisation fixtures
 ```
 
-Use `npm run hmr` for live server and browser updates; `npm run dev` only watches and restarts the server. `npm run start` runs in production mode without a separate build step. `npm run check` runs the workspace typecheck and tests. `npm run doctor` runs `remix doctor` in `apps/web`. The web workspace test script delegates to `scripts/run-web-tests.ts`, which runs verified isolated/unit suites concurrently (`pool: 'threads'`) and keeps `concurrency: 1` for suites sharing PostgreSQL tables (`audit_trail.seal`, `core.outbox`, `iam.login_attempt`, `oauth_test_*` fixtures, `entra-sync`), plus any newly added test files by default. Keep `concurrency: 1` on shared-DB suites when bumping `@remix-run/test`.
+Use `npm run hmr` for live server and browser updates; `npm run dev` only watches and restarts the server. `npm run start` runs in production mode without a separate build step. `npm run check` runs the workspace typecheck and tests. `npm run doctor` runs `remix doctor` in `apps/web`. The web workspace test script delegates to `scripts/run-web-tests.ts`, which runs verified isolated/unit suites concurrently (`pool: 'threads'`) and keeps `concurrency: 1` for suites sharing PostgreSQL tables (`audit_trail.seal`, `core.outbox`, `oauth_test_*` fixtures, `entra-sync`), plus any newly added test files by default. Pure unit suites are named in `UNIT_FILES` and run by `npm run test:unit` without a database. Keep `concurrency: 1` on shared-DB suites when bumping `@remix-run/test`.
 
 ## Layout
 
@@ -42,7 +42,7 @@ Refer to `./.agents/skills/remix/SKILL.md` for the Remix mental model and how to
 
 - `apps/web/app/routes.ts` defines the shared route contract used by server and browser modules for type-safe hrefs.
 - `apps/web/app/router.ts` wires routes to controllers and installs the standard Remix component renderer used by actions.
-- With nested routes, each group maps to its own controller directory: `apps/web/app/actions/<route-key>/controller.tsx` serves the direct leaves of `routes.<route-key>`; the root controller at `apps/web/app/actions/controller.tsx` serves only `/assets` and `/.well-known/jwks.json`. Group names are the route map keys (e.g. `mfa`, `uploads`); directory names must be kebab-case per remix doctor.
+- With nested routes, each group maps to its own controller directory: `apps/web/app/actions/<route-key>/controller.tsx` serves the direct leaves of `routes.<route-key>`; the root controller at `apps/web/app/actions/controller.tsx` serves `/.well-known/jwks.json`; `/assets/*` is served by an early router middleware before session and PostgREST. Group names are the route map keys (e.g. `mfa`, `uploads`); directory names must be kebab-case per remix doctor.
 - `apps/web/app/assets.ts` owns the server-side asset pipeline used by the asset route and render middleware.
 - Browser-reachable modules are public. Keep secrets and trusted server logic out of `public/` directories and out of modules imported by browser entries.
 - Run `remix doctor` after structural or configuration changes.
@@ -64,7 +64,7 @@ Refer to `./.agents/skills/remix/SKILL.md` for the Remix mental model and how to
 MMS is in pre-production prototype development. The schema architecture has undergone clean historical normalization:
 1. **Technical Audit Trail (`audit_trail`):** All pre-production normalized migrations (tracked in `db/FIRST_PRODUCTION_BASELINE.json` and `db/migrations.lock.json`) consistently define and target `audit_trail` for technical audit operations (change logging, security events, cryptographic sealing, reconciliation, WORM).
 2. **Maritime Company Audit Reservation (`audit`):** The `audit` namespace is strictly reserved for the future maritime Company Audit domain (`audit.programme`, `audit.job`, `audit.report`, `audit.finding`, etc.).
-3. **Baseline Preview:** The authoritative preview of the current normalized pre-production baseline (`114` migrations) is verified and maintained at `docs/review/production-baseline-preview.lock.json`.
+3. **Baseline Preview:** The authoritative preview of the current normalized pre-production baseline (`117` migrations) is verified and maintained at `docs/review/production-baseline-preview.lock.json`.
 4. **Transition to Permanent Immutability:** Once MMS is ready for production release, the formal baseline freeze is executed via the approved release workflow (`.github/workflows/baseline-freeze.yml`) targeting protected GitHub Environment `production-release` with required reviewers and annotated release tag verification. That operation is strictly one-way and irreversible: it verifies complete lock coverage, enforces a clean working tree and full gate replay, writes `db/production-baseline.lock.json`, and permanently locks all frozen baseline migrations against alteration or deletion in CI. All subsequent database schema changes must be forward-only migrations starting after the frozen baseline count. Until that formal transition, `FIRST_PRODUCTION_BASELINE = NOT_ESTABLISHED`.
 
 ## Working Rules

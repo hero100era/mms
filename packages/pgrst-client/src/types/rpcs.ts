@@ -397,15 +397,6 @@ export interface ApiRpcs {
       created_by: string | null
     }>
   }
-  upload_mark_uploaded: {
-    args: {
-      p_upload_id: string
-      p_sha256: string
-      p_byte_size: number
-      p_mime_type: string
-    }
-    result: void
-  }
   upload_claim_for_finalize: {
     args: {
       p_upload_id: string

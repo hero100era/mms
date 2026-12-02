@@ -12,7 +12,7 @@ const webDir = path.resolve(import.meta.dirname, '..', 'apps', 'web')
  * Any test file NOT listed here automatically runs in Phase 2 with
  * `concurrency: 1`, so newly added integration tests remain serialized by default.
  */
-const PARALLEL_SAFE_FILES = [
+const UNIT_FILES = [
   // Pure unit tests (no DB)
   'app/actions/context.test.ts',
   'app/actions/errors.test.ts',
@@ -37,7 +37,9 @@ const PARALLEL_SAFE_FILES = [
   'app/storage/scanner.test.ts',
   'app/storage/sniff.test.ts',
   'app/version-pins.test.ts',
+]
 
+const DB_PARALLEL_FILES = [
   // Disjoint-entity DB/HTTP tests
   'app/actions/controller.test.ts',
   'app/actions/dev-login.test.ts',
@@ -59,7 +61,7 @@ const PARALLEL_SAFE_FILES = [
   'app/middleware/security-headers.test.ts',
 ]
 
-const PURE_UNIT_FILES = PARALLEL_SAFE_FILES.slice(0, 23)
+const PARALLEL_SAFE_FILES = [...UNIT_FILES, ...DB_PARALLEL_FILES]
 
 function parseArgs(argv: string[]): { only?: string[]; customFiles?: string[]; unitOnly: boolean } {
   let only: string[] = []
@@ -89,14 +91,14 @@ let { only, customFiles, unitOnly } = parseArgs(process.argv.slice(2))
 let parallelConcurrency = Math.min(8, Math.max(2, os.availableParallelism()))
 
 if (unitOnly) {
-  console.log(`[unit] Running ${PURE_UNIT_FILES.length} unit suites without DB dependency (concurrency=${parallelConcurrency}, pool=threads)`)
+  console.log(`[unit] Running ${UNIT_FILES.length} unit suites without DB dependency (concurrency=${parallelConcurrency}, pool=threads)`)
   let unitCode = await runRemixTest({
     cwd: webDir,
     pool: 'threads',
     concurrency: parallelConcurrency,
     only,
     glob: {
-      test: PURE_UNIT_FILES,
+      test: UNIT_FILES,
       exclude: ['node_modules/**'],
     },
   })

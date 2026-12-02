@@ -54,11 +54,16 @@ co-locate the sealer credential with the request path.
 
 ### 1.2 Request lifecycle
 
-`server.ts` wraps `router.fetch` in a Node HTTP listener. `router.ts` installs 13
-middleware in a fixed order:
+`server.ts` wraps `router.fetch` in a Node HTTP listener. `router.ts` installs the
+middleware in this order:
 
-`staticFiles → requestContext → logger → securityHeaders → cop → session →
-formData → csrf → render → sessionAuth → requireMfa → requireBreakGlass → pgrst`
+`requestContext → logger → securityHeaders → contentSecurityPolicy → staticFiles →
+asset middleware → error catcher → cop → session → bodyLimits → formData → csrf →
+render → sessionAuth → requireMfa → requireBreakGlass → pgrst`
+
+The asset middleware runs before `session`/`pgrst` so a module request neither opens a
+database session nor signs a JWT. Production assets are fingerprinted and cached
+immutably.
 
 * `requestContext` resolves a spoof-resistant client IP, assigns request/trace
   IDs, and stamps `X-Request-Id` / `Cache-Control: no-store` on the response.
@@ -129,7 +134,7 @@ token signer require the `security-review` label and two reviewers (ADR-0017).
 
 * npm workspaces: `apps/web` (only deployable), `packages/pgrst-client`,
   `packages/totp`; `db/`, `infra/`, `docs/` are not workspaces.
-* `remix` is pinned exactly at `3.2.0`; root scripts delegate to `apps/web`.
+* `remix` is pinned exactly at `3.3.0`; root scripts delegate to `apps/web`.
 * `npm run check` = typecheck + tests + boundary checks; `remix doctor` validates
   the route/action contract.
 * Browser-reachable source is restricted by `remix.json` to `app/routes.ts` and
@@ -148,7 +153,7 @@ Severity: **S1** security/correctness, **S2** structural, **S3** duplication,
 | # | Finding | Evidence |
 |---|---|---|
 | 2.1.1 | **Inverted layering through `helpers.tsx`.** Six controllers imported pure helpers (`parseUuidOrNull`, `safeReturnTo`) from a module that also holds the 193-line OAuth callback, pulling in `auth-pages.tsx` (635 lines), `document.tsx`, `assets.ts` (top-level `await`), session secrets and provider configs into every survey/triage/upload request. | `actions/helpers.tsx` imports `./auth-pages.tsx` → `document.tsx` → `assets.ts` |
-| 2.1.2 | **Giant, shared page modules.** `survey-pages.tsx` (1,351 lines) is imported by both `survey/` and `triage/` controllers; `auth-pages.tsx` (635) is imported by five controllers. Every request evaluates the other group's markup. 289 inline `style={{...}}` blocks in one file. | `actions/survey-pages.tsx`, `actions/auth-pages.tsx` |
+| 2.1.2 | **Resolved.** `survey-pages.tsx` is gone; `auth-pages.tsx` is a 43-line barrel. There are 0 inline `style=` attributes. Remaining work: 21 style constants are still redefined locally although `theme.ts` exports them, and `ships/pages/detail.tsx` is a 968-line module. | `actions/theme.ts`, `actions/ships/pages/detail.tsx` |
 | 2.1.3 | **Shallow, drifting client modules.** `gateway-client.ts`, `worker-client.ts`, `sealer-client.ts` each reimplemented lazy `new Pool`, URL username rewriting and `close*Pool()`. Production guards and fallback env precedence had already diverged between the three. | `auth/gateway-client.ts`, `jobs/worker-client.ts`, `audit/sealer-client.ts` |
 | 2.1.4 | **Duplicated protocol knowledge in the audit plane.** The exact `audit_trail.change_log` / `audit_trail.event` SELECT column lists are copy-pasted between `sealer.ts` and `verifier.ts`; NDJSON framing is encoded in one file and decoded in another. A column added on one side silently breaks hash verification. | `audit/sealer.ts`, `audit/verifier.ts`, `audit/log-forwarder.ts`, `audit/reconciler.ts` |
 | 2.1.5 | **Orphaned Tier-2 controls.** `LogForwarder`, `CryptoShredder` and `pruneSealedAudit` have no entrypoint, yet `verifier.ts`'s residual-risk note says off-DB forwarders are the tamper mitigation. `verifyLiveDatabase:true` contradicts retention purging the live rows it needs. | `audit/verifier.ts`, `audit/retention.ts`, `sealer.ts` |
@@ -214,8 +219,8 @@ Severity: **S1** security/correctness, **S2** structural, **S3** duplication,
 * **Doc ↔ code drift**: `docs/plans/auth-implementation-plan.md` describes `\i` includes
   that do not exist, a `db:verify --target` flag that was never implemented, and
   `pgschema dump` where `pg_dump` runs.
-* **Dead scaffold**: `home-page.tsx` (534 lines) is still the Remix starter
-  welcome page — including Shopify copyright and Discord links — served at `/`.
+* **Resolved scaffold**: `home-page.tsx` is now a 293-line MMS shell; the starter
+  welcome page and its Shopify/Discord links are gone.
 
 ### 2.5 Security findings (S1) — all fixed in this pass
 

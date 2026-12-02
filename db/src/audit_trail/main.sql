@@ -138,6 +138,7 @@ create table audit_trail.seal (
   worm_sha256      text not null,
   constraint seal_pk primary key (id),
   constraint seal_xid_range_ck check (from_xid <= to_xid),
+  constraint seal_horizon_uk unique (from_xid, to_xid),
   constraint seal_counts_ck check (change_log_count >= 0 and event_count >= 0),
   constraint seal_hash_uk unique (seal_hash),
   constraint seal_hashes_length_ck check (
@@ -147,6 +148,18 @@ create table audit_trail.seal (
 );
 create index seal_xid_ix on audit_trail.seal (from_xid, to_xid);
 create index seal_hash_ix on audit_trail.seal (seal_hash);
+
+-- A seal is only evidence once somebody has verified it. Retention purge consults this
+-- ledger so the live rows are never the last copy of an unverified artifact.
+create table audit_trail.seal_verification (
+  seal_id bigint not null references audit_trail.seal (id) on delete cascade,
+  verified_at timestamptz not null default clock_timestamp(),
+  status text not null,
+  detail jsonb not null default '{}'::jsonb,
+  primary key (seal_id, verified_at),
+  constraint seal_verification_status_ck check (status in ('PASS', 'FAIL'))
+);
+create index seal_verification_seal_ix on audit_trail.seal_verification (seal_id, verified_at desc);
 
 -- Tier 2 event reconciliation & log forwarder catalogs (H-02)
 create table audit_trail.controlled_column (
@@ -202,6 +215,11 @@ create table audit_trail.forwarder_watermark (
   sink_id                text not null,
   last_change_log_id     bigint not null default 0,
   last_event_id          bigint not null default 0,
+  -- Per-table transaction watermarks. A shared xid cursor cannot be advanced
+  -- safely: change_log and event progress independently, and a late-committing
+  -- row carries a low id but a high xid. The keyset is (tx_id, id) per table.
+  last_change_log_tx_id  xid8 not null default '0'::xid8,
+  last_event_tx_id       xid8 not null default '0'::xid8,
   last_tx_id             xid8,
   last_forwarded_at      timestamptz not null default clock_timestamp(),
   forwarded_batch_count  bigint not null default 0,
@@ -444,6 +462,10 @@ create trigger seal_append_only
   before update or delete on audit_trail.seal
   for each row execute function private.seal_append_only();
 
+create trigger seal_chain_guard
+  before insert on audit_trail.seal
+  for each row execute function private.seal_chain_guard();
+
 create trigger reconciliation_run_append_only
   before update or delete on audit_trail.reconciliation_run
   for each row execute function private.reconciliation_append_only();
@@ -523,6 +545,9 @@ grant select on audit_trail.regulated_function to
 
 grant select on audit_trail.seal to int_compliance, int_sysadmin, audit_sealer;
 grant insert on audit_trail.seal to audit_sealer;
+
+grant select on audit_trail.seal_verification to int_compliance, int_sysadmin, audit_sealer, worker;
+grant insert on audit_trail.seal_verification to audit_sealer;
 
 grant select on audit_trail.controlled_column to
   int_compliance, int_sysadmin, int_manager, audit_sealer, worker;

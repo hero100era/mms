@@ -584,14 +584,14 @@ begin
     if v_request_kind = 'doc' and not exists (
       select 1 from party.organization where id = p_org_id and status = 'active'
     ) then
-      raise exception 'organization_not_found' using errcode = '22023';
+      raise exception 'organization_not_found' using errcode = 'P0002';
     end if;
   elsif v_role in ('int_coordinator', 'int_manager', 'int_sysadmin') then
     if not exists (select 1 from party.organization where id = p_org_id and status = 'active') then
-      raise exception 'organization_not_found' using errcode = '22023';
+      raise exception 'organization_not_found' using errcode = 'P0002';
     end if;
     if v_request_kind = 'ship' and not exists (select 1 from fleet.ship where id = p_ship_id) then
-      raise exception 'ship_not_found' using errcode = '22023';
+      raise exception 'ship_not_found' using errcode = 'P0002';
     end if;
     if v_role <> 'int_sysadmin' then
       perform private.assert_in_scope(v_office_unit_id);
@@ -649,7 +649,7 @@ declare
 begin
   select * into v_req from survey.survey_request where id = p_id for update;
   if not found then
-    raise exception 'survey_request_not_found' using errcode = '22023';
+    raise exception 'survey_request_not_found' using errcode = 'P0002';
   end if;
 
   if v_role = 'ext_user' then
@@ -721,7 +721,7 @@ begin
 
   select * into v_req from survey.survey_request where id = p_id for update;
   if not found then
-    raise exception 'survey_request_not_found' using errcode = '22023';
+    raise exception 'survey_request_not_found' using errcode = 'P0002';
   end if;
 
   if v_req.status <> 'submitted' then
@@ -775,7 +775,7 @@ begin
 
   select * into v_req from survey.survey_request where id = p_id for update;
   if not found then
-    raise exception 'survey_request_not_found' using errcode = '22023';
+    raise exception 'survey_request_not_found' using errcode = 'P0002';
   end if;
 
   if v_req.status <> 'submitted' then
@@ -829,7 +829,7 @@ begin
 
   select * into v_req from survey.survey_request where id = p_id for update;
   if not found then
-    raise exception 'survey_request_not_found' using errcode = '22023';
+    raise exception 'survey_request_not_found' using errcode = 'P0002';
   end if;
 
   if v_req.status <> 'submitted' then
@@ -885,7 +885,7 @@ begin
 
   select * into v_req from survey.survey_request where id = p_id for update;
   if not found then
-    raise exception 'survey_request_not_found' using errcode = '22023';
+    raise exception 'survey_request_not_found' using errcode = 'P0002';
   end if;
 
   if v_req.status <> 'submitted' then
@@ -954,7 +954,7 @@ begin
   if p_entity_type = 'survey_request' then
     select * into v_req from survey.survey_request where id = p_entity_id;
     if not found then
-      raise exception 'survey_request_not_found' using errcode = '22023';
+      raise exception 'survey_request_not_found' using errcode = 'P0002';
     end if;
     if v_role = 'ext_user' then
       if not (v_req.org_id = any (private.my_writable_org_ids())) then
@@ -1056,7 +1056,7 @@ begin
 
   select * into v_version from core.document_version where id = p_version_id;
   if not found then
-    raise exception 'version_not_found' using errcode = '22023';
+    raise exception 'version_not_found' using errcode = 'P0002';
   end if;
 
   if not (v_version.storage_path like 'quarantine/%') then
@@ -1069,13 +1069,13 @@ begin
 
   select * into v_doc from core.document where id = v_version.document_id;
   if not found then
-    raise exception 'document_not_found' using errcode = '22023';
+    raise exception 'document_not_found' using errcode = 'P0002';
   end if;
 
   if v_doc.entity_type = 'survey_request' then
     select * into v_req from survey.survey_request where id = v_doc.entity_id;
     if not found then
-      raise exception 'survey_request_not_found' using errcode = '22023';
+      raise exception 'survey_request_not_found' using errcode = 'P0002';
     end if;
     if v_role <> 'int_sysadmin' and not private.is_worker() then
       perform private.assert_in_scope(v_req.office_unit_id);
@@ -1222,42 +1222,6 @@ begin
 end;
 $$;
 
-create function api.upload_mark_uploaded(
-  p_upload_id uuid,
-  p_sha256 bytea,
-  p_byte_size bigint,
-  p_mime_type text
-)
-returns void
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  v_rows integer;
-begin
-  if private.uid() is null then
-    raise exception 'authentication_required' using errcode = '42501';
-  end if;
-
-  update core.upload
-     set upload_state = 'uploaded',
-         sha256 = p_sha256,
-         byte_size = p_byte_size,
-         mime_type = p_mime_type,
-         updated_at = clock_timestamp(),
-         updated_by = private.uid()
-   where id = p_upload_id
-     and upload_state = 'prepared'
-     and (created_by = private.uid() or private.active_role() = 'int_sysadmin');
-
-  get diagnostics v_rows = row_count;
-  if v_rows <> 1 then
-    raise exception 'upload_not_found_or_invalid_state' using errcode = '42501';
-  end if;
-end;
-$$;
-
 create function api.upload_claim_for_finalize(
   p_upload_id uuid,
   p_entity_type text,
@@ -1373,18 +1337,18 @@ begin
 
   select * into v_version from core.document_version where id = p_version_id;
   if not found then
-    raise exception 'version_not_found' using errcode = '22023';
+    raise exception 'version_not_found' using errcode = 'P0002';
   end if;
 
   select * into v_doc from core.document where id = v_version.document_id;
   if not found then
-    raise exception 'document_not_found' using errcode = '22023';
+    raise exception 'document_not_found' using errcode = 'P0002';
   end if;
 
   if v_doc.entity_type = 'survey_request' then
     select * into v_req from survey.survey_request where id = v_doc.entity_id;
     if not found then
-      raise exception 'survey_request_not_found' using errcode = '22023';
+      raise exception 'survey_request_not_found' using errcode = 'P0002';
     end if;
     if v_role = 'ext_user' then
       if not (v_req.org_id = any (private.my_writable_org_ids())) then
@@ -1409,7 +1373,6 @@ $$;
 
 revoke all on function api.upload_prepare(uuid, text, uuid, text, text, text, timestamptz) from public;
 revoke all on function api.upload_get_for_finalize(uuid) from public;
-revoke all on function api.upload_mark_uploaded(uuid, bytea, bigint, text) from public;
 revoke all on function api.upload_claim_for_finalize(uuid, text, uuid, text, text) from public;
 revoke all on function api.upload_release_finalize_claim(uuid) from public;
 revoke all on function api.upload_mark_pending_scan(uuid) from public;
@@ -1418,8 +1381,6 @@ revoke all on function api.upload_enqueue_scan(uuid) from public;
 grant execute on function api.upload_prepare(uuid, text, uuid, text, text, text, timestamptz) to
   ext_user, int_surveyor, int_coordinator, int_manager, int_sysadmin;
 grant execute on function api.upload_get_for_finalize(uuid) to
-  ext_user, int_surveyor, int_coordinator, int_manager, int_sysadmin;
-grant execute on function api.upload_mark_uploaded(uuid, bytea, bigint, text) to
   ext_user, int_surveyor, int_coordinator, int_manager, int_sysadmin;
 grant execute on function api.upload_claim_for_finalize(uuid, text, uuid, text, text) to
   ext_user, int_surveyor, int_coordinator, int_manager, int_sysadmin;
@@ -1555,14 +1516,14 @@ begin
   perform private.assert_authority('certificate.issue');
 
   if not exists (select 1 from fleet.ship where id = p_ship_id) then
-    raise exception 'ship_not_found' using errcode = '22023';
+    raise exception 'ship_not_found' using errcode = 'P0002';
   end if;
 
   select description into v_cert_desc
     from core.certificate_type
    where code = p_cert_code;
   if not found then
-    raise exception 'certificate_type_not_found' using errcode = '22023';
+    raise exception 'certificate_type_not_found' using errcode = 'P0002';
   end if;
 
   if p_issue_date is null then
@@ -1663,7 +1624,7 @@ begin
   perform private.assert_authority('fleet.survey_audit.create');
 
   if not exists (select 1 from fleet.ship where id = p_ship_id) then
-    raise exception 'ship_not_found' using errcode = '22023';
+    raise exception 'ship_not_found' using errcode = 'P0002';
   end if;
 
   if p_last_held_date is null then
@@ -1681,7 +1642,7 @@ begin
       from fleet.certificate
      where id = p_certificate_id and ship_id = p_ship_id;
     if not found then
-      raise exception 'certificate_not_found' using errcode = '22023';
+      raise exception 'certificate_not_found' using errcode = 'P0002';
     end if;
   end if;
 
@@ -1690,7 +1651,7 @@ begin
       from core.survey_audit_catalog
      where id = p_survey_catalog_id;
     if not found then
-      raise exception 'survey_catalog_not_found' using errcode = '22023';
+      raise exception 'survey_catalog_not_found' using errcode = 'P0002';
     end if;
   end if;
 
@@ -1905,26 +1866,26 @@ begin
   end if;
 
   if not exists (select 1 from core.flag where code = v_flag and is_active is true) then
-    raise exception 'flag_not_found' using errcode = '22023';
+    raise exception 'flag_not_found' using errcode = 'P0002';
   end if;
   if not exists (select 1 from core.vessel_type_iacs where code = v_type_iacs) then
-    raise exception 'vessel_type_iacs_not_found' using errcode = '22023';
+    raise exception 'vessel_type_iacs_not_found' using errcode = 'P0002';
   end if;
   if not exists (select 1 from core.vessel_type_mms where code = v_type_mms) then
-    raise exception 'vessel_type_mms_not_found' using errcode = '22023';
+    raise exception 'vessel_type_mms_not_found' using errcode = 'P0002';
   end if;
   if not exists (select 1 from core.ship_status where code = v_status) then
-    raise exception 'ship_status_not_found' using errcode = '22023';
+    raise exception 'ship_status_not_found' using errcode = 'P0002';
   end if;
   if not exists (select 1 from core.administration_type where code = v_admin_type) then
-    raise exception 'administration_type_not_found' using errcode = '22023';
+    raise exception 'administration_type_not_found' using errcode = 'P0002';
   end if;
 
   if v_classed_by is not null and not exists (select 1 from core.classification_society where code = v_classed_by) then
-    raise exception 'classification_society_not_found' using errcode = '22023';
+    raise exception 'classification_society_not_found' using errcode = 'P0002';
   end if;
   if v_class_status is not null and not exists (select 1 from core.class_status where code = v_class_status) then
-    raise exception 'class_status_not_found' using errcode = '22023';
+    raise exception 'class_status_not_found' using errcode = 'P0002';
   end if;
 
   if p_gross_tonnage is not null and p_gross_tonnage <= 0 then
@@ -1939,7 +1900,7 @@ begin
 
   if p_responsible_mts_unit_id is not null
      and not exists (select 1 from core.org_unit where id = p_responsible_mts_unit_id and active is true) then
-    raise exception 'org_unit_not_found' using errcode = '22023';
+    raise exception 'org_unit_not_found' using errcode = 'P0002';
   end if;
   if p_responsible_office_unit_id is not null
      and not exists (
@@ -2009,12 +1970,12 @@ begin
     v_party_org_text := nullif(btrim(coalesce(v_party ->> 'org_id', '')), '');
     if v_party_org_text is null
        or v_party_org_text !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
-      raise exception 'organization_not_found' using errcode = '22023';
+      raise exception 'organization_not_found' using errcode = 'P0002';
     end if;
     v_party_org_id := v_party_org_text::uuid;
 
     if not exists (select 1 from party.organization where id = v_party_org_id and status = 'active') then
-      raise exception 'organization_not_found' using errcode = '22023';
+      raise exception 'organization_not_found' using errcode = 'P0002';
     end if;
 
     v_party_role := coalesce(nullif(lower(btrim(v_party ->> 'party_role')), ''), 'registered_owner');
@@ -2099,7 +2060,7 @@ begin
 
   select * into v_ship from fleet.ship where id = p_ship_id for update;
   if not found then
-    raise exception 'ship_not_found' using errcode = '22023';
+    raise exception 'ship_not_found' using errcode = 'P0002';
   end if;
 
   if p_responsible_office_unit_id is not null and not exists (

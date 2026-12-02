@@ -174,7 +174,7 @@ describe('R4.2: RFC 9457 Problem Details standardization', () => {
     assert.equal(isJsonOrProblemRequest(postJsonReq), true)
   })
 
-  it('P0.3: Public Error Surface Allowlist strictly prevents sensitive string leakage', () => {
+  it('P0.3: public error surface never leaks internals and classifies by code only', () => {
     // 1. Database connection string with credentials
     let connErr = new Error('failed to connect to postgresql://postgres:super_secret_pw@10.0.0.5:5432/mms_prod')
     let p1 = toProblemDetails(connErr, { correlationId: 'corr-leak-1' })
@@ -197,17 +197,22 @@ describe('R4.2: RFC 9457 Problem Details standardization', () => {
     assert.equal(p3.status, 500)
     assert.ok(!p3.detail.includes('/app/secret'))
 
-    // 4. Allowlisted exact domain errors correctly map to publicMessage
-    let sodErr1 = new Error('creator_cannot_approve')
+    // 4. Domain errors carry a SQLSTATE, never a message that has to be parsed.
+    let sodErr1 = Object.assign(new Error('creator_cannot_approve'), { code: '42501' })
     let pSod1 = toProblemDetails(sodErr1, { correlationId: 'corr-sod-1' })
     assert.equal(pSod1.code, 'FORBIDDEN')
     assert.equal(pSod1.status, 403)
-    assert.match(pSod1.detail, /creator_cannot_approve/)
+    assert.equal(pSod1.detail, 'Forbidden')
 
-    let sodErr2 = new Error('cannot_confirm_own_proposal')
+    let sodErr2 = Object.assign(new Error('cannot_confirm_own_proposal'), { code: '42501' })
     let pSod2 = toProblemDetails(sodErr2, { correlationId: 'corr-sod-2' })
     assert.equal(pSod2.code, 'FORBIDDEN')
     assert.equal(pSod2.status, 403)
-    assert.match(pSod2.detail, /cannot_confirm_own_proposal/)
+    assert.equal(pSod2.detail, 'Forbidden')
+
+    // 5. A bare Error with a domain-looking message is an internal error: no substring
+    //    table decides its status, so a renamed DB message cannot silently change it.
+    let bare = new Error('duplicate')
+    assert.equal(toProblemDetails(bare).code, 'INTERNAL_ERROR')
   })
 })

@@ -63,6 +63,8 @@ export interface ForwarderWatermark {
   sinkId: string
   lastChangeLogId: string
   lastEventId: string
+  lastChangeLogTxId: string
+  lastEventTxId: string
   lastTxId?: string
   lastForwardedAt: string
   forwardedBatchCount: number
@@ -115,13 +117,16 @@ export class LogForwarder {
         sink_id: string
         last_change_log_id: string
         last_event_id: string
+        last_change_log_tx_id: string
+        last_event_tx_id: string
         last_tx_id: string | null
         last_forwarded_at: string
         forwarded_batch_count: string
         forwarded_record_count: string
         last_batch_hash: string | null
       }>(
-        `SELECT sink_id, last_change_log_id::text, last_event_id::text, last_tx_id::text,
+        `SELECT sink_id, last_change_log_id::text, last_event_id::text,
+                last_change_log_tx_id::text, last_event_tx_id::text, last_tx_id::text,
                 last_forwarded_at::text, forwarded_batch_count::text, forwarded_record_count::text,
                 last_batch_hash
          FROM audit_trail.forwarder_watermark
@@ -134,6 +139,8 @@ export class LogForwarder {
           sinkId: this.sink.sinkId,
           lastChangeLogId: '0',
           lastEventId: '0',
+          lastChangeLogTxId: '0',
+          lastEventTxId: '0',
           lastForwardedAt: new Date(0).toISOString(),
           forwardedBatchCount: 0,
           forwardedRecordCount: 0,
@@ -145,6 +152,8 @@ export class LogForwarder {
         sinkId: row.sink_id,
         lastChangeLogId: row.last_change_log_id,
         lastEventId: row.last_event_id,
+        lastChangeLogTxId: row.last_change_log_tx_id,
+        lastEventTxId: row.last_event_tx_id,
         lastTxId: row.last_tx_id ?? undefined,
         lastForwardedAt: row.last_forwarded_at,
         forwardedBatchCount: Number(row.forwarded_batch_count),
@@ -267,11 +276,14 @@ export class LogForwarder {
                 c.row_id::text, c.old_row, c.new_row, c.changed_cols, c.actor_id::text, c.actor_label,
                 c.db_role, c.reason
          FROM audit_trail.change_log c
-         WHERE c.id > $1::bigint
-           AND c.tx_id < $3::xid8
-         ORDER BY c.id ASC
-         LIMIT $2`,
-        [watermark.lastChangeLogId, changeLimit, horizonXid],
+         -- A late-committing transaction gets a low id but a high xid. Advancing a
+         -- single id watermark would silently skip it forever, so the cursor is the
+         -- same (tx_id, id) keyset the seal protocol uses.
+         WHERE (c.tx_id > $1::xid8 OR (c.tx_id = $1::xid8 AND c.id > $2::bigint))
+           AND c.tx_id < $4::xid8
+         ORDER BY c.tx_id ASC, c.id ASC
+         LIMIT $3`,
+        [watermark.lastChangeLogTxId, watermark.lastChangeLogId, changeLimit, horizonXid],
       )
 
       // 2. Fetch unforwarded event rows with remaining batch capacity below safe horizon
@@ -296,11 +308,11 @@ export class LogForwarder {
             `SELECT e.id::text, e.tx_id::text, e.occurred_at::text, e.event_type, e.outcome,
                     e.actor_id::text, e.subject_type, e.subject_id::text, e.reason, e.detail
              FROM audit_trail.event e
-             WHERE e.id > $1::bigint
-               AND e.tx_id < $3::xid8
-             ORDER BY e.id ASC
-             LIMIT $2`,
-            [watermark.lastEventId, eventLimit, horizonXid],
+             WHERE (e.tx_id > $1::xid8 OR (e.tx_id = $1::xid8 AND e.id > $2::bigint))
+               AND e.tx_id < $4::xid8
+             ORDER BY e.tx_id ASC, e.id ASC
+             LIMIT $3`,
+            [watermark.lastEventTxId, watermark.lastEventId, eventLimit, horizonXid],
           )
         : { rows: [] }
 
@@ -317,6 +329,8 @@ export class LogForwarder {
       let records: ForwardRecord[] = []
       let toChangeLogId = watermark.lastChangeLogId
       let toEventId = watermark.lastEventId
+      let toChangeLogTxId = watermark.lastChangeLogTxId
+      let toEventTxId = watermark.lastEventTxId
       let maxTxId = watermark.lastTxId
 
       for (let row of changesRes.rows) {
@@ -340,6 +354,7 @@ export class LogForwarder {
           },
         })
         toChangeLogId = row.id
+        toChangeLogTxId = row.tx_id
         if (!maxTxId || BigInt(row.tx_id) > BigInt(maxTxId)) {
           maxTxId = row.tx_id
         }
@@ -362,6 +377,7 @@ export class LogForwarder {
           },
         })
         toEventId = row.id
+        toEventTxId = row.tx_id
         if (!maxTxId || BigInt(row.tx_id) > BigInt(maxTxId)) {
           maxTxId = row.tx_id
         }
@@ -413,13 +429,16 @@ export class LogForwarder {
       // 4. Update watermark in database
       await client.query(
         `INSERT INTO audit_trail.forwarder_watermark
-          (sink_id, last_change_log_id, last_event_id, last_tx_id, last_forwarded_at,
+          (sink_id, last_change_log_id, last_event_id,
+           last_change_log_tx_id, last_event_tx_id, last_tx_id, last_forwarded_at,
            forwarded_batch_count, forwarded_record_count, last_batch_hash, updated_at)
          VALUES
-          ($1, $2, $3, $4::xid8, now(), $5, $6, $7, now())
+          ($1, $2, $3, $4::xid8, $5::xid8, $6::xid8, now(), $7, $8, $9, now())
          ON CONFLICT (sink_id) DO UPDATE SET
           last_change_log_id = EXCLUDED.last_change_log_id,
           last_event_id = EXCLUDED.last_event_id,
+          last_change_log_tx_id = EXCLUDED.last_change_log_tx_id,
+          last_event_tx_id = EXCLUDED.last_event_tx_id,
           last_tx_id = EXCLUDED.last_tx_id,
           last_forwarded_at = EXCLUDED.last_forwarded_at,
           forwarded_batch_count = EXCLUDED.forwarded_batch_count,
@@ -430,6 +449,8 @@ export class LogForwarder {
           this.sink.sinkId,
           toChangeLogId,
           toEventId,
+          toChangeLogTxId,
+          toEventTxId,
           maxTxId ?? null,
           watermark.forwardedBatchCount + 1,
           watermark.forwardedRecordCount + records.length,

@@ -126,6 +126,20 @@ begin
     raise exception 'cannot_purge_unsealed_audit: no audit seals exist' using errcode = '55000';
   end if;
 
+  -- The live rows may be the only copy if the WORM artifact has never been verified.
+  -- Refuse to destroy them until every seal in the horizon has a PASS record.
+  if exists (
+    select 1
+      from audit_trail.seal s
+     where s.to_xid <= v_max_sealed_xid
+       and not exists (
+         select 1 from audit_trail.seal_verification v
+          where v.seal_id = s.id and v.status = 'PASS'
+       )
+  ) then
+    raise exception 'cannot_purge_unverified_seal' using errcode = '55000';
+  end if;
+
   -- Enable retention purge for this transaction only
   perform set_config('mms.retention_purge_allowed', 'true', true);
 

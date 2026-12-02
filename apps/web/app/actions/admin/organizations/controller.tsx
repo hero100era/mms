@@ -5,7 +5,7 @@ import { redirect } from 'remix/response/redirect'
 
 import { routes } from '../../../routes.ts'
 import { getPgrst, render, requireRole } from '../../context.ts'
-import { actionProblemResponse, isJsonOrProblemRequest, safeActionError } from '../../errors.ts'
+import { actionProblemResponse, isJsonOrProblemRequest, safeActionError, actionStatusFor } from '../../errors.ts'
 import { optionalText, optionalUuid, requireUuid } from '../../validation.ts'
 import { OrganizationsPage } from '../pages/organizations.tsx'
 
@@ -87,7 +87,7 @@ export default createController(routes.admin.organizations, {
             officeUnits={officeUnits}
             error={safeActionError(error, 'Could not update company responsible office')}
           />,
-          { status: 422 },
+          { status: actionStatusFor(error) },
         )
       }
     },

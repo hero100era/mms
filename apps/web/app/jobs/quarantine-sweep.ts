@@ -27,6 +27,7 @@ export async function runQuarantineSweep(retentionInterval = '24 hours'): Promis
     sha256: string
     byte_size: string | number
     upload_state: string
+    previous_state: string
   }>(
     `select * from private.quarantine_sweep_expired($1::interval)`,
     [retentionInterval],
@@ -55,6 +56,17 @@ export async function runQuarantineSweep(retentionInterval = '24 hours'): Promis
       })
     } catch (err: any) {
       console.error(`Failed to remove swept quarantine file ${upload.quarantine_path}:`, err)
+      // The row is already marked 'abandoned'. Put it back before reporting, otherwise
+      // the database says the blob was swept while it is still sitting in storage and
+      // no later sweep will ever look at it again.
+      try {
+        await getWorkerPool().query('select private.quarantine_sweep_restore($1, $2)', [
+          upload.upload_id,
+          upload.previous_state,
+        ])
+      } catch (restoreErr) {
+        console.error(`Failed to restore upload ${upload.upload_id} after a failed sweep:`, restoreErr)
+      }
       failedUploads.push({
         uploadId: upload.upload_id,
         quarantinePath: upload.quarantine_path,

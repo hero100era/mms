@@ -34,7 +34,7 @@ jobs:
         image: postgres:18.7
         env:
           POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: mms_dev
+          POSTGRES_DB: mms_acceptance
         ports:
           - 5432:5432
         options: >-
@@ -43,7 +43,12 @@ jobs:
           --health-timeout 5s
           --health-retries 20
     env:
-      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/mms_dev
+      # The database suites seed fixtures and share tables, so they target the
+      # disposable acceptance database, never mms_dev: db:seed:test refuses a
+      # development database by name, and the web integration suites write to it.
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/mms_acceptance
+      APP_ENV: test
+      NODE_ENV: test
       MMS_DEV_ROLE_PASSWORD: postgres
       LOCAL_AUTHENTICATOR_PASSWORD: postgres
     steps:
@@ -70,6 +75,14 @@ jobs:
           sudo mv /tmp/postgrest /usr/local/bin/postgrest
           postgrest --version
       - run: npm ci
+      - name: Mark the acceptance database disposable
+        env:
+          ADMIN_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+          TARGET_DB: mms_acceptance
+        run: |
+          set -euo pipefail
+          psql "$ADMIN_URL" -v ON_ERROR_STOP=1 -c \
+            "comment on database \"$TARGET_DB\" is 'MMS_DISPOSABLE_ENV:acceptance'"
       - run: npm run db:bootstrap
       - run: npm run db:check
       - run: npm run db:spike

@@ -1,7 +1,12 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 
-import { dbDir, repoRoot, schemaNames } from './lib.ts'
+import { dbDir as defaultDbDir, repoRoot as defaultRepoRoot, schemaNames } from './lib.ts'
+
+// Tests point this at a disposable fixture tree so the forbidden-token rules can be
+// exercised without writing into the reviewed migrations.
+let dbDir = process.env.MMS_LINT_DB_DIR ?? defaultDbDir
+let repoRoot = process.env.MMS_LINT_DB_DIR ? path.resolve(dbDir, '..') : defaultRepoRoot
 
 let errors: string[] = []
 let schemas = schemaNames()
@@ -51,13 +56,30 @@ function walk(directory: string): string[] {
   })
 }
 
-for (let file of walk(srcDir).filter((file) => file.endsWith('.sql'))) {
+// Migrations that predate ADR-0034 genuinely used SERIAL and were converted later;
+// they are grandfathered by directory. Nothing merged after this rule may use it.
+const PRE_ADR_SERIAL = new Set([
+  '20261121T100410Z_core-general-catalogue',
+  '20261122T024822Z_fleet-ship-classification-particulars',
+  '20261122T025953Z_fleet-ship-breakdown-node',
+])
+
+function checkForbidden(file: string): void {
   let sql = fs.readFileSync(file, 'utf8')
+  let relative = path.relative(repoRoot, file)
+  let migration = relative.match(/^db\/migrations\/([^/]+)\//)?.[1]
   for (let [pattern, label] of forbidden) {
-    if (pattern.test(sql)) {
-      errors.push(`${path.relative(repoRoot, file)} contains forbidden ${label}`)
-    }
+    if (!pattern.test(sql)) continue
+    if (String(label).startsWith('SERIAL') && migration && PRE_ADR_SERIAL.has(migration)) continue
+    errors.push(`${relative} contains forbidden ${label}`)
   }
+}
+
+for (let file of walk(srcDir).filter((file) => file.endsWith('.sql'))) checkForbidden(file)
+
+let migrationsDir = path.join(dbDir, 'migrations')
+if (fs.existsSync(migrationsDir)) {
+  for (let file of walk(migrationsDir).filter((file) => file.endsWith('.sql'))) checkForbidden(file)
 }
 
 let repeatable = path.join(srcDir, '_repeatable')
@@ -75,30 +97,48 @@ if (fs.existsSync(repeatable) && fs.readdirSync(repeatable).length > 0) {
 // Only function bodies are affected. A table column default such as
 // `sealed_by text not null default session_user` records the connection that
 // inserted the row and is unaffected by the definer switch, so it stays allowed.
-function functionEntries(sql: string): Array<{ name: string; body: string }> {
-  let entries: Array<{ name: string; body: string }> = []
-  let dollarPattern =
-    /\bcreate\s+(?:or\s+replace\s+)?function\s+([a-zA-Z0-9_."]+)\s*\([\s\S]*?\bas\s+(\$[A-Za-z_]*\$)([\s\S]*?)\2/gi
+function functionEntries(sql: string): Array<{ name: string; header: string; body: string }> {
+  let entries: Array<{ name: string; header: string; body: string }> = []
   let match: RegExpExecArray | null
+  // The header runs from the opening parenthesis through `AS`, so it carries the
+  // SECURITY DEFINER and SET search_path clauses that the body does not contain.
+  let dollarPattern =
+    /\bcreate\s+(?:or\s+replace\s+)?function\s+([a-zA-Z0-9_."]+)\s*(\([\s\S]*?\)\s+[\s\S]*?\bas\s+)(\$[A-Za-z_]*\$)([\s\S]*?)\3/gi
   while ((match = dollarPattern.exec(sql)) !== null) {
-    entries.push({ name: match[1]!.replace(/"/g, '').toLowerCase(), body: match[3]! })
+    entries.push({
+      name: match[1]!.replace(/"/g, '').toLowerCase(),
+      header: match[2]!,
+      body: match[4]!,
+    })
   }
   let singleQuotePattern =
-    /\bcreate\s+(?:or\s+replace\s+)?function\s+([a-zA-Z0-9_."]+)\s*\([\s\S]*?\bas\s+'((?:''|[^'])*)'/gi
+    /\bcreate\s+(?:or\s+replace\s+)?function\s+([a-zA-Z0-9_."]+)\s*(\([\s\S]*?\)\s+[\s\S]*?\bas\s+)'((?:''|[^'])*)'/gi
   while ((match = singleQuotePattern.exec(sql)) !== null) {
     entries.push({
       name: match[1]!.replace(/"/g, '').toLowerCase(),
-      body: match[2]!.replace(/''/g, "'"),
+      header: match[2]!,
+      body: match[3]!.replace(/''/g, "'"),
     })
   }
   return entries
 }
 
-for (let file of walk(srcDir).filter((file) => file.endsWith('.sql'))) {
+// ADR-0017 was introduced after these migrations; their caller checks were later
+// replaced by private.caller_role(). The declarative source (db/src) is always checked.
+const PRE_ADR_CALLER_CHECK_CUTOFF = '20261102T000000Z'
+
+function checkFunctions(file: string): void {
   let relative = path.relative(repoRoot, file)
   let sql = fs.readFileSync(file, 'utf8')
+  let migration = relative.match(/^db\/migrations\/([^/]+)\//)?.[1]
+  let grandfatherCallerCheck = Boolean(migration && migration < PRE_ADR_CALLER_CHECK_CUTOFF)
   for (let entry of functionEntries(sql)) {
-    if (entry.name === 'private.caller_role') continue
+    if (/security\s+definer/i.test(entry.header)) {
+      if (!/set\s+search_path\s*=\s*''/i.test(entry.header)) {
+        errors.push(`${relative} (${entry.name}) is SECURITY DEFINER without SET search_path = ''`)
+      }
+    }
+    if (grandfatherCallerCheck || entry.name === 'private.caller_role') continue
     let bodyWithoutComments = entry.body
       .replace(/--[^\n]*/g, '')
       .replace(/\/\*[\s\S]*?\*\//g, '')
@@ -110,6 +150,11 @@ for (let file of walk(srcDir).filter((file) => file.endsWith('.sql'))) {
       break
     }
   }
+}
+
+for (let file of walk(srcDir).filter((file) => file.endsWith('.sql'))) checkFunctions(file)
+if (fs.existsSync(migrationsDir)) {
+  for (let file of walk(migrationsDir).filter((file) => file.endsWith('.sql'))) checkFunctions(file)
 }
 
 

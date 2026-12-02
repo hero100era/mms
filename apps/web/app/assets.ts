@@ -23,6 +23,10 @@ export const assets = createAssetServer({
   sourceMaps: isDevelopment ? 'external' : undefined,
   minify: !isDevelopment,
   watch: isDevelopment,
+  // Fingerprinted URLs carry their content hash, so they can be cached forever. This
+  // requires `watch: false`: a fingerprint is only stable while the file on disk is
+  // stable, which is exactly the production case (development keeps `watch` on).
+  fingerprint: !isDevelopment,
   hmr: isHmr
     ? {
         channel: async () => (await import('remix/node-hmr/runtime')).createBrowserHmrChannel(),

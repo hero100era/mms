@@ -14,7 +14,8 @@ const SHARED_EXACT = new Set<string>([
   routes.jwks.href(), // PostgREST fetches with no credentials
 ])
 
-const SHARED_PREFIXES = ['/assets/']
+// /assets/* is served by an early router middleware, before these gates run.
+const SHARED_PREFIXES: string[] = []
 
 /** Routes reachable while authenticating as an external password user without MFA. */
 const MFA_EXACT = new Set<string>([

@@ -27,6 +27,7 @@ import { sessionCookie, sessionStorage } from './auth/session-cookie.ts'
 import { isQuarantineUpload } from './csrf-exemption.ts'
 import { ValidationError } from './actions/validation.ts'
 import { actionProblemResponse, isJsonOrProblemRequest } from './actions/errors.ts'
+import { getRequestId } from './actions/context.ts'
 import { pgrst } from './middleware/pgrst.ts'
 import { requireBreakGlass } from './middleware/require-break-glass.ts'
 import { requireMfa } from './middleware/require-mfa.ts'
@@ -37,6 +38,25 @@ import { bodyLimits, MAX_FORM_BODY_BYTES } from './middleware/body-limits.ts'
 import { routes } from './routes.ts'
 
 assertDevAuthAllowed()
+
+/**
+ * Records an unexpected failure server-side. The response the caller receives stays
+ * generic (see the router catch below); this is the copy that keeps the stack trace,
+ * correlated to the request by the id the request-context middleware minted.
+ */
+function logUnexpectedError(context: AppContext, err: unknown): void {
+  let name = err instanceof Error ? err.name : typeof err
+  let message = err instanceof Error ? err.message : String(err)
+  let stack = err instanceof Error ? err.stack : undefined
+  console.error('unhandled request error', {
+    requestId: getRequestId(context) ?? 'unknown',
+    method: context.request?.method,
+    pathname: context.url?.pathname,
+    name,
+    message,
+    stack,
+  })
+}
 
 export const router = createRouter({
   middleware: [
@@ -50,6 +70,16 @@ export const router = createRouter({
     securityHeaders(),
     contentSecurityPolicy(),
     staticFiles('./public', { index: false }),
+    // Module requests must not create a database session or mint a JWT. A page preloads
+    // dozens of them, so letting this fall through `session`/`pgrst` would add one DB
+    // round-trip and one signature per module. Serve them here, after request context
+    // and security headers but before any session-aware middleware.
+    async (context, next) => {
+      if (context.url.pathname.startsWith('/assets/')) {
+        return (await assets.fetch(context.request)) ?? new Response('Not Found', { status: 404 })
+      }
+      return next()
+    },
     async (context, next) => {
       try {
         return await next()
@@ -72,6 +102,11 @@ export const router = createRouter({
             },
           })
         }
+        // Only unexpected failures reach this branch. The response stays generic,
+        // but the failure is the one thing the server has to record: without this
+        // the stack trace of a 500 is lost entirely (the request log carries only
+        // method/path/status).
+        logUnexpectedError(context, err)
         if (isJsonOrProblemRequest(context.request)) {
           return actionProblemResponse(context, err)
         }

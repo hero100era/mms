@@ -2,7 +2,7 @@ import { createController } from 'remix/router'
 import { routes } from '../../routes.ts'
 import { getCsrfToken } from 'remix/middleware/csrf'
 import { redirect } from 'remix/response/redirect'
-import { getPgrst, render, requireAuth, forbiddenResponse } from '../context.ts'
+import { getPgrst, render, requireAuth, forbiddenResponse, notFoundResponse } from '../context.ts'
 import { SurveyDetailPage } from './pages/detail.tsx'
 import { NewSurveyRequestPage } from './pages/form.tsx'
 import { SurveyListPage } from './pages/list.tsx'
@@ -13,6 +13,7 @@ import {
   optionalText,
   validateOptionalString,
   validateReason,
+  validatePagination,
   validateUuid,
   ValidationError,
 } from '../validation.ts'
@@ -28,14 +29,22 @@ function parseScheduleDateTime(raw: string): Date {
   return new Date(trimmed)
 }
 
+const MAX_SURVEY_TYPES = 20
+const MAX_SURVEY_TYPE_CODE_LENGTH = 40
+
 export default createController(routes.requests, {
   actions: {
     async index(context) {
       let auth = requireAuth(context)
 
       let client = getPgrst(context)
+      let url = context.url ?? new URL(context.request.url)
+      let { limit, offset } = validatePagination(
+        url.searchParams.get('limit'),
+        url.searchParams.get('offset'),
+      )
       let [requests, ships] = await Promise.all([
-        client.select('survey_requests', { order: 'created_at.desc' }),
+        client.select('survey_requests', { order: 'created_at.desc', limit: String(limit), offset: String(offset) }),
         client.select('ships', { order: 'name.asc' }),
       ])
 
@@ -145,27 +154,48 @@ export default createController(routes.requests, {
         let portCode = validateOptionalString(rawPortCode, 'port_code')
         let scopeDescription = validateOptionalString(rawScopeDescription, 'scope_description')
         let submitAction = validateOptionalString(rawSubmitAction, 'submit_action')
-        let surveyTypes = rawSurveyTypes
+        // Bounded before it reaches the RPC: the form is a list of checkboxes, so a
+        // request with more than MAX_SURVEY_TYPES entries did not come from this page.
+        if (rawSurveyTypes.length > MAX_SURVEY_TYPES) {
+          throw new ValidationError({
+            survey_types: `Select at most ${MAX_SURVEY_TYPES} survey types`,
+          })
+        }
+        let surveyTypes = [...new Set(rawSurveyTypes)]
         if (surveyTypes.length === 0) {
           throw new ValidationError({ survey_types: 'survey_types_required' })
+        }
+        if (surveyTypes.some((code) => code.length > MAX_SURVEY_TYPE_CODE_LENGTH)) {
+          throw new ValidationError({ survey_types: 'survey_types_invalid_code' })
         }
 
         let lookups = await loadSurveyFormLookups(client)
         if (rawRequestKind === 'doc') {
+          // An empty catalogue means the lookup failed or is unseeded. Silently
+          // skipping validation there is how an arbitrary code reaches the database.
           let allowedDocCodes = new Set<string>(lookups.docSurveys.map((item) => item.code))
-          if (allowedDocCodes.size > 0) {
-            let invalidCode = surveyTypes.find((code) => !allowedDocCodes.has(code))
-            if (invalidCode) {
-              throw new ValidationError({
-                survey_types: `DOC audit type "${invalidCode}" is not configured in catalog`,
-              })
-            }
+          if (allowedDocCodes.size === 0) {
+            throw new ValidationError({ survey_types: 'survey_catalogue_unavailable' })
           }
-        } else if (shipId && lookups.ships.some((s) => s.id === shipId)) {
+          let invalidCode = surveyTypes.find((code) => !allowedDocCodes.has(code))
+          if (invalidCode) {
+            throw new ValidationError({
+              survey_types: `DOC audit type "${invalidCode}" is not configured in catalog`,
+            })
+          }
+        } else {
+          if (!shipId || !lookups.ships.some((s) => s.id === shipId)) {
+            // A vessel outside the caller's scope is an authorization decision, not a
+            // malformed form: 403 is what the database used to produce.
+            throw forbiddenResponse(context, 'Vessel is not in your scope')
+          }
           let allowedCodes = new Set<string>([
             ...lookups.nonPeriodicalSurveys.map((item) => item.code),
             ...(lookups.periodicalByShip[shipId] ?? []).map((item) => item.code),
           ])
+          if (allowedCodes.size === 0) {
+            throw new ValidationError({ survey_types: 'survey_catalogue_unavailable' })
+          }
           let invalidCode = surveyTypes.find((code) => !allowedCodes.has(code))
           if (invalidCode) {
             throw new ValidationError({
@@ -193,15 +223,14 @@ export default createController(routes.requests, {
           phone: validateOptionalString(rawAgentPhone, 'agent_phone') || undefined,
         }
 
+        // Never default to lookups.orgs[0]: that silently attributes the request to an
+        // unrelated company and routes the work to somebody else's station.
         let orgId = rawOrgId ? validateUuid(rawOrgId, 'org_id') : null
         if (!orgId) {
-          let orgs = lookups.orgs
-          if (orgs && orgs.length > 0) {
-            orgId = orgs[0].id
-          }
-        }
-        if (!orgId) {
           throw new ValidationError({ org_id: 'Requesting organization is required' })
+        }
+        if (!lookups.orgs.some((org) => org.id === orgId)) {
+          throw forbiddenResponse(context, 'Requesting organization is not in your scope')
         }
 
         let newId = await client.rpc('survey_request_create', {
@@ -289,17 +318,7 @@ export default createController(routes.requests, {
       let auth = requireAuth(context)
 
       let id = parseUuidOrNull(context.params.id)
-      if (!id) {
-        if (isJsonOrProblemRequest(context.request)) {
-          return actionProblemResponse(context, new Error('Survey request not found'), {
-            status: 404,
-            title: 'Not Found',
-            code: 'NOT_FOUND',
-            detail: 'Survey request not found',
-          })
-        }
-        return new Response('Not Found', { status: 404 })
-      }
+      if (!id) throw notFoundResponse(context)
 
       let client = getPgrst(context)
       let detail = await loadSurveyDetail(client, id, { includeAudit: true })
@@ -337,17 +356,7 @@ export default createController(routes.requests, {
       let auth = requireAuth(context)
 
       let id = parseUuidOrNull(context.params.id)
-      if (!id) {
-        if (isJsonOrProblemRequest(context.request)) {
-          return actionProblemResponse(context, new Error('Survey request not found'), {
-            status: 404,
-            title: 'Not Found',
-            code: 'NOT_FOUND',
-            detail: 'Survey request not found',
-          })
-        }
-        return new Response('Not Found', { status: 404 })
-      }
+      if (!id) throw notFoundResponse(context)
 
       let form = (await context.get(FormData)) as FormData
       let client = getPgrst(context)

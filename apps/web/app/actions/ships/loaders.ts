@@ -31,47 +31,33 @@ export async function loadShipsList(
   client: PgrstClient,
   filters: ShipsFilterState,
 ): Promise<{ ships: ShipRow[]; availableTypes: Array<{ code: string; name: string }> }> {
-  let allShips = (await client.select('ships', { order: 'name.asc' })) ?? []
-
-  let typeMap = new Map<string, string>()
-  for (let ship of allShips) {
-    if (ship.type_iacs) {
-      typeMap.set(ship.type_iacs, ship.type_iacs_name ?? ship.type_iacs)
+  // Filtering belongs in PostgREST: reading every vessel into the web tier to discard
+  // most of them makes the page linearly more expensive as the fleet grows, and an
+  // unbounded select can exceed the body limit before the browser sees a row.
+  let params: Record<string, string> = {
+    order: 'name.asc',
+    limit: String(filters.limit),
+    offset: String(filters.offset),
+  }
+  if (filters.status !== 'all') params.status = `eq.${filters.status}`
+  if (filters.typeIacs !== 'all') params.type_iacs = `eq.${filters.typeIacs}`
+  if (filters.q) {
+    // PostgREST's `or` takes one predicate expression; escape commas and parentheses
+    // in the user's term so it cannot alter the structure of the filter.
+    let term = filters.q.replace(/[(),\\.]/g, ' ').trim()
+    if (term) {
+      params.or = `(name.ilike.*${term}*,imo_number.ilike.*${term}*,call_sign.ilike.*${term}*,mmsi_number.ilike.*${term}*,port_of_registry.ilike.*${term}*)`
     }
   }
-  let availableTypes = Array.from(typeMap.entries())
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([code, name]) => ({ code, name }))
 
-  let query = filters.q.trim().toLowerCase()
-  let ships = allShips.filter((ship) => {
-    if (filters.status !== 'all' && ship.status !== filters.status) {
-      return false
-    }
-    if (filters.typeIacs !== 'all' && ship.type_iacs !== filters.typeIacs) {
-      return false
-    }
-    if (query.length > 0) {
-      let haystack = [
-        ship.name,
-        ship.imo_number,
-        ship.class_number != null ? String(ship.class_number) : '',
-        ship.call_sign ?? '',
-        ship.mmsi_number ?? '',
-        ship.port_of_registry ?? '',
-        ship.flag_code ?? '',
-        ship.flag_name ?? '',
-      ]
-        .join(' ')
-        .toLowerCase()
-      if (!haystack.includes(query)) {
-        return false
-      }
-    }
-    return true
-  })
-
-  return { ships, availableTypes }
+  // The type dropdown is reference data, not a summary of the current page. Read the
+  // catalogue view instead of deriving it from whichever ships happen to be returned.
+  let [ships, typeRows] = await Promise.all([
+    client.select('ships', params),
+    client.select('vessel_types_iacs', { order: 'code.asc' }),
+  ])
+  let availableTypes = (typeRows ?? []).map((t) => ({ code: t.code, name: t.name }))
+  return { ships: ships ?? [], availableTypes }
 }
 
 export async function loadShipDetail(

@@ -80,6 +80,25 @@ describe('DbSessionStorage', { skip: !enabled }, () => {
     assert.equal((await storage.read(cookie)).get('auth'), undefined)
   })
 
+  it('does not persist an empty pre-auth session on an anonymous page view', async () => {
+    let s = new Session()
+    let sessionId = s.id
+    let cookie = await storage.save(s)
+    assert.equal(cookie, null)
+    let row = await pool.query('select 1 from iam.pre_auth_session where id = $1', [sessionId])
+    assert.equal(row.rowCount, 0, 'no pre_auth_session row is created for this session')
+  })
+
+  it('persists a pre-auth session that carries login state', async () => {
+    let s = new Session()
+    s.set('_csrf', 'csrf-before-login')
+    let cookie = await storage.save(s)
+    assert.ok(cookie)
+    let loaded = await storage.read(cookie)
+    assert.equal(loaded.get('_csrf'), 'csrf-before-login')
+    await pool.query('delete from iam.pre_auth_session where id = $1', [cookie])
+  })
+
   it('rejects idle-expired and revoked sessions', async () => {
     let cookie = await storage.save(session())
     await pool.query(`update iam.session set idle_expires_at = now() - interval '1 second' where id = $1`, [cookie])

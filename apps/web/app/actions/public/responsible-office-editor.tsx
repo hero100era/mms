@@ -196,10 +196,15 @@ export const ResponsibleOfficeEditor = clientEntry(
               editTriggerStyle,
               on('click', () => {
                 dialogEl?.showModal()
+                // Focus follows the dialog opening, not the server render: the select
+                // used to carry autofocus while the dialog was closed.
+                if (dialogEl) {
+                  dialogEl.querySelector<HTMLElement>('select, input, textarea, button')?.focus()
+                }
               }),
             ]}
             title={dialogTitle}
-            aria-label={dialogTitle}
+            aria-label={`${dialogTitle} — Edit`}
           >
             <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
               <path
@@ -246,9 +251,9 @@ export const ResponsibleOfficeEditor = clientEntry(
             ]}
           >
             <div mix={dialogBodyStyle}>
-              <h1 id={headingId} mix={dialogTitleStyle}>
+              <h2 id={headingId} mix={dialogTitleStyle}>
                 {dialogTitle}
-              </h1>
+              </h2>
               <form method="post" action={action} mix={fieldStackStyle}>
                 <input type="hidden" name="_csrf" value={csrf} />
                 {hiddenFields
@@ -260,7 +265,6 @@ export const ResponsibleOfficeEditor = clientEntry(
                   Responsible Office (Station / Regional Office)
                   <select
                     name="responsible_office_unit_id"
-                    autofocus
                     mix={fieldInputStyle}
                   >
                     <option value="">-- Unassigned --</option>

@@ -1,5 +1,6 @@
 import * as crypto from 'node:crypto'
 import * as fs from 'node:fs'
+import * as fsp from 'node:fs/promises'
 import * as path from 'node:path'
 import { sha256Hex } from './canonical.ts'
 import { createAzureBlobFileStorage } from '../storage/azure-blob.ts'
@@ -100,9 +101,6 @@ export class FileSystemWormStorage implements WormStorage {
 
   constructor(baseDir?: string) {
     this.baseDir = baseDir ?? process.env.MMS_WORM_DIR ?? path.join(process.cwd(), '.worm')
-    if (!fs.existsSync(this.baseDir)) {
-      fs.mkdirSync(this.baseDir, { recursive: true })
-    }
   }
 
   private resolveSafePath(filePath: string): string {
@@ -125,16 +123,15 @@ export class FileSystemWormStorage implements WormStorage {
     let fullPath = this.resolveSafePath(filePath)
     let parentDir = path.dirname(fullPath)
 
-    if (!fs.existsSync(parentDir)) {
-      fs.mkdirSync(parentDir, { recursive: true })
-    }
+    await fsp.mkdir(parentDir, { recursive: true })
 
+    let handle: fsp.FileHandle
     try {
       // Atomic exclusive create ('wx') eliminates TOCTOU overwrite races.
-      fs.writeFileSync(fullPath, buffer, { flag: 'wx', mode: 0o444 })
+      handle = await fsp.open(fullPath, 'wx', 0o444)
     } catch (err: any) {
       if (err?.code === 'EEXIST') {
-        let existingBytes = fs.readFileSync(fullPath)
+        let existingBytes = await fsp.readFile(fullPath)
         let existingDigest = sha256Hex(existingBytes)
         if (existingDigest === digest) {
           return { uri: filePath, sha256Hex: digest }
@@ -145,7 +142,17 @@ export class FileSystemWormStorage implements WormStorage {
     }
 
     try {
-      fs.chmodSync(fullPath, 0o444)
+      await handle.writeFile(buffer)
+      // The caller commits the seal row immediately after this returns. Without an
+      // fsync the bytes may still be in the page cache when the database says the
+      // artifact exists, which is exactly the failure the read-back cannot catch.
+      await handle.sync()
+    } finally {
+      await handle.close()
+    }
+
+    try {
+      await fsp.chmod(fullPath, 0o444)
     } catch {}
 
     return { uri: filePath, sha256Hex: digest }
@@ -153,33 +160,36 @@ export class FileSystemWormStorage implements WormStorage {
 
   async read(filePath: string): Promise<Buffer | null> {
     let fullPath = this.resolveSafePath(filePath)
-    if (!fs.existsSync(fullPath)) return null
-    return fs.readFileSync(fullPath)
+    return fsp.readFile(fullPath).catch((err: NodeJS.ErrnoException) => {
+      if (err.code === 'ENOENT') return null
+      throw err
+    })
   }
 
   async exists(filePath: string): Promise<boolean> {
     let fullPath = this.resolveSafePath(filePath)
-    return fs.existsSync(fullPath)
+    try {
+      await fsp.access(fullPath)
+      return true
+    } catch {
+      return false
+    }
   }
 
   async list(prefix = ''): Promise<string[]> {
-    if (!fs.existsSync(this.baseDir)) return []
-    let results: string[] = []
-    function walk(dir: string, base: string) {
-      for (let entry of fs.readdirSync(dir, { withFileTypes: true })) {
-        let full = path.join(dir, entry.name)
-        if (entry.isDirectory()) {
-          walk(full, base)
-        } else {
-          let rel = path.relative(base, full)
-          if (rel.startsWith(prefix)) {
-            results.push(rel)
-          }
-        }
-      }
+    let entries: import('node:fs').Dirent[]
+    try {
+      entries = await fsp.readdir(this.baseDir, { recursive: true, withFileTypes: true })
+    } catch (err: any) {
+      if (err?.code === 'ENOENT') return []
+      throw err
     }
-    walk(this.baseDir, this.baseDir)
-    return results.sort()
+    // Only files participate in the manifest; directories are traversal scaffolding.
+    return entries
+      .filter((entry) => entry.isFile())
+      .map((entry) => path.relative(this.baseDir, path.join(entry.parentPath, entry.name)).split(path.sep).join('/'))
+      .filter((rel) => rel.startsWith(prefix))
+      .sort()
   }
 
   async delete(filePath: string): Promise<never> {

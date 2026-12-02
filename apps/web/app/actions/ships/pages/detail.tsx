@@ -2,6 +2,7 @@ import type { Handle } from 'remix/component'
 import { css } from 'remix/component'
 
 import { Document } from '../../document.tsx'
+import { DataTableSection } from './data-table-section.tsx'
 import {
   actionGroupStyle,
   alertBannerStyle,
@@ -488,33 +489,15 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
             )}
           </section>
 
-          {/* Affiliated Parties */}
-          <section mix={panelCardStyle}>
-            <div mix={sectionHeaderRowStyle}>
-              <h2 id="ship-parties-heading" mix={sectionTitleStyle}>
-                Affiliated Parties <span mix={countPillStyle}>{parties.length}</span>
-              </h2>
-            </div>
-            {parties.length === 0 ? (
-              <p mix={mutedNoteStyle}>No affiliated organizations visible in your scope.</p>
-            ) : (
-              <div
-                tabIndex={0}
-                role="region"
-                aria-labelledby="ship-parties-heading"
-                mix={tableRegionStyle}
-              >
-                <table mix={dataTableStyle}>
-                  <caption mix={tableCaptionStyle}>Commercial and statutory party affiliations</caption>
-                  <thead mix={tableHeadStyle}>
-                    <tr>
-                      <th scope="col" mix={tableThStyle}>Organization</th>
-                      <th scope="col" mix={tableThStyle}>Role</th>
-                      <th scope="col" mix={tableThStyle}>Status</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {parties.map((p) => (
+          <DataTableSection
+            headingId="ship-parties-heading"
+            title={"Affiliated Parties"}
+            count={parties.length}
+            caption={"Commercial and statutory party affiliations"}
+            columns={["Organization","Role","Status"]}
+            emptyMessage={"No affiliated organizations visible in your scope."}
+          >
+{parties.map((p) => (
                       <tr key={p.id} mix={tableTrStyle}>
                         <td mix={tableTdBoldStyle}>{p.org_name}</td>
                         <td mix={tableTdStyle}>{formatPartyRole(p.party_role)}</td>
@@ -526,41 +509,17 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
                         </td>
                       </tr>
                     ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
+          </DataTableSection>
 
-          {/* Class Notations */}
-          <section mix={panelCardStyle}>
-            <div mix={sectionHeaderRowStyle}>
-              <h2 id="ship-notations-heading" mix={sectionTitleStyle}>
-                Class Notations <span mix={countPillStyle}>{notations.length}</span>
-              </h2>
-            </div>
-            {notations.length === 0 ? (
-              <p mix={mutedNoteStyle}>No class notations assigned.</p>
-            ) : (
-              <div
-                tabIndex={0}
-                role="region"
-                aria-labelledby="ship-notations-heading"
-                mix={tableRegionStyle}
-              >
-                <table mix={dataTableStyle}>
-                  <caption mix={tableCaptionStyle}>Assigned classification notations and due dates</caption>
-                  <thead mix={tableHeadStyle}>
-                    <tr>
-                      <th scope="col" mix={tableThStyle}>Notation</th>
-                      <th scope="col" mix={tableThStyle}>Group</th>
-                      <th scope="col" mix={tableThStyle}>Society</th>
-                      <th scope="col" mix={tableThStyle}>Status</th>
-                      <th scope="col" mix={tableThStyle}>Next Survey Due</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {notations.map((n) => (
+          <DataTableSection
+            headingId="ship-notations-heading"
+            title={"Class Notations"}
+            count={notations.length}
+            caption={"Assigned classification notations and due dates"}
+            columns={["Notation","Group","Society","Status","Next Survey Due"]}
+            emptyMessage={"No class notations assigned."}
+          >
+{notations.map((n) => (
                       <tr key={n.id} mix={tableTrStyle}>
                         <td mix={tableTdBoldStyle}>
                           <span mix={monoTextStyle}>
@@ -574,11 +533,7 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
                         <td mix={tableTdStyle}>{formatDate(n.next_survey_due)}</td>
                       </tr>
                     ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
+          </DataTableSection>
 
           {/* Certificates */}
           <section mix={panelCardStyle}>
@@ -868,36 +823,15 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
             )}
           </section>
 
-          {/* Findings / Conditions */}
-          <section mix={panelCardStyle}>
-            <div mix={sectionHeaderRowStyle}>
-              <h2 id="ship-findings-heading" mix={sectionTitleStyle}>
-                Findings &amp; Conditions <span mix={countPillStyle}>{findings.length}</span>
-              </h2>
-            </div>
-            {findings.length === 0 ? (
-              <p mix={mutedNoteStyle}>No findings or conditions recorded.</p>
-            ) : (
-              <div
-                tabIndex={0}
-                role="region"
-                aria-labelledby="ship-findings-heading"
-                mix={tableRegionStyle}
-              >
-                <table mix={dataTableStyle}>
-                  <caption mix={tableCaptionStyle}>Open and historical conditions or findings</caption>
-                  <thead mix={tableHeadStyle}>
-                    <tr>
-                      <th scope="col" mix={tableThStyle}>Ref</th>
-                      <th scope="col" mix={tableThStyle}>Type</th>
-                      <th scope="col" mix={tableThStyle}>Subject</th>
-                      <th scope="col" mix={tableThStyle}>Issued</th>
-                      <th scope="col" mix={tableThStyle}>Due Date</th>
-                      <th scope="col" mix={tableThStyle}>Status</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {findings.map((f) => (
+          <DataTableSection
+            headingId="ship-findings-heading"
+            title={"Findings & Conditions"}
+            count={findings.length}
+            caption={"Open and historical conditions or findings"}
+            columns={["Ref","Type","Subject","Issued","Due Date","Status"]}
+            emptyMessage={"No findings or conditions recorded."}
+          >
+{findings.map((f) => (
                       <tr key={f.id} mix={tableTrStyle}>
                         <td mix={tableTdBoldStyle}>
                           <span mix={monoTextStyle}>{formatText(f.mms_reference)}</span>
@@ -909,41 +843,17 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
                         <td mix={tableTdStyle}>{formatText(f.status_name ?? f.status)}</td>
                       </tr>
                     ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
+          </DataTableSection>
 
-          {/* Recent Survey Requests */}
-          <section mix={panelCardStyle}>
-            <div mix={sectionHeaderRowStyle}>
-              <h2 id="ship-requests-heading" mix={sectionTitleStyle}>
-                Survey Requests <span mix={countPillStyle}>{surveyRequests.length}</span>
-              </h2>
-            </div>
-            {surveyRequests.length === 0 ? (
-              <p mix={mutedNoteStyle}>No survey requests recorded for this vessel.</p>
-            ) : (
-              <div
-                tabIndex={0}
-                role="region"
-                aria-labelledby="ship-requests-heading"
-                mix={tableRegionStyle}
-              >
-                <table mix={dataTableStyle}>
-                  <caption mix={tableCaptionStyle}>Survey attendance requests submitted for this vessel</caption>
-                  <thead mix={tableHeadStyle}>
-                    <tr>
-                      <th scope="col" mix={tableThStyle}>Request No</th>
-                      <th scope="col" mix={tableThStyle}>Port</th>
-                      <th scope="col" mix={tableThStyle}>Station</th>
-                      <th scope="col" mix={tableThStyle}>ETA</th>
-                      <th scope="col" mix={tableThStyle}>Status</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {surveyRequests.map((r) => (
+          <DataTableSection
+            headingId="ship-requests-heading"
+            title={"Survey Requests"}
+            count={surveyRequests.length}
+            caption={"Survey attendance requests submitted for this vessel"}
+            columns={["Request No","Port","Station","ETA","Status"]}
+            emptyMessage={"No survey requests recorded for this vessel."}
+          >
+{surveyRequests.map((r) => (
                       <tr key={r.id} mix={tableTrStyle}>
                         <td mix={tableTdBoldStyle}>
                           <a href={routes.requests.detail.href({ id: r.id })} mix={monoTextStyle}>
@@ -956,11 +866,7 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
                         <td mix={tableTdStyle}><StatusBadge status={r.status} /></td>
                       </tr>
                     ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
+          </DataTableSection>
         </main>
       </Document>
     )

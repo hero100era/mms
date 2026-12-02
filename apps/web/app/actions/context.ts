@@ -136,3 +136,20 @@ export function getRequestId(context: AnyRequestContext): string | undefined {
   if (typeof fromCtx === 'string' && fromCtx.length > 0) return fromCtx
   return ctx?.request?.headers?.get('x-request-id') ?? ctx?.request?.headers?.get('x-correlation-id') ?? undefined
 }
+
+/** Builds the same 404 response for both JSON and browser clients. */
+export function notFoundResponse(context: AnyRequestContext, detail = 'Not Found'): Response {
+  if (isJsonOrProblemRequest(context.request)) {
+    return actionProblemResponse(context, new Error(detail), {
+      status: 404,
+      title: 'Not Found',
+      code: 'NOT_FOUND',
+      detail,
+    })
+  }
+  return new Response(detail, {
+    status: 404,
+    headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
+  })
+}
+

@@ -3,21 +3,14 @@ import { getCsrfToken } from 'remix/middleware/csrf'
 import { redirect } from 'remix/response/redirect'
 
 import { routes } from '../../routes.ts'
-import {
-  type AnyRequestContext,
+import { type AnyRequestContext,
   forbiddenResponse,
   getPgrst,
   render,
-  requireAuth,
-} from '../context.ts'
-import {
-  actionProblemResponse,
-  classifyActionError,
-  isJsonOrProblemRequest,
-  safeActionError,
-} from '../errors.ts'
+  requireAuth, notFoundResponse } from '../context.ts'
+import { actionProblemResponse, classifyActionError, isJsonOrProblemRequest, safeActionError, actionStatusFor } from '../errors.ts'
 import { parseUuidOrNull } from '../utils.ts'
-import { optionalText, optionalUuid, requireText, ValidationError } from '../validation.ts'
+import { optionalText, optionalUuid, requireText, validatePagination, ValidationError } from '../validation.ts'
 import { loadShipDetail, loadShipOfficeUnits, loadShipRegistrationLookups, loadShipScheduleLookups, loadShipsList } from './loaders.ts'
 import { ShipDetailPage } from './pages/detail.tsx'
 import { ShipsListPage } from './pages/list.tsx'
@@ -95,7 +88,7 @@ async function handleScheduleMutationError(
   if (classifyActionError(err) === 'privilege') {
     return forbiddenResponse(context, 'Forbidden')
   }
-  let status = err instanceof ValidationError ? 400 : 422
+  let status = actionStatusFor(err)
   let errMsg =
     err instanceof ValidationError
       ? Object.values(err.fields)[0] ?? err.message
@@ -160,7 +153,11 @@ export default createController(routes.ships, {
       let rawType = (url.searchParams.get('type_iacs') ?? 'all').trim()
       let typeIacs = /^[a-z0-9_]{1,20}$/i.test(rawType) ? rawType : 'all'
 
-      let filters = { q, status, typeIacs }
+      let { limit, offset } = validatePagination(
+        url.searchParams.get('limit'),
+        url.searchParams.get('offset'),
+      )
+      let filters = { q, status, typeIacs, limit, offset }
       let { ships, availableTypes } = await loadShipsList(client, filters)
 
       if (wantsJsonPayload(context.request)) {
@@ -304,7 +301,7 @@ export default createController(routes.ships, {
         if (kind === 'privilege') {
           return forbiddenResponse(context, 'Forbidden')
         }
-        let status = err instanceof ValidationError ? 400 : kind === 'conflict' ? 409 : 422
+        let status = actionStatusFor(err)
         let rawMsg = typeof (err as { message?: unknown })?.message === 'string'
           ? (err as { message: string }).message
           : ''
@@ -334,17 +331,7 @@ export default createController(routes.ships, {
       let auth = requireAuth(context)
 
       let id = parseUuidOrNull(context.params.id)
-      if (!id) {
-        if (isJsonOrProblemRequest(context.request)) {
-          return actionProblemResponse(context, new Error('Vessel not found'), {
-            status: 404,
-            title: 'Not Found',
-            code: 'NOT_FOUND',
-            detail: 'Vessel not found',
-          })
-        }
-        return new Response('Not Found', { status: 404, headers: { 'Cache-Control': 'no-store' } })
-      }
+      if (!id) throw notFoundResponse(context)
 
       let client = getPgrst(context)
       let detail = await loadShipDetail(client, id)
@@ -405,17 +392,7 @@ export default createController(routes.ships, {
       }
 
       let id = parseUuidOrNull(context.params.id)
-      if (!id) {
-        if (isJsonOrProblemRequest(context.request)) {
-          return actionProblemResponse(context, new Error('Vessel not found'), {
-            status: 404,
-            title: 'Not Found',
-            code: 'NOT_FOUND',
-            detail: 'Vessel not found',
-          })
-        }
-        return new Response('Not Found', { status: 404, headers: { 'Cache-Control': 'no-store' } })
-      }
+      if (!id) throw notFoundResponse(context)
 
       let client = getPgrst(context)
       try {
@@ -454,17 +431,7 @@ export default createController(routes.ships, {
       }
 
       let id = parseUuidOrNull(context.params.id)
-      if (!id) {
-        if (isJsonOrProblemRequest(context.request)) {
-          return actionProblemResponse(context, new Error('Vessel not found'), {
-            status: 404,
-            title: 'Not Found',
-            code: 'NOT_FOUND',
-            detail: 'Vessel not found',
-          })
-        }
-        return new Response('Not Found', { status: 404, headers: { 'Cache-Control': 'no-store' } })
-      }
+      if (!id) throw notFoundResponse(context)
 
       let client = getPgrst(context)
       try {
@@ -524,17 +491,7 @@ export default createController(routes.ships, {
       }
 
       let id = parseUuidOrNull(context.params.id)
-      if (!id) {
-        if (isJsonOrProblemRequest(context.request)) {
-          return actionProblemResponse(context, new Error('Vessel not found'), {
-            status: 404,
-            title: 'Not Found',
-            code: 'NOT_FOUND',
-            detail: 'Vessel not found',
-          })
-        }
-        return new Response('Not Found', { status: 404, headers: { 'Cache-Control': 'no-store' } })
-      }
+      if (!id) throw notFoundResponse(context)
 
       let client = getPgrst(context)
       try {

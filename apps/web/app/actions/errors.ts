@@ -89,6 +89,8 @@ export const SQLSTATE_TO_DOMAIN_CODE: Record<string, DomainErrorCode> = {
   // Conflicts / constraints
   '23505': 'CONFLICT',
   '55P03': 'CONFLICT',
+  '55000': 'CONFLICT',
+  '40001': 'CONFLICT',
   // Validation / invalid parameters
   '23514': 'VALIDATION_FAILED',
   '23502': 'VALIDATION_FAILED',
@@ -103,26 +105,6 @@ export function toDomainErrorCode(error: unknown): DomainErrorCode {
   if (error instanceof ValidationError) return 'VALIDATION_FAILED'
 
   let err = error as { status?: number; code?: string; name?: string; message?: string } | null | undefined
-  let msg = typeof err?.message === 'string' ? err.message.toLowerCase() : ''
-  if (msg.includes('not_found') || msg.includes('not found')) return 'NOT_FOUND'
-  if (msg.includes('unauthenticated') || msg === 'unauthorized') return 'UNAUTHORIZED'
-  if (
-    msg.includes('forbidden') ||
-    msg.includes('insufficient_privilege') ||
-    msg.includes('permission denied') ||
-    msg.includes('creator_cannot_approve') ||
-    msg.includes('cannot_confirm_own_proposal') ||
-    msg.includes('cannot_grant_self') ||
-    msg.includes('cannot_revoke_self') ||
-    msg.includes('break_glass_forbidden') ||
-    msg.includes('sysadmin_cannot_approve') ||
-    msg.includes('in_scope')
-  ) {
-    return 'FORBIDDEN'
-  }
-  if (msg.includes('duplicate')) return 'CONFLICT'
-  if (msg.includes('payload too large') || msg.includes('exceeds maximum') || msg.includes('body exceeds')) return 'PAYLOAD_TOO_LARGE'
-
   if (err?.status === 400) return 'BAD_REQUEST'
   if (err?.status === 401 || err?.name === 'UnauthorizedError') return 'UNAUTHORIZED'
   if (err?.status === 403 || err?.name === 'ForbiddenError') return 'FORBIDDEN'
@@ -212,11 +194,6 @@ export interface ProblemDetailsOptions {
   extra?: Record<string, unknown>
 }
 
-export {
-  type AllowlistedMessageEntry,
-  EXACT_MESSAGE_ALLOWLIST,
-} from './error-allowlist.ts'
-import { EXACT_MESSAGE_ALLOWLIST } from './error-allowlist.ts'
 
 /**
  * Builds an RFC 9457 compliant Problem Details object from any error.
@@ -250,14 +227,7 @@ export function toProblemDetails(
     (options?.status ? statusToDomainCode(options.status) : undefined) ??
     toDomainErrorCode(error)
   let meta = DOMAIN_ERROR_METADATA[domainCode] ?? DOMAIN_ERROR_METADATA.INTERNAL_ERROR
-  let err = error as { message?: string } | null | undefined
-  let rawMsg = typeof err?.message === 'string' ? err.message.trim() : undefined
-  let allowlisted =
-    rawMsg && Object.hasOwn(EXACT_MESSAGE_ALLOWLIST, rawMsg)
-      ? EXACT_MESSAGE_ALLOWLIST[rawMsg].publicMessage
-      : undefined
-
-  let detail = options?.detail ?? options?.fallbackMessage ?? allowlisted ?? meta.title
+  let detail = options?.detail ?? options?.fallbackMessage ?? meta.title
   let correlationId = options?.correlationId
 
   return {
@@ -374,5 +344,25 @@ export function classifyActionError(error: unknown): ActionErrorKind {
       return 'conflict'
     default:
       return 'unknown'
+  }
+}
+
+/**
+ * The HTTP status for a controller's recovered failure, derived from the same
+ * classification the JSON response uses. HTML re-renders previously hardcoded 422,
+ * which turned a duplicate (409) or a denied role (403) into a validation error.
+ */
+export function actionStatusFor(error: unknown, fallback = 422): number {
+  switch (classifyActionError(error)) {
+    case 'bad_request':
+      return 400
+    case 'privilege':
+      return 403
+    case 'not_found':
+      return 404
+    case 'conflict':
+      return 409
+    default:
+      return fallback
   }
 }

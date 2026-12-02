@@ -87,6 +87,45 @@ export async function checkHorizonLag(
   }
 }
 
+export interface SealBacklogResult {
+  currentXid: string
+  sealedXid: string
+  backlog: bigint
+  hasWarning: boolean
+  warningMessage?: string
+}
+
+/**
+ * How far the unsealed transaction horizon has run past the newest seal.
+ *
+ * This is the cheapest signal that sealing has stopped: the verifier's own
+ * checks only look at seals that exist, so a sealer that never runs produces a
+ * clean report forever. A backlog beyond the threshold means work is queued and
+ * nobody is draining it.
+ */
+export async function checkSealBacklog(
+  client: PoolClient | Pool,
+  maxBacklog = 10_000,
+): Promise<SealBacklogResult> {
+  let res = await client.query<{ current_xid: string; sealed_xid: string }>(
+    `SELECT COALESCE(pg_current_xact_id_if_assigned()::text, pg_snapshot_xmax(pg_current_snapshot())::text) AS current_xid,
+            COALESCE((SELECT max(to_xid)::text FROM audit_trail.seal), '0') AS sealed_xid`,
+  )
+  let currentXid = res.rows[0]!.current_xid
+  let sealedXid = res.rows[0]!.sealed_xid
+  let backlog = BigInt(currentXid) - BigInt(sealedXid)
+  let hasWarning = backlog > BigInt(maxBacklog)
+  return {
+    currentXid,
+    sealedXid,
+    backlog,
+    hasWarning,
+    warningMessage: hasWarning
+      ? `Seal backlog warning: ${backlog} transactions have not been sealed (current ${currentXid}, newest seal ${sealedXid}).`
+      : undefined,
+  }
+}
+
 /**
  * Executes Tier-2 horizon audit sealing under the audit_sealer role in REPEATABLE READ isolation.
  * Guarantees late-commit immunity, idempotent resumable export, gap detection, and hash chaining.
@@ -298,6 +337,17 @@ export async function sealHorizon(options: SealHorizonOptions = {}): Promise<Sea
           { __wormAlertUri: wormUri },
         )
       }
+    }
+
+    // A write that returns success but stores fewer bytes is still a failed seal. Read
+    // the object back and compare its digest before the database row makes the seal
+    // immutable; after COMMIT there is no forward fix for a truncated artifact.
+    let storedBytes = await wormStorage.read(wormUri)
+    if (!storedBytes) {
+      throw new Error(`worm_write_not_durable: ${wormUri}`)
+    }
+    if (sha256Hex(storedBytes) !== wormSha256) {
+      throw new Error(`worm_write_digest_mismatch: ${wormUri}`)
     }
 
     // 7. Insert the audit_trail.seal row
