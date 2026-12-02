@@ -155,11 +155,20 @@ export function TriageDetailPage(handle: Handle<TriageDetailProps>) {
                 <StatusBadge status={request.status} />
               </div>
               <p mix={heroSubtitleStyle}>
-                Vessel:{' '}
-                <strong>
-                  <a href={routes.ships.detail.href({ id: request.ship_id })}>{request.ship_name}</a>
-                </strong>{' '}
-                (IMO: {request.ship_imo_number}) | Requesting Organization: <strong>{request.org_name}</strong>
+                {request.ship_id ? (
+                  <>
+                    Vessel:{' '}
+                    <strong>
+                      <a href={routes.ships.detail.href({ id: request.ship_id })}>{request.ship_name}</a>
+                    </strong>{' '}
+                    (IMO: {request.ship_imo_number})
+                  </>
+                ) : (
+                  <>
+                    Scope: <strong>Company DOC Audit</strong>
+                  </>
+                )}{' '}
+                | Requesting Organization: <strong>{request.org_name}</strong>
               </p>
             </div>
             <div>

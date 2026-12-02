@@ -182,6 +182,17 @@ export async function loadShipScheduleLookups(client: PgrstClient) {
   }
 }
 
+export async function loadShipOfficeUnits(client: PgrstClient) {
+  let officeUnits = await client
+    .select('org_units', {
+      unit_type: 'in.(station,regional_office)',
+      active: 'eq.true',
+      order: 'unit_type.asc,name.asc',
+    })
+    .catch(() => [])
+  return officeUnits ?? []
+}
+
 export async function loadShipRegistrationLookups(client: PgrstClient) {
   let [
     flags,
@@ -192,6 +203,7 @@ export async function loadShipRegistrationLookups(client: PgrstClient) {
     classificationSocieties,
     classStatuses,
     mtsUnits,
+    officeUnits,
     organizations,
   ] = await Promise.all([
     client.select('flags', { order: 'fullname.asc,code.asc' }).catch(() => []),
@@ -204,6 +216,7 @@ export async function loadShipRegistrationLookups(client: PgrstClient) {
     client
       .select('org_units', { unit_type: 'eq.mts_centre', active: 'eq.true', order: 'name.asc' })
       .catch(() => []),
+    loadShipOfficeUnits(client),
     client.select('organizations', { status: 'eq.active', order: 'name.asc' }).catch(() => []),
   ])
 
@@ -216,6 +229,7 @@ export async function loadShipRegistrationLookups(client: PgrstClient) {
     classificationSocieties: classificationSocieties ?? [],
     classStatuses: classStatuses ?? [],
     mtsUnits: mtsUnits ?? [],
+    officeUnits,
     organizations: organizations ?? [],
   }
 }

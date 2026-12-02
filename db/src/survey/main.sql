@@ -11,7 +11,8 @@ grant usage on sequence survey.request_no_seq to
 create table survey.survey_request (
   id uuid not null default uuidv7(),
   request_no text not null,
-  ship_id uuid not null,
+  request_kind text not null default 'ship',
+  ship_id uuid,
   org_id uuid not null,
   office_unit_id uuid not null,
   status text not null default 'draft',
@@ -35,6 +36,11 @@ create table survey.survey_request (
   constraint survey_request_org_fk foreign key (org_id) references party.organization (id),
   constraint survey_request_office_fk foreign key (office_unit_id) references core.org_unit (id),
   constraint survey_request_status_ck check (status in ('draft', 'submitted', 'accepted', 'clarification_requested', 'rejected')),
+  constraint survey_request_kind_ck check (request_kind in ('ship', 'doc')),
+  constraint survey_request_target_ck check (
+    (request_kind = 'ship' and ship_id is not null)
+    or (request_kind = 'doc' and ship_id is null)
+  ),
   constraint survey_request_dates_ck check (estimated_departure >= estimated_arrival)
 );
 create index survey_request_ship_ix on survey.survey_request (ship_id);
@@ -59,7 +65,7 @@ alter table survey.survey_request enable row level security;
 create policy survey_request_staff_read on survey.survey_request
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
                 int_compliance, int_hr, int_finance, int_sysadmin
-  using (office_unit_id = any (private.my_offices()));
+  using (office_unit_id = any (private.my_handling_offices()));
 
 create policy survey_request_ext_read on survey.survey_request
   for select to ext_user
@@ -391,7 +397,7 @@ create policy survey_request_item_staff_read on survey.survey_request_item
   using (exists (
     select 1 from survey.survey_request sr
     where sr.id = survey.survey_request_item.survey_request_id
-      and sr.office_unit_id = any (private.my_offices())
+      and sr.office_unit_id = any (private.my_handling_offices())
   ));
 
 create policy survey_request_item_ext_read on survey.survey_request_item

@@ -167,9 +167,9 @@ export function TriageQueuePage(handle: Handle<TriageQueueProps>) {
                   <thead mix={tableHeadStyle}>
                     <tr>
                       <th scope="col" mix={tableThStyle}>Request No</th>
-                      <th scope="col" mix={tableThStyle}>Vessel</th>
+                      <th scope="col" mix={tableThStyle}>Vessel / Scope</th>
                       <th scope="col" mix={tableThStyle}>Requesting Org</th>
-                      <th scope="col" mix={tableThStyle}>Station</th>
+                      <th scope="col" mix={tableThStyle}>Office / Station</th>
                       <th scope="col" mix={tableThStyle}>Port</th>
                       <th scope="col" mix={tableThStyle}>Dates</th>
                       <th scope="col" mix={tableThStyle}>Status</th>
@@ -187,8 +187,17 @@ export function TriageQueuePage(handle: Handle<TriageQueueProps>) {
                             </a>
                           </td>
                           <td mix={tableTdStyle}>
-                            <a href={routes.ships.detail.href({ id: r.ship_id })}>{r.ship_name}</a>
-                            <span mix={subMetaStyle}>IMO {r.ship_imo_number}</span>
+                            {r.ship_id ? (
+                              <>
+                                <a href={routes.ships.detail.href({ id: r.ship_id })}>{r.ship_name}</a>
+                                <span mix={subMetaStyle}>IMO {r.ship_imo_number}</span>
+                              </>
+                            ) : (
+                              <>
+                                <span>Company DOC Audit</span>
+                                <span mix={subMetaStyle}>DOC</span>
+                              </>
+                            )}
                           </td>
                           <td mix={tableTdStyle}>{r.org_name}</td>
                           <td mix={tableTdStyle}>{r.station_name}</td>

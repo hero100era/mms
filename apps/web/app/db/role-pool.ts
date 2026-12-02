@@ -149,6 +149,8 @@ export function createRolePool(resolve: () => string, max: number): RolePool {
           max,
           connectionTimeoutMillis: 10_000,
           idleTimeoutMillis: 30_000,
+          // Unref idle pool sockets in test runs so test workers exit without waiting for idleTimeoutMillis.
+          allowExitOnIdle: process.env.NODE_ENV === 'test',
         })
         pool.on('error', (err) => {
           console.error('Unexpected idle PostgreSQL client error:', err)

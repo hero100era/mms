@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import * as net from 'node:net'
-import { describe, it } from 'node:test'
+import { describe, it } from 'remix/test'
 
 import {
   AzureDefenderScannerClient,

@@ -536,6 +536,7 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
     let newHtml = await newRes.text()
     assert.ok(newHtml.includes('Register New Vessel'))
     assert.ok(newHtml.includes('ShipTest Maritime Ltd'), 'Lists active organizations for optional ship_party link')
+    assert.ok(newHtml.includes('Responsible Office'), 'Renders Responsible Office dropdown')
     assert.ok(newHtml.includes('Republic of Panama'), 'Lists flag lookup options')
     assert.ok(!/\sstyle\s*=/i.test(newHtml), 'Rendered /ships/new HTML must not contain inline style attributes')
 
@@ -559,6 +560,13 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
     assert.ok(badHtml.includes('MV Bad IMO Preserve'), 'Preserves vessel name after validation failure')
 
     // 5. Valid submission registers the vessel with multiple client organization affiliations
+    let unitRows = await adminPool.query<{ id: string; code: string }>(
+      `select id, code from core.org_unit where code in ('SHA', 'SZX', 'CN-EAST-RO')`,
+    )
+    let szxUnitId = unitRows.rows.find((r) => r.code === 'SZX')?.id ?? ''
+    let eastRoUnitId = unitRows.rows.find((r) => r.code === 'CN-EAST-RO')?.id ?? ''
+    assert.ok(szxUnitId && eastRoUnitId, 'Expected SZX and CN-EAST-RO org units')
+
     let multiPartyBody = new URLSearchParams({
       _csrf: 'csrf-' + surveyorId,
       name: 'MV ShipTest Registered',
@@ -575,6 +583,7 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
       deadweight: '82000',
       build_year: '2025',
       port_of_registry: 'Singapore',
+      responsible_office_unit_id: eastRoUnitId,
     })
     multiPartyBody.append('party_org_id', orgAId)
     multiPartyBody.append('party_role', 'registered_owner')
@@ -623,6 +632,31 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
     assert.ok(survCreatedHtml.includes('ShipTest Maritime Ltd'))
     assert.ok(survCreatedHtml.includes('ShipTest Rival Shipping'))
     assert.ok(survCreatedHtml.includes('DOC Company'))
+    assert.ok(survCreatedHtml.includes('East China Regional Office'), 'Displays vessel responsible office on detail page')
+
+    // 6b. Update vessel responsible office from /ships/:id
+    let updateOfficeRes = await router.fetch(
+      new URL(routes.ships.setResponsibleOffice.href({ id: createdShipId }), 'http://localhost'),
+      {
+        method: 'POST',
+        headers: {
+          cookie: surveyor.cookie,
+          'content-type': 'application/x-www-form-urlencoded',
+        },
+        body: new URLSearchParams({
+          _csrf: 'csrf-' + surveyorId,
+          responsible_office_unit_id: szxUnitId,
+          reason: 'Reassigned responsible office to Shenzhen Station',
+        }),
+      },
+    )
+    assert.equal(updateOfficeRes.status, 302)
+    let updatedDetail = await router.fetch(
+      new URL(routes.ships.detail.href({ id: createdShipId }), 'http://localhost'),
+      { headers: { cookie: surveyor.cookie } },
+    )
+    let updatedHtml = await updatedDetail.text()
+    assert.ok(updatedHtml.includes('Shenzhen Station'), 'Updated responsible office displays on ship detail page')
 
     let extCreatedDetail = await router.fetch(
       new URL(routes.ships.detail.href({ id: createdShipId }), 'http://localhost'),

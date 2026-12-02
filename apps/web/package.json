@@ -8,7 +8,7 @@
     "start": "NODE_ENV=production node --import remix/node-tsx server.ts",
     "start:worker": "NODE_ENV=production MMS_RUNTIME_ROLE=worker node --import remix/node-tsx worker.ts",
     "start:sealer": "NODE_ENV=production MMS_RUNTIME_ROLE=sealer node --import remix/node-tsx sealer.ts",
-    "test": "NODE_ENV=test MMS_TRUSTED_PROXY_HOPS=1 node --env-file-if-exists=../../.env ../../node_modules/.bin/remix test --concurrency 1",
+    "test": "NODE_ENV=test MMS_TRUSTED_PROXY_HOPS=1 node --env-file-if-exists=../../.env ../../scripts/run-web-tests.ts",
     "typecheck": "tsc --noEmit",
     "doctor": "remix doctor"
   },

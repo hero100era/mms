@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { after, before, describe, it, test } from 'node:test'
+import { after, before, describe, it, test } from 'remix/test'
 import { Pool } from 'pg'
 
 import { defaultAlerter } from '../audit_trail/alerter.ts'

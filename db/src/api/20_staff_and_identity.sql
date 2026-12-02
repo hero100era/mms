@@ -406,8 +406,74 @@ grant select on api.staff_positions to int_hr;
 create view api.organizations
 with (security_invoker = true)
 as
-select id, name, org_type, status
-  from party.organization;
+select
+  o.id,
+  o.name,
+  o.org_type,
+  o.status,
+  o.responsible_office_unit_id,
+  private.org_unit_name(o.responsible_office_unit_id) as responsible_office_unit_name
+from party.organization o;
+
+create function api.organization_set_responsible_office(
+  p_org_id uuid,
+  p_responsible_office_unit_id uuid,
+  p_reason text default 'Updated company responsible office'
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_role text := coalesce(private.active_role(), '');
+  v_reason text := coalesce(nullif(btrim(p_reason), ''), 'Updated company responsible office');
+  v_org party.organization;
+begin
+  if v_role not in ('int_surveyor', 'int_auditor', 'int_coordinator', 'int_manager', 'int_sysadmin') then
+    raise exception 'insufficient_privilege' using errcode = '42501';
+  end if;
+
+  select * into v_org from party.organization where id = p_org_id for update;
+  if not found then
+    raise exception 'organization_not_found' using errcode = '22023';
+  end if;
+
+  if p_responsible_office_unit_id is not null and not exists (
+    select 1 from core.org_unit u
+     where u.id = p_responsible_office_unit_id
+       and u.unit_type in ('station', 'regional_office')
+       and u.active is true
+  ) then
+    raise exception 'responsible_office_must_be_station_or_regional_office' using errcode = '23514';
+  end if;
+
+  perform private.set_change_context(v_reason, p_org_id);
+
+  update party.organization
+     set responsible_office_unit_id = p_responsible_office_unit_id,
+         updated_by = private.uid()
+   where id = p_org_id;
+
+  perform private.emit_event(
+    'party.organization.responsible_office_changed',
+    'success',
+    'organization',
+    p_org_id,
+    p_responsible_office_unit_id,
+    v_reason,
+    jsonb_build_object(
+      'org_name', v_org.name,
+      'previous_office_unit_id', v_org.responsible_office_unit_id,
+      'new_office_unit_id', p_responsible_office_unit_id
+    )
+  );
+end;
+$$;
+
+revoke all on function api.organization_set_responsible_office(uuid, uuid, text) from public;
+grant execute on function api.organization_set_responsible_office(uuid, uuid, text) to
+  int_surveyor, int_auditor, int_coordinator, int_manager, int_sysadmin;
 
 grant select on api.organizations to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,

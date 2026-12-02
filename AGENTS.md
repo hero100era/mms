@@ -26,7 +26,7 @@ npm run db:dump        # schema-only dump for inspection
 npm run db:fixtures    # development organisation fixtures
 ```
 
-Use `npm run hmr` for live server and browser updates; `npm run dev` only watches and restarts the server. `npm run start` runs in production mode without a separate build step. `npm run check` runs the workspace typecheck and tests. `npm run doctor` runs `remix doctor` in `apps/web`. The web workspace test script uses `remix test --concurrency 1`: these suites are integration tests sharing one PostgreSQL database (`audit_trail.seal`, `iam.login_attempt`), so parallel files race. Keep the flag when bumping `@remix-run/test`.
+Use `npm run hmr` for live server and browser updates; `npm run dev` only watches and restarts the server. `npm run start` runs in production mode without a separate build step. `npm run check` runs the workspace typecheck and tests. `npm run doctor` runs `remix doctor` in `apps/web`. The web workspace test script delegates to `scripts/run-web-tests.ts`, which runs verified isolated/unit suites concurrently (`pool: 'threads'`) and keeps `concurrency: 1` for suites sharing PostgreSQL tables (`audit_trail.seal`, `core.outbox`, `iam.login_attempt`, `oauth_test_*` fixtures, `entra-sync`), plus any newly added test files by default. Keep `concurrency: 1` on shared-DB suites when bumping `@remix-run/test`.
 
 ## Layout
 

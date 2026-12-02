@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { describe, it } from 'node:test'
+import { describe, it } from 'remix/test'
 
 import { createRolePool, withRole } from './role-pool.ts'
 
@@ -41,11 +41,30 @@ describe('createRolePool', () => {
     assert.equal(resolutions, 1)
     assert.equal(pool.get(), first, 'pool must be shared across call sites')
     assert.equal(first.options.max, 3)
+    assert.equal(first.options.allowExitOnIdle, process.env.NODE_ENV === 'test')
 
     await pool.close()
     let second = pool.get()
     assert.notEqual(second, first, 'close() must allow a fresh pool')
     assert.equal(resolutions, 2)
     await pool.close()
+  })
+
+  it('sets allowExitOnIdle only when NODE_ENV is test', async () => {
+    let orig = process.env.NODE_ENV
+    try {
+      process.env.NODE_ENV = 'production'
+      let prodPool = createRolePool(() => 'postgresql://worker@127.0.0.1:55432/mms_dev', 1)
+      assert.equal(prodPool.get().options.allowExitOnIdle, false)
+      await prodPool.close()
+
+      process.env.NODE_ENV = 'test'
+      let testPool = createRolePool(() => 'postgresql://worker@127.0.0.1:55432/mms_dev', 1)
+      assert.equal(testPool.get().options.allowExitOnIdle, true)
+      await testPool.close()
+    } finally {
+      if (orig === undefined) delete process.env.NODE_ENV
+      else process.env.NODE_ENV = orig
+    }
   })
 })

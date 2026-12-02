@@ -10,10 +10,10 @@ import type {
 export interface ApiRpcs {
   survey_request_create: {
     args: {
-      p_ship_id: string
+      p_ship_id: string | null
       p_org_id: string
       p_office_unit_id: string | null
-      p_port_name: string
+      p_port_name?: string | null
       p_port_country?: string
       p_port_code?: string | null
       p_estimated_arrival: string
@@ -21,6 +21,7 @@ export interface ApiRpcs {
       p_survey_types: string[]
       p_scope_description?: string | null
       p_agent_contact?: Record<string, unknown>
+      p_request_kind?: 'ship' | 'doc' | null
     }
     result: string
   }
@@ -349,7 +350,24 @@ export interface ApiRpcs {
         org_id: string
         party_role: string
       }>
+      p_responsible_office_unit_id?: string | null
     }
     result: string
+  }
+  ship_set_responsible_office: {
+    args: {
+      p_ship_id: string
+      p_responsible_office_unit_id: string | null
+      p_reason?: string
+    }
+    result: void
+  }
+  organization_set_responsible_office: {
+    args: {
+      p_org_id: string
+      p_responsible_office_unit_id: string | null
+      p_reason?: string
+    }
+    result: void
   }
 }

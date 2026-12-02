@@ -48,9 +48,12 @@ export default createController(routes.requests, {
         orgs,
         periodicalByShip,
         nonPeriodicalSurveys,
+        docSurveys,
       } = await loadSurveyFormLookups(client)
 
       let url = context.url ?? new URL(context.request.url)
+      let requestKind: 'ship' | 'doc' | undefined =
+        url.searchParams.get('request_kind') === 'doc' ? 'doc' : undefined
       let shipId = parseUuidOrNull(url.searchParams.get('ship_id')) ?? undefined
       let surveyTypes = url.searchParams
         .getAll('survey_types')
@@ -58,8 +61,9 @@ export default createController(routes.requests, {
         .filter((s) => s.length > 0 && s.length <= 64)
       let scopeDescription = (url.searchParams.get('scope_description') ?? '').trim().slice(0, 500) || undefined
       let initialValues =
-        shipId || surveyTypes.length > 0 || scopeDescription
+        requestKind || shipId || surveyTypes.length > 0 || scopeDescription
           ? {
+              request_kind: requestKind,
               ship_id: shipId,
               survey_types: surveyTypes.length > 0 ? surveyTypes : undefined,
               scope_description: scopeDescription,
@@ -74,6 +78,7 @@ export default createController(routes.requests, {
           orgs={orgs || []}
           periodicalByShip={periodicalByShip}
           nonPeriodicalSurveys={nonPeriodicalSurveys}
+          docSurveys={docSurveys}
           values={initialValues}
         />,
       )
@@ -84,6 +89,7 @@ export default createController(routes.requests, {
       let form = (await context.get(FormData)) as FormData
       let client = getPgrst(context)
 
+      let rawRequestKind: 'ship' | 'doc' = 'ship'
       let rawShipId = ''
       let rawOrgId = ''
       let rawPortName = ''
@@ -98,6 +104,11 @@ export default createController(routes.requests, {
       let rawAgentPhone: string | null = null
 
       try {
+        let formKind = optionalText(form, 'request_kind')
+        if (formKind && formKind !== 'ship' && formKind !== 'doc') {
+          throw new ValidationError({ request_kind: 'Invalid request type' })
+        }
+        rawRequestKind = formKind === 'doc' ? 'doc' : 'ship'
         rawShipId = optionalText(form, 'ship_id') ?? ''
         rawPortName = optionalText(form, 'port_name') ?? ''
         rawPortCountry = optionalText(form, 'port_country') || 'CN'
@@ -115,8 +126,11 @@ export default createController(routes.requests, {
         rawAgentPhone = optionalText(form, 'agent_phone')
         rawOrgId = optionalText(form, 'org_id') ?? ''
 
-        let shipId = validateUuid(rawShipId, 'ship_id')
-        let portName = ensureText(rawPortName, 'port_name')
+        let shipId = rawRequestKind === 'doc' ? null : validateUuid(rawShipId, 'ship_id')
+        let portName =
+          rawRequestKind === 'doc'
+            ? rawPortName || 'Company Office (DOC)'
+            : ensureText(rawPortName, 'port_name')
         let portCountry = validateOptionalString(rawPortCountry, 'port_country') || 'CN'
         let portCode = validateOptionalString(rawPortCode, 'port_code')
         let scopeDescription = validateOptionalString(rawScopeDescription, 'scope_description')
@@ -127,7 +141,17 @@ export default createController(routes.requests, {
         }
 
         let lookups = await loadSurveyFormLookups(client)
-        if (lookups.ships.some((s) => s.id === shipId)) {
+        if (rawRequestKind === 'doc') {
+          let allowedDocCodes = new Set<string>(lookups.docSurveys.map((item) => item.code))
+          if (allowedDocCodes.size > 0) {
+            let invalidCode = surveyTypes.find((code) => !allowedDocCodes.has(code))
+            if (invalidCode) {
+              throw new ValidationError({
+                survey_types: `DOC audit type "${invalidCode}" is not configured in catalog`,
+              })
+            }
+          }
+        } else if (shipId && lookups.ships.some((s) => s.id === shipId)) {
           let allowedCodes = new Set<string>([
             ...lookups.nonPeriodicalSurveys.map((item) => item.code),
             ...(lookups.periodicalByShip[shipId] ?? []).map((item) => item.code),
@@ -182,6 +206,7 @@ export default createController(routes.requests, {
           p_survey_types: surveyTypes,
           p_scope_description: scopeDescription,
           p_agent_contact: agentContact,
+          p_request_kind: rawRequestKind,
         })
 
         if (submitAction === 'submit') {
@@ -206,6 +231,7 @@ export default createController(routes.requests, {
           orgs,
           periodicalByShip,
           nonPeriodicalSurveys,
+          docSurveys,
         } = await loadSurveyFormLookups(client)
 
         return render(
@@ -216,7 +242,9 @@ export default createController(routes.requests, {
             orgs={orgs || []}
             periodicalByShip={periodicalByShip}
             nonPeriodicalSurveys={nonPeriodicalSurveys}
+            docSurveys={docSurveys}
             values={{
+              request_kind: rawRequestKind,
               ship_id: rawShipId,
               org_id: rawOrgId,
               port_name: rawPortName,

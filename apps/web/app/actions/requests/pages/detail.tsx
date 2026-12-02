@@ -147,12 +147,20 @@ export function SurveyDetailPage(handle: Handle<SurveyDetailProps>) {
                 <StatusBadge status={request.status} />
               </div>
               <p mix={heroSubtitleStyle}>
-                Vessel:{' '}
-                <strong>
-                  <a href={routes.ships.detail.href({ id: request.ship_id })}>{request.ship_name}</a>
-                </strong>{' '}
-                (<span mix={monoTextStyle}>IMO {request.ship_imo_number}</span>) | Attending Station:{' '}
-                <strong>{request.station_name}</strong>
+                {request.ship_id ? (
+                  <>
+                    Vessel:{' '}
+                    <strong>
+                      <a href={routes.ships.detail.href({ id: request.ship_id })}>{request.ship_name}</a>
+                    </strong>{' '}
+                    (<span mix={monoTextStyle}>IMO {request.ship_imo_number}</span>)
+                  </>
+                ) : (
+                  <>
+                    Scope: <strong>Company DOC Audit</strong> ({request.org_name})
+                  </>
+                )}{' '}
+                | Attending Office: <strong>{request.station_name}</strong>
               </p>
             </div>
             <div mix={actionGroupStyle}>

@@ -105,6 +105,10 @@ export const routes = route({
       create: post('/admin/external-users/create'),
       invite: post('/admin/external-users/invite'),
     },
+    organizations: {
+      index: get('/admin/organizations'),
+      setResponsibleOffice: post('/admin/organizations/responsible-office'),
+    },
   },
 
   // Uploads (S-03, H-05). `quarantine` is the one leaf served without a CSRF token: the
@@ -127,6 +131,7 @@ export const routes = route({
     new: get('/ships/new'),
     create: post('/ships/create'),
     detail: get('/ships/:id'),
+    setResponsibleOffice: post('/ships/:id/responsible-office'),
     addCertificate: post('/ships/:id/certificates'),
     addSurveyAudit: post('/ships/:id/survey-audits'),
   },

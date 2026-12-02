@@ -211,6 +211,20 @@ as $$
          end;
 $$;
 
+create function private.my_handling_offices()
+returns uuid[]
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select coalesce(array_agg(u.id), '{}')
+    from core.org_unit u
+   where u.id = any (private.my_units())
+     and u.unit_type in ('station', 'regional_office')
+     and u.active;
+$$;
+
 create function private.my_writable_org_ids()
 returns uuid[]
 language sql
@@ -281,6 +295,7 @@ revoke all on function private.stamp() from public;
 revoke all on function private.my_scope() from public;
 revoke all on function private.my_units() from public;
 revoke all on function private.my_offices() from public;
+revoke all on function private.my_handling_offices() from public;
 revoke all on function private.my_writable_org_ids() from public;
 revoke all on function private.my_org_ids() from public;
 revoke all on function private.my_position() from public;
@@ -307,6 +322,9 @@ grant execute on function private.my_units() to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
   int_manager, int_compliance, int_hr, int_finance, int_sysadmin;
 grant execute on function private.my_offices() to
+  ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
+  int_manager, int_compliance, int_hr, int_finance, int_sysadmin;
+grant execute on function private.my_handling_offices() to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
   int_manager, int_compliance, int_hr, int_finance, int_sysadmin;
 grant execute on function private.my_org_ids() to

@@ -131,6 +131,8 @@ insert into audit_trail.event_type (code, description, regulated, reason_require
   ('core.document.promoted', 'Quarantined clean document version promoted to permanent storage', true, false, 'RC-4'),
   ('fleet.ship.status_changed', 'Vessel service status changed', true, true, 'RC-3'),
   ('fleet.ship.registered', 'Vessel registered in fleet database', true, false, 'RC-3'),
+  ('fleet.ship.responsible_office_changed', 'Vessel responsible office updated', true, false, 'RC-3'),
+  ('party.organization.responsible_office_changed', 'Company responsible office updated', true, false, 'RC-6'),
   ('fleet.certificate.created', 'Vessel certificate recorded', true, false, 'RC-3'),
   ('fleet.survey_audit.created', 'Vessel survey or audit schedule recorded', true, false, 'RC-3')
 on conflict (code) do update
@@ -529,7 +531,14 @@ insert into core.survey_audit_catalog (
   ('REFCS-R', 'Refrigerated Cargo Installation - Renewal Survey', 'Class REFCS 5-year special renewal survey', 'survey', 'REFCS', 'R', interval '5 years', interval '3 months', interval '0 days', false, false, true),
   ('CG-I', 'Cargo Gear & Lifting Appliances - Initial Survey', 'ILO 152 / Class initial load test and thorough examination of derricks/cranes', 'survey', 'ILO152', 'I', null, null, null, false, false, false),
   ('CG-A', 'Cargo Gear & Lifting Appliances - Annual Survey', 'ILO 152 / Class annual thorough examination of lifting appliances and loose gear', 'survey', 'ILO152', 'A', interval '1 year', interval '3 months', interval '3 months', false, false, true),
-  ('CG-R', 'Cargo Gear & Lifting Appliances - 5-Year Renewal Test', 'ILO 152 / Class 5-year proof load test and thorough examination', 'survey', 'ILO152', 'R', interval '5 years', interval '3 months', interval '0 days', false, false, true)
+  ('CG-R', 'Cargo Gear & Lifting Appliances - 5-Year Renewal Test', 'ILO 152 / Class 5-year proof load test and thorough examination', 'survey', 'ILO152', 'R', interval '5 years', interval '3 months', interval '0 days', false, false, true),
+
+  -- ISM Document of Compliance (DOC) Company Audits
+  ('DOC-It', 'Document of Compliance (DOC) - Interim Audit', 'ISM Code Part B Sec. 14.1 interim company DOC verification audit', 'doc', 'DOC', 'It', null, null, null, true, false, false),
+  ('DOC-I', 'Document of Compliance (DOC) - Initial Audit', 'ISM Code Part B Sec. 13.2 initial company DOC verification audit', 'doc', 'DOC', 'I', null, null, null, true, false, false),
+  ('DOC-A', 'Document of Compliance (DOC) - Annual Audit', 'ISM Code Part B Sec. 13.4 annual company DOC verification audit', 'doc', 'DOC', 'A', interval '1 year', interval '3 months', interval '3 months', true, false, true),
+  ('DOC-R', 'Document of Compliance (DOC) - Renewal Audit', 'ISM Code Part B Sec. 13.10 5-year renewal company DOC audit', 'doc', 'DOC', 'R', interval '5 years', interval '3 months', interval '0 days', true, false, true),
+  ('DOC-Ad', 'Document of Compliance (DOC) - Additional Audit', 'ISM Code additional company DOC verification audit', 'doc', 'DOC', 'Ad', null, null, null, true, false, false)
 on conflict (code) do update set
   name = excluded.name,
   description = excluded.description,

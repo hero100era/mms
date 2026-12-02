@@ -14,9 +14,9 @@ import { routes } from '../routes.ts'
 // ordinary position path — so the tests drive the real router and database.
 const adminUrl = getTestDbUrl()
 
-const hrId = 'f0000000-0000-0000-0000-000000000001'
-const starterId = 'f0000000-0000-0000-0000-000000000002'
-const secondId = 'f0000000-0000-0000-0000-000000000003'
+const hrId = 'd1300000-0000-0000-0000-000000000001'
+const starterId = 'd1300000-0000-0000-0000-000000000002'
+const secondId = 'd1300000-0000-0000-0000-000000000003'
 
 describe('Card H-13: position proposals (HR review)', () => {
   let adminPool: Pool

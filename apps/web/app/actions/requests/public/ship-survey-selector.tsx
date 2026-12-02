@@ -9,10 +9,12 @@ import type {
 
 export interface ShipSurveySelectorProps {
   ships: ShipItem[]
+  initialRequestKind?: 'ship' | 'doc'
   initialShipId?: string
   initialSurveyTypes?: string[]
   periodicalByShip: Record<string, PeriodicalScheduleOption[]>
   nonPeriodicalSurveys: NonPeriodicalCatalogOption[]
+  docSurveys: NonPeriodicalCatalogOption[]
 }
 
 const formGroupStyle = css({ marginBottom: '1.25rem' })
@@ -138,6 +140,8 @@ export const ShipSurveySelector = clientEntry(
   import.meta.url,
   function ShipSurveySelector(handle: Handle<ShipSurveySelectorProps>) {
     let initial = handle.props
+    let selectedKind: 'ship' | 'doc' =
+      initial.initialRequestKind === 'doc' || initial.ships.length === 0 ? 'doc' : 'ship'
     let selectedShipId =
       initial.initialShipId || (initial.ships.length === 1 ? initial.ships[0].id : '')
 
@@ -148,6 +152,7 @@ export const ShipSurveySelector = clientEntry(
         initialSurveyTypes,
         periodicalByShip,
         nonPeriodicalSurveys,
+        docSurveys,
       } = handle.props
       let scheduledSurveys = selectedShipId ? (periodicalByShip[selectedShipId] ?? []) : []
       let selectedTypes = initialSurveyTypes ?? []
@@ -157,123 +162,188 @@ export const ShipSurveySelector = clientEntry(
 
       return (
         <div>
-          {/* Vessel selection */}
+          {/* Request target type */}
           <div mix={formGroupStyle}>
             <label mix={fieldLabelStyle}>
-              Vessel *
+              Request Type *
             </label>
             <select
-              name="ship_id"
-              required
+              name="request_kind"
               mix={[
                 selectFieldStyle,
                 on('change', (event) => {
-                  selectedShipId = (event.currentTarget as HTMLSelectElement).value
+                  let val = (event.currentTarget as HTMLSelectElement).value
+                  selectedKind = val === 'doc' ? 'doc' : 'ship'
                   handle.update()
                 }),
               ]}
             >
-              <option value="">-- Select Vessel --</option>
-              {ships.map((s) => (
-                <option key={s.id} value={s.id} selected={selectedShipId === s.id}>
-                  {s.name} (IMO {s.imo_number}) &mdash; {s.type_iacs_name ?? s.type_iacs}
+              {ships.length > 0 ? (
+                <option value="ship" selected={selectedKind === 'ship'}>
+                  Vessel Survey
                 </option>
-              ))}
+              ) : null}
+              <option value="doc" selected={selectedKind === 'doc'}>
+                Company DOC Audit (ISM Document of Compliance)
+              </option>
             </select>
           </div>
 
-          {/* Survey types checkboxes */}
-          <div mix={surveyTypesContainerStyle}>
-            <label mix={sectionHeaderStyle}>
-              Requested Survey Types *
-            </label>
-
-            <div mix={groupTitleStyle}>
-              Scheduled Periodical Surveys (In Window / Due / Overdue)
-            </div>
-            {!selectedShipId ? (
+          {selectedKind === 'doc' ? (
+            <div mix={surveyTypesContainerStyle}>
+              <label mix={sectionHeaderStyle}>
+                Requested DOC Audit Types *
+              </label>
               <p mix={mutedNoteStyle}>
-                Select a vessel above to load periodical surveys configured in its Survey &amp; Audit Schedule.
+                Company-level DOC audit requests route directly to the selected company&apos;s responsible office.
               </p>
-            ) : scheduledSurveys.length === 0 ? (
-              <p mix={mutedNoteStyle}>
-                No periodical surveys with a due date and window period are currently in window, due, or overdue for this vessel.
-              </p>
-            ) : (
-              <div mix={surveyTypesGridStyle}>
-                {scheduledSurveys.map((item) => {
-                  let windowText =
-                    item.rangeFromDate || item.rangeToDate
-                      ? `${item.rangeFromDate ?? '—'} – ${item.rangeToDate ?? '—'}`
-                      : '—'
-                  return (
-                    <label key={`${selectedShipId}:${item.id}`} mix={checkboxLabelStyle}>
+              {docSurveys.length === 0 ? (
+                <p mix={mutedNoteStyle}>No DOC audit types configured in catalog.</p>
+              ) : (
+                <div mix={surveyTypesGridStyle}>
+                  {docSurveys.map((item) => (
+                    <label key={item.code} mix={checkboxLabelStyle}>
                       <input
                         type="checkbox"
                         name="survey_types"
                         value={item.code}
-                        defaultChecked={
-                          autoSelectPeriodical ? true : selectedTypes.includes(item.code)
-                        }
+                        defaultChecked={selectedTypes.includes(item.code)}
                       />
                       <span mix={optionBodyStyle}>
                         <span>
-                          <strong>{item.description}</strong>
-                          <span mix={badgeStyles[item.tone]}>{item.statusLabel}</span>
+                          <strong>{item.name}</strong>
                         </span>
                         <span mix={optionMetaStyle}>
-                          Code: {item.code} &bull; Due: {item.nextDueDate} &bull; Window: {windowText}
+                          Code: {item.code}
+                          {item.description ? ` — ${item.description}` : ''}
                         </span>
                       </span>
                     </label>
-                  )
-                })}
-              </div>
-            )}
-
-            {(() => {
-              let hasSelectedNonPeriodical = nonPeriodicalSurveys.some((item) =>
-                selectedTypes.includes(item.code),
-              )
-              return (
-                <details
-                  mix={nonPeriodicalDetailsStyle}
-                  open={hasSelectedNonPeriodical ? true : undefined}
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div>
+              {/* Vessel selection */}
+              <div mix={formGroupStyle}>
+                <label mix={fieldLabelStyle}>
+                  Vessel *
+                </label>
+                <select
+                  name="ship_id"
+                  required
+                  mix={[
+                    selectFieldStyle,
+                    on('change', (event) => {
+                      selectedShipId = (event.currentTarget as HTMLSelectElement).value
+                      handle.update()
+                    }),
+                  ]}
                 >
-                  <summary mix={nonPeriodicalSummaryStyle}>
-                    + Add Non-Periodical Surveys ({nonPeriodicalSurveys.length})
-                  </summary>
-                  <div mix={nonPeriodicalBodyStyle}>
-                    {nonPeriodicalSurveys.length === 0 ? (
-                      <p mix={mutedNoteStyle}>No non-periodical surveys configured in catalog.</p>
-                    ) : (
-                      <div mix={surveyTypesGridStyle}>
-                        {nonPeriodicalSurveys.map((item) => (
-                          <label key={item.code} mix={checkboxLabelStyle}>
-                            <input
-                              type="checkbox"
-                              name="survey_types"
-                              value={item.code}
-                              defaultChecked={selectedTypes.includes(item.code)}
-                            />
-                            <span mix={optionBodyStyle}>
-                              <span>
-                                <strong>{item.name}</strong>
-                              </span>
-                              <span mix={optionMetaStyle}>
-                                Code: {item.code}
-                                {item.description ? ` — ${item.description}` : ''}
-                              </span>
+                  <option value="">-- Select Vessel --</option>
+                  {ships.map((s) => (
+                    <option key={s.id} value={s.id} selected={selectedShipId === s.id}>
+                      {s.name} (IMO {s.imo_number}) &mdash; {s.type_iacs_name ?? s.type_iacs}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Survey types checkboxes */}
+              <div mix={surveyTypesContainerStyle}>
+                <label mix={sectionHeaderStyle}>
+                  Requested Survey Types *
+                </label>
+
+                <div mix={groupTitleStyle}>
+                  Scheduled Periodical Surveys (In Window / Due / Overdue)
+                </div>
+                {!selectedShipId ? (
+                  <p mix={mutedNoteStyle}>
+                    Select a vessel above to load periodical surveys configured in its Survey &amp; Audit Schedule.
+                  </p>
+                ) : scheduledSurveys.length === 0 ? (
+                  <p mix={mutedNoteStyle}>
+                    No periodical surveys with a due date and window period are currently in window, due, or overdue for this vessel.
+                  </p>
+                ) : (
+                  <div mix={surveyTypesGridStyle}>
+                    {scheduledSurveys.map((item) => {
+                      let windowText =
+                        item.rangeFromDate || item.rangeToDate
+                          ? `${item.rangeFromDate ?? '—'} – ${item.rangeToDate ?? '—'}`
+                          : '—'
+                      return (
+                        <label key={`${selectedShipId}:${item.id}`} mix={checkboxLabelStyle}>
+                          <input
+                            type="checkbox"
+                            name="survey_types"
+                            value={item.code}
+                            defaultChecked={
+                              autoSelectPeriodical ? true : selectedTypes.includes(item.code)
+                            }
+                          />
+                          <span mix={optionBodyStyle}>
+                            <span>
+                              <strong>{item.description}</strong>
+                              <span mix={badgeStyles[item.tone]}>{item.statusLabel}</span>
                             </span>
-                          </label>
-                        ))}
-                      </div>
-                    )}
+                            <span mix={optionMetaStyle}>
+                              Code: {item.code} &bull; Due: {item.nextDueDate} &bull; Window: {windowText}
+                            </span>
+                          </span>
+                        </label>
+                      )
+                    })}
                   </div>
-                </details>
-              )
-            })()}
-          </div>
+                )}
+
+                {(() => {
+                  let hasSelectedNonPeriodical = nonPeriodicalSurveys.some((item) =>
+                    selectedTypes.includes(item.code),
+                  )
+                  return (
+                    <details
+                      mix={nonPeriodicalDetailsStyle}
+                      open={hasSelectedNonPeriodical ? true : undefined}
+                    >
+                      <summary mix={nonPeriodicalSummaryStyle}>
+                        + Add Non-Periodical Surveys ({nonPeriodicalSurveys.length})
+                      </summary>
+                      <div mix={nonPeriodicalBodyStyle}>
+                        {nonPeriodicalSurveys.length === 0 ? (
+                          <p mix={mutedNoteStyle}>No non-periodical surveys configured in catalog.</p>
+                        ) : (
+                          <div mix={surveyTypesGridStyle}>
+                            {nonPeriodicalSurveys.map((item) => (
+                              <label key={item.code} mix={checkboxLabelStyle}>
+                                <input
+                                  type="checkbox"
+                                  name="survey_types"
+                                  value={item.code}
+                                  defaultChecked={selectedTypes.includes(item.code)}
+                                />
+                                <span mix={optionBodyStyle}>
+                                  <span>
+                                    <strong>{item.name}</strong>
+                                  </span>
+                                  <span mix={optionMetaStyle}>
+                                    Code: {item.code}
+                                    {item.description ? ` — ${item.description}` : ''}
+                                  </span>
+                                </span>
+                              </label>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </details>
+                  )
+                })()}
+              </div>
+            </div>
+          )}
         </div>
       )
     }

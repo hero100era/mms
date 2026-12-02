@@ -80,6 +80,7 @@ const ROLE_NAV: Record<string, NavItem[]> = {
     { href: routes.requests.new.href(), label: 'New survey request', description: 'Create a survey request in your station' },
     { href: routes.triage.queue.href(), label: 'Triage queue', description: 'Station triage worklist' },
     { href: routes.admin.externalUsers.index.href(), label: 'External users', description: 'Create and invite external accounts' },
+    { href: routes.admin.organizations.index.href(), label: 'Company responsible offices', description: 'Configure responsible offices for DOC companies' },
     { href: routes.session.profile.href(), label: 'Profile', description: 'Sign-in methods and sessions' },
   ],
   int_manager: [
@@ -88,6 +89,7 @@ const ROLE_NAV: Record<string, NavItem[]> = {
     { href: routes.requests.index.href(), label: 'Survey requests', description: 'Requests in your scope' },
     { href: routes.requests.new.href(), label: 'New survey request', description: 'Create a survey request in your scope' },
     { href: routes.triage.queue.href(), label: 'Triage queue', description: 'Station triage worklist' },
+    { href: routes.admin.organizations.index.href(), label: 'Company responsible offices', description: 'Configure responsible offices for DOC companies' },
     { href: routes.session.profile.href(), label: 'Profile', description: 'Sign-in methods and sessions' },
   ],
   int_surveyor: [
@@ -95,6 +97,7 @@ const ROLE_NAV: Record<string, NavItem[]> = {
     { href: routes.ships.new.href(), label: 'Register ship', description: 'Register a new vessel in the fleet database' },
     { href: routes.requests.index.href(), label: 'Survey requests', description: 'Requests in your scope' },
     { href: routes.triage.queue.href(), label: 'Triage queue', description: 'Station triage worklist' },
+    { href: routes.admin.organizations.index.href(), label: 'Company responsible offices', description: 'Configure responsible offices for DOC companies' },
     { href: routes.session.profile.href(), label: 'Profile', description: 'Sign-in methods and sessions' },
   ],
   int_auditor: [
@@ -102,6 +105,7 @@ const ROLE_NAV: Record<string, NavItem[]> = {
     { href: routes.ships.new.href(), label: 'Register ship', description: 'Register a new vessel in the fleet database' },
     { href: routes.requests.index.href(), label: 'Survey requests', description: 'Requests in your scope' },
     { href: routes.triage.queue.href(), label: 'Triage queue', description: 'Station triage worklist' },
+    { href: routes.admin.organizations.index.href(), label: 'Company responsible offices', description: 'Configure responsible offices for DOC companies' },
     { href: routes.session.profile.href(), label: 'Profile', description: 'Sign-in methods and sessions' },
   ],
   int_hr: [
@@ -116,6 +120,7 @@ const ROLE_NAV: Record<string, NavItem[]> = {
     { href: routes.admin.assignments.href(), label: 'Role assignments', description: 'Grant and revoke capability roles' },
     { href: routes.admin.proposals.index.href(), label: 'Position proposals', description: 'View directory-proposed positions' },
     { href: routes.admin.externalUsers.index.href(), label: 'External users', description: 'Create and invite external accounts' },
+    { href: routes.admin.organizations.index.href(), label: 'Company responsible offices', description: 'Configure responsible offices for DOC companies' },
     { href: routes.ships.index.href(), label: 'Fleet vessels', description: 'Vessel register and particulars' },
     { href: routes.requests.index.href(), label: 'Survey requests', description: 'All survey requests' },
     { href: routes.requests.new.href(), label: 'New survey request', description: 'Raise a survey request' },

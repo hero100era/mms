@@ -174,12 +174,16 @@ export function buildPlanDatabase(url: string, database: string): string {
   return planUrl
 }
 
-export function applyMigrations(url: string, options: { skipSeeds?: boolean; target?: string } = {}): void {
+export function applyMigrations(
+  url: string,
+  options: { skipSeeds?: boolean; target?: string; migrationsDir?: string } = {},
+): void {
   run(process.execPath, [path.join(dbDir, 'scripts', 'migrate.ts')], {
     env: {
       DATABASE_URL: url,
       ...(options.skipSeeds ? { SKIP_SEEDS: '1' } : {}),
       ...(options.target ? { MIGRATE_TARGET: options.target } : {}),
+      ...(options.migrationsDir ? { MMS_TEST_MIGRATIONS_DIR: options.migrationsDir } : {}),
     },
   })
 }

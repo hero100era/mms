@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { test, describe } from 'node:test'
+import { test, describe } from 'remix/test'
 import { spawnSync } from 'node:child_process'
 import * as path from 'node:path'
 import { runReleaseGateCheck } from '../../../scripts/check-release-gate.ts'

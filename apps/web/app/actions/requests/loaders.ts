@@ -38,9 +38,9 @@ export async function loadSurveyDetail(
   let stationsPromise = options?.includeStations
     ? client
         .select('org_units', {
-          unit_type: 'eq.station',
+          unit_type: 'in.(station,regional_office)',
           active: 'eq.true',
-          order: 'name.asc',
+          order: 'unit_type.asc,name.asc',
         })
         .catch(() => [])
     : Promise.resolve([])
@@ -139,13 +139,19 @@ export function buildSurveyTypeOptions(
 }
 
 export async function loadSurveyFormLookups(client: PgrstClient) {
-  let [ships, orgs, catalogSurveys, shipSurveyAudits] = await Promise.all([
+  let [ships, orgs, catalogSurveys, docCatalog, shipSurveyAudits] = await Promise.all([
     client.select('ships', { order: 'name.asc' }).catch(() => []),
     client.select('organizations', { order: 'name.asc' }).catch(() => []),
     client
       .select('survey_audit_catalog', {
         item_kind: 'eq.survey',
         is_periodical: 'eq.false',
+        order: 'name.asc,code.asc',
+      })
+      .catch(() => []),
+    client
+      .select('survey_audit_catalog', {
+        item_kind: 'eq.doc',
         order: 'name.asc,code.asc',
       })
       .catch(() => []),
@@ -162,10 +168,18 @@ export async function loadSurveyFormLookups(client: PgrstClient) {
     catalogSurveys ?? [],
   )
 
+  let docSurveys: NonPeriodicalCatalogOption[] = (docCatalog ?? []).map((item) => ({
+    id: item.id,
+    code: item.code,
+    name: item.name,
+    description: item.description,
+  }))
+
   return {
     ships: ships ?? [],
     orgs: orgs ?? [],
     periodicalByShip,
     nonPeriodicalSurveys,
+    docSurveys,
   }
 }

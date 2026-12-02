@@ -370,6 +370,23 @@ export function ShipRegisterPage(handle: Handle<ShipRegisterProps>) {
                     ))}
                   </select>
                 </div>
+                <div>
+                  <label htmlFor="ship-office-unit" mix={fieldLabelStyle}>
+                    Responsible Office (Station / Regional Office)
+                  </label>
+                  <select id="ship-office-unit" name="responsible_office_unit_id" mix={inputFieldStyle}>
+                    <option value="">-- Unassigned --</option>
+                    {lookups.officeUnits.map((unit) => (
+                      <option
+                        key={unit.id}
+                        value={unit.id}
+                        selected={values?.responsible_office_unit_id === unit.id}
+                      >
+                        {unit.code} &mdash; {unit.name} ({unit.unit_type})
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
               <ShipPartySelector

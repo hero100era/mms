@@ -72,6 +72,7 @@ export type ShipDetailProps = {
   breakdownParticulars: ShipBreakdownNodeParticularRow[]
   surveyRequests: SurveyRequestRow[]
   lookups?: ShipScheduleLookups
+  officeUnits?: OrgUnitRow[]
   message?: string
   error?: string
 }
@@ -85,6 +86,7 @@ export type ShipRegistrationLookups = {
   classificationSocieties: ClassificationSocietyRow[]
   classStatuses: ClassStatusRow[]
   mtsUnits: OrgUnitRow[]
+  officeUnits: OrgUnitRow[]
   organizations: OrganizationRow[]
 }
 
@@ -111,6 +113,7 @@ export type ShipRegisterFormValues = {
   call_sign?: string
   mmsi_number?: string
   responsible_mts_unit_id?: string
+  responsible_office_unit_id?: string
   parties?: ShipPartyAffiliationInput[]
 }
 

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { test, describe, beforeEach } from 'node:test'
+import { test, describe, beforeEach } from 'remix/test'
 import { verifyAuditSeals } from './verifier.ts'
 import { reconcileAuditEvents } from './reconciler.ts'
 import { Alerter, MemoryAlertSink } from './alerter.ts'

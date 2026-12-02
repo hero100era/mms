@@ -9,8 +9,8 @@ declare
   v_type text;
 begin
   select unit_type into v_type from core.org_unit where id = new.office_unit_id and active;
-  if v_type is distinct from 'station' then
-    raise exception 'office_unit_id must reference an active station' using errcode = '23514';
+  if v_type is null or v_type not in ('station', 'regional_office') then
+    raise exception 'office_unit_id must reference an active station or regional office' using errcode = '23514';
   end if;
   return new;
 end;
@@ -43,7 +43,7 @@ as $$
                 exists (
                   select 1 from survey.survey_request r
                   where r.id = d.entity_id
-                    and r.office_unit_id = any (private.my_offices())
+                    and r.office_unit_id = any (private.my_handling_offices())
                 )
             end
           else false
@@ -69,7 +69,7 @@ as $$
    where id = p_id
      and (
        coalesce(private.active_role(), '') <> 'ext_user'
-       or (unit_type = 'station' and active)
+       or (unit_type in ('station', 'regional_office') and active)
      );
 $$;
 

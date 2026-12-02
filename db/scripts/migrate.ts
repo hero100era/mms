@@ -3,7 +3,12 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 
-import { migrationsDir, psql, repoRoot, requireDatabaseUrl } from './lib.ts'
+import { migrationsDir as defaultMigrationsDir, psql, repoRoot, requireDatabaseUrl } from './lib.ts'
+
+const migrationsDir =
+  process.env.MMS_FREEZE_TEST_MODE === 'true' && process.env.MMS_TEST_MIGRATIONS_DIR
+    ? process.env.MMS_TEST_MIGRATIONS_DIR
+    : defaultMigrationsDir
 
 const databaseUrl = requireDatabaseUrl()
 const pgschemaVersion = process.env.PGSCHEMA_VERSION ?? '1.14.1'

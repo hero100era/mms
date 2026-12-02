@@ -63,6 +63,7 @@ export function NewSurveyRequestPage(handle: Handle<NewSurveyProps>) {
       orgs,
       periodicalByShip,
       nonPeriodicalSurveys,
+      docSurveys,
       error,
       values,
     } = handle.props
@@ -91,21 +92,23 @@ export function NewSurveyRequestPage(handle: Handle<NewSurveyProps>) {
 
           <section mix={panelCardStyle}>
 
-          {ships.length === 0 ? (
+          {ships.length === 0 && orgs.length === 0 ? (
             <div mix={warningBannerStyle}>
-              <strong>No eligible vessels found:</strong> You must have an active affiliation with at least one classed vessel to submit a request.
+              <strong>No eligible vessels or organizations found:</strong> You must have an active affiliation with at least one classed vessel or company to submit a request.
             </div>
           ) : (
             <form method="post" action={routes.requests.create.href()} mix={formContainerStyle}>
               <input type="hidden" name="_csrf" value={csrf} />
 
-              {/* Vessel selection & dynamic Requested Survey Types */}
+              {/* Vessel / DOC request selection & dynamic Requested Survey Types */}
               <ShipSurveySelector
                 ships={ships}
+                initialRequestKind={values?.request_kind}
                 initialShipId={values?.ship_id}
                 initialSurveyTypes={values?.survey_types}
                 periodicalByShip={periodicalByShip}
                 nonPeriodicalSurveys={nonPeriodicalSurveys}
+                docSurveys={docSurveys}
               />
 
               {/* Organization (if multiple) */}
@@ -129,14 +132,13 @@ export function NewSurveyRequestPage(handle: Handle<NewSurveyProps>) {
                 <div mix={portGridStyle}>
                 <div>
                   <label mix={fieldLabelStyle}>
-                    Port Name *
+                    Port Name (or Audit Location)
                   </label>
                   <input
                     type="text"
                     name="port_name"
                     placeholder="e.g. Port of Shanghai"
                     defaultValue={values?.port_name ?? ''}
-                    required
                     mix={textInputStyle}
                   />
                 </div>
@@ -168,7 +170,7 @@ export function NewSurveyRequestPage(handle: Handle<NewSurveyProps>) {
                 </div>
                 </div>
                 <small mix={hintTextStyle}>
-                  Attending station is automatically assigned by port. Our intake team can transfer it to another station during triage if needed.
+                  Attending station is automatically assigned by port; if the port cannot be matched, the request routes to the vessel&apos;s (or DOC company&apos;s) responsible office. Company DOC audits route directly to the company&apos;s responsible office.
                 </small>
               </div>
 

@@ -1,9 +1,10 @@
 export interface SurveyRequestRow {
   id: string
   request_no: string
-  ship_id: string
-  ship_name: string
-  ship_imo_number: string
+  request_kind: 'ship' | 'doc'
+  ship_id: string | null
+  ship_name: string | null
+  ship_imo_number: string | null
   org_id: string
   org_name: string
   office_unit_id: string
@@ -41,6 +42,7 @@ export interface ShipRow {
   build_year: number | null
   status: string
   responsible_mts_unit_id?: string | null
+  responsible_office_unit_id?: string | null
   created_at?: string
   updated_at?: string
   class_number?: number
@@ -78,6 +80,7 @@ export interface ShipRow {
   breakdown_template_id?: number | null
   is_active?: boolean
   responsible_mts_unit_name?: string | null
+  responsible_office_unit_name?: string | null
   flag_name?: string | null
   type_iacs_name?: string | null
   type_mms_name?: string | null
@@ -307,6 +310,8 @@ export interface OrganizationRow {
   name: string
   org_type: string
   status: string
+  responsible_office_unit_id?: string | null
+  responsible_office_unit_name?: string | null
 }
 
 export interface DocumentRow {

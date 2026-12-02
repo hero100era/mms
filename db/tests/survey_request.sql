@@ -1,7 +1,7 @@
 begin;
 set search_path = extensions, public;
 
-select plan(113);
+select plan(128);
 
 \i db/fixtures/org.sql
 delete from survey.survey_request;
@@ -840,16 +840,16 @@ delete from survey.survey_request where id = _get_test_id('req_draft');
 select _set_context('c0000000-0000-0000-0000-000000000041', 'int_coordinator');
 set local role int_coordinator;
 
--- Target must be a station
+-- Target must be an active station or regional office
 select throws_ok(
   $$ select api.survey_request_transfer(
        _get_test_id('req1'),
-       _unit('CN-EAST-RO'),
-       'Transfer to regional office'
+       _unit('HO-COMP'),
+       'Transfer to non-handling unit'
      ) $$,
   '23514',
   null,
-  'Transfer to non-station unit rejected'
+  'Transfer to non-office unit rejected'
 );
 
 -- Transfer to Ningbo Station (NGB)
@@ -1118,21 +1118,21 @@ select is(
   'Rejection event and survey_request change_log share identical tx_id'
 );
 
--- 18. Test External User Active Station Read
+-- 18. Test External User Active Office Read
 reset role;
 select _set_context('c0000000-0000-0000-0000-000000000031', 'ext_user');
 set local role ext_user;
 
 select is(
   (select count(*) from api.org_units),
-  (select count(*) from core.org_unit where unit_type = 'station' and active),
-  'External user sees exactly active station org units'
+  (select count(*) from core.org_unit where unit_type in ('station', 'regional_office') and active),
+  'External user sees exactly active station and regional office org units'
 );
 
 select is(
-  (select count(*) from api.org_units where unit_type <> 'station'),
+  (select count(*) from api.org_units where unit_type not in ('station', 'regional_office')),
   0::bigint,
-  'External user sees zero non-station org units (no HO, regional, or MTS units visible)'
+  'External user sees zero non-office org units (no HO or MTS units visible)'
 );
 
 -- 19. Additional Completeness on Transfer and Clarification Transitions
@@ -1386,6 +1386,168 @@ select is(
   (select count(*) from audit_trail.event where subject_type = 'ship' and subject_id = _get_test_id('ship_reg_1') and event_type = 'fleet.ship.registered'),
   1::bigint,
   'Audit trail emits fleet.ship.registered event'
+);
+
+-- 25. Vessel & DOC Company Responsible Office Fallback Routing and DOC Requests
+select _set_context('c0000000-0000-0000-0000-000000000041', 'int_coordinator');
+set local role int_coordinator;
+
+select lives_ok(
+  $$ select _set_test_id('ship_resp_ro', api.ship_create(
+       p_imo_number => '9788802',
+       p_name => 'MV Regional Responsible',
+       p_parties => '[{"org_id": "c0000000-0000-0000-0000-000000000001", "party_role": "registered_owner"}]'::jsonb,
+       p_responsible_office_unit_id => _unit('CN-EAST-RO')
+     )) $$,
+  'Ship can be registered with a regional office as responsible office'
+);
+
+select is(
+  (select responsible_office_unit_id from api.ships where id = _get_test_id('ship_resp_ro')),
+  _unit('CN-EAST-RO'),
+  'api.ships exposes responsible_office_unit_id'
+);
+
+select lives_ok(
+  $$ select api.ship_set_responsible_office(_get_test_id('ship_resp_ro'), _unit('SZX'), 'Reassigned to Shenzhen Station') $$,
+  'Coordinator can update vessel responsible office'
+);
+
+select is(
+  (select responsible_office_unit_id from api.ships where id = _get_test_id('ship_resp_ro')),
+  _unit('SZX'),
+  'Updated vessel responsible office is reflected in api.ships'
+);
+
+select lives_ok(
+  $$ select api.organization_set_responsible_office('c0000000-0000-0000-0000-000000000002', _unit('CN-EAST-RO'), 'DOC handled by East China RO') $$,
+  'Coordinator can configure responsible office on DOC organization'
+);
+
+-- When external user requests survey with unrecognized port, routes to vessel responsible office (SZX)
+reset role;
+select _set_context('c0000000-0000-0000-0000-000000000031', 'ext_user');
+set local role ext_user;
+
+select lives_ok(
+  $$ select _set_test_id('req_ship_resp', api.survey_request_create(
+       _get_test_id('ship_resp_ro'),
+       'c0000000-0000-0000-0000-000000000001',
+       null,
+       'Port of Rotterdam',
+       'NL',
+       'NLRTM',
+       now() + interval '4 days',
+       now() + interval '6 days',
+       array['CL-I'],
+       'Routes to vessel responsible office'
+     )) $$,
+  'Unrecognized port falls back to vessel responsible office'
+);
+
+select is(
+  (select office_unit_id from api.survey_requests where id = _get_test_id('req_ship_resp')),
+  _unit('SZX'),
+  'Unrecognized port routes to vessel responsible office SZX instead of SHA'
+);
+
+-- Port match still takes precedence over vessel responsible office
+select lives_ok(
+  $$ select _set_test_id('req_port_wins', api.survey_request_create(
+       _get_test_id('ship_resp_ro'),
+       'c0000000-0000-0000-0000-000000000001',
+       null,
+       'Port of Ningbo',
+       'CN',
+       'CNNGB',
+       now() + interval '4 days',
+       now() + interval '6 days',
+       array['CL-I'],
+       'Port auto-assignment takes precedence'
+     )) $$,
+  'Matched port still overrides vessel responsible office'
+);
+
+select is(
+  (select office_unit_id from api.survey_requests where id = _get_test_id('req_port_wins')),
+  _unit('NGB'),
+  'CNNGB auto-assigns to NGB even when vessel responsible office is SZX'
+);
+
+-- When vessel has no responsible office, falls back to its doc_company organization responsible office (CN-EAST-RO)
+select lives_ok(
+  $$ select _set_test_id('req_doc_fallback', api.survey_request_create(
+       _get_test_id('ship_reg_1'),
+       'c0000000-0000-0000-0000-000000000001',
+       null,
+       'Port of Antwerp',
+       'BE',
+       'BEANR',
+       now() + interval '4 days',
+       now() + interval '6 days',
+       array['CL-I'],
+       'Falls back to DOC company responsible office'
+     )) $$,
+  'Falls back to ship doc_company responsible office when ship has none'
+);
+
+select is(
+  (select office_unit_id from api.survey_requests where id = _get_test_id('req_doc_fallback')),
+  _unit('CN-EAST-RO'),
+  'Unrecognized port falls back to ship doc_company responsible office CN-EAST-RO'
+);
+
+-- Company-level DOC request without ship_id routes directly to company responsible office
+reset role;
+select _set_context('c0000000-0000-0000-0000-000000000041', 'int_coordinator');
+set local role int_coordinator;
+select api.organization_set_responsible_office('c0000000-0000-0000-0000-000000000001', _unit('CN-EAST-RO'), 'Company A DOC office');
+
+reset role;
+select _set_context('c0000000-0000-0000-0000-000000000031', 'ext_user');
+set local role ext_user;
+
+select lives_ok(
+  $$ select _set_test_id('req_company_doc', api.survey_request_create(
+       null,
+       'c0000000-0000-0000-0000-000000000001',
+       null,
+       null,
+       'CN',
+       null,
+       now() + interval '4 days',
+       now() + interval '6 days',
+       array['DOC-A'],
+       'Annual company DOC audit',
+       '{}'::jsonb,
+       'doc'
+     )) $$,
+  'External user can create a company-level DOC request without ship_id'
+);
+
+select is(
+  (select request_kind || ':' || office_unit_id::text from api.survey_requests where id = _get_test_id('req_company_doc')),
+  'doc:' || _unit('CN-EAST-RO')::text,
+  'Company DOC request routes directly to company responsible office CN-EAST-RO'
+);
+
+-- Regional office manager (CN-EAST-RO) sees the DOC request via RLS while SHA coordinator does not
+reset role;
+select _set_context('c0000000-0000-0000-0000-000000000041', 'int_coordinator');
+set local role int_coordinator;
+select is(
+  (select count(*) from api.survey_requests where id = _get_test_id('req_company_doc')),
+  0::bigint,
+  'SHA station coordinator does not see request assigned to parent regional office'
+);
+
+reset role;
+select _set_context('c0000000-0000-0000-0000-000000000044', 'int_manager');
+set local role int_manager;
+select is(
+  (select count(*) from api.survey_requests where id = _get_test_id('req_company_doc')),
+  1::bigint,
+  'Regional office manager sees request assigned to their regional office'
 );
 
 select * from finish();

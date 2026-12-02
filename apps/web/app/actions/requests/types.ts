@@ -48,8 +48,10 @@ export type NewSurveyProps = {
   orgs: OrgItem[]
   periodicalByShip: Record<string, PeriodicalScheduleOption[]>
   nonPeriodicalSurveys: NonPeriodicalCatalogOption[]
+  docSurveys: NonPeriodicalCatalogOption[]
   error?: string
   values?: {
+    request_kind?: 'ship' | 'doc'
     ship_id?: string
     org_id?: string
     port_name?: string

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import * as path from 'node:path'
-import { describe, it } from 'node:test'
+import { describe, it } from 'remix/test'
 
 const repoRoot = path.resolve(import.meta.dirname, '../../..')
 

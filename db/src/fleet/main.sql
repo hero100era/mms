@@ -53,6 +53,7 @@ create table fleet.ship (
   breakdown_template_id integer references core.breakdown_template (id) on delete set null,
   status varchar(20) not null default 'in_service',
   responsible_mts_unit_id uuid,
+  responsible_office_unit_id uuid,
   is_active boolean not null default true,
   created_at timestamptz not null default now(),
   created_by uuid,
@@ -66,9 +67,11 @@ create table fleet.ship (
   constraint ship_gross_tonnage_ck check (gross_tonnage is null or gross_tonnage > 0),
   constraint ship_build_year_ck check (build_year is null or (build_year between 1900 and 2100)),
   constraint ship_status_fk foreign key (status) references core.ship_status (code),
-  constraint ship_responsible_mts_fk foreign key (responsible_mts_unit_id) references core.org_unit (id)
+  constraint ship_responsible_mts_fk foreign key (responsible_mts_unit_id) references core.org_unit (id),
+  constraint ship_responsible_office_fk foreign key (responsible_office_unit_id) references core.org_unit (id)
 );
 create index ship_responsible_mts_ix on fleet.ship (responsible_mts_unit_id);
+create index ship_responsible_office_ix on fleet.ship (responsible_office_unit_id);
 create index ship_breakdown_template_ix on fleet.ship (breakdown_template_id);
 
 create table fleet.ship_party (

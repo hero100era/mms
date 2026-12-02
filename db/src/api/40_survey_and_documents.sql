@@ -14,6 +14,7 @@ select
   s.build_year,
   s.status,
   s.responsible_mts_unit_id,
+  s.responsible_office_unit_id,
   s.created_at,
   s.updated_at,
   s.class_number,
@@ -51,6 +52,7 @@ select
   s.breakdown_template_id,
   s.is_active,
   private.org_unit_name(s.responsible_mts_unit_id) as responsible_mts_unit_name,
+  private.org_unit_name(s.responsible_office_unit_id) as responsible_office_unit_name,
   f.fullname as flag_name,
   vt.name as type_iacs_name,
   vtm.name as type_mms_name,
@@ -269,6 +271,7 @@ as
 select
   r.id,
   r.request_no,
+  r.request_kind,
   r.ship_id,
   s.name as ship_name,
   s.imo_number as ship_imo_number,
@@ -291,7 +294,7 @@ select
   r.updated_at,
   r.updated_by
 from survey.survey_request r
-join fleet.ship s on s.id = r.ship_id
+left join fleet.ship s on s.id = r.ship_id
 join party.organization o on o.id = r.org_id;
 
 create view api.documents
@@ -380,14 +383,15 @@ create function api.survey_request_create(
   p_ship_id uuid,
   p_org_id uuid,
   p_office_unit_id uuid,
-  p_port_name text,
+  p_port_name text default null,
   p_port_country text default 'CN',
   p_port_code text default null,
   p_estimated_arrival timestamptz default (now() + interval '7 days'),
   p_estimated_departure timestamptz default (now() + interval '10 days'),
   p_survey_types text[] default '{}'::text[],
   p_scope_description text default null,
-  p_agent_contact jsonb default '{}'::jsonb
+  p_agent_contact jsonb default '{}'::jsonb,
+  p_request_kind text default null
 )
 returns uuid
 language plpgsql
@@ -398,31 +402,143 @@ declare
   v_id uuid;
   v_request_no text;
   v_role text := private.active_role();
+  v_request_kind text := coalesce(
+    nullif(lower(btrim(p_request_kind)), ''),
+    case when p_ship_id is null then 'doc' else 'ship' end
+  );
+  v_port_name text := nullif(btrim(p_port_name), '');
   v_station_type text;
   v_office_unit_id uuid := p_office_unit_id;
   v_port_code_upper text := nullif(upper(btrim(p_port_code)), '');
-  v_port_name_lower text := nullif(lower(btrim(p_port_name)), '');
+  v_port_name_lower text := nullif(lower(btrim(v_port_name)), '');
 begin
-  if p_port_name is null or btrim(p_port_name) = '' then
-    raise exception 'port_name_required' using errcode = '22023';
+  if v_request_kind not in ('ship', 'doc') then
+    raise exception 'invalid_request_kind' using errcode = '22023';
+  end if;
+  if v_request_kind = 'ship' and p_ship_id is null then
+    raise exception 'ship_id_required' using errcode = '22023';
+  end if;
+  if v_request_kind = 'doc' and p_ship_id is not null then
+    raise exception 'doc_request_cannot_target_ship' using errcode = '22023';
+  end if;
+
+  if v_port_name is null then
+    if v_request_kind = 'doc' then
+      v_port_name := 'Company Office (DOC)';
+      v_port_name_lower := lower(v_port_name);
+    else
+      raise exception 'port_name_required' using errcode = '22023';
+    end if;
   end if;
 
   if v_office_unit_id is null then
-    if v_role in ('int_coordinator', 'int_manager') then
+    -- Company-level DOC requests route directly to the company's responsible office when set.
+    if v_request_kind = 'doc' then
+      select o.responsible_office_unit_id
+        into v_office_unit_id
+        from party.organization o
+        join core.org_unit u on u.id = o.responsible_office_unit_id
+       where o.id = p_org_id
+         and o.status = 'active'
+         and u.active
+         and u.unit_type in ('station', 'regional_office')
+         and (
+           v_role not in ('int_coordinator', 'int_manager')
+           or u.id = any (private.my_handling_offices())
+         );
+    end if;
+
+    -- 1. Try matching port information against active stations.
+    if v_office_unit_id is null then
       select u.id into v_office_unit_id
         from core.org_unit u
        where u.unit_type = 'station'
          and u.active
-         and u.id = any (private.my_offices())
+         and (
+           v_role not in ('int_coordinator', 'int_manager')
+           or u.id = any (private.my_handling_offices())
+         )
+         and (
+           (v_port_code_upper is not null and (v_port_code_upper = upper(u.code) or right(v_port_code_upper, 3) = upper(u.code)))
+           or (
+             v_port_name_lower is not null
+             and (
+               v_port_name_lower = lower(u.code)
+               or (
+                 length(regexp_replace(lower(u.name), '\s+station$', '')) >= 3
+                 and v_port_name_lower like '%' || regexp_replace(lower(u.name), '\s+station$', '') || '%'
+               )
+             )
+           )
+         )
        order by
          case
            when v_port_code_upper is not null and (v_port_code_upper = upper(u.code) or right(v_port_code_upper, 3) = upper(u.code)) then 0
-           when v_port_name_lower is not null and (
-             v_port_name_lower like '%' || lower(u.code) || '%'
-             or (length(regexp_replace(lower(u.name), '\s+station$', '')) >= 3 and v_port_name_lower like '%' || regexp_replace(lower(u.name), '\s+station$', '') || '%')
-           ) then 1
-           else 2
+           else 1
          end,
+         u.code asc
+       limit 1;
+    end if;
+
+    -- 2. If port cannot be auto-assigned, route to vessel responsible office -> DOC company -> requesting org.
+    if v_office_unit_id is null and v_request_kind = 'ship' then
+      select u.id
+        into v_office_unit_id
+        from fleet.ship s
+        join core.org_unit u on u.id = s.responsible_office_unit_id
+       where s.id = p_ship_id
+         and u.active
+         and u.unit_type in ('station', 'regional_office')
+         and (
+           v_role not in ('int_coordinator', 'int_manager')
+           or u.id = any (private.my_handling_offices())
+         );
+
+      if v_office_unit_id is null then
+        select u.id
+          into v_office_unit_id
+          from fleet.ship_party sp
+          join party.organization o on o.id = sp.org_id
+          join core.org_unit u on u.id = o.responsible_office_unit_id
+         where sp.ship_id = p_ship_id
+           and sp.party_role = 'doc_company'
+           and sp.valid @> now()
+           and o.status = 'active'
+           and u.active
+           and u.unit_type in ('station', 'regional_office')
+           and (
+             v_role not in ('int_coordinator', 'int_manager')
+             or u.id = any (private.my_handling_offices())
+           )
+         order by lower(sp.valid) desc
+         limit 1;
+      end if;
+
+      if v_office_unit_id is null then
+        select u.id
+          into v_office_unit_id
+          from party.organization o
+          join core.org_unit u on u.id = o.responsible_office_unit_id
+         where o.id = p_org_id
+           and o.status = 'active'
+           and u.active
+           and u.unit_type in ('station', 'regional_office')
+           and (
+             v_role not in ('int_coordinator', 'int_manager')
+             or u.id = any (private.my_handling_offices())
+           );
+      end if;
+    end if;
+
+    -- 3. Final fallback when neither port nor responsible office resolves an office.
+    if v_office_unit_id is null and v_role in ('int_coordinator', 'int_manager') then
+      select u.id into v_office_unit_id
+        from core.org_unit u
+       where u.active
+         and u.unit_type in ('station', 'regional_office')
+         and u.id = any (private.my_handling_offices())
+       order by
+         case when u.unit_type = 'station' then 0 else 1 end,
          u.code asc
        limit 1;
     end if;
@@ -434,19 +550,14 @@ begin
          and u.active
        order by
          case
-           when v_port_code_upper is not null and (v_port_code_upper = upper(u.code) or right(v_port_code_upper, 3) = upper(u.code)) then 0
-           when v_port_name_lower is not null and (
-             v_port_name_lower = lower(u.code)
-             or (length(regexp_replace(lower(u.name), '\s+station$', '')) >= 3 and v_port_name_lower like '%' || regexp_replace(lower(u.name), '\s+station$', '') || '%')
-           ) then 1
            when exists (
              select 1 from core.routing_rule rr
               where rr.work_type = 'survey.request'
                 and rr.handling_unit_id = u.id
                 and rr.valid @> now()
-           ) then 2
-           when u.code = 'SHA' then 3
-           else 4
+           ) then 0
+           when u.code = 'SHA' then 1
+           else 2
          end,
          u.code asc
        limit 1;
@@ -454,15 +565,15 @@ begin
   end if;
 
   select unit_type into v_station_type from core.org_unit where id = v_office_unit_id and active;
-  if v_station_type is distinct from 'station' then
-    raise exception 'office_unit_id must reference an active station' using errcode = '23514';
+  if v_station_type is null or v_station_type not in ('station', 'regional_office') then
+    raise exception 'office_unit_id must reference an active station or regional office' using errcode = '23514';
   end if;
 
   if v_role = 'ext_user' then
     if not (p_org_id = any (private.my_writable_org_ids())) then
       raise exception 'unauthorized_org' using errcode = '42501';
     end if;
-    if not exists (
+    if v_request_kind = 'ship' and not exists (
       select 1 from fleet.ship_party
        where ship_id = p_ship_id
          and org_id = p_org_id
@@ -470,11 +581,16 @@ begin
     ) then
       raise exception 'unauthorized_ship_party' using errcode = '42501';
     end if;
+    if v_request_kind = 'doc' and not exists (
+      select 1 from party.organization where id = p_org_id and status = 'active'
+    ) then
+      raise exception 'organization_not_found' using errcode = '22023';
+    end if;
   elsif v_role in ('int_coordinator', 'int_manager', 'int_sysadmin') then
     if not exists (select 1 from party.organization where id = p_org_id and status = 'active') then
       raise exception 'organization_not_found' using errcode = '22023';
     end if;
-    if not exists (select 1 from fleet.ship where id = p_ship_id) then
+    if v_request_kind = 'ship' and not exists (select 1 from fleet.ship where id = p_ship_id) then
       raise exception 'ship_not_found' using errcode = '22023';
     end if;
     if v_role <> 'int_sysadmin' then
@@ -491,20 +607,26 @@ begin
   v_request_no := 'SR-' || to_char(clock_timestamp(), 'YYYYMM') || '-' || lpad((nextval('survey.request_no_seq'))::text, 5, '0');
 
   insert into survey.survey_request (
-    request_no, ship_id, org_id, office_unit_id, status,
+    request_no, request_kind, ship_id, org_id, office_unit_id, status,
     survey_types, port_name, port_country, port_code,
     estimated_arrival, estimated_departure, agent_contact, scope_description,
     created_by
   ) values (
-    v_request_no, p_ship_id, p_org_id, v_office_unit_id, 'draft',
-    p_survey_types, p_port_name, p_port_country, p_port_code,
+    v_request_no, v_request_kind, p_ship_id, p_org_id, v_office_unit_id, 'draft',
+    p_survey_types, v_port_name, p_port_country, p_port_code,
     p_estimated_arrival, p_estimated_departure, p_agent_contact, p_scope_description,
     private.uid()
   ) returning id into v_id;
 
   perform private.emit_event(
     'survey.request.created', 'success', 'survey_request', v_id, v_office_unit_id, null,
-    jsonb_build_object('request_no', v_request_no, 'ship_id', p_ship_id, 'org_id', p_org_id, 'office_unit_id', v_office_unit_id)
+    jsonb_build_object(
+      'request_no', v_request_no,
+      'request_kind', v_request_kind,
+      'ship_id', p_ship_id,
+      'org_id', p_org_id,
+      'office_unit_id', v_office_unit_id
+    )
   );
 
   return v_id;
@@ -774,8 +896,8 @@ begin
   perform private.assert_authority('survey.request.triage');
 
   select unit_type into v_target_type from core.org_unit where id = p_new_office_unit_id and active;
-  if v_target_type is distinct from 'station' then
-    raise exception 'target unit must be an active station' using errcode = '23514';
+  if v_target_type is null or v_target_type not in ('station', 'regional_office') then
+    raise exception 'target unit must be an active station or regional office' using errcode = '23514';
   end if;
 
   if p_new_office_unit_id = v_req.office_unit_id then
@@ -1012,7 +1134,7 @@ begin
 end;
 $$;
 
-revoke all on function api.survey_request_create(uuid, uuid, uuid, text, text, text, timestamptz, timestamptz, text[], text, jsonb) from public;
+revoke all on function api.survey_request_create(uuid, uuid, uuid, text, text, text, timestamptz, timestamptz, text[], text, jsonb, text) from public;
 revoke all on function api.survey_request_submit(uuid, text) from public;
 revoke all on function api.survey_request_accept(uuid, text, text) from public;
 revoke all on function api.survey_request_request_clarification(uuid, text, text) from public;
@@ -1022,7 +1144,7 @@ revoke all on function api.document_create_version(text, uuid, text, text, text,
 revoke all on function api.document_version_promote(uuid, text) from public;
 revoke all on function api.document_version_record_scan(uuid, text, text, text, text, jsonb) from public;
 
-grant execute on function api.survey_request_create(uuid, uuid, uuid, text, text, text, timestamptz, timestamptz, text[], text, jsonb) to
+grant execute on function api.survey_request_create(uuid, uuid, uuid, text, text, text, timestamptz, timestamptz, text[], text, jsonb, text) to
   ext_user, int_coordinator, int_manager, int_sysadmin;
 grant execute on function api.survey_request_submit(uuid, text) to
   ext_user, int_coordinator, int_manager, int_sysadmin;
@@ -1478,7 +1600,8 @@ create function api.ship_create(
   p_call_sign text default null,
   p_mmsi_number text default null,
   p_responsible_mts_unit_id uuid default null,
-  p_parties jsonb default '[]'::jsonb
+  p_parties jsonb default '[]'::jsonb,
+  p_responsible_office_unit_id uuid default null
 )
 returns uuid
 language plpgsql
@@ -1559,6 +1682,15 @@ begin
      and not exists (select 1 from core.org_unit where id = p_responsible_mts_unit_id and active is true) then
     raise exception 'org_unit_not_found' using errcode = '22023';
   end if;
+  if p_responsible_office_unit_id is not null
+     and not exists (
+       select 1 from core.org_unit
+        where id = p_responsible_office_unit_id
+          and unit_type in ('station', 'regional_office')
+          and active is true
+     ) then
+    raise exception 'responsible_office_must_be_station_or_regional_office' using errcode = '23514';
+  end if;
 
   if jsonb_typeof(v_parties) <> 'array' then
     raise exception 'invalid_parties_payload' using errcode = '22023';
@@ -1584,6 +1716,7 @@ begin
     call_sign,
     mmsi_number,
     responsible_mts_unit_id,
+    responsible_office_unit_id,
     created_by,
     updated_by
   ) values (
@@ -1604,6 +1737,7 @@ begin
     v_call_sign,
     v_mmsi,
     p_responsible_mts_unit_id,
+    p_responsible_office_unit_id,
     private.uid(),
     private.uid()
   ) returning id into v_id;
@@ -1668,13 +1802,14 @@ begin
     'success',
     'ship',
     v_id,
-    p_responsible_mts_unit_id,
+    coalesce(p_responsible_office_unit_id, p_responsible_mts_unit_id),
     null,
     jsonb_build_object(
       'imo_number', v_imo,
       'name', v_name,
       'flag_code', v_flag,
       'type_iacs', v_type_iacs,
+      'responsible_office_unit_id', p_responsible_office_unit_id,
       'party_count', jsonb_array_length(v_parties)
     )
   );
@@ -1683,8 +1818,68 @@ begin
 end;
 $$;
 
-revoke all on function api.ship_create(text, text, text, text, text, text, text, text, text, text, numeric, integer, integer, text, text, text, uuid, jsonb) from public;
-grant execute on function api.ship_create(text, text, text, text, text, text, text, text, text, text, numeric, integer, integer, text, text, text, uuid, jsonb) to
+create function api.ship_set_responsible_office(
+  p_ship_id uuid,
+  p_responsible_office_unit_id uuid,
+  p_reason text default 'Updated vessel responsible office'
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_role text := coalesce(private.active_role(), '');
+  v_reason text := coalesce(nullif(btrim(p_reason), ''), 'Updated vessel responsible office');
+  v_ship fleet.ship;
+begin
+  if v_role not in ('int_surveyor', 'int_auditor', 'int_coordinator', 'int_manager') then
+    raise exception 'insufficient_privilege' using errcode = '42501';
+  end if;
+  perform private.assert_not_break_glass('survey.job.assign');
+
+  select * into v_ship from fleet.ship where id = p_ship_id for update;
+  if not found then
+    raise exception 'ship_not_found' using errcode = '22023';
+  end if;
+
+  if p_responsible_office_unit_id is not null and not exists (
+    select 1 from core.org_unit u
+     where u.id = p_responsible_office_unit_id
+       and u.unit_type in ('station', 'regional_office')
+       and u.active is true
+  ) then
+    raise exception 'responsible_office_must_be_station_or_regional_office' using errcode = '23514';
+  end if;
+
+  perform private.set_change_context(v_reason);
+
+  update fleet.ship
+     set responsible_office_unit_id = p_responsible_office_unit_id,
+         updated_by = private.uid()
+   where id = p_ship_id;
+
+  perform private.emit_event(
+    'fleet.ship.responsible_office_changed',
+    'success',
+    'ship',
+    p_ship_id,
+    p_responsible_office_unit_id,
+    v_reason,
+    jsonb_build_object(
+      'imo_number', v_ship.imo_number,
+      'previous_office_unit_id', v_ship.responsible_office_unit_id,
+      'new_office_unit_id', p_responsible_office_unit_id
+    )
+  );
+end;
+$$;
+
+revoke all on function api.ship_create(text, text, text, text, text, text, text, text, text, text, numeric, integer, integer, text, text, text, uuid, jsonb, uuid) from public;
+grant execute on function api.ship_create(text, text, text, text, text, text, text, text, text, text, numeric, integer, integer, text, text, text, uuid, jsonb, uuid) to
+  int_surveyor, int_auditor, int_coordinator, int_manager;
+revoke all on function api.ship_set_responsible_office(uuid, uuid, text) from public;
+grant execute on function api.ship_set_responsible_office(uuid, uuid, text) to
   int_surveyor, int_auditor, int_coordinator, int_manager;
 
 

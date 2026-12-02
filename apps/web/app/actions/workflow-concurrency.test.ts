@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { after, before, describe, it } from 'node:test'
+import { after, before, describe, it } from 'remix/test'
 import { createHash } from 'node:crypto'
 import { Pool } from 'pg'
 

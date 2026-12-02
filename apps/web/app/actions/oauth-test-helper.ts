@@ -164,7 +164,10 @@ export async function createOauthTestEnvironment(testIp: string): Promise<OauthT
     await adminPool.query(`delete from iam.password_credential where user_id in (select id from iam.app_user ${userTarget})`)
     await adminPool.query(`delete from iam.one_time_token where user_id in (select id from iam.app_user ${userTarget})`)
     await adminPool.query(`delete from iam.app_user ${userTarget}`)
-    await adminPool.query(`delete from iam.login_attempt where login_name like '%oauth_test%'`)
+    await adminPool.query(
+      `delete from iam.login_attempt where login_name like '%oauth_test%' or client_ip = $1`,
+      [testIp],
+    )
   }
 
   await cleanupUsers()
@@ -296,7 +299,10 @@ export async function createOauthTestEnvironment(testIp: string): Promise<OauthT
   }
 
   async function clearThrottleFor(loginName: string): Promise<void> {
-    await adminPool.query('delete from iam.login_attempt where login_name = $1', [loginName])
+    await adminPool.query(
+      'delete from iam.login_attempt where login_name = $1 or client_ip = $2',
+      [loginName, testIp],
+    )
   }
 
   async function teardown(): Promise<void> {

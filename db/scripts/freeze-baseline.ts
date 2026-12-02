@@ -227,7 +227,7 @@ See ADR-0032 and docs/plans/implementation_plan_v4.2.md.`,
   try {
     console.log(`Replaying all ${directories.length} normalized migrations into ${scratchDb}...`)
     applyBootstrap(scratchUrl)
-    applyMigrations(scratchUrl, { skipSeeds: true })
+    applyMigrations(scratchUrl, { skipSeeds: true, migrationsDir: isTestMode ? mDir : undefined })
     console.log('✅ Replay from empty database passed cleanly.\n')
 
     // If running in test mode with skip gates flag, gates can be skipped for fast test isolation

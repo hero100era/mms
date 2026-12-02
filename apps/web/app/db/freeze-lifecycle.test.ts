@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { describe, it } from 'node:test'
+import { describe, it } from 'remix/test'
 
 import { run } from '../../../../db/scripts/lib.ts'
 import { executeBaselineFreeze } from '../../../../db/scripts/freeze-baseline.ts'

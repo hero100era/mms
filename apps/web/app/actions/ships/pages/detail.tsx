@@ -35,6 +35,7 @@ import {
   tableTrStyle,
 } from '../../theme.ts'
 import { routes } from '../../../routes.ts'
+import { ResponsibleOfficeEditor } from '../../public/responsible-office-editor.tsx'
 import { StatusBadge } from '../../requests/components/status-badge.tsx'
 import {
   evaluateSurveyScheduleWindow,
@@ -189,6 +190,7 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
       breakdownParticulars,
       surveyRequests,
       lookups,
+      officeUnits,
       message,
       error,
     } = handle.props
@@ -338,6 +340,28 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
                 </dd>
                 <dt mix={dtStyle}>Administration</dt>
                 <dd mix={ddStyle}>{formatText(ship.administration_type)}</dd>
+                <dt mix={dtStyle}>Responsible Office</dt>
+                <dd mix={ddStyle}>
+                  {canManageSchedule && officeUnits && officeUnits.length > 0 ? (
+                    <ResponsibleOfficeEditor
+                      dialogId={`ship-office-${ship.id}`}
+                      action={routes.ships.setResponsibleOffice.href({ id: ship.id })}
+                      csrf={csrf}
+                      currentOfficeId={ship.responsible_office_unit_id}
+                      currentOfficeName={ship.responsible_office_unit_name}
+                      dialogTitle="Update Responsible Office"
+                      defaultReason="Updated vessel responsible office"
+                      officeUnits={officeUnits.map((unit) => ({
+                        id: unit.id,
+                        code: unit.code,
+                        name: unit.name,
+                        unit_type: unit.unit_type,
+                      }))}
+                    />
+                  ) : (
+                    formatText(ship.responsible_office_unit_name)
+                  )}
+                </dd>
                 <dt mix={dtStyle}>MTS Unit</dt>
                 <dd mix={ddStyle}>{formatText(ship.responsible_mts_unit_name)}</dd>
                 <dt mix={dtStyle}>Built / Build Date</dt>

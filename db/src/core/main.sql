@@ -123,7 +123,7 @@ create policy org_unit_read on core.org_unit
 
 create policy org_unit_ext_read on core.org_unit
   for select to ext_user
-  using (unit_type = 'station' and active);
+  using (unit_type in ('station', 'regional_office') and active);
 
 create policy org_unit_coverage_read on core.org_unit_coverage
   for select to int_coordinator, int_manager, int_compliance, int_sysadmin

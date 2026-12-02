@@ -40,7 +40,17 @@ describe('root controller', () => {
 
   before(async () => {
     adminPool = adminPoolPool.get()
-    await adminPool.query(`delete from iam.login_attempt where login_name like '%@example.com' or client_ip in ('127.0.0.1', '203.0.113.11', '198.51.100.42')`)
+    await adminPool.query(
+      `delete from iam.login_attempt
+        where login_name in (
+          'nobody@example.com',
+          'flow_d_user@example.com',
+          'throttle_test@example.com',
+          'unknown@example.com',
+          'inactive_test@example.com'
+        )
+           or client_ip in ('203.0.113.11', '198.51.100.42')`,
+    )
   })
 
   after(async () => {
@@ -48,7 +58,17 @@ describe('root controller', () => {
     await adminPool.query(`delete from iam.password_credential where user_id in (select id from iam.app_user where email = 'flow_d_user@example.com')`)
     await adminPool.query(`delete from iam.one_time_token where user_id in (select id from iam.app_user where email = 'flow_d_user@example.com')`)
     await adminPool.query(`delete from iam.app_user where email = 'flow_d_user@example.com'`)
-    await adminPool.query(`delete from iam.login_attempt where login_name like '%@example.com' or client_ip in ('127.0.0.1', '198.51.100.42')`)
+    await adminPool.query(
+      `delete from iam.login_attempt
+        where login_name in (
+          'nobody@example.com',
+          'flow_d_user@example.com',
+          'throttle_test@example.com',
+          'unknown@example.com',
+          'inactive_test@example.com'
+        )
+           or client_ip in ('203.0.113.11', '198.51.100.42')`,
+    )
   })
 
   it('GET / returns the home page', async () => {

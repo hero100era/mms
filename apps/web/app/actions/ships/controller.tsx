@@ -18,7 +18,7 @@ import {
 } from '../errors.ts'
 import { parseUuidOrNull } from '../utils.ts'
 import { optionalText, optionalUuid, requireText, ValidationError } from '../validation.ts'
-import { loadShipDetail, loadShipRegistrationLookups, loadShipScheduleLookups, loadShipsList } from './loaders.ts'
+import { loadShipDetail, loadShipOfficeUnits, loadShipRegistrationLookups, loadShipScheduleLookups, loadShipsList } from './loaders.ts'
 import { ShipDetailPage } from './pages/detail.tsx'
 import { ShipsListPage } from './pages/list.tsx'
 import { ShipRegisterPage } from './pages/register.tsx'
@@ -100,9 +100,10 @@ async function handleScheduleMutationError(
     err instanceof ValidationError
       ? Object.values(err.fields)[0] ?? err.message
       : safeActionError(err, fallbackMessage)
-  let [detail, lookups] = await Promise.all([
+  let [detail, lookups, officeUnits] = await Promise.all([
     loadShipDetail(client, shipId),
     loadShipScheduleLookups(client),
+    loadShipOfficeUnits(client),
   ])
   if (!detail) {
     return new Response('Not Found', { status: 404, headers: { 'Cache-Control': 'no-store' } })
@@ -125,6 +126,7 @@ async function handleScheduleMutationError(
       breakdownParticulars={detail.breakdownParticulars}
       surveyRequests={detail.surveyRequests}
       lookups={lookups}
+      officeUnits={officeUnits}
       error={errMsg}
     />,
     { status },
@@ -225,6 +227,7 @@ export default createController(routes.ships, {
           call_sign: optionalText(formData, 'call_sign', 10) ?? '',
           mmsi_number: optionalText(formData, 'mmsi_number', 10) ?? '',
           responsible_mts_unit_id: optionalText(formData, 'responsible_mts_unit_id', 64) ?? '',
+          responsible_office_unit_id: optionalText(formData, 'responsible_office_unit_id', 64) ?? '',
           parties: rawParties,
         }
 
@@ -262,6 +265,7 @@ export default createController(routes.ships, {
         }
 
         let responsibleMtsUnitId = optionalUuid(formData, 'responsible_mts_unit_id')
+        let responsibleOfficeUnitId = optionalUuid(formData, 'responsible_office_unit_id')
         let parties = validatePartyAffiliations(rawParties)
 
         let shipId = await client.rpc('ship_create', {
@@ -283,6 +287,7 @@ export default createController(routes.ships, {
           p_mmsi_number: values.mmsi_number || null,
           p_responsible_mts_unit_id: responsibleMtsUnitId,
           p_parties: parties,
+          p_responsible_office_unit_id: responsibleOfficeUnitId,
         })
 
         if (isJsonOrProblemRequest(context.request)) {
@@ -361,7 +366,9 @@ export default createController(routes.ships, {
 
       let canManageSchedule = FLEET_MANAGER_ROLES.has(auth.activeRole)
       let canRequestSurvey = SURVEY_REQUEST_ROLES.has(auth.activeRole)
-      let lookups = canManageSchedule ? await loadShipScheduleLookups(client) : undefined
+      let [lookups, officeUnits] = canManageSchedule
+        ? await Promise.all([loadShipScheduleLookups(client), loadShipOfficeUnits(client)])
+        : [undefined, undefined]
       let url = context.url ?? new URL(context.request.url)
       let message = url.searchParams.get('message') ?? undefined
       let error = url.searchParams.get('error') ?? undefined
@@ -384,10 +391,60 @@ export default createController(routes.ships, {
           breakdownParticulars={detail.breakdownParticulars}
           surveyRequests={detail.surveyRequests}
           lookups={lookups}
+          officeUnits={officeUnits}
           message={message}
           error={error}
         />,
       )
+    },
+
+    async setResponsibleOffice(context) {
+      let auth = requireAuth(context)
+      if (!FLEET_MANAGER_ROLES.has(auth.activeRole)) {
+        return forbiddenResponse(context, 'Only authorized operational staff can update vessel responsible office')
+      }
+
+      let id = parseUuidOrNull(context.params.id)
+      if (!id) {
+        if (isJsonOrProblemRequest(context.request)) {
+          return actionProblemResponse(context, new Error('Vessel not found'), {
+            status: 404,
+            title: 'Not Found',
+            code: 'NOT_FOUND',
+            detail: 'Vessel not found',
+          })
+        }
+        return new Response('Not Found', { status: 404, headers: { 'Cache-Control': 'no-store' } })
+      }
+
+      let client = getPgrst(context)
+      try {
+        let formData = (await context.get(FormData)) as FormData
+        let officeUnitId = optionalUuid(formData, 'responsible_office_unit_id')
+        let reason = optionalText(formData, 'reason', 200) || 'Updated vessel responsible office'
+
+        await client.rpc('ship_set_responsible_office', {
+          p_ship_id: id,
+          p_responsible_office_unit_id: officeUnitId,
+          p_reason: reason,
+        })
+
+        if (isJsonOrProblemRequest(context.request)) {
+          return Response.json({ ok: true }, { status: 200, headers: { 'Cache-Control': 'no-store' } })
+        }
+        return redirect(
+          `${routes.ships.detail.href({ id })}?message=${encodeURIComponent('Vessel responsible office updated.')}`,
+        )
+      } catch (err) {
+        return handleScheduleMutationError(
+          context,
+          client,
+          id,
+          auth.activeRole,
+          err,
+          'Unable to update vessel responsible office.',
+        )
+      }
     },
 
     async addCertificate(context) {

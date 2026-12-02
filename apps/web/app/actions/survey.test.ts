@@ -50,6 +50,7 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
   let shaStationId: string
   let ngbStationId: string
   let szxStationId: string
+  let cnEastRoId: string
 
   let userA: TestUserSession
   let userB: TestUserSession
@@ -78,6 +79,7 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
       if (row.code === 'SHA') shaStationId = row.id
       if (row.code === 'NGB') ngbStationId = row.id
       if (row.code === 'SZX') szxStationId = row.id
+      if (row.code === 'CN-EAST-RO') cnEastRoId = row.id
     }
 
     // 2. Clean previous test artifacts
@@ -1239,5 +1241,185 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
       [fbReqId],
     )
     assert.equal(fbRow.rows[0]?.office_unit_id, shaStationId, 'Fallback station assigns SHA')
+  })
+
+  it('routes unrecognized port to vessel or DOC company responsible office and supports company DOC requests', async () => {
+    try {
+      // 1. Set vessel responsible office to SZX Station via /ships/:id/responsible-office
+      let setShipOfficeRes = await router.fetch(
+        new URL(routes.ships.setResponsibleOffice.href({ id: shipAId }), 'http://localhost'),
+        {
+          method: 'POST',
+          headers: { cookie: coordSha.cookie },
+          body: new URLSearchParams({
+            _csrf: coordSha.csrf,
+            responsible_office_unit_id: szxStationId,
+            reason: 'Assign Shenzhen Station as vessel responsible office',
+          }),
+        },
+      )
+      assert.equal(setShipOfficeRes.status, 302)
+
+      // 1a. Unrecognized port NLRTM routes to vessel's responsible office (SZX)
+      let respForm = new FormData()
+      respForm.set('_csrf', userA.csrf)
+      respForm.set('ship_id', shipAId)
+      respForm.set('org_id', orgAId)
+      respForm.set('port_name', 'Port of Rotterdam')
+      respForm.set('port_country', 'NL')
+      respForm.set('port_code', 'NLRTM')
+      respForm.set('estimated_arrival', new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 16))
+      respForm.set('estimated_departure', new Date(Date.now() + 8 * 86400000).toISOString().slice(0, 16))
+      respForm.append('survey_types', 'CL-I')
+
+      let respRes = await router.fetch(new URL(routes.requests.create.href(), 'http://localhost'), {
+        method: 'POST',
+        headers: { cookie: userA.cookie },
+        body: respForm,
+      })
+      assert.equal(respRes.status, 302)
+      let respReqId = (respRes.headers.get('location') ?? '').split('/requests/')[1] ?? ''
+      let respRow = await adminPool.query<{ office_unit_id: string }>(
+        `select office_unit_id from survey.survey_request where id = $1`,
+        [respReqId],
+      )
+      assert.equal(respRow.rows[0]?.office_unit_id, szxStationId, 'Unrecognized port routes to vessel responsible office SZX')
+
+      // 1b. Matched port CNNGB still auto-assigns to NGB even when vessel responsible office is SZX
+      let ngbForm = new FormData()
+      ngbForm.set('_csrf', userA.csrf)
+      ngbForm.set('ship_id', shipAId)
+      ngbForm.set('org_id', orgAId)
+      ngbForm.set('port_name', 'Port of Ningbo')
+      ngbForm.set('port_country', 'CN')
+      ngbForm.set('port_code', 'CNNGB')
+      ngbForm.set('estimated_arrival', new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 16))
+      ngbForm.set('estimated_departure', new Date(Date.now() + 8 * 86400000).toISOString().slice(0, 16))
+      ngbForm.append('survey_types', 'CL-I')
+
+      let ngbRes = await router.fetch(new URL(routes.requests.create.href(), 'http://localhost'), {
+        method: 'POST',
+        headers: { cookie: userA.cookie },
+        body: ngbForm,
+      })
+      assert.equal(ngbRes.status, 302)
+      let ngbReqId = (ngbRes.headers.get('location') ?? '').split('/requests/')[1] ?? ''
+      let ngbRow = await adminPool.query<{ office_unit_id: string }>(
+        `select office_unit_id from survey.survey_request where id = $1`,
+        [ngbReqId],
+      )
+      assert.equal(ngbRow.rows[0]?.office_unit_id, ngbStationId, 'Port match takes precedence over vessel responsible office')
+
+      // 2. Clear vessel responsible office, configure Org A responsible office to CN-EAST-RO via /admin/organizations
+      await adminPool.query(`update fleet.ship set responsible_office_unit_id = null where id = $1`, [shipAId])
+
+      let orgAdminRes = await router.fetch(
+        new URL(routes.admin.organizations.index.href(), 'http://localhost'),
+        { headers: { cookie: coordSha.cookie } },
+      )
+      assert.equal(orgAdminRes.status, 200)
+      let orgAdminHtml = await orgAdminRes.text()
+      assert.ok(orgAdminHtml.includes('Acme Shipping Line'))
+
+      let setOrgOfficeRes = await router.fetch(
+        new URL(routes.admin.organizations.setResponsibleOffice.href(), 'http://localhost'),
+        {
+          method: 'POST',
+          headers: { cookie: coordSha.cookie },
+          body: new URLSearchParams({
+            _csrf: coordSha.csrf,
+            org_id: orgAId,
+            responsible_office_unit_id: cnEastRoId,
+            reason: 'Assign East China Regional Office for DOC and fallback routing',
+          }),
+        },
+      )
+      assert.equal(setOrgOfficeRes.status, 302)
+
+      // 2a. Vessel without responsible office falls back to requesting/DOC company responsible office (CN-EAST-RO)
+      let orgFallbackForm = new FormData()
+      orgFallbackForm.set('_csrf', userA.csrf)
+      orgFallbackForm.set('ship_id', shipAId)
+      orgFallbackForm.set('org_id', orgAId)
+      orgFallbackForm.set('port_name', 'Port of Antwerp')
+      orgFallbackForm.set('port_country', 'BE')
+      orgFallbackForm.set('port_code', 'BEANR')
+      orgFallbackForm.set('estimated_arrival', new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 16))
+      orgFallbackForm.set('estimated_departure', new Date(Date.now() + 8 * 86400000).toISOString().slice(0, 16))
+      orgFallbackForm.append('survey_types', 'CL-I')
+
+      let orgFallbackRes = await router.fetch(new URL(routes.requests.create.href(), 'http://localhost'), {
+        method: 'POST',
+        headers: { cookie: userA.cookie },
+        body: orgFallbackForm,
+      })
+      assert.equal(orgFallbackRes.status, 302)
+      let orgFbReqId = (orgFallbackRes.headers.get('location') ?? '').split('/requests/')[1] ?? ''
+      let orgFbRow = await adminPool.query<{ office_unit_id: string }>(
+        `select office_unit_id from survey.survey_request where id = $1`,
+        [orgFbReqId],
+      )
+      assert.equal(orgFbRow.rows[0]?.office_unit_id, cnEastRoId, 'Falls back to company responsible office CN-EAST-RO')
+
+      // 3. Submit company-level DOC audit request without ship_id -> routes directly to company responsible office
+      let docForm = new FormData()
+      docForm.set('_csrf', userA.csrf)
+      docForm.set('request_kind', 'doc')
+      docForm.set('org_id', orgAId)
+      docForm.set('estimated_arrival', new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 16))
+      docForm.set('estimated_departure', new Date(Date.now() + 8 * 86400000).toISOString().slice(0, 16))
+      docForm.append('survey_types', 'DOC-A')
+      docForm.set('scope_description', 'Annual ISM DOC company audit')
+      docForm.set('submit_action', 'submit')
+
+      let docRes = await router.fetch(new URL(routes.requests.create.href(), 'http://localhost'), {
+        method: 'POST',
+        headers: { cookie: userA.cookie },
+        body: docForm,
+      })
+      assert.equal(docRes.status, 302)
+      let docReqId = (docRes.headers.get('location') ?? '').split('/requests/')[1] ?? ''
+      let docRow = await adminPool.query<{ request_kind: string; ship_id: string | null; office_unit_id: string }>(
+        `select request_kind, ship_id, office_unit_id from survey.survey_request where id = $1`,
+        [docReqId],
+      )
+      assert.equal(docRow.rows[0]?.request_kind, 'doc')
+      assert.equal(docRow.rows[0]?.ship_id, null)
+      assert.equal(docRow.rows[0]?.office_unit_id, cnEastRoId, 'Company DOC request routes directly to CN-EAST-RO')
+
+      // 3a. Renders cleanly on /requests/:id, /triage (visible to East China RO manager, hidden from SHA coordinator), and /triage/:id
+      let docDetailRes = await router.fetch(
+        new URL(routes.requests.detail.href({ id: docReqId }), 'http://localhost'),
+        { headers: { cookie: userA.cookie } },
+      )
+      assert.equal(docDetailRes.status, 200)
+      let docDetailHtml = await docDetailRes.text()
+      assert.ok(docDetailHtml.includes('Company DOC Audit'))
+      assert.ok(docDetailHtml.includes('East China Regional Office'))
+
+      let roQueueRes = await router.fetch(new URL(routes.triage.queue.href(), 'http://localhost'), {
+        headers: { cookie: mgrEastArea.cookie },
+      })
+      assert.equal(roQueueRes.status, 200)
+      let roQueueHtml = await roQueueRes.text()
+      assert.ok(roQueueHtml.includes(docReqId), 'Regional office manager sees DOC request in triage queue')
+
+      let shaQueueRes = await router.fetch(new URL(routes.triage.queue.href(), 'http://localhost'), {
+        headers: { cookie: coordSha.cookie },
+      })
+      let shaQueueHtml = await shaQueueRes.text()
+      assert.ok(!shaQueueHtml.includes(docReqId), 'SHA station coordinator does not see parent regional office DOC request')
+
+      let roTriageDetailRes = await router.fetch(
+        new URL(routes.triage.detail.href({ id: docReqId }), 'http://localhost'),
+        { headers: { cookie: mgrEastArea.cookie } },
+      )
+      assert.equal(roTriageDetailRes.status, 200)
+      let roTriageDetailHtml = await roTriageDetailRes.text()
+      assert.ok(roTriageDetailHtml.includes('Company DOC Audit'))
+    } finally {
+      await adminPool.query(`update fleet.ship set responsible_office_unit_id = null where id = $1`, [shipAId]).catch(() => {})
+      await adminPool.query(`update party.organization set responsible_office_unit_id = null where id = $1`, [orgAId]).catch(() => {})
+    }
   })
 })

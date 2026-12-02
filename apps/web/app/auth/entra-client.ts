@@ -85,7 +85,7 @@ export async function fetchWithGraphRetry(
       let waitMs = 1000 * Math.pow(2, attempt - 1)
       if (retryAfterHeader) {
         let seconds = Number.parseInt(retryAfterHeader, 10)
-        if (!Number.isNaN(seconds) && seconds > 0) {
+        if (!Number.isNaN(seconds) && seconds >= 0) {
           waitMs = Math.min(seconds * 1000, 10000)
         }
       }

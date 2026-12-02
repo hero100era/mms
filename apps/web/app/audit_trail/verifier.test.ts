@@ -1,4 +1,4 @@
-import { describe, it, before, after } from "node:test"
+import { describe, it, before, after } from "remix/test"
 import { lockSealChain, type SealChainLock } from "./seal-chain-lock.ts"
 import * as assert from "node:assert/strict"
 import { Pool } from "pg"

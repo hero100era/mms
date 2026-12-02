@@ -5,14 +5,17 @@ create table party.organization (
   name text not null,
   org_type text not null,
   status text not null default 'active',
+  responsible_office_unit_id uuid,
   created_at timestamptz not null default now(),
   created_by uuid,
   updated_at timestamptz not null default now(),
   updated_by uuid,
   row_version int not null default 1,
   constraint organization_org_type_ck check (org_type in ('company', 'other')),
-  constraint organization_status_ck check (status in ('active', 'inactive'))
+  constraint organization_status_ck check (status in ('active', 'inactive')),
+  constraint organization_responsible_office_fk foreign key (responsible_office_unit_id) references core.org_unit (id)
 );
+create index organization_responsible_office_ix on party.organization (responsible_office_unit_id);
 
 create trigger organization_stamp
 before insert or update on party.organization
