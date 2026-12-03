@@ -309,6 +309,7 @@ create table core.upload (
   -- Set when the upload becomes a document, so finalize is replayable.
   document_version_id uuid,
   expires_at timestamptz not null,
+  finalize_lease_expires_at timestamptz,
   created_at timestamptz not null default now(),
   created_by uuid,
   updated_at timestamptz not null default now(),
@@ -322,6 +323,7 @@ create table core.upload (
     upload_state in ('prepared', 'uploaded', 'finalizing', 'pending_scan', 'clean', 'infected', 'error', 'abandoned')
   ),
   constraint upload_expiry_ck check (expires_at > created_at),
+  constraint upload_byte_size_ck check (byte_size is null or byte_size >= 0),
   constraint upload_sha256_ck check (sha256 is null or octet_length(sha256) = 32),
   -- A clean upload must name the version it produced; a non-clean upload must not.
   constraint upload_clean_version_ck check (

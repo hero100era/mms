@@ -40,7 +40,7 @@ as $$
 declare
   v_user iam.app_user;
 begin
-  if coalesce(private.claim('role'), '') = 'int_sysadmin' then
+  if private.is_sysadmin() then
     null;
   else
     perform private.assert_authority('iam.external_user.create');
@@ -55,8 +55,31 @@ begin
   if v_user.kind = 'service' or p_user_id = private.uid() then
     raise exception 'cannot_suspend_self_or_service' using errcode = '42501';
   end if;
-  if coalesce(private.claim('role'), '') <> 'int_sysadmin' and v_user.kind <> 'external' then
-    raise exception 'external_user_required' using errcode = '42501';
+  if not private.is_sysadmin() then
+    if v_user.kind <> 'external' then
+      raise exception 'external_user_required' using errcode = '42501';
+    end if;
+    if not (
+      coalesce((select s.is_global from private.my_scope() s), false)
+      or v_user.created_by = private.uid()
+      or exists (
+        select 1
+          from iam.org_membership m
+          join party.organization o on o.id = m.org_id
+         where m.user_id = v_user.id
+           and m.revoked_at is null
+           and m.valid @> now()
+           and (
+             o.responsible_office_unit_id = any (private.my_units())
+             or o.responsible_office_unit_id = any (private.my_offices())
+           )
+      )
+    ) then
+      perform private.emit_event(
+        'authz.denied.out_of_scope', 'denied', 'app_user', p_user_id, null, null,
+        jsonb_build_object('role', private.caller_role()));
+      raise exception 'out_of_scope' using errcode = '42501';
+    end if;
   end if;
   if v_user.status = 'suspended' then
     raise exception 'user_already_suspended';
@@ -85,7 +108,7 @@ as $$
 declare
   v_user iam.app_user;
 begin
-  if coalesce(private.claim('role'), '') = 'int_sysadmin' then
+  if private.is_sysadmin() then
     null;
   else
     perform private.assert_authority('iam.external_user.create');
@@ -100,8 +123,31 @@ begin
   if v_user.kind = 'service' then
     raise exception 'cannot_reactivate_service' using errcode = '42501';
   end if;
-  if coalesce(private.claim('role'), '') <> 'int_sysadmin' and v_user.kind <> 'external' then
-    raise exception 'external_user_required' using errcode = '42501';
+  if not private.is_sysadmin() then
+    if v_user.kind <> 'external' then
+      raise exception 'external_user_required' using errcode = '42501';
+    end if;
+    if not (
+      coalesce((select s.is_global from private.my_scope() s), false)
+      or v_user.created_by = private.uid()
+      or exists (
+        select 1
+          from iam.org_membership m
+          join party.organization o on o.id = m.org_id
+         where m.user_id = v_user.id
+           and m.revoked_at is null
+           and m.valid @> now()
+           and (
+             o.responsible_office_unit_id = any (private.my_units())
+             or o.responsible_office_unit_id = any (private.my_offices())
+           )
+      )
+    ) then
+      perform private.emit_event(
+        'authz.denied.out_of_scope', 'denied', 'app_user', p_user_id, null, null,
+        jsonb_build_object('role', private.caller_role()));
+      raise exception 'out_of_scope' using errcode = '42501';
+    end if;
   end if;
   if v_user.status = 'active' then
     raise exception 'user_already_active';
@@ -137,7 +183,7 @@ declare
   v_user iam.app_user;
   v_org party.organization;
 begin
-  if coalesce(private.claim('role'), '') = 'int_sysadmin' then
+  if private.is_sysadmin() then
     null;
   else
     perform private.assert_authority('iam.external_user.create');
@@ -154,6 +200,10 @@ begin
   select * into v_org from party.organization where id = p_org_id and status = 'active';
   if not found then
     raise exception 'organization_not_found';
+  end if;
+
+  if not private.is_sysadmin() then
+    perform private.assert_in_scope(v_org.responsible_office_unit_id);
   end if;
 
   if p_member_role not in ('org_admin', 'requester', 'viewer') then
@@ -181,8 +231,9 @@ set search_path = ''
 as $$
 declare
   v_mem iam.org_membership;
+  v_org_unit_id uuid;
 begin
-  if coalesce(private.claim('role'), '') = 'int_sysadmin' then
+  if private.is_sysadmin() then
     null;
   else
     perform private.assert_authority('iam.external_user.create');
@@ -193,6 +244,13 @@ begin
   select * into v_mem from iam.org_membership where id = p_id and revoked_at is null for update;
   if not found then
     raise exception 'membership_not_found_or_revoked';
+  end if;
+
+  if not private.is_sysadmin() then
+    select o.responsible_office_unit_id into v_org_unit_id
+      from party.organization o
+     where o.id = v_mem.org_id;
+    perform private.assert_in_scope(v_org_unit_id);
   end if;
 
   update iam.org_membership

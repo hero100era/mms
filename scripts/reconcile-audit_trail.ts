@@ -12,7 +12,7 @@ async function main() {
     let args = process.argv.slice(2)
     let fromXid: string | undefined
     let toXid: string | undefined
-    let hours = 24
+    let hours: number | undefined
     let alertEnabled = false
     let alertZeroRecords = false
     for (let i = 0; i < args.length; i++) {
@@ -23,8 +23,11 @@ async function main() {
       else if (args[i] === '--alert-zero-records') alertZeroRecords = true
     }
 
-    let windowEnd = new Date()
-    let windowStart = new Date(windowEnd.getTime() - hours * 60 * 60 * 1000)
+    let windowEnd = hours !== undefined ? new Date() : undefined
+    let windowStart =
+      hours !== undefined && windowEnd
+        ? new Date(windowEnd.getTime() - hours * 60 * 60 * 1000)
+        : undefined
 
     let pool = getSealerPool()
     let report = await reconcileAuditEvents({

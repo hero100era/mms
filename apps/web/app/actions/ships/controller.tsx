@@ -21,6 +21,41 @@ import type { ShipPartyAffiliationInput, ShipRegisterFormValues } from './types.
 
 const ALLOWED_PARTY_ROLES = new Set(Object.keys(PARTY_ROLE_LABELS))
 
+const SHIP_NOTICE_MESSAGES: Record<string, string> = {
+  registered: 'Vessel registered in fleet database.',
+  responsible_office_updated: 'Vessel responsible office updated.',
+  certificate_added: 'Certificate added to vessel.',
+  survey_audit_added: 'Survey & audit schedule item added.',
+}
+
+const SHIP_ERROR_MESSAGES: Record<string, string> = {
+  action_failed: 'Unable to complete the requested vessel action.',
+}
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/
+
+function validateIsoDate(value: string, fieldName: string): string {
+  if (!ISO_DATE_RE.test(value)) {
+    throw new ValidationError({ [fieldName]: `${fieldName} must be in YYYY-MM-DD format.` })
+  }
+  let [year, month, day] = value.split('-').map(Number)
+  let date = new Date(Date.UTC(year!, month! - 1, day!))
+  if (
+    Number.isNaN(date.getTime()) ||
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month! - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    throw new ValidationError({ [fieldName]: `${fieldName} must be a valid calendar date.` })
+  }
+  return value
+}
+
+function validateOptionalIsoDate(value: string | null, fieldName: string): string | null {
+  if (!value) return null
+  return validateIsoDate(value, fieldName)
+}
+
 function extractRawPartyAffiliations(formData: FormData): ShipPartyAffiliationInput[] {
   let orgEntries = formData.getAll('party_org_id')
   let roleEntries = formData.getAll('party_role')
@@ -281,9 +316,7 @@ export default createController(routes.ships, {
         if (isJsonOrProblemRequest(context.request)) {
           return Response.json({ id: shipId }, { status: 201, headers: { 'Cache-Control': 'no-store' } })
         }
-        return redirect(
-          `${routes.ships.detail.href({ id: shipId })}?message=${encodeURIComponent('Vessel registered in fleet database.')}`,
-        )
+        return redirect(`${routes.ships.detail.href({ id: shipId })}?notice=registered`)
       } catch (err) {
         if (isJsonOrProblemRequest(context.request)) {
           return actionProblemResponse(context, err)
@@ -340,8 +373,12 @@ export default createController(routes.ships, {
         ? await Promise.all([loadShipScheduleLookups(client), loadShipOfficeUnits(client)])
         : [undefined, undefined]
       let url = context.url ?? new URL(context.request.url)
-      let message = url.searchParams.get('message') ?? undefined
-      let error = url.searchParams.get('error') ?? undefined
+      let notice = url.searchParams.get('notice')
+      let errorCode = url.searchParams.get('error')
+      let message =
+        notice && Object.hasOwn(SHIP_NOTICE_MESSAGES, notice) ? SHIP_NOTICE_MESSAGES[notice] : undefined
+      let error =
+        errorCode && Object.hasOwn(SHIP_ERROR_MESSAGES, errorCode) ? SHIP_ERROR_MESSAGES[errorCode] : undefined
 
       return render(
         context,
@@ -392,9 +429,7 @@ export default createController(routes.ships, {
         if (isJsonOrProblemRequest(context.request)) {
           return Response.json({ ok: true }, { status: 200, headers: { 'Cache-Control': 'no-store' } })
         }
-        return redirect(
-          `${routes.ships.detail.href({ id })}?message=${encodeURIComponent('Vessel responsible office updated.')}`,
-        )
+        return redirect(`${routes.ships.detail.href({ id })}?notice=responsible_office_updated`)
       } catch (err) {
         return handleScheduleMutationError(
           context,
@@ -420,14 +455,14 @@ export default createController(routes.ships, {
       try {
         let formData = (await context.get(FormData)) as FormData
         let certCode = requireText(formData, 'cert_code', { maxLength: 20 })
-        let issueDate = requireText(formData, 'issue_date', { maxLength: 20 })
+        let issueDate = validateIsoDate(requireText(formData, 'issue_date', { maxLength: 20 }), 'issue_date')
         let issuingSocietyCode = optionalText(formData, 'issuing_society_code', 20) ?? 'CCS'
         let status = optionalText(formData, 'status', 10) ?? 'V'
         let validityType = optionalText(formData, 'validity_type', 10) ?? 'F'
         let category = optionalText(formData, 'category', 10) ?? 'IC'
         let internalCategory = optionalText(formData, 'internal_category', 10) ?? 'ST'
-        let expiryDate = optionalText(formData, 'expiry_date', 20)
-        let extendedDate = optionalText(formData, 'extended_date', 20)
+        let expiryDate = validateOptionalIsoDate(optionalText(formData, 'expiry_date', 20), 'expiry_date')
+        let extendedDate = validateOptionalIsoDate(optionalText(formData, 'extended_date', 20), 'extended_date')
         let description = optionalText(formData, 'description', 500)
         let remarks = optionalText(formData, 'remarks', 1000)
 
@@ -449,9 +484,7 @@ export default createController(routes.ships, {
         if (isJsonOrProblemRequest(context.request)) {
           return Response.json({ id: certId }, { status: 201, headers: { 'Cache-Control': 'no-store' } })
         }
-        return redirect(
-          `${routes.ships.detail.href({ id })}?message=${encodeURIComponent('Certificate added to vessel.')}`,
-        )
+        return redirect(`${routes.ships.detail.href({ id })}?notice=certificate_added`)
       } catch (err) {
         return handleScheduleMutationError(
           context,
@@ -479,7 +512,7 @@ export default createController(routes.ships, {
       let client = getPgrst(context)
       try {
         let formData = (await context.get(FormData)) as FormData
-        let lastHeldDate = requireText(formData, 'last_held_date', { maxLength: 20 })
+        let lastHeldDate = validateIsoDate(requireText(formData, 'last_held_date', { maxLength: 20 }), 'last_held_date')
         let placeHeld = requireText(formData, 'place_held', { maxLength: 200 })
         let certificateId = optionalUuid(formData, 'certificate_id')
         let rawCatalogId = optionalText(formData, 'survey_catalog_id', 20)
@@ -497,10 +530,10 @@ export default createController(routes.ships, {
             description: 'Select a catalog item or enter a schedule description',
           })
         }
-        let nextDueDate = optionalText(formData, 'next_due_date', 20)
-        let rangeFromDate = optionalText(formData, 'range_from_date', 20)
-        let rangeToDate = optionalText(formData, 'range_to_date', 20)
-        let postponementDate = optionalText(formData, 'postponement_date', 20)
+        let nextDueDate = validateOptionalIsoDate(optionalText(formData, 'next_due_date', 20), 'next_due_date')
+        let rangeFromDate = validateOptionalIsoDate(optionalText(formData, 'range_from_date', 20), 'range_from_date')
+        let rangeToDate = validateOptionalIsoDate(optionalText(formData, 'range_to_date', 20), 'range_to_date')
+        let postponementDate = validateOptionalIsoDate(optionalText(formData, 'postponement_date', 20), 'postponement_date')
         let scheduleStatus = optionalText(formData, 'schedule_status', 10)
 
         let saId = await client.rpc('ship_survey_audit_create', {
@@ -520,9 +553,7 @@ export default createController(routes.ships, {
         if (isJsonOrProblemRequest(context.request)) {
           return Response.json({ id: saId }, { status: 201, headers: { 'Cache-Control': 'no-store' } })
         }
-        return redirect(
-          `${routes.ships.detail.href({ id })}?message=${encodeURIComponent('Survey & audit schedule item added.')}`,
-        )
+        return redirect(`${routes.ships.detail.href({ id })}?notice=survey_audit_added`)
       } catch (err) {
         return handleScheduleMutationError(
           context,

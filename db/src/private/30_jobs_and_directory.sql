@@ -23,6 +23,7 @@ begin
     from core.outbox o
    where ((o.status = 'pending' and o.next_at <= now())
           or (o.status = 'processing' and o.lease_expires_at is not null and o.lease_expires_at < now()))
+     and o.attempts < o.max_attempts
    order by o.next_at, o.created_at
    limit coalesce(p_limit, 10)
      for update skip locked;
@@ -79,6 +80,18 @@ begin
       'src', 'job'
     )::text, true);
   perform set_config('mms.initiated_by', '', true);
+
+  -- Sweep expired processing jobs whose attempt budget is exhausted into dead_letter
+  update core.outbox o
+     set status = 'dead_letter',
+         lease_expires_at = null,
+         leased_by = null,
+         last_error_class = coalesce(o.last_error_class, 'max_attempts_exceeded'),
+         payload = o.payload - 'token'
+   where o.status = 'processing'
+     and o.lease_expires_at is not null
+     and o.lease_expires_at < now()
+     and o.attempts >= o.max_attempts;
 
   return query
   with candidate as (
@@ -216,11 +229,16 @@ begin
     raise exception 'invalid_job_status' using errcode = '22023';
   end if;
 
+  if p_worker_id is null or btrim(p_worker_id) = '' then
+    raise exception 'worker_id_required' using errcode = '22023';
+  end if;
+
   select * into v_job
     from core.outbox
    where id = p_job_id
      and status = 'processing'
-     and (p_worker_id is null or leased_by = p_worker_id)
+     and leased_by = p_worker_id
+     and lease_expires_at >= now()
      for update;
 
   if not found then
@@ -319,11 +337,16 @@ begin
     raise exception 'worker_role_required' using errcode = '42501';
   end if;
 
+  if p_worker_id is null or btrim(p_worker_id) = '' then
+    raise exception 'worker_id_required' using errcode = '22023';
+  end if;
+
   update core.outbox
      set lease_expires_at = now() + (greatest(coalesce(p_extend_seconds, 60), 1) || ' seconds')::interval
    where id = p_job_id
      and status = 'processing'
-     and (p_worker_id is null or leased_by = p_worker_id);
+     and leased_by = p_worker_id
+     and lease_expires_at >= now();
 
   if not found then
     raise exception 'job_not_processing';

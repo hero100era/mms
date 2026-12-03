@@ -6,8 +6,22 @@ import { Pool } from 'pg'
 import { sessionCookie } from '../auth/session-cookie.ts'
 import { devMailbox } from '../jobs/dev-mailbox.ts'
 import { pollOnce } from '../jobs/poller.ts'
-import { router } from '../router.ts'
+import { router as _router } from '../router.ts'
 import { routes } from '../routes.ts'
+
+// Unique per-run client IP so repeated runs within 15 minutes do not trip
+// the append-only per-IP rate limit in audit_trail.event, while all calls
+// within this suite still share one IP bucket.
+const testIp = `198.51.${Math.floor(Math.random() * 250) + 1}.${Math.floor(Math.random() * 250) + 1}`
+const router = {
+  fetch(input: URL, init?: RequestInit): Promise<Response> {
+    let headers = new Headers(init?.headers)
+    if (!headers.has('x-forwarded-for')) {
+      headers.set('x-forwarded-for', testIp)
+    }
+    return _router.fetch(input, { ...init, headers })
+  },
+}
 
 const adminUrl =
   process.env.MMS_TEST_DATABASE_URL ??
@@ -72,6 +86,10 @@ describe('Card I-09: Reset, logout, sessions', () => {
     )
     await adminPool.query(
       `delete from core.outbox where payload->>'email' = $1`,
+      [testEmail],
+    )
+    await adminPool.query(
+      `delete from iam.login_attempt where client_ip = '127.0.0.1' or login_name = $1`,
       [testEmail],
     )
     await adminPool.query(

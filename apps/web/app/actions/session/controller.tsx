@@ -13,7 +13,7 @@ import { ChooseRolePage, DevLoginPage, ForgotPasswordPage, LoginPage, NoAccessPa
 import { HomePage } from '../home-page.tsx'
 import { devEnabled, parseUuidOrNull, safeReturnTo } from '../utils.ts'
 import { actionProblemResponse, isJsonOrProblemRequest } from '../errors.ts'
-import { isDevLoginAllowed } from '../../auth/dev-stub.ts'
+import { isDevLoginAllowed, isProductionEnv } from '../../auth/dev-stub.ts'
 import { ensureText, optionalText, requireText, validateEmail } from '../validation.ts'
 import { DEV_PERSONAS, findDevPersona } from '../../auth/dev-personas.ts'
 import { authenticateDevPersona } from './dev-auth.ts'
@@ -270,7 +270,7 @@ export default createController(routes.session, {
       )
     },
     devMailbox(context) {
-      if ((!devEnabled() && !isDevLoginAllowed()) || process.env.NODE_ENV === 'production') {
+      if ((!devEnabled() && !isDevLoginAllowed()) || isProductionEnv()) {
         return new Response('Not Found', { status: 404 })
       }
       return new Response(JSON.stringify(devMailbox.getMessages()), {

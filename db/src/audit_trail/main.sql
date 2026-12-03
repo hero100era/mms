@@ -137,9 +137,10 @@ create table audit_trail.seal (
   worm_uri         text not null,
   worm_sha256      text not null,
   constraint seal_pk primary key (id),
-  constraint seal_xid_range_ck check (from_xid <= to_xid),
+  constraint seal_xid_range_ck check (from_xid < to_xid),
   constraint seal_horizon_uk unique (from_xid, to_xid),
   constraint seal_counts_ck check (change_log_count >= 0 and event_count >= 0),
+  constraint seal_prev_hash_uk unique (prev_seal_hash),
   constraint seal_hash_uk unique (seal_hash),
   constraint seal_hashes_length_ck check (
     batch_hash ~ '^[0-9a-f]{64}$' and prev_seal_hash ~ '^[0-9a-f]{64}$' and
@@ -307,6 +308,7 @@ alter table audit_trail.change_log enable row level security;
 alter table audit_trail.event enable row level security;
 alter table audit_trail.regulated_function enable row level security;
 alter table audit_trail.seal enable row level security;
+alter table audit_trail.seal_verification enable row level security;
 alter table audit_trail.controlled_column enable row level security;
 alter table audit_trail.reconciliation_run enable row level security;
 alter table audit_trail.reconciliation_discrepancy enable row level security;
@@ -346,6 +348,14 @@ create policy seal_read on audit_trail.seal
   using (true);
 
 create policy seal_insert on audit_trail.seal
+  for insert to audit_sealer
+  with check (true);
+
+create policy seal_verification_read on audit_trail.seal_verification
+  for select to int_compliance, int_sysadmin, audit_sealer, worker
+  using (true);
+
+create policy seal_verification_insert on audit_trail.seal_verification
   for insert to audit_sealer
   with check (true);
 
@@ -466,6 +476,14 @@ create trigger seal_chain_guard
   before insert on audit_trail.seal
   for each row execute function private.seal_chain_guard();
 
+create trigger seal_verification_append_only
+  before update or delete on audit_trail.seal_verification
+  for each row execute function private.reconciliation_append_only();
+
+create trigger forwarder_watermark_monotonic
+  before update on audit_trail.forwarder_watermark
+  for each row execute function private.forwarder_watermark_monotonic();
+
 create trigger reconciliation_run_append_only
   before update or delete on audit_trail.reconciliation_run
   for each row execute function private.reconciliation_append_only();
@@ -500,6 +518,14 @@ create trigger event_no_truncate
 
 create trigger seal_no_truncate
   before truncate on audit_trail.seal
+  for each statement execute function private.audit_no_truncate();
+
+create trigger seal_verification_no_truncate
+  before truncate on audit_trail.seal_verification
+  for each statement execute function private.audit_no_truncate();
+
+create trigger forwarder_watermark_no_truncate
+  before truncate on audit_trail.forwarder_watermark
   for each statement execute function private.audit_no_truncate();
 
 create trigger reconciliation_run_no_truncate

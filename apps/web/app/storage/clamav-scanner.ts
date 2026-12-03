@@ -1,6 +1,9 @@
 import * as crypto from 'node:crypto'
 import * as net from 'node:net'
+import { StringDecoder } from 'node:string_decoder'
 import type { MalwareScannerClient, MalwareScanResult } from './scanner.ts'
+
+const MAX_CLAMAV_CHUNK_SIZE = 1024 * 1024 // 1 MiB
 
 export interface ClamAvScannerOptions {
   host?: string
@@ -26,7 +29,10 @@ export class ClamAvScannerClient implements MalwareScannerClient {
     let rawTimeout = options?.timeoutMs ?? Number.parseInt(process.env.CLAMAV_TIMEOUT_MS ?? '30000', 10)
     this.timeoutMs = Number.isFinite(rawTimeout) && rawTimeout > 0 ? Math.floor(rawTimeout) : 30000
     let requestedChunkSize = options?.chunkSize ?? 65536
-    this.chunkSize = Number.isFinite(requestedChunkSize) && requestedChunkSize > 0 ? Math.floor(requestedChunkSize) : 65536
+    this.chunkSize =
+      Number.isFinite(requestedChunkSize) && requestedChunkSize > 0
+        ? Math.min(Math.floor(requestedChunkSize), MAX_CLAMAV_CHUNK_SIZE)
+        : 65536
   }
 
   async scanBuffer(buffer: Buffer, fileName: string): Promise<MalwareScanResult> {
@@ -37,6 +43,7 @@ export class ClamAvScannerClient implements MalwareScannerClient {
     return new Promise<MalwareScanResult>((resolve) => {
       let socket: net.Socket
       let responseData = ''
+      let decoder = new StringDecoder('utf8')
       let isDone = false
 
       let engineVersion = process.env.CLAMAV_ENGINE_VERSION || 'clamd'
@@ -136,22 +143,35 @@ export class ClamAvScannerClient implements MalwareScannerClient {
 
           let offset = 0
           let pump = () => {
-            while (offset < buffer.length && !isDone && socket.writable && !socket.destroyed) {
-              let nextOffset = Math.min(offset + this.chunkSize, buffer.length)
-              let chunk = buffer.subarray(offset, nextOffset)
-              let lenBuf = Buffer.alloc(4)
-              lenBuf.writeUInt32BE(chunk.length, 0)
-              offset = nextOffset
-              let ok = socket.write(Buffer.concat([lenBuf, chunk]))
-              if (!ok) {
-                socket.once('drain', pump)
-                return
+            try {
+              while (offset < buffer.length && !isDone && socket.writable && !socket.destroyed) {
+                let nextOffset = Math.min(offset + this.chunkSize, buffer.length)
+                let chunk = buffer.subarray(offset, nextOffset)
+                let lenBuf = Buffer.alloc(4)
+                lenBuf.writeUInt32BE(chunk.length, 0)
+                offset = nextOffset
+                let ok = socket.write(Buffer.concat([lenBuf, chunk]))
+                if (!ok) {
+                  socket.once('drain', pump)
+                  return
+                }
               }
-            }
-            if (!isDone && socket.writable && !socket.destroyed) {
-              let endBuf = Buffer.alloc(4)
-              endBuf.writeUInt32BE(0, 0)
-              socket.write(endBuf)
+              if (!isDone && socket.writable && !socket.destroyed) {
+                let endBuf = Buffer.alloc(4)
+                endBuf.writeUInt32BE(0, 0)
+                socket.write(endBuf)
+              }
+            } catch (err: any) {
+              finish({
+                status: 'error',
+                scannerEngine: this.name,
+                engineVersion,
+                signatureVersion,
+                scannedAt,
+                fileSha256: sha256,
+                fileByteSize,
+                details: { error: err?.message || 'ClamAV stream write failed' },
+              })
             }
           }
           pump()
@@ -159,7 +179,7 @@ export class ClamAvScannerClient implements MalwareScannerClient {
         socket.setTimeout(this.timeoutMs)
 
         socket.on('data', (chunk) => {
-          responseData += chunk.toString('utf8')
+          responseData += decoder.write(chunk)
           if (responseData.length > 4096) {
             finish({
               status: 'error',
@@ -182,6 +202,7 @@ export class ClamAvScannerClient implements MalwareScannerClient {
         })
 
         socket.on('end', () => {
+          responseData += decoder.end()
           let res = evaluateResponse(responseData)
           if (res) {
             finish(res)

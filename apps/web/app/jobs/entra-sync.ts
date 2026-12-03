@@ -1,4 +1,5 @@
 import type { Pool } from 'pg'
+import { defaultAlerter } from '../audit_trail/alerter.ts'
 import {
   getEntraDirectoryClient,
   hasCustomEntraDirectoryClient,
@@ -257,7 +258,19 @@ export async function checkAndRunOverdueEntraSync(intervalMs = 24 * 60 * 60 * 10
       await runEntraDeprovisionSync()
     }
   } catch (err) {
-    console.error('Failed to check or run overdue Entra sync:', err)
+    let msg = err instanceof Error ? err.message : String(err)
+    console.error('[SECURITY ALERT] Overdue Entra deprovisioning sync failed:', err)
+    await defaultAlerter
+      .emit(
+        'ENTRA_SYNC_FAILURE',
+        'CRITICAL',
+        'entra-sync-worker',
+        `Overdue Entra deprovisioning sync check/run failed: ${msg}`,
+        { error: msg, intervalMs },
+      )
+      .catch((alertErr) => {
+        console.error('Failed to emit ENTRA_SYNC_FAILURE alert:', alertErr)
+      })
   }
 }
 
@@ -281,12 +294,14 @@ const entraSyncScheduler = createScheduler({
 export function startEntraSyncScheduler(intervalMs = 24 * 60 * 60 * 1000): void {
   // Gracefully skip in dev/test if Entra credentials are not configured and no mock client set
   if (!process.env.MMS_ENTRA_CLIENT_SECRET && !hasCustomEntraDirectoryClient()) {
-    if (
-      process.env.NODE_ENV === 'production' &&
-      (process.env.MMS_ENTRA_CLIENT_ID || process.env.MMS_ENTRA_TENANT_ID)
-    ) {
-      throw new Error(
-        'MMS_ENTRA_CLIENT_SECRET is required in production when Entra integration is configured',
+    if (process.env.NODE_ENV === 'production') {
+      if (process.env.MMS_ENTRA_CLIENT_ID || process.env.MMS_ENTRA_TENANT_ID) {
+        throw new Error(
+          'MMS_ENTRA_CLIENT_SECRET is required in production when Entra integration is configured',
+        )
+      }
+      console.warn(
+        '[SECURITY WARNING] Entra deprovisioning sync scheduler disabled in production: MMS_ENTRA_CLIENT_SECRET, MMS_ENTRA_CLIENT_ID, and MMS_ENTRA_TENANT_ID are all unset.',
       )
     }
     return

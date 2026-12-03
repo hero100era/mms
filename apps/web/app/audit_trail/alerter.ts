@@ -16,6 +16,7 @@ export type AlertType =
   | 'ZERO_RECORD_ANOMALY'
   | 'BREAK_GLASS_ACTIVATED'
   | 'BREAK_GLASS_DRILL_OVERDUE'
+  | 'ENTRA_SYNC_FAILURE'
 
 export interface SecurityAlert {
   id: string

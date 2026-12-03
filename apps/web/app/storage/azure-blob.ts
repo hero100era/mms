@@ -1,5 +1,6 @@
 import * as crypto from 'node:crypto'
 import type { FileLike, FileStorage, ListOptions, ListResult } from 'remix/file-storage'
+import { UploadTooLargeError } from './config.ts'
 
 export interface AzureBlobOptions {
   accountName: string
@@ -56,6 +57,10 @@ export function generateBlobSasToken(
     rsct?: string
   },
 ): { token: string; urlQuery: string } {
+  assertValidStorageKey(options.container, 'container')
+  if (options.container.includes('/')) {
+    throw new Error('Invalid container: must not contain path separators')
+  }
   assertValidStorageKey(options.blobName, 'blobName')
   let startsOn = options.startsOn ?? new Date(Date.now() - 5 * 60 * 1000)
   let st = startsOn.toISOString().replace(/\.\d{3}Z$/, 'Z')
@@ -127,6 +132,11 @@ export function generateBlobSasToken(
  * Creates a FileStorage adapter backed by Azure Blob Storage / Azurite using native Web APIs.
  */
 export function createAzureBlobFileStorage(options: AzureBlobOptions): FileStorage<File> & {
+  get(key: string, maxBytes?: number): Promise<File | null>
+  getStream(
+    key: string,
+    maxBytes?: number,
+  ): Promise<{ stream: ReadableStream<Uint8Array>; fileName: string; mimeType: string; size: number } | null>
   set(key: string, file: FileLike, options?: { ifNoneMatch?: boolean }): Promise<void>
   generateWriteOnlySasUrl(sasOptions: SasUrlOptions): { url: string; expiresAt: Date }
   generateReadOnlySasUrl(sasOptions: SasUrlOptions): { url: string; expiresAt: Date }
@@ -163,13 +173,11 @@ export function createAzureBlobFileStorage(options: AzureBlobOptions): FileStora
       .join('\n')
     if (canonicalHeaders) canonicalHeaders += '\n'
 
+    let endpointPath = new URL(options.endpoint).pathname.replace(/\/+$/, '')
+    let hasAccountPrefix =
+      endpointPath === `/${options.accountName}` || endpointPath.startsWith(`/${options.accountName}/`)
     let pathPart = url.pathname
-    let canonicalResource: string
-    if (pathPart === `/${options.accountName}` || pathPart.startsWith(`/${options.accountName}/`)) {
-      canonicalResource = pathPart
-    } else {
-      canonicalResource = `/${options.accountName}${pathPart}`
-    }
+    let canonicalResource = hasAccountPrefix ? pathPart : `/${options.accountName}${pathPart}`
 
     let grouped = new Map<string, string[]>()
     for (let [k, v] of url.searchParams.entries()) {
@@ -230,7 +238,7 @@ export function createAzureBlobFileStorage(options: AzureBlobOptions): FileStora
         let declared = Number.parseInt(contentLengthHeader, 10)
         if (Number.isFinite(declared) && declared > maxBytes) {
           await res.body?.cancel().catch(() => {})
-          throw new Error(`AzureBlob.get payload exceeds maximum size: ${declared} > ${maxBytes}`)
+          throw new UploadTooLargeError(`AzureBlob.get payload exceeds maximum size: ${declared} > ${maxBytes}`)
         }
       }
 
@@ -242,14 +250,14 @@ export function createAzureBlobFileStorage(options: AzureBlobOptions): FileStora
           total += bytes.byteLength
           if (total > maxBytes) {
             await res.body.cancel().catch(() => {})
-            throw new Error(`AzureBlob.get payload exceeds maximum size: ${total} > ${maxBytes}`)
+            throw new UploadTooLargeError(`AzureBlob.get payload exceeds maximum size: ${total} > ${maxBytes}`)
           }
           chunks.push(bytes.buffer instanceof ArrayBuffer ? (bytes as Uint8Array<ArrayBuffer>) : new Uint8Array(bytes))
         }
       } else {
         let ab = await res.arrayBuffer()
         if (ab.byteLength > maxBytes) {
-          throw new Error(`AzureBlob.get payload exceeds maximum size: ${ab.byteLength} > ${maxBytes}`)
+          throw new UploadTooLargeError(`AzureBlob.get payload exceeds maximum size: ${ab.byteLength} > ${maxBytes}`)
         }
         chunks.push(new Uint8Array(ab))
       }
@@ -257,6 +265,76 @@ export function createAzureBlobFileStorage(options: AzureBlobOptions): FileStora
       let contentType = res.headers.get('content-type') || 'application/octet-stream'
       let fileName = key.split('/').pop() || 'file'
       return new File(chunks, fileName, { type: contentType })
+    },
+
+    async getStream(
+      key: string,
+      maxBytes: number = 100 * 1024 * 1024,
+    ): Promise<{ stream: ReadableStream<Uint8Array>; fileName: string; mimeType: string; size: number } | null> {
+      let url = new URL(getBlobUrl(key))
+      let headers: Record<string, string> = {}
+      signRequest('GET', url, headers)
+
+      let res = await customFetch(url.toString(), {
+        method: 'GET',
+        headers,
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      })
+      if (res.status === 404) {
+        await res.body?.cancel().catch(() => {})
+        return null
+      }
+      if (!res.ok) {
+        await res.body?.cancel().catch(() => {})
+        throw new Error(`AzureBlob.getStream failed: ${res.status} ${res.statusText}`)
+      }
+
+      let contentLengthHeader = res.headers.get('content-length')
+      let declaredSize = contentLengthHeader ? Number.parseInt(contentLengthHeader, 10) : 0
+      if (Number.isFinite(declaredSize) && declaredSize > maxBytes) {
+        await res.body?.cancel().catch(() => {})
+        throw new UploadTooLargeError(`AzureBlob.getStream payload exceeds maximum size: ${declaredSize} > ${maxBytes}`)
+      }
+
+      let mimeType = res.headers.get('content-type') || 'application/octet-stream'
+      let fileName = key.split('/').pop() || 'file'
+
+      if (!res.body) {
+        let ab = await res.arrayBuffer()
+        if (ab.byteLength > maxBytes) {
+          throw new UploadTooLargeError(`AzureBlob.getStream payload exceeds maximum size: ${ab.byteLength} > ${maxBytes}`)
+        }
+        let bytes = new Uint8Array(ab)
+        let stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            if (bytes.byteLength > 0) controller.enqueue(bytes)
+            controller.close()
+          },
+        })
+        return { stream, fileName, mimeType, size: bytes.byteLength }
+      }
+
+      let total = 0
+      let guard = new TransformStream<Uint8Array, Uint8Array>({
+        transform(chunk, controller) {
+          let bytes = chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk)
+          total += bytes.byteLength
+          if (total > maxBytes) {
+            controller.error(
+              new UploadTooLargeError(`AzureBlob.getStream payload exceeds maximum size: ${total} > ${maxBytes}`),
+            )
+            return
+          }
+          controller.enqueue(bytes)
+        },
+      })
+
+      return {
+        stream: (res.body as ReadableStream<Uint8Array>).pipeThrough(guard),
+        fileName,
+        mimeType,
+        size: Number.isFinite(declaredSize) && declaredSize >= 0 ? declaredSize : 0,
+      }
     },
 
     async has(key: string): Promise<boolean> {
@@ -400,10 +478,9 @@ export function createAzureBlobFileStorage(options: AzureBlobOptions): FileStora
 
     generateReadOnlySasUrl(sasOptions: SasUrlOptions): { url: string; expiresAt: Date } {
       let fileName = (sasOptions.blobName.split('/').pop() || 'file').replace(/["\\;\r\n]/g, '_')
-      let isSvg = /\.svg$/i.test(fileName)
       return buildSasUrl(sasOptions, 'r', {
         rscd: `attachment; filename="${fileName}"`,
-        ...(isSvg ? { rsct: 'application/octet-stream' } : {}),
+        rsct: 'application/octet-stream',
       })
     },
   }

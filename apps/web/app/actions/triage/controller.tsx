@@ -7,7 +7,7 @@ import { getPgrst, render, requireAuth, requireRole, forbiddenResponse, notFound
 import { TriageDetailPage } from '../requests/pages/triage-detail.tsx'
 import { TriageQueuePage } from '../requests/pages/triage-queue.tsx'
 import { parseUuidOrNull } from '../utils.ts'
-import { actionProblemResponse, classifyActionError, isJsonOrProblemRequest, safeActionError } from '../errors.ts'
+import { actionProblemResponse, actionStatusFor, classifyActionError, isJsonOrProblemRequest, safeActionError } from '../errors.ts'
 import {
   optionalText,
   requireBoundedReason,
@@ -55,10 +55,10 @@ async function runTriageMutation(
           auditEvents={detail.auditEvents}
           error={errMsg}
         />,
-        { status: 422 },
+        { status: actionStatusFor(error) },
       )
     }
-    return new Response(errMsg, { status: 422 })
+    return new Response(errMsg, { status: actionStatusFor(error) })
   }
 }
 

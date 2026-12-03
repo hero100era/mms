@@ -41,6 +41,7 @@ export class CryptoShredder {
   private readonly pool?: Pool
   private readonly alerter?: Alerter
   private readonly memoryKeyStore = new Map<string, KeyRecord>()
+  private readonly trackedKeyBuffers = new Map<string, Set<WeakRef<Buffer>>>()
 
   constructor(options: CryptoShredderOptions = {}) {
     this.alerter = options.alerter
@@ -99,6 +100,50 @@ export class CryptoShredder {
     return Buffer.concat([decipher.update(Buffer.from(data, 'base64')), decipher.final()])
   }
 
+  private trackKeyBuffer(subjectId: string, keyBuffer: Buffer): void {
+    let refs = this.trackedKeyBuffers.get(subjectId)
+    if (!refs) {
+      refs = new Set()
+      this.trackedKeyBuffers.set(subjectId, refs)
+    }
+    for (let ref of refs) {
+      if (ref.deref() === undefined) refs.delete(ref)
+    }
+    refs.add(new WeakRef(keyBuffer))
+  }
+
+  private untrackKeyBuffer(subjectId: string, keyBuffer: Buffer): void {
+    let refs = this.trackedKeyBuffers.get(subjectId)
+    if (!refs) return
+    for (let ref of refs) {
+      let buf = ref.deref()
+      if (!buf || buf === keyBuffer) {
+        refs.delete(ref)
+      }
+    }
+    if (refs.size === 0) {
+      this.trackedKeyBuffers.delete(subjectId)
+    }
+  }
+
+  private zeroizeTrackedBuffers(subjectId?: string): void {
+    if (subjectId) {
+      let refs = this.trackedKeyBuffers.get(subjectId)
+      if (!refs) return
+      for (let ref of refs) {
+        ref.deref()?.fill(0)
+      }
+      this.trackedKeyBuffers.delete(subjectId)
+      return
+    }
+    for (let refs of this.trackedKeyBuffers.values()) {
+      for (let ref of refs) {
+        ref.deref()?.fill(0)
+      }
+    }
+    this.trackedKeyBuffers.clear()
+  }
+
   /**
    * Gets or creates a Data Encryption Key for a specific subject
    */
@@ -128,6 +173,7 @@ export class CryptoShredder {
           let keyBuffer: Buffer | null = null
           if (row.key_status === 'active') {
             keyBuffer = this.unwrapKey(row.encrypted_key)
+            this.trackKeyBuffer(subjectId, keyBuffer)
           }
           let record: KeyRecord = {
             subjectId: row.subject_id,
@@ -136,11 +182,6 @@ export class CryptoShredder {
             keyBuffer,
             fingerprint: row.key_fingerprint,
           }
-          let prev = this.memoryKeyStore.get(subjectId)
-          if (prev?.keyBuffer && prev.keyBuffer !== keyBuffer) {
-            prev.keyBuffer.fill(0)
-          }
-          this.memoryKeyStore.set(subjectId, record)
           return record
         }
 
@@ -206,7 +247,7 @@ export class CryptoShredder {
     } finally {
       if (this.pool) {
         key.keyBuffer.fill(0)
-        this.memoryKeyStore.delete(subjectId)
+        this.untrackKeyBuffer(subjectId, key.keyBuffer)
       }
     }
 
@@ -253,7 +294,7 @@ export class CryptoShredder {
     } finally {
       if (this.pool) {
         key.keyBuffer.fill(0)
-        this.memoryKeyStore.delete(payload.subjectId)
+        this.untrackKeyBuffer(payload.subjectId, key.keyBuffer)
       }
     }
   }
@@ -263,17 +304,20 @@ export class CryptoShredder {
     reason: string,
     emitAlert: boolean,
   ): Promise<void> {
-    let existing = this.memoryKeyStore.get(subjectId)
-    if (existing?.keyBuffer) {
-      existing.keyBuffer.fill(0)
+    this.zeroizeTrackedBuffers(subjectId)
+    if (!this.pool) {
+      let existing = this.memoryKeyStore.get(subjectId)
+      if (existing?.keyBuffer) {
+        existing.keyBuffer.fill(0)
+      }
+      this.memoryKeyStore.set(subjectId, {
+        subjectId,
+        keyStatus: 'shredded',
+        algorithm: 'AES-256-GCM',
+        keyBuffer: null,
+        fingerprint: 'SHREDDED',
+      })
     }
-    this.memoryKeyStore.set(subjectId, {
-      subjectId,
-      keyStatus: 'shredded',
-      algorithm: 'AES-256-GCM',
-      keyBuffer: null,
-      fingerprint: 'SHREDDED',
-    })
     if (emitAlert && this.alerter) {
       await this.alerter.emit(
         'CRYPTO_SHRED_EXECUTED',
@@ -322,6 +366,7 @@ export class CryptoShredder {
    * Invalidates cached keys and zeroizes their buffers in memory
    */
   invalidateCache(subjectId?: string): void {
+    this.zeroizeTrackedBuffers(subjectId)
     if (subjectId) {
       let existing = this.memoryKeyStore.get(subjectId)
       if (existing?.keyBuffer) {

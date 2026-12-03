@@ -95,6 +95,7 @@ export async function handleFinalize(context: AnyRequestContext): Promise<Respon
 
   // Direct-to-storage uploads (e.g. Azure SAS) bypass /uploads/quarantine/:id,
   // so verify the quarantine blob directly and transition prepared -> uploaded first.
+  let expectedSha256Hex: string | undefined
   if (existing.upload_state === 'prepared') {
     let inspected
     try {
@@ -129,6 +130,7 @@ export async function handleFinalize(context: AnyRequestContext): Promise<Respon
       // The digest describes bytes the server just read from quarantine. It is recorded
       // through the auth gateway on purpose: PostgREST has no grant for this transition,
       // so a client cannot name its own hash for an upload it created.
+      expectedSha256Hex = inspected.sha256Hex
       await gatewayUploadMarkUploaded({
         uploadId: parsedUploadId,
         sha256Hex: inspected.sha256Hex,
@@ -163,6 +165,9 @@ export async function handleFinalize(context: AnyRequestContext): Promise<Respon
     }
     return uploadBindingMismatchResponse(context)
   }
+  if (!expectedSha256Hex && uploadRow.sha256) {
+    expectedSha256Hex = uploadRow.sha256
+  }
 
   let finalizeResult
   try {
@@ -174,6 +179,8 @@ export async function handleFinalize(context: AnyRequestContext): Promise<Respon
       docType,
       title,
       fileName: safeName,
+      expectedSha256Hex,
+      forceDevPromote: runtimePlan().jobs ? undefined : false,
     })
   } catch (err: unknown) {
     let errLike = asErrorLike(err)
@@ -206,6 +213,8 @@ export async function handleFinalize(context: AnyRequestContext): Promise<Respon
         } catch (logErr) {
           console.error('Failed to log infected scan in audit ledger:', logErr)
         }
+      } else {
+        await client.rpc('upload_release_finalize_claim', { p_upload_id: parsedUploadId }).catch(() => {})
       }
 
       return actionProblemResponse(context, err, {
@@ -226,6 +235,11 @@ export async function handleFinalize(context: AnyRequestContext): Promise<Respon
     })
   }
 
+  let inlinePromote =
+    finalizeResult.status === 'promoted' &&
+    finalizeResult.scanStatus === 'clean' &&
+    runtimePlan().jobs
+
   try {
     let versionId = await client.rpc('document_create_version', {
       p_entity_type: entityType,
@@ -236,21 +250,22 @@ export async function handleFinalize(context: AnyRequestContext): Promise<Respon
       p_mime_type: finalizeResult.mimeType,
       p_byte_size: finalizeResult.byteSize,
       p_sha256: `\\x${finalizeResult.sha256Hex}`,
-      p_storage_path: finalizeResult.storagePath,
+      p_storage_path: inlinePromote ? expectedQuarantinePath : finalizeResult.storagePath,
+      p_upload_id: parsedUploadId,
     })
     let vers = await client.select('document_versions', { id: `eq.${versionId}` })
     let documentId = vers?.[0]?.document_id
 
     let scanSettled = false
-    if (
-      finalizeResult.status === 'promoted' &&
-      finalizeResult.scanStatus === 'clean' &&
-      runtimePlan().jobs
-    ) {
+    if (inlinePromote) {
       try {
-        const { dbUploadMarkVerdict, recordScan } = await import(
+        const { claimQuarantineScan, dbUploadMarkVerdict, recordScan } = await import(
           '../../storage/upload-repository.ts'
         )
+        let expectedAttempts = await claimQuarantineScan(versionId as string)
+        if (expectedAttempts === null) {
+          throw new Error('scan_claim_unavailable')
+        }
         await recordScan(
           versionId as string,
           'clean',
@@ -270,6 +285,7 @@ export async function handleFinalize(context: AnyRequestContext): Promise<Respon
             outcome: 'clean',
             file_sha256: finalizeResult.sha256Hex,
           },
+          expectedAttempts,
         )
         await dbUploadMarkVerdict({
           uploadId: parsedUploadId,
@@ -286,7 +302,13 @@ export async function handleFinalize(context: AnyRequestContext): Promise<Respon
         await client.rpc('upload_mark_pending_scan', { p_upload_id: parsedUploadId })
         await client.rpc('upload_enqueue_scan', { p_version_id: versionId as string })
       } catch (pendingErr) {
-        console.error('Failed to mark upload pending_scan:', pendingErr)
+        console.error('Failed to mark upload pending_scan or enqueue scan:', pendingErr)
+        let msg = safeActionError(pendingErr, 'Failed to enqueue malware scan')
+        return actionProblemResponse(context, pendingErr, {
+          status: 503,
+          detail: msg,
+          extra: { error: 'scan_enqueue_failed' },
+        })
       }
     }
 

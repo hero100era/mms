@@ -75,6 +75,7 @@ export interface ApiRpcs {
       p_byte_size: number
       p_sha256: string
       p_storage_path: string
+      p_upload_id?: string | null
     }
     result: string
   }
@@ -414,6 +415,8 @@ export interface ApiRpcs {
       quarantine_path: string
       upload_state: string
       created_by: string | null
+      sha256: string | null
+      byte_size: number | null
     }>
   }
   upload_release_finalize_claim: {

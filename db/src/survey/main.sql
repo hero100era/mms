@@ -5,6 +5,8 @@ create sequence survey.request_no_seq
   start with 1000
   increment by 1;
 
+revoke all on sequence survey.request_no_seq from public;
+
 grant usage on sequence survey.request_no_seq to
   ext_user, int_coordinator, int_manager, int_sysadmin;
 
@@ -53,7 +55,7 @@ create trigger survey_request_stamp
   for each row execute function private.stamp();
 
 create trigger survey_request_office_check
-  before insert or update on survey.survey_request
+  before insert or update of office_unit_id on survey.survey_request
   for each row execute function private.survey_request_office_check();
 
 create trigger survey_request_audit_capture
@@ -92,9 +94,9 @@ create table survey.survey_request_item (
   row_version int not null default 1,
   constraint survey_request_item_pk primary key (id),
   constraint survey_request_item_req_fk foreign key (survey_request_id) references survey.survey_request (id) on delete cascade,
-  constraint survey_request_item_sa_fk foreign key (survey_audit_id) references fleet.survey_audit (id) on delete set null,
-  constraint survey_request_item_fc_fk foreign key (finding_comment_id) references fleet.finding_comment (id) on delete set null,
-  constraint survey_request_item_catalog_fk foreign key (survey_catalog_id) references core.survey_audit_catalog (id) on delete set null,
+  constraint survey_request_item_sa_fk foreign key (survey_audit_id) references fleet.survey_audit (id) on delete restrict,
+  constraint survey_request_item_fc_fk foreign key (finding_comment_id) references fleet.finding_comment (id) on delete restrict,
+  constraint survey_request_item_catalog_fk foreign key (survey_catalog_id) references core.survey_audit_catalog (id) on delete restrict,
   constraint survey_request_item_target_ck check (num_nonnulls(survey_audit_id, finding_comment_id, survey_catalog_id) = 1)
 );
 create index survey_request_item_req_ix on survey.survey_request_item (survey_request_id);
@@ -147,8 +149,8 @@ create table survey.job (
   constraint job_sod_ck check (lead_user_id is null or reviewer_user_id is null or lead_user_id <> reviewer_user_id),
   constraint job_parent_fk foreign key (parent_job_id) references survey.job (id) on delete cascade,
   constraint job_request_fk foreign key (survey_request_id) references survey.survey_request (id) on delete set null,
-  constraint job_ship_fk foreign key (ship_id) references fleet.ship (id) on delete set null,
-  constraint job_org_fk foreign key (org_id) references party.organization (id) on delete set null,
+  constraint job_ship_fk foreign key (ship_id) references fleet.ship (id) on delete restrict,
+  constraint job_org_fk foreign key (org_id) references party.organization (id) on delete restrict,
   constraint job_office_fk foreign key (office_unit_id) references core.org_unit (id),
   constraint job_lead_fk foreign key (lead_user_id) references iam.app_user (id),
   constraint job_reviewer_fk foreign key (reviewer_user_id) references iam.app_user (id),
@@ -245,6 +247,7 @@ create table survey.survey_line (
   updated_by uuid,
   row_version int not null default 1,
   constraint survey_line_pk primary key (id),
+  constraint survey_line_job_id_id_uk unique (job_id, id),
   constraint survey_line_range_ck check (range_from_date is null or range_to_date is null or range_to_date >= range_from_date),
   constraint survey_line_job_fk foreign key (job_id) references survey.job (id) on delete cascade,
   constraint survey_line_sa_fk foreign key (survey_audit_id) references fleet.survey_audit (id) on delete set null,
@@ -266,7 +269,7 @@ create table survey.checklist_entry (
   report_by uuid,
   report_at timestamptz not null default now(),
   constraint checklist_entry_job_fk foreign key (job_id) references survey.job (id) on delete cascade,
-  constraint checklist_entry_line_fk foreign key (survey_line_id) references survey.survey_line (id) on delete cascade,
+  constraint checklist_entry_line_fk foreign key (job_id, survey_line_id) references survey.survey_line (job_id, id) on delete cascade,
   constraint checklist_entry_sa_fk foreign key (survey_audit_id) references fleet.survey_audit (id) on delete set null,
   constraint checklist_entry_item_fk foreign key (item_id) references core.checklist_item (id) on delete set null,
   constraint checklist_entry_node_fk foreign key (ship_breakdown_node_id) references fleet.ship_breakdown_node (id) on delete cascade,
@@ -411,7 +414,7 @@ create policy survey_request_item_ext_read on survey.survey_request_item
 create policy job_staff_read on survey.job
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
                 int_compliance, int_hr, int_finance, int_sysadmin
-  using (office_unit_id = any (private.my_offices()));
+  using (office_unit_id = any (private.my_handling_offices()));
 
 create policy job_ext_read on survey.job
   for select to ext_user
@@ -432,7 +435,7 @@ create policy job_participant_staff_read on survey.job_participant
   using (exists (
     select 1 from survey.job j
     where j.id = survey.job_participant.job_id
-      and j.office_unit_id = any (private.my_offices())
+      and j.office_unit_id = any (private.my_handling_offices())
   ));
 
 create policy certificate_line_staff_read on survey.certificate_line
@@ -441,7 +444,7 @@ create policy certificate_line_staff_read on survey.certificate_line
   using (exists (
     select 1 from survey.job j
     where j.id = survey.certificate_line.job_id
-      and j.office_unit_id = any (private.my_offices())
+      and j.office_unit_id = any (private.my_handling_offices())
   ));
 
 create policy survey_line_staff_read on survey.survey_line
@@ -450,7 +453,7 @@ create policy survey_line_staff_read on survey.survey_line
   using (exists (
     select 1 from survey.job j
     where j.id = survey.survey_line.job_id
-      and j.office_unit_id = any (private.my_offices())
+      and j.office_unit_id = any (private.my_handling_offices())
   ));
 
 create policy checklist_entry_staff_read on survey.checklist_entry
@@ -459,7 +462,7 @@ create policy checklist_entry_staff_read on survey.checklist_entry
   using (exists (
     select 1 from survey.job j
     where j.id = survey.checklist_entry.job_id
-      and j.office_unit_id = any (private.my_offices())
+      and j.office_unit_id = any (private.my_handling_offices())
   ));
 
 create policy checklist_entry_particular_staff_read on survey.checklist_entry_particular
@@ -470,7 +473,7 @@ create policy checklist_entry_particular_staff_read on survey.checklist_entry_pa
     from survey.checklist_entry ce
     join survey.job j on j.id = ce.job_id
     where ce.id = survey.checklist_entry_particular.checklist_entry_id
-      and j.office_unit_id = any (private.my_offices())
+      and j.office_unit_id = any (private.my_handling_offices())
   ));
 
 create policy finding_line_staff_read on survey.finding_line
@@ -479,7 +482,7 @@ create policy finding_line_staff_read on survey.finding_line
   using (exists (
     select 1 from survey.job j
     where j.id = survey.finding_line.job_id
-      and j.office_unit_id = any (private.my_offices())
+      and j.office_unit_id = any (private.my_handling_offices())
   ));
 
 create policy finding_line_ext_read on survey.finding_line

@@ -48,6 +48,8 @@ create table qual.staff_qualification (
   constraint staff_qualification_revoked_by_fk foreign key (revoked_by) references iam.app_user (id),
   constraint staff_qualification_granted_by_ck check (granted_by <> user_id),
   constraint staff_qualification_grant_reason_ck check (length(trim(grant_reason)) >= 3),
+  constraint staff_qualification_revoked_by_ck check (revoked_by is null or revoked_by <> user_id),
+  constraint staff_qualification_revoke_reason_ck check (revoke_reason is null or length(trim(revoke_reason)) >= 3),
   constraint staff_qualification_revocation_ck check (
     (revoked_at is null) = (revoked_by is null)
     and (revoked_at is null) = (revoke_reason is null)
@@ -64,6 +66,14 @@ create index staff_qualification_code_ix on qual.staff_qualification (qualificat
 create trigger qualification_stamp
   before insert or update on qual.qualification
   for each row execute function private.stamp();
+
+create trigger qualification_audit_capture
+  after insert or update or delete on qual.qualification
+  for each row execute function private.audit_capture();
+
+create trigger qualification_action_audit_capture
+  after insert or update or delete on qual.qualification_action
+  for each row execute function private.audit_capture();
 
 create trigger staff_qualification_stamp
   before insert or update on qual.staff_qualification

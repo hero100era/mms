@@ -43,6 +43,7 @@ export interface OauthTestEnvironment {
     iss?: string
     aud?: string
     exp?: number
+    auth_time?: number
   }) => string
   makeEntraToken: (claims: {
     nonce: string
@@ -55,6 +56,7 @@ export interface OauthTestEnvironment {
     iss?: string
     aud?: string
     exp?: number
+    auth_time?: number
   }) => string
   getCsrfAndCookie: (path: string, existingCookie?: string) => Promise<{ csrf: string; cookie: string }>
   sessionCsrf: (existingCookie: string) => Promise<string>
@@ -187,6 +189,7 @@ export async function createOauthTestEnvironment(testIp: string): Promise<OauthT
     iss?: string
     aud?: string
     exp?: number
+    auth_time?: number
   }): string {
     let now = Math.floor(Date.now() / 1000)
     return makeToken({
@@ -199,6 +202,7 @@ export async function createOauthTestEnvironment(testIp: string): Promise<OauthT
       iat: now,
       nbf: now,
       exp: claims.exp ?? now + 300,
+      auth_time: claims.auth_time ?? now,
     })
   }
 
@@ -213,6 +217,7 @@ export async function createOauthTestEnvironment(testIp: string): Promise<OauthT
     iss?: string
     aud?: string
     exp?: number
+    auth_time?: number
   }): string {
     let now = Math.floor(Date.now() / 1000)
     return makeToken({
@@ -228,6 +233,7 @@ export async function createOauthTestEnvironment(testIp: string): Promise<OauthT
       iat: now,
       nbf: now,
       exp: claims.exp ?? now + 300,
+      auth_time: claims.auth_time ?? now,
     })
   }
 

@@ -34,11 +34,16 @@ let shuttingDown = false
 async function shutdown(signal: string) {
   if (shuttingDown) return
   shuttingDown = true
-  console.log(`Worker stopping on ${signal}; draining in-flight jobs...`)
-  await drainBackgroundJobs(15_000)
-  await closeWorkerPool().catch(() => {})
-  process.exit(0)
+  try {
+    console.log(`Worker stopping on ${signal}; draining in-flight jobs...`)
+    await drainBackgroundJobs(15_000)
+    await closeWorkerPool().catch(() => {})
+    process.exit(0)
+  } catch (err) {
+    console.error('Worker shutdown failed:', err)
+    process.exit(1)
+  }
 }
 
-process.on('SIGINT', () => shutdown('SIGINT'))
-process.on('SIGTERM', () => shutdown('SIGTERM'))
+process.on('SIGINT', () => void shutdown('SIGINT'))
+process.on('SIGTERM', () => void shutdown('SIGTERM'))

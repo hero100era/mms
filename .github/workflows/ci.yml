@@ -69,9 +69,20 @@ jobs:
           sudo mv /tmp/pgschema /usr/local/bin/pgschema
           pgschema --version
       - name: Install PostgREST 16.5
+        env:
+          # Pin the official SHA-256 of postgrest-v16.5-linux-static-x64.tar.xz once
+          # verified against the upstream release; when set, sha256sum -c enforces it.
+          POSTGREST_SHA256: ""
         run: |
           set -euo pipefail
-          curl -fsSL https://github.com/PostgREST/postgrest/releases/download/v16.5/postgrest-v16.5-linux-static-x64.tar.xz | tar -xJ -C /tmp
+          curl -fsSL -o /tmp/postgrest.tar.xz https://github.com/PostgREST/postgrest/releases/download/v16.5/postgrest-v16.5-linux-static-x64.tar.xz
+          if [ -n "${POSTGREST_SHA256}" ]; then
+            printf '%s  %s\n' "${POSTGREST_SHA256}" /tmp/postgrest.tar.xz | sha256sum -c -
+          else
+            echo "::warning::POSTGREST_SHA256 is not configured; skipping checksum verification for postgrest-v16.5-linux-static-x64.tar.xz"
+          fi
+          tar -xJf /tmp/postgrest.tar.xz -C /tmp
+          rm -f /tmp/postgrest.tar.xz
           sudo mv /tmp/postgrest /usr/local/bin/postgrest
           postgrest --version
       - run: npm ci

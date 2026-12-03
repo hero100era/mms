@@ -37,19 +37,27 @@ begin
       clock_timestamp(),
       v_actor_id,
       p_reason
-    );
+    )
+    on conflict (subject_id) do nothing;
 
-    perform private.emit_event(
-      'privacy.crypto_shred.executed',
-      'success',
-      'data_subject',
-      p_subject_id,
-      null,
-      p_reason,
-      jsonb_build_object('subject_id', p_subject_id, 'reason', p_reason)
-    );
+    if found then
+      perform private.emit_event(
+        'privacy.crypto_shred.executed',
+        'success',
+        'data_subject',
+        p_subject_id,
+        null,
+        p_reason,
+        jsonb_build_object('subject_id', p_subject_id, 'reason', p_reason)
+      );
 
-    return true;
+      return true;
+    end if;
+
+    select key_status into v_status
+    from audit_trail.crypto_shred_key
+    where subject_id = p_subject_id
+    for update;
   end if;
 
   if v_status = 'shredded' then
@@ -126,16 +134,21 @@ begin
     raise exception 'cannot_purge_unsealed_audit: no audit seals exist' using errcode = '55000';
   end if;
 
-  -- The live rows may be the only copy if the WORM artifact has never been verified.
-  -- Refuse to destroy them until every seal in the horizon has a PASS record.
+  -- The live rows may be the only copy if the WORM artifact has never been verified
+  -- or failed its most recent verification. Refuse to destroy them unless every seal
+  -- in the horizon has a latest verification status of PASS.
   if exists (
     select 1
       from audit_trail.seal s
+      left join lateral (
+        select v.status
+          from audit_trail.seal_verification v
+         where v.seal_id = s.id
+         order by v.verified_at desc
+         limit 1
+      ) lv on true
      where s.to_xid <= v_max_sealed_xid
-       and not exists (
-         select 1 from audit_trail.seal_verification v
-          where v.seal_id = s.id and v.status = 'PASS'
-       )
+       and coalesce(lv.status, '') <> 'PASS'
   ) then
     raise exception 'cannot_purge_unverified_seal' using errcode = '55000';
   end if;
@@ -168,7 +181,7 @@ begin
       )
     order by c.id
     limit v_max_rows
-    for update skip locked
+    for update of c skip locked
   ),
   deleted_changes as (
     delete from audit_trail.change_log c
@@ -193,7 +206,7 @@ begin
       )
     order by e.id
     limit v_max_rows
-    for update skip locked
+    for update of e skip locked
   ),
   deleted_events as (
     delete from audit_trail.event e
@@ -250,3 +263,23 @@ $$;
 
 revoke all on function private.purge_sealed_audit_records(text, timestamptz, int, text) from public;
 grant execute on function private.purge_sealed_audit_records(text, timestamptz, int, text) to audit_sealer, worker, int_sysadmin;
+
+create function private.forwarder_watermark_monotonic()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if (new.last_change_log_tx_id, new.last_change_log_id) < (old.last_change_log_tx_id, old.last_change_log_id)
+     or (new.last_event_tx_id, new.last_event_id) < (old.last_event_tx_id, old.last_event_id)
+     or (old.last_tx_id is not null and (new.last_tx_id is null or new.last_tx_id < old.last_tx_id))
+     or new.forwarded_batch_count < old.forwarded_batch_count
+     or new.forwarded_record_count < old.forwarded_record_count then
+    raise exception 'forwarder_watermark_cannot_regress' using errcode = '22023';
+  end if;
+  return new;
+end;
+$$;
+
+revoke all on function private.forwarder_watermark_monotonic() from public;

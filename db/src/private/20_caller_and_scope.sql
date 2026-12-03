@@ -100,10 +100,7 @@ begin
   if private.is_worker() then
     return true;
   end if;
-  return coalesce(private.active_role(), '') = 'int_sysadmin';
-exception
-  when insufficient_privilege then
-    return false;
+  return private.caller_role() = 'int_sysadmin';
 end;
 $$;
 
@@ -405,6 +402,10 @@ begin
   if k is null then
     raise exception using errcode = 'PT403', message = 'role_not_allowed';
   end if;
+  if private.caller_role() not in ('mms_owner', 'migrator', 'postgres')
+     and private.caller_role() <> r then
+    raise exception using errcode = 'PT403', message = 'role_not_allowed';
+  end if;
   if k = 'anon' then
     if c ? 'sub' then
       raise exception using errcode = 'PT401', message = 'anon_with_subject';
@@ -436,13 +437,18 @@ begin
   if v_bg is not null and v_bg <= extract(epoch from now())::bigint then
     raise exception using errcode = 'PT401', message = 'break_glass_expired';
   end if;
+  if (coalesce(c ->> 'src', '') = 'break_glass'
+      or exists (select 1 from iam.break_glass_account b where b.user_id = v_sub))
+     and v_bg is null then
+    raise exception using errcode = 'PT401', message = 'break_glass_expired';
+  end if;
   if exists (
     select 1 from iam.break_glass_account b
      where b.user_id = v_sub
        and (
          not b.enabled
-         or (b.valid_until is not null and now() >= b.valid_until)
-         or (c ->> 'src' = 'break_glass' and (b.valid_until is null or now() >= b.valid_until))
+         or b.valid_until is null
+         or now() >= b.valid_until
        )
   ) then
     raise exception using errcode = 'PT401', message = 'break_glass_expired';
@@ -516,7 +522,8 @@ security definer
 set search_path = ''
 as $$
 begin
-  if private.audit_source() = 'break_glass'
+  if (private.audit_source() = 'break_glass'
+      or exists (select 1 from iam.break_glass_account b where b.user_id = private.uid()))
      and exists (
        select 1 from iam.break_glass_forbidden_action f
         where f.action_code = p_action_code
@@ -618,12 +625,8 @@ $$;
 
 revoke all on function private.assert_in_scope(uuid) from public;
 revoke all on function private.assert_authority(text, numeric) from public;
-grant execute on function private.assert_in_scope(uuid) to
-  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
-grant execute on function private.assert_authority(text, numeric) to
-  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+-- assert_in_scope and assert_authority are called only from SECURITY DEFINER
+-- api functions running as mms_owner; capability roles must not execute them directly.
 
 create function private.explain_authority(
   p_action_code text,

@@ -121,7 +121,10 @@ describe('PgrstClient', () => {
     })
 
     await client.request('/org_units', { signal: controller.signal })
-    assert.equal(signalCaptured, controller.signal)
+    assert.ok(signalCaptured instanceof AbortSignal)
+    assert.equal(signalCaptured.aborted, false)
+    controller.abort(new Error('caller cancelled'))
+    assert.equal(signalCaptured.aborted, true)
   })
 
   it('times out requests when timeoutMs elapses and rejects with abort error', async () => {

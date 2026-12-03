@@ -2,12 +2,12 @@ import { createController } from 'remix/router'
 import { routes } from '../../routes.ts'
 import { getCsrfToken } from 'remix/middleware/csrf'
 import { redirect } from 'remix/response/redirect'
-import { getPgrst, render, requireAuth, forbiddenResponse, notFoundResponse } from '../context.ts'
+import { getPgrst, render, requireAuth, requireRole, forbiddenResponse, notFoundResponse } from '../context.ts'
 import { SurveyDetailPage } from './pages/detail.tsx'
 import { NewSurveyRequestPage } from './pages/form.tsx'
 import { SurveyListPage } from './pages/list.tsx'
 import { parseUuidOrNull } from '../utils.ts'
-import { actionProblemResponse, classifyActionError, isJsonOrProblemRequest, safeActionError } from '../errors.ts'
+import { actionProblemResponse, actionStatusFor, classifyActionError, isJsonOrProblemRequest, safeActionError } from '../errors.ts'
 import {
   ensureText,
   optionalText,
@@ -18,6 +18,7 @@ import {
   ValidationError,
 } from '../validation.ts'
 import { loadSurveyDetail, loadSurveyFormLookups } from './loaders.ts'
+import { SURVEY_REQUEST_ROLES } from '../roles.ts'
 
 function parseScheduleDateTime(raw: string): Date {
   // Bare datetime-local strings (YYYY-MM-DDTHH:MM[:SS]) carry no timezone; interpret
@@ -59,7 +60,7 @@ export default createController(routes.requests, {
       )
     },
     async new(context) {
-      requireAuth(context)
+      requireRole(context, SURVEY_REQUEST_ROLES)
 
       let client = getPgrst(context)
       let {
@@ -103,7 +104,7 @@ export default createController(routes.requests, {
       )
     },
     async create(context) {
-      requireAuth(context)
+      requireRole(context, SURVEY_REQUEST_ROLES)
 
       let form = (await context.get(FormData)) as FormData
       let client = getPgrst(context)
@@ -216,6 +217,11 @@ export default createController(routes.requests, {
         if (Number.isNaN(departureDate.getTime())) {
           throw new ValidationError({ estimated_departure: 'Estimated departure must be a valid date/time' })
         }
+        if (departureDate.getTime() < arrivalDate.getTime()) {
+          throw new ValidationError({
+            estimated_departure: 'Estimated departure must be on or after estimated arrival',
+          })
+        }
 
         let agentContact = {
           name: validateOptionalString(rawAgentName, 'agent_name') || undefined,
@@ -310,7 +316,7 @@ export default createController(routes.requests, {
                 : safeActionError(error, 'Failed to create survey request')
             }
           />,
-          { status: 422 },
+          { status: actionStatusFor(error) },
         )
       }
     },
@@ -344,7 +350,7 @@ export default createController(routes.requests, {
       )
     },
     async submit(context) {
-      let auth = requireAuth(context)
+      let auth = requireRole(context, SURVEY_REQUEST_ROLES)
 
       let id = parseUuidOrNull(context.params.id)
       if (!id) throw notFoundResponse(context)
@@ -386,7 +392,7 @@ export default createController(routes.requests, {
             versions={detail.versions}
             error={safeActionError(error, 'Could not submit survey request')}
           />,
-          { status: 422 },
+          { status: actionStatusFor(error) },
         )
       }
     },

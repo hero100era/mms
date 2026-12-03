@@ -49,7 +49,14 @@ export class PgrstClient {
     if (extra) {
       for (let [k, v] of Object.entries(extra)) {
         let lower = k.toLowerCase()
-        if (lower === 'authorization' || lower === 'x-request-id' || lower === 'traceparent' || lower === 'x-client-ip') {
+        if (
+          lower === 'authorization' ||
+          lower === 'x-request-id' ||
+          lower === 'traceparent' ||
+          lower === 'x-client-ip' ||
+          lower === 'accept-profile' ||
+          lower === 'content-profile'
+        ) {
           continue
         }
         headers[k] = v
@@ -67,16 +74,28 @@ export class PgrstClient {
       throw new Error(`PgrstClient.request rejects absolute URLs: ${path}`)
     }
     let url = `${this.baseUrl}${path.startsWith('/') ? '' : '/'}${path}`
+    let baseParsed = new URL(this.baseUrl)
+    let resolved = new URL(url)
+    let basePath = baseParsed.pathname.replace(/\/+$/, '')
+    if (
+      resolved.origin !== baseParsed.origin ||
+      (basePath !== '' &&
+        resolved.pathname !== basePath &&
+        !resolved.pathname.startsWith(`${basePath}/`))
+    ) {
+      throw new Error(`PgrstClient.request rejects URL outside baseUrl: ${path}`)
+    }
     let headers = this.headers(options.headers)
 
     if (options.idempotencyKey) {
       headers['Idempotency-Key'] = options.idempotencyKey
     }
 
+    let timeoutSignal = AbortSignal.timeout(this.timeoutMs)
     let init: RequestInit = {
       method: options.method ?? (options.body !== undefined ? 'POST' : 'GET'),
       headers,
-      signal: options.signal ?? AbortSignal.timeout(this.timeoutMs),
+      signal: options.signal ? AbortSignal.any([options.signal, timeoutSignal]) : timeoutSignal,
     }
 
     if (options.body !== undefined) {

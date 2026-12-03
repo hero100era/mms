@@ -1,4 +1,4 @@
-import { getStorage, MAX_UPLOAD_BYTES } from './config.ts'
+import { getStorage, MAX_UPLOAD_BYTES, UploadTooLargeError } from './config.ts'
 
 /**
  * Checks if a file is permitted to be downloaded. Quarantined or infected files cannot be served!
@@ -31,11 +31,14 @@ export async function getStorageFile(
   maxBytes = MAX_UPLOAD_BYTES,
 ): Promise<{ buffer: Buffer; fileName: string; mimeType: string; size: number } | null> {
   let storage = getStorage()
-  let file = await storage.get(storagePath)
+  let file = await (storage.get as (key: string, maxBytes?: number) => Promise<File | null>)(
+    storagePath,
+    maxBytes,
+  )
   if (!file) return null
 
   if (file.size > maxBytes) {
-    throw new Error(`storage_file_too_large: ${file.size} exceeds ${maxBytes}`)
+    throw new UploadTooLargeError(`storage_file_too_large: ${file.size} exceeds ${maxBytes}`)
   }
 
   let arrayBuffer = await file.arrayBuffer()
@@ -59,11 +62,24 @@ export async function getStorageFileStream(
   maxBytes = MAX_UPLOAD_BYTES,
 ): Promise<{ stream: ReadableStream<Uint8Array>; fileName: string; mimeType: string; size: number } | null> {
   let storage = getStorage()
-  let file = await storage.get(storagePath)
+  let streamCapable = storage as {
+    getStream?: (
+      key: string,
+      maxBytes?: number,
+    ) => Promise<{ stream: ReadableStream<Uint8Array>; fileName: string; mimeType: string; size: number } | null>
+  }
+  if (typeof streamCapable.getStream === 'function') {
+    return streamCapable.getStream(storagePath, maxBytes)
+  }
+
+  let file = await (storage.get as (key: string, maxBytes?: number) => Promise<File | null>)(
+    storagePath,
+    maxBytes,
+  )
   if (!file) return null
 
   if (file.size > maxBytes) {
-    throw new Error(`storage_file_too_large: ${file.size} exceeds ${maxBytes}`)
+    throw new UploadTooLargeError(`storage_file_too_large: ${file.size} exceeds ${maxBytes}`)
   }
 
   let fileName = file.name || storagePath.split('/').pop() || 'document'

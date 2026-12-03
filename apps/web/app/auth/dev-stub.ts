@@ -1,17 +1,20 @@
 // T7 & R8.6: Development auth stubs and unsafe test switches must NEVER be reachable in production.
 
+export function isProductionEnv(): boolean {
+  let appEnv = (process.env.APP_ENV ?? '').toLowerCase().trim()
+  let nodeEnv = (process.env.NODE_ENV ?? '').toLowerCase().trim()
+  return appEnv === 'production' || nodeEnv === 'production'
+}
+
 export function isDevLoginAllowed(): boolean {
   let appEnv = (process.env.APP_ENV ?? 'local').toLowerCase().trim()
-  let nodeEnv = (process.env.NODE_ENV ?? 'development').toLowerCase().trim()
-  let isProd = appEnv === 'production' || nodeEnv === 'production'
+  let isProd = isProductionEnv()
   let allowSwitch = process.env.ALLOW_DEV_LOGIN === 'true' || process.env.ALLOW_DEV_LOGIN === '1'
   return !isProd && ['local', 'test'].includes(appEnv) && allowSwitch
 }
 
 export function assertDevAuthAllowed(): void {
-  let appEnv = (process.env.APP_ENV ?? '').toLowerCase().trim()
-  let nodeEnv = (process.env.NODE_ENV ?? '').toLowerCase().trim()
-  let isProduction = appEnv === 'production' || nodeEnv === 'production'
+  let isProduction = isProductionEnv()
 
   if (isProduction) {
     if (process.env.ALLOW_DEV_LOGIN === 'true' || process.env.ALLOW_DEV_LOGIN === '1') {

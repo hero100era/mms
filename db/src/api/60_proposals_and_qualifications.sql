@@ -46,7 +46,7 @@ declare
   v_unit uuid;
   v_position_id uuid;
 begin
-  if coalesce(private.active_role(), '') <> 'int_hr' then
+  if private.caller_role() <> 'int_hr' then
     raise exception 'insufficient_authority' using errcode = '42501';
   end if;
   perform private.assert_not_break_glass('hr.position.set');
@@ -109,6 +109,7 @@ set search_path = ''
 as $$
 declare
   v_proposal iam.position_proposal;
+  v_current_unit uuid;
 begin
   perform private.assert_authority('hr.position.set');
   perform private.assert_not_break_glass('hr.position.set');
@@ -129,6 +130,20 @@ begin
   end if;
   if v_proposal.unit_id is not null then
     perform private.assert_in_scope(v_proposal.unit_id);
+  else
+    select sp.unit_id into v_current_unit
+      from iam.staff_position sp
+     where sp.user_id = v_proposal.user_id
+       and sp.valid @> now()
+     limit 1;
+    if v_current_unit is not null then
+      perform private.assert_in_scope(v_current_unit);
+    elsif not coalesce((select s.is_global from private.my_scope() s), false) then
+      perform private.emit_event(
+        'authz.denied.out_of_scope', 'denied', 'position_proposal', p_id, null, null,
+        jsonb_build_object('role', private.caller_role(), 'reason', 'global_scope_required'));
+      raise exception 'out_of_scope' using errcode = '42501';
+    end if;
   end if;
 
   perform private.set_change_context(p_reason);
@@ -163,7 +178,7 @@ with (security_invoker = true)
 as
 select u.id, u.code, u.name, u.unit_type
   from core.org_unit u
- where u.active and upper(u.valid) is null
+ where u.active and not isempty(u.valid) and upper_inf(u.valid)
  order by u.code;
 
 revoke all on function api.position_proposal_reject(uuid, text) from public;
@@ -252,13 +267,14 @@ declare
   v_id uuid;
   v_valid_from timestamptz := coalesce(p_valid_from, now());
   v_valid tstzrange;
-  v_role text := private.active_role();
+  v_role text := private.caller_role();
+  v_target_unit uuid;
 begin
-  perform private.assert_not_break_glass('qual.grant');
-
   if v_role not in ('int_hr', 'int_compliance') then
     raise exception 'insufficient_authority' using errcode = '42501';
   end if;
+
+  perform private.assert_authority('qual.grant');
 
   if p_user_id = private.uid() then
     raise exception 'cannot_grant_self' using errcode = '42501';
@@ -267,6 +283,13 @@ begin
   if not exists (select 1 from iam.app_user where id = p_user_id and kind = 'internal' and status <> 'deactivated') then
     raise exception 'user_not_found' using errcode = 'P0002';
   end if;
+
+  select sp.unit_id into v_target_unit
+    from iam.staff_position sp
+   where sp.user_id = p_user_id
+     and sp.valid @> now()
+   limit 1;
+  perform private.assert_in_scope(v_target_unit);
 
   if not exists (select 1 from qual.qualification where code = p_qualification_code) then
     raise exception 'qualification_not_found' using errcode = 'P0002';
@@ -291,7 +314,7 @@ begin
   ) returning id into v_id;
 
   perform private.emit_event(
-    'qual.qualification.granted', 'success', 'staff_qualification', v_id, null, trim(p_reason),
+    'qual.qualification.granted', 'success', 'staff_qualification', v_id, v_target_unit, trim(p_reason),
     jsonb_build_object(
       'user_id', p_user_id,
       'qualification_code', p_qualification_code,
@@ -319,13 +342,14 @@ set search_path = ''
 as $$
 declare
   v_sq record;
-  v_role text := private.active_role();
+  v_role text := private.caller_role();
+  v_target_unit uuid;
 begin
-  perform private.assert_not_break_glass('qual.revoke');
-
   if v_role not in ('int_hr', 'int_compliance') then
     raise exception 'insufficient_authority' using errcode = '42501';
   end if;
+
+  perform private.assert_authority('qual.revoke');
 
   select * into v_sq
     from qual.staff_qualification
@@ -344,6 +368,13 @@ begin
     raise exception 'cannot_revoke_self' using errcode = '42501';
   end if;
 
+  select sp.unit_id into v_target_unit
+    from iam.staff_position sp
+   where sp.user_id = v_sq.user_id
+     and sp.valid @> now()
+   limit 1;
+  perform private.assert_in_scope(v_target_unit);
+
   if p_reason is null or length(trim(p_reason)) < 3 then
     raise exception 'reason_required' using errcode = '22023';
   end if;
@@ -355,13 +386,13 @@ begin
          revoked_by = private.uid(),
          revoke_reason = trim(p_reason),
          valid = case
-           when lower(valid) > now() then 'empty'::tstzrange
+           when isempty(valid) or lower(valid) >= now() then 'empty'::tstzrange
            else tstzrange(lower(valid), now(), '[)')
          end
    where id = p_id;
 
   perform private.emit_event(
-    'qual.qualification.revoked', 'success', 'staff_qualification', p_id, null, trim(p_reason),
+    'qual.qualification.revoked', 'success', 'staff_qualification', p_id, v_target_unit, trim(p_reason),
     jsonb_build_object(
       'user_id', v_sq.user_id,
       'qualification_code', v_sq.qualification_code,
@@ -394,7 +425,7 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_role text := private.active_role();
+  v_role text := private.caller_role();
 begin
   if v_role not in (
     'int_compliance', 'int_manager', 'int_sysadmin', 'int_hr',

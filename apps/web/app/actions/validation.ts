@@ -2,7 +2,7 @@
 // Prevents raw FormDataEntryValue or unexpected types from flowing into database RPCs.
 
 export class ValidationError extends Error {
-  readonly status = 400
+  readonly status = 422
   readonly fields: Record<string, string>
 
   constructor(fields: Record<string, string>, message = 'Validation failed') {

@@ -31,34 +31,41 @@ create function auth.is_throttled(
   p_max_attempts int default 5
 )
 returns boolean
-language sql
-stable
+language plpgsql
 security definer
 set search_path = ''
 as $$
-  with account as (
-    select count(*) as n
-      from iam.login_attempt a
-     where a.at > now() - p_window
-       and a.outcome = 'failure'
-       and coalesce(a.reason, '') <> 'throttled'
-       and a.login_name = lower(p_login_name)
-       and not exists (
-         select 1 from iam.login_attempt s
-          where s.login_name = lower(p_login_name)
-            and s.outcome = 'success'
-            and s.at > a.at
-       )
-  ), address as (
-    select count(*) as n
-      from iam.login_attempt a
-     where a.at > now() - p_window
-       and a.outcome = 'failure'
-       and coalesce(a.reason, '') <> 'throttled'
-       and a.client_ip = p_ip
-  )
-  select (select n from account) >= p_max_attempts
-      or (select n from address) >= p_max_attempts;
+declare
+  v_account_count bigint;
+  v_address_count bigint;
+begin
+  if p_login_name is not null then
+    perform pg_advisory_xact_lock(hashtext('login:' || lower(p_login_name)));
+  end if;
+
+  select count(*) into v_account_count
+    from iam.login_attempt a
+   where a.at > now() - p_window
+     and a.outcome = 'failure'
+     and coalesce(a.reason, '') <> 'throttled'
+     and a.login_name = lower(p_login_name)
+     and not exists (
+       select 1 from iam.login_attempt s
+        where s.login_name = lower(p_login_name)
+          and s.outcome = 'success'
+          and s.at > a.at
+     );
+
+  select count(*) into v_address_count
+    from iam.login_attempt a
+   where a.at > now() - p_window
+     and a.outcome = 'failure'
+     and coalesce(a.reason, '') <> 'throttled'
+     and a.client_ip = p_ip;
+
+  return v_account_count >= p_max_attempts
+      or v_address_count >= p_max_attempts;
+end;
 $$;
 
 create function auth.record_attempt(
@@ -76,6 +83,10 @@ declare
   v_user_id uuid;
   v_count int;
 begin
+  if p_login_name is not null then
+    perform pg_advisory_xact_lock(hashtext('login:' || lower(p_login_name)));
+  end if;
+
   insert into iam.login_attempt (login_name, client_ip, outcome, reason)
   values (lower(p_login_name), p_ip, p_outcome, p_reason);
 
@@ -95,7 +106,19 @@ begin
             and s.at > a.at
        );
 
-    if v_count = 5 then
+    if v_count >= 5 and not exists (
+      select 1
+        from audit_trail.event e
+       where e.event_type = 'auth.lockout'
+         and e.occurred_at > now() - interval '15 minutes'
+         and e.detail ->> 'login_name' = lower(p_login_name)
+         and not exists (
+           select 1 from iam.login_attempt s
+            where s.login_name = lower(p_login_name)
+              and s.outcome = 'success'
+              and s.at > e.occurred_at
+         )
+    ) then
       select id into v_user_id
         from iam.app_user
        where email = lower(p_login_name)
@@ -128,7 +151,6 @@ create function auth.step_up_status(
 )
 returns jsonb
 language plpgsql
-stable
 security definer
 set search_path = ''
 as $$
@@ -144,6 +166,8 @@ declare
   v_oldest_throttled timestamptz := null;
   v_retry_after int := 60;
 begin
+  perform pg_advisory_xact_lock(hashtext('step_up:' || coalesce(p_user_id, '')));
+
   select count(*), min(a.at)
     into v_user_count, v_user_oldest
     from iam.step_up_attempt a
@@ -204,6 +228,8 @@ security definer
 set search_path = ''
 as $$
 begin
+  perform pg_advisory_xact_lock(hashtext('step_up:' || coalesce(p_user_id, '')));
+
   if p_success then
     delete from iam.step_up_attempt
      where user_id = p_user_id

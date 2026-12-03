@@ -23,7 +23,9 @@ begin
   select u.id, u.entra_tenant_id, u.entra_object_id, u.display_name, u.email, u.status,
          exists (
            select 1 from iam.staff_position sp
-            where sp.user_id = u.id and upper(sp.valid) is null
+            where sp.user_id = u.id
+              and not isempty(sp.valid)
+              and upper_inf(sp.valid)
          ) as has_position
     from iam.app_user u
    where u.kind = 'internal'
@@ -235,7 +237,7 @@ declare
   v_id uuid;
   v_proposer uuid;
 begin
-  if not (private.is_worker_or_admin() or coalesce(private.active_role(), '') = 'int_hr') then
+  if not (private.is_worker_or_admin() or private.caller_role() = 'int_hr') then
     raise exception 'worker_or_admin_role_required' using errcode = '42501';
   end if;
 

@@ -33,7 +33,13 @@ describe('Card H-01: Tier-2 Audit Horizon Sealing, WORM Export & Compliance Veri
     wormStorage = new MemoryWormStorage()
 
     await adminPool.query('ALTER TABLE audit_trail.seal DISABLE TRIGGER seal_append_only')
+    await adminPool.query(
+      'ALTER TABLE audit_trail.seal_verification DISABLE TRIGGER seal_verification_append_only',
+    )
     await adminPool.query('DELETE FROM audit_trail.seal')
+    await adminPool.query(
+      'ALTER TABLE audit_trail.seal_verification ENABLE TRIGGER seal_verification_append_only',
+    )
     await adminPool.query('ALTER TABLE audit_trail.seal ENABLE TRIGGER seal_append_only')
     await adminPool.query(
       "DELETE FROM party.organization WHERE id >= 'e0000000-0000-0000-0000-000000000000' AND id <= 'e0000000-0000-0000-0000-ffffffffffff'",

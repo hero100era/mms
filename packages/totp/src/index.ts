@@ -23,8 +23,27 @@ export function base32Encode(bytes: Buffer): string {
   return out
 }
 
+const VALID_BASE32_MOD8 = new Set([0, 2, 4, 5, 7])
+
 export function base32Decode(text: string): Buffer {
-  let clean = text.toUpperCase().replace(/[\s=-]+/g, '')
+  let stripped = text.toUpperCase().replace(/[\s-]+/g, '')
+  if (stripped.length === 0) return Buffer.alloc(0)
+
+  let firstPad = stripped.indexOf('=')
+  let clean = stripped
+  if (firstPad >= 0) {
+    if (stripped.length % 8 !== 0) throw new Error('invalid base32')
+    let pad = stripped.slice(firstPad)
+    if (!/^=+$/.test(pad)) throw new Error('invalid base32')
+    clean = stripped.slice(0, firstPad)
+    let expectedPad = (8 - (clean.length % 8)) % 8
+    if (pad.length !== expectedPad || expectedPad === 0) throw new Error('invalid base32')
+  }
+
+  if (!VALID_BASE32_MOD8.has(clean.length % 8)) {
+    throw new Error('invalid base32')
+  }
+
   let bits = 0
   let value = 0
   let out: number[] = []
@@ -37,6 +56,9 @@ export function base32Decode(text: string): Buffer {
       out.push((value >>> (bits - 8)) & 255)
       bits -= 8
     }
+  }
+  if (bits > 0 && (value & ((1 << bits) - 1)) !== 0) {
+    throw new Error('invalid base32')
   }
   return Buffer.from(out)
 }
@@ -63,10 +85,42 @@ export function formatSecretForDisplay(secret: string): string {
 }
 
 export function totpCode(secret: Buffer, step: number): string {
+  if (!Number.isSafeInteger(step) || step < 0) {
+    throw new RangeError('TOTP step must be a non-negative safe integer')
+  }
   let counter = Buffer.alloc(8)
   counter.writeBigUInt64BE(BigInt(step))
   let mac = crypto.createHmac('sha1', secret).update(counter).digest()
   let offset = mac[mac.length - 1] & 15
   let binary = ((mac[offset] & 127) << 24) | ((mac[offset + 1] & 255) << 16) | ((mac[offset + 2] & 255) << 8) | (mac[offset + 3] & 255)
   return String(binary % 10 ** DIGITS).padStart(DIGITS, '0')
+}
+
+export function verifyTotpCode(
+  secret: Buffer,
+  code: string,
+  options?: { nowMs?: number; step?: number; window?: number },
+): boolean {
+  let normalized = code.trim()
+  if (!/^\d{6}$/.test(normalized)) return false
+  let baseStep =
+    options?.step ?? Math.floor((options?.nowMs ?? Date.now()) / 1000 / PERIOD_SECONDS)
+  if (!Number.isSafeInteger(baseStep) || baseStep < 0) {
+    throw new RangeError('TOTP step must be a non-negative safe integer')
+  }
+  let window = options?.window ?? 1
+  if (!Number.isSafeInteger(window) || window < 0) {
+    throw new RangeError('TOTP window must be a non-negative safe integer')
+  }
+  let providedBuf = Buffer.from(normalized, 'utf8')
+  let matched = false
+  for (let offset = -window; offset <= window; offset++) {
+    let candidateStep = baseStep + offset
+    if (candidateStep < 0) continue
+    let expectedBuf = Buffer.from(totpCode(secret, candidateStep), 'utf8')
+    if (crypto.timingSafeEqual(providedBuf, expectedBuf)) {
+      matched = true
+    }
+  }
+  return matched
 }

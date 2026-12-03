@@ -241,8 +241,20 @@ function publicOnlyJwk(extra: unknown, index: number): Record<string, unknown> {
   if (jwk.use !== undefined && jwk.use !== 'sig') {
     throw new Error(`MMS_JWT_ADDITIONAL_JWKS[${index}] must be a signing key`)
   }
+  if (jwk.kty !== 'EC') {
+    throw new Error(`MMS_JWT_ADDITIONAL_JWKS[${index}] must be an EC key`)
+  }
+  if (jwk.crv !== 'P-256') {
+    throw new Error(`MMS_JWT_ADDITIONAL_JWKS[${index}] must use curve P-256`)
+  }
   // BFF-owned fields are applied last so they cannot be overridden by the input.
-  return { ...jwk, alg: 'ES256', use: 'sig' }
+  let normalized = { ...jwk, alg: 'ES256', use: 'sig' }
+  try {
+    createPublicKey({ key: normalized as never, format: 'jwk' })
+  } catch {
+    throw new Error(`MMS_JWT_ADDITIONAL_JWKS[${index}] is not a valid EC P-256 public JWK`)
+  }
+  return normalized
 }
 
 let jwksCache: { fingerprint: string; value: { keys: Record<string, unknown>[] } } | undefined

@@ -507,9 +507,21 @@ create policy org_membership_ext_read on iam.org_membership
   for select to ext_user
   using (user_id = private.uid() and revoked_at is null and valid @> now());
 
-create policy org_membership_staff_read on iam.org_membership
-  for select to int_coordinator, int_sysadmin, int_compliance, int_manager
+create policy org_membership_admin_read on iam.org_membership
+  for select to int_sysadmin, int_compliance
   using (true);
+
+create policy org_membership_staff_read on iam.org_membership
+  for select to int_coordinator, int_manager
+  using (
+    (select s.is_global from private.my_scope() s)
+    or exists (
+      select 1
+        from party.organization o
+       where o.id = org_id
+         and o.responsible_office_unit_id = any (private.my_units())
+    )
+  );
 
 grant select on iam.org_membership to
   ext_user, int_coordinator, int_sysadmin, int_compliance, int_manager;

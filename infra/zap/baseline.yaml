@@ -4,7 +4,7 @@
 # the pages that require a session. Run it against a deployed instance, never against
 # production:
 #
-#   docker run --rm -v "$PWD/infra/zap:/zap/wrk:ro" -t ghcr.io/zaproxy/zap-stable \
+#   docker run --rm -v "$PWD/infra/zap:/zap/wrk:ro" -v "$PWD/zap-out:/zap/out" -t ghcr.io/zaproxy/zap-stable \
 #     zap.sh -cmd -autorun /zap/wrk/baseline.yaml
 #
 # The scan is a check, not a gate on its own: the report is reviewed by a human, and any
@@ -71,5 +71,5 @@ jobs:
   - type: report
     parameters:
       template: traditional-json-plus
-      reportDir: /zap/wrk/out
+      reportDir: /zap/out
       reportFile: mms-baseline

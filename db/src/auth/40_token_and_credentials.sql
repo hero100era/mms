@@ -11,6 +11,7 @@ as $$
 declare
   v_actor uuid;
   v_actor_role text;
+  v_actor_kind text;
   v_target iam.app_user;
   v_token text;
   v_expires timestamptz;
@@ -18,12 +19,26 @@ begin
   if p_purpose not in ('invite', 'password_reset') then
     raise exception 'unknown_token_purpose' using errcode = '22023';
   end if;
-  select user_id, active_role into v_actor, v_actor_role
-    from iam.session
-   where id = p_by_sid and revoked_at is null
-     and idle_expires_at > now() and expires_at > now();
+  select s.user_id, s.active_role, u.kind
+    into v_actor, v_actor_role, v_actor_kind
+    from iam.session s
+    join iam.app_user u on u.id = s.user_id
+   where s.id = p_by_sid
+     and s.revoked_at is null
+     and s.idle_expires_at > now()
+     and s.expires_at > now()
+     and u.status = 'active';
   if v_actor is null then
     raise exception 'session_not_found' using errcode = '42501';
+  end if;
+  if v_actor_kind = 'internal' and not exists (
+    select 1 from iam.role_assignment a
+     where a.user_id = v_actor
+       and a.db_role = v_actor_role
+       and a.revoked_at is null
+       and a.valid @> now()
+  ) then
+    raise exception 'insufficient_authority' using errcode = '42501';
   end if;
   select * into v_target from iam.app_user where id = p_target_user;
   if not found or v_target.status = 'deactivated' then
@@ -32,8 +47,12 @@ begin
   if v_actor <> p_target_user and v_actor_role not in ('int_coordinator', 'int_sysadmin') then
     raise exception 'insufficient_authority' using errcode = '42501';
   end if;
-  if p_purpose = 'invite' and v_target.kind <> 'external' then
-    raise exception 'invite_requires_external_user' using errcode = '42501';
+  if v_target.kind <> 'external' then
+    if p_purpose = 'invite' then
+      raise exception 'invite_requires_external_user' using errcode = '42501';
+    else
+      raise exception 'external_user_required' using errcode = '42501';
+    end if;
   end if;
   v_expires := case when p_purpose = 'invite' then now() + interval '72 hours' else now() + interval '30 minutes' end;
   v_token := encode(sha256(convert_to(
@@ -47,6 +66,12 @@ begin
      and expires_at > now();
   insert into iam.one_time_token (user_id, purpose, token_hash, expires_at, created_by)
   values (p_target_user, p_purpose, sha256(convert_to(v_token, 'UTF8')), v_expires, v_actor);
+  perform auth.log_event(
+    case when p_purpose = 'invite' then 'auth.invite.created' else 'auth.password.reset_requested' end,
+    'success',
+    p_target_user,
+    jsonb_build_object('issued_by', v_actor, 'purpose', p_purpose, 'expires_at', v_expires)
+  );
   return jsonb_build_object('token', v_token, 'expires_at', v_expires);
 end;
 $$;
@@ -100,11 +125,12 @@ begin
   end if;
 
   if p_client_ip is not null then
+    perform pg_advisory_xact_lock(hashtext('pwd_reset_ip:' || p_client_ip::text));
     select count(*) into v_recent_ip
       from audit_trail.event
      where event_type = 'auth.password.reset_requested'
        and occurred_at > now() - interval '15 minutes'
-       and client_ip = p_client_ip;
+       and (client_ip = p_client_ip or detail ->> 'client_ip' = p_client_ip::text);
     if v_recent_ip >= 20 then
       return;
     end if;
@@ -120,6 +146,7 @@ begin
     return;
   end if;
 
+  perform pg_advisory_xact_lock(hashtext('pwd_reset_user:' || v_user_id::text));
   select count(*) into v_recent_user
     from audit_trail.event
    where event_type = 'auth.password.reset_requested'
@@ -155,6 +182,15 @@ begin
     ),
     'pending'
   );
+
+  if p_client_ip is not null then
+    perform set_config(
+      'request.headers',
+      (coalesce(nullif(current_setting('request.headers', true), ''), '{}')::jsonb
+        || jsonb_build_object('x-client-ip', p_client_ip::text))::text,
+      true
+    );
+  end if;
 
   perform auth.log_event(
     'auth.password.reset_requested',
@@ -230,13 +266,19 @@ set search_path = ''
 as $$
 declare
   v_user uuid;
+  v_step_up timestamptz;
   v_status text;
   v_email text;
 begin
   if p_hash is null or length(p_hash) < 20 then
     raise exception 'invalid_password_hash' using errcode = '22023';
   end if;
-  select user_id into v_user
+  select user_id,
+         coalesce(
+           nullif(case when jsonb_typeof(data) = 'array' then data->0->>'stepUpAt' else data->>'stepUpAt' end, ''),
+           nullif(case when jsonb_typeof(data) = 'array' then data->0->'auth'->>'stepUpAt' else data->'auth'->>'stepUpAt' end, '')
+         )::timestamptz
+    into v_user, v_step_up
     from iam.session
    where id = p_sid
      and revoked_at is null
@@ -244,6 +286,9 @@ begin
      and expires_at > now();
   if v_user is null then
     raise exception 'session_not_found' using errcode = '42501';
+  end if;
+  if v_step_up is null or v_step_up < now() - interval '10 minutes' then
+    raise exception 'step_up_required' using errcode = '42501';
   end if;
   select status, email into v_status, v_email from iam.app_user where id = v_user and kind = 'external';
   if not found then

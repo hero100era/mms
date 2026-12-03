@@ -148,6 +148,9 @@ export function startSealSchedulers(): void {
   }
 
   schedulers = [verifyScheduler, reconcileScheduler, sealScheduler, ...(retentionScheduler ? [retentionScheduler] : [])]
+  for (let scheduler of schedulers) {
+    scheduler.start()
+  }
 }
 
 /**

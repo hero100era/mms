@@ -64,10 +64,10 @@ function getPasswordForRole(host: string, port: string, role: string, db: string
       if (parsed.password) return parsed.password
     } catch {}
   }
-  if (process.env.PGPASSWORD) return process.env.PGPASSWORD
   if (process.env.NODE_ENV === 'production' || process.env.APP_ENV === 'production') {
     return undefined
   }
+  if (process.env.PGPASSWORD) return process.env.PGPASSWORD
   try {
     let pgpass = path.join(os.homedir(), '.pgpass')
     if (fs.existsSync(pgpass)) {
@@ -140,10 +140,13 @@ export function resolveRoleDatabaseUrl(options: {
     let value = process.env[envVar]
     if (value) return value
   }
-  if (!options.allowBaseFallbackInProd && process.env.NODE_ENV === 'production') {
+  let isProduction = process.env.NODE_ENV === 'production' || process.env.APP_ENV === 'production'
+  if (!options.allowBaseFallbackInProd && isProduction) {
     throw new Error(options.missingProdMessage)
   }
-  let base = process.env.DATABASE_URL ?? (options.allowBaseFallbackInProd ? process.env.MMS_TEST_DATABASE_URL : undefined)
+  let base =
+    process.env.DATABASE_URL ??
+    (!isProduction && options.allowBaseFallbackInProd ? process.env.MMS_TEST_DATABASE_URL : undefined)
   if (!base) {
     throw new Error(options.missingBaseMessage)
   }

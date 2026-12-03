@@ -97,27 +97,31 @@ if (fs.existsSync(repeatable) && fs.readdirSync(repeatable).length > 0) {
 // Only function bodies are affected. A table column default such as
 // `sealed_by text not null default session_user` records the connection that
 // inserted the row and is unaffected by the definer switch, so it stays allowed.
-function functionEntries(sql: string): Array<{ name: string; header: string; body: string }> {
-  let entries: Array<{ name: string; header: string; body: string }> = []
+function functionEntries(
+  sql: string,
+): Array<{ name: string; header: string; body: string; footer: string }> {
+  let entries: Array<{ name: string; header: string; body: string; footer: string }> = []
   let match: RegExpExecArray | null
-  // The header runs from the opening parenthesis through `AS`, so it carries the
-  // SECURITY DEFINER and SET search_path clauses that the body does not contain.
+  // Attributes (SECURITY DEFINER, SET search_path = '') may appear either before AS
+  // or after the closing body delimiter before the statement semicolon.
   let dollarPattern =
-    /\bcreate\s+(?:or\s+replace\s+)?function\s+([a-zA-Z0-9_."]+)\s*(\([\s\S]*?\)\s+[\s\S]*?\bas\s+)(\$[A-Za-z_]*\$)([\s\S]*?)\3/gi
+    /\bcreate\s+(?:or\s+replace\s+)?function\s+([a-zA-Z0-9_."]+)\s*(\([\s\S]*?\)\s+[\s\S]*?\bas\s+)(\$[A-Za-z_]*\$)([\s\S]*?)\3([^;]*)/gi
   while ((match = dollarPattern.exec(sql)) !== null) {
     entries.push({
       name: match[1]!.replace(/"/g, '').toLowerCase(),
       header: match[2]!,
       body: match[4]!,
+      footer: match[5] ?? '',
     })
   }
   let singleQuotePattern =
-    /\bcreate\s+(?:or\s+replace\s+)?function\s+([a-zA-Z0-9_."]+)\s*(\([\s\S]*?\)\s+[\s\S]*?\bas\s+)'((?:''|[^'])*)'/gi
+    /\bcreate\s+(?:or\s+replace\s+)?function\s+([a-zA-Z0-9_."]+)\s*(\([\s\S]*?\)\s+[\s\S]*?\bas\s+)'((?:''|[^'])*)'([^;]*)/gi
   while ((match = singleQuotePattern.exec(sql)) !== null) {
     entries.push({
       name: match[1]!.replace(/"/g, '').toLowerCase(),
       header: match[2]!,
       body: match[3]!.replace(/''/g, "'"),
+      footer: match[4] ?? '',
     })
   }
   return entries
@@ -133,8 +137,9 @@ function checkFunctions(file: string): void {
   let migration = relative.match(/^db\/migrations\/([^/]+)\//)?.[1]
   let grandfatherCallerCheck = Boolean(migration && migration < PRE_ADR_CALLER_CHECK_CUTOFF)
   for (let entry of functionEntries(sql)) {
-    if (/security\s+definer/i.test(entry.header)) {
-      if (!/set\s+search_path\s*=\s*''/i.test(entry.header)) {
+    let attrs = `${entry.header}\n${entry.footer}`
+    if (/security\s+definer/i.test(attrs)) {
+      if (!/set\s+search_path\s*=\s*''/i.test(attrs)) {
         errors.push(`${relative} (${entry.name}) is SECURITY DEFINER without SET search_path = ''`)
       }
     }
@@ -147,7 +152,7 @@ function checkFunctions(file: string): void {
       errors.push(
         `${relative} (${entry.name}) uses ${match[1]} inside a function body; there it reports the definer, not the caller — use private.is_worker() or private.caller_role()`,
       )
-      break
+      continue
     }
   }
 }

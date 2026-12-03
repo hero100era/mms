@@ -6,6 +6,26 @@ import { csp } from 'remix/middleware/csp'
 // executable without any 'unsafe-inline' allowance for scripts.
 //
 // R1.3 of docs/plans/rectification-implementation-plan.md. See also docs/plans/review-baseline.md.
+function getFormActionOrigins(): string[] {
+  let origins = new Set<string>([
+    "'self'",
+    'https://login.microsoftonline.com',
+    'https://accounts.google.com',
+  ])
+  for (let raw of [process.env.MMS_ENTRA_AUTHORITY, process.env.MMS_GOOGLE_AUTHORITY]) {
+    if (!raw) continue
+    try {
+      let parsed = new URL(raw)
+      if (parsed.protocol === 'https:' || (parsed.protocol === 'http:' && process.env.NODE_ENV !== 'production')) {
+        origins.add(parsed.origin)
+      }
+    } catch {
+      // Ignore malformed authority URLs
+    }
+  }
+  return Array.from(origins)
+}
+
 export function contentSecurityPolicy() {
   return csp({
     policy({ nonce }) {
@@ -18,7 +38,7 @@ export function contentSecurityPolicy() {
         connectSrc: ["'self'"],
         objectSrc: ["'none'"],
         baseUri: ["'self'"],
-        formAction: ["'self'"],
+        formAction: getFormActionOrigins(),
         frameAncestors: ["'none'"],
         upgradeInsecureRequests: process.env.NODE_ENV === 'production',
       }
@@ -43,8 +63,8 @@ function isHttpsRequest(context: any): boolean {
     .split(',')
     .map((value: string) => value.trim().toLowerCase())
     .filter(Boolean)
-  if (parts.length === 0) return false
-  let trustedIndex = Math.max(0, parts.length - hops)
+  if (parts.length < hops) return false
+  let trustedIndex = parts.length - hops
   return parts[trustedIndex] === 'https'
 }
 

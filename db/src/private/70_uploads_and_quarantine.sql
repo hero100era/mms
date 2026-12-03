@@ -52,6 +52,9 @@ begin
   -- state the current claimant is working from. The fencing token
   -- (p_expected_attempts) catches the case where another worker already
   -- reclaimed the row and extended the lease deadline.
+  if private.is_worker() and v_version.scan_status <> 'scanning' then
+    raise exception 'scan_claim_required' using errcode = '22023';
+  end if;
   if p_expected_attempts is not null and v_version.scan_attempts <> p_expected_attempts then
     raise exception 'scan_claim_expired' using errcode = '22023';
   end if;
@@ -198,11 +201,13 @@ $$;
 -- Expired 'scanning' rows are reclaimable, which is what bounds a crashed
 -- worker's impact to one lease period instead of stranding the version.
 create function private.claim_quarantine_scan(p_version_id uuid)
-returns boolean
+returns integer
 language plpgsql
 security definer
 set search_path = ''
 as $$
+declare
+  v_attempts integer;
 begin
   if not private.is_worker_or_admin() then
     raise exception 'worker_or_admin_role_required' using errcode = '42501';
@@ -228,15 +233,21 @@ begin
        (v.scan_status = 'pending')
        or (v.scan_status = 'scanning' and v.scan_lease_expires_at < clock_timestamp() and v.scan_attempts < 5)
        or (v.scan_status = 'error' and v.scan_attempts < 5)
-     );
-  return found;
+     )
+   returning v.scan_attempts into v_attempts;
+
+  return v_attempts;
 end;
 $$;
 
 -- Release a claim when the scan could not even start (bad job payload, storage
 -- unreadable before any verdict): back to 'pending' for a later attempt unless
 -- the attempt budget is spent, in which case it parks in 'error' for attention.
-create function private.release_quarantine_scan_claim(p_version_id uuid, p_reason text)
+create function private.release_quarantine_scan_claim(
+  p_version_id uuid,
+  p_reason text,
+  p_expected_attempts integer
+)
 returns void
 language plpgsql
 security definer
@@ -247,16 +258,21 @@ begin
     raise exception 'worker_or_admin_role_required' using errcode = '42501';
   end if;
 
+  if p_expected_attempts is null then
+    raise exception 'expected_attempts_required' using errcode = '22023';
+  end if;
+
   update core.document_version
      set scan_status = case when scan_attempts >= 5 then 'error' else 'pending' end,
          scan_lease_expires_at = null
    where id = p_version_id
-     and scan_status = 'scanning';
+     and scan_status = 'scanning'
+     and scan_attempts = p_expected_attempts;
 
   if found and p_reason is not null and btrim(p_reason) <> '' then
     perform private.emit_event(
       'core.document.scan_claim_released', 'failure', 'document_version', p_version_id, null, null,
-      jsonb_build_object('reason', p_reason)
+      jsonb_build_object('reason', p_reason, 'scan_attempts', p_expected_attempts)
     );
   end if;
 end;
@@ -352,7 +368,7 @@ $$;
 
 revoke all on function private.document_version_record_scan(uuid, text, text, text, text, jsonb, int) from public;
 revoke all on function private.claim_quarantine_scan(uuid) from public;
-revoke all on function private.release_quarantine_scan_claim(uuid, text) from public;
+revoke all on function private.release_quarantine_scan_claim(uuid, text, integer) from public;
 revoke all on function private.scan_claim_lease() from public;
 revoke all on function private.list_pending_quarantine_scans(int) from public;
 revoke all on function private.get_quarantine_scan_target(uuid) from public;
@@ -363,7 +379,7 @@ revoke all on function private.record_malware_scan_run(text, bytea, bigint, text
 -- requires `scan_status = 'clean'` and `scanned_at is not null`.
 grant execute on function private.document_version_record_scan(uuid, text, text, text, text, jsonb, int) to worker, int_sysadmin;
 grant execute on function private.claim_quarantine_scan(uuid) to worker, int_sysadmin;
-grant execute on function private.release_quarantine_scan_claim(uuid, text) to worker, int_sysadmin;
+grant execute on function private.release_quarantine_scan_claim(uuid, text, integer) to worker, int_sysadmin;
 grant execute on function private.list_pending_quarantine_scans(int) to worker, int_sysadmin;
 grant execute on function private.get_quarantine_scan_target(uuid) to worker, int_sysadmin;
 grant execute on function private.record_malware_scan_run(text, bytea, bigint, text, text, text, text, text, text, jsonb, uuid, uuid) to worker, int_sysadmin;
@@ -468,7 +484,7 @@ begin
     upload_state, expires_at, created_by
   ) values (
     p_upload_id, p_entity_type, p_entity_id, p_doc_type, p_file_name, p_quarantine_path,
-    'prepared', p_expires_at, v_actor
+    'prepared', least(p_expires_at, now() + interval '1 hour'), v_actor
   );
 end;
 $$;
@@ -500,6 +516,7 @@ begin
          updated_by = coalesce(private.uid(), updated_by)
    where id = p_upload_id
      and upload_state = 'prepared'
+     and expires_at > clock_timestamp()
      and (private.is_worker() or created_by = private.uid());
 
   get diagnostics v_rows = row_count;
@@ -554,6 +571,7 @@ begin
          scanner_engine = p_engine,
          threat_name = p_threat,
          scanned_at = clock_timestamp(),
+         finalize_lease_expires_at = null,
          document_version_id = case when p_state = 'clean' then p_doc_version_id else null end,
          updated_at = clock_timestamp(),
          updated_by = coalesce(private.uid(), updated_by)
@@ -623,14 +641,19 @@ begin
           u.upload_state in ('uploaded', 'error')
           and u.created_at < clock_timestamp() - p_retention_interval
         )
-        -- 'finalizing' and 'pending_scan' are in flight: a slow request or a scanner
-        -- outage must not have its bytes deleted underneath it. A stuck one is an
-        -- alertable condition, not a silent purge.
+        or (
+          u.upload_state = 'finalizing'
+          and u.finalize_lease_expires_at is not null
+          and u.finalize_lease_expires_at < clock_timestamp()
+        )
+        -- Active 'finalizing' (within lease) and 'pending_scan' rows are in flight:
+        -- a slow request or scanner outage must not have its bytes deleted underneath it.
      for update skip locked
   ),
   updated as (
     update core.upload u
        set upload_state = 'abandoned',
+           finalize_lease_expires_at = null,
            updated_at = clock_timestamp(),
            updated_by = coalesce(private.uid(), (select created_by from expired where id = u.id))
       from expired e
@@ -659,7 +682,8 @@ begin
      set upload_state = 'error',
          updated_at = clock_timestamp()
    where id = p_upload_id
-     and upload_state = 'abandoned';
+     and upload_state = 'abandoned'
+     and sha256 is not null;
 end;
 $$;
 

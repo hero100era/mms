@@ -46,6 +46,7 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
   const compId = 'd0000000-0000-0000-0000-000000000046' // Helen Compliance (HO-COMP)
   const coordNgbId = 'd0000000-0000-0000-0000-000000000047' // Ned Coord (NGB Station)
   const mgrSzxId = 'd0000000-0000-0000-0000-000000000048' // Simon Mgr (SZX Station)
+  const sysadminId = 'd0000000-0000-0000-0000-000000000049' // Global Sysadmin
 
   let shaStationId: string
   let ngbStationId: string
@@ -62,6 +63,7 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
   let comp: TestUserSession
   let coordNgb: TestUserSession
   let mgrSzx: TestUserSession
+  let sysadmin: TestUserSession
 
   let createdRequestId: string
 
@@ -94,6 +96,7 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
       compId,
       coordNgbId,
       mgrSzxId,
+      sysadminId,
     ]
     await adminPool.query(`delete from iam.session where user_id = any($1::uuid[])`, [testUserIds])
     await adminPool.query(
@@ -166,7 +169,8 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
         ('${internShaId}', 'internal', 'Tim Intern Shanghai', 'tim.intern.s04@mms.example.com', 'active', now(), '11111111-1111-1111-1111-111111111111', '${internShaId}'),
         ('${compId}', 'internal', 'Helen Compliance', 'helen.comp.s04@mms.example.com', 'active', now(), '11111111-1111-1111-1111-111111111111', '${compId}'),
         ('${coordNgbId}', 'internal', 'Ned Coord Ningbo', 'ned.coord.s04@mms.example.com', 'active', now(), '11111111-1111-1111-1111-111111111111', '${coordNgbId}'),
-        ('${mgrSzxId}', 'internal', 'Simon Mgr Shenzhen', 'simon.mgr.s04@mms.example.com', 'active', now(), '11111111-1111-1111-1111-111111111111', '${mgrSzxId}')
+        ('${mgrSzxId}', 'internal', 'Simon Mgr Shenzhen', 'simon.mgr.s04@mms.example.com', 'active', now(), '11111111-1111-1111-1111-111111111111', '${mgrSzxId}'),
+        ('${sysadminId}', 'internal', 'Global Sysadmin', 'sysadmin.s04@mms.example.com', 'active', now(), '11111111-1111-1111-1111-111111111111', '${sysadminId}')
       on conflict (id) do update set status = 'active';
 
       insert into iam.org_membership (user_id, user_kind, org_id, member_role, granted_by) values
@@ -238,7 +242,8 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
       select '${compId}', 'internal', 'senior_compliance_officers', 'compliance', u.id, tstzrange(now() - interval '1 day', null), '00000000-0000-0000-0000-000000000001', 'fixture'
         from core.org_unit u where u.code = 'HO-COMP';
       insert into iam.role_assignment (user_id, user_kind, db_role, scope_type, source, granted_by, grant_reason) values
-        ('${compId}', 'internal', 'int_compliance', 'global', 'manual', '00000000-0000-0000-0000-000000000001', 'fixture');
+        ('${compId}', 'internal', 'int_compliance', 'global', 'manual', '00000000-0000-0000-0000-000000000001', 'fixture'),
+        ('${sysadminId}', 'internal', 'int_sysadmin', 'global', 'manual', '00000000-0000-0000-0000-000000000001', 'fixture');
     `)
 
     // Helper for sessions
@@ -284,6 +289,7 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
     comp = await createTestSession(compId, 'int_compliance', 'internal')
     coordNgb = await createTestSession(coordNgbId, 'int_coordinator', 'internal')
     mgrSzx = await createTestSession(mgrSzxId, 'int_manager', 'internal')
+    sysadmin = await createTestSession(sysadminId, 'int_sysadmin', 'internal')
   })
 
   after(async () => {
@@ -299,6 +305,7 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
         compId,
         coordNgbId,
         mgrSzxId,
+        sysadminId,
       ]
       await adminPool.query(`delete from iam.session where user_id = any($1::uuid[])`, [testUserIds])
       await adminPool.query(
@@ -1288,9 +1295,9 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
         new URL(routes.ships.setResponsibleOffice.href({ id: shipAId }), 'http://localhost'),
         {
           method: 'POST',
-          headers: { cookie: coordSha.cookie },
+          headers: { cookie: coordSzx.cookie },
           body: new URLSearchParams({
-            _csrf: coordSha.csrf,
+            _csrf: coordSzx.csrf,
             responsible_office_unit_id: szxStationId,
             reason: 'Assign Shenzhen Station as vessel responsible office',
           }),
@@ -1363,9 +1370,9 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
         new URL(routes.admin.organizations.setResponsibleOffice.href(), 'http://localhost'),
         {
           method: 'POST',
-          headers: { cookie: coordSha.cookie },
+          headers: { cookie: sysadmin.cookie },
           body: new URLSearchParams({
-            _csrf: coordSha.csrf,
+            _csrf: sysadmin.csrf,
             org_id: orgAId,
             responsible_office_unit_id: cnEastRoId,
             reason: 'Assign East China Regional Office for DOC and fallback routing',

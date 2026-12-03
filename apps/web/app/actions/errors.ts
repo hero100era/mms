@@ -97,6 +97,8 @@ const SQLSTATE_TO_DOMAIN_CODE: Record<string, DomainErrorCode> = {
   '23503': 'VALIDATION_FAILED',
   '22023': 'VALIDATION_FAILED',
   '22000': 'VALIDATION_FAILED',
+  '22007': 'VALIDATION_FAILED',
+  '22008': 'VALIDATION_FAILED',
   '22P02': 'VALIDATION_FAILED',
 }
 
@@ -198,10 +200,24 @@ export interface ProblemDetailsOptions {
 /**
  * Builds an RFC 9457 compliant Problem Details object from any error.
  */
+function redactProblemInstance(raw?: string): string | undefined {
+  if (!raw) return undefined
+  let pathname: string
+  try {
+    pathname = new URL(raw, 'http://localhost').pathname
+  } catch {
+    pathname = raw.split('?')[0]?.split('#')[0] ?? raw
+  }
+  return pathname
+    .replace(/(\/reset-password\/)[^/]+/gi, '$1[redacted]')
+    .replace(/(\/invite\/)[^/]+/gi, '$1[redacted]')
+}
+
 export function toProblemDetails(
   error: unknown,
   options?: ProblemDetailsOptions,
 ): ProblemDetails {
+  let instance = redactProblemInstance(options?.instance)
   if (error instanceof ValidationError) {
     let meta = DOMAIN_ERROR_METADATA.VALIDATION_FAILED
     let correlationId = options?.correlationId
@@ -212,7 +228,7 @@ export function toProblemDetails(
       status: options?.status ?? meta.status,
       detail: options?.detail ?? options?.fallbackMessage ?? 'The submitted data failed validation.',
       code: 'VALIDATION_FAILED',
-      instance: options?.instance,
+      instance,
       correlationId,
       requestId: correlationId,
       errors: fieldErrors,
@@ -236,7 +252,7 @@ export function toProblemDetails(
     status: options?.status ?? meta.status,
     detail,
     code: domainCode,
-    instance: options?.instance,
+    instance,
     correlationId,
     requestId: correlationId,
     error: (options?.extra?.error as string) ?? domainCode.toLowerCase(),
@@ -353,16 +369,9 @@ export function classifyActionError(error: unknown): ActionErrorKind {
  * which turned a duplicate (409) or a denied role (403) into a validation error.
  */
 export function actionStatusFor(error: unknown, fallback = 422): number {
-  switch (classifyActionError(error)) {
-    case 'bad_request':
-      return 400
-    case 'privilege':
-      return 403
-    case 'not_found':
-      return 404
-    case 'conflict':
-      return 409
-    default:
-      return fallback
+  let domainCode = toDomainErrorCode(error)
+  if (domainCode === 'INTERNAL_ERROR') {
+    return fallback
   }
+  return domainCodeToStatus(domainCode)
 }

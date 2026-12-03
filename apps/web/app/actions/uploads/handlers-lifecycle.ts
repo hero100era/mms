@@ -193,7 +193,7 @@ export async function handleQuarantine(context: AnyRequestContext): Promise<Resp
       uploadId,
       sha256Hex: streamResult.sha256Hex,
       byteSize: streamResult.byteSize,
-      mimeType: contentType,
+      mimeType: streamResult.mimeType,
     })
   } catch (markErr) {
     // prepared -> uploaded happens once. A second PUT for the same upload id therefore

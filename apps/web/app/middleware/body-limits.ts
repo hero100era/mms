@@ -5,6 +5,16 @@ import { actionProblemResponse } from '../actions/errors.ts'
 export const MAX_JSON_BODY_BYTES = 1 * 1024 * 1024 // 1 MiB
 export const MAX_FORM_BODY_BYTES = 2 * 1024 * 1024 // 2 MiB
 
+export class PayloadTooLargeError extends Error {
+  readonly status = 413
+  readonly code = 'PAYLOAD_TOO_LARGE'
+
+  constructor(message = 'Request body exceeds maximum allowed size') {
+    super(message)
+    this.name = 'PayloadTooLargeError'
+  }
+}
+
 /**
  * Middleware that rejects requests exceeding maximum request-body limits.
  * Quarantine uploads are exempted here because they use category-specific upload limits (up to 100 MiB).
@@ -33,7 +43,7 @@ export function bodyLimits(): Middleware {
           })
         }
         if (contentLength > maxAllowed) {
-          let err = new Error(`Request body exceeds maximum size of ${maxAllowed} bytes`)
+          let err = new PayloadTooLargeError(`Request body exceeds maximum size of ${maxAllowed} bytes`)
           return actionProblemResponse(context, err, {
             status: 413,
             code: 'PAYLOAD_TOO_LARGE',
@@ -50,9 +60,7 @@ export function bodyLimits(): Middleware {
           transform(chunk, controller) {
             received += chunk.byteLength
             if (received > maxAllowed) {
-              let err = new Error(`Request body exceeds maximum size of ${maxAllowed} bytes`) as Error & { status?: number }
-              err.status = 413
-              controller.error(err)
+              controller.error(new PayloadTooLargeError(`Request body exceeds maximum size of ${maxAllowed} bytes`))
               return
             }
             controller.enqueue(chunk)
@@ -74,13 +82,16 @@ export function bodyLimits(): Middleware {
     } catch (err: any) {
       let causes = [err, err?.cause, (err?.cause as any)?.cause].filter(Boolean)
       let isPayloadTooLarge = causes.some((e: any) => {
-        let msg = (e?.message || '').toLowerCase()
+        if (e instanceof PayloadTooLargeError || e?.status === 413 || e?.code === 'PAYLOAD_TOO_LARGE') {
+          return true
+        }
+        let name = typeof e?.name === 'string' ? e.name : ''
+        let msg = typeof e?.message === 'string' ? e.message.toLowerCase() : ''
         return (
-          e?.status === 413 ||
-          msg.includes('exceeds maximum') ||
+          name === 'MaxPartSizeExceededError' ||
+          name === 'MaxFilesExceededError' ||
           msg.includes('total size exceeds') ||
           msg.includes('file size exceeds') ||
-          msg.includes('payload too large') ||
           msg.includes('maxtotalsize')
         )
       })

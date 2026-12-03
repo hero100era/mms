@@ -170,7 +170,10 @@ begin
      set revoked_at = now(),
          revoked_by = p_user_id,
          revoke_reason = btrim(p_reason),
-         valid = tstzrange(lower(valid), least(now(), upper(valid)), '[)')
+         valid = case
+           when isempty(valid) or lower(valid) >= least(now(), upper(valid)) then 'empty'::tstzrange
+           else tstzrange(lower(valid), least(now(), upper(valid)), '[)')
+         end
    where user_id = p_user_id
      and source = 'break_glass'
      and revoked_at is null;

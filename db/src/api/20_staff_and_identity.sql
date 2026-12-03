@@ -146,10 +146,15 @@ begin
     into v_old_position_id, v_old_title, v_old_unit, v_old_lower
     from iam.staff_position p
    where p.user_id = p_user_id
-     and (p.valid @> v_valid_from or upper(p.valid) is null)
+     and not isempty(p.valid)
+     and (p.valid @> v_valid_from or upper_inf(p.valid))
    order by lower(p.valid) desc
    limit 1
    for update;
+
+  if v_old_unit is not null then
+    perform private.assert_in_scope(v_old_unit);
+  end if;
 
   if v_old_position_id is not null and v_valid_from < v_old_lower then
     raise exception 'valid_from_precedes_current_position' using errcode = '22023';
@@ -323,8 +328,18 @@ begin
   perform private.assert_role_eligible(p_user_id, p_db_role);
   perform private.set_change_context(p_reason);
 
-  -- R2.5: lock the subject user before opening a new assignment period.
-  perform 1 from iam.app_user where id = p_user_id for update;
+  -- R2.5 / H6: lock the subject user, requiring an active internal non-break-glass account.
+  perform 1 from iam.app_user
+   where id = p_user_id
+     and status = 'active'
+     and kind = 'internal'
+     for update;
+  if not found then
+    raise exception 'internal_active_user_not_found' using errcode = '42501';
+  end if;
+  if exists (select 1 from iam.break_glass_account b where b.user_id = p_user_id) then
+    raise exception 'break_glass_cannot_receive_manual_assignment' using errcode = '42501';
+  end if;
 
   insert into iam.role_assignment
     (user_id, user_kind, db_role, scope_type, scope_unit_id, source, granted_by, grant_reason)
@@ -428,7 +443,7 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_role text := coalesce(private.active_role(), '');
+  v_role text := private.caller_role();
   v_reason text := coalesce(nullif(btrim(p_reason), ''), 'Updated company responsible office');
   v_org party.organization;
 begin
@@ -436,13 +451,18 @@ begin
     raise exception 'insufficient_privilege' using errcode = '42501';
   end if;
   perform private.assert_not_break_glass('party.organization.responsible_office.set');
-  if v_role <> 'int_sysadmin' then
+  if not private.is_sysadmin() then
     perform private.assert_authority('party.organization.responsible_office.set');
   end if;
 
   select * into v_org from party.organization where id = p_org_id for update;
   if not found then
     raise exception 'organization_not_found' using errcode = 'P0002';
+  end if;
+
+  if not private.is_sysadmin() then
+    perform private.assert_in_scope(v_org.responsible_office_unit_id);
+    perform private.assert_in_scope(p_responsible_office_unit_id);
   end if;
 
   if p_responsible_office_unit_id is not null and not exists (
@@ -1011,7 +1031,7 @@ declare
   v_token text;
   v_expires timestamptz;
 begin
-  if coalesce(private.claim('role'), '') = 'int_sysadmin' then
+  if private.is_sysadmin() then
     null;
   else
     perform private.assert_authority('iam.external_user.create');
@@ -1067,7 +1087,7 @@ begin
     jsonb_build_object('email', lower(p_email), 'kind', 'external')
   );
 
-  if coalesce(private.claim('role'), '') <> 'int_sysadmin' then
+  if not private.is_sysadmin() then
     perform private.assert_authority('iam.external_user.create');
   end if;
   perform private.set_change_context(p_reason);
@@ -1094,7 +1114,7 @@ declare
   v_token text;
   v_expires timestamptz;
 begin
-  if coalesce(private.claim('role'), '') = 'int_sysadmin' then
+  if private.is_sysadmin() then
     null;
   else
     perform private.assert_authority('iam.external_user.create');
@@ -1106,6 +1126,29 @@ begin
   select * into v_user from iam.app_user where id = p_user_id and kind = 'external' for update;
   if not found then
     raise exception 'external_user_not_found';
+  end if;
+  if not private.is_sysadmin() then
+    if not (
+      coalesce((select s.is_global from private.my_scope() s), false)
+      or v_user.created_by = private.uid()
+      or exists (
+        select 1
+          from iam.org_membership m
+          join party.organization o on o.id = m.org_id
+         where m.user_id = v_user.id
+           and m.revoked_at is null
+           and m.valid @> now()
+           and (
+             o.responsible_office_unit_id = any (private.my_units())
+             or o.responsible_office_unit_id = any (private.my_offices())
+           )
+      )
+    ) then
+      perform private.emit_event(
+        'authz.denied.out_of_scope', 'denied', 'app_user', p_user_id, null, null,
+        jsonb_build_object('role', private.caller_role()));
+      raise exception 'out_of_scope' using errcode = '42501';
+    end if;
   end if;
   if v_user.status = 'deactivated' then
     raise exception 'user_deactivated';
@@ -1161,9 +1204,9 @@ as $$
    where u.kind = 'external'
      and (
        private.caller_role() in ('mms_owner', 'migrator', 'postgres')
-       or coalesce(private.active_role(), '') = 'int_sysadmin'
+       or private.caller_role() = 'int_sysadmin'
        or (
-         coalesce(private.active_role(), '') = 'int_coordinator'
+         private.caller_role() = 'int_coordinator'
          and (
            u.created_by = private.uid()
            or exists (

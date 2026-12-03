@@ -120,6 +120,10 @@ export function entraTenantId(): string {
   return config().tenantId
 }
 
+function baseEntraAuthority(authority: string): string {
+  return authority.replace(/\/v2\.0\/?$/, '').replace(/\/+$/, '')
+}
+
 export function entraLogoutUrl(postLogoutRedirectUri?: string): string {
   let c = config()
   let base = getAppBaseUrl()
@@ -129,17 +133,19 @@ export function entraLogoutUrl(postLogoutRedirectUri?: string): string {
   if (parsedUri.origin !== new URL(base).origin) {
     parsedUri = new URL(parsedUri.pathname + parsedUri.search, base)
   }
-  let url = new URL(`${c.authority}/oauth2/v2.0/logout`)
+  let baseAuthority = baseEntraAuthority(c.authority)
+  let url = new URL(`${baseAuthority}/oauth2/v2.0/logout`)
   url.searchParams.set('post_logout_redirect_uri', parsedUri.toString())
   return url.toString()
 }
 
 function entraEndpoints(c: OidcConfig): OidcEndpoints {
+  let baseAuthority = baseEntraAuthority(c.authority)
   return {
-    authorizationUrl: `${c.authority}/oauth2/v2.0/authorize`,
-    tokenUrl: `${c.authority}/oauth2/v2.0/token`,
-    jwksUrls: [`${c.authority}/discovery/v2.0/keys`],
-    acceptedIssuers: [c.authority],
+    authorizationUrl: `${baseAuthority}/oauth2/v2.0/authorize`,
+    tokenUrl: `${baseAuthority}/oauth2/v2.0/token`,
+    jwksUrls: [`${baseAuthority}/discovery/v2.0/keys`],
+    acceptedIssuers: Array.from(new Set([`${baseAuthority}/v2.0`, c.authority])),
   }
 }
 
@@ -166,15 +172,16 @@ const client = createOidcClient<EntraClaims, 'microsoft'>({
       // authority or the v2.0 issuer for the tenant named in the token. A
       // token may not assert an arbitrary issuer while carrying a different
       // tid (tenant-confusion). See R1.5 of docs/plans/rectification-implementation-plan.md.
-      let issuerOk = claims.iss === c.authority
+      let baseAuthority = baseEntraAuthority(c.authority)
+      let issuerOk = claims.iss === `${baseAuthority}/v2.0` || claims.iss === c.authority
       if (!issuerOk && typeof claims.iss === 'string') {
         try {
-          let expectedOrigin = new URL(c.authority).origin
+          let expectedOrigin = new URL(baseAuthority).origin
           let parsedIss = new URL(claims.iss)
           issuerOk =
             parsedIss.protocol === 'https:' &&
             (parsedIss.origin === expectedOrigin || parsedIss.origin === 'https://login.microsoftonline.com') &&
-            parsedIss.pathname === `/${claims.tid}/v2.0`
+            parsedIss.pathname.toLowerCase() === `/${claims.tid.toLowerCase()}/v2.0`
         } catch {
           issuerOk = false
         }
@@ -182,7 +189,7 @@ const client = createOidcClient<EntraClaims, 'microsoft'>({
       if (!issuerOk) throw new Error('id_token_issuer')
       return
     }
-    if (claims.tid !== c.tenantId) {
+    if (!c.tenantId || claims.tid.toLowerCase() !== c.tenantId.toLowerCase()) {
       throw new Error('id_token_tenant')
     }
   },

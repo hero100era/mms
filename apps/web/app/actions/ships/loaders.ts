@@ -42,9 +42,9 @@ export async function loadShipsList(
   if (filters.status !== 'all') params.status = `eq.${filters.status}`
   if (filters.typeIacs !== 'all') params.type_iacs = `eq.${filters.typeIacs}`
   if (filters.q) {
-    // PostgREST's `or` takes one predicate expression; escape commas and parentheses
-    // in the user's term so it cannot alter the structure of the filter.
-    let term = filters.q.replace(/[(),\\.]/g, ' ').trim()
+    // PostgREST's `or` takes one predicate expression; strip delimiters, quotes,
+    // and wildcards so the user's term cannot alter filter structure or trigger full scans.
+    let term = filters.q.replace(/[(),\\."*_%]/g, ' ').trim()
     if (term) {
       params.or = `(name.ilike.*${term}*,imo_number.ilike.*${term}*,call_sign.ilike.*${term}*,mmsi_number.ilike.*${term}*,port_of_registry.ilike.*${term}*)`
     }
@@ -53,8 +53,11 @@ export async function loadShipsList(
   // The type dropdown is reference data, not a summary of the current page. Read the
   // catalogue view instead of deriving it from whichever ships happen to be returned.
   let [ships, typeRows] = await Promise.all([
-    client.select('ships', params),
-    client.select('vessel_types_iacs', { order: 'code.asc' }),
+    client.select('ships', params).catch((err) => {
+      console.error('loadShipsList query failed:', err)
+      return []
+    }),
+    client.select('vessel_types_iacs', { order: 'code.asc' }).catch(() => []),
   ])
   let availableTypes = (typeRows ?? []).map((t) => ({ code: t.code, name: t.name }))
   return { ships: ships ?? [], availableTypes }

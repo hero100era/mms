@@ -35,16 +35,18 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
 
   const userAId = 'e1000000-0000-0000-0000-000000000031'
   const surveyorId = 'e1000000-0000-0000-0000-000000000041'
+  const fleetMgrId = 'e1000000-0000-0000-0000-000000000042'
 
   let userA: TestUserSession
   let surveyor: TestUserSession
+  let fleetMgr: TestUserSession
 
   before(async () => {
     ensureTestJwtKey(import.meta.url)
 
     adminPool = new Pool({ connectionString: adminUrl })
 
-    let testUserIds = [userAId, surveyorId]
+    let testUserIds = [userAId, surveyorId, fleetMgrId]
     await adminPool.query(`delete from iam.session where user_id = any($1::uuid[])`, [testUserIds])
     await adminPool.query(
       `delete from iam.role_assignment where user_id = any($1::uuid[]) or granted_by = any($1::uuid[])`,
@@ -124,7 +126,8 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
     await adminPool.query(`
       insert into iam.app_user (id, kind, display_name, email, status, email_verified_at, entra_tenant_id, entra_object_id) values
         ('${userAId}', 'external', 'ShipTest External User', 'shiptest.ext@example.com', 'active', now(), null, null),
-        ('${surveyorId}', 'internal', 'ShipTest Internal Surveyor', 'shiptest.surv@mms.example.com', 'active', now(), '11111111-1111-1111-1111-111111111111', '${surveyorId}')
+        ('${surveyorId}', 'internal', 'ShipTest Internal Surveyor', 'shiptest.surv@mms.example.com', 'active', now(), '11111111-1111-1111-1111-111111111111', '${surveyorId}'),
+        ('${fleetMgrId}', 'internal', 'ShipTest Global Manager', 'shiptest.mgr@mms.example.com', 'active', now(), '11111111-1111-1111-1111-111111111111', '${fleetMgrId}')
       on conflict (id) do update set status = 'active';
 
       insert into iam.org_membership (user_id, user_kind, org_id, member_role, granted_by) values
@@ -134,9 +137,14 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
       insert into iam.staff_position (user_id, user_kind, job_title_code, job_family, unit_id, valid, set_by, reason)
       select '${surveyorId}', 'internal', 'senior_surveyors', 'survey', u.id, tstzrange(now() - interval '1 day', null), '00000000-0000-0000-0000-000000000001', 'fixture'
         from core.org_unit u where u.code = 'SHA';
+      insert into iam.staff_position (user_id, user_kind, job_title_code, job_family, unit_id, valid, set_by, reason)
+      select '${fleetMgrId}', 'internal', 'managers', 'management', u.id, tstzrange(now() - interval '1 day', null), '00000000-0000-0000-0000-000000000001', 'fixture'
+        from core.org_unit u where u.code = 'SHA';
       insert into iam.role_assignment (user_id, user_kind, db_role, scope_type, scope_unit_id, source, granted_by, grant_reason)
       select '${surveyorId}', 'internal', 'int_surveyor', 'unit', u.id, 'manual', '00000000-0000-0000-0000-000000000001', 'fixture'
         from core.org_unit u where u.code = 'SHA';
+      insert into iam.role_assignment (user_id, user_kind, db_role, scope_type, source, granted_by, grant_reason) values
+        ('${fleetMgrId}', 'internal', 'int_manager', 'global', 'manual', '00000000-0000-0000-0000-000000000001', 'fixture');
     `)
 
     async function createSession(userId: string, role: string, kind: 'internal' | 'external'): Promise<TestUserSession> {
@@ -158,10 +166,11 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
 
     userA = await createSession(userAId, 'ext_user', 'external')
     surveyor = await createSession(surveyorId, 'int_surveyor', 'internal')
+    fleetMgr = await createSession(fleetMgrId, 'int_manager', 'internal')
   })
 
   after(async () => {
-    let testUserIds = [userAId, surveyorId]
+    let testUserIds = [userAId, surveyorId, fleetMgrId]
     await adminPool.query(`delete from iam.session where user_id = any($1::uuid[])`, [testUserIds])
     await adminPool.query(
       `delete from iam.role_assignment where user_id = any($1::uuid[]) or granted_by = any($1::uuid[])`,
@@ -557,7 +566,7 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
     assert.ok(newHtml.includes('Republic of Panama'), 'Lists flag lookup options')
     assert.ok(!/\sstyle\s*=/i.test(newHtml), 'Rendered /ships/new HTML must not contain inline style attributes')
 
-    // 4. Invalid IMO returns 400 and preserves entered fields
+    // 4. Invalid IMO returns 422 and preserves entered fields
     let badRes = await router.fetch(new URL(routes.ships.create.href(), 'http://localhost'), {
       method: 'POST',
       headers: {
@@ -571,7 +580,7 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
         flag_code: 'SG',
       }),
     })
-    assert.equal(badRes.status, 400)
+    assert.equal(badRes.status, 422)
     let badHtml = await badRes.text()
     assert.ok(badHtml.includes('IMO number must be exactly 7 digits.'))
     assert.ok(badHtml.includes('MV Bad IMO Preserve'), 'Preserves vessel name after validation failure')
@@ -580,9 +589,10 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
     let unitRows = await adminPool.query<{ id: string; code: string }>(
       `select id, code from core.org_unit where code in ('SHA', 'SZX', 'CN-EAST-RO')`,
     )
+    let shaUnitId = unitRows.rows.find((r) => r.code === 'SHA')?.id ?? ''
     let szxUnitId = unitRows.rows.find((r) => r.code === 'SZX')?.id ?? ''
     let eastRoUnitId = unitRows.rows.find((r) => r.code === 'CN-EAST-RO')?.id ?? ''
-    assert.ok(szxUnitId && eastRoUnitId, 'Expected SZX and CN-EAST-RO org units')
+    assert.ok(shaUnitId && szxUnitId && eastRoUnitId, 'Expected SHA, SZX and CN-EAST-RO org units')
 
     let multiPartyBody = new URLSearchParams({
       _csrf: 'csrf-' + surveyorId,
@@ -600,14 +610,14 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
       deadweight: '82000',
       build_year: '2025',
       port_of_registry: 'Singapore',
-      responsible_office_unit_id: eastRoUnitId,
+      responsible_office_unit_id: shaUnitId,
     })
     multiPartyBody.append('party_org_id', orgAId)
     multiPartyBody.append('party_role', 'registered_owner')
     multiPartyBody.append('party_org_id', orgBId)
     multiPartyBody.append('party_role', 'doc_company')
 
-    // Rejects duplicate (org_id, party_role) pair with 400 preserving selections
+    // Rejects duplicate (org_id, party_role) pair with 422 preserving selections
     let dupPartyBody = new URLSearchParams(multiPartyBody)
     dupPartyBody.append('party_org_id', orgAId)
     dupPartyBody.append('party_role', 'registered_owner')
@@ -619,7 +629,7 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
       },
       body: dupPartyBody,
     })
-    assert.equal(dupPartyRes.status, 400)
+    assert.equal(dupPartyRes.status, 422)
     let dupPartyHtml = await dupPartyRes.text()
     assert.ok(dupPartyHtml.includes('only be added once'))
 
@@ -649,10 +659,11 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
     assert.ok(survCreatedHtml.includes('ShipTest Maritime Ltd'))
     assert.ok(survCreatedHtml.includes('ShipTest Rival Shipping'))
     assert.ok(survCreatedHtml.includes('DOC Company'))
-    assert.ok(survCreatedHtml.includes('East China Regional Office'), 'Displays vessel responsible office on detail page')
+    assert.ok(survCreatedHtml.includes('Shanghai Station'), 'Displays vessel responsible office on detail page')
 
-    // 6b. Update vessel responsible office from /ships/:id
-    let updateOfficeRes = await router.fetch(
+    // 6b. Out-of-scope station reassignment is denied for SHA-scoped surveyor (403);
+    // global sysadmin can reassign responsible office across stations.
+    let deniedOfficeRes = await router.fetch(
       new URL(routes.ships.setResponsibleOffice.href({ id: createdShipId }), 'http://localhost'),
       {
         method: 'POST',
@@ -662,6 +673,23 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
         },
         body: new URLSearchParams({
           _csrf: 'csrf-' + surveyorId,
+          responsible_office_unit_id: szxUnitId,
+          reason: 'Out-of-scope station reassignment attempt',
+        }),
+      },
+    )
+    assert.equal(deniedOfficeRes.status, 403)
+
+    let updateOfficeRes = await router.fetch(
+      new URL(routes.ships.setResponsibleOffice.href({ id: createdShipId }), 'http://localhost'),
+      {
+        method: 'POST',
+        headers: {
+          cookie: fleetMgr.cookie,
+          'content-type': 'application/x-www-form-urlencoded',
+        },
+        body: new URLSearchParams({
+          _csrf: 'csrf-' + fleetMgrId,
           responsible_office_unit_id: szxUnitId,
           reason: 'Reassigned responsible office to Shenzhen Station',
         }),

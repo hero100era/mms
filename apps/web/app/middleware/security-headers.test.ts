@@ -50,7 +50,25 @@ describe('R1.3 content security policy', () => {
     assert.deepEqual(policy.get('default-src'), ["'self'"])
     assert.deepEqual(policy.get('object-src'), ["'none'"])
     assert.deepEqual(policy.get('base-uri'), ["'self'"])
-    assert.deepEqual(policy.get('form-action'), ["'self'"])
+    let formAction = policy.get('form-action') ?? []
+    assert.ok(formAction.includes("'self'"), 'form-action must allow self')
+    assert.ok(
+      formAction.includes('https://login.microsoftonline.com'),
+      'form-action must allow Microsoft Entra OAuth redirects',
+    )
+    assert.ok(
+      formAction.includes('https://accounts.google.com'),
+      'form-action must allow Google OAuth redirects',
+    )
+    for (let origin of formAction) {
+      assert.ok(
+        origin === "'self'" ||
+          origin.startsWith('https://') ||
+          origin.startsWith('http://127.0.0.1') ||
+          origin.startsWith('http://localhost'),
+        `unexpected form-action origin: ${origin}`,
+      )
+    }
     assert.deepEqual(policy.get('frame-ancestors'), ["'none'"])
     assert.deepEqual(policy.get('img-src'), ["'self'"])
     assert.deepEqual(policy.get('font-src'), ["'self'"])
@@ -71,7 +89,14 @@ describe('R1.3 content security policy', () => {
     assert.ok(!scriptSrc.includes("'unsafe-inline'"), 'script-src must not allow unsafe-inline')
     assert.ok(!styleSrc.includes("'unsafe-inline'"), 'style-src must not allow unsafe-inline')
     assert.ok(!header.includes('*'), 'no wildcard source may be used')
-    assert.ok(!/\bdata:\s*text\/|\bhttps?:\/\//.test(header), 'no external origin may be allowed')
+    let nonFormActionDirectives = Array.from(policy.entries())
+      .filter(([name]) => name !== 'form-action')
+      .map(([name, values]) => `${name} ${values.join(' ')}`)
+      .join('; ')
+    assert.ok(
+      !/\bdata:\s*text\/|\bhttps?:\/\//.test(nonFormActionDirectives),
+      'no external origin may be allowed outside OAuth form-action redirects',
+    )
 
     // The nonce in the header is the one the renderer stamped on generated
     // import maps and CSS mixin <style> elements.

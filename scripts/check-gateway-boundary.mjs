@@ -2,6 +2,12 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
 const root = 'apps/web/app'
+const ROLE_POOL_ALLOWLIST = [
+  'apps/web/app/db/',
+  'apps/web/app/jobs/',
+  'apps/web/app/audit_trail/',
+  'apps/web/app/auth/',
+]
 const offenders = []
 function walk(dir) {
   for (let entry of readdirSync(dir)) {
@@ -32,14 +38,9 @@ function walk(dir) {
     if (importsSealer && !path.startsWith('apps/web/app/audit_trail/') && !path.endsWith('.test.ts')) {
       offenders.push(`sealer-client in ${path}`)
     }
-    if (
-      (path.startsWith('apps/web/app/actions/') || path.startsWith('apps/web/app/middleware/')) &&
-      !path.endsWith('.test.ts') &&
-      !path.endsWith('-test-helper.ts')
-    ) {
-      if (/oauth-test-helper/.test(text)) {
-        offenders.push(`oauth-test-helper in ${path}`)
-      }
+    let isTestFile = path.endsWith('.test.ts') || path.endsWith('-test-helper.ts')
+    let isRolePoolAllowed = ROLE_POOL_ALLOWLIST.some((prefix) => path.startsWith(prefix))
+    if (!isTestFile && !isRolePoolAllowed) {
       let importsRolePool =
         /(?:from\s+|import\s*\(\s*)['"][^'"]*db\/role-pool(\.ts)?['"]/.test(text)
       if (importsRolePool) {
@@ -49,6 +50,14 @@ function walk(dir) {
         /(?:from\s+|import\s*\(\s*)['"]pg['"]/.test(text)
       if (importsPg) {
         offenders.push(`direct pg in ${path}`)
+      }
+    }
+    if (
+      (path.startsWith('apps/web/app/actions/') || path.startsWith('apps/web/app/middleware/')) &&
+      !isTestFile
+    ) {
+      if (/oauth-test-helper/.test(text)) {
+        offenders.push(`oauth-test-helper in ${path}`)
       }
       let importsUploadRepo =
         /(?:from\s+|import\s*\(\s*)['"][^'"]*upload-repository(\.ts)?['"]/.test(text)

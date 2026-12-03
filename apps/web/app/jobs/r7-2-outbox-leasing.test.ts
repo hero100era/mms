@@ -90,7 +90,7 @@ describe('Phase R7.2: Durable outbox leasing, heartbeat, and dead-letter state m
     `)
     let jobId = insert.rows[0]!.id
 
-    await heartbeatJob(jobId, 300)
+    await heartbeatJob(jobId, 300, 'worker-beta')
 
     let row = (
       await adminPool.query<{ lease_remaining_secs: number }>(

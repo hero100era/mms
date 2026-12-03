@@ -28,6 +28,7 @@ export type OidcClaims = OIDCAuthProfile & {
   exp?: number
   nbf?: number
   iat?: number
+  auth_time?: number
 }
 
 /** Everything the shared protocol logic needs from a provider's settings. */
@@ -293,7 +294,10 @@ export function createOidcClient<Claims extends OidcClaims, Name extends string>
         return {
           provider: spec.name,
           account: { provider: spec.name, providerAccountId: spec.accountId(claims) },
-          profile: claims,
+          profile: {
+            ...claims,
+            ...(typeof claims.auth_time === 'number' ? { auth_time: claims.auth_time } : {}),
+          },
           tokens,
         }
       },

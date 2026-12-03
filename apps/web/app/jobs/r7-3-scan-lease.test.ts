@@ -65,8 +65,23 @@ describe('ADR-0023 §8: scan claim lease (TS worker side)', () => {
   // otherwise linger as committed 'pending' scan-queue entries that pollute
   // list_pending_quarantine_scans for later suites.
   let createdDocIds: string[] = []
+  let createdUploadIds: string[] = []
 
   async function purgeCreatedDocs(): Promise<void> {
+    if (createdUploadIds.length > 0) {
+      let c = await admin.connect()
+      try {
+        await c.query('begin')
+        await c.query('set local role mms_owner')
+        await c.query('delete from core.upload where id = any($1::uuid[])', [createdUploadIds])
+        await c.query('commit')
+      } catch {
+        await c.query('rollback').catch(() => {})
+      } finally {
+        c.release()
+      }
+      createdUploadIds = []
+    }
     for (let docId of createdDocIds) {
       let c = await admin.connect()
       try {
@@ -103,8 +118,32 @@ describe('ADR-0023 §8: scan claim lease (TS worker side)', () => {
     content: Buffer,
   ): Promise<{ versionId: string; path: string; sha256Hex: string }> {
     let sha256Hex = crypto.createHash('sha256').update(content).digest('hex')
-    let path = `quarantine/${crypto.randomUUID()}/${fileName}`
+    let uploadId = crypto.randomUUID()
+    let path = `quarantine/${uploadId}/${fileName}`
     await putQuarantineFile(path, content, fileName)
+
+    let uc = await admin.connect()
+    try {
+      await uc.query('begin')
+      await uc.query('set local role mms_owner')
+      await uc.query(
+        `insert into core.upload (
+           id, entity_type, entity_id, doc_type, file_name, mime_type,
+           byte_size, sha256, quarantine_path, upload_state, expires_at, created_by
+         ) values (
+           $1, 'survey_request', $2, 'specification', $3, 'application/pdf',
+           $4, $5, $6, 'finalizing', now() + interval '1 hour', $7
+         )`,
+        [uploadId, entityId, fileName, content.length, Buffer.from(sha256Hex, 'hex'), path, SYSADMIN_USER],
+      )
+      await uc.query('commit')
+      createdUploadIds.push(uploadId)
+    } catch (err) {
+      await uc.query('rollback').catch(() => {})
+      throw err
+    } finally {
+      uc.release()
+    }
 
     // api USAGE and document_create_version EXECUTE are capability-role
     // privileges: walk the same authenticator → int_sysadmin path PostgREST
@@ -120,9 +159,9 @@ describe('ADR-0023 §8: scan claim lease (TS worker side)', () => {
       ])
       let res = await client.query<{ document_create_version: string }>(
         `select api.document_create_version(
-           'survey_request', $1, 'specification', 'Lease test', $2, 'application/pdf', $3, $4, $5
+           'survey_request', $1, 'specification', 'Lease test', $2, 'application/pdf', $3, $4, $5, $6
          ) as document_create_version`,
-        [entityId, fileName, content.length, `\\x${sha256Hex}`, path],
+        [entityId, fileName, content.length, `\\x${sha256Hex}`, path, uploadId],
       )
       versionId = res.rows[0].document_create_version
 
@@ -187,18 +226,23 @@ describe('ADR-0023 §8: scan claim lease (TS worker side)', () => {
     await workerAdmin.end()
   })
 
-  async function claimAsWorker(versionId: string): Promise<boolean> {
-    let res = await workerAdmin.query<{ claim_quarantine_scan: boolean }>(
+  async function claimAsWorker(versionId: string): Promise<number | null> {
+    let res = await workerAdmin.query<{ claim_quarantine_scan: number | null }>(
       'select private.claim_quarantine_scan($1)',
       [versionId],
     )
     return res.rows[0].claim_quarantine_scan
   }
 
-  async function releaseAsWorker(versionId: string, reason: string): Promise<void> {
-    await workerAdmin.query('select private.release_quarantine_scan_claim($1, $2)', [
+  async function releaseAsWorker(
+    versionId: string,
+    reason: string,
+    expectedAttempts: number,
+  ): Promise<void> {
+    await workerAdmin.query('select private.release_quarantine_scan_claim($1, $2, $3)', [
       versionId,
       reason,
+      expectedAttempts,
     ])
   }
 
@@ -225,7 +269,7 @@ describe('ADR-0023 §8: scan claim lease (TS worker side)', () => {
     let { versionId, path } = await createQuarantinedVersion('lease-conflict.pdf', content)
 
     // Someone else holds the claim: the row is 'scanning' with a live lease.
-    assert.equal(await claimAsWorker(versionId), true, 'fixture claim succeeds')
+    assert.equal(await claimAsWorker(versionId), 1, 'fixture claim succeeds')
 
     // The worker-side scan must refuse to double-scan.
     let outcome = await scanQuarantinedDocumentVersion(versionId)
@@ -236,7 +280,7 @@ describe('ADR-0023 §8: scan claim lease (TS worker side)', () => {
     let state = await getVersionState(versionId)
     assert.equal(state.scan_status, 'scanning', 'refused worker left the claim intact')
 
-    await releaseAsWorker(versionId, 'test cleanup')
+    await releaseAsWorker(versionId, 'test cleanup', 1)
     let storage = getStorage()
     await removeQuiet(storage, path)
   })
@@ -279,17 +323,18 @@ describe('ADR-0023 §8: scan claim lease (TS worker side)', () => {
     let { versionId, path } = await createQuarantinedVersion('lease-release.pdf', content)
 
     // Take a claim like Phase 1 of a scan would.
-    await claimAsWorker(versionId)
+    let expectedAttempts = await claimAsWorker(versionId)
+    assert.equal(expectedAttempts, 1, 'initial claim increments attempt counter')
 
     // Pre-scan failure: release the claim, the version must be scannable again.
-    await releaseClaim(versionId, 'storage read failed: test')
+    await releaseClaim(versionId, 'storage read failed: test', expectedAttempts)
 
     let state = await getVersionState(versionId)
     assert.equal(state.scan_status, 'pending', 'released claim returns to pending')
     assert.equal(state.lease_live, false)
 
     // A release on a non-scanning row is a no-op, not an error.
-    await releaseClaim(versionId, 'no claim held')
+    await releaseClaim(versionId, 'no claim held', expectedAttempts)
     let after = await getVersionState(versionId)
     assert.equal(after.scan_status, 'pending')
 

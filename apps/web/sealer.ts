@@ -27,10 +27,15 @@ let shuttingDown = false
 async function shutdown(signal: string) {
   if (shuttingDown) return
   shuttingDown = true
-  console.log(`Sealer stopping on ${signal}; draining in-flight runs...`)
-  await drainSealSchedulers(15_000)
-  await closeSealerPool().catch(() => {})
-  process.exit(0)
+  try {
+    console.log(`Sealer stopping on ${signal}; draining in-flight runs...`)
+    await drainSealSchedulers(15_000)
+    await closeSealerPool().catch(() => {})
+    process.exit(0)
+  } catch (err) {
+    console.error('Sealer shutdown failed:', err)
+    process.exit(1)
+  }
 }
 
 process.on('SIGINT', () => void shutdown('SIGINT'))

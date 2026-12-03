@@ -820,7 +820,8 @@ create function api.document_create_version(
   p_mime_type text,
   p_byte_size bigint,
   p_sha256 bytea,
-  p_storage_path text
+  p_storage_path text,
+  p_upload_id uuid default null
 )
 returns uuid
 language plpgsql
@@ -832,6 +833,7 @@ declare
   v_rev int;
   v_version_id uuid;
   v_req survey.survey_request;
+  v_upload core.upload;
   v_role text := private.active_role();
 begin
   if p_entity_type = 'survey_request' then
@@ -857,6 +859,55 @@ begin
 
   if p_sha256 is null or octet_length(p_sha256) <> 32 then
     raise exception 'sha256_required_32_bytes' using errcode = '22023';
+  end if;
+
+  if p_storage_path is null
+     or btrim(p_storage_path) = ''
+     or position('..' in p_storage_path) > 0 then
+    raise exception 'invalid_storage_path' using errcode = '22023';
+  end if;
+
+  -- C8: prevent cross-tenant quarantine blob hijacking by binding the storage
+  -- path and metadata to a caller-owned core.upload row locked FOR UPDATE.
+  if p_storage_path like 'quarantine/%' then
+    select * into v_upload
+      from core.upload u
+     where u.quarantine_path = p_storage_path
+       and (p_upload_id is null or u.id = p_upload_id)
+       and u.upload_state = 'finalizing'
+       and u.entity_type = p_entity_type
+       and u.entity_id = p_entity_id
+       and u.doc_type = p_doc_type
+       and (u.created_by = private.uid() or v_role = 'int_sysadmin' or private.is_worker())
+       for update;
+    if not found then
+      raise exception 'upload_not_found_or_invalid_state' using errcode = '42501';
+    end if;
+    if (v_upload.sha256 is not null and v_upload.sha256 <> p_sha256)
+       or (v_upload.byte_size is not null and v_upload.byte_size <> p_byte_size)
+       or (v_upload.mime_type is not null and v_upload.mime_type <> p_mime_type) then
+      raise exception 'upload_metadata_mismatch' using errcode = '22023';
+    end if;
+  elsif not private.is_worker() then
+    select * into v_upload
+      from core.upload u
+     where (p_upload_id is null or u.id = p_upload_id)
+       and u.upload_state in ('finalizing', 'clean')
+       and u.entity_type = p_entity_type
+       and u.entity_id = p_entity_id
+       and u.doc_type = p_doc_type
+       and u.sha256 = p_sha256
+       and (u.created_by = private.uid() or v_role = 'int_sysadmin')
+     order by u.updated_at desc
+     limit 1
+       for update;
+    if not found then
+      raise exception 'invalid_storage_path: non-quarantine path requires verified upload' using errcode = '42501';
+    end if;
+    if (v_upload.byte_size is not null and v_upload.byte_size <> p_byte_size)
+       or (v_upload.mime_type is not null and v_upload.mime_type <> p_mime_type) then
+      raise exception 'upload_metadata_mismatch' using errcode = '22023';
+    end if;
   end if;
 
   -- R2.1: create-or-find the logical document atomically. ON CONFLICT takes a
@@ -937,7 +988,7 @@ begin
     raise exception 'insufficient_privilege' using errcode = '42501';
   end if;
 
-  select * into v_version from core.document_version where id = p_version_id;
+  select * into v_version from core.document_version where id = p_version_id for update;
   if not found then
     raise exception 'version_not_found' using errcode = 'P0002';
   end if;
@@ -946,7 +997,11 @@ begin
     raise exception 'already_promoted' using errcode = '22023';
   end if;
 
-  if p_storage_path is null or p_storage_path like 'quarantine/%' then
+  if p_storage_path is null
+     or btrim(p_storage_path) = ''
+     or p_storage_path like 'quarantine/%'
+     or position('..' in p_storage_path) > 0
+     or p_storage_path !~ '^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)+$' then
     raise exception 'invalid_promoted_path' using errcode = '22023';
   end if;
 
@@ -963,6 +1018,8 @@ begin
     if v_role <> 'int_sysadmin' and not private.is_worker() then
       perform private.assert_in_scope(v_req.office_unit_id);
     end if;
+  else
+    raise exception 'unsupported_entity_type: %', v_doc.entity_type using errcode = '22023';
   end if;
 
   -- ADR-0023 §8: promotion moves a file out of quarantine for download. It must
@@ -1023,7 +1080,7 @@ revoke all on function api.survey_request_accept(uuid, text, text) from public;
 revoke all on function api.survey_request_request_clarification(uuid, text, text) from public;
 revoke all on function api.survey_request_reject(uuid, text, text) from public;
 revoke all on function api.survey_request_transfer(uuid, uuid, text) from public;
-revoke all on function api.document_create_version(text, uuid, text, text, text, text, bigint, bytea, text) from public;
+revoke all on function api.document_create_version(text, uuid, text, text, text, text, bigint, bytea, text, uuid) from public;
 revoke all on function api.document_version_promote(uuid, text) from public;
 revoke all on function api.document_version_record_scan(uuid, text, text, text, text, jsonb) from public;
 
@@ -1045,7 +1102,7 @@ grant execute on function api.survey_request_transfer(uuid, uuid, text) to
 -- org-membership check for its own organisation. int_auditor, int_hr and
 -- int_finance have no explicit rejection, so they keep the grant and are
 -- constrained by private.assert_in_scope instead.
-grant execute on function api.document_create_version(text, uuid, text, text, text, text, bigint, bytea, text) to
+grant execute on function api.document_create_version(text, uuid, text, text, text, text, bigint, bytea, text, uuid) to
   ext_user, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_hr, int_finance, int_sysadmin;
 -- R1.2: ext_user, int_viewer and int_compliance are always rejected inside
@@ -1071,7 +1128,7 @@ as $$
 begin
   perform private.upload_prepare(
     p_upload_id, p_entity_type, p_entity_id, p_doc_type,
-    p_file_name, p_quarantine_path, p_expires_at, private.uid()
+    p_file_name, p_quarantine_path, least(p_expires_at, now() + interval '1 hour'), private.uid()
   );
 end;
 $$;
@@ -1120,7 +1177,9 @@ returns table (
   file_name text,
   quarantine_path text,
   upload_state text,
-  created_by uuid
+  created_by uuid,
+  sha256 text,
+  byte_size bigint
 )
 language plpgsql
 security definer
@@ -1134,17 +1193,20 @@ begin
   return query
   update core.upload u
      set upload_state = 'finalizing',
+         finalize_lease_expires_at = now() + interval '15 minutes',
          updated_at = clock_timestamp(),
          updated_by = private.uid()
    where u.id = p_upload_id
      and u.upload_state = 'uploaded'
+     and u.expires_at > clock_timestamp()
      and (u.created_by = private.uid() or private.active_role() = 'int_sysadmin')
      and u.entity_type = p_entity_type
      and u.entity_id = p_entity_id
      and u.doc_type = p_doc_type
      and u.quarantine_path = p_quarantine_path
    returning u.id, u.entity_type, u.entity_id, u.doc_type, u.file_name,
-             u.quarantine_path, u.upload_state, u.created_by;
+             u.quarantine_path, u.upload_state, u.created_by,
+             encode(u.sha256, 'hex'), u.byte_size;
 end;
 $$;
 
@@ -1161,6 +1223,7 @@ begin
 
   update core.upload
      set upload_state = 'uploaded',
+         finalize_lease_expires_at = null,
          updated_at = clock_timestamp(),
          updated_by = private.uid()
    where id = p_upload_id
@@ -1185,6 +1248,7 @@ begin
   update core.upload
      set upload_state = 'pending_scan',
          scanner_engine = 'pending',
+         finalize_lease_expires_at = null,
          updated_at = clock_timestamp(),
          updated_by = private.uid()
    where id = p_upload_id
@@ -1218,9 +1282,16 @@ begin
     raise exception 'insufficient_privilege' using errcode = '42501';
   end if;
 
-  select * into v_version from core.document_version where id = p_version_id;
+  select * into v_version from core.document_version where id = p_version_id for update;
   if not found then
     raise exception 'version_not_found' using errcode = 'P0002';
+  end if;
+
+  if not (v_version.storage_path like 'quarantine/%') then
+    raise exception 'invalid_state: document version is not in quarantine' using errcode = '22023';
+  end if;
+  if v_version.scan_status not in ('pending', 'error') then
+    raise exception 'invalid_state: scan_status % cannot be enqueued', v_version.scan_status using errcode = '22023';
   end if;
 
   select * into v_doc from core.document where id = v_version.document_id;
@@ -1240,6 +1311,18 @@ begin
     elsif v_role <> 'int_sysadmin' then
       perform private.assert_in_scope(v_req.office_unit_id);
     end if;
+  else
+    raise exception 'unsupported_entity_type: %', v_doc.entity_type using errcode = '22023';
+  end if;
+
+  select o.id into v_job_id
+    from core.outbox o
+   where o.kind = 'malware_scan'
+     and o.status in ('pending', 'processing')
+     and o.payload ->> 'versionId' = p_version_id::text
+   limit 1;
+  if found then
+    return v_job_id;
   end if;
 
   insert into core.outbox (kind, payload, status, enqueued_by)
@@ -1390,6 +1473,7 @@ as $$
 declare
   v_id uuid;
   v_role text := coalesce(private.active_role(), '');
+  v_ship fleet.ship;
   v_cert_desc text;
   v_desc text;
 begin
@@ -1398,8 +1482,12 @@ begin
   end if;
   perform private.assert_authority('certificate.issue');
 
-  if not exists (select 1 from fleet.ship where id = p_ship_id) then
+  select * into v_ship from fleet.ship where id = p_ship_id;
+  if not found then
     raise exception 'ship_not_found' using errcode = 'P0002';
+  end if;
+  if v_role <> 'int_sysadmin' and v_ship.responsible_office_unit_id is not null then
+    perform private.assert_in_scope(v_ship.responsible_office_unit_id);
   end if;
 
   select description into v_cert_desc
@@ -1460,7 +1548,7 @@ begin
     'success',
     'certificate',
     v_id,
-    null,
+    v_ship.responsible_office_unit_id,
     null,
     jsonb_build_object(
       'ship_id', p_ship_id,
@@ -1495,6 +1583,7 @@ as $$
 declare
   v_id uuid;
   v_role text := coalesce(private.active_role(), '');
+  v_ship fleet.ship;
   v_cert_type_code varchar(10);
   v_catalog_name text;
   v_desc text;
@@ -1506,8 +1595,12 @@ begin
   end if;
   perform private.assert_authority('fleet.survey_audit.create');
 
-  if not exists (select 1 from fleet.ship where id = p_ship_id) then
+  select * into v_ship from fleet.ship where id = p_ship_id;
+  if not found then
     raise exception 'ship_not_found' using errcode = 'P0002';
+  end if;
+  if v_role <> 'int_sysadmin' and v_ship.responsible_office_unit_id is not null then
+    perform private.assert_in_scope(v_ship.responsible_office_unit_id);
   end if;
 
   if p_last_held_date is null then
@@ -1596,7 +1689,7 @@ begin
     'success',
     'survey_audit',
     v_id,
-    null,
+    v_ship.responsible_office_unit_id,
     null,
     jsonb_build_object(
       'ship_id', p_ship_id,
@@ -1794,6 +1887,9 @@ begin
      ) then
     raise exception 'responsible_office_must_be_station_or_regional_office' using errcode = '23514';
   end if;
+  if v_role <> 'int_sysadmin' and p_responsible_office_unit_id is not null then
+    perform private.assert_in_scope(p_responsible_office_unit_id);
+  end if;
 
   if jsonb_typeof(v_parties) <> 'array' then
     raise exception 'invalid_parties_payload' using errcode = '22023';
@@ -1946,6 +2042,10 @@ begin
     raise exception 'ship_not_found' using errcode = 'P0002';
   end if;
 
+  if v_role <> 'int_sysadmin' and v_ship.responsible_office_unit_id is not null then
+    perform private.assert_in_scope(v_ship.responsible_office_unit_id);
+  end if;
+
   if p_responsible_office_unit_id is not null and not exists (
     select 1 from core.org_unit u
      where u.id = p_responsible_office_unit_id
@@ -1953,6 +2053,10 @@ begin
        and u.active is true
   ) then
     raise exception 'responsible_office_must_be_station_or_regional_office' using errcode = '23514';
+  end if;
+
+  if v_role <> 'int_sysadmin' and p_responsible_office_unit_id is not null then
+    perform private.assert_in_scope(p_responsible_office_unit_id);
   end if;
 
   perform private.set_change_context(v_reason);
@@ -1967,7 +2071,7 @@ begin
     'success',
     'ship',
     p_ship_id,
-    p_responsible_office_unit_id,
+    coalesce(p_responsible_office_unit_id, v_ship.responsible_office_unit_id),
     v_reason,
     jsonb_build_object(
       'imo_number', v_ship.imo_number,

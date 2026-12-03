@@ -159,6 +159,7 @@ describe('Phase R6: Consolidated Authorization Matrix & Segregation of Duties (S
     let client = await adminPool.connect()
     try {
       await client.query('begin')
+      await client.query('set local role int_coordinator')
       await client.query(
         `select set_config('request.jwt.claims', json_build_object('role', 'int_coordinator', 'sub', $1::text)::text, true)`,
         [coord1Id],
@@ -283,6 +284,7 @@ describe('Phase R6: Consolidated Authorization Matrix & Segregation of Duties (S
     let client = await adminPool.connect()
     try {
       await client.query('begin')
+      await client.query('set local role int_sysadmin')
       await client.query(
         `select set_config('request.jwt.claims', json_build_object('role', 'int_sysadmin', 'sub', $1::text)::text, true)`,
         [proposedBy],
@@ -366,6 +368,7 @@ describe('Phase R6: Consolidated Authorization Matrix & Segregation of Duties (S
     let client = await adminPool.connect()
     try {
       await client.query('begin')
+      await client.query('set local role int_coordinator')
       await client.query(
         `select set_config('request.jwt.claims', json_build_object('role', 'int_coordinator', 'sub', $1::text)::text, true)`,
         [coord1Id],

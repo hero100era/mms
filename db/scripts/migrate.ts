@@ -81,14 +81,165 @@ function migrationHashFiles(directory: string): string[] {
     .filter((file) => fs.existsSync(file))
 }
 
+function psqlWithVars(
+  sql: string,
+  vars: Record<string, string>,
+  extraArgs: string[] = [],
+  options: { cwd?: string } = {},
+) {
+  let tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mms-migrate-var-'))
+  let temp = path.join(tmpDir, 'query.sql')
+  fs.writeFileSync(temp, sql)
+  let varArgs: string[] = []
+  for (let [key, value] of Object.entries(vars)) {
+    varArgs.push('-v', `${key}=${value}`)
+  }
+  try {
+    return psql(databaseUrl, [...extraArgs, ...varArgs, '-f', temp], options)
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true })
+  }
+}
+
+export function splitSqlStatements(sql: string): string[] {
+  let statements: string[] = []
+  let buf = ''
+  let i = 0
+  let n = sql.length
+  let inSingle = false
+  let singleEscape = false
+  let inDouble = false
+  let dollarTag: string | null = null
+  let blockCommentDepth = 0
+
+  while (i < n) {
+    let ch = sql[i]!
+    let next = i + 1 < n ? sql[i + 1]! : ''
+
+    if (blockCommentDepth > 0) {
+      if (ch === '/' && next === '*') {
+        blockCommentDepth++
+        i += 2
+        continue
+      }
+      if (ch === '*' && next === '/') {
+        blockCommentDepth--
+        i += 2
+        continue
+      }
+      i++
+      continue
+    }
+
+    if (inSingle) {
+      buf += ch
+      if (singleEscape && ch === '\\' && i + 1 < n) {
+        buf += next
+        i += 2
+        continue
+      }
+      if (ch === "'" && next === "'") {
+        buf += next
+        i += 2
+        continue
+      }
+      if (ch === "'") {
+        inSingle = false
+        singleEscape = false
+      }
+      i++
+      continue
+    }
+
+    if (inDouble) {
+      buf += ch
+      if (ch === '"' && next === '"') {
+        buf += next
+        i += 2
+        continue
+      }
+      if (ch === '"') {
+        inDouble = false
+      }
+      i++
+      continue
+    }
+
+    if (dollarTag !== null) {
+      if (sql.startsWith(dollarTag, i)) {
+        buf += dollarTag
+        i += dollarTag.length
+        dollarTag = null
+        continue
+      }
+      buf += ch
+      i++
+      continue
+    }
+
+    // Top-level state
+    if (ch === '-' && next === '-') {
+      i += 2
+      while (i < n && sql[i] !== '\n') i++
+      continue
+    }
+    if (ch === '/' && next === '*') {
+      blockCommentDepth = 1
+      i += 2
+      continue
+    }
+    if ((ch === 'E' || ch === 'e') && next === "'") {
+      buf += ch + next
+      inSingle = true
+      singleEscape = true
+      i += 2
+      continue
+    }
+    if (ch === "'") {
+      buf += ch
+      inSingle = true
+      singleEscape = false
+      i++
+      continue
+    }
+    if (ch === '"') {
+      buf += ch
+      inDouble = true
+      i++
+      continue
+    }
+    if (ch === '$') {
+      let tagMatch = sql.slice(i).match(/^\$[A-Za-z_][A-Za-z0-9_]*\$|^\$\$/)
+      if (tagMatch) {
+        dollarTag = tagMatch[0]
+        buf += dollarTag
+        i += dollarTag.length
+        continue
+      }
+    }
+    if (ch === ';') {
+      let trimmed = buf.trim()
+      if (trimmed.length > 0) statements.push(trimmed)
+      buf = ''
+      i++
+      continue
+    }
+
+    buf += ch
+    i++
+  }
+
+  let tail = buf.trim()
+  if (tail.length > 0) statements.push(tail)
+  return statements
+}
+
 function appliedNontxIndices(directory: string): Set<number> {
-  let out = psql(databaseUrl, [
-    '-Atq',
-    '-c',
-    'set role mms_owner',
-    '-c',
-    `select statement_index from public.schema_migration_statements where directory = '${directory.replaceAll("'", "''")}'`,
-  ]).stdout
+  let out = psqlWithVars(
+    "set role mms_owner;\nselect statement_index from public.schema_migration_statements where directory = :'directory';\n",
+    { directory },
+    ['-Atq'],
+  ).stdout
   return new Set(
     out
       .split('\n')
@@ -102,24 +253,20 @@ function appliedNontxIndices(directory: string): Set<number> {
 function applyNontxStatements(directory: string): number {
   let nontx = path.join(migrationsDir, directory, 'nontx.sql')
   if (!fs.existsSync(nontx)) return 0
-  let stripped = fs
-    .readFileSync(nontx, 'utf8')
-    .replace(/--[^\n]*/g, '')
-  let statements = stripped
-    .split(/;\s*(?:\n|$)/)
-    .map((statement) => statement.trim())
-    .filter(Boolean)
+  let statements = splitSqlStatements(fs.readFileSync(nontx, 'utf8'))
   let done = appliedNontxIndices(directory)
   let executed = 0
   statements.forEach((statement, index) => {
     if (done.has(index)) return
     psql(databaseUrl, ['-c', 'set role mms_owner', '-c', statement])
-    psql(databaseUrl, [
-      '-c',
-      'set role mms_owner',
-      '-c',
-      `insert into public.schema_migration_statements (directory, statement_index, sha256) values ('${directory.replaceAll("'", "''")}', ${index}, '${sha256(statement)}') on conflict do nothing`,
-    ])
+    psqlWithVars(
+      "set role mms_owner;\ninsert into public.schema_migration_statements (directory, statement_index, sha256) values (:'directory', :'statement_index'::integer, :'sha256') on conflict do nothing;\n",
+      {
+        directory,
+        statement_index: String(index),
+        sha256: sha256(statement),
+      },
+    )
     executed++
   })
   return executed
@@ -151,7 +298,7 @@ function applyMigration(directory: string): void {
   sql.push(
     // The transactional part committed, but nontx.sql has not run yet. Record that
     // honestly so a crash mid-migration cannot leave the ledger claiming success.
-    `insert into public.schema_migrations (directory, sha256, applied_by, pgschema_version, result) values ('${directory.replaceAll("'", "''")}', '${migrationHash(hashFiles)}', session_user, '${pgschemaVersion.replaceAll("'", "''")}', 'pending');`,
+    "insert into public.schema_migrations (directory, sha256, applied_by, pgschema_version, result) values (:'directory', :'sha256', session_user, :'pgschema_version', 'pending');",
   )
   sql.push('commit;')
 
@@ -159,7 +306,20 @@ function applyMigration(directory: string): void {
   let temp = path.join(tmpDir, `${directory}.sql`)
   fs.writeFileSync(temp, sql.join('\n'))
   try {
-    psql(databaseUrl, ['-f', temp], { cwd: repoRoot })
+    psql(
+      databaseUrl,
+      [
+        '-v',
+        `directory=${directory}`,
+        '-v',
+        `sha256=${migrationHash(hashFiles)}`,
+        '-v',
+        `pgschema_version=${pgschemaVersion}`,
+        '-f',
+        temp,
+      ],
+      { cwd: repoRoot },
+    )
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true })
   }
@@ -169,12 +329,10 @@ function applyMigration(directory: string): void {
 }
 
 function markApplied(directory: string): void {
-  psql(databaseUrl, [
-    '-c',
-    'set role mms_owner',
-    '-c',
-    `update public.schema_migrations set result = 'applied' where directory = '${directory.replaceAll("'", "''")}'`,
-  ])
+  psqlWithVars(
+    "set role mms_owner;\nupdate public.schema_migrations set result = 'applied' where directory = :'directory';\n",
+    { directory },
+  )
 }
 
 ensureLedger()

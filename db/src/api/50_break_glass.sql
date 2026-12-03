@@ -53,7 +53,11 @@ grant select on api.break_glass_accounts to int_compliance, int_sysadmin;
 -- outside the BFF carries no role claim, and `private.audit_source()` says so.
 -- ---------------------------------------------------------------------------
 
-create function api.emergency_suspend_user(p_user_id uuid, p_reason text)
+create function api.emergency_suspend_user(
+  p_user_id uuid,
+  p_reason text,
+  p_operator text default null
+)
 returns boolean
 language plpgsql
 security definer
@@ -72,18 +76,26 @@ begin
   update iam.app_user
      set status = 'suspended'
    where id = p_user_id
-     and status <> 'suspended';
+     and status in ('active', 'invited')
+     and kind <> 'service';
   get diagnostics v_changed = row_count;
   if v_changed > 0 then
     perform private.emit_event(
-      'auth.user.suspended', 'success', 'app_user', p_user_id, null, p_reason,
-      jsonb_build_object('via', 'emergency_suspend_user'));
+      'auth.user.suspended', 'success', 'app_user', p_user_id, null, btrim(p_reason),
+      jsonb_build_object(
+        'via', 'emergency_suspend_user',
+        'operator', nullif(btrim(p_operator), '')
+      ));
   end if;
   return v_changed > 0;
 end;
 $$;
 
-create function api.emergency_revoke_sessions(p_user_id uuid, p_reason text)
+create function api.emergency_revoke_sessions(
+  p_user_id uuid,
+  p_reason text,
+  p_operator text default null
+)
 returns integer
 language plpgsql
 security definer
@@ -104,11 +116,24 @@ begin
    where user_id = p_user_id
      and revoked_at is null;
   get diagnostics v_changed = row_count;
+  if v_changed > 0 then
+    perform private.emit_event(
+      'auth.session.revoked', 'success', 'app_user', p_user_id, null, btrim(p_reason),
+      jsonb_build_object(
+        'via', 'emergency_revoke_sessions',
+        'sessions_revoked', v_changed,
+        'operator', nullif(btrim(p_operator), '')
+      ));
+  end if;
   return v_changed;
 end;
 $$;
 
-create function api.emergency_revoke_assignment(p_assignment_id uuid, p_reason text)
+create function api.emergency_revoke_assignment(
+  p_assignment_id uuid,
+  p_reason text,
+  p_operator text default null
+)
 returns boolean
 language plpgsql
 security definer
@@ -131,12 +156,24 @@ begin
   perform set_config('mms.reason', btrim(p_reason), true);
   update iam.role_assignment
      set revoked_at = now(),
-         revoked_by = v_user,
+         revoked_by = null,
          revoke_reason = 'break_glass: ' || btrim(p_reason),
-         valid = tstzrange(lower(valid), least(now(), upper(valid)), '[)')
+         valid = case
+           when isempty(valid) or lower(valid) >= least(now(), upper(valid)) then 'empty'::tstzrange
+           else tstzrange(lower(valid), least(now(), upper(valid)), '[)')
+         end
    where id = p_assignment_id
      and revoked_at is null;
   get diagnostics v_changed = row_count;
+  if v_changed > 0 then
+    perform private.emit_event(
+      'iam.assignment.revoked', 'success', 'app_user', v_user, null, btrim(p_reason),
+      jsonb_build_object(
+        'via', 'emergency_revoke_assignment',
+        'assignment_id', p_assignment_id,
+        'operator', nullif(btrim(p_operator), '')
+      ));
+  end if;
   return v_changed > 0;
 end;
 $$;
@@ -168,17 +205,25 @@ begin
    where user_id = p_user_id
      and not enabled;
   get diagnostics v_changed = row_count;
+  if v_changed > 0 then
+    perform private.emit_event(
+      'auth.breakglass.registered', 'success', 'user', p_user_id, null, btrim(p_reason),
+      jsonb_build_object(
+        'via', 'emergency_reenable_break_glass',
+        'operator', btrim(p_operator)
+      ));
+  end if;
   return v_changed > 0;
 end;
 $$;
 
-revoke all on function api.emergency_suspend_user(uuid, text) from public;
-revoke all on function api.emergency_revoke_sessions(uuid, text) from public;
-revoke all on function api.emergency_revoke_assignment(uuid, text) from public;
+revoke all on function api.emergency_suspend_user(uuid, text, text) from public;
+revoke all on function api.emergency_revoke_sessions(uuid, text, text) from public;
+revoke all on function api.emergency_revoke_assignment(uuid, text, text) from public;
 revoke all on function api.emergency_reenable_break_glass(uuid, text, text) from public;
-grant execute on function api.emergency_suspend_user(uuid, text) to mms_emergency;
-grant execute on function api.emergency_revoke_sessions(uuid, text) to mms_emergency;
-grant execute on function api.emergency_revoke_assignment(uuid, text) to mms_emergency;
+grant execute on function api.emergency_suspend_user(uuid, text, text) to mms_emergency;
+grant execute on function api.emergency_revoke_sessions(uuid, text, text) to mms_emergency;
+grant execute on function api.emergency_revoke_assignment(uuid, text, text) to mms_emergency;
 grant execute on function api.emergency_reenable_break_glass(uuid, text, text) to mms_emergency;
 
 -- H-10: register an existing internal identity as a break-glass account. The identity
@@ -199,7 +244,7 @@ as $$
 declare
   v_user iam.app_user;
 begin
-  if coalesce(private.claim('role'), '') <> 'int_sysadmin' then
+  if not private.is_sysadmin() then
     raise exception 'insufficient_authority' using errcode = '42501';
   end if;
   if p_reason is null or btrim(p_reason) = '' then

@@ -5,7 +5,7 @@ import { getCsrfToken } from 'remix/middleware/csrf'
 import { redirect } from 'remix/response/redirect'
 import { getPgrst, render, requireRole } from '../context.ts'
 import { AssignmentsPage, PositionsPage } from '../admin-pages.tsx'
-import { safeActionError, actionProblemResponse, isJsonOrProblemRequest } from '../errors.ts'
+import { safeActionError, actionProblemResponse, actionStatusFor, isJsonOrProblemRequest } from '../errors.ts'
 import {
   optionalText,
   optionalUuid,
@@ -98,7 +98,7 @@ export default createController(routes.admin, {
             }}
             error={safeActionError(error, 'Could not set position')}
           />,
-          { status: 422 },
+          { status: actionStatusFor(error) },
         )
       }
     },
@@ -170,7 +170,7 @@ export default createController(routes.admin, {
             }}
             error={safeActionError(error, 'Could not grant assignment')}
           />,
-          { status: 422 },
+          { status: actionStatusFor(error) },
         )
       }
     },
@@ -203,7 +203,7 @@ export default createController(routes.admin, {
             units={units}
             error={safeActionError(error, 'Could not revoke assignment')}
           />,
-          { status: 422 },
+          { status: actionStatusFor(error) },
         )
       }
     },

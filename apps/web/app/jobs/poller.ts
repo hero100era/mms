@@ -39,7 +39,10 @@ export async function pollOnce(options?: PollOptions): Promise<number> {
   let retryDelay = options?.defaultRetryDelaySeconds ?? null
 
   // R8.5: Asynchronous cleanup of expired break-glass accounts
-  await sweepExpiredBreakGlass().catch(() => 0)
+  await sweepExpiredBreakGlass().catch((err) => {
+    console.error('Failed to sweep expired break-glass accounts:', err)
+    return 0
+  })
 
   let claimRes = await pool.query<OutboxJob & { leased_by: string | null }>(
     'select id, kind, payload, attempts, enqueued_by, leased_by from private.job_claim($1, $2, $3)',
@@ -49,6 +52,7 @@ export async function pollOnce(options?: PollOptions): Promise<number> {
   if (jobs.length === 0) return 0
 
   let pendingLeases = new Map<string, string | null>()
+  let lostLeases = new Set<string>()
   for (let job of jobs) {
     pendingLeases.set(job.id, workerId ?? job.leased_by ?? null)
   }
@@ -59,6 +63,11 @@ export async function pollOnce(options?: PollOptions): Promise<number> {
   let heartbeatTimer = setInterval(() => {
     for (let [id, owner] of pendingLeases) {
       void heartbeatJob(id, leaseSeconds, owner).catch((err) => {
+        let msg = err instanceof Error ? err.message : String(err)
+        if (msg.includes('job_not_processing')) {
+          lostLeases.add(id)
+          pendingLeases.delete(id)
+        }
         console.error(`Failed to heartbeat outbox job ${id}:`, err)
       })
     }
@@ -68,6 +77,11 @@ export async function pollOnce(options?: PollOptions): Promise<number> {
   let processedCount = 0
   try {
     for (let job of jobs) {
+      if (lostLeases.has(job.id)) {
+        pendingLeases.delete(job.id)
+        console.warn(`Skipping outbox job ${job.id} (${job.kind}): lease lost before execution`)
+        continue
+      }
       let leaseOwner = workerId ?? job.leased_by ?? null
       try {
         let currentJob = job
@@ -119,6 +133,7 @@ export async function pollOnce(options?: PollOptions): Promise<number> {
             String(currentJob.payload.user_id ?? ''),
             currentJob.payload.valid_until == null ? null : String(currentJob.payload.valid_until),
             currentJob.payload.reason == null ? null : String(currentJob.payload.reason),
+            { direct: true },
           )
         } else if (currentJob.kind === 'security_alert') {
           // R8.5: Security-critical event alert delivery with durable retries & dead-letter queue

@@ -386,8 +386,8 @@ create table fleet.certificate (
   constraint certificate_no_version_uk unique (certificate_no, version),
   constraint certificate_version_ck check (version >= 1),
   constraint certificate_target_ck check (ship_id is not null or org_id is not null),
-  constraint certificate_ship_fk foreign key (ship_id) references fleet.ship (id) on delete set null,
-  constraint certificate_org_fk foreign key (org_id) references party.organization (id) on delete set null,
+  constraint certificate_ship_fk foreign key (ship_id) references fleet.ship (id) on delete restrict,
+  constraint certificate_org_fk foreign key (org_id) references party.organization (id) on delete restrict,
   constraint certificate_template_fk foreign key (certificate_template_code) references core.certificate_template (code) on delete set null,
   constraint certificate_status_fk foreign key (status) references core.certificate_status (code),
   constraint certificate_issuing_society_fk foreign key (issuing_society_code) references core.classification_society (code),
@@ -586,6 +586,11 @@ create policy survey_audit_ext_read on fleet.survey_audit
       where sp.ship_id = fleet.survey_audit.ship_id
         and sp.org_id = any (private.my_org_ids())
         and sp.valid @> now()
+    )
+    or exists (
+      select 1
+      from fleet.certificate c
+      where c.id = fleet.survey_audit.certificate_id
     )
   );
 

@@ -120,15 +120,26 @@ language plpgsql
 security definer
 set search_path = ''
 as $$
+declare
+  v_existing core.org_unit;
 begin
   if not private.is_sysadmin() then
     perform private.assert_authority('org.unit.create');
     perform private.assert_in_scope(p_id);
-    -- Re-parenting moves a whole subtree, and the authority that its positions
-    -- carry, across an administrative boundary: that stays an org-design decision
-    -- reserved for the sysadmin (ADR-0018).
-    if p_parent_id is distinct from (select parent_id from core.org_unit where id = p_id) then
+    select * into v_existing from core.org_unit where id = p_id;
+    if not found then
+      raise exception 'org_unit_not_found';
+    end if;
+    -- Re-parenting, region changes, and function changes alter scope and role
+    -- eligibility boundaries: reserved for the sysadmin (ADR-0018).
+    if p_parent_id is distinct from v_existing.parent_id then
       raise exception 'parent_change_requires_sysadmin' using errcode = '42501';
+    end if;
+    if p_region_code is distinct from v_existing.region_code then
+      raise exception 'region_change_requires_sysadmin' using errcode = '42501';
+    end if;
+    if p_function_code is distinct from v_existing.function_code then
+      raise exception 'function_change_requires_sysadmin' using errcode = '42501';
     end if;
   end if;
   perform private.set_change_context(p_reason);
@@ -162,9 +173,28 @@ begin
   end if;
   perform private.set_change_context(p_reason);
 
+  if exists (
+    select 1 from core.org_unit c
+     where c.parent_id = p_id
+       and c.active
+  ) then
+    raise exception 'org_unit_has_active_children' using errcode = '23514';
+  end if;
+
+  if exists (
+    select 1 from iam.staff_position sp
+     where sp.unit_id = p_id
+       and sp.valid @> now()
+  ) then
+    raise exception 'org_unit_has_active_staff' using errcode = '23514';
+  end if;
+
   update core.org_unit
      set active = false,
-         valid = tstzrange(lower(valid), now())
+         valid = case
+           when isempty(valid) or lower(valid) >= now() then 'empty'::tstzrange
+           else tstzrange(lower(valid), now(), '[)')
+         end
    where id = p_id and active;
 
   if not found then
@@ -189,6 +219,8 @@ as $$
 declare
   v_id uuid;
   v_actor uuid := nullif(private.claim('sub'), '')::uuid;
+  v_actor_unit_id uuid;
+  v_claim_unit_id uuid := nullif(private.claim('org_unit_id'), '')::uuid;
   v_now timestamptz;
 begin
   perform private.assert_sysadmin();
@@ -198,7 +230,9 @@ begin
     raise exception 'actor_required';
   end if;
 
-  if p_unit_id = nullif(private.claim('org_unit_id'), '')::uuid then
+  select unit_id into v_actor_unit_id from private.my_position() limit 1;
+  if (v_actor_unit_id is not null and (p_unit_id = v_actor_unit_id or p_covered_unit_id = v_actor_unit_id))
+     or (v_claim_unit_id is not null and (p_unit_id = v_claim_unit_id or p_covered_unit_id = v_claim_unit_id)) then
     raise exception 'cannot_change_own_coverage' using errcode = '42501';
   end if;
 
@@ -239,18 +273,27 @@ security definer
 set search_path = ''
 as $$
 declare
+  v_unit uuid;
   v_covered uuid;
+  v_actor_unit_id uuid;
+  v_claim_unit_id uuid := nullif(private.claim('org_unit_id'), '')::uuid;
 begin
   perform private.assert_sysadmin();
   perform private.set_change_context(p_reason);
 
-  select covered_unit_id into v_covered
+  select unit_id, covered_unit_id into v_unit, v_covered
     from core.org_unit_coverage
    where id = p_id and upper_inf(valid)
    for update;
 
   if v_covered is null then
     raise exception 'coverage_not_found_or_already_ended';
+  end if;
+
+  select unit_id into v_actor_unit_id from private.my_position() limit 1;
+  if (v_actor_unit_id is not null and (v_unit = v_actor_unit_id or v_covered = v_actor_unit_id))
+     or (v_claim_unit_id is not null and (v_unit = v_claim_unit_id or v_covered = v_claim_unit_id)) then
+    raise exception 'cannot_change_own_coverage' using errcode = '42501';
   end if;
 
   update core.org_unit_coverage

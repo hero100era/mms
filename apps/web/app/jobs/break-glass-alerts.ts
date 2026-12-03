@@ -17,7 +17,17 @@ export function alertBreakGlassActivated(
   userId: string,
   validUntil: string | null,
   reason: string | null,
+  options?: { direct?: boolean },
 ): Promise<unknown> {
+  if (options?.direct) {
+    return defaultAlerter.emitDirect(
+      'BREAK_GLASS_ACTIVATED',
+      'CRITICAL',
+      'break-glass',
+      'A break-glass account was activated. It now holds int_sysadmin.',
+      { userId, validUntil, reason },
+    )
+  }
   return defaultAlerter.emit(
     'BREAK_GLASS_ACTIVATED',
     'CRITICAL',

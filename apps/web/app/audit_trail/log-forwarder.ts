@@ -172,28 +172,41 @@ export class LogForwarder {
     let watermark = await this.getWatermark(client)
     try {
       let res = await client.query<{
-        max_change_id: string | null
-        max_event_id: string | null
+        unforwarded_changes: string
+        unforwarded_events: string
         latest_time: string | null
         oldest_unforwarded_time: string | null
       }>(
-        `SELECT (SELECT MAX(id)::text FROM audit_trail.change_log) AS max_change_id,
-                (SELECT MAX(id)::text FROM audit_trail.event) AS max_event_id,
+        `SELECT (
+                  SELECT COUNT(*)::text
+                  FROM audit_trail.change_log c
+                  WHERE (c.tx_id > $1::xid8 OR (c.tx_id = $1::xid8 AND c.id > $2::bigint))
+                ) AS unforwarded_changes,
+                (
+                  SELECT COUNT(*)::text
+                  FROM audit_trail.event e
+                  WHERE (e.tx_id > $3::xid8 OR (e.tx_id = $3::xid8 AND e.id > $4::bigint))
+                ) AS unforwarded_events,
                 GREATEST(
                   (SELECT MAX(occurred_at) FROM audit_trail.change_log),
                   (SELECT MAX(occurred_at) FROM audit_trail.event)
                 )::text AS latest_time,
                 LEAST(
-                  (SELECT MIN(occurred_at) FROM audit_trail.change_log WHERE id > $1::bigint),
-                  (SELECT MIN(occurred_at) FROM audit_trail.event WHERE id > $2::bigint)
+                  (SELECT MIN(occurred_at) FROM audit_trail.change_log c
+                    WHERE (c.tx_id > $1::xid8 OR (c.tx_id = $1::xid8 AND c.id > $2::bigint))),
+                  (SELECT MIN(occurred_at) FROM audit_trail.event e
+                    WHERE (e.tx_id > $3::xid8 OR (e.tx_id = $3::xid8 AND e.id > $4::bigint)))
                 )::text AS oldest_unforwarded_time`,
-        [watermark.lastChangeLogId, watermark.lastEventId],
+        [
+          watermark.lastChangeLogTxId,
+          watermark.lastChangeLogId,
+          watermark.lastEventTxId,
+          watermark.lastEventId,
+        ],
       )
 
-      let maxChangeId = BigInt(res.rows[0]?.max_change_id ?? '0')
-      let maxEventId = BigInt(res.rows[0]?.max_event_id ?? '0')
-      let unforwardedChanges = maxChangeId - BigInt(watermark.lastChangeLogId)
-      let unforwardedEvents = maxEventId - BigInt(watermark.lastEventId)
+      let unforwardedChanges = BigInt(res.rows[0]?.unforwarded_changes ?? '0')
+      let unforwardedEvents = BigInt(res.rows[0]?.unforwarded_events ?? '0')
       let lagRecords = Number((unforwardedChanges > 0n ? unforwardedChanges : 0n) + (unforwardedEvents > 0n ? unforwardedEvents : 0n))
 
       let latestTime = res.rows[0]?.latest_time ? new Date(res.rows[0].latest_time).getTime() : Date.now()

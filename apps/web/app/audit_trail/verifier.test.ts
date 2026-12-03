@@ -158,8 +158,8 @@ describe('Card H-02: pgaudit, Off-DB Log Forwarding, Alerts & Daily Event Reconc
     assert.equal(runQuery.rows[0].status, 'clean')
     assert.equal(runQuery.rows[0].discrepancy_count, 0)
 
-    let infoAlerts = alertSink.findBySeverity('INFO')
-    assert.ok(infoAlerts.some((a) => a.type === 'RECONCILIATION_DISCREPANCY' && a.message.includes('Daily reconciliation clean')))
+    let discrepancyAlerts = alertSink.findByType('RECONCILIATION_DISCREPANCY')
+    assert.equal(discrepancyAlerts.length, 0, 'Clean reconciliation must not emit RECONCILIATION_DISCREPANCY alerts')
   })
 
   it('Flow 3: Reconciliation detects missing event when controlled column is mutated directly (simulated superuser tamper)', async () => {

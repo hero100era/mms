@@ -424,12 +424,8 @@ export async function reconcileAuditEvents(
         },
       )
     } else {
-      await alerter.emit(
-        'RECONCILIATION_DISCREPANCY',
-        'INFO',
-        'EventReconciler',
-        `Daily reconciliation clean: verified ${checkedChangeCount} controlled-column changes against ${eventRes.rows.length} events.`,
-        { runId, checkedChangeCount, checkedEventCount: eventRes.rows.length },
+      console.log(
+        `Daily reconciliation clean: verified ${checkedChangeCount} controlled-column changes against ${eventRes.rows.length} events (runId=${runId}).`,
       )
     }
 

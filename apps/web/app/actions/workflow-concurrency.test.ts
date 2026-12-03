@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'remix/test'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { Pool } from 'pg'
 
 // R2.2 required test: two independent PostgreSQL connections attempt the first
@@ -51,6 +51,7 @@ describe('R2.2 concurrent first revision', () => {
        on conflict do nothing`,
       [USER, ORG],
     )
+    await pool.query('delete from core.upload where entity_id = $1', [REQUEST])
     await pool.query(
       `delete from core.document_version
         where document_id in (select id from core.document where entity_id = $1)`,
@@ -66,6 +67,7 @@ describe('R2.2 concurrent first revision', () => {
   })
 
   after(async () => {
+    await pool.query('delete from core.upload where entity_id = $1', [REQUEST])
     await pool.query(
       `delete from core.document_version
         where document_id in (select id from core.document where entity_id = $1)`,
@@ -93,11 +95,23 @@ describe('R2.2 concurrent first revision', () => {
                'sid', 'f3333333-0000-0000-0000-000000000099')::text, true)`,
             [USER],
           )
+          let uploadId = randomUUID()
+          let quarantinePath = `quarantine/concurrency/${uploadId}/${label}.pdf`
+          await client.query(
+            `insert into core.upload (
+               id, entity_type, entity_id, doc_type, file_name, mime_type,
+               byte_size, sha256, quarantine_path, upload_state, expires_at, created_by
+             ) values (
+               $1, 'survey_request', $2, 'specification', $3, 'application/pdf',
+               1024, $4, $5, 'finalizing', now() + interval '1 hour', $6
+             )`,
+            [uploadId, REQUEST, `${label}.pdf`, digest(label), quarantinePath, USER],
+          )
           let result = await client.query<{ id: string }>(
             `select api.document_create_version(
                'survey_request', $1, 'specification', 'Concurrent spec', $2,
-               'application/pdf', 1024, $3, $4) as id`,
-            [REQUEST, `${label}.pdf`, digest(label), `quarantine/concurrency/${label}.pdf`],
+               'application/pdf', 1024, $3, $4, $5) as id`,
+            [REQUEST, `${label}.pdf`, digest(label), quarantinePath, uploadId],
           )
           await client.query('commit')
           return result.rows[0]!.id

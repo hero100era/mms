@@ -3,6 +3,7 @@ import { defaultAlerter } from '../audit_trail/alerter.ts'
 import { getMalwareScanner, type MalwareScanResult } from './scanner.ts'
 import { sanitizeFileName, sha256, sha256Hex, sniffMimeType } from './sniff.ts'
 import {
+  getAzureStorageHelper,
   getMaxUploadBytesForDocType,
   getStorage,
   isDevEnvironment,
@@ -11,10 +12,34 @@ import {
   UploadTooLargeError,
 } from './config.ts'
 
+async function setQuarantineWriteOnce(
+  storage: ReturnType<typeof getStorage>,
+  quarantinePath: string,
+  file: File,
+): Promise<void> {
+  if (getAzureStorageHelper() !== storage && typeof storage.has === 'function') {
+    if (await storage.has(quarantinePath)) {
+      let err = new Error(`quarantine_already_exists: ${quarantinePath}`) as Error & {
+        status?: number
+        code?: string
+      }
+      err.status = 409
+      err.code = 'CONFLICT'
+      throw err
+    }
+  }
+  await (storage.set as (key: string, value: File, options?: { ifNoneMatch?: boolean }) => Promise<void>)(
+    quarantinePath,
+    file,
+    { ifNoneMatch: true },
+  )
+}
+
 export interface QuarantineStreamResult {
   byteSize: number
   sha256: Buffer
   sha256Hex: string
+  mimeType: string
 }
 
 /**
@@ -29,7 +54,7 @@ export async function putQuarantineFile(
   let storage = getStorage()
   let safeName = sanitizeFileName(fileName)
   let file = new File([new Uint8Array(buffer)], safeName, { type: contentType })
-  await storage.set(quarantinePath, file)
+  await setQuarantineWriteOnce(storage, quarantinePath, file)
 }
 
 /**
@@ -68,15 +93,18 @@ export async function putQuarantineStream(
   let sha256Buf = hash.digest()
   let sha256HexStr = sha256Buf.toString('hex')
   let safeName = sanitizeFileName(fileName)
-  let file = new File([blob], safeName, { type: contentType || 'application/octet-stream' })
+  let head = Buffer.from(await blob.slice(0, 8192).arrayBuffer())
+  let { mimeType } = sniffMimeType(head, safeName)
+  let file = new File([blob], safeName, { type: mimeType })
 
   let storage = getStorage()
-  await storage.set(quarantinePath, file)
+  await setQuarantineWriteOnce(storage, quarantinePath, file)
 
   return {
     byteSize: totalBytes,
     sha256: sha256Buf,
     sha256Hex: sha256HexStr,
+    mimeType,
   }
 }
 
@@ -102,7 +130,10 @@ export async function inspectQuarantineFile(
   maxBytes = MAX_UPLOAD_BYTES,
 ): Promise<InspectResult> {
   let storage = getStorage()
-  let file = await storage.get(quarantinePath)
+  let file = await (storage.get as (key: string, maxBytes?: number) => Promise<File | null>)(
+    quarantinePath,
+    maxBytes,
+  )
   if (!file) {
     throw new Error(`quarantine_file_not_found: ${quarantinePath}`)
   }
@@ -251,6 +282,7 @@ export async function finalizeUpload(params: {
   docType: string
   title: string
   fileName: string
+  expectedSha256Hex?: string
   forceDevPromote?: boolean
   skipScan?: boolean
 }): Promise<FinalizeUploadResult> {
@@ -264,6 +296,14 @@ export async function finalizeUpload(params: {
 
   let maxBytes = getMaxUploadBytesForDocType(params.docType)
   let inspected = await inspectQuarantineFile(params.quarantinePath, maxBytes)
+  if (
+    params.expectedSha256Hex &&
+    inspected.sha256Hex.toLowerCase() !== params.expectedSha256Hex.toLowerCase()
+  ) {
+    throw new Error(
+      `quarantine_digest_mismatch: expected ${params.expectedSha256Hex}, got ${inspected.sha256Hex}`,
+    )
+  }
   let storage = getStorage()
   let safeName = sanitizeFileName(params.fileName || inspected.fileName)
 

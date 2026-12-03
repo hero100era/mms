@@ -450,6 +450,7 @@ describe('Card H-04: Entra Deprovisioning Sync Worker', () => {
     let runId: string
     try {
       await client.query('begin')
+      await client.query('set local role int_sysadmin')
       await client.query(
         `select set_config('request.jwt.claims', jsonb_build_object('role', 'int_sysadmin', 'sub', $1::text)::text, true)`,
         [user1Id],

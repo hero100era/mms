@@ -417,25 +417,24 @@ export async function verifyAuditSeals(
             actual: dbBatchHash,
           })
         }
+      } else if (verifyLiveDb && overlappingPurges.length > 0 && !parsedArtifact) {
+        sealErrors.push({
+          sealId: seal.id,
+          kind: 'DATABASE_DIVERGENCE',
+          message: `Cannot verify live database against partially purged seal because WORM artifact could not be parsed`,
+        })
       } else if (verifyLiveDb && overlappingPurges.length > 0 && parsedArtifact) {
-        let dbChangeLogRes = await client.query<Record<string, unknown>>(
-          `SELECT ${selectList('change_log')}
-           FROM audit_trail.change_log
-           WHERE tx_id >= $1::xid8 AND tx_id < $2::xid8
-           ORDER BY ${orderBy()}`,
-          [seal.from_xid, seal.to_xid],
-        )
-        let dbEventRes = await client.query<Record<string, unknown>>(
-          `SELECT ${selectList('event')}
-           FROM audit_trail.event
-           WHERE tx_id >= $1::xid8 AND tx_id < $2::xid8
-           ORDER BY ${orderBy()}`,
-          [seal.from_xid, seal.to_xid],
-        )
-        let liveChangeLines = new Set(dbChangeLogRes.rows.map((r) => runLine({ table: 'change_log', data: r })))
-        let liveEventLines = new Set(dbEventRes.rows.map((r) => runLine({ table: 'event', data: r })))
+        let liveChangeLines = new Set<string>()
+        for await (let row of streamSealedRows(client, 'change_log', seal.from_xid, seal.to_xid)) {
+          liveChangeLines.add(runLine({ table: 'change_log', data: row }))
+        }
+        let liveEventLines = new Set<string>()
+        for await (let row of streamSealedRows(client, 'event', seal.from_xid, seal.to_xid)) {
+          liveEventLines.add(runLine({ table: 'event', data: row }))
+        }
         let wormChangeLines = new Set<string>()
         let wormEventLines = new Set<string>()
+        let reportedMissing = false
 
         for (let rec of parsedArtifact.records) {
           let canonical = runLine(rec)
@@ -453,7 +452,7 @@ export async function verifyAuditSeals(
             overlappingPurges.some(
               (pr) => pr.retention_class === cls && occurredMs < new Date(pr.cutoff_time).getTime(),
             )
-          if (!purgeEligible) {
+          if (!purgeEligible && !reportedMissing) {
             let liveSet = rec.table === 'change_log' ? liveChangeLines : liveEventLines
             if (!liveSet.has(canonical)) {
               sealErrors.push({
@@ -461,7 +460,7 @@ export async function verifyAuditSeals(
                 kind: 'DATABASE_DIVERGENCE',
                 message: `Non-purged sealed ${rec.table} record missing or modified in live database`,
               })
-              break
+              reportedMissing = true
             }
           }
         }

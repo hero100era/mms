@@ -34,6 +34,20 @@ export interface OAuthProfileClaims {
   preferred_username?: string
   name?: string
   roles?: string[]
+  auth_time?: number
+}
+
+function isInternalEntraTenant(tid?: string): boolean {
+  if (!tid) return false
+  let configuredTid: string | undefined
+  try {
+    configuredTid = entraTenantId()
+  } catch {
+    return false
+  }
+  let trimmed = configuredTid?.trim()
+  if (!trimmed) return false
+  return tid.toLowerCase() === trimmed.toLowerCase()
 }
 
 export interface OAuthLinkIntent {
@@ -87,12 +101,15 @@ export async function handleOAuthCallback(
       return new Response('Linking intent has expired or is invalid. Please try again.', { status: 400 })
     }
 
-    if (providerName === 'microsoft' && profile.tid === entraTenantId()) {
+    if (providerName === 'microsoft' && isInternalEntraTenant(profile.tid)) {
       return new Response('Internal staff accounts cannot be linked to external users.', { status: 400 })
     }
 
     let issuer = issuerForProvider(profile, providerName)
-    let subject = profile.oid ?? profile.sub ?? ''
+    let subject = (profile.oid ?? profile.sub ?? '').trim()
+    if (!subject) {
+      return new Response('Authentication provider did not return a valid account identifier.', { status: 400 })
+    }
     let email = profile.preferred_username ?? profile.email ?? null
     let tenantId = parseUuidOrNull(profile.tid)
     let objectId = parseUuidOrNull(profile.oid)
@@ -121,7 +138,6 @@ export async function handleOAuthCallback(
           authMethod: providerName,
           authTime: new Date().toISOString(),
           stepUpAt: new Date().toISOString(),
-          mfaVerifiedAt: new Date().toISOString(),
           assignableRoles: ['ext_user'],
           clientIp: ip,
           userAgent: ua,
@@ -158,7 +174,7 @@ export async function handleOAuthCallback(
         )
         session.regenerateId(true)
         let auth = session.get('auth') as SessionAuth | undefined
-        session.set('auth', { ...auth, stepUpAt: new Date().toISOString(), mfaVerifiedAt: new Date().toISOString() })
+        session.set('auth', { ...auth, stepUpAt: new Date().toISOString() })
         return redirect(safeReturnTo(returnTo ?? `${routes.session.profile.href()}?success=linked`))
       } catch (err: unknown) {
         let errLike = asErrorLike(err)
@@ -180,6 +196,14 @@ export async function handleOAuthCallback(
       ) {
         return new Response('Unauthorized step-up attempt.', { status: 403 })
       }
+      let minAuthTime = Math.floor(intent.createdAt / 1000) - 60
+      if (
+        typeof profile.auth_time !== 'number' ||
+        !Number.isFinite(profile.auth_time) ||
+        profile.auth_time < minAuthTime
+      ) {
+        return new Response('Fresh re-authentication is required for step-up verification.', { status: 403 })
+      }
       let resolved = await resolveExternal(providerName, issuer, subject)
       if (resolved.status !== 'linked' || resolved.user_id !== currentAuth.userId) {
         return new Response('The external account used does not match your linked MMS account.', { status: 403 })
@@ -196,7 +220,7 @@ export async function handleOAuthCallback(
   }
 
   // Regular Sign-In
-  if (providerName === 'microsoft' && profile.tid === entraTenantId()) {
+  if (providerName === 'microsoft' && isInternalEntraTenant(profile.tid)) {
     // Flow A: Staff login
     let resolved = await resolveEntra([
       profile.tid,
@@ -241,7 +265,20 @@ export async function handleOAuthCallback(
 
   // External OAuth login
   let issuer = issuerForProvider(profile, providerName)
-  let subject = profile.oid ?? profile.sub ?? ''
+  let subject = (profile.oid ?? profile.sub ?? '').trim()
+  if (!subject) {
+    return render(
+      context,
+      <LoginPage
+        csrf={getCsrfToken(context as RequestContext<any, any>)}
+        entraEnabled={entraConfigured()}
+        googleEnabled={googleConfigured()}
+        devEnabled={isDevLoginAllowed()}
+        error="Authentication provider did not return a valid account identifier."
+      />,
+      { status: 401 },
+    )
+  }
   let resolved = await resolveExternal(providerName, issuer, subject)
 
   if (resolved.status === 'linked') {

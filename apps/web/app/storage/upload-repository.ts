@@ -126,6 +126,15 @@ export async function recordMalwareScanRun(params: {
   )
 }
 
+export async function claimQuarantineScan(versionId: string): Promise<number | null> {
+  let pool = getWorkerPool()
+  let res = await pool.query<{ scan_attempts: number | null }>(
+    'select private.claim_quarantine_scan($1) as scan_attempts',
+    [versionId],
+  )
+  return res.rows[0]?.scan_attempts ?? null
+}
+
 export async function recordScan(
   versionId: string,
   status: 'clean' | 'infected' | 'error',

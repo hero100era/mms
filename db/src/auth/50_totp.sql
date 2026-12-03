@@ -105,6 +105,12 @@ begin
     return false;
   end if;
 
+  -- Lockout window has expired: reset failure counter for a fresh attempt window.
+  if v_cred.locked_until is not null and v_cred.locked_until <= now() then
+    v_cred.failed_attempts := 0;
+    v_cred.locked_until := null;
+  end if;
+
   v_step := floor(extract(epoch from now()) / v_cred.period)::bigint;
 
   -- One step of drift either way: a phone whose clock lags 20 s would otherwise
@@ -135,9 +141,10 @@ begin
      where user_id = p_user_id;
   else
     update iam.totp_credential
-       set failed_attempts = failed_attempts + 1,
-           locked_until = case when failed_attempts + 1 >= 5
-                               then now() + interval '15 minutes' end
+       set failed_attempts = v_cred.failed_attempts + 1,
+           locked_until = case when v_cred.failed_attempts + 1 >= 5
+                               then now() + interval '15 minutes'
+                               else null end
      where user_id = p_user_id;
   end if;
 

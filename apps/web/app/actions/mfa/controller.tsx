@@ -10,7 +10,7 @@ import { entraConfigured } from '../../auth/entra.ts'
 import { timingSafeEqual } from 'node:crypto'
 import { PERIOD_SECONDS, base32Decode, base32Encode, buildOtpauthUri, formatSecretForDisplay, generateTotpSecret, totpCode } from '@mms/totp'
 import { googleConfigured } from '../../auth/google.ts'
-import { verifyPassword } from '../../auth/password.ts'
+import { dummyVerifyPassword, verifyPassword } from '../../auth/password.ts'
 import {
   isStepUpThrottled,
   logAuthEvent,
@@ -334,7 +334,16 @@ export default createController(routes.mfa, {
 
       let email = auth.email
       let lookup = email ? await passwordLookup(email) : null
-      let valid = Boolean(lookup && lookup.status === 'active' && lookup.hash && (await verifyPassword(password, lookup.hash)))
+      let passwordMatches = lookup?.hash
+        ? await verifyPassword(password, lookup.hash)
+        : await dummyVerifyPassword(password).then(() => false)
+      let valid = Boolean(
+        lookup &&
+          lookup.user_id === auth.userId &&
+          lookup.status === 'active' &&
+          lookup.hash &&
+          passwordMatches,
+      )
 
       if (!valid) {
         // 2. Record failure in dedicated step-up namespace (no effect on primary login lockout)

@@ -22,13 +22,19 @@ create function private.audit_source()
 returns text
 language sql
 stable
+security definer
 set search_path = ''
 as $$
-  -- H-10: `src` names who acted. A break-glass claim only counts while its own
-  -- window is open, so a captured token degrades to its unprivileged default
-  -- (`web`, or `dba` for a request that carries no claims at all) instead of
-  -- claiming break-glass authority in the audit trail after the fact.
+  -- H-10 / C3: `src` names who acted. Any user registered in iam.break_glass_account
+  -- is always attributed as `break_glass` (fail-closed regardless of JWT claims).
+  -- Otherwise a break-glass claim only counts while its own window is open, so a
+  -- captured token degrades to its unprivileged default (`web`, or `dba` for a
+  -- request that carries no claims at all).
   select case
+    when exists (
+      select 1 from iam.break_glass_account b
+       where b.user_id = private.uid()
+    ) then 'break_glass'
     when private.claims() ->> 'src' = 'break_glass' then
       case
         when (private.claims() ->> 'bg') ~ '^[0-9]+$'
@@ -141,23 +147,34 @@ language plpgsql
 security definer
 set search_path = ''
 as $$
+declare
+  v_last_hash text;
+  v_last_to_xid xid8;
 begin
-  if new.from_xid > new.to_xid then
+  perform pg_advisory_xact_lock(hashtext('audit_trail.seal'));
+
+  if new.from_xid >= new.to_xid then
     raise exception 'seal_from_xid_after_to_xid' using errcode = '23514';
   end if;
 
-  if new.prev_seal_hash = repeat('0', 64) then
-    if exists (select 1 from audit_trail.seal) then
-      raise exception 'seal_genesis_must_be_first' using errcode = '23514';
+  select s.seal_hash, s.to_xid
+    into v_last_hash, v_last_to_xid
+    from audit_trail.seal s
+   order by s.id desc
+   limit 1;
+
+  if not found then
+    if new.prev_seal_hash <> repeat('0', 64) then
+      raise exception 'seal_genesis_required' using errcode = '23514';
     end if;
     return new;
   end if;
 
-  if not exists (
-    select 1 from audit_trail.seal s
-     where s.seal_hash = new.prev_seal_hash
-       and s.to_xid = new.from_xid
-  ) then
+  if new.prev_seal_hash = repeat('0', 64) then
+    raise exception 'seal_genesis_must_be_first' using errcode = '23514';
+  end if;
+
+  if new.prev_seal_hash <> v_last_hash or new.from_xid <> v_last_to_xid then
     raise exception 'seal_prev_hash_unknown_or_horizon_not_contiguous' using errcode = '23514';
   end if;
 
@@ -227,7 +244,7 @@ declare
   h     jsonb := coalesce(nullif(current_setting('request.headers', true), ''), '{}')::jsonb;
   raw_o jsonb := case when tg_op in ('UPDATE', 'DELETE') then to_jsonb(old) end;
   raw_n jsonb := case when tg_op in ('INSERT', 'UPDATE') then to_jsonb(new) end;
-  v_raw_key text := coalesce(raw_n ->> 'id', raw_o ->> 'id', raw_n ->> 'code', raw_o ->> 'code');
+  v_raw_key text := coalesce(raw_n ->> 'id', raw_o ->> 'id', raw_n ->> 'code', raw_o ->> 'code', raw_n ->> 'user_id', raw_o ->> 'user_id');
   v_row_id  uuid := case
     when v_raw_key ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
     then v_raw_key::uuid
@@ -309,9 +326,8 @@ revoke all on function private.set_change_context(text, uuid) from public;
 
 grant execute on function private.claims() to int_compliance, int_sysadmin, int_manager;
 grant execute on function private.claim(text) to int_compliance, int_sysadmin, int_manager;
-grant execute on function private.set_change_context(text, uuid) to
-  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+-- private.set_change_context is called only from SECURITY DEFINER api functions
+-- running as mms_owner; capability roles must not execute it directly.
 
 create function private.org_unit_tree_check()
 returns trigger
@@ -417,8 +433,9 @@ create function private.is_sysadmin()
 returns boolean
 language sql
 stable
+set search_path = ''
 as $$
-  select coalesce(private.claim('role'), '') = 'int_sysadmin';
+  select private.caller_role() = 'int_sysadmin';
 $$;
 
 revoke all on function private.is_sysadmin() from public;
@@ -434,7 +451,7 @@ security definer
 set search_path = ''
 as $$
 begin
-  if coalesce(private.claim('role'), '') <> 'int_sysadmin' then
+  if private.caller_role() <> 'int_sysadmin' then
     raise exception 'insufficient_authority' using errcode = '42501';
   end if;
   perform set_config('mms.authority_title', 'System Administrator', true);
@@ -500,7 +517,7 @@ begin
     end if;
   end if;
 
-  if coalesce(nullif(c ->> 'role', ''), private.caller_role()) = 'int_sysadmin' then
+  if private.caller_role() = 'int_sysadmin' then
     v_actor_title := coalesce(v_actor_title, 'System Administrator');
     if v_actor_unit_id is null then
       select id into v_actor_unit_id from core.org_unit where unit_type = 'head_office' limit 1;

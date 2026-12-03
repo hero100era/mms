@@ -47,7 +47,13 @@ describe('Sealer refuses to commit a seal whose artifact did not land intact', (
     adminPool = new Pool({ connectionString: testDbUrl, max: 3 })
     sealerPool = new Pool({ connectionString: sealerDbUrl, max: 3 })
     await adminPool.query('ALTER TABLE audit_trail.seal DISABLE TRIGGER seal_append_only')
+    await adminPool.query(
+      'ALTER TABLE audit_trail.seal_verification DISABLE TRIGGER seal_verification_append_only',
+    )
     await adminPool.query('DELETE FROM audit_trail.seal')
+    await adminPool.query(
+      'ALTER TABLE audit_trail.seal_verification ENABLE TRIGGER seal_verification_append_only',
+    )
     await adminPool.query('ALTER TABLE audit_trail.seal ENABLE TRIGGER seal_append_only')
   })
 
