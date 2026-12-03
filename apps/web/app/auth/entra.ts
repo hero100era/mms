@@ -1,3 +1,4 @@
+import { isProductionEnv } from '../env.ts'
 // Custom Entra provider. remix/auth's built-in OIDC provider reads only the
 // UserInfo endpoint; this provider validates the ID token (iss/aud/signature/
 // nonce/tid) before returning claims, so tid/oid/roles are trustworthy.
@@ -30,7 +31,7 @@ export type EntraConfig = OidcConfig & { tenantId: string }
  * - Reject credentials (userinfo), query strings, fragments, and non-root path prefixes.
  * - Returns normalized origin string.
  */
-export function validateAppBaseUrl(rawUrl: string, isProduction = process.env.NODE_ENV === 'production'): string {
+export function validateAppBaseUrl(rawUrl: string, isProduction = isProductionEnv()): string {
   let url: URL
   try {
     url = new URL(rawUrl)
@@ -71,7 +72,7 @@ export function validateAppBaseUrl(rawUrl: string, isProduction = process.env.NO
 export function getAppBaseUrl(): string {
   let raw = process.env.APP_BASE_URL
   if (!raw) {
-    if (process.env.NODE_ENV === 'production') {
+    if (isProductionEnv()) {
       throw new Error('APP_BASE_URL environment variable is required in production.')
     }
     if (process.env.MMS_ENTRA_REDIRECT_URI) {
@@ -112,7 +113,7 @@ export function entraConfigured(): boolean {
     process.env.MMS_ENTRA_TENANT_ID &&
       process.env.MMS_ENTRA_CLIENT_ID &&
       process.env.MMS_ENTRA_CLIENT_SECRET &&
-      (process.env.MMS_ENTRA_REDIRECT_URI || process.env.APP_BASE_URL || process.env.NODE_ENV !== 'production'),
+      (process.env.MMS_ENTRA_REDIRECT_URI || process.env.APP_BASE_URL || !isProductionEnv()),
   )
 }
 

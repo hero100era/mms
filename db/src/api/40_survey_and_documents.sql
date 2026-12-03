@@ -875,6 +875,8 @@ begin
      where u.quarantine_path = p_storage_path
        and (p_upload_id is null or u.id = p_upload_id)
        and u.upload_state = 'finalizing'
+       and u.expires_at > clock_timestamp()
+       and (u.finalize_lease_expires_at is null or u.finalize_lease_expires_at > clock_timestamp())
        and u.entity_type = p_entity_type
        and u.entity_id = p_entity_id
        and u.doc_type = p_doc_type
@@ -889,25 +891,9 @@ begin
       raise exception 'upload_metadata_mismatch' using errcode = '22023';
     end if;
   elsif not private.is_worker() then
-    select * into v_upload
-      from core.upload u
-     where (p_upload_id is null or u.id = p_upload_id)
-       and u.upload_state in ('finalizing', 'clean')
-       and u.entity_type = p_entity_type
-       and u.entity_id = p_entity_id
-       and u.doc_type = p_doc_type
-       and u.sha256 = p_sha256
-       and (u.created_by = private.uid() or v_role = 'int_sysadmin')
-     order by u.updated_at desc
-     limit 1
-       for update;
-    if not found then
-      raise exception 'invalid_storage_path: non-quarantine path requires verified upload' using errcode = '42501';
-    end if;
-    if (v_upload.byte_size is not null and v_upload.byte_size <> p_byte_size)
-       or (v_upload.mime_type is not null and v_upload.mime_type <> p_mime_type) then
-      raise exception 'upload_metadata_mismatch' using errcode = '22023';
-    end if;
+    -- Non-worker callers must attach documents via quarantine/ and promote only
+    -- through document_version_record_scan or document_version_promote.
+    raise exception 'invalid_storage_path: non-quarantine path requires worker role' using errcode = '42501';
   end if;
 
   -- R2.1: create-or-find the logical document atomically. ON CONFLICT takes a
@@ -1247,7 +1233,7 @@ begin
 
   update core.upload
      set upload_state = 'pending_scan',
-         scanner_engine = 'pending',
+         scanner_engine = null,
          finalize_lease_expires_at = null,
          updated_at = clock_timestamp(),
          updated_by = private.uid()
@@ -1351,11 +1337,11 @@ grant execute on function api.upload_get_for_finalize(uuid) to
 grant execute on function api.upload_claim_for_finalize(uuid, text, uuid, text, text) to
   ext_user, int_surveyor, int_coordinator, int_manager, int_sysadmin;
 grant execute on function api.upload_release_finalize_claim(uuid) to
-  ext_user, int_surveyor, int_coordinator, int_manager, int_sysadmin;
+  ext_user, int_surveyor, int_auditor, int_coordinator, int_manager, int_sysadmin;
 grant execute on function api.upload_mark_pending_scan(uuid) to
-  ext_user, int_surveyor, int_coordinator, int_manager, int_sysadmin;
+  ext_user, int_surveyor, int_auditor, int_coordinator, int_manager, int_sysadmin;
 grant execute on function api.upload_enqueue_scan(uuid) to
-  ext_user, int_surveyor, int_coordinator, int_manager, int_sysadmin;
+  ext_user, int_surveyor, int_auditor, int_coordinator, int_manager, int_sysadmin;
 
 grant execute on function api.document_version_record_scan(uuid, text, text, text, text, jsonb) to
   int_sysadmin, worker;

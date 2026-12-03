@@ -146,7 +146,7 @@ export async function runTestenvCheck(options: { databaseUrl?: string; pgrstUrl?
   })
 
   // Database-dependent checks (only run if PG is reachable)
-  if (pgReachable) {
+  if (pgReachable && rawUrl && parsed) {
     // 7. Database encoding (UTF8)
     let encCheck = psql(rawUrl, ['-tA', '-c', 'SHOW server_encoding;'], { allowFailure: true })
     let encoding = encCheck.stdout.trim()

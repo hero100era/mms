@@ -24,13 +24,20 @@ type SessionRow = {
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export class DbSessionStorage implements SessionStorage {
+  // Tracks session IDs that were loaded from iam.session in read() so save()
+  // can distinguish a newly authenticated/rotated session from one that was
+  // revoked or expired while the request was in flight.
+  private readonly loadedAuthSessionIds = new WeakMap<Session, string>()
+
   async read(cookie: string | null): Promise<Session> {
     if (!cookie) return new Session()
 
     if (UUID_RE.test(cookie)) {
       let row = await authCall<SessionRow | null>('auth.session_touch', [cookie])
       if (row) {
-        return new Session(cookie, row.data)
+        let session = new Session(cookie, row.data)
+        this.loadedAuthSessionIds.set(session, cookie)
+        return session
       }
     }
 
@@ -87,6 +94,13 @@ export class DbSessionStorage implements SessionStorage {
         await authCall('auth.session_write', [session.id, JSON.stringify(session.data)])
       }
       return session.id
+    }
+
+    // If this session ID was loaded from iam.session in read() and was not rotated
+    // via regenerateId(), a null session_read means it was revoked or expired
+    // mid-request. Clear the cookie instead of colliding (23505) or resurrecting it.
+    if (this.loadedAuthSessionIds.get(session) === session.id) {
+      return ''
     }
 
     await authCall('auth.session_create', [

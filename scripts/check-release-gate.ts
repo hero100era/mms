@@ -27,7 +27,7 @@ export function runReleaseGateCheck(options: { checkCandidateReviews?: boolean }
   let lock: Record<string, string> = JSON.parse(fs.readFileSync(lockFile, 'utf8'))
   let directories = listMigrationDirectories(migrationsDir)
 
-  let destructive = [
+  let legacyDestructive = [
     /\bdrop\s+table\b/i,
     /\bdrop\s+column\b/i,
     /\balter\s+table\b[\s\S]*?\balter\s+column\b[\s\S]*?\btype\b/i,
@@ -36,6 +36,18 @@ export function runReleaseGateCheck(options: { checkCandidateReviews?: boolean }
     /\bdrop\s+function\b/i,
     /\brevoke\b[\s\S]*?\b(int_|ext_|web_)[a-z_]+\b/i,
   ]
+
+  let destructive = [
+    ...legacyDestructive,
+    /\bdrop\s+schema\b/i,
+    /\bdrop\s+view\b/i,
+    /\bdrop\s+trigger\b/i,
+    /\btruncate\b/i,
+    /\bdisable\s+row\s+level\s+security\b/i,
+  ]
+
+  let stripSqlComments = (raw: string): string =>
+    raw.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/--[^\n]*/g, ' ')
 
   let lockedCount = 0
 
@@ -54,9 +66,16 @@ export function runReleaseGateCheck(options: { checkCandidateReviews?: boolean }
       .map((file) => fs.readFileSync(file, 'utf8'))
       .join('\n')
 
-    for (let pattern of destructive) {
-      if (pattern.test(sql) && !/allow-destructive:/i.test(review)) {
-        errors.push(`${directory}: destructive statement needs an allow-destructive line in REVIEW.md`)
+    let strippedSql = stripSqlComments(sql)
+    let strictDestructiveCheck = directory >= '20261201T'
+    let patterns = strictDestructiveCheck ? destructive : legacyDestructive
+    let hay = strictDestructiveCheck ? strippedSql : sql
+    let hasApproval = strictDestructiveCheck
+      ? /^allow-destructive:\s+\S+/im.test(review)
+      : /allow-destructive:/i.test(review)
+    for (let pattern of patterns) {
+      if (pattern.test(hay) && !hasApproval) {
+        errors.push(`${directory}: destructive statement needs a justified allow-destructive: <reason> line in REVIEW.md`)
         break
       }
     }

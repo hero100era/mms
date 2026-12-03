@@ -199,7 +199,7 @@ export const ResponsibleOfficeEditor = clientEntry(
                 // Focus follows the dialog opening, not the server render: the select
                 // used to carry autofocus while the dialog was closed.
                 if (dialogEl) {
-                  dialogEl.querySelector<HTMLElement>('select, input, textarea, button')?.focus()
+                  dialogEl.querySelector<HTMLElement>('select, input:not([type="hidden"]), textarea, button')?.focus()
                 }
               }),
             ]}
@@ -286,6 +286,8 @@ export const ResponsibleOfficeEditor = clientEntry(
                     name="reason"
                     placeholder="Reason for update"
                     defaultValue={defaultReason}
+                    required
+                    minLength={5}
                     maxLength={200}
                     mix={fieldInputStyle}
                   />

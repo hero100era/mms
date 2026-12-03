@@ -128,15 +128,15 @@ export async function sealHorizon(options: SealHorizonOptions = {}): Promise<Sea
   let maxLagThreshold = options.maxLagThreshold ?? 50000
   let client = await pool.connect()
 
+  let advisoryLockHeld = false
   try {
-    await client.query('BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ')
-
-    // 0. Cross-process mutual exclusion on the seal chain head
+    // 0. Session-level cross-process mutual exclusion on the seal chain head so
+    // we can close the read transaction before external WORM network I/O without
+    // losing serialization or pinning pg_snapshot_xmin during storage transfers.
     let lockRes = await client.query<{ locked: boolean }>(
-      `SELECT pg_try_advisory_xact_lock(hashtext('mms_audit_sealer_horizon')) AS locked`,
+      `SELECT pg_try_advisory_lock(hashtext('mms_audit_sealer_horizon')) AS locked`,
     )
     if (!lockRes.rows[0]?.locked) {
-      await client.query('ROLLBACK')
       return {
         sealed: false,
         reason: 'sealer_lock_busy',
@@ -151,6 +151,9 @@ export async function sealHorizon(options: SealHorizonOptions = {}): Promise<Sea
         wormSha256: '',
       }
     }
+    advisoryLockHeld = true
+
+    await client.query('BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
 
     // 1. Snapshot Horizon Determination (defer alert emission until after tx closes)
     let lagCheck = await checkHorizonLag(client, maxLagThreshold)
@@ -276,6 +279,11 @@ export async function sealHorizon(options: SealHorizonOptions = {}): Promise<Sea
       batchHash,
     })
 
+    // Close the read-only snapshot transaction BEFORE external WORM I/O so
+    // pg_snapshot_xmin is unpinned immediately. All rows with tx_id < horizonXid
+    // are committed and immutable, and the session advisory lock serializes seals.
+    await client.query('COMMIT')
+
     let artifactContent = artifact(manifest, recordLines)
     let artifactBuffer = Buffer.from(artifactContent, 'utf8')
     let wormSha256 = sha256Hex(artifactBuffer)
@@ -342,7 +350,8 @@ export async function sealHorizon(options: SealHorizonOptions = {}): Promise<Sea
       throw new Error(`worm_write_digest_mismatch: ${wormUri}`)
     }
 
-    // 7. Insert the audit_trail.seal row
+    // 7. Open a short write transaction solely to persist the audit_trail.seal row
+    await client.query('BEGIN')
     let insertRes = await client.query<{ id: string }>(
       `INSERT INTO audit_trail.seal (
          sealed_at, sealed_by, from_xid, to_xid,
@@ -416,6 +425,11 @@ export async function sealHorizon(options: SealHorizonOptions = {}): Promise<Sea
     }
     throw error
   } finally {
+    if (advisoryLockHeld) {
+      await client
+        .query(`SELECT pg_advisory_unlock(hashtext('mms_audit_sealer_horizon'))`)
+        .catch(() => {})
+    }
     client.release()
   }
 }

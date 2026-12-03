@@ -1,4 +1,5 @@
 import * as fs from 'node:fs'
+import * as path from 'node:path'
 import { spawn } from 'node:child_process'
 import {
   checkPostgrestBinaryVersion,
@@ -90,16 +91,33 @@ export async function startAcceptanceEnvironment(): Promise<void> {
     } else {
       pgrstEnv.PGRST_JWT_SECRET = `@${keySet.jwksPath}`
     }
+    let pgrstLogPath = path.join(path.dirname(getPostgrestPidFile()), 'postgrest.log')
+    let pgrstLogFd = fs.openSync(pgrstLogPath, 'a')
     let pgrstProc = spawn('postgrest', [], {
       env: pgrstEnv,
       detached: true,
-      stdio: 'ignore',
+      stdio: ['ignore', pgrstLogFd, pgrstLogFd],
     })
+    fs.closeSync(pgrstLogFd)
     pgrstProc.unref()
     if (pgrstProc.pid) {
       fs.writeFileSync(getPostgrestPidFile(), `${pgrstProc.pid}\n`)
     }
-    console.log(`✓ Spawned native PostgREST ${pgrstInfo.major}.${pgrstInfo.minor} background process (PID ${pgrstProc.pid})`)
+    let ready = false
+    for (let attempt = 0; attempt < 40; attempt++) {
+      if (await probePostgrest(pgrstUrl)) {
+        ready = true
+        break
+      }
+      await new Promise((r) => setTimeout(r, 250))
+    }
+    if (!ready) {
+      let logTail = fs.existsSync(pgrstLogPath)
+        ? fs.readFileSync(pgrstLogPath, 'utf8').slice(-2000)
+        : '(no log output)'
+      throw new Error(`PostgREST failed to become ready at ${pgrstUrl} within 10s:\n${logTail}`)
+    }
+    console.log(`✓ Native PostgREST ${pgrstInfo.major}.${pgrstInfo.minor} ready at ${pgrstUrl} (PID ${pgrstProc.pid})`)
   }
 
   console.log('----------------------------------------------------------------')

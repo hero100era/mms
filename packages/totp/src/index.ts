@@ -96,13 +96,17 @@ export function totpCode(secret: Buffer, step: number): string {
   return String(binary % 10 ** DIGITS).padStart(DIGITS, '0')
 }
 
-export function verifyTotpCode(
+export type TotpVerifyResult =
+  | { valid: true; step: number }
+  | { valid: false; step: null }
+
+export function verifyTotpCodeWithStep(
   secret: Buffer,
   code: string,
-  options?: { nowMs?: number; step?: number; window?: number },
-): boolean {
+  options?: { nowMs?: number; step?: number; window?: number; lastUsedStep?: number | null },
+): TotpVerifyResult {
   let normalized = code.trim()
-  if (!/^\d{6}$/.test(normalized)) return false
+  if (!/^\d{6}$/.test(normalized)) return { valid: false, step: null }
   let baseStep =
     options?.step ?? Math.floor((options?.nowMs ?? Date.now()) / 1000 / PERIOD_SECONDS)
   if (!Number.isSafeInteger(baseStep) || baseStep < 0) {
@@ -112,15 +116,25 @@ export function verifyTotpCode(
   if (!Number.isSafeInteger(window) || window < 0) {
     throw new RangeError('TOTP window must be a non-negative safe integer')
   }
+  let lastUsedStep = options?.lastUsedStep ?? null
   let providedBuf = Buffer.from(normalized, 'utf8')
-  let matched = false
+  let matchedStep: number | null = null
   for (let offset = -window; offset <= window; offset++) {
     let candidateStep = baseStep + offset
     if (candidateStep < 0) continue
     let expectedBuf = Buffer.from(totpCode(secret, candidateStep), 'utf8')
-    if (crypto.timingSafeEqual(providedBuf, expectedBuf)) {
-      matched = true
+    let equal = crypto.timingSafeEqual(providedBuf, expectedBuf)
+    if (equal && (lastUsedStep === null || candidateStep > lastUsedStep)) {
+      matchedStep = candidateStep
     }
   }
-  return matched
+  return matchedStep !== null ? { valid: true, step: matchedStep } : { valid: false, step: null }
+}
+
+export function verifyTotpCode(
+  secret: Buffer,
+  code: string,
+  options?: { nowMs?: number; step?: number; window?: number; lastUsedStep?: number | null },
+): boolean {
+  return verifyTotpCodeWithStep(secret, code, options).valid
 }

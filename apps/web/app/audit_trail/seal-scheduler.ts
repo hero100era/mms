@@ -158,8 +158,8 @@ export function startSealSchedulers(): void {
  * never leaves a horizon waiting for a full interval.
  */
 export async function primeSealSchedulers(): Promise<void> {
-  await runSealOnce('startup')
   startSealSchedulers()
+  await runSealOnce('startup')
 }
 
 /** Stops future ticks and waits for in-flight runs. */

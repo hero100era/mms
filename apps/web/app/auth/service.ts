@@ -208,15 +208,6 @@ export function requestPasswordReset(email: string, ip?: string | null): Promise
   return authCall<void>('auth.request_password_reset', [email, ip ?? null])
 }
 
-export function logAuthEvent(
-  eventType: string,
-  outcome: string,
-  subjectId: string,
-  detail: Record<string, unknown> = {},
-): Promise<void> {
-  return authCall<void>('auth.log_event', [eventType, outcome, subjectId, detail])
-}
-
 
 export type TotpStatus = {
   required: boolean
@@ -262,6 +253,19 @@ export function breakGlassActivate(
 
 export function breakGlassDeactivate(userId: string, reason: string): Promise<number> {
   return authCall<number>('auth.break_glass_deactivate', [userId, reason])
+}
+
+export function breakGlassFailure(userId: string, reason: string): Promise<void> {
+  return authCall<void>('auth.break_glass_failure', [userId, reason])
+}
+
+export function logAuthEvent(
+  eventType: string,
+  outcome: 'success' | 'failure' | 'denied',
+  subjectId: string | null,
+  detail: Record<string, unknown> = {},
+): Promise<void> {
+  return authCall<void>('auth.log_event', [eventType, outcome, subjectId, JSON.stringify(detail)])
 }
 
 export function breakGlassState(userId: string): Promise<BreakGlassStatus | null> {

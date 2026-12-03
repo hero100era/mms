@@ -35,6 +35,260 @@ export class ClamAvScannerClient implements MalwareScannerClient {
         : 65536
   }
 
+  async scanStream(
+    stream: ReadableStream<Uint8Array>,
+    fileName: string,
+    options?: { signal?: AbortSignal },
+  ): Promise<MalwareScanResult> {
+    let hash = crypto.createHash('sha256')
+    let fileByteSize = 0
+    let scannedAt = new Date()
+
+    return new Promise<MalwareScanResult>((resolve) => {
+      let socket: net.Socket
+      let responseData = ''
+      let decoder = new StringDecoder('utf8')
+      let isDone = false
+      let reader: ReadableStreamDefaultReader<Uint8Array> | null = null
+
+      let engineVersion = process.env.CLAMAV_ENGINE_VERSION || 'clamd'
+      let signatureVersion = process.env.CLAMAV_SIGNATURE_VERSION || 'unknown'
+
+      let finish = (result: MalwareScanResult) => {
+        if (isDone) return
+        isDone = true
+        clearTimeout(overallTimer)
+        options?.signal?.removeEventListener('abort', onAbort)
+        if (reader) {
+          void reader.cancel().catch(() => {})
+        }
+        if (socket && !socket.destroyed) {
+          socket.destroy()
+        }
+        resolve(result)
+      }
+
+      let onAbort = () => {
+        finish({
+          status: 'error',
+          scannerEngine: this.name,
+          engineVersion,
+          signatureVersion,
+          scannedAt,
+          fileSha256: hash.digest('hex'),
+          fileByteSize,
+          details: { error: 'ClamAV scan aborted' },
+        })
+      }
+
+      if (options?.signal?.aborted) {
+        onAbort()
+        return
+      }
+      options?.signal?.addEventListener('abort', onAbort, { once: true })
+
+      let overallTimer = setTimeout(() => {
+        finish({
+          status: 'error',
+          scannerEngine: this.name,
+          engineVersion,
+          signatureVersion,
+          scannedAt,
+          fileSha256: hash.digest('hex'),
+          fileByteSize,
+          details: { error: `ClamAV scan timed out after ${this.timeoutMs}ms (overall watchdog)` },
+        })
+      }, this.timeoutMs)
+      overallTimer.unref()
+
+      let evaluateResponse = (text: string): MalwareScanResult | null => {
+        let trimmed = text.replace(/\0/g, '').trim()
+        let lines = trimmed
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .filter(Boolean)
+        for (let line of lines) {
+          let foundMatch = line.match(/^stream:\s*(.+)\s+FOUND$/i)
+          if (foundMatch) {
+            return {
+              status: 'infected',
+              threatName: foundMatch[1]?.trim() || 'Unknown.Malware.Found',
+              scannerEngine: this.name,
+              engineVersion,
+              signatureVersion,
+              scannedAt,
+              fileSha256: hash.digest('hex'),
+              fileByteSize,
+              details: { rawResponse: trimmed, fileName },
+            }
+          }
+          if (/^stream:\s*OK$/i.test(line)) {
+            return {
+              status: 'clean',
+              scannerEngine: this.name,
+              engineVersion,
+              signatureVersion,
+              scannedAt,
+              fileSha256: hash.digest('hex'),
+              fileByteSize,
+              details: { rawResponse: trimmed, fileName },
+            }
+          }
+          if (/ERROR/i.test(line)) {
+            return {
+              status: 'error',
+              scannerEngine: this.name,
+              engineVersion,
+              signatureVersion,
+              scannedAt,
+              fileSha256: hash.digest('hex'),
+              fileByteSize,
+              details: { error: line, rawResponse: trimmed, fileName },
+            }
+          }
+        }
+        return null
+      }
+
+      let writeWithBackpressure = (buf: Buffer): Promise<void> =>
+        new Promise((res, rej) => {
+          if (isDone || socket.destroyed) {
+            res()
+            return
+          }
+          if (socket.write(buf)) {
+            res()
+          } else {
+            let onDrain = () => {
+              cleanup()
+              res()
+            }
+            let onErr = (err: Error) => {
+              cleanup()
+              rej(err)
+            }
+            let onClose = () => {
+              cleanup()
+              res()
+            }
+            let cleanup = () => {
+              socket.off('drain', onDrain)
+              socket.off('error', onErr)
+              socket.off('close', onClose)
+            }
+            socket.once('drain', onDrain)
+            socket.once('error', onErr)
+            socket.once('close', onClose)
+          }
+        })
+
+      socket = net.createConnection({ host: this.host, port: this.port })
+      socket.setTimeout(this.timeoutMs)
+
+      socket.on('connect', () => {
+        void (async () => {
+          try {
+            await writeWithBackpressure(Buffer.from('zINSTREAM\0', 'ascii'))
+            reader = stream.getReader()
+            while (!isDone) {
+              let { done, value } = await reader.read()
+              if (done) break
+              if (!value || value.byteLength === 0) continue
+              let buf = Buffer.from(value.buffer, value.byteOffset, value.byteLength)
+              hash.update(buf)
+              fileByteSize += buf.length
+              for (let offset = 0; offset < buf.length && !isDone; offset += this.chunkSize) {
+                let slice = buf.subarray(offset, Math.min(offset + this.chunkSize, buf.length))
+                let lenBuf = Buffer.allocUnsafe(4)
+                lenBuf.writeUInt32BE(slice.length, 0)
+                await writeWithBackpressure(lenBuf)
+                await writeWithBackpressure(slice)
+              }
+            }
+            if (!isDone) {
+              await writeWithBackpressure(Buffer.alloc(4, 0))
+            }
+          } catch (err: any) {
+            finish({
+              status: 'error',
+              scannerEngine: this.name,
+              engineVersion,
+              signatureVersion,
+              scannedAt,
+              fileSha256: hash.digest('hex'),
+              fileByteSize,
+              details: { error: `ClamAV stream error: ${err?.message || String(err)}` },
+            })
+          }
+        })()
+      })
+
+      socket.on('data', (chunk: Buffer) => {
+        responseData += decoder.write(chunk)
+        if (responseData.length > 4096) {
+          finish({
+            status: 'error',
+            scannerEngine: this.name,
+            engineVersion,
+            signatureVersion,
+            scannedAt,
+            fileSha256: hash.digest('hex'),
+            fileByteSize,
+            details: { error: 'ClamAV response exceeded maximum length' },
+          })
+          return
+        }
+        let evaluated = evaluateResponse(responseData)
+        if (evaluated) finish(evaluated)
+      })
+
+      socket.on('end', () => {
+        responseData += decoder.end()
+        let evaluated = evaluateResponse(responseData)
+        if (evaluated) {
+          finish(evaluated)
+        } else {
+          finish({
+            status: 'error',
+            scannerEngine: this.name,
+            engineVersion,
+            signatureVersion,
+            scannedAt,
+            fileSha256: hash.digest('hex'),
+            fileByteSize,
+            details: { error: `Unexpected ClamAV response: ${responseData.trim() || 'empty'}` },
+          })
+        }
+      })
+
+      socket.on('timeout', () => {
+        finish({
+          status: 'error',
+          scannerEngine: this.name,
+          engineVersion,
+          signatureVersion,
+          scannedAt,
+          fileSha256: hash.digest('hex'),
+          fileByteSize,
+          details: { error: `ClamAV socket timed out after ${this.timeoutMs}ms` },
+        })
+      })
+
+      socket.on('error', (err) => {
+        finish({
+          status: 'error',
+          scannerEngine: this.name,
+          engineVersion,
+          signatureVersion,
+          scannedAt,
+          fileSha256: hash.digest('hex'),
+          fileByteSize,
+          details: { error: `ClamAV connection error: ${err.message}` },
+        })
+      })
+    })
+  }
+
   async scanBuffer(buffer: Buffer, fileName: string): Promise<MalwareScanResult> {
     let sha256 = crypto.createHash('sha256').update(buffer).digest('hex')
     let fileByteSize = buffer.length

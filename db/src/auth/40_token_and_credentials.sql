@@ -47,6 +47,35 @@ begin
   if v_actor <> p_target_user and v_actor_role not in ('int_coordinator', 'int_sysadmin') then
     raise exception 'insufficient_authority' using errcode = '42501';
   end if;
+  if v_actor <> p_target_user and v_actor_role = 'int_coordinator' then
+    if not (
+      v_target.created_by = v_actor
+      or exists (
+        select 1 from iam.role_assignment a
+         where a.user_id = v_actor
+           and a.db_role = 'int_coordinator'
+           and a.scope_type = 'global'
+           and a.revoked_at is null
+           and a.valid @> now()
+      )
+      or exists (
+        select 1
+          from iam.org_membership m
+          join party.organization o on o.id = m.org_id
+          join iam.role_assignment a
+            on a.user_id = v_actor
+           and a.db_role = 'int_coordinator'
+           and a.revoked_at is null
+           and a.valid @> now()
+           and a.unit_id = o.responsible_office_unit_id
+         where m.user_id = p_target_user
+           and m.revoked_at is null
+           and m.valid @> now()
+      )
+    ) then
+      raise exception 'out_of_scope' using errcode = '42501';
+    end if;
+  end if;
   if v_target.kind <> 'external' then
     if p_purpose = 'invite' then
       raise exception 'invite_requires_external_user' using errcode = '42501';
@@ -549,7 +578,8 @@ begin
          updated_at = clock_timestamp(),
          updated_by = coalesce(created_by, updated_by)
    where id = p_upload_id
-     and upload_state = 'prepared';
+     and upload_state = 'prepared'
+     and expires_at > clock_timestamp();
 
   get diagnostics v_rows = row_count;
   if v_rows <> 1 then

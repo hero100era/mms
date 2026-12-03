@@ -129,10 +129,10 @@ describe('ADR-0023 §8: scan claim lease (TS worker side)', () => {
       await uc.query(
         `insert into core.upload (
            id, entity_type, entity_id, doc_type, file_name, mime_type,
-           byte_size, sha256, quarantine_path, upload_state, expires_at, created_by
+           byte_size, sha256, quarantine_path, upload_state, expires_at, finalize_lease_expires_at, created_by
          ) values (
            $1, 'survey_request', $2, 'specification', $3, 'application/pdf',
-           $4, $5, $6, 'finalizing', now() + interval '1 hour', $7
+           $4, $5, $6, 'finalizing', now() + interval '1 hour', now() + interval '15 minutes', $7
          )`,
         [uploadId, entityId, fileName, content.length, Buffer.from(sha256Hex, 'hex'), path, SYSADMIN_USER],
       )

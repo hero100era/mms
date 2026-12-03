@@ -1,3 +1,4 @@
+import { isProductionEnv } from '../env.ts'
 import * as crypto from 'node:crypto'
 import { getAzureStorageHelper, getMaxUploadBytesForDocType } from './config.ts'
 import { sanitizeFileName } from './sniff.ts'
@@ -15,12 +16,12 @@ let devUploadSecret: string | undefined
 function uploadTokenSecretValue(): string {
   let secret = process.env.MMS_UPLOAD_SECRET
   if (secret) {
-    if (process.env.NODE_ENV === 'production' && secret.length < 24) {
+    if (isProductionEnv() && secret.length < 24) {
       throw new Error('MMS_UPLOAD_SECRET must be at least 24 characters in production')
     }
     return secret
   }
-  if (process.env.NODE_ENV === 'production' || process.env.MMS_FORCE_PROD_STORAGE === '1') {
+  if (isProductionEnv() || process.env.MMS_FORCE_PROD_STORAGE === '1') {
     throw new Error('MMS_UPLOAD_SECRET is required in production')
   }
   return (devUploadSecret ??= crypto.randomBytes(32).toString('hex'))

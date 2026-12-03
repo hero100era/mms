@@ -35,6 +35,9 @@ export class PgrstClient {
   readonly timeoutMs: number
 
   constructor(options: PgrstClientOptions) {
+    if (/[\r\n\x00-\x1f\x7f\s]/.test(options.token)) {
+      throw new Error('PgrstClient token must not contain whitespace or control characters')
+    }
     this.baseUrl = options.baseUrl.replace(/\/+$/, '')
     this.token = options.token
     this.requestId = options.requestId
@@ -55,7 +58,8 @@ export class PgrstClient {
           lower === 'traceparent' ||
           lower === 'x-client-ip' ||
           lower === 'accept-profile' ||
-          lower === 'content-profile'
+          lower === 'content-profile' ||
+          lower === 'prefer'
         ) {
           continue
         }
@@ -125,7 +129,13 @@ export class PgrstClient {
     if (res.status === 204) return undefined as T
     let text = await res.text()
     if (!text || text.trim() === '') return undefined as T
-    return JSON.parse(text) as T
+    try {
+      return JSON.parse(text) as T
+    } catch {
+      throw new PgrstError(res.status, {
+        message: 'PostgREST returned a non-JSON response body',
+      })
+    }
   }
 
   select<V extends keyof ApiViews>(
@@ -181,4 +191,18 @@ export class PgrstClient {
       body: args,
     })
   }
+}
+
+/** Escapes a scalar value for a PostgREST `eq.` filter. */
+export function pgrstEq(value: string | number | boolean): string {
+  return `eq.${String(value)}`
+}
+
+/** Safely formats a PostgREST `in.(...)` filter, quoting values containing reserved characters. */
+export function pgrstIn(values: readonly (string | number)[]): string {
+  let encoded = values.map((v) => {
+    let s = String(v)
+    return /[,()."\\\s]/.test(s) ? `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"` : s
+  })
+  return `in.(${encoded.join(',')})`
 }

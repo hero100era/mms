@@ -18,6 +18,7 @@ const manifests: Record<string, ReturnType<typeof readJson>> = {
   'apps/web/package.json': readJson(path.join(repoRoot, 'apps/web/package.json')),
   'packages/pgrst-client/package.json': readJson(path.join(repoRoot, 'packages/pgrst-client/package.json')),
   'packages/totp/package.json': readJson(path.join(repoRoot, 'packages/totp/package.json')),
+  'packages/test-utils/package.json': readJson(path.join(repoRoot, 'packages/test-utils/package.json')),
 }
 
 const FLOATING = new Set(['latest', '*', ''])
@@ -59,6 +60,7 @@ describe('R8.3 toolchain pins', () => {
       'apps/web/package.json',
       'packages/pgrst-client/package.json',
       'packages/totp/package.json',
+      'packages/test-utils/package.json',
     ]) {
       let range = manifests[name]!.devDependencies?.typescript
       assert.ok(range, `${name} must declare typescript`)

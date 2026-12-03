@@ -61,7 +61,7 @@ function getPasswordForRole(host: string, port: string, role: string, db: string
   if (roleUrl) {
     try {
       let parsed = new URL(roleUrl)
-      if (parsed.password) return parsed.password
+      if (parsed.password) return decodeURIComponent(parsed.password)
     } catch {}
   }
   if (process.env.NODE_ENV === 'production' || process.env.APP_ENV === 'production') {

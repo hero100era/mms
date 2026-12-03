@@ -1,7 +1,10 @@
+import { isProductionEnv } from '../env.ts'
 import { createCipheriv, createDecipheriv, randomBytes, createHash } from 'node:crypto'
 import type { Pool } from 'pg'
 
 import type { Alerter } from './alerter.ts'
+import { getRetentionClass } from './retention.ts'
+import type { RetentionClassCode } from './retention.ts'
 
 export interface CryptoShredPayload {
   enc: true
@@ -10,6 +13,8 @@ export interface CryptoShredPayload {
   iv: string // base64
   tag: string // base64
   ciphertext: string // base64
+  aadVersion?: 1
+  retentionClass?: RetentionClassCode
 }
 
 export class CryptoShreddedError extends Error {
@@ -59,7 +64,7 @@ export class CryptoShredder {
           throw new Error('Master key from environment must be exactly 32 bytes (64 hex characters)')
         }
         this.masterKey = Buffer.from(trimmedKey, 'hex')
-      } else if (process.env.NODE_ENV === 'production') {
+      } else if (isProductionEnv()) {
         // This key wraps every DEK: a published default would let anyone holding
         // a database dump decrypt the data a shred was supposed to destroy.
         throw new Error('MMS_CRYPTO_SHRED_MASTER_KEY is required in production')
@@ -70,15 +75,38 @@ export class CryptoShredder {
     this.pool = options.pool
   }
 
+  private keyWrapAad(subjectId: string): Buffer {
+    return Buffer.from(`mms:dek:v1:${subjectId}`, 'utf8')
+  }
+
+  private fieldAad(subjectId: string, retentionClass?: RetentionClassCode): Buffer {
+    return Buffer.from(
+      retentionClass ? `mms:field:v1:${subjectId}:${retentionClass}` : `mms:field:v1:${subjectId}`,
+      'utf8',
+    )
+  }
+
+  private assertRetentionClassEligible(retentionClass?: RetentionClassCode): void {
+    if (!retentionClass) return
+    let policy = getRetentionClass(retentionClass)
+    if (!policy.cryptoShredEligible) {
+      throw new Error(
+        `Retention class ${retentionClass} (${policy.name}) is not eligible for cryptographic shredding`,
+      )
+    }
+  }
+
   /**
    * Encrypts a Data Encryption Key (DEK) with the master key using AES-256-GCM
    */
-  private wrapKey(dek: Buffer): string {
+  private wrapKey(dek: Buffer, subjectId: string): string {
     let iv = randomBytes(12)
     let cipher = createCipheriv('aes-256-gcm', this.masterKey, iv)
+    cipher.setAAD(this.keyWrapAad(subjectId))
     let wrapped = Buffer.concat([cipher.update(dek), cipher.final()])
     let tag = cipher.getAuthTag()
     return JSON.stringify({
+      v: 1,
       iv: iv.toString('base64'),
       tag: tag.toString('base64'),
       data: wrapped.toString('base64'),
@@ -88,14 +116,17 @@ export class CryptoShredder {
   /**
    * Decrypts a wrapped Data Encryption Key (DEK) using the master key
    */
-  private unwrapKey(wrappedJson: string): Buffer {
-    let { iv, tag, data } = JSON.parse(wrappedJson)
+  private unwrapKey(wrappedJson: string, subjectId: string): Buffer {
+    let { v, iv, tag, data } = JSON.parse(wrappedJson)
     let ivBuf = Buffer.from(iv, 'base64')
     let tagBuf = Buffer.from(tag, 'base64')
     if (ivBuf.length !== 12 || tagBuf.length !== 16) {
       throw new Error('Invalid wrapped DEK cryptographic parameters')
     }
     let decipher = createDecipheriv('aes-256-gcm', this.masterKey, ivBuf)
+    if (v === 1) {
+      decipher.setAAD(this.keyWrapAad(subjectId))
+    }
     decipher.setAuthTag(tagBuf)
     return Buffer.concat([decipher.update(Buffer.from(data, 'base64')), decipher.final()])
   }
@@ -145,6 +176,43 @@ export class CryptoShredder {
   }
 
   /**
+   * Read-only lookup for an existing subject key (never creates a new key).
+   */
+  async getKey(subjectId: string): Promise<KeyRecord | null> {
+    if (!subjectId || typeof subjectId !== 'string') {
+      throw new Error('subjectId is required')
+    }
+
+    if (!this.pool) {
+      return this.memoryKeyStore.get(subjectId) ?? null
+    }
+
+    let client = await this.pool.connect()
+    try {
+      let res = await client.query(
+        'SELECT subject_id, key_status, algorithm, encrypted_key, key_fingerprint FROM audit_trail.crypto_shred_key WHERE subject_id = $1',
+        [subjectId],
+      )
+      if (res.rows.length === 0) return null
+      let row = res.rows[0]
+      let keyBuffer: Buffer | null = null
+      if (row.key_status === 'active') {
+        keyBuffer = this.unwrapKey(row.encrypted_key, subjectId)
+        this.trackKeyBuffer(subjectId, keyBuffer)
+      }
+      return {
+        subjectId: row.subject_id,
+        keyStatus: row.key_status,
+        algorithm: row.algorithm,
+        keyBuffer,
+        fingerprint: row.key_fingerprint,
+      }
+    } finally {
+      client.release()
+    }
+  }
+
+  /**
    * Gets or creates a Data Encryption Key for a specific subject
    */
   async getOrCreateKey(subjectId: string): Promise<KeyRecord> {
@@ -172,7 +240,7 @@ export class CryptoShredder {
           let row = res.rows[0]
           let keyBuffer: Buffer | null = null
           if (row.key_status === 'active') {
-            keyBuffer = this.unwrapKey(row.encrypted_key)
+            keyBuffer = this.unwrapKey(row.encrypted_key, subjectId)
             this.trackKeyBuffer(subjectId, keyBuffer)
           }
           let record: KeyRecord = {
@@ -191,7 +259,7 @@ export class CryptoShredder {
         // Generate new key
         let dek = randomBytes(32)
         let fingerprint = createHash('sha256').update(dek).digest('hex')
-        let wrapped = this.wrapKey(dek)
+        let wrapped = this.wrapKey(dek, subjectId)
         dek.fill(0)
 
         await client.query(
@@ -227,10 +295,15 @@ export class CryptoShredder {
   /**
    * Encrypts plaintext personal data with the subject's dedicated key
    */
-  async encryptField(subjectId: string, plaintext: string): Promise<CryptoShredPayload> {
+  async encryptField(
+    subjectId: string,
+    plaintext: string,
+    options?: { retentionClass?: RetentionClassCode },
+  ): Promise<CryptoShredPayload> {
     if (typeof plaintext !== 'string') {
       throw new Error('plaintext must be a string')
     }
+    this.assertRetentionClassEligible(options?.retentionClass)
 
     let key = await this.getOrCreateKey(subjectId)
     if (key.keyStatus === 'shredded' || !key.keyBuffer) {
@@ -242,6 +315,7 @@ export class CryptoShredder {
     let tag: Buffer
     try {
       let cipher = createCipheriv('aes-256-gcm', key.keyBuffer, iv)
+      cipher.setAAD(this.fieldAad(subjectId, options?.retentionClass))
       ciphertext = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()])
       tag = cipher.getAuthTag()
     } finally {
@@ -258,6 +332,8 @@ export class CryptoShredder {
       iv: iv.toString('base64'),
       tag: tag.toString('base64'),
       ciphertext: ciphertext.toString('base64'),
+      aadVersion: 1,
+      ...(options?.retentionClass ? { retentionClass: options.retentionClass } : {}),
     }
   }
 
@@ -273,7 +349,10 @@ export class CryptoShredder {
       throw new Error('Encryption payload is missing required cryptographic fields')
     }
 
-    let key = await this.getOrCreateKey(payload.subjectId)
+    let key = await this.getKey(payload.subjectId)
+    if (!key) {
+      throw new Error(`No encryption key found for subject ${payload.subjectId}`)
+    }
     if (key.keyStatus === 'shredded' || !key.keyBuffer) {
       throw new CryptoShreddedError(payload.subjectId)
     }
@@ -285,6 +364,9 @@ export class CryptoShredder {
         throw new Error('Invalid AES-256-GCM IV or authentication tag length')
       }
       let decipher = createDecipheriv('aes-256-gcm', key.keyBuffer, ivBuf)
+      if (payload.aadVersion === 1) {
+        decipher.setAAD(this.fieldAad(payload.subjectId, payload.retentionClass))
+      }
       decipher.setAuthTag(tagBuf)
       let decrypted = Buffer.concat([
         decipher.update(Buffer.from(payload.ciphertext, 'base64')),
@@ -335,10 +417,15 @@ export class CryptoShredder {
    * is mathematically impossible to decrypt, preserving WORM immutability while
    * satisfying GDPR Article 17 / PIPL Article 47.
    */
-  async shredSubjectKey(subjectId: string, reason: string): Promise<boolean> {
+  async shredSubjectKey(
+    subjectId: string,
+    reason: string,
+    options?: { retentionClass?: RetentionClassCode },
+  ): Promise<boolean> {
     if (!reason || reason.trim().length === 0) {
       throw new Error('Shred reason is required')
     }
+    this.assertRetentionClassEligible(options?.retentionClass)
 
     if (this.pool) {
       let client = await this.pool.connect()

@@ -37,7 +37,7 @@ for (let schema of schemas) {
   }
 }
 
-let forbidden = [
+let forbidden: Array<[RegExp, string]> = [
   [/\bcreate\s+schema\b/i, 'CREATE SCHEMA'],
   [/\bcreate\s+role\b/i, 'CREATE ROLE'],
   [/\bcreate\s+extension\b/i, 'CREATE EXTENSION'],

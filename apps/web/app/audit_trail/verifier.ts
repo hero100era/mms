@@ -276,13 +276,23 @@ export async function verifyAuditSeals(
           let manifest = parsedArtifact.manifest
 
           let expectedRecords = seal.change_log_count + seal.event_count
-          if (parsedArtifact.records.length !== expectedRecords) {
+          let actualChangeLogCount = 0
+          let actualEventCount = 0
+          for (let rec of parsedArtifact.records) {
+            if (rec.table === 'change_log') actualChangeLogCount++
+            else actualEventCount++
+          }
+          if (
+            parsedArtifact.records.length !== expectedRecords ||
+            actualChangeLogCount !== seal.change_log_count ||
+            actualEventCount !== seal.event_count
+          ) {
             sealErrors.push({
               sealId: seal.id,
               kind: 'RECORD_COUNT_MISMATCH',
-              message: `Record count (${parsedArtifact.records.length}) does not match seal counts (${expectedRecords})`,
-              expected: String(expectedRecords),
-              actual: String(parsedArtifact.records.length),
+              message: `Record counts (change_log=${actualChangeLogCount}, event=${actualEventCount}) do not match seal counts (${seal.change_log_count}/${seal.event_count})`,
+              expected: `${seal.change_log_count}/${seal.event_count}`,
+              actual: `${actualChangeLogCount}/${actualEventCount}`,
             })
           }
 
@@ -424,64 +434,83 @@ export async function verifyAuditSeals(
           message: `Cannot verify live database against partially purged seal because WORM artifact could not be parsed`,
         })
       } else if (verifyLiveDb && overlappingPurges.length > 0 && parsedArtifact) {
-        let liveChangeLines = new Set<string>()
-        for await (let row of streamSealedRows(client, 'change_log', seal.from_xid, seal.to_xid)) {
-          liveChangeLines.add(runLine({ table: 'change_log', data: row }))
+        // Streaming two-pointer merge scan in protocol order (tx_id ASC, id ASC).
+        // Avoids materializing full-seal Set<string> copies in RAM and fails closed
+        // for any unmapped change_log table (never defaulting to short-lived RC-5).
+        let compareAuditKey = (a: Record<string, unknown>, b: Record<string, unknown>): number => {
+          let txA = BigInt(String(a.tx_id ?? '0'))
+          let txB = BigInt(String(b.tx_id ?? '0'))
+          if (txA !== txB) return txA < txB ? -1 : 1
+          let idA = BigInt(String(a.id ?? '0'))
+          let idB = BigInt(String(b.id ?? '0'))
+          if (idA !== idB) return idA < idB ? -1 : 1
+          return 0
         }
-        let liveEventLines = new Set<string>()
-        for await (let row of streamSealedRows(client, 'event', seal.from_xid, seal.to_xid)) {
-          liveEventLines.add(runLine({ table: 'event', data: row }))
-        }
-        let wormChangeLines = new Set<string>()
-        let wormEventLines = new Set<string>()
-        let reportedMissing = false
 
-        for (let rec of parsedArtifact.records) {
-          let canonical = runLine(rec)
-          if (rec.table === 'change_log') wormChangeLines.add(canonical)
-          else wormEventLines.add(canonical)
-
+        let isPurgeEligible = (rec: { table: 'change_log' | 'event'; data: Record<string, unknown> }): boolean => {
           let cls =
             rec.table === 'change_log'
-              ? tablePolicyMap.get(`${String(rec.data.schema_name ?? '')}.${String(rec.data.table_name ?? '')}`) ??
-                'RC-5'
+              ? tablePolicyMap.get(`${String(rec.data.schema_name ?? '')}.${String(rec.data.table_name ?? '')}`)
               : eventTypeMap.get(String(rec.data.event_type ?? ''))
+          if (!cls) return false
           let occurredMs = new Date(String(rec.data.occurred_at ?? 0)).getTime()
-          let purgeEligible =
-            Boolean(cls) &&
-            overlappingPurges.some(
-              (pr) => pr.retention_class === cls && occurredMs < new Date(pr.cutoff_time).getTime(),
-            )
-          if (!purgeEligible && !reportedMissing) {
-            let liveSet = rec.table === 'change_log' ? liveChangeLines : liveEventLines
-            if (!liveSet.has(canonical)) {
+          if (Number.isNaN(occurredMs)) return false
+          return overlappingPurges.some(
+            (pr) => pr.retention_class === cls && occurredMs < new Date(pr.cutoff_time).getTime(),
+          )
+        }
+
+        let reportedMissing = false
+        for (let table of ['change_log', 'event'] as const) {
+          let wormRecs = parsedArtifact.records.filter((r) => r.table === table)
+          let wi = 0
+          let reportedExtra = false
+
+          for await (let liveRow of streamSealedRows(client, table, seal.from_xid, seal.to_xid)) {
+            while (wi < wormRecs.length && compareAuditKey(wormRecs[wi]!.data, liveRow) < 0) {
+              if (!isPurgeEligible(wormRecs[wi]!) && !reportedMissing) {
+                sealErrors.push({
+                  sealId: seal.id,
+                  kind: 'DATABASE_DIVERGENCE',
+                  message: `Non-purged sealed ${table} record missing or modified in live database`,
+                })
+                reportedMissing = true
+              }
+              wi++
+            }
+
+            if (wi < wormRecs.length && compareAuditKey(wormRecs[wi]!.data, liveRow) === 0) {
+              let wormCanonical = runLine(wormRecs[wi]!)
+              let liveCanonical = runLine({ table, data: liveRow })
+              if (wormCanonical !== liveCanonical && !reportedMissing) {
+                sealErrors.push({
+                  sealId: seal.id,
+                  kind: 'DATABASE_DIVERGENCE',
+                  message: `Non-purged sealed ${table} record missing or modified in live database`,
+                })
+                reportedMissing = true
+              }
+              wi++
+            } else if (!reportedExtra) {
               sealErrors.push({
                 sealId: seal.id,
                 kind: 'DATABASE_DIVERGENCE',
-                message: `Non-purged sealed ${rec.table} record missing or modified in live database`,
+                message: `Live database ${table} contains unsealed or tampered record inside seal horizon`,
+              })
+              reportedExtra = true
+            }
+          }
+
+          while (wi < wormRecs.length) {
+            if (!isPurgeEligible(wormRecs[wi]!) && !reportedMissing) {
+              sealErrors.push({
+                sealId: seal.id,
+                kind: 'DATABASE_DIVERGENCE',
+                message: `Non-purged sealed ${table} record missing or modified in live database`,
               })
               reportedMissing = true
             }
-          }
-        }
-        for (let line of liveChangeLines) {
-          if (!wormChangeLines.has(line)) {
-            sealErrors.push({
-              sealId: seal.id,
-              kind: 'DATABASE_DIVERGENCE',
-              message: `Live database change_log contains unsealed or tampered record inside seal horizon`,
-            })
-            break
-          }
-        }
-        for (let line of liveEventLines) {
-          if (!wormEventLines.has(line)) {
-            sealErrors.push({
-              sealId: seal.id,
-              kind: 'DATABASE_DIVERGENCE',
-              message: `Live database event contains unsealed or tampered record inside seal horizon`,
-            })
-            break
+            wi++
           }
         }
       }

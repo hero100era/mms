@@ -13,23 +13,28 @@ import {
 } from './lib/test-keys.ts'
 
 describe('R8.6-F06 Centralized Acceptance JWT Signing-Key Lifecycle', () => {
-  it('1. Generates acceptance key in protected directory when missing', () => {
-    let keys = ensureAcceptanceKeys()
-    assert.ok(fs.existsSync(TEST_KEYS_DIR), 'Keys directory must exist')
-    assert.ok(fs.existsSync(ACCEPTANCE_PRIVATE_KEY_PATH), 'Private key must exist')
-    assert.ok(fs.existsSync(ACCEPTANCE_JWKS_PATH), 'Public JWKS must exist')
+  let isolatedDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mms-key-lifecycle-test-'))
+  process.once('exit', () => {
+    fs.rmSync(isolatedDir, { recursive: true, force: true })
+  })
 
-    let statDir = fs.statSync(TEST_KEYS_DIR)
+  it('1. Generates acceptance key in protected directory when missing', () => {
+    let keys = ensureAcceptanceKeys({ dir: isolatedDir })
+    assert.ok(fs.existsSync(isolatedDir), 'Keys directory must exist')
+    assert.ok(fs.existsSync(keys.privateKeyPath), 'Private key must exist')
+    assert.ok(fs.existsSync(keys.jwksPath), 'Public JWKS must exist')
+
+    let statDir = fs.statSync(isolatedDir)
     let modeDir = statDir.mode & 0o777
     assert.equal(modeDir, 0o700, 'Keys directory must have 0700 permissions')
 
-    let statPriv = fs.statSync(ACCEPTANCE_PRIVATE_KEY_PATH)
+    let statPriv = fs.statSync(keys.privateKeyPath)
     let modePriv = statPriv.mode & 0o777
     assert.equal(modePriv, 0o600, 'Private key must have 0600 permissions')
   })
 
   it('2. Public JWKS matches generated private key and verifies signatures', () => {
-    let keys = ensureAcceptanceKeys()
+    let keys = ensureAcceptanceKeys({ dir: isolatedDir })
     let privKey = crypto.createPrivateKey(keys.privateKeyPem)
 
     // Sign test data with private key
@@ -39,7 +44,7 @@ describe('R8.6-F06 Centralized Acceptance JWT Signing-Key Lifecycle', () => {
     let signature = sign.sign({ key: privKey, dsaEncoding: 'ieee-p1363' })
 
     // Verify using public JWKS
-    let jwks = JSON.parse(fs.readFileSync(ACCEPTANCE_JWKS_PATH, 'utf8'))
+    let jwks = JSON.parse(fs.readFileSync(keys.jwksPath, 'utf8'))
     assert.ok(Array.isArray(jwks.keys) && jwks.keys.length > 0, 'JWKS must have keys array')
 
     let jwk = jwks.keys[0]
@@ -52,7 +57,8 @@ describe('R8.6-F06 Centralized Acceptance JWT Signing-Key Lifecycle', () => {
   })
 
   it('3. Private JWK material is NEVER exposed in public JWKS', () => {
-    let jwks = JSON.parse(fs.readFileSync(ACCEPTANCE_JWKS_PATH, 'utf8'))
+    let keys = ensureAcceptanceKeys({ dir: isolatedDir })
+    let jwks = JSON.parse(fs.readFileSync(keys.jwksPath, 'utf8'))
     for (let key of jwks.keys) {
       assert.equal(key.d, undefined, 'Public JWK must never contain private scalar "d"')
       assert.equal(key.k, undefined, 'Public JWK must never contain symmetric secret "k"')

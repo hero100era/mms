@@ -20,6 +20,11 @@ export interface MalwareScanResult {
 export interface MalwareScannerClient {
   readonly name: string
   scanBuffer(buffer: Buffer, fileName: string): Promise<MalwareScanResult>
+  scanStream?(
+    stream: ReadableStream<Uint8Array>,
+    fileName: string,
+    options?: { signal?: AbortSignal },
+  ): Promise<MalwareScanResult>
 }
 
 /**

@@ -214,13 +214,11 @@ export class LogForwarder {
       let lagSeconds: number
       if (lagRecords === 0) {
         lagSeconds = 0
-      } else if (lastForwardedTime <= 0) {
+      } else {
         let oldestUnforwarded = res.rows[0]?.oldest_unforwarded_time
           ? new Date(res.rows[0].oldest_unforwarded_time).getTime()
           : latestTime
         lagSeconds = Math.max(0, Math.floor((Date.now() - oldestUnforwarded) / 1000))
-      } else {
-        lagSeconds = Math.max(0, Math.floor((latestTime - lastForwardedTime) / 1000))
       }
 
       let hasWarning =
@@ -411,8 +409,11 @@ export class LogForwarder {
       let canonicalContent = records.map((r) => canonicalizeJson(r)).join('\n')
       let batchSha256 = sha256Hex(canonicalContent)
 
+      let deterministicBatchId = sha256Hex(
+        `${this.sink.sinkId}:${watermark.lastChangeLogId}:${toChangeLogId}:${watermark.lastEventId}:${toEventId}:${batchSha256}`,
+      ).slice(0, 32)
       let batch: ForwardBatch = {
-        batchId: crypto.randomUUID(),
+        batchId: deterministicBatchId,
         sinkId: this.sink.sinkId,
         sequenceNumber: watermark.forwardedBatchCount + 1,
         fromChangeLogId: watermark.lastChangeLogId,

@@ -19,14 +19,37 @@ export interface SasUrlOptions {
 
 const AZURE_STORAGE_VERSION = '2021-08-06'
 const REQUEST_TIMEOUT_MS = 30_000
+const TRANSFER_TIMEOUT_MS = (() => {
+  let raw = Number(process.env.MMS_AZURE_TRANSFER_TIMEOUT_MS)
+  return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 300_000
+})()
+
+async function fetchWithHeadersTimeout(
+  fetchImpl: typeof fetch,
+  url: string,
+  init: RequestInit,
+  headersTimeoutMs = REQUEST_TIMEOUT_MS,
+): Promise<Response> {
+  let controller = new AbortController()
+  let timer = setTimeout(() => controller.abort(new Error(`AzureBlob headers timeout after ${headersTimeoutMs}ms`)), headersTimeoutMs)
+  timer.unref()
+  try {
+    let res = await fetchImpl(url, { ...init, signal: controller.signal })
+    clearTimeout(timer)
+    return res
+  } catch (err) {
+    clearTimeout(timer)
+    throw err
+  }
+}
 
 export function assertValidStorageKey(key: string, label = 'storage key'): string {
   if (!key || key.startsWith('/') || key.includes('\\') || key.includes('?') || key.includes('#') || /[\x00-\x1f\x7f]/.test(key)) {
     throw new Error(`Invalid ${label}`)
   }
   let segments = key.split('/')
-  if (segments.some((s) => s === '.' || s === '..')) {
-    throw new Error(`Invalid ${label}: path traversal segment`)
+  if (segments.some((s) => s === '' || s === '.' || s === '..')) {
+    throw new Error(`Invalid ${label}: empty or path traversal segment`)
   }
   return key
 }
@@ -219,10 +242,9 @@ export function createAzureBlobFileStorage(options: AzureBlobOptions): FileStora
       let headers: Record<string, string> = {}
       signRequest('GET', url, headers)
 
-      let res = await customFetch(url.toString(), {
+      let res = await fetchWithHeadersTimeout(customFetch, url.toString(), {
         method: 'GET',
         headers,
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       })
       if (res.status === 404) {
         await res.body?.cancel().catch(() => {})
@@ -275,10 +297,9 @@ export function createAzureBlobFileStorage(options: AzureBlobOptions): FileStora
       let headers: Record<string, string> = {}
       signRequest('GET', url, headers)
 
-      let res = await customFetch(url.toString(), {
+      let res = await fetchWithHeadersTimeout(customFetch, url.toString(), {
         method: 'GET',
         headers,
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       })
       if (res.status === 404) {
         await res.body?.cancel().catch(() => {})
@@ -378,7 +399,7 @@ export function createAzureBlobFileStorage(options: AzureBlobOptions): FileStora
         method: 'PUT',
         headers,
         body,
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        signal: AbortSignal.timeout(TRANSFER_TIMEOUT_MS),
         ...(streamAvailable ? { duplex: 'half' as const } : {}),
       })
       if (!res.ok) {
@@ -424,10 +445,9 @@ export function createAzureBlobFileStorage(options: AzureBlobOptions): FileStora
       let headers: Record<string, string> = {}
       signRequest('GET', url, headers)
 
-      let res = await customFetch(url.toString(), {
+      let res = await fetchWithHeadersTimeout(customFetch, url.toString(), {
         method: 'GET',
         headers,
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       })
       if (!res.ok) {
         await res.body?.cancel().catch(() => {})

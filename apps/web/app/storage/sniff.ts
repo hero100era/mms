@@ -27,6 +27,15 @@ export function sanitizeFileName(rawName: string): string {
   if (!clean) {
     return 'document.bin'
   }
+  if (clean.length > 200) {
+    let dot = clean.lastIndexOf('.')
+    if (dot > 0 && clean.length - dot <= 16) {
+      let ext = clean.slice(dot)
+      clean = `${clean.slice(0, 200 - ext.length)}${ext}`
+    } else {
+      clean = clean.slice(0, 200)
+    }
+  }
   return clean
 }
 

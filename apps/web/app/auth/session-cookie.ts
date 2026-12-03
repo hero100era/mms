@@ -1,3 +1,4 @@
+import { isProductionEnv } from '../env.ts'
 import { randomBytes } from 'node:crypto'
 import { createCookie } from 'remix/cookie'
 
@@ -11,12 +12,12 @@ let devSessionSecret: string | undefined
 function sessionSecret(): string {
   let secret = process.env.MMS_SESSION_SECRET
   if (secret) {
-    if (process.env.NODE_ENV === 'production' && secret.length < 32) {
+    if (isProductionEnv() && secret.length < 32) {
       throw new Error('MMS_SESSION_SECRET must be at least 32 characters in production')
     }
     return secret
   }
-  if (process.env.NODE_ENV === 'production') {
+  if (isProductionEnv()) {
     throw new Error('MMS_SESSION_SECRET is required in production')
   }
   return (devSessionSecret ??= randomBytes(32).toString('hex'))
@@ -25,7 +26,7 @@ function sessionSecret(): string {
 export let sessionCookie = createCookie('__mms_sid', {
   secrets: [sessionSecret()],
   httpOnly: true,
-  secure: process.env.NODE_ENV === 'production',
+  secure: isProductionEnv(),
   sameSite: 'lax',
   path: '/',
   maxAge: 12 * 60 * 60,

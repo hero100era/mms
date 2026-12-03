@@ -254,7 +254,7 @@ begin
     raise exception 'label_required' using errcode = '22023';
   end if;
 
-  select * into v_user from iam.app_user where id = p_user_id;
+  select * into v_user from iam.app_user where id = p_user_id for update;
   if not found then
     raise exception 'unknown_user' using errcode = '22023';
   end if;
@@ -269,6 +269,14 @@ begin
      where p.user_id = p_user_id and p.valid @> now()
   ) then
     raise exception 'break_glass_account_holds_position' using errcode = '23514';
+  end if;
+  if exists (
+    select 1 from iam.role_assignment a
+     where a.user_id = p_user_id
+       and a.revoked_at is null
+       and a.valid @> now()
+  ) then
+    raise exception 'break_glass_account_holds_role' using errcode = '23514';
   end if;
   if exists (select 1 from iam.break_glass_account b where b.user_id = p_user_id) then
     raise exception 'already_break_glass_account' using errcode = '23505';

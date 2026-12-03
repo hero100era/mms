@@ -4,7 +4,13 @@ import { getCsrfToken } from 'remix/middleware/csrf'
 import { redirect } from 'remix/response/redirect'
 import { getSession, render, requireAuth, forbiddenResponse } from '../context.ts'
 import { alertBreakGlassActivated } from '../../jobs/break-glass-alerts.ts'
-import { breakGlassActivate, breakGlassDeactivate, breakGlassState } from '../../auth/service.ts'
+import {
+  breakGlassActivate,
+  breakGlassDeactivate,
+  breakGlassFailure,
+  breakGlassState,
+  logAuthEvent,
+} from '../../auth/service.ts'
 import { BreakGlassPage, NoAccessPage } from '../auth-pages.tsx'
 import { actionProblemResponse, isJsonOrProblemRequest } from '../errors.ts'
 import { optionalText } from '../validation.ts'
@@ -41,6 +47,7 @@ export default createController(routes.breakGlass, {
       let reason = optionalText(form, 'reason') ?? ''
       let session = getSession(context)
       if (reason.length < 10) {
+        await breakGlassFailure(auth.userId, 'reason_too_short').catch(() => {})
         if (isJsonOrProblemRequest(context.request)) {
           return actionProblemResponse(context, new Error('reason_too_short'), {
             status: 422,
@@ -64,6 +71,17 @@ export default createController(routes.breakGlass, {
         activationResult = await breakGlassActivate(auth.userId, reason)
       } catch (err: any) {
         let message = String(err?.message ?? '')
+        if (message.includes('break_glass_disabled')) {
+          await logAuthEvent('auth.breakglass.denied', 'denied', auth.userId, { reason: 'disabled' }).catch(() => {})
+        } else if (message.includes('already_holds_sysadmin')) {
+          await breakGlassFailure(auth.userId, 'already_holds_sysadmin').catch(() => {})
+        } else if (message.includes('not_break_glass_account')) {
+          await logAuthEvent('auth.breakglass.denied', 'denied', auth.userId, {
+            reason: 'not_break_glass_account',
+          }).catch(() => {})
+        } else {
+          await breakGlassFailure(auth.userId, 'activation_failed').catch(() => {})
+        }
         let explanation = message.includes('break_glass_disabled')
           ? 'This account is disabled. The platform administrator must re-enable it.'
           : message.includes('already_holds_sysadmin')
@@ -92,8 +110,12 @@ export default createController(routes.breakGlass, {
       // Card H-10: opening a break-glass window is the event operators must see. The
       // alert is raised here rather than on the page, so a scripted activation cannot
       // stay quiet while only the human-driven one is noticed.
-      let activated = await breakGlassState(auth.userId)
-      await alertBreakGlassActivated(auth.userId, activated?.valid_until ?? null, reason)
+      let activated = await breakGlassState(auth.userId).catch(() => null)
+      try {
+        await alertBreakGlassActivated(auth.userId, activated?.valid_until ?? null, reason)
+      } catch (alertErr) {
+        console.error('[break-glass] Failed to emit activation alert after DB commit:', alertErr)
+      }
       return redirect(routes.breakGlass.index.href())
     },
     async deactivate(context) {

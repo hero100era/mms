@@ -358,7 +358,42 @@ revoke all on function private.job_poll(int) from public;
 revoke all on function private.job_claim(int, int, text) from public;
 revoke all on function private.job_begin(uuid, int, text) from public;
 revoke all on function private.job_complete(uuid, text, text, text, int, text) from public;
+create function private.job_heartbeat_batch(
+  p_job_ids uuid[],
+  p_extend_seconds int default 60,
+  p_worker_id text default null
+)
+returns table(job_id uuid)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if not private.is_worker() then
+    raise exception 'worker_role_required' using errcode = '42501';
+  end if;
+
+  if p_worker_id is null or btrim(p_worker_id) = '' then
+    raise exception 'worker_id_required' using errcode = '22023';
+  end if;
+
+  if p_job_ids is null or cardinality(p_job_ids) = 0 then
+    return;
+  end if;
+
+  return query
+    update core.outbox
+       set lease_expires_at = now() + (greatest(coalesce(p_extend_seconds, 60), 1) || ' seconds')::interval
+     where id = any(p_job_ids)
+       and status = 'processing'
+       and leased_by = p_worker_id
+       and lease_expires_at >= now()
+    returning id;
+end;
+$$;
+
 revoke all on function private.job_heartbeat(uuid, int, text) from public;
+revoke all on function private.job_heartbeat_batch(uuid[], int, text) from public;
 
 grant usage on schema private to worker;
 grant execute on function private.job_poll(int) to worker;
@@ -366,6 +401,7 @@ grant execute on function private.job_claim(int, int, text) to worker;
 grant execute on function private.job_begin(uuid, int, text) to worker;
 grant execute on function private.job_complete(uuid, text, text, text, int, text) to worker;
 grant execute on function private.job_heartbeat(uuid, int, text) to worker;
+grant execute on function private.job_heartbeat_batch(uuid[], int, text) to worker;
 
 -- R8.5: Transactional security alert enqueuing into core.outbox.
 -- Security-critical events (break-glass, seal failure, reconciliation discrepancy,

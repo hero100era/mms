@@ -6,6 +6,17 @@ export type MailMessage = {
   sentAt: string
 }
 
+function findLastMessage(
+  messages: MailMessage[],
+  predicate: (m: MailMessage) => boolean,
+): MailMessage | undefined {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    let msg = messages[i]
+    if (msg && predicate(msg)) return msg
+  }
+  return undefined
+}
+
 class DevMailbox {
   private messages: MailMessage[] = []
 
@@ -26,7 +37,8 @@ class DevMailbox {
   }
 
   findInvite(email: string): MailMessage | undefined {
-    return this.messages.findLast(
+    return findLastMessage(
+      this.messages,
       (m) =>
         m.to.toLowerCase() === email.toLowerCase() &&
         (m.payload.inviteUrl !== undefined || m.subject.toLowerCase().includes('invitation')),
@@ -34,7 +46,8 @@ class DevMailbox {
   }
 
   findPasswordReset(email: string): MailMessage | undefined {
-    return this.messages.findLast(
+    return findLastMessage(
+      this.messages,
       (m) =>
         m.to.toLowerCase() === email.toLowerCase() &&
         (m.payload.resetUrl !== undefined || m.subject.toLowerCase().includes('reset')),

@@ -330,11 +330,14 @@ create table core.upload (
     (upload_state = 'clean' and document_version_id is not null)
     or (upload_state <> 'clean' and document_version_id is null)
   ),
-  -- Only an approved scanner may settle a verdict.
+  -- Only an approved scanner may settle a verdict; production status is enforced
+  -- on new verdicts by upload_approved_scanner_tr so pg_restore and scanner
+  -- retirement never break historical rows.
+  constraint upload_scanner_fk foreign key (scanner_engine)
+    references private.approved_scanner_engine (engine),
   constraint upload_verdict_ck check (
     upload_state not in ('clean', 'infected')
-    or (scanner_engine is not null and scanned_at is not null
-        and private.is_approved_scanner(scanner_engine))
+    or (scanner_engine is not null and scanned_at is not null)
   )
 );
 create index upload_state_ix on core.upload (upload_state, expires_at);

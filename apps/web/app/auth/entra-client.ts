@@ -234,10 +234,15 @@ export class DefaultEntraDirectoryClient implements EntraDirectoryClient {
           }
           return { roleId: envRoleId ?? this.cachedAppRoleId, resourceId: this.cachedServicePrincipalId }
         }
-      } catch {
-        // Non-fatal fallback to envRoleId
+      } catch (err) {
+        if (!this.cachedServicePrincipalId && !process.env.MMS_ENTRA_SERVICE_PRINCIPAL_ID) {
+          throw err
+        }
       }
-      return { roleId: envRoleId ?? this.cachedAppRoleId, resourceId: this.cachedServicePrincipalId }
+      return {
+        roleId: envRoleId ?? this.cachedAppRoleId,
+        resourceId: this.cachedServicePrincipalId ?? process.env.MMS_ENTRA_SERVICE_PRINCIPAL_ID,
+      }
     })()
 
     try {
@@ -341,7 +346,7 @@ export class DefaultEntraDirectoryClient implements EntraDirectoryClient {
 
     let envRoleId = process.env.MMS_ENTRA_APP_ROLE_ID
     let hasRole = assignments.some((a) => {
-      let resourceMatches = !targetResourceId || !a.resourceId || a.resourceId === targetResourceId
+      let resourceMatches = Boolean(targetResourceId) && a.resourceId === targetResourceId
       let roleMatches =
         (Boolean(targetRoleId) && a.appRoleId === targetRoleId) ||
         a.appRoleId === this.requiredAppRole ||

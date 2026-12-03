@@ -159,6 +159,18 @@ export function collectAndVerifyEvidence(dbUrl?: string): AuditTrailEvidence {
   if (secDefCount < 10) {
     errors.push(`Expected at least 10 SECURITY DEFINER routines with search_path="" referencing audit_trail, found ${secDefCount}`)
   }
+  const unhardenedSecDef = parseInt(
+    psql(url, [
+      '-Atqc',
+      "select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace " +
+      "where n.nspname not in ('pg_catalog', 'information_schema') and prosecdef = true " +
+      "and (proconfig is null or array_to_string(proconfig, ',') not like '%search_path=\"\"%')",
+    ]).stdout.trim() || '0',
+    10,
+  )
+  if (unhardenedSecDef !== 0) {
+    errors.push(`Found ${unhardenedSecDef} SECURITY DEFINER routine(s) missing SET search_path = ''`)
+  }
 
   // 6. Worker and Sealer Privileges
   const workerPrivCount = parseInt(

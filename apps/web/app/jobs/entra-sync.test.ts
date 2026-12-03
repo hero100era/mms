@@ -664,11 +664,23 @@ describe('Card H-04: Entra Deprovisioning Sync Worker', () => {
     process.env.MMS_ENTRA_CLIENT_SECRET = 'test-secret'
 
     let attempts = 0
+    let roleGuid = '99999999-9999-9999-9999-999999999429'
     let origFetch = globalThis.fetch
     globalThis.fetch = async (input: RequestInfo | URL) => {
       let urlStr = String(input)
       if (urlStr.includes('/oauth2/v2.0/token')) {
         return new Response(JSON.stringify({ access_token: 'mock-token', expires_in: 3600 }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      if (urlStr.includes('/servicePrincipals')) {
+        return new Response(JSON.stringify({
+          value: [{
+            id: 'sp-1',
+            appRoles: [{ id: roleGuid, value: 'MMS.User', displayName: 'MMS User' }],
+          }],
+        }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         })
@@ -694,7 +706,7 @@ describe('Card H-04: Entra Deprovisioning Sync Worker', () => {
       }
       if (urlStr.includes('/appRoleAssignments')) {
         return new Response(JSON.stringify({
-          value: [{ appRoleId: 'MMS.User', resourceDisplayName: 'MMS' }],
+          value: [{ appRoleId: roleGuid, resourceId: 'sp-1', resourceDisplayName: 'MMS' }],
         }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
@@ -820,6 +832,7 @@ describe('Card H-04: Entra Deprovisioning Sync Worker', () => {
         return new Response(JSON.stringify({
           value: [{
             appRoleId: roleGuid, // Real Graph returns GUID!
+            resourceId: 'sp-1',
             resourceDisplayName: 'MMS Application', // Real Graph returns App Name!
           }],
         }), {
@@ -851,11 +864,23 @@ describe('Card H-04: Entra Deprovisioning Sync Worker', () => {
     process.env.MMS_ENTRA_CLIENT_ID = 'test-client'
     process.env.MMS_ENTRA_CLIENT_SECRET = 'test-secret'
 
+    let roleGuid = '99999999-9999-9999-9999-999999999903'
     let origFetch = globalThis.fetch
     globalThis.fetch = async (input: RequestInfo | URL) => {
       let urlStr = String(input)
       if (urlStr.includes('/oauth2/v2.0/token')) {
         return new Response(JSON.stringify({ access_token: 'mock-token', expires_in: 3600 }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      if (urlStr.includes('/servicePrincipals')) {
+        return new Response(JSON.stringify({
+          value: [{
+            id: 'sp-1',
+            appRoles: [{ id: roleGuid, value: 'MMS.User', displayName: 'MMS User' }],
+          }],
+        }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         })
@@ -866,7 +891,8 @@ describe('Card H-04: Entra Deprovisioning Sync Worker', () => {
             value: [
               {
                 id: 'assignment-1',
-                appRoleId: 'MMS.User',
+                appRoleId: roleGuid,
+                resourceId: 'sp-1',
                 resourceDisplayName: 'MMS.User',
               },
             ],

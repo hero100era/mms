@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { describe, it, test } from 'node:test'
 
 import {
   base32Decode,
@@ -8,6 +8,8 @@ import {
   formatSecretForDisplay,
   generateTotpSecret,
   totpCode,
+  verifyTotpCode,
+  verifyTotpCodeWithStep,
 } from './index.ts'
 
 // RFC 4648 section 10 test vectors for base32 (without padding).
@@ -63,4 +65,29 @@ test('buildOtpauthUri carries the base32 secret and the standard parameters', ()
 test('formatSecretForDisplay groups the key in fours for manual entry', () => {
   assert.equal(formatSecretForDisplay('ABCDEFGHIJKLMNOP'), 'ABCD EFGH IJKL MNOP')
   assert.equal(formatSecretForDisplay('ABCD'), 'ABCD')
+})
+
+describe('verifyTotpCode & verifyTotpCodeWithStep replay protection', () => {
+  it('returns the matched time step and rejects replayed steps <= lastUsedStep', () => {
+    let secret = Buffer.from('12345678901234567890', 'ascii')
+    let step = 1000
+    let code = totpCode(secret, step)
+
+    let first = verifyTotpCodeWithStep(secret, code, { step })
+    assert.deepEqual(first, { valid: true, step })
+
+    let replayed = verifyTotpCodeWithStep(secret, code, { step, lastUsedStep: first.step })
+    assert.deepEqual(replayed, { valid: false, step: null })
+    assert.equal(verifyTotpCode(secret, code, { step, lastUsedStep: first.step }), false)
+
+    let nextCode = totpCode(secret, step + 1)
+    let nextRes = verifyTotpCodeWithStep(secret, nextCode, { step, lastUsedStep: first.step })
+    assert.deepEqual(nextRes, { valid: true, step: step + 1 })
+  })
+
+  it('rejects malformed codes', () => {
+    let secret = Buffer.from('12345678901234567890', 'ascii')
+    assert.equal(verifyTotpCode(secret, 'abc123', { step: 1000 }), false)
+    assert.equal(verifyTotpCode(secret, '12345', { step: 1000 }), false)
+  })
 })

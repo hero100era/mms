@@ -1,3 +1,4 @@
+import { isProductionEnv } from '../env.ts'
 import * as crypto from 'node:crypto'
 import * as fs from 'node:fs'
 import * as fsp from 'node:fs/promises'
@@ -125,11 +126,28 @@ export class FileSystemWormStorage implements WormStorage {
 
     await fsp.mkdir(parentDir, { recursive: true })
 
-    let handle: fsp.FileHandle
+    let tmpPath = `${fullPath}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`
+    let handle = await fsp.open(tmpPath, 'wx', 0o600)
     try {
-      // Atomic exclusive create ('wx') eliminates TOCTOU overwrite races.
-      handle = await fsp.open(fullPath, 'wx', 0o444)
+      await handle.writeFile(buffer)
+      await handle.sync()
+    } catch (writeErr) {
+      await handle.close().catch(() => {})
+      await fsp.unlink(tmpPath).catch(() => {})
+      throw writeErr
+    }
+    await handle.close()
+
+    try {
+      await fsp.chmod(tmpPath, 0o444)
+    } catch {}
+
+    try {
+      // Atomic hard-link preserves non-overwrite EEXIST semantics without ever
+      // leaving a partial 0o444 file at fullPath on crash.
+      await fsp.link(tmpPath, fullPath)
     } catch (err: any) {
+      await fsp.unlink(tmpPath).catch(() => {})
       if (err?.code === 'EEXIST') {
         let existingBytes = await fsp.readFile(fullPath)
         let existingDigest = sha256Hex(existingBytes)
@@ -140,20 +158,7 @@ export class FileSystemWormStorage implements WormStorage {
       }
       throw err
     }
-
-    try {
-      await handle.writeFile(buffer)
-      // The caller commits the seal row immediately after this returns. Without an
-      // fsync the bytes may still be in the page cache when the database says the
-      // artifact exists, which is exactly the failure the read-back cannot catch.
-      await handle.sync()
-    } finally {
-      await handle.close()
-    }
-
-    try {
-      await fsp.chmod(fullPath, 0o444)
-    } catch {}
+    await fsp.unlink(tmpPath).catch(() => {})
 
     return { uri: filePath, sha256Hex: digest }
   }
@@ -269,7 +274,7 @@ let globalWormStorage: WormStorage | null = null
 export function getWormStorage(): WormStorage {
   if (globalWormStorage) return globalWormStorage
 
-  let allowAzurite = process.env.AZURITE_ENABLED === '1' && process.env.NODE_ENV !== 'production'
+  let allowAzurite = process.env.AZURITE_ENABLED === '1' && !isProductionEnv()
   let accountName = process.env.AZURE_STORAGE_ACCOUNT || (allowAzurite ? 'devstoreaccount1' : '')
   let accountKey = process.env.AZURE_STORAGE_KEY || (allowAzurite ? 'Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==' : '')
   let endpoint = process.env.AZURE_STORAGE_ENDPOINT || (allowAzurite ? 'http://127.0.0.1:10000/devstoreaccount1' : '')
@@ -280,7 +285,7 @@ export function getWormStorage(): WormStorage {
     return globalWormStorage
   }
 
-  if (process.env.NODE_ENV === 'production') {
+  if (isProductionEnv()) {
     throw new Error(
       'Azure WORM storage (AZURE_STORAGE_ACCOUNT, AZURE_STORAGE_KEY, AZURE_STORAGE_ENDPOINT) is required in production',
     )

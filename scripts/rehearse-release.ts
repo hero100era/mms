@@ -92,6 +92,21 @@ async function main() {
     `COMMENT ON DATABASE "${safeScratchDb}" IS 'DISPOSABLE_SCRATCH_DATABASE: created by release rehearsal';`,
   ])
 
+  let dropped = false
+  let cleanupScratch = () => {
+    if (dropped) return
+    dropped = true
+    try {
+      psql(adminUrl, ['-c', `DROP DATABASE IF EXISTS "${safeScratchDb}" WITH (FORCE);`])
+    } catch {}
+  }
+  let onSignal = (sig: NodeJS.Signals) => {
+    cleanupScratch()
+    process.exit(sig === 'SIGINT' ? 130 : 143)
+  }
+  process.once('SIGINT', onSignal)
+  process.once('SIGTERM', onSignal)
+
   try {
     let { applyBootstrap, applyMigrations } = await import('../db/scripts/lib.ts')
     applyBootstrap(scratchUrl)
@@ -99,7 +114,9 @@ async function main() {
     run('npm', ['run', 'db:verify'], { env: { DATABASE_URL: scratchUrl } })
     console.log('✅ Scratch replay and invariant check passed.')
   } finally {
-    psql(adminUrl, ['-c', `DROP DATABASE IF EXISTS "${safeScratchDb}" WITH (FORCE);`])
+    process.off('SIGINT', onSignal)
+    process.off('SIGTERM', onSignal)
+    cleanupScratch()
     console.log('✅ Scratch database dropped cleanly.\n')
   }
 

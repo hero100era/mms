@@ -17,9 +17,10 @@ function walk(dir) {
       continue
     }
     if (!/\.(ts|tsx)$/.test(path)) continue
-    let text = readFileSync(path, 'utf8')
+    let rawText = readFileSync(path, 'utf8')
+    let text = rawText.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/(^|[^:])\/\/[^\n]*/g, '$1')
     let importsGateway =
-      /(?:from\s+|import\s*\(\s*)['"][^'"]*gateway-client(\.ts)?['"]/.test(text)
+      /(?:from\s+|import\s*\(\s*|require\s*\(\s*)['"][^'"]*gateway-client(\.ts)?['"]/.test(text)
     if (importsGateway && !path.startsWith('apps/web/app/auth/')) {
       offenders.push(`gateway-client in ${path}`)
     }
@@ -47,7 +48,8 @@ function walk(dir) {
         offenders.push(`role-pool in ${path}`)
       }
       let importsPg =
-        /(?:from\s+|import\s*\(\s*)['"]pg['"]/.test(text)
+        /(?:from\s+|import\s*\(\s*|require\s*\(\s*)['"]pg['"]/.test(text) ||
+        /createRequire\s*\(/.test(text)
       if (importsPg) {
         offenders.push(`direct pg in ${path}`)
       }

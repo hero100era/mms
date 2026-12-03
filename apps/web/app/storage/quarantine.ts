@@ -285,6 +285,8 @@ export async function finalizeUpload(params: {
   expectedSha256Hex?: string
   forceDevPromote?: boolean
   skipScan?: boolean
+  prefetchedInspect?: Awaited<ReturnType<typeof inspectQuarantineFile>>
+  retainQuarantineOnPromote?: boolean
 }): Promise<FinalizeUploadResult> {
   // ADR-0023 §4: these switches exist so a developer can promote a file without
   // a scanner running locally. In production they are a refusal to enforce the
@@ -295,7 +297,7 @@ export async function finalizeUpload(params: {
   }
 
   let maxBytes = getMaxUploadBytesForDocType(params.docType)
-  let inspected = await inspectQuarantineFile(params.quarantinePath, maxBytes)
+  let inspected = params.prefetchedInspect ?? (await inspectQuarantineFile(params.quarantinePath, maxBytes))
   if (
     params.expectedSha256Hex &&
     inspected.sha256Hex.toLowerCase() !== params.expectedSha256Hex.toLowerCase()
@@ -340,10 +342,12 @@ export async function finalizeUpload(params: {
       safeName,
       params.uploadId,
     )
-    try {
-      await storage.remove(params.quarantinePath)
-    } catch (removeErr) {
-      console.warn(`Failed to remove promoted quarantine blob ${params.quarantinePath}:`, removeErr)
+    if (!params.retainQuarantineOnPromote) {
+      try {
+        await storage.remove(params.quarantinePath)
+      } catch (removeErr) {
+        console.warn(`Failed to remove promoted quarantine blob ${params.quarantinePath}:`, removeErr)
+      }
     }
 
     return {

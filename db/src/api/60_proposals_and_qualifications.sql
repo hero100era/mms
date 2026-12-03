@@ -373,7 +373,11 @@ begin
    where sp.user_id = v_sq.user_id
      and sp.valid @> now()
    limit 1;
-  perform private.assert_in_scope(v_target_unit);
+  if v_target_unit is not null then
+    perform private.assert_in_scope(v_target_unit);
+  elsif not coalesce((select s.is_global from private.my_scope() s), false) then
+    raise exception 'out_of_scope' using errcode = '42501';
+  end if;
 
   if p_reason is null or length(trim(p_reason)) < 3 then
     raise exception 'reason_required' using errcode = '22023';

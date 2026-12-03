@@ -226,12 +226,13 @@ export async function reconcileAuditEvents(
       if (!tableControlled) continue
 
       let changedCols =
-        change.changed_cols ??
-        (change.new_row
-          ? Object.keys(change.new_row)
-          : change.old_row
-            ? Object.keys(change.old_row)
-            : [])
+        change.changed_cols && change.changed_cols.length > 0
+          ? change.changed_cols
+          : change.new_row
+            ? Object.keys(change.new_row)
+            : change.old_row
+              ? Object.keys(change.old_row)
+              : []
       let modifiedControlledCols = changedCols.filter((col) => tableControlled.has(col))
       if (modifiedControlledCols.length === 0) continue
 
@@ -295,6 +296,9 @@ export async function reconcileAuditEvents(
         if (expectedEventType) {
           let expectedPatterns = expectedEventType.split(',').map((p) => p.trim())
           let hasMatchingEvent = successfulEvents.some((e) => {
+            if (change.row_id && e.subject_id && e.subject_id !== change.row_id) {
+              return false
+            }
             return expectedPatterns.some((pattern) => {
               if (pattern.endsWith('.*')) {
                 return e.event_type.startsWith(pattern.slice(0, -1))

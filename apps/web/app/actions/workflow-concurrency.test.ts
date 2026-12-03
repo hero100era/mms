@@ -100,10 +100,10 @@ describe('R2.2 concurrent first revision', () => {
           await client.query(
             `insert into core.upload (
                id, entity_type, entity_id, doc_type, file_name, mime_type,
-               byte_size, sha256, quarantine_path, upload_state, expires_at, created_by
+               byte_size, sha256, quarantine_path, upload_state, expires_at, finalize_lease_expires_at, created_by
              ) values (
                $1, 'survey_request', $2, 'specification', $3, 'application/pdf',
-               1024, $4, $5, 'finalizing', now() + interval '1 hour', $6
+               1024, $4, $5, 'finalizing', now() + interval '1 hour', now() + interval '15 minutes', $6
              )`,
             [uploadId, REQUEST, `${label}.pdf`, digest(label), quarantinePath, USER],
           )

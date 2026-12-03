@@ -72,6 +72,14 @@ begin
     if v_version.scan_status = 'infected' then
       raise exception 'cannot_mark_infected_document_as_clean' using errcode = '42501';
     end if;
+    if p_promoted_path is not null and (
+      btrim(p_promoted_path) = ''
+      or p_promoted_path like 'quarantine/%'
+      or position('..' in p_promoted_path) > 0
+      or p_promoted_path !~ '^[a-zA-Z0-9._/-]+$'
+    ) then
+      raise exception 'invalid_promoted_path' using errcode = '22023';
+    end if;
 
     update core.document_version
        set scan_status = 'clean',
@@ -367,7 +375,36 @@ end;
 $$;
 
 revoke all on function private.document_version_record_scan(uuid, text, text, text, text, jsonb, int) from public;
+create function private.renew_quarantine_scan_lease(
+  p_version_id uuid,
+  p_expected_attempts integer
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_rows integer;
+begin
+  if not private.is_worker_or_admin() then
+    raise exception 'worker_or_admin_role_required' using errcode = '42501';
+  end if;
+
+  update core.document_version
+     set scan_lease_expires_at = clock_timestamp() + private.scan_claim_lease()
+   where id = p_version_id
+     and scan_status = 'scanning'
+     and scan_attempts = p_expected_attempts
+     and scan_lease_expires_at >= clock_timestamp();
+
+  get diagnostics v_rows = row_count;
+  return v_rows = 1;
+end;
+$$;
+
 revoke all on function private.claim_quarantine_scan(uuid) from public;
+revoke all on function private.renew_quarantine_scan_lease(uuid, integer) from public;
 revoke all on function private.release_quarantine_scan_claim(uuid, text, integer) from public;
 revoke all on function private.scan_claim_lease() from public;
 revoke all on function private.list_pending_quarantine_scans(int) from public;
@@ -379,6 +416,7 @@ revoke all on function private.record_malware_scan_run(text, bytea, bigint, text
 -- requires `scan_status = 'clean'` and `scanned_at is not null`.
 grant execute on function private.document_version_record_scan(uuid, text, text, text, text, jsonb, int) to worker, int_sysadmin;
 grant execute on function private.claim_quarantine_scan(uuid) to worker, int_sysadmin;
+grant execute on function private.renew_quarantine_scan_lease(uuid, integer) to worker, int_sysadmin;
 grant execute on function private.release_quarantine_scan_claim(uuid, text, integer) to worker, int_sysadmin;
 grant execute on function private.list_pending_quarantine_scans(int) to worker, int_sysadmin;
 grant execute on function private.get_quarantine_scan_target(uuid) to worker, int_sysadmin;
@@ -678,12 +716,13 @@ begin
     raise exception 'worker_or_admin_role_required' using errcode = '42501';
   end if;
   update core.upload
-     -- A retryable state: the next sweep reconsiders it once the storage error clears.
-     set upload_state = 'error',
+     -- A retryable state: restore prepared (sha256 IS NULL) uploads back to 'prepared'
+     -- (expires_at is already in the past) and uploaded/finalized rows to 'error' so
+     -- the next sweep retries blob deletion once the storage error clears.
+     set upload_state = case when sha256 is null then 'prepared' else 'error' end,
          updated_at = clock_timestamp()
    where id = p_upload_id
-     and upload_state = 'abandoned'
-     and sha256 is not null;
+     and upload_state = 'abandoned';
 end;
 $$;
 
@@ -691,7 +730,9 @@ revoke all on function private.quarantine_sweep_expired(interval) from public;
 revoke all on function private.quarantine_sweep_restore(uuid) from public;
 
 grant execute on function private.upload_prepare(uuid, text, uuid, text, text, text, timestamptz, uuid) to ext_user, int_surveyor, int_auditor, int_coordinator, int_manager, int_sysadmin, worker;
-grant execute on function private.upload_mark_uploaded(uuid, bytea, bigint, text) to ext_user, int_surveyor, int_auditor, int_coordinator, int_manager, int_sysadmin, worker;
+-- Digest/size/mime recording for user uploads goes through auth.upload_mark_uploaded
+-- (auth_gateway only); keep private.upload_mark_uploaded restricted to worker.
+grant execute on function private.upload_mark_uploaded(uuid, bytea, bigint, text) to worker;
 grant execute on function private.upload_mark_verdict(uuid, text, text, text, uuid) to worker, int_sysadmin;
 revoke all on function private.upload_mark_verdict_by_path(text, text, text, text, uuid) from public;
 grant execute on function private.upload_mark_verdict_by_path(text, text, text, text, uuid) to worker, int_sysadmin;

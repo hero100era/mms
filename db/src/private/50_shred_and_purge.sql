@@ -173,6 +173,7 @@ begin
           from audit_trail.seal s
          where c.tx_id >= s.from_xid
            and c.tx_id < s.to_xid
+           and s.to_xid <= v_max_sealed_xid
       )
       and not exists (
         select 1
@@ -203,6 +204,7 @@ begin
           from audit_trail.seal s
          where e.tx_id >= s.from_xid
            and e.tx_id < s.to_xid
+           and s.to_xid <= v_max_sealed_xid
       )
     order by e.id
     limit v_max_rows

@@ -57,20 +57,41 @@ export async function pollOnce(options?: PollOptions): Promise<number> {
     pendingLeases.set(job.id, workerId ?? job.leased_by ?? null)
   }
 
-  // Renew leases periodically across all claimed jobs still queued or running
-  // in this batch so a slow early job cannot let later jobs' leases expire.
+  // Renew leases periodically in a single batched query with an overlap guard
+  // so a slow early job cannot starve the worker pool or let leases expire.
   let heartbeatIntervalMs = Math.max(1000, Math.floor((leaseSeconds * 1000) / 2))
+  let heartbeatInFlight = false
+  let activeJobId: string | null = null
+  let activeJobAbort: AbortController | null = null
+
   let heartbeatTimer = setInterval(() => {
-    for (let [id, owner] of pendingLeases) {
-      void heartbeatJob(id, leaseSeconds, owner).catch((err) => {
-        let msg = err instanceof Error ? err.message : String(err)
-        if (msg.includes('job_not_processing')) {
-          lostLeases.add(id)
-          pendingLeases.delete(id)
+    if (heartbeatInFlight || pendingLeases.size === 0) return
+    heartbeatInFlight = true
+    let ids = [...pendingLeases.keys()]
+    let owner = workerId ?? jobs[0]?.leased_by ?? null
+    void (async () => {
+      try {
+        if (!owner) return
+        let res = await pool.query<{ job_id: string }>(
+          'select job_id from private.job_heartbeat_batch($1::uuid[], $2, $3)',
+          [ids, leaseSeconds, owner],
+        )
+        let renewed = new Set(res.rows.map((r) => r.job_id))
+        for (let id of ids) {
+          if (!renewed.has(id)) {
+            lostLeases.add(id)
+            pendingLeases.delete(id)
+            if (activeJobId === id && activeJobAbort && !activeJobAbort.signal.aborted) {
+              activeJobAbort.abort(new Error(`job_lease_lost: ${id}`))
+            }
+          }
         }
-        console.error(`Failed to heartbeat outbox job ${id}:`, err)
-      })
-    }
+      } catch (err) {
+        console.error('Failed to batch-heartbeat outbox jobs:', err)
+      } finally {
+        heartbeatInFlight = false
+      }
+    })()
   }, heartbeatIntervalMs)
   heartbeatTimer.unref()
 
@@ -83,6 +104,8 @@ export async function pollOnce(options?: PollOptions): Promise<number> {
         continue
       }
       let leaseOwner = workerId ?? job.leased_by ?? null
+      activeJobId = job.id
+      activeJobAbort = new AbortController()
       try {
         let currentJob = job
 
@@ -121,9 +144,18 @@ export async function pollOnce(options?: PollOptions): Promise<number> {
           if (!versionId) {
             throw new Error('unknown_outbox_kind: malware_scan missing versionId')
           }
-          let scanOutcome = await scanQuarantinedDocumentVersion(versionId)
+          let scanOutcome = await scanQuarantinedDocumentVersion(versionId, {
+            signal: activeJobAbort.signal,
+          })
           if (scanOutcome.status === 'error') {
-            throw new Error(`malware_scan_transient_error: ${scanOutcome.error ?? 'scanner_error'}`)
+            let reason = scanOutcome.error ?? 'scanner_error'
+            let isPermanentScanError =
+              /^(document_version_not_found|quarantine_blob_not_found|unscanned_file_outside_quarantine|quarantine_digest_mismatch)/.test(
+                reason,
+              )
+            throw new Error(
+              `${isPermanentScanError ? 'malware_scan_fatal_error' : 'malware_scan_transient_error'}: ${reason}`,
+            )
           }
         } else if (currentJob.kind === 'break_glass_alert') {
           // R1.6: activation writes two outbox rows transactionally (IT security
@@ -162,7 +194,8 @@ export async function pollOnce(options?: PollOptions): Promise<number> {
         try {
           let msg = error instanceof Error ? error.message : 'Unknown error'
           if (retryTransient) {
-            let isFatal = /unknown_outbox_kind/.test(msg)
+            let isFatal =
+              /(unknown_outbox_kind|malware_scan_fatal_error|Production email transport is not configured)/.test(msg)
             let status = isFatal ? 'dead_letter' : 'retry'
             let errorClass = isFatal ? 'fatal' : 'transient'
             await pool.query('select private.job_complete($1, $2, $3, $4, $5, $6)', [
@@ -188,6 +221,8 @@ export async function pollOnce(options?: PollOptions): Promise<number> {
           console.error('Failed to complete job as failed:', secondaryError)
         }
       } finally {
+        activeJobId = null
+        activeJobAbort = null
         pendingLeases.delete(job.id)
       }
     }

@@ -1,3 +1,4 @@
+import { isProductionEnv } from '../env.ts'
 // Custom Google provider. Uses authorization code flow with PKCE and
 // validates the ID token signature against Google JWKS (or mock test server)
 // before returning claims. The protocol itself lives in ./oidc.ts; this module
@@ -42,7 +43,7 @@ export function googleConfigured(): boolean {
   return Boolean(
     process.env.MMS_GOOGLE_CLIENT_ID &&
       process.env.MMS_GOOGLE_CLIENT_SECRET &&
-      (process.env.MMS_GOOGLE_REDIRECT_URI || process.env.APP_BASE_URL || process.env.NODE_ENV !== 'production'),
+      (process.env.MMS_GOOGLE_REDIRECT_URI || process.env.APP_BASE_URL || !isProductionEnv()),
   )
 }
 

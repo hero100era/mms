@@ -43,23 +43,22 @@ jobs:
       MMS_RELEASE_TAG: ${{ inputs.tag_name }}
       MMS_RELEASE_APPROVERS: ${{ github.actor }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "24.7.0"
           cache: npm
 
       - name: Install pgschema 1.14.1
+        env:
+          PGSCHEMA_SHA256: "0f3915acdd15fcbe28e4aa14ad08a7e558a21669e8d1d5afa95ad590e59647f7"
         run: |
           set -euo pipefail
           curl -fsSL -o /tmp/pgschema https://github.com/pgplex/pgschema/releases/download/v1.14.1/pgschema-1.14.1-linux-amd64
-          curl -fsSL -o /tmp/pgschema-checksums.txt https://github.com/pgplex/pgschema/releases/download/v1.14.1/pgschema-1.14.1-checksums.txt
-          expected="$(grep 'pgschema-1.14.1-linux-amd64' /tmp/pgschema-checksums.txt | awk '{print $1}')"
-          actual="$(sha256sum /tmp/pgschema | awk '{print $1}')"
-          test "$expected" = "$actual"
+          printf '%s  %s\n' "${PGSCHEMA_SHA256}" /tmp/pgschema | sha256sum -c -
           chmod +x /tmp/pgschema
           sudo mv /tmp/pgschema /usr/local/bin/pgschema
           pgschema --version
@@ -111,7 +110,7 @@ jobs:
           git push origin "refs/tags/$TAG"
 
       - name: Archive Baseline Freeze Artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: production-baseline-freeze-manifest
           path: |

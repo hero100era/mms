@@ -1,3 +1,4 @@
+import { isProductionEnv } from '../env.ts'
 import { csp } from 'remix/middleware/csp'
 
 // The enforced policy for HTML documents. `csp()` mints a fresh 128-bit nonce per
@@ -16,7 +17,7 @@ function getFormActionOrigins(): string[] {
     if (!raw) continue
     try {
       let parsed = new URL(raw)
-      if (parsed.protocol === 'https:' || (parsed.protocol === 'http:' && process.env.NODE_ENV !== 'production')) {
+      if (parsed.protocol === 'https:' || (parsed.protocol === 'http:' && !isProductionEnv())) {
         origins.add(parsed.origin)
       }
     } catch {
@@ -40,7 +41,7 @@ export function contentSecurityPolicy() {
         baseUri: ["'self'"],
         formAction: getFormActionOrigins(),
         frameAncestors: ["'none'"],
-        upgradeInsecureRequests: process.env.NODE_ENV === 'production',
+        upgradeInsecureRequests: isProductionEnv(),
       }
     },
   })

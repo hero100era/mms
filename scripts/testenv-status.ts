@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process'
 import { parseDatabaseUrl, probePostgrest, psql, REQUIRED_DB_ROLES } from '../db/scripts/lib.ts'
 
 export interface ServiceStatus {

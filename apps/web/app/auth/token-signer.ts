@@ -1,3 +1,4 @@
+import { isProductionEnv } from '../env.ts'
 // Server-only. This module is the only place that may read the BFF signing key.
 import { createPrivateKey, createPublicKey, sign, type KeyObject } from 'node:crypto'
 import { existsSync, readFileSync, statSync } from 'node:fs'
@@ -148,7 +149,7 @@ function signingKey(): SigningKey {
   if (!pem) throw new Error('MMS_JWT_PRIVATE_KEY or MMS_JWT_PRIVATE_KEY_FILE is required')
   let kid = process.env.MMS_JWT_KID
   if (!kid) {
-    if (process.env.NODE_ENV === 'production') {
+    if (isProductionEnv()) {
       throw new Error('MMS_JWT_KID is required in production')
     }
     kid = 'mms-dev'
@@ -162,7 +163,7 @@ function retainedKeys(): SigningKey[] {
   if (nextPem) {
     let nextKid = process.env.MMS_JWT_NEXT_KID
     if (!nextKid) {
-      if (process.env.NODE_ENV === 'production') {
+      if (isProductionEnv()) {
         throw new Error('MMS_JWT_NEXT_KID is required when MMS_JWT_NEXT_PRIVATE_KEY is set in production')
       }
       nextKid = 'mms-next'

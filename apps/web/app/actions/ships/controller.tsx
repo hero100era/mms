@@ -10,7 +10,8 @@ import { type AnyRequestContext,
   requireAuth, notFoundResponse } from '../context.ts'
 import { actionProblemResponse, classifyActionError, isJsonOrProblemRequest, safeActionError, actionStatusFor } from '../errors.ts'
 import { parseUuidOrNull } from '../utils.ts'
-import { optionalText, optionalUuid, requireText, validatePagination, ValidationError } from '../validation.ts'
+import { optionalText, optionalUuid,
+  requireBoundedReason, requireText, validatePagination, ValidationError } from '../validation.ts'
 import { loadShipDetail, loadShipOfficeUnits, loadShipRegistrationLookups, loadShipScheduleLookups, loadShipsList } from './loaders.ts'
 import { ShipDetailPage } from './pages/detail.tsx'
 import { ShipsListPage } from './pages/list.tsx'
@@ -94,10 +95,6 @@ function validatePartyAffiliations(raw: ShipPartyAffiliationInput[]): ShipPartyA
     parsed.push({ org_id: orgUuid, party_role: item.party_role })
   }
   return parsed
-}
-
-function parsePartyAffiliationsFromForm(formData: FormData): ShipPartyAffiliationInput[] {
-  return validatePartyAffiliations(extractRawPartyAffiliations(formData))
 }
 
 async function handleScheduleMutationError(
@@ -231,26 +228,30 @@ export default createController(routes.ships, {
       let values: ShipRegisterFormValues = {}
       try {
         let formData = (await context.get(FormData)) as FormData
+        let rawText = (field: string, fallback = '') => {
+          let v = formData.get(field)
+          return typeof v === 'string' ? v.trim() : fallback
+        }
         let rawParties = extractRawPartyAffiliations(formData)
         values = {
-          name: optionalText(formData, 'name', 200) ?? '',
-          imo_number: optionalText(formData, 'imo_number', 20) ?? '',
-          flag_code: optionalText(formData, 'flag_code', 3) ?? 'PA',
-          type_iacs: optionalText(formData, 'type_iacs', 2) ?? 'BC',
-          type_mms: optionalText(formData, 'type_mms', 2) ?? 'OC',
-          status: optionalText(formData, 'status', 20) ?? 'in_service',
-          administration_type: optionalText(formData, 'administration_type', 2) ?? 'C',
-          classed_by: optionalText(formData, 'classed_by', 20) ?? '',
-          class_status: optionalText(formData, 'class_status', 2) ?? '',
-          main_class: optionalText(formData, 'main_class', 30) ?? '',
-          gross_tonnage: optionalText(formData, 'gross_tonnage', 20) ?? '',
-          deadweight: optionalText(formData, 'deadweight', 20) ?? '',
-          build_year: optionalText(formData, 'build_year', 10) ?? '',
-          port_of_registry: optionalText(formData, 'port_of_registry', 50) ?? '',
-          call_sign: optionalText(formData, 'call_sign', 10) ?? '',
-          mmsi_number: optionalText(formData, 'mmsi_number', 10) ?? '',
-          responsible_mts_unit_id: optionalText(formData, 'responsible_mts_unit_id', 64) ?? '',
-          responsible_office_unit_id: optionalText(formData, 'responsible_office_unit_id', 64) ?? '',
+          name: rawText('name'),
+          imo_number: rawText('imo_number'),
+          flag_code: rawText('flag_code', 'PA') || 'PA',
+          type_iacs: rawText('type_iacs', 'BC') || 'BC',
+          type_mms: rawText('type_mms', 'OC') || 'OC',
+          status: rawText('status', 'in_service') || 'in_service',
+          administration_type: rawText('administration_type', 'C') || 'C',
+          classed_by: rawText('classed_by'),
+          class_status: rawText('class_status'),
+          main_class: rawText('main_class'),
+          gross_tonnage: rawText('gross_tonnage'),
+          deadweight: rawText('deadweight'),
+          build_year: rawText('build_year'),
+          port_of_registry: rawText('port_of_registry'),
+          call_sign: rawText('call_sign'),
+          mmsi_number: rawText('mmsi_number'),
+          responsible_mts_unit_id: rawText('responsible_mts_unit_id'),
+          responsible_office_unit_id: rawText('responsible_office_unit_id'),
           parties: rawParties,
         }
 
@@ -418,7 +419,7 @@ export default createController(routes.ships, {
       try {
         let formData = (await context.get(FormData)) as FormData
         let officeUnitId = optionalUuid(formData, 'responsible_office_unit_id')
-        let reason = optionalText(formData, 'reason', 200) || 'Updated vessel responsible office'
+        let reason = requireBoundedReason(formData, 'reason', 5, 200)
 
         await client.rpc('ship_set_responsible_office', {
           p_ship_id: id,

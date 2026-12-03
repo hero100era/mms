@@ -76,7 +76,8 @@ url_without_password() {
 
 eval "$(node -e '
   const u = new URL(process.argv[1]);
-  const q = (k, v) => v ? `export ${k}=${JSON.stringify(v)}` : "";
+  const shSingleQuote = (s) => "'" + String(s).replace(/'/g, "'\\''") + "'";
+  const q = (k, v) => v ? `export ${k}=${shSingleQuote(v)}` : "";
   console.log(q("PGHOST", u.searchParams.get("host") || u.hostname || "localhost"));
   console.log(q("PGPORT", u.port || "5432"));
   console.log(q("PGUSER", decodeURIComponent(u.username || "postgres")));

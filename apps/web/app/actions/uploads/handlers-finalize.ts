@@ -96,6 +96,7 @@ export async function handleFinalize(context: AnyRequestContext): Promise<Respon
   // Direct-to-storage uploads (e.g. Azure SAS) bypass /uploads/quarantine/:id,
   // so verify the quarantine blob directly and transition prepared -> uploaded first.
   let expectedSha256Hex: string | undefined
+  let prefetchedInspect: Awaited<ReturnType<typeof inspectQuarantineFile>> | undefined
   if (existing.upload_state === 'prepared') {
     let inspected
     try {
@@ -105,6 +106,10 @@ export async function handleFinalize(context: AnyRequestContext): Promise<Respon
       )
     } catch (inspectErr: unknown) {
       if (inspectErr instanceof UploadTooLargeError) {
+        try {
+          const { getStorage } = await import('../../storage/config.ts')
+          await getStorage().remove(expectedQuarantinePath)
+        } catch {}
         return actionProblemResponse(context, inspectErr, {
           status: 413,
           code: 'PAYLOAD_TOO_LARGE',
@@ -113,6 +118,10 @@ export async function handleFinalize(context: AnyRequestContext): Promise<Respon
         })
       }
       if (inspectErr instanceof UploadEmptyError) {
+        try {
+          const { getStorage } = await import('../../storage/config.ts')
+          await getStorage().remove(expectedQuarantinePath)
+        } catch {}
         return actionProblemResponse(context, inspectErr, {
           status: 400,
           detail: 'quarantine_file_empty',
@@ -130,6 +139,7 @@ export async function handleFinalize(context: AnyRequestContext): Promise<Respon
       // The digest describes bytes the server just read from quarantine. It is recorded
       // through the auth gateway on purpose: PostgREST has no grant for this transition,
       // so a client cannot name its own hash for an upload it created.
+      prefetchedInspect = inspected
       expectedSha256Hex = inspected.sha256Hex
       await gatewayUploadMarkUploaded({
         uploadId: parsedUploadId,
@@ -181,6 +191,8 @@ export async function handleFinalize(context: AnyRequestContext): Promise<Respon
       fileName: safeName,
       expectedSha256Hex,
       forceDevPromote: runtimePlan().jobs ? undefined : false,
+      prefetchedInspect,
+      retainQuarantineOnPromote: true,
     })
   } catch (err: unknown) {
     let errLike = asErrorLike(err)
@@ -293,9 +305,27 @@ export async function handleFinalize(context: AnyRequestContext): Promise<Respon
           engine: finalizeResult.scannerEngine ?? 'mock',
           documentVersionId: versionId as string,
         })
+        // Delete quarantine blob only AFTER document_create_version, recordScan,
+        // and dbUploadMarkVerdict have all committed.
+        try {
+          const { getStorage } = await import('../../storage/config.ts')
+          await getStorage().remove(expectedQuarantinePath)
+        } catch (removeErr) {
+          console.warn(`Failed to remove promoted quarantine blob ${expectedQuarantinePath}:`, removeErr)
+        }
         scanSettled = true
       } catch (recordErr) {
         console.error('Failed to record clean scan verdict:', recordErr)
+        try {
+          const { getStorage } = await import('../../storage/config.ts')
+          await getStorage().remove(finalizeResult.storagePath)
+        } catch {}
+        let msg = safeActionError(recordErr, 'Failed to record malware scan verdict')
+        return actionProblemResponse(context, recordErr, {
+          status: 503,
+          detail: msg,
+          extra: { error: 'scan_record_failed' },
+        })
       }
     } else {
       try {

@@ -11,7 +11,10 @@ const worker = createRolePool(
       missingBaseMessage:
         'DATABASE_URL or WORKER_DATABASE_URL is required. See docs/testing/native-environment.md',
     }),
-  3,
+  (() => {
+    let raw = Number(process.env.MMS_WORKER_POOL_MAX)
+    return Number.isFinite(raw) && raw >= 3 ? Math.floor(raw) : 12
+  })(),
 )
 
 export function getWorkerPool() {

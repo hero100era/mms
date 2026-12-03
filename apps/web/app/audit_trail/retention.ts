@@ -1,6 +1,8 @@
 import type { Pool } from 'pg'
 import type { Alerter } from './alerter.ts'
 
+export type RetentionClassCode = 'RC-1' | 'RC-2' | 'RC-3' | 'RC-4' | 'RC-5' | 'RC-6' | 'RC-7'
+
 export interface RetentionClassDefinition {
   classCode: string
   name: string

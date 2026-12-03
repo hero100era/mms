@@ -1,3 +1,4 @@
+import { isProductionEnv } from '../env.ts'
 import type { FileStorage } from 'remix/file-storage'
 import { createMemoryFileStorage } from 'remix/file-storage/memory'
 import { createAzureBlobFileStorage } from './azure-blob.ts'
@@ -69,7 +70,7 @@ export function resetStorageForTest(mockStorage?: FileStorage<File>) {
 
 export function isDevEnvironment(): boolean {
   if (process.env.MMS_FORCE_PROD_STORAGE === '1') return false
-  return process.env.NODE_ENV !== 'production'
+  return !isProductionEnv()
 }
 
 /**

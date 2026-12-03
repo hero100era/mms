@@ -31,7 +31,7 @@ function parseScheduleDateTime(raw: string): Date {
 }
 
 const MAX_SURVEY_TYPES = 20
-const MAX_SURVEY_TYPE_CODE_LENGTH = 40
+const MAX_SURVEY_TYPE_CODE_LENGTH = 64
 
 export default createController(routes.requests, {
   actions: {
@@ -188,7 +188,7 @@ export default createController(routes.requests, {
           if (!shipId || !lookups.ships.some((s) => s.id === shipId)) {
             // A vessel outside the caller's scope is an authorization decision, not a
             // malformed form: 403 is what the database used to produce.
-            throw forbiddenResponse(context, 'Vessel is not in your scope')
+            return forbiddenResponse(context, 'Vessel is not in your scope')
           }
           let allowedCodes = new Set<string>([
             ...lookups.nonPeriodicalSurveys.map((item) => item.code),
@@ -236,7 +236,7 @@ export default createController(routes.requests, {
           throw new ValidationError({ org_id: 'Requesting organization is required' })
         }
         if (!lookups.orgs.some((org) => org.id === orgId)) {
-          throw forbiddenResponse(context, 'Requesting organization is not in your scope')
+          return forbiddenResponse(context, 'Requesting organization is not in your scope')
         }
 
         let newId = await client.rpc('survey_request_create', {
@@ -270,6 +270,9 @@ export default createController(routes.requests, {
 
         return redirect(routes.requests.detail.href({ id: newId }))
       } catch (error: any) {
+        if (error instanceof Response) {
+          return error
+        }
         if (isJsonOrProblemRequest(context.request)) {
           return actionProblemResponse(context, error)
         }
@@ -366,6 +369,9 @@ export default createController(routes.requests, {
         })
         return redirect(routes.requests.detail.href({ id }))
       } catch (error: any) {
+        if (error instanceof Response) {
+          return error
+        }
         if (isJsonOrProblemRequest(context.request)) {
           return actionProblemResponse(context, error)
         }

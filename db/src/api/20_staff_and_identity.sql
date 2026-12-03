@@ -1217,7 +1217,7 @@ as $$
                 and m.revoked_at is null
                 and m.valid @> now()
                 and (
-                  o.responsible_office_unit_id is null
+                  coalesce((select s.is_global from private.my_scope() s), false)
                   or o.responsible_office_unit_id = any (private.my_units())
                   or o.responsible_office_unit_id = any (private.my_offices())
                 )
