@@ -65,11 +65,7 @@ export function extractCsrfToken(html: string): string {
   const valueNameMatch = html.match(/<input[^>]+value=["']([^"']+)["'][^>]+name=["']_csrf["']/i)
   if (valueNameMatch?.[1]) return valueNameMatch[1]
 
-  // 3. Simple fallback regex: name="_csrf" value="..."
-  const simpleMatch = html.match(/name="_csrf"\s+value="([^"]+)"/)
-  if (simpleMatch?.[1]) return simpleMatch[1]
-
-  // 4. Meta tag: <meta name="csrf-token" content="...">
+  // 3. Meta tag: <meta name="csrf-token" content="...">
   const metaMatch = html.match(/<meta[^>]+name=["']csrf-token["'][^>]+content=["']([^"']+)["']/i)
   if (metaMatch?.[1]) return metaMatch[1]
 

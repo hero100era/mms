@@ -1,15 +1,13 @@
 import { Pool } from 'pg'
-import { parseDatabaseUrl, requireDatabaseUrl } from '../db/scripts/lib.ts'
+import { requireDatabaseUrl } from '../db/scripts/lib.ts'
 import { getWorkerPool, closeWorkerPool } from '../apps/web/app/jobs/worker-client.ts'
 import { pollOnce } from '../apps/web/app/jobs/poller.ts'
-import { devMailbox } from '../apps/web/app/jobs/dev-mailbox.ts'
 
 export async function runWorkerTests(): Promise<{
   allPassed: boolean
   tests: { name: string; passed: boolean; detail: string }[]
 }> {
   let rawUrl = requireDatabaseUrl()
-  let parsed = parseDatabaseUrl(rawUrl)
   let adminPool = new Pool({ connectionString: rawUrl })
   let workerPool = getWorkerPool()
 

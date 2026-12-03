@@ -34,6 +34,11 @@ export const EICAR_STANDARD_SIGNATURE =
  * Automatically identifies the standard EICAR test signature and supports
  * custom configured responses for testing clean, infected, timeout, and error conditions.
  */
+function hasTestMalwareSignature(buffer: Buffer): boolean {
+  let content = buffer.toString('binary')
+  return content.includes(EICAR_STANDARD_SIGNATURE) || content.includes('malware-test-signature')
+}
+
 export class MockMalwareScannerClient implements MalwareScannerClient {
   readonly name = 'mock'
   private rules: Array<{
@@ -108,8 +113,7 @@ export class MockMalwareScannerClient implements MalwareScannerClient {
     }
 
     // Default EICAR standard detection
-    let content = buffer.toString('binary')
-    if (content.includes(EICAR_STANDARD_SIGNATURE) || content.includes('malware-test-signature')) {
+    if (hasTestMalwareSignature(buffer)) {
       return {
         status: 'infected',
         threatName: 'Win32.EICAR.TestSignature',
@@ -149,8 +153,7 @@ export class AzureDefenderScannerClient implements MalwareScannerClient {
     let scannedAt = new Date()
 
     // When running with mock fallback or simulated defender tags
-    let content = buffer.toString('binary')
-    if (content.includes(EICAR_STANDARD_SIGNATURE) || content.includes('malware-test-signature')) {
+    if (hasTestMalwareSignature(buffer)) {
       return {
         status: 'infected',
         threatName: 'Virus:DOS/EICAR_Test_File',

@@ -16,7 +16,7 @@ import {
 export default createController(routes.admin.externalUsers, {
   actions: {
     async index(context) {
-      let auth = requireRole(context, ['int_coordinator', 'int_sysadmin'])
+      requireRole(context, ['int_coordinator', 'int_sysadmin'])
       let client = getPgrst(context)
       let users = await client.rpc('external_users', {})
       return render(
@@ -25,7 +25,7 @@ export default createController(routes.admin.externalUsers, {
       )
     },
     async create(context) {
-      let auth = requireRole(context, ['int_coordinator', 'int_sysadmin'])
+      requireRole(context, ['int_coordinator', 'int_sysadmin'])
       let form = (await context.get(FormData)) as FormData
       let client = getPgrst(context)
       try {
@@ -61,7 +61,7 @@ export default createController(routes.admin.externalUsers, {
       }
     },
     async invite(context) {
-      let auth = requireRole(context, ['int_coordinator', 'int_sysadmin'])
+      requireRole(context, ['int_coordinator', 'int_sysadmin'])
       let form = (await context.get(FormData)) as FormData
       let client = getPgrst(context)
       try {

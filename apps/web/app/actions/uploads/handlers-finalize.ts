@@ -12,25 +12,33 @@ import {
 import { gatewayUploadMarkUploaded } from '../../auth/service.ts'
 import { actionProblemResponse, safeActionError } from '../errors.ts'
 import { parseFinalizeParams } from './validation.ts'
-import { asErrorLike, assertUploadEntityAccess, parseRequestFormData } from './shared.ts'
+import { asErrorLike, assertUploadEntityAccess, parseUploadFormData } from './shared.ts'
+
+function uploadBindingMismatchResponse(context: AnyRequestContext): Response {
+  return actionProblemResponse(context, new Error('upload_binding_mismatch'), {
+    status: 403,
+    detail: 'Upload does not belong to this user, entity, or document category',
+    extra: { error: 'upload_binding_mismatch' },
+  })
+}
+
+function uploadFinalizeInProgressResponse(context: AnyRequestContext): Response {
+  return actionProblemResponse(context, new Error('upload_finalize_in_progress'), {
+    status: 409,
+    title: 'Conflict',
+    code: 'CONFLICT',
+    type: 'https://mms.local/problems/conflict',
+    detail: 'Upload finalization is already in progress',
+    extra: { error: 'upload_finalize_in_progress' },
+  })
+}
 
 export async function handleFinalize(context: AnyRequestContext): Promise<Response> {
   let auth = requireAuth(context)
 
-  let form: FormData
-  try {
-    form = await parseRequestFormData(context)
-  } catch (err: unknown) {
-    let errLike = asErrorLike(err)
-    if (errLike.status === 413) {
-      return actionProblemResponse(context, err, {
-        status: 413,
-        code: 'PAYLOAD_TOO_LARGE',
-        detail: 'Request JSON payload exceeds 1 MiB limit',
-      })
-    }
-    form = new FormData()
-  }
+  let formOrErr = await parseUploadFormData(context)
+  if (formOrErr instanceof Response) return formOrErr
+  let form = formOrErr
 
   let params
   try {
@@ -79,21 +87,10 @@ export async function handleFinalize(context: AnyRequestContext): Promise<Respon
     existing.quarantine_path !== expectedQuarantinePath ||
     (existing.created_by !== auth.userId && auth.activeRole !== 'int_sysadmin')
   ) {
-    return actionProblemResponse(context, new Error('upload_binding_mismatch'), {
-      status: 403,
-      detail: 'Upload does not belong to this user, entity, or document category',
-      extra: { error: 'upload_binding_mismatch' },
-    })
+    return uploadBindingMismatchResponse(context)
   }
   if (existing.upload_state === 'finalizing') {
-    return actionProblemResponse(context, new Error('upload_finalize_in_progress'), {
-      status: 409,
-      title: 'Conflict',
-      code: 'CONFLICT',
-      type: 'https://mms.local/problems/conflict',
-      detail: 'Upload finalization is already in progress',
-      extra: { error: 'upload_finalize_in_progress' },
-    })
+    return uploadFinalizeInProgressResponse(context)
   }
 
   // Direct-to-storage uploads (e.g. Azure SAS) bypass /uploads/quarantine/:id,
@@ -141,27 +138,12 @@ export async function handleFinalize(context: AnyRequestContext): Promise<Respon
     } catch {
       let current = (await client.rpc('upload_get_for_finalize', { p_upload_id: parsedUploadId }))?.[0]
       if (current?.upload_state === 'finalizing') {
-        return actionProblemResponse(context, new Error('upload_finalize_in_progress'), {
-          status: 409,
-          title: 'Conflict',
-          code: 'CONFLICT',
-          type: 'https://mms.local/problems/conflict',
-          detail: 'Upload finalization is already in progress',
-          extra: { error: 'upload_finalize_in_progress' },
-        })
+        return uploadFinalizeInProgressResponse(context)
       }
-      return actionProblemResponse(context, new Error('upload_binding_mismatch'), {
-        status: 403,
-        detail: 'Upload does not belong to this user, entity, or document category',
-        extra: { error: 'upload_binding_mismatch' },
-      })
+      return uploadBindingMismatchResponse(context)
     }
   } else if (existing.upload_state !== 'uploaded') {
-    return actionProblemResponse(context, new Error('upload_binding_mismatch'), {
-      status: 403,
-      detail: 'Upload does not belong to this user, entity, or document category',
-      extra: { error: 'upload_binding_mismatch' },
-    })
+    return uploadBindingMismatchResponse(context)
   }
 
   let claimedRows = await client.rpc('upload_claim_for_finalize', {
@@ -177,20 +159,9 @@ export async function handleFinalize(context: AnyRequestContext): Promise<Respon
       p_upload_id: parsedUploadId,
     }))?.[0]
     if (refreshed && refreshed.upload_state === 'finalizing') {
-      return actionProblemResponse(context, new Error('upload_finalize_in_progress'), {
-        status: 409,
-        title: 'Conflict',
-        code: 'CONFLICT',
-        type: 'https://mms.local/problems/conflict',
-        detail: 'Upload finalization is already in progress',
-        extra: { error: 'upload_finalize_in_progress' },
-      })
+      return uploadFinalizeInProgressResponse(context)
     }
-    return actionProblemResponse(context, new Error('upload_binding_mismatch'), {
-      status: 403,
-      detail: 'Upload does not belong to this user, entity, or document category',
-      extra: { error: 'upload_binding_mismatch' },
-    })
+    return uploadBindingMismatchResponse(context)
   }
 
   let finalizeResult

@@ -36,10 +36,13 @@ describe('PgrstClient', () => {
       }) as typeof fetch,
     })
     let result = await client.rpc('survey_request_create', {
-      ship_id: 's1',
-      org_id: 'o1',
-      office_unit_id: 'u1',
-      port_name: 'Shanghai',
+      p_ship_id: 's1',
+      p_org_id: 'o1',
+      p_office_unit_id: 'u1',
+      p_port_name: 'Shanghai',
+      p_estimated_arrival: '2026-12-01T00:00:00Z',
+      p_estimated_departure: '2026-12-02T00:00:00Z',
+      p_survey_types: ['annual'],
     })
     assert.equal(result, '01a10000-0000-0000-0000-000000000001')
     assert.equal(captured.url, 'http://api.test/rpc/survey_request_create')
@@ -47,10 +50,13 @@ describe('PgrstClient', () => {
     assert.equal(
       captured.init?.body,
       JSON.stringify({
-        ship_id: 's1',
-        org_id: 'o1',
-        office_unit_id: 'u1',
-        port_name: 'Shanghai',
+        p_ship_id: 's1',
+        p_org_id: 'o1',
+        p_office_unit_id: 'u1',
+        p_port_name: 'Shanghai',
+        p_estimated_arrival: '2026-12-01T00:00:00Z',
+        p_estimated_departure: '2026-12-02T00:00:00Z',
+        p_survey_types: ['annual'],
       }),
     )
   })
@@ -78,7 +84,7 @@ describe('PgrstClient', () => {
       fetch: (async () => new Response('502 Bad Gateway', { status: 502, statusText: 'Bad Gateway' })) as typeof fetch,
     })
     await assert.rejects(
-      () => errorClient.rpc('survey_request_submit', { id: 'x' }),
+      () => errorClient.rpc('survey_request_submit', { p_id: 'x' }),
       (err: any) => err instanceof PgrstError && err.status === 502 && err.message === '502 Bad Gateway',
     )
   })
@@ -89,7 +95,7 @@ describe('PgrstClient', () => {
       token: 't',
       fetch: (async () => new Response(null, { status: 204 })) as typeof fetch,
     })
-    let res204 = await emptyClient.rpc('survey_request_submit', { id: 'x' })
+    let res204 = await emptyClient.rpc('survey_request_submit', { p_id: 'x' })
     assert.equal(res204, undefined)
 
     let blankClient = new PgrstClient({
@@ -97,7 +103,7 @@ describe('PgrstClient', () => {
       token: 't',
       fetch: (async () => new Response('', { status: 200 })) as typeof fetch,
     })
-    let resBlank = await blankClient.rpc('survey_request_submit', { id: 'x' })
+    let resBlank = await blankClient.rpc('survey_request_submit', { p_id: 'x' })
     assert.equal(resBlank, undefined)
   })
 

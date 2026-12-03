@@ -1,6 +1,7 @@
-import { createHash } from 'node:crypto'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
+
+import { hashMigrationDirectory, listMigrationDirectories } from '../db/scripts/lib.ts'
 
 const repoRoot = path.resolve(import.meta.dirname, '..')
 const migrationsDir = path.join(repoRoot, 'db', 'migrations')
@@ -24,11 +25,7 @@ export function runReleaseGateCheck(options: { checkCandidateReviews?: boolean }
   }
 
   let lock: Record<string, string> = JSON.parse(fs.readFileSync(lockFile, 'utf8'))
-  let directories = fs
-    .readdirSync(migrationsDir, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => entry.name)
-    .sort()
+  let directories = listMigrationDirectories(migrationsDir)
 
   let destructive = [
     /\bdrop\s+table\b/i,
@@ -65,16 +62,7 @@ export function runReleaseGateCheck(options: { checkCandidateReviews?: boolean }
     }
 
     // Verify directory hash against lockfile
-    let hash = createHash('sha256')
-    for (let file of fs.readdirSync(dir).sort()) {
-      let full = path.join(dir, file)
-      if (!fs.statSync(full).isFile()) continue
-      hash.update(file)
-      hash.update('\0')
-      hash.update(fs.readFileSync(full))
-      hash.update('\0')
-    }
-    let digest = hash.digest('hex')
+    let digest = hashMigrationDirectory(dir)
 
     if (!lock[directory]) {
       errors.push(`${directory}: not in db/migrations.lock.json (unlocked migration)`)

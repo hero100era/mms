@@ -105,12 +105,13 @@ export class Alerter {
     this.sinks.push(sink)
   }
 
-  async emit(
+  private async dispatchAlert(
     type: AlertType,
     severity: AlertSeverity,
     source: string,
     message: string,
-    details?: Record<string, unknown>,
+    details: Record<string, unknown> | undefined,
+    direct: boolean,
   ): Promise<SecurityAlert> {
     let alert: SecurityAlert = {
       id: crypto.randomUUID(),
@@ -123,13 +124,28 @@ export class Alerter {
     }
     this.recordHistory(alert)
     for (let sink of this.sinks) {
+      if (direct && sink instanceof OutboxAlertSink) continue
       try {
         await sink.emit(alert)
       } catch (err) {
+        if (direct) {
+          console.error(`Alert sink error in direct delivery ${alert.id}:`, err)
+          throw err
+        }
         console.error(`Alert sink error delivering alert ${alert.id}:`, err)
       }
     }
     return alert
+  }
+
+  async emit(
+    type: AlertType,
+    severity: AlertSeverity,
+    source: string,
+    message: string,
+    details?: Record<string, unknown>,
+  ): Promise<SecurityAlert> {
+    return this.dispatchAlert(type, severity, source, message, details, false)
   }
 
   /**
@@ -144,26 +160,7 @@ export class Alerter {
     message: string,
     details?: Record<string, unknown>,
   ): Promise<SecurityAlert> {
-    let alert: SecurityAlert = {
-      id: crypto.randomUUID(),
-      timestamp: new Date().toISOString(),
-      type,
-      severity,
-      source,
-      message,
-      details,
-    }
-    this.recordHistory(alert)
-    for (let sink of this.sinks) {
-      if (sink instanceof OutboxAlertSink) continue
-      try {
-        await sink.emit(alert)
-      } catch (err) {
-        console.error(`Alert sink error in direct delivery ${alert.id}:`, err)
-        throw err
-      }
-    }
-    return alert
+    return this.dispatchAlert(type, severity, source, message, details, true)
   }
 
   getHistory(): readonly SecurityAlert[] {
@@ -176,21 +173,3 @@ export class Alerter {
 }
 
 export const defaultAlerter = new Alerter()
-
-/**
- * Helper to transactionally enqueue a security alert into core.outbox.
- */
-export async function enqueueSecurityAlert(
-  pool: { query: (sql: string, params: unknown[]) => Promise<unknown> },
-  type: AlertType,
-  severity: AlertSeverity,
-  source: string,
-  message: string,
-  details?: Record<string, unknown>,
-): Promise<string> {
-  let res = (await pool.query(
-    'select private.enqueue_security_alert($1, $2, $3, $4, $5) as job_id',
-    [type, severity, source, message, JSON.stringify(details ?? {})],
-  )) as { rows: { job_id: string }[] }
-  return res.rows[0]?.job_id ?? ''
-}

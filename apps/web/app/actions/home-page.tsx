@@ -31,7 +31,7 @@ import {
   sectionTitleStyle,
 } from './theme.ts'
 
-export interface HomePageProps {
+interface HomePageProps {
   auth: SessionAuth | null
   csrf: string
 }
@@ -289,5 +289,3 @@ const footerStyle = css({
   fontSize: '0.84rem',
   paddingBlockStart: '0.25rem',
 })
-
-export type { RemixNode }

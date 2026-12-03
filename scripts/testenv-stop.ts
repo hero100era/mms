@@ -1,14 +1,8 @@
 import * as fs from 'node:fs'
-import * as os from 'node:os'
-import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
-import path from 'node:path'
+import { getPostgrestPidFile, repoRoot } from '../db/scripts/lib.ts'
 
-const repoRoot = path.resolve(import.meta.dirname, '..')
-const pgrstPidFile = path.join(
-  os.tmpdir(),
-  `mms-postgrest-${createHash('sha256').update(repoRoot).digest('hex').slice(0, 12)}.pid`,
-)
+const pgrstPidFile = getPostgrestPidFile()
 
 export function stopAcceptanceProcesses(): { stopped: string[] } {
   let stopped: string[] = []

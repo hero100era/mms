@@ -707,52 +707,13 @@ create function api.survey_request_accept(
   p_triage_notes text default null
 )
 returns void
-language plpgsql
+language sql
 security definer
 set search_path = ''
 as $$
-declare
-  v_req survey.survey_request;
-  v_changed int;
-begin
-  if p_reason is null or btrim(p_reason) = '' then
-    raise exception 'reason_required' using errcode = '22023';
-  end if;
-
-  select * into v_req from survey.survey_request where id = p_id for update;
-  if not found then
-    raise exception 'survey_request_not_found' using errcode = 'P0002';
-  end if;
-
-  if v_req.status <> 'submitted' then
-    raise exception 'invalid_state_transition: must be submitted' using errcode = '22023';
-  end if;
-
-  -- R6.3: Segregation of Duties (Four-Eyes Review): Creator cannot accept their own survey request
-  if v_req.created_by is not null and v_req.created_by = private.uid() then
-    raise exception 'creator_cannot_approve' using errcode = '42501';
-  end if;
-
-  perform private.assert_in_scope(v_req.office_unit_id);
-  perform private.assert_authority('survey.request.triage');
-  perform private.set_change_context(p_reason, v_req.org_id);
-
-  update survey.survey_request
-     set status = 'accepted',
-         triage_notes = coalesce(p_triage_notes, triage_notes),
-         updated_by = private.uid()
-   where id = p_id
-     and status = 'submitted';
-  get diagnostics v_changed = row_count;
-  if v_changed <> 1 then
-    raise exception 'workflow_conflict' using errcode = '40001';
-  end if;
-
-  perform private.emit_event(
-    'survey.request.accepted', 'success', 'survey_request', p_id, v_req.office_unit_id, p_reason,
-    jsonb_build_object('request_no', v_req.request_no, 'status', 'accepted', 'triage_notes', p_triage_notes)
+  select private.survey_request_triage_transition(
+    p_id, 'accepted', 'survey.request.accepted', p_reason, p_triage_notes
   );
-end;
 $$;
 
 create function api.survey_request_request_clarification(
@@ -761,52 +722,13 @@ create function api.survey_request_request_clarification(
   p_notes text default null
 )
 returns void
-language plpgsql
+language sql
 security definer
 set search_path = ''
 as $$
-declare
-  v_req survey.survey_request;
-  v_changed int;
-begin
-  if p_reason is null or btrim(p_reason) = '' then
-    raise exception 'reason_required' using errcode = '22023';
-  end if;
-
-  select * into v_req from survey.survey_request where id = p_id for update;
-  if not found then
-    raise exception 'survey_request_not_found' using errcode = 'P0002';
-  end if;
-
-  if v_req.status <> 'submitted' then
-    raise exception 'invalid_state_transition: must be submitted' using errcode = '22023';
-  end if;
-
-  -- R6.3: Segregation of Duties (Four-Eyes Review): Creator cannot accept their own survey request
-  if v_req.created_by is not null and v_req.created_by = private.uid() then
-    raise exception 'creator_cannot_approve' using errcode = '42501';
-  end if;
-
-  perform private.assert_in_scope(v_req.office_unit_id);
-  perform private.assert_authority('survey.request.triage');
-  perform private.set_change_context(p_reason, v_req.org_id);
-
-  update survey.survey_request
-     set status = 'clarification_requested',
-         triage_notes = coalesce(p_notes, triage_notes),
-         updated_by = private.uid()
-   where id = p_id
-     and status = 'submitted';
-  get diagnostics v_changed = row_count;
-  if v_changed <> 1 then
-    raise exception 'workflow_conflict' using errcode = '40001';
-  end if;
-
-  perform private.emit_event(
-    'survey.request.clarification_requested', 'success', 'survey_request', p_id, v_req.office_unit_id, p_reason,
-    jsonb_build_object('request_no', v_req.request_no, 'status', 'clarification_requested', 'triage_notes', p_notes)
+  select private.survey_request_triage_transition(
+    p_id, 'clarification_requested', 'survey.request.clarification_requested', p_reason, p_notes
   );
-end;
 $$;
 
 create function api.survey_request_reject(
@@ -815,52 +737,13 @@ create function api.survey_request_reject(
   p_notes text default null
 )
 returns void
-language plpgsql
+language sql
 security definer
 set search_path = ''
 as $$
-declare
-  v_req survey.survey_request;
-  v_changed int;
-begin
-  if p_reason is null or btrim(p_reason) = '' then
-    raise exception 'reason_required' using errcode = '22023';
-  end if;
-
-  select * into v_req from survey.survey_request where id = p_id for update;
-  if not found then
-    raise exception 'survey_request_not_found' using errcode = 'P0002';
-  end if;
-
-  if v_req.status <> 'submitted' then
-    raise exception 'invalid_state_transition: must be submitted' using errcode = '22023';
-  end if;
-
-  -- R6.3: Segregation of Duties (Four-Eyes Review): Creator cannot accept their own survey request
-  if v_req.created_by is not null and v_req.created_by = private.uid() then
-    raise exception 'creator_cannot_approve' using errcode = '42501';
-  end if;
-
-  perform private.assert_in_scope(v_req.office_unit_id);
-  perform private.assert_authority('survey.request.triage');
-  perform private.set_change_context(p_reason, v_req.org_id);
-
-  update survey.survey_request
-     set status = 'rejected',
-         triage_notes = coalesce(p_notes, triage_notes),
-         updated_by = private.uid()
-   where id = p_id
-     and status = 'submitted';
-  get diagnostics v_changed = row_count;
-  if v_changed <> 1 then
-    raise exception 'workflow_conflict' using errcode = '40001';
-  end if;
-
-  perform private.emit_event(
-    'survey.request.rejected', 'success', 'survey_request', p_id, v_req.office_unit_id, p_reason,
-    jsonb_build_object('request_no', v_req.request_no, 'status', 'rejected', 'triage_notes', p_notes)
+  select private.survey_request_triage_transition(
+    p_id, 'rejected', 'survey.request.rejected', p_reason, p_notes
   );
-end;
 $$;
 
 create function api.survey_request_transfer(

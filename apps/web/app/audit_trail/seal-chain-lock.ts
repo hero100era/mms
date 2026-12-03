@@ -1,7 +1,8 @@
 import { Pool, type PoolClient } from 'pg'
 
 /**
- * Serialises the `audit_trail.seal` blocks in `sealer-verifier.test.ts`.
+ * Serialises test blocks that share `audit_trail.seal` (used by `retention.test.ts`,
+ * `seal-readback.test.ts`, `sealer.test.ts`, and `verifier.test.ts`).
  *
  * Those three `describe` blocks mutate one shared object, the seal chain in `audit_trail.seal`,
  * and the remix test runner forks a worker per *file*: a file with several top-level

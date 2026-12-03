@@ -5,11 +5,11 @@ import { redirect } from 'remix/response/redirect'
 
 import { AuthKey, type SessionAuth } from '../auth/context.ts'
 import { PgrstKey } from '../middleware/pgrst.ts'
-import { RequestIdKey, ClientIpKey, TraceparentKey } from '../middleware/request-context.ts'
+import { RequestIdKey } from '../middleware/request-context.ts'
 import { routes } from '../routes.ts'
 import { actionProblemResponse, isJsonOrProblemRequest } from './errors.ts'
 
-export { AuthKey, PgrstKey, RequestIdKey, ClientIpKey, TraceparentKey }
+export { AuthKey, PgrstKey, RequestIdKey }
 export type { SessionAuth }
 
 export type ContextKey<T> = ReturnType<typeof createContextKey<T>>

@@ -1,6 +1,4 @@
-import { spawnSync } from 'node:child_process'
-import { parseDatabaseUrl, psql, withDatabase } from '../db/scripts/lib.ts'
-import { isDisposableDatabase } from '../db/scripts/testenv-safety.ts'
+import { parseDatabaseUrl, probePostgrest, psql, REQUIRED_DB_ROLES } from '../db/scripts/lib.ts'
 
 export interface ServiceStatus {
   name: string
@@ -46,18 +44,9 @@ export async function checkTestenvStatus(databaseUrl?: string): Promise<{
   services.push({ name: 'PostgreSQL', running: pgRunning, detail: pgDetail })
 
   // 2. Check PostgREST service
-  let pgrstRunning = false
-  let pgrstDetail = 'stopped'
-  try {
-    let controller = new AbortController()
-    let timer = setTimeout(() => controller.abort(), 2000)
-    let res = await fetch(`${pgrstUrl}/`, { signal: controller.signal })
-    clearTimeout(timer)
-    if (res.status === 200 || res.status === 404) {
-      pgrstRunning = true
-      pgrstDetail = `running at ${pgrstUrl} (HTTP ${res.status})`
-    }
-  } catch {}
+  let pgrstProbe = await probePostgrest(pgrstUrl, 2000)
+  let pgrstRunning = pgrstProbe.alive
+  let pgrstDetail = pgrstProbe.alive ? `running at ${pgrstUrl} (HTTP ${pgrstProbe.status})` : 'stopped'
   services.push({ name: 'PostgREST 16.5', running: pgrstRunning, detail: pgrstDetail })
 
   // 3. Check MMS Web service
@@ -118,16 +107,7 @@ export async function checkTestenvStatus(databaseUrl?: string): Promise<{
 
   // 6. Identity Separation Diagnostic (R8.6.3)
   if (pgRunning) {
-    let rolesToCheck = [
-      'migrator',
-      'authenticator',
-      'auth_gateway',
-      'worker',
-      'audit_sealer',
-      'mms_owner',
-      'ext_user',
-      'int_surveyor',
-    ]
+    let rolesToCheck = REQUIRED_DB_ROLES
 
     let rolesQuery = psql(
       rawUrl,

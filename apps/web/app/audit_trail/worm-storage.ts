@@ -19,6 +19,14 @@ export class WormStorageViolationError extends Error {
   }
 }
 
+function toBuffer(content: Buffer | Uint8Array | string): Buffer {
+  return Buffer.isBuffer(content)
+    ? content
+    : typeof content === 'string'
+      ? Buffer.from(content, 'utf8')
+      : Buffer.from(content)
+}
+
 export interface WormStorage {
   write(path: string, content: Buffer | Uint8Array | string): Promise<{ uri: string; sha256Hex: string }>
   read(path: string): Promise<Buffer | null>
@@ -30,11 +38,7 @@ export class MemoryWormStorage implements WormStorage {
   private store = new Map<string, { buffer: Buffer; sha256Hex: string; createdAt: Date }>()
 
   async write(filePath: string, content: Buffer | Uint8Array | string): Promise<{ uri: string; sha256Hex: string }> {
-    let buffer = Buffer.isBuffer(content)
-      ? content
-      : typeof content === 'string'
-        ? Buffer.from(content, 'utf8')
-        : Buffer.from(content)
+    let buffer = toBuffer(content)
 
     let digest = sha256Hex(buffer)
     let existing = this.store.get(filePath)
@@ -113,11 +117,7 @@ export class FileSystemWormStorage implements WormStorage {
   }
 
   async write(filePath: string, content: Buffer | Uint8Array | string): Promise<{ uri: string; sha256Hex: string }> {
-    let buffer = Buffer.isBuffer(content)
-      ? content
-      : typeof content === 'string'
-        ? Buffer.from(content, 'utf8')
-        : Buffer.from(content)
+    let buffer = toBuffer(content)
 
     let digest = sha256Hex(buffer)
     let fullPath = this.resolveSafePath(filePath)
@@ -191,10 +191,6 @@ export class FileSystemWormStorage implements WormStorage {
       .filter((rel) => rel.startsWith(prefix))
       .sort()
   }
-
-  async delete(filePath: string): Promise<never> {
-    throw new WormStorageViolationError(`Deletion is strictly prohibited on immutable WORM storage: ${filePath}`)
-  }
 }
 
 export class AzureWormStorage implements WormStorage {
@@ -217,11 +213,7 @@ export class AzureWormStorage implements WormStorage {
   }
 
   async write(filePath: string, content: Buffer | Uint8Array | string): Promise<{ uri: string; sha256Hex: string }> {
-    let buffer = Buffer.isBuffer(content)
-      ? content
-      : typeof content === 'string'
-        ? Buffer.from(content, 'utf8')
-        : Buffer.from(content)
+    let buffer = toBuffer(content)
 
     let digest = sha256Hex(buffer)
 
@@ -297,8 +289,4 @@ export function getWormStorage(): WormStorage {
   // Persistent FileSystem WORM storage by default for local CLI and dev only
   globalWormStorage = new FileSystemWormStorage()
   return globalWormStorage
-}
-
-export function setWormStorageForTest(storage?: WormStorage | null): void {
-  globalWormStorage = storage ?? null
 }

@@ -22,11 +22,6 @@ export function formatShipStatus(status: string | null | undefined): string {
   return SHIP_STATUS_LABELS[status] ?? status.replace(/_/g, ' ')
 }
 
-export function formatShipType(shipType: string | null | undefined): string {
-  if (!shipType) return '—'
-  return shipType.replace(/_/g, ' ')
-}
-
 export function formatPartyRole(role: string | null | undefined): string {
   if (!role) return '—'
   return PARTY_ROLE_LABELS[role] ?? role.replace(/_/g, ' ')
@@ -51,9 +46,9 @@ export function formatText(value: string | number | null | undefined): string {
   return String(value)
 }
 
-export type ScheduleWindowState = 'overdue' | 'due' | 'in_window' | 'scheduled' | 'inactive'
+type ScheduleWindowState = 'overdue' | 'due' | 'in_window' | 'scheduled' | 'inactive'
 
-export interface ScheduleWindowEvaluation {
+interface ScheduleWindowEvaluation {
   state: ScheduleWindowState
   label: string
   tone: 'danger' | 'warn' | 'info' | 'neutral'

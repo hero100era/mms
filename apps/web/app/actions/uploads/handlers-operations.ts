@@ -16,7 +16,7 @@ export async function handleScan(context: AnyRequestContext): Promise<Response> 
 }
 
 export async function handleDocumentDownload(context: AnyRequestContext): Promise<Response> {
-  let auth = requireAuth(context)
+  requireAuth(context)
 
   let params = context.params as Record<string, string | undefined> | undefined
   let documentId = parseUuidOrNull(params?.documentId)

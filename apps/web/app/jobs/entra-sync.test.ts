@@ -3,13 +3,15 @@ import { after, before, beforeEach, describe, it } from 'remix/test'
 import { Pool } from 'pg'
 
 import {
-  checkAndRunOverdueEntraSync,
   DefaultEntraDirectoryClient,
   MockEntraDirectoryClient,
   resetEntraDirectoryClient,
-  runEntraDeprovisionSync,
   setEntraDirectoryClient,
   type EntraDirectoryClient,
+} from '../auth/entra-client.ts'
+import {
+  checkAndRunOverdueEntraSync,
+  runEntraDeprovisionSync,
 } from './entra-sync.ts'
 import { pollOnce } from './poller.ts'
 import { closeWorkerPool, getWorkerPool } from './worker-client.ts'

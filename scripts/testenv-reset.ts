@@ -4,8 +4,8 @@ import {
   applyBootstrap,
   applyMigrations,
   parseDatabaseUrl,
+  probePostgrest,
   psql,
-  redactDatabaseUrl,
   repoRoot,
   requireDatabaseUrl,
   run,
@@ -82,15 +82,10 @@ export async function resetAcceptanceEnvironment(
   psql(targetUrl, ['-c', "NOTIFY pgrst, 'reload schema';"], { allowFailure: true })
 
   let pgrstUrl = process.env.MMS_PGRST_URL ?? 'http://127.0.0.1:3001'
-  try {
-    let controller = new AbortController()
-    let timer = setTimeout(() => controller.abort(), 2000)
-    let res = await fetch(`${pgrstUrl}/`, { signal: controller.signal })
-    clearTimeout(timer)
-    if (res.ok || res.status === 404 || res.status === 200) {
-      console.log(`  PostgREST responding at ${pgrstUrl} (status ${res.status})`)
-    }
-  } catch {
+  let pgrstProbe = await probePostgrest(pgrstUrl, 2000)
+  if (pgrstProbe.alive) {
+    console.log(`  PostgREST responding at ${pgrstUrl} (status ${pgrstProbe.status})`)
+  } else {
     console.log(`  Note: PostgREST is not currently running on ${pgrstUrl}. Start it with 'npm run testenv:start'.`)
   }
 

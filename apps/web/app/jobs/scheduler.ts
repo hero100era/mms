@@ -31,8 +31,6 @@ export type Scheduler = {
   stop(): void
   /** Stops future ticks and awaits any currently executing run up to timeoutMs. */
   drain(timeoutMs?: number): Promise<void>
-  /** Run the work now, subject to the same overlap guard as a tick. */
-  trigger(): Promise<void>
 }
 
 export function createScheduler(options: SchedulerOptions): Scheduler {
@@ -132,9 +130,6 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       } finally {
         if (timerId) clearTimeout(timerId)
       }
-    },
-    trigger() {
-      return invoke(run, 'scheduled')
     },
   }
 }

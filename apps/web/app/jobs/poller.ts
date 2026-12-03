@@ -68,7 +68,6 @@ export async function pollOnce(options?: PollOptions): Promise<number> {
   let processedCount = 0
   try {
     for (let job of jobs) {
-      let begun = true
       let leaseOwner = workerId ?? job.leased_by ?? null
       try {
         let currentJob = job
@@ -145,35 +144,33 @@ export async function pollOnce(options?: PollOptions): Promise<number> {
         ])
         processedCount++
       } catch (error) {
-        if (begun) {
-          try {
-            let msg = error instanceof Error ? error.message : 'Unknown error'
-            if (retryTransient) {
-              let isFatal = /unknown_outbox_kind/.test(msg)
-              let status = isFatal ? 'dead_letter' : 'retry'
-              let errorClass = isFatal ? 'fatal' : 'transient'
-              await pool.query('select private.job_complete($1, $2, $3, $4, $5, $6)', [
-                job.id,
-                status,
-                msg,
-                errorClass,
-                retryDelay,
-                leaseOwner,
-              ])
-            } else {
-              await pool.query('select private.job_complete($1, $2, $3, $4, $5, $6)', [
-                job.id,
-                'failed',
-                msg,
-                'unhandled',
-                null,
-                leaseOwner,
-              ])
-            }
-            processedCount++
-          } catch (secondaryError) {
-            console.error('Failed to complete job as failed:', secondaryError)
+        try {
+          let msg = error instanceof Error ? error.message : 'Unknown error'
+          if (retryTransient) {
+            let isFatal = /unknown_outbox_kind/.test(msg)
+            let status = isFatal ? 'dead_letter' : 'retry'
+            let errorClass = isFatal ? 'fatal' : 'transient'
+            await pool.query('select private.job_complete($1, $2, $3, $4, $5, $6)', [
+              job.id,
+              status,
+              msg,
+              errorClass,
+              retryDelay,
+              leaseOwner,
+            ])
+          } else {
+            await pool.query('select private.job_complete($1, $2, $3, $4, $5, $6)', [
+              job.id,
+              'failed',
+              msg,
+              'unhandled',
+              null,
+              leaseOwner,
+            ])
           }
+          processedCount++
+        } catch (secondaryError) {
+          console.error('Failed to complete job as failed:', secondaryError)
         }
       } finally {
         pendingLeases.delete(job.id)
@@ -202,10 +199,6 @@ export function startOutboxPoller(
     activeWorkerId = options.workerId
   }
   outboxScheduler.start(intervalMs, options)
-}
-
-export function stopOutboxPoller(): void {
-  outboxScheduler.stop()
 }
 
 export function drainOutboxPoller(timeoutMs = 15_000): Promise<void> {

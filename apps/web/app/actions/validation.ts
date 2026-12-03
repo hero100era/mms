@@ -71,33 +71,12 @@ export function safeFormText(form: FormData, name: string): string {
   return val.trim()
 }
 
-export function requireUuidFromParams(params: Record<string, string | undefined>, name: string): string {
-  return validateUuid(params[name], name)
-}
-
 export function requireEnum<T extends string>(form: FormData, name: string, allowed: readonly T[]): T {
   return validateEnum(form.get(name), allowed, name)
 }
 
 export function requireBoundedReason(form: FormData, name: string, minLen?: number, maxLen?: number): string {
   return validateReason(form.get(name), minLen, maxLen, name)
-}
-
-export function requireFile(form: FormData, name: string): File {
-  let val = form.get(name)
-  if (!(val instanceof File)) {
-    throw new ValidationError({ [name]: `${name} is required and must be a file` })
-  }
-  return val
-}
-
-export function optionalFile(form: FormData, name: string): File | null {
-  let val = form.get(name)
-  if (val === null || val === undefined) return null
-  if (!(val instanceof File)) {
-    throw new ValidationError({ [name]: `${name} must be a file` })
-  }
-  return val
 }
 
 export function optionalInteger(

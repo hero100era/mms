@@ -28,7 +28,6 @@ describe('public-paths', () => {
 
   it('every prefix allow-list entry matches at least one declared route', () => {
     for (let [name, prefixes] of Object.entries({
-      SHARED_PREFIXES: __testables.SHARED_PREFIXES,
       MFA_PREFIXES: __testables.MFA_PREFIXES,
     })) {
       for (let prefix of prefixes) {

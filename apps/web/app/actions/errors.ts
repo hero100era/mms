@@ -22,7 +22,7 @@ export type DomainErrorCode =
   | 'PAYLOAD_TOO_LARGE'
   | 'INTERNAL_ERROR'
 
-export interface DomainErrorMetadata {
+interface DomainErrorMetadata {
   status: number
   title: string
   type: string
@@ -76,7 +76,7 @@ export const DOMAIN_ERROR_METADATA: Record<DomainErrorCode, DomainErrorMetadata>
   },
 }
 
-export const SQLSTATE_TO_DOMAIN_CODE: Record<string, DomainErrorCode> = {
+const SQLSTATE_TO_DOMAIN_CODE: Record<string, DomainErrorCode> = {
   // Authorization / authentication
   '42501': 'FORBIDDEN',
   PT401: 'UNAUTHORIZED',
@@ -127,7 +127,7 @@ export function toDomainErrorCode(error: unknown): DomainErrorCode {
 }
 
 /** Converts an HTTP status code to a domain error code when available. */
-export function statusToDomainCode(status: number): DomainErrorCode | undefined {
+function statusToDomainCode(status: number): DomainErrorCode | undefined {
   switch (status) {
     case 400:
       return 'BAD_REQUEST'
@@ -323,7 +323,7 @@ export function isJsonOrProblemRequest(request?: Request | null): boolean {
 }
 
 /** Coarse classification used to choose an HTTP status without string matching. */
-export type ActionErrorKind = 'conflict' | 'privilege' | 'not_found' | 'bad_request' | 'unknown'
+type ActionErrorKind = 'conflict' | 'privilege' | 'not_found' | 'bad_request' | 'unknown'
 
 /**
  * Classify a failure from the PostgREST client / gateway for status selection.

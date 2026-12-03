@@ -2,14 +2,7 @@ import * as http from 'node:http'
 import { createRequestListener } from 'remix/node-fetch-server'
 
 import { assertDevAuthAllowed } from './app/auth/dev-stub.ts'
-import {
-  drainBreakGlassDrillScheduler,
-  startBreakGlassDrillScheduler,
-} from './app/jobs/break-glass-alerts.ts'
-import { drainEntraSyncScheduler, startEntraSyncScheduler } from './app/jobs/entra-sync.ts'
-import { drainMalwareScanScheduler, startMalwareScanScheduler } from './app/jobs/malware-scanner.ts'
-import { drainQuarantineSweepScheduler, startQuarantineSweepScheduler } from './app/jobs/quarantine-sweep.ts'
-import { drainOutboxPoller, startOutboxPoller } from './app/jobs/poller.ts'
+import { drainBackgroundJobs, startBackgroundJobs } from './app/jobs/lifecycle.ts'
 import { assertPlan, runtimePlan } from './app/jobs/runtime.ts'
 import { closeGatewayPool } from './app/auth/gateway-client.ts'
 import { closeWorkerPool } from './app/jobs/worker-client.ts'
@@ -70,11 +63,7 @@ server.listen(port, host, () => {
   }
 
   if (plan.jobs) {
-    startOutboxPoller()
-    startEntraSyncScheduler()
-    startMalwareScanScheduler()
-    startQuarantineSweepScheduler()
-    startBreakGlassDrillScheduler()
+    startBackgroundJobs()
   }
   console.log(`Server listening on http://localhost:${hmrProxyPort ?? port}`)
 })
@@ -102,15 +91,7 @@ async function shutdown() {
   await Promise.allSettled([
     httpClosed,
     ...(plan.sealer ? [drainSealSchedulers(8_000)] : []),
-    ...(plan.jobs
-      ? [
-          drainQuarantineSweepScheduler(8_000),
-          drainMalwareScanScheduler(8_000),
-          drainEntraSyncScheduler(8_000),
-          drainBreakGlassDrillScheduler(8_000),
-          drainOutboxPoller(8_000),
-        ]
-      : []),
+    ...(plan.jobs ? [drainBackgroundJobs(8_000)] : []),
   ])
 
   await Promise.allSettled([closeWorkerPool(), closeGatewayPool(), closeSealerPool()])

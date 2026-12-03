@@ -2,6 +2,7 @@ import type { Handle } from 'remix/component'
 import { css } from 'remix/component'
 
 import { Document } from '../../document.tsx'
+import { TRIAGE_ROLES } from '../../roles.ts'
 import {
   actionGroupStyle,
   alertBannerStyle,
@@ -75,7 +76,7 @@ const pendingRowStyle = css({
 export function TriageQueuePage(handle: Handle<TriageQueueProps>) {
   return () => {
     let { role, requests, currentFilter, message, error } = handle.props
-    let isPrivileged = ['int_coordinator', 'int_manager'].includes(role)
+    let isPrivileged = (TRIAGE_ROLES as readonly string[]).includes(role)
 
     return (
       <Document title="Station Triage Queue | MMS">

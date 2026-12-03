@@ -214,7 +214,7 @@ export function createAzureBlobFileStorage(options: AzureBlobOptions): FileStora
       let res = await customFetch(url.toString(), {
         method: 'GET',
         headers,
-        signal: AbortSignal.timeout(30_000),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       })
       if (res.status === 404) {
         await res.body?.cancel().catch(() => {})
@@ -391,53 +391,44 @@ export function createAzureBlobFileStorage(options: AzureBlobOptions): FileStora
     },
 
     generateWriteOnlySasUrl(sasOptions: SasUrlOptions): { url: string; expiresAt: Date } {
-      let targetContainer = sasOptions.container ?? container
-      let expiresInMinutes = sasOptions.expiresInMinutes ?? 15
-      let expiresOn = new Date(Date.now() + expiresInMinutes * 60 * 1000)
       let perms = sasOptions.permissions ?? 'c'
       if (perms !== 'c' && perms !== 'w' && perms !== 'cw') {
         throw new Error(`Invalid write-only SAS permissions: ${perms}`)
       }
-
-      let { urlQuery } = generateBlobSasToken({
-        accountName: options.accountName,
-        accountKey: options.accountKey,
-        container: targetContainer,
-        blobName: sasOptions.blobName,
-        permissions: perms,
-        expiresOn,
-      })
-
-      let baseUrl = getBlobUrl(sasOptions.blobName, targetContainer)
-      return {
-        url: `${baseUrl}?${urlQuery}`,
-        expiresAt: expiresOn,
-      }
+      return buildSasUrl(sasOptions, perms)
     },
 
     generateReadOnlySasUrl(sasOptions: SasUrlOptions): { url: string; expiresAt: Date } {
-      let targetContainer = sasOptions.container ?? container
-      let expiresInMinutes = sasOptions.expiresInMinutes ?? 15
-      let expiresOn = new Date(Date.now() + expiresInMinutes * 60 * 1000)
       let fileName = (sasOptions.blobName.split('/').pop() || 'file').replace(/["\\;\r\n]/g, '_')
       let isSvg = /\.svg$/i.test(fileName)
-
-      let { urlQuery } = generateBlobSasToken({
-        accountName: options.accountName,
-        accountKey: options.accountKey,
-        container: targetContainer,
-        blobName: sasOptions.blobName,
-        permissions: 'r', // read-only
-        expiresOn,
+      return buildSasUrl(sasOptions, 'r', {
         rscd: `attachment; filename="${fileName}"`,
         ...(isSvg ? { rsct: 'application/octet-stream' } : {}),
       })
-
-      let baseUrl = getBlobUrl(sasOptions.blobName, targetContainer)
-      return {
-        url: `${baseUrl}?${urlQuery}`,
-        expiresAt: expiresOn,
-      }
     },
+  }
+
+  function buildSasUrl(
+    sasOptions: SasUrlOptions,
+    permissions: 'c' | 'w' | 'cw' | 'r',
+    extra: { rscd?: string; rsct?: string } = {},
+  ): { url: string; expiresAt: Date } {
+    let targetContainer = sasOptions.container ?? container
+    let expiresInMinutes = sasOptions.expiresInMinutes ?? 15
+    let expiresOn = new Date(Date.now() + expiresInMinutes * 60 * 1000)
+    let { urlQuery } = generateBlobSasToken({
+      accountName: options.accountName,
+      accountKey: options.accountKey,
+      container: targetContainer,
+      blobName: sasOptions.blobName,
+      permissions,
+      expiresOn,
+      ...extra,
+    })
+    let baseUrl = getBlobUrl(sasOptions.blobName, targetContainer)
+    return {
+      url: `${baseUrl}?${urlQuery}`,
+      expiresAt: expiresOn,
+    }
   }
 }

@@ -1,5 +1,4 @@
-import { spawnSync } from 'node:child_process'
-import { psql, requireDatabaseUrl } from '../db/scripts/lib.ts'
+import { checkPostgrestBinaryVersion } from '../db/scripts/lib.ts'
 
 export async function checkPostgrest(pgrstUrl = process.env.MMS_PGRST_URL ?? 'http://127.0.0.1:3001'): Promise<{
   alive: boolean
@@ -7,11 +6,7 @@ export async function checkPostgrest(pgrstUrl = process.env.MMS_PGRST_URL ?? 'ht
   endpointsReachable: boolean
   schemaCacheLoaded: boolean
 }> {
-  let version = 'unknown'
-  let versionCheck = spawnSync('postgrest', ['--version'], { encoding: 'utf8' })
-  if (versionCheck.status === 0) {
-    version = (versionCheck.stdout ?? '').trim()
-  }
+  let { version } = checkPostgrestBinaryVersion()
 
   let alive = false
   let endpointsReachable = false
@@ -22,14 +17,29 @@ export async function checkPostgrest(pgrstUrl = process.env.MMS_PGRST_URL ?? 'ht
     let timer = setTimeout(() => controller.abort(), 2000)
     let res = await fetch(`${pgrstUrl}/`, { signal: controller.signal })
     clearTimeout(timer)
-    alive = res.status === 200 || res.status === 404
 
     // Query OpenAPI / root spec if status 200
     if (res.status === 200) {
+      alive = true
       endpointsReachable = true
       let body = await res.json()
       if (body.definitions || body.paths) {
         schemaCacheLoaded = true
+      }
+    } else if (res.status === 404) {
+      // OpenAPI is disabled (PGRST_OPENAPI_MODE=disabled); verify PostgREST API auth gate directly
+      endpointsReachable = false
+      let probeCtrl = new AbortController()
+      let probeTimer = setTimeout(() => probeCtrl.abort(), 2000)
+      try {
+        let apiRes = await fetch(`${pgrstUrl}/survey_requests`, {
+          headers: { Accept: 'application/json' },
+          signal: probeCtrl.signal,
+        })
+        alive = apiRes.status === 401 || apiRes.status === 403
+        schemaCacheLoaded = alive
+      } finally {
+        clearTimeout(probeTimer)
       }
     }
   } catch (err: any) {

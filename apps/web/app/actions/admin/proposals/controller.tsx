@@ -39,7 +39,7 @@ export default createController(routes.admin.proposals, {
       )
     },
     async confirm(context) {
-      let auth = requireRole(context, ['int_hr'])
+      requireRole(context, ['int_hr'])
       let form = (await context.get(FormData)) as FormData
       let client = getPgrst(context)
       try {
@@ -75,7 +75,7 @@ export default createController(routes.admin.proposals, {
       }
     },
     async reject(context) {
-      let auth = requireRole(context, ['int_hr'])
+      requireRole(context, ['int_hr'])
       let form = (await context.get(FormData)) as FormData
       let client = getPgrst(context)
       try {

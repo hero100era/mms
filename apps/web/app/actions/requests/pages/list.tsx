@@ -2,6 +2,7 @@ import type { Handle } from 'remix/component'
 import { css } from 'remix/component'
 
 import { Document } from '../../document.tsx'
+import { SURVEY_REQUEST_ROLE_SET } from '../../roles.ts'
 import {
   actionGroupStyle,
   alertBannerStyle,
@@ -60,7 +61,7 @@ export function SurveyListPage(handle: Handle<SurveyListProps>) {
   return () => {
     let { role, requests, ships, message, error } = handle.props
     let isInternal = role.startsWith('int_')
-    let canCreateSurvey = ['ext_user', 'int_coordinator', 'int_manager', 'int_sysadmin'].includes(role)
+    let canCreateSurvey = SURVEY_REQUEST_ROLE_SET.has(role)
 
     return (
       <Document title="Survey Requests | MMS">

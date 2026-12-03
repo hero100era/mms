@@ -4,7 +4,6 @@ import {
   clearStepUpThrottle,
   isStepUpThrottled,
   recordStepUpAttempt,
-  getStepUpRetryAfter,
   STEP_UP_MAX_ATTEMPTS,
 } from '../auth/service.ts'
 
@@ -26,31 +25,31 @@ describe('Step-Up Throttle Service', () => {
     let sessionB = 'session-b'
 
     // Initially neither is throttled
-    assert.equal(await isStepUpThrottled(userA, ipA, sessionA), false)
-    assert.equal(await isStepUpThrottled(userB, ipB, sessionB), false)
+    assert.equal((await isStepUpThrottled(userA, ipA, sessionA)).throttled, false)
+    assert.equal((await isStepUpThrottled(userB, ipB, sessionB)).throttled, false)
 
     // Fail userA 5 times on sessionA
     for (let i = 0; i < STEP_UP_MAX_ATTEMPTS; i++) {
       await recordStepUpAttempt(userA, ipA, false, sessionA)
     }
 
-    assert.equal(await isStepUpThrottled(userA, ipA, sessionA), true)
-    let retryAfter = getStepUpRetryAfter(userA, ipA, sessionA)
-    assert.ok(retryAfter > 0)
+    let statusA = await isStepUpThrottled(userA, ipA, sessionA)
+    assert.equal(statusA.throttled, true)
+    assert.ok(statusA.retryAfter > 0)
 
     // Fail userB 5 times on sessionB
     for (let i = 0; i < STEP_UP_MAX_ATTEMPTS; i++) {
       await recordStepUpAttempt(userB, ipB, false, sessionB)
     }
-    assert.equal(await isStepUpThrottled(userB, ipB, sessionB), true)
+    assert.equal((await isStepUpThrottled(userB, ipB, sessionB)).throttled, true)
 
     // Clear userA only: userA is unthrottled, userB session remains throttled!
     await clearStepUpThrottle(userA)
-    assert.equal(await isStepUpThrottled(userA, ipA, sessionA), false)
-    assert.equal(await isStepUpThrottled(userB, ipB, sessionB), true)
+    assert.equal((await isStepUpThrottled(userA, ipA, sessionA)).throttled, false)
+    assert.equal((await isStepUpThrottled(userB, ipB, sessionB)).throttled, true)
 
     // Clear userB
     await clearStepUpThrottle(userB)
-    assert.equal(await isStepUpThrottled(userB, ipB, sessionB), false)
+    assert.equal((await isStepUpThrottled(userB, ipB, sessionB)).throttled, false)
   })
 })

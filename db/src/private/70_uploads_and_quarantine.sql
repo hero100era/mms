@@ -5,7 +5,8 @@ create function private.document_version_record_scan(
   p_scanner_engine text,
   p_threat_name text default null,
   p_promoted_path text default null,
-  p_detail jsonb default '{}'
+  p_detail jsonb default '{}',
+  p_expected_attempts int default null
 )
 returns void
 language plpgsql
@@ -46,6 +47,17 @@ begin
   if v_version.scan_status = 'clean' then
     raise exception 'scan_already_recorded' using errcode = '22023';
   end if;
+  -- Lease check: a late verdict from a worker whose claim expired (crash,
+  -- network stall, then a retry by another worker) must not overwrite the
+  -- state the current claimant is working from. The fencing token
+  -- (p_expected_attempts) catches the case where another worker already
+  -- reclaimed the row and extended the lease deadline.
+  if p_expected_attempts is not null and v_version.scan_attempts <> p_expected_attempts then
+    raise exception 'scan_claim_expired' using errcode = '22023';
+  end if;
+  if v_version.scan_status = 'scanning' and v_version.scan_lease_expires_at < clock_timestamp() then
+    raise exception 'scan_claim_expired' using errcode = '22023';
+  end if;
 
   select * into v_doc from core.document where id = v_version.document_id;
   if v_doc.entity_type = 'survey_request' then
@@ -60,6 +72,7 @@ begin
 
     update core.document_version
        set scan_status = 'clean',
+           scan_lease_expires_at = null,
            scanned_at = clock_timestamp(),
            threat_name = null,
            scanner_engine = p_scanner_engine,
@@ -78,6 +91,7 @@ begin
   elsif p_status = 'infected' then
     update core.document_version
        set scan_status = 'infected',
+           scan_lease_expires_at = null,
            scanned_at = clock_timestamp(),
            threat_name = p_threat_name,
            scanner_engine = p_scanner_engine
@@ -101,6 +115,7 @@ begin
 
     update core.document_version
        set scan_status = 'error',
+           scan_lease_expires_at = null,
            scanned_at = clock_timestamp(),
            scanner_engine = p_scanner_engine
      where id = p_version_id;
@@ -155,10 +170,95 @@ begin
     v.created_at
   from core.document_version v
   join core.document d on d.id = v.document_id
-  where v.scan_status = 'pending'
-    and v.storage_path like 'quarantine/%'
+  where v.storage_path like 'quarantine/%'
+    and (
+      v.scan_status = 'pending'
+      or (v.scan_status = 'scanning' and v.scan_lease_expires_at < clock_timestamp() and v.scan_attempts < 5)
+      or (v.scan_status = 'error' and v.scan_attempts < 5)
+    )
   order by v.created_at asc
   limit coalesce(p_limit, 50);
+end;
+$$;
+
+-- Lease length for a scan claim. Bounds both the network scan and the blob
+-- promotion that follows it; a worker that exceeds it loses the row to another
+-- claimant, and its late verdict is rejected by document_version_record_scan.
+create function private.scan_claim_lease()
+returns interval
+language sql
+stable
+set search_path = ''
+as $$
+  select interval '10 minutes'
+$$;
+
+-- Claim a pending scan atomically: the row flips to 'scanning' with a lease
+-- deadline in the same statement, so two workers can never hold one version.
+-- Expired 'scanning' rows are reclaimable, which is what bounds a crashed
+-- worker's impact to one lease period instead of stranding the version.
+create function private.claim_quarantine_scan(p_version_id uuid)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if not private.is_worker_or_admin() then
+    raise exception 'worker_or_admin_role_required' using errcode = '42501';
+  end if;
+
+  -- A claim whose lease expired with the attempt budget spent is parked in
+  -- 'error' for attention instead of being retried forever by the scheduler.
+  update core.document_version
+     set scan_status = 'error',
+         scan_lease_expires_at = null
+   where id = p_version_id
+     and scan_status = 'scanning'
+     and scan_lease_expires_at < clock_timestamp()
+     and scan_attempts >= 5;
+
+  update core.document_version v
+     set scan_status = 'scanning',
+         scan_lease_expires_at = clock_timestamp() + private.scan_claim_lease(),
+         scan_attempts = scan_attempts + 1
+   where v.id = p_version_id
+     and v.storage_path like 'quarantine/%'
+     and (
+       (v.scan_status = 'pending')
+       or (v.scan_status = 'scanning' and v.scan_lease_expires_at < clock_timestamp() and v.scan_attempts < 5)
+       or (v.scan_status = 'error' and v.scan_attempts < 5)
+     );
+  return found;
+end;
+$$;
+
+-- Release a claim when the scan could not even start (bad job payload, storage
+-- unreadable before any verdict): back to 'pending' for a later attempt unless
+-- the attempt budget is spent, in which case it parks in 'error' for attention.
+create function private.release_quarantine_scan_claim(p_version_id uuid, p_reason text)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if not private.is_worker_or_admin() then
+    raise exception 'worker_or_admin_role_required' using errcode = '42501';
+  end if;
+
+  update core.document_version
+     set scan_status = case when scan_attempts >= 5 then 'error' else 'pending' end,
+         scan_lease_expires_at = null
+   where id = p_version_id
+     and scan_status = 'scanning';
+
+  if found and p_reason is not null and btrim(p_reason) <> '' then
+    perform private.emit_event(
+      'core.document.scan_claim_released', 'failure', 'document_version', p_version_id, null, null,
+      jsonb_build_object('reason', p_reason)
+    );
+  end if;
 end;
 $$;
 
@@ -175,7 +275,9 @@ returns table (
   storage_path text,
   scan_status text,
   threat_name text,
-  created_at timestamptz
+  created_at timestamptz,
+  scan_lease_expires_at timestamptz,
+  scan_attempts int
 )
 language plpgsql
 security definer
@@ -199,7 +301,9 @@ begin
     v.storage_path,
     v.scan_status,
     v.threat_name,
-    v.created_at
+    v.created_at,
+    v.scan_lease_expires_at,
+    v.scan_attempts
   from core.document_version v
   join core.document d on d.id = v.document_id
   where v.id = p_version_id;
@@ -246,7 +350,10 @@ begin
 end;
 $$;
 
-revoke all on function private.document_version_record_scan(uuid, text, text, text, text, jsonb) from public;
+revoke all on function private.document_version_record_scan(uuid, text, text, text, text, jsonb, int) from public;
+revoke all on function private.claim_quarantine_scan(uuid) from public;
+revoke all on function private.release_quarantine_scan_claim(uuid, text) from public;
+revoke all on function private.scan_claim_lease() from public;
 revoke all on function private.list_pending_quarantine_scans(int) from public;
 revoke all on function private.get_quarantine_scan_target(uuid) from public;
 revoke all on function private.record_malware_scan_run(text, bytea, bigint, text, text, text, text, text, text, jsonb, uuid, uuid) from public;
@@ -254,7 +361,9 @@ revoke all on function private.record_malware_scan_run(text, bytea, bigint, text
 -- H-05 / ADR-0023 §8: only the scan worker records a verdict via `document_version_record_scan`.
 -- Promoting an already-clean version out of quarantine (`api.document_version_promote`)
 -- requires `scan_status = 'clean'` and `scanned_at is not null`.
-grant execute on function private.document_version_record_scan(uuid, text, text, text, text, jsonb) to worker, int_sysadmin;
+grant execute on function private.document_version_record_scan(uuid, text, text, text, text, jsonb, int) to worker, int_sysadmin;
+grant execute on function private.claim_quarantine_scan(uuid) to worker, int_sysadmin;
+grant execute on function private.release_quarantine_scan_claim(uuid, text) to worker, int_sysadmin;
 grant execute on function private.list_pending_quarantine_scans(int) to worker, int_sysadmin;
 grant execute on function private.get_quarantine_scan_target(uuid) to worker, int_sysadmin;
 grant execute on function private.record_malware_scan_run(text, bytea, bigint, text, text, text, text, text, text, jsonb, uuid, uuid) to worker, int_sysadmin;
@@ -361,66 +470,6 @@ begin
     p_upload_id, p_entity_type, p_entity_id, p_doc_type, p_file_name, p_quarantine_path,
     'prepared', p_expires_at, v_actor
   );
-end;
-$$;
-
-create function private.upload_get_for_finalize(p_upload_id uuid)
-returns table (
-  id uuid,
-  entity_type text,
-  entity_id uuid,
-  doc_type text,
-  file_name text,
-  quarantine_path text,
-  upload_state text,
-  created_by uuid
-)
-language plpgsql
-security definer
-set search_path = ''
-as $$
-begin
-  if not private.is_worker_or_admin() then
-    raise exception 'worker_or_admin_role_required' using errcode = '42501';
-  end if;
-
-  return query
-  select u.id, u.entity_type, u.entity_id, u.doc_type, u.file_name,
-         u.quarantine_path, u.upload_state, u.created_by
-    from core.upload u
-   where u.id = p_upload_id;
-end;
-$$;
-
-create function private.upload_claim_for_finalize(p_upload_id uuid)
-returns table (
-  id uuid,
-  entity_type text,
-  entity_id uuid,
-  doc_type text,
-  file_name text,
-  quarantine_path text,
-  upload_state text,
-  created_by uuid
-)
-language plpgsql
-security definer
-set search_path = ''
-as $$
-begin
-  if not private.is_worker_or_admin() then
-    raise exception 'worker_or_admin_role_required' using errcode = '42501';
-  end if;
-
-  return query
-  update core.upload u
-     set upload_state = 'finalizing',
-         updated_at = clock_timestamp(),
-         updated_by = coalesce(private.uid(), u.updated_by)
-   where u.id = p_upload_id
-     and u.upload_state = 'uploaded'
-   returning u.id, u.entity_type, u.entity_id, u.doc_type, u.file_name,
-             u.quarantine_path, u.upload_state, u.created_by;
 end;
 $$;
 
@@ -593,8 +642,6 @@ end;
 $$;
 
 revoke all on function private.upload_prepare(uuid, text, uuid, text, text, text, timestamptz, uuid) from public;
-revoke all on function private.upload_get_for_finalize(uuid) from public;
-revoke all on function private.upload_claim_for_finalize(uuid) from public;
 revoke all on function private.upload_mark_uploaded(uuid, bytea, bigint, text) from public;
 revoke all on function private.upload_mark_verdict(uuid, text, text, text, uuid) from public;
 create function private.quarantine_sweep_restore(p_upload_id uuid)
@@ -620,8 +667,6 @@ revoke all on function private.quarantine_sweep_expired(interval) from public;
 revoke all on function private.quarantine_sweep_restore(uuid) from public;
 
 grant execute on function private.upload_prepare(uuid, text, uuid, text, text, text, timestamptz, uuid) to ext_user, int_surveyor, int_auditor, int_coordinator, int_manager, int_sysadmin, worker;
-grant execute on function private.upload_get_for_finalize(uuid) to worker, int_sysadmin;
-grant execute on function private.upload_claim_for_finalize(uuid) to worker, int_sysadmin;
 grant execute on function private.upload_mark_uploaded(uuid, bytea, bigint, text) to ext_user, int_surveyor, int_auditor, int_coordinator, int_manager, int_sysadmin, worker;
 grant execute on function private.upload_mark_verdict(uuid, text, text, text, uuid) to worker, int_sysadmin;
 revoke all on function private.upload_mark_verdict_by_path(text, text, text, text, uuid) from public;

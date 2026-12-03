@@ -14,14 +14,6 @@ import {
 } from './seal-artifact.ts'
 import { getSealerPool } from './sealer-client.ts'
 import { type WormStorage, getWormStorage } from './worm-storage.ts'
-
-export class AuditSealGapError extends Error {
-  constructor(message: string) {
-    super(message)
-    this.name = 'AuditSealGapError'
-  }
-}
-
 import type { Alerter } from './alerter.ts'
 
 export interface SealHorizonOptions {

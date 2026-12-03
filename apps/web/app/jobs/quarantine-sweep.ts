@@ -27,7 +27,6 @@ export async function runQuarantineSweep(retentionInterval = '24 hours'): Promis
     sha256: string
     byte_size: string | number
     upload_state: string
-    previous_state: string
   }>(
     `select * from private.quarantine_sweep_expired($1::interval)`,
     [retentionInterval],
@@ -60,9 +59,8 @@ export async function runQuarantineSweep(retentionInterval = '24 hours'): Promis
       // the database says the blob was swept while it is still sitting in storage and
       // no later sweep will ever look at it again.
       try {
-        await getWorkerPool().query('select private.quarantine_sweep_restore($1, $2)', [
+        await getWorkerPool().query('select private.quarantine_sweep_restore($1)', [
           upload.upload_id,
-          upload.previous_state,
         ])
       } catch (restoreErr) {
         console.error(`Failed to restore upload ${upload.upload_id} after a failed sweep:`, restoreErr)
@@ -92,10 +90,6 @@ const quarantineSweepScheduler = createScheduler({
 
 export function startQuarantineSweepScheduler(intervalMs = 60000): void {
   quarantineSweepScheduler.start(intervalMs)
-}
-
-export function stopQuarantineSweepScheduler(): void {
-  quarantineSweepScheduler.stop()
 }
 
 export function drainQuarantineSweepScheduler(timeoutMs = 15_000): Promise<void> {

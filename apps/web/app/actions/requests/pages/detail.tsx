@@ -2,18 +2,16 @@ import type { Handle } from 'remix/component'
 import { css } from 'remix/component'
 
 import { Document } from '../../document.tsx'
+import { SURVEY_REQUEST_ROLE_SET } from '../../roles.ts'
 import {
   actionGroupStyle,
   alertBannerStyle,
   breadcrumbNavStyle,
-  compactActionLinkStyle,
   countPillStyle,
-  dataTableStyle,
   heroHeaderStyle,
   heroSubtitleStyle,
   heroTitleStyle,
   monoTextStyle,
-  mutedNoteStyle,
   pageShellStyle,
   panelCardStyle,
   primaryLinkButtonStyle,
@@ -21,15 +19,9 @@ import {
   sectionHeaderRowStyle,
   sectionTitleStyle,
   successBannerStyle,
-  tableCaptionStyle,
-  tableHeadStyle,
-  tableRegionStyle,
-  tableTdBoldStyle,
-  tableTdStyle,
-  tableThStyle,
-  tableTrStyle,
 } from '../../theme.ts'
 import { routes } from '../../../routes.ts'
+import { RequestDetailsGrid, RequestDocumentsPanel } from '../components/request-sections.tsx'
 import { StatusBadge } from '../components/status-badge.tsx'
 import type { SurveyDetailProps } from '../types.ts'
 
@@ -60,33 +52,6 @@ const notesCalloutDefaultStyle = css({
 })
 const notesHeadingStyle = css({ margin: '0 0 0.35rem', fontSize: '1rem' })
 const zeroMarginStyle = css({ margin: 0 })
-const detailsGridStyle = css({
-  display: 'grid',
-  gridTemplateColumns: 'repeat(auto-fit, minmax(20rem, 1fr))',
-  gap: '1.15rem',
-  marginBottom: '1.5rem',
-})
-const detailsCardStyle = css({
-  backgroundColor: 'var(--panel)',
-  border: '1px solid var(--line)',
-  padding: '1.15rem 1.35rem',
-  borderRadius: '10px',
-})
-const cardHeadingStyle = css({
-  margin: '0 0 0.75rem',
-  fontSize: '1.02rem',
-  borderBottom: '1px solid var(--line)',
-  paddingBottom: '0.45rem',
-})
-const cardParagraphStyle = css({ margin: '0 0 0.45rem', fontSize: '0.92rem' })
-const tagsContainerStyle = css({ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', marginTop: '0.4rem' })
-const tagBadgeStyle = css({
-  padding: '0.2rem 0.55rem',
-  backgroundColor: 'var(--panel-subtle)',
-  border: '1px solid var(--line)',
-  borderRadius: '6px',
-  fontSize: '0.82rem',
-})
 const submitPanelStyle = css({
   padding: '1.25rem 1.5rem',
   border: '1px solid var(--info-line)',
@@ -127,7 +92,7 @@ export function SurveyDetailPage(handle: Handle<SurveyDetailProps>) {
     let { csrf, role, request, versions = [], auditEvents, message, error } = handle.props
     let canSubmit =
       (request.status === 'draft' || request.status === 'clarification_requested') &&
-      ['ext_user', 'int_coordinator', 'int_manager', 'int_sysadmin'].includes(role)
+      SURVEY_REQUEST_ROLE_SET.has(role)
 
     return (
       <Document title={`Survey Request ${request.request_no} | MMS`}>
@@ -210,53 +175,7 @@ export function SurveyDetailPage(handle: Handle<SurveyDetailProps>) {
             </div>
           ) : null}
 
-          <section aria-label="Request details" mix={detailsGridStyle}>
-            <div mix={detailsCardStyle}>
-              <h2 mix={cardHeadingStyle}>Port &amp; Attendance Schedule</h2>
-              <p mix={cardParagraphStyle}>
-                <strong>Port:</strong> {request.port_name}, {request.port_country}{' '}
-                {request.port_code ? `(${request.port_code})` : ''}
-              </p>
-              <p mix={cardParagraphStyle}>
-                <strong>Arrival (ETA):</strong> {new Date(request.estimated_arrival).toISOString().slice(0, 16).replace('T', ' ')} UTC
-              </p>
-              <p mix={cardParagraphStyle}>
-                <strong>Departure (ETD):</strong> {new Date(request.estimated_departure).toISOString().slice(0, 16).replace('T', ' ')} UTC
-              </p>
-              <p mix={cardParagraphStyle}>
-                <strong>Assigned Station:</strong> {request.station_name}
-              </p>
-            </div>
-
-            <div mix={detailsCardStyle}>
-              <h2 mix={cardHeadingStyle}>Scope &amp; Contacts</h2>
-              <div mix={cardParagraphStyle}>
-                <strong>Survey Types:</strong>
-                <div mix={tagsContainerStyle}>
-                  {request.survey_types?.length > 0 ? (
-                    request.survey_types.map((st) => (
-                      <span key={st} mix={tagBadgeStyle}>
-                        {st}
-                      </span>
-                    ))
-                  ) : (
-                    <span mix={mutedNoteStyle}>None specified</span>
-                  )}
-                </div>
-              </div>
-              {request.scope_description ? (
-                <p mix={cardParagraphStyle}>
-                  <strong>Description:</strong> {request.scope_description}
-                </p>
-              ) : null}
-              {request.agent_contact && Object.keys(request.agent_contact).length > 0 ? (
-                <p mix={cardParagraphStyle}>
-                  <strong>Port Agent:</strong> {request.agent_contact.name ?? ''} |{' '}
-                  {request.agent_contact.email ?? ''} | {request.agent_contact.phone ?? ''}
-                </p>
-              ) : null}
-            </div>
-          </section>
+          <RequestDetailsGrid request={request} />
 
           {canSubmit ? (
             <section mix={submitPanelStyle}>
@@ -289,59 +208,7 @@ export function SurveyDetailPage(handle: Handle<SurveyDetailProps>) {
             </section>
           ) : null}
 
-          <section mix={panelCardStyle}>
-            <div mix={sectionHeaderRowStyle}>
-              <h2 id="survey-docs-heading" mix={sectionTitleStyle}>
-                Attached Documents <span mix={countPillStyle}>{versions.length}</span>
-              </h2>
-            </div>
-            {versions.length === 0 ? (
-              <p mix={mutedNoteStyle}>No documents attached to this survey request.</p>
-            ) : (
-              <div
-                tabIndex={0}
-                role="region"
-                aria-labelledby="survey-docs-heading"
-                mix={tableRegionStyle}
-              >
-                <table mix={dataTableStyle}>
-                  <caption mix={tableCaptionStyle}>Attached supporting document revisions</caption>
-                  <thead mix={tableHeadStyle}>
-                    <tr>
-                      <th scope="col" mix={tableThStyle}>File Name</th>
-                      <th scope="col" mix={tableThStyle}>Revision</th>
-                      <th scope="col" mix={tableThStyle}>Type</th>
-                      <th scope="col" mix={tableThStyle}>Size</th>
-                      <th scope="col" mix={tableThStyle}>Uploaded</th>
-                      <th scope="col" mix={tableThStyle}>Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {versions.map((v) => (
-                      <tr key={v.id} mix={tableTrStyle}>
-                        <td mix={tableTdBoldStyle}>{v.file_name}</td>
-                        <td mix={tableTdStyle}>r{v.revision_no}</td>
-                        <td mix={tableTdStyle}>{v.mime_type}</td>
-                        <td mix={tableTdStyle}>{(v.byte_size / 1024).toFixed(1)} KB</td>
-                        <td mix={tableTdStyle}>{new Date(v.created_at).toLocaleDateString()}</td>
-                        <td mix={tableTdStyle}>
-                          <a
-                            href={routes.uploads.documentDownload.href({
-                              documentId: v.document_id,
-                              versionId: v.id,
-                            })}
-                            mix={compactActionLinkStyle}
-                          >
-                            Download
-                          </a>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
+          <RequestDocumentsPanel versions={versions} />
 
           {auditEvents && auditEvents.length > 0 ? (
             <section mix={panelCardStyle}>

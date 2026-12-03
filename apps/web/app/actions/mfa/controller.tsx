@@ -3,7 +3,7 @@ import { routes } from '../../routes.ts'
 import { startExternalAuth } from 'remix/auth'
 import { getCsrfToken } from 'remix/middleware/csrf'
 import { redirect } from 'remix/response/redirect'
-import { getAuth, getRequestId, getSession, render, requireAuth, forbiddenResponse } from '../context.ts'
+import { getRequestId, getSession, render, requireAuth, forbiddenResponse } from '../context.ts'
 import { actionProblemResponse, isJsonOrProblemRequest } from '../errors.ts'
 import { clientIp } from '../../middleware/request-context.ts'
 import { entraConfigured } from '../../auth/entra.ts'
@@ -12,7 +12,6 @@ import { PERIOD_SECONDS, base32Decode, base32Encode, buildOtpauthUri, formatSecr
 import { googleConfigured } from '../../auth/google.ts'
 import { verifyPassword } from '../../auth/password.ts'
 import {
-  getStepUpRetryAfter,
   isStepUpThrottled,
   logAuthEvent,
   passwordLookup,
@@ -270,7 +269,7 @@ export default createController(routes.mfa, {
       return redirect(routes.session.profile.href())
     },
     stepUp(context) {
-      let auth = requireAuth(context)
+      requireAuth(context)
       let returnTo = safeReturnTo(context.url.searchParams.get('returnTo'))
       return render(
         context,
@@ -307,8 +306,9 @@ export default createController(routes.mfa, {
       }
 
       // 1. Check dedicated step-up throttle before password verification
-      if (await isStepUpThrottled(auth.userId, ip, session.id)) {
-        let retryAfter = getStepUpRetryAfter(auth.userId, ip, session.id)
+      let throttleStatus = await isStepUpThrottled(auth.userId, ip, session.id)
+      if (throttleStatus.throttled) {
+        let retryAfter = throttleStatus.retryAfter
         console.warn('auth.step_up_throttled', {
           userId: auth.userId,
           ip,

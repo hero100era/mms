@@ -1,8 +1,12 @@
-import { createHash } from 'node:crypto'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 
-import { migrationsDir as defaultMigrationsDir, repoRoot as defaultRepoRoot } from './lib.ts'
+import {
+  hashMigrationDirectory,
+  listMigrationDirectories,
+  migrationsDir as defaultMigrationsDir,
+  repoRoot as defaultRepoRoot,
+} from './lib.ts'
 
 export type BaselineVerificationResult = {
   passed: boolean
@@ -74,11 +78,7 @@ export function verifyBaseline(options: VerifyBaselineOptions = {}): BaselineVer
     return { passed: false, status, manifestPath: targetManifest, totalMigrations: 0, baselineMigrations: 0, errors, metadata: baselineRecord }
   }
 
-  let directories = fs
-    .readdirSync(mDir, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => entry.name)
-    .sort()
+  let directories = listMigrationDirectories(mDir)
 
   let manifestKeys = Object.keys(manifest).sort()
   let allowedFiles = new Set(['schema.sql', 'nontx.sql', 'pre.sql', 'post.sql', 'REVIEW.md'])
@@ -139,16 +139,7 @@ export function verifyBaseline(options: VerifyBaselineOptions = {}): BaselineVer
     }
 
     // Hash computation
-    let hash = createHash('sha256')
-    for (let file of files) {
-      let full = path.join(dir, file)
-      if (!fs.statSync(full).isFile()) continue
-      hash.update(file)
-      hash.update('\0')
-      hash.update(fs.readFileSync(full))
-      hash.update('\0')
-    }
-    let digest = hash.digest('hex')
+    let digest = hashMigrationDirectory(dir)
 
     // If directory is in manifest (baseline/preview migration), disk digest must match manifest hash
     if (manifest[directory]) {

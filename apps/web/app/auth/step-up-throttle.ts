@@ -6,20 +6,11 @@ import { authCall } from './gateway-client.ts'
 
 export const STEP_UP_MAX_ATTEMPTS = 5
 export const STEP_UP_WINDOW_MS = 15 * 60 * 1000 // 15 minutes
-export const MAX_BUCKETS = 10_000
-
-export interface StepUpAttemptRecord {
-  timestamps: number[]
-}
 
 type StepUpStatusResult = {
   throttled: boolean
   retry_after: number
 }
-
-// Non-security display hint populated by isStepUpThrottled() so synchronous
-// getStepUpRetryAfter() callers receive the exact DB-computed Retry-After value.
-const retryAfterHints = new Map<string, number>()
 
 // Track any in-flight clearStepUpThrottle() calls (which existing test suites
 // invoke synchronously) so subsequent throttle checks never race ahead of them.
@@ -31,10 +22,6 @@ async function flushPendingClears(): Promise<void> {
   }
 }
 
-function hintKey(userId: string, ip: string, sessionId?: string): string {
-  return `${userId}|${ip}|${sessionId ?? ''}`
-}
-
 /**
  * Checks whether password step-up is currently throttled for this user/ip/session.
  * Does NOT touch iam.login_attempt or affect primary login lockout.
@@ -43,7 +30,7 @@ export async function isStepUpThrottled(
   userId: string,
   ip: string,
   sessionId?: string,
-): Promise<boolean> {
+): Promise<{ throttled: boolean; retryAfter: number }> {
   await flushPendingClears()
   let res = await authCall<StepUpStatusResult>('auth.step_up_status', [
     userId,
@@ -52,25 +39,10 @@ export async function isStepUpThrottled(
     `${Math.floor(STEP_UP_WINDOW_MS / 1000)} seconds`,
     STEP_UP_MAX_ATTEMPTS,
   ])
-  if (res && typeof res.retry_after === 'number') {
-    retryAfterHints.set(hintKey(userId, ip, sessionId), res.retry_after)
-    if (retryAfterHints.size > MAX_BUCKETS) {
-      let oldest = retryAfterHints.keys().next()
-      if (!oldest.done) retryAfterHints.delete(oldest.value)
-    }
+  return {
+    throttled: Boolean(res?.throttled),
+    retryAfter: typeof res?.retry_after === 'number' ? res.retry_after : 60,
   }
-  return Boolean(res?.throttled)
-}
-
-/**
- * Returns the Retry-After interval in seconds for the step-up throttle.
- */
-export function getStepUpRetryAfter(
-  userId: string,
-  ip: string,
-  sessionId?: string,
-): number {
-  return retryAfterHints.get(hintKey(userId, ip, sessionId)) ?? 60
 }
 
 /**
@@ -91,21 +63,10 @@ export async function recordStepUpAttempt(
     sessionId ?? null,
     `${Math.floor(STEP_UP_WINDOW_MS / 1000)} seconds`,
   ])
-  if (success) {
-    retryAfterHints.delete(hintKey(userId, ip, sessionId))
-  }
 }
 
 /** Test seam: reset step-up throttle state in PostgreSQL */
 export function clearStepUpThrottle(userId?: string): Promise<void> {
-  if (userId) {
-    for (let key of Array.from(retryAfterHints.keys())) {
-      if (key.startsWith(`${userId}|`)) retryAfterHints.delete(key)
-    }
-  } else {
-    retryAfterHints.clear()
-  }
-
   let promise = authCall<void>('auth.step_up_clear', [userId ?? null])
     .catch(() => {})
     .finally(() => {

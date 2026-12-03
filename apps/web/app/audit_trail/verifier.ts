@@ -204,44 +204,28 @@ export async function verifyAuditSeals(
       let parsedArtifact: ReturnType<typeof parseSealArtifact> | undefined
 
       // 1. Verify Hash Chain Continuity
+      let prevSeal: { id: string; to_xid: string; seal_hash: string } | undefined
       if (index === 0) {
         let precedingRes = await client.query<{ id: string; to_xid: string; seal_hash: string }>(
           'SELECT id::text, to_xid::text, seal_hash FROM audit_trail.seal WHERE id < $1::bigint ORDER BY audit_trail.seal.id DESC LIMIT 1',
           [seal.id],
         )
-        if (precedingRes.rows.length === 0) {
-          if (seal.prev_seal_hash !== GENESIS_PREV_SEAL_HASH) {
-            sealErrors.push({
-              sealId: seal.id,
-              kind: 'CHAIN_BROKEN',
-              message: `Genesis seal prev_seal_hash must be ${GENESIS_PREV_SEAL_HASH}`,
-              expected: GENESIS_PREV_SEAL_HASH,
-              actual: seal.prev_seal_hash,
-            })
-          }
-        } else {
-          let prevSeal = precedingRes.rows[0]
-          if (seal.prev_seal_hash !== prevSeal.seal_hash) {
-            sealErrors.push({
-              sealId: seal.id,
-              kind: 'CHAIN_BROKEN',
-              message: `Seal prev_seal_hash does not match previous seal_hash`,
-              expected: prevSeal.seal_hash,
-              actual: seal.prev_seal_hash,
-            })
-          }
-          if (seal.from_xid !== prevSeal.to_xid) {
-            sealErrors.push({
-              sealId: seal.id,
-              kind: 'HORIZON_GAP',
-              message: `Horizon gap detected: from_xid ${seal.from_xid} does not equal previous to_xid ${prevSeal.to_xid}`,
-              expected: prevSeal.to_xid,
-              actual: seal.from_xid,
-            })
-          }
+        prevSeal = precedingRes.rows[0]
+      } else {
+        prevSeal = seals[index - 1]
+      }
+
+      if (!prevSeal) {
+        if (seal.prev_seal_hash !== GENESIS_PREV_SEAL_HASH) {
+          sealErrors.push({
+            sealId: seal.id,
+            kind: 'CHAIN_BROKEN',
+            message: `Genesis seal prev_seal_hash must be ${GENESIS_PREV_SEAL_HASH}`,
+            expected: GENESIS_PREV_SEAL_HASH,
+            actual: seal.prev_seal_hash,
+          })
         }
       } else {
-        let prevSeal = seals[index - 1]
         if (seal.prev_seal_hash !== prevSeal.seal_hash) {
           sealErrors.push({
             sealId: seal.id,
@@ -251,8 +235,6 @@ export async function verifyAuditSeals(
             actual: seal.prev_seal_hash,
           })
         }
-
-        // Horizon Continuity / Gap Check
         if (seal.from_xid !== prevSeal.to_xid) {
           sealErrors.push({
             sealId: seal.id,

@@ -55,6 +55,25 @@ export async function parseRequestFormData(context: AnyRequestContext): Promise<
 }
 
 /**
+ * Parses upload JSON/form request data, returning a 413 Problem Details response
+ * if the JSON body exceeds the limit, or falling back to an empty FormData.
+ */
+export async function parseUploadFormData(context: AnyRequestContext): Promise<FormData | Response> {
+  try {
+    return await parseRequestFormData(context)
+  } catch (err: unknown) {
+    if (asErrorLike(err).status === 413) {
+      return actionProblemResponse(context, err, {
+        status: 413,
+        code: 'PAYLOAD_TOO_LARGE',
+        detail: 'Request JSON payload exceeds 1 MiB limit',
+      })
+    }
+    return new FormData()
+  }
+}
+
+/**
  * Asserts entity authorization and non-rejected status for upload operations.
  * Returns null if allowed, or an error Response if denied.
  */

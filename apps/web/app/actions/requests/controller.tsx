@@ -59,7 +59,7 @@ export default createController(routes.requests, {
       )
     },
     async new(context) {
-      let auth = requireAuth(context)
+      requireAuth(context)
 
       let client = getPgrst(context)
       let {
@@ -103,7 +103,7 @@ export default createController(routes.requests, {
       )
     },
     async create(context) {
-      let auth = requireAuth(context)
+      requireAuth(context)
 
       let form = (await context.get(FormData)) as FormData
       let client = getPgrst(context)
@@ -323,15 +323,7 @@ export default createController(routes.requests, {
       let client = getPgrst(context)
       let detail = await loadSurveyDetail(client, id, { includeAudit: true })
       if (!detail) {
-        if (isJsonOrProblemRequest(context.request)) {
-          return actionProblemResponse(context, new Error('Survey request not found'), {
-            status: 404,
-            title: 'Not Found',
-            code: 'NOT_FOUND',
-            detail: 'Survey request not found',
-          })
-        }
-        return new Response('Not Found', { status: 404 })
+        return notFoundResponse(context, 'Survey request not found')
       }
 
       let submitError =
@@ -345,7 +337,6 @@ export default createController(routes.requests, {
           csrf={getCsrfToken(context)}
           role={auth.activeRole}
           request={detail.request}
-          documents={detail.documents}
           versions={detail.versions}
           auditEvents={detail.auditEvents}
           error={submitError}
@@ -392,7 +383,6 @@ export default createController(routes.requests, {
             csrf={getCsrfToken(context)}
             role={auth.activeRole}
             request={detail.request}
-            documents={detail.documents}
             versions={detail.versions}
             error={safeActionError(error, 'Could not submit survey request')}
           />,

@@ -15,12 +15,13 @@ import {
   validatePagination,
 } from '../validation.ts'
 import { loadSurveyDetail } from '../requests/loaders.ts'
+import { TRIAGE_ROLES } from '../roles.ts'
 
 async function runTriageMutation(
   context: any,
   fn: (id: string, form: FormData, client: PgrstClient) => Promise<void>,
 ): Promise<Response> {
-  let auth = requireRole(context, ['int_coordinator', 'int_manager'])
+  let auth = requireRole(context, TRIAGE_ROLES)
   let id = parseUuidOrNull(context.params.id)
   if (!id) throw notFoundResponse(context)
   let client = getPgrst(context)
@@ -49,7 +50,6 @@ async function runTriageMutation(
           csrf={getCsrfToken(context)}
           role={auth.activeRole}
           request={detail.request}
-          documents={detail.documents}
           versions={detail.versions}
           stations={detail.stations}
           auditEvents={detail.auditEvents}
@@ -115,15 +115,7 @@ export default createController(routes.triage, {
 
       let detail = await loadSurveyDetail(client, id, { includeStations: true, includeAudit: true })
       if (!detail) {
-        if (isJsonOrProblemRequest(context.request)) {
-          return actionProblemResponse(context, new Error('Survey request not found'), {
-            status: 404,
-            title: 'Not Found',
-            code: 'NOT_FOUND',
-            detail: 'Survey request not found',
-          })
-        }
-        return new Response('Not Found', { status: 404 })
+        return notFoundResponse(context, 'Survey request not found')
       }
 
       return render(
@@ -132,7 +124,6 @@ export default createController(routes.triage, {
           csrf={getCsrfToken(context)}
           role={auth.activeRole}
           request={detail.request}
-          documents={detail.documents}
           versions={detail.versions}
           stations={detail.stations}
           auditEvents={detail.auditEvents}

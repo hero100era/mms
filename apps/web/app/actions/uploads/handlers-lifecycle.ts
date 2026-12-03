@@ -17,25 +17,30 @@ import {
   parsePrepareParams,
   parseQuarantineParams,
 } from './validation.ts'
-import { asErrorLike, assertUploadEntityAccess, parseRequestFormData } from './shared.ts'
+import { asErrorLike, assertUploadEntityAccess, parseUploadFormData } from './shared.ts'
+
+function quarantineErrorResponse(
+  context: AnyRequestContext,
+  err: unknown,
+  options: { status: number; code?: 'PAYLOAD_TOO_LARGE' | 'BAD_REQUEST'; detail: string; extra: Record<string, unknown> },
+): Response {
+  if (isJsonOrProblemRequest(context.request)) {
+    return actionProblemResponse(context, err, {
+      status: options.status,
+      ...(options.code ? { code: options.code } : {}),
+      detail: options.detail,
+      extra: options.extra,
+    })
+  }
+  return new Response(options.detail, { status: options.status })
+}
 
 export async function handlePrepare(context: AnyRequestContext): Promise<Response> {
   let auth = requireAuth(context)
 
-  let form: FormData
-  try {
-    form = await parseRequestFormData(context)
-  } catch (err: unknown) {
-    let errLike = asErrorLike(err)
-    if (errLike.status === 413) {
-      return actionProblemResponse(context, err, {
-        status: 413,
-        code: 'PAYLOAD_TOO_LARGE',
-        detail: 'Request JSON payload exceeds 1 MiB limit',
-      })
-    }
-    form = new FormData()
-  }
+  let formOrErr = await parseUploadFormData(context)
+  if (formOrErr instanceof Response) return formOrErr
+  let form = formOrErr
 
   let params
   try {
@@ -120,42 +125,33 @@ export async function handleQuarantine(context: AnyRequestContext): Promise<Resp
     }
   }
   if (!uploadId || !validToken) {
-    if (isJsonOrProblemRequest(req)) {
-      return actionProblemResponse(context, new Error('invalid_or_expired_upload_token'), {
-        status: 403,
-        detail: 'Forbidden: invalid or expired upload token',
-        extra: { error: 'forbidden' },
-      })
-    }
-    return new Response('Forbidden: invalid or expired upload token', { status: 403 })
+    return quarantineErrorResponse(context, new Error('invalid_or_expired_upload_token'), {
+      status: 403,
+      detail: 'Forbidden: invalid or expired upload token',
+      extra: { error: 'forbidden' },
+    })
   }
 
   // ADR-0023 §5: reject an oversized body before reading it if declared length is known.
   let declaredLength = Number(req.headers.get('content-length') ?? 0)
   if (Number.isFinite(declaredLength) && declaredLength > effectiveMaxBytes) {
-    let tooLargeErr = new UploadTooLargeError(`Payload Too Large: upload exceeds ${effectiveMaxBytes} bytes`)
-    if (isJsonOrProblemRequest(req)) {
-      return actionProblemResponse(context, tooLargeErr, {
-        status: 413,
-        code: 'PAYLOAD_TOO_LARGE',
-        detail: `Payload Too Large: upload exceeds ${effectiveMaxBytes} bytes`,
-        extra: { error: 'payload_too_large', maxBytes: effectiveMaxBytes },
-      })
-    }
-    return new Response(`Payload Too Large: upload exceeds ${effectiveMaxBytes} bytes`, { status: 413 })
+    let detail = `Payload Too Large: upload exceeds ${effectiveMaxBytes} bytes`
+    return quarantineErrorResponse(context, new UploadTooLargeError(detail), {
+      status: 413,
+      code: 'PAYLOAD_TOO_LARGE',
+      detail,
+      extra: { error: 'payload_too_large', maxBytes: effectiveMaxBytes },
+    })
   }
 
   if (!req.body) {
-    let emptyErr = new UploadEmptyError('Bad Request: empty upload body')
-    if (isJsonOrProblemRequest(req)) {
-      return actionProblemResponse(context, emptyErr, {
-        status: 400,
-        code: 'BAD_REQUEST',
-        detail: 'Bad Request: empty upload body',
-        extra: { error: 'bad_request' },
-      })
-    }
-    return new Response('Bad Request: empty upload body', { status: 400 })
+    let detail = 'Bad Request: empty upload body'
+    return quarantineErrorResponse(context, new UploadEmptyError(detail), {
+      status: 400,
+      code: 'BAD_REQUEST',
+      detail,
+      extra: { error: 'bad_request' },
+    })
   }
 
   let safeName = sanitizeFileName(fileName)
@@ -174,26 +170,20 @@ export async function handleQuarantine(context: AnyRequestContext): Promise<Resp
   } catch (err: unknown) {
     let errLike = asErrorLike(err)
     if (err instanceof UploadTooLargeError || errLike.code === 'UPLOAD_TOO_LARGE' || errLike.status === 413) {
-      if (isJsonOrProblemRequest(req)) {
-        return actionProblemResponse(context, err, {
-          status: 413,
-          code: 'PAYLOAD_TOO_LARGE',
-          detail: `Payload Too Large: upload exceeds ${effectiveMaxBytes} bytes`,
-          extra: { error: 'payload_too_large', maxBytes: effectiveMaxBytes },
-        })
-      }
-      return new Response(`Payload Too Large: upload exceeds ${effectiveMaxBytes} bytes`, { status: 413 })
+      return quarantineErrorResponse(context, err, {
+        status: 413,
+        code: 'PAYLOAD_TOO_LARGE',
+        detail: `Payload Too Large: upload exceeds ${effectiveMaxBytes} bytes`,
+        extra: { error: 'payload_too_large', maxBytes: effectiveMaxBytes },
+      })
     }
     if (err instanceof UploadEmptyError || errLike.code === 'UPLOAD_EMPTY' || errLike.status === 400) {
-      if (isJsonOrProblemRequest(req)) {
-        return actionProblemResponse(context, err, {
-          status: 400,
-          code: 'BAD_REQUEST',
-          detail: 'Bad Request: empty upload body',
-          extra: { error: 'bad_request' },
-        })
-      }
-      return new Response('Bad Request: empty upload body', { status: 400 })
+      return quarantineErrorResponse(context, err, {
+        status: 400,
+        code: 'BAD_REQUEST',
+        detail: 'Bad Request: empty upload body',
+        extra: { error: 'bad_request' },
+      })
     }
     throw err
   }

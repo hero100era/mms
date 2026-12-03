@@ -122,6 +122,7 @@ insert into audit_trail.event_type (code, description, regulated, reason_require
   ('core.document.created', 'Document version attached', true, false, 'RC-4'),
   ('core.document.scan_passed', 'Malware scan passed clean for document version', true, false, 'RC-4'),
   ('core.document.malware_detected', 'Malware threat detected in uploaded document', true, false, 'RC-1'),
+  ('core.document.scan_claim_released', 'Scan claim released before a verdict was recorded', true, false, 'RC-4'),
   ('privacy.crypto_shred.executed', 'Personal data encryption key destroyed for data subject', true, true, 'RC-1'),
   ('audit_trail.retention.purged', 'Expired audit records purged from active DB following WORM sealing', true, true, 'RC-6'),
   ('audit_trail.retention.hold_applied', 'Retention hold applied to records', true, true, 'RC-6'),

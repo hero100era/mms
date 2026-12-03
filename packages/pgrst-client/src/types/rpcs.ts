@@ -97,7 +97,7 @@ export interface ApiRpcs {
     result: void
   }
   staff_directory: {
-    args?: Record<string, never> | Record<string, unknown>
+    args?: Record<string, never>
     result: StaffDirectoryRow[]
   }
   staff_assignments: {
@@ -161,7 +161,7 @@ export interface ApiRpcs {
       p_user_id: string
       p_reason: string
     }
-    result: string
+    result: void
   }
   position_proposal_confirm: {
     args: {
@@ -265,7 +265,7 @@ export interface ApiRpcs {
     result: void
   }
   my_qualifications: {
-    args?: Record<string, never> | Record<string, unknown>
+    args?: Record<string, never>
     result: MyQualificationRow[]
   }
   staff_qualification_grant: {

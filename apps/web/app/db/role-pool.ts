@@ -125,6 +125,32 @@ export type RolePool = {
 }
 
 /**
+ * Resolves a role-specific PostgreSQL connection string from explicit env vars,
+ * falling back to `withRole(DATABASE_URL, role)` outside production (or when
+ * `allowBaseFallbackInProd` is enabled).
+ */
+export function resolveRoleDatabaseUrl(options: {
+  role: string
+  envVars: readonly string[]
+  missingProdMessage: string
+  missingBaseMessage: string
+  allowBaseFallbackInProd?: boolean
+}): string {
+  for (let envVar of options.envVars) {
+    let value = process.env[envVar]
+    if (value) return value
+  }
+  if (!options.allowBaseFallbackInProd && process.env.NODE_ENV === 'production') {
+    throw new Error(options.missingProdMessage)
+  }
+  let base = process.env.DATABASE_URL ?? (options.allowBaseFallbackInProd ? process.env.MMS_TEST_DATABASE_URL : undefined)
+  if (!base) {
+    throw new Error(options.missingBaseMessage)
+  }
+  return withRole(base, options.role)
+}
+
+/**
  * A lazily created pool. `resolve()` is called exactly once, on first use,
  * so importing a module never opens a connection or reads production secrets.
  */

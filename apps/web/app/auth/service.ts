@@ -56,14 +56,10 @@ export function recordAttempt(
 // --- Dedicated Step-Up Throttle Namespace (P0.4) ---
 export {
   STEP_UP_MAX_ATTEMPTS,
-  STEP_UP_WINDOW_MS,
-  MAX_BUCKETS,
   isStepUpThrottled,
-  getStepUpRetryAfter,
   recordStepUpAttempt,
   clearStepUpThrottle,
 } from './step-up-throttle.ts'
-export type { StepUpAttemptRecord } from './step-up-throttle.ts'
 
 export function setPassword(credential: string, hash: string): Promise<{ user_id: string; email?: string }> {
   return authCall<{ user_id: string; email?: string }>('auth.set_password', [credential, hash])
@@ -288,27 +284,6 @@ export type BreakGlassOverdue = {
  */
 export function breakGlassDrillOverdue(): Promise<BreakGlassOverdue[]> {
   return authQuery<BreakGlassOverdue>('select * from auth.break_glass_drill_overdue()')
-}
-
-export type PositionProposal = {
-  id: string
-  user_id: string
-  display_name: string
-  email: string
-  status: string
-  job_title_code: string | null
-  job_title_label: string | null
-  unit_id: string | null
-  unit_code: string | null
-  unit_name: string | null
-  entra_job_title: string | null
-  entra_department: string | null
-  entra_office: string | null
-  source: string
-  proposed_at: string
-  decided_at: string | null
-  decided_by: string | null
-  decision_reason: string | null
 }
 
 /** Readiness probe: is the auth gateway reachable with this process's credentials? */

@@ -2,7 +2,7 @@ import { createController } from 'remix/router'
 import { routes } from '../../routes.ts'
 import { getCsrfToken } from 'remix/middleware/csrf'
 import { redirect } from 'remix/response/redirect'
-import { getAuth, getSession, render, requireAuth, forbiddenResponse, type AnyRequestContext } from '../context.ts'
+import { getAuth, getSession, render, requireAuth, forbiddenResponse } from '../context.ts'
 import { entraConfigured, entraLogoutUrl, getAppBaseUrl } from '../../auth/entra.ts'
 import { googleConfigured } from '../../auth/google.ts'
 import { dummyVerifyPassword, hashPassword, validatePassword, verifyPassword, validateToken } from '../../auth/password.ts'
@@ -15,7 +15,7 @@ import { devEnabled, parseUuidOrNull, safeReturnTo } from '../utils.ts'
 import { actionProblemResponse, isJsonOrProblemRequest } from '../errors.ts'
 import { isDevLoginAllowed } from '../../auth/dev-stub.ts'
 import { ensureText, optionalText, requireText, validateEmail } from '../validation.ts'
-import { DEV_PERSONAS, findDevPersona, type DevPersona } from '../../auth/dev-personas.ts'
+import { DEV_PERSONAS, findDevPersona } from '../../auth/dev-personas.ts'
 import { authenticateDevPersona } from './dev-auth.ts'
 
 export default createController(routes.session, {
@@ -353,7 +353,7 @@ export default createController(routes.session, {
       }
     },
     async profileSessionRevoke(context) {
-      let auth = requireAuth(context)
+      requireAuth(context)
       let form = (await context.get(FormData)) as FormData
       let sessionId: string | null = null
       try {
@@ -377,7 +377,7 @@ export default createController(routes.session, {
       }
     },
     async profileSessionRevokeAll(context) {
-      let auth = requireAuth(context)
+      requireAuth(context)
       let currentSession = getSession(context)
       try {
         await revokeAllSessions(currentSession.id, true)

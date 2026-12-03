@@ -2,10 +2,10 @@ import type { Handle } from 'remix/component'
 import { css } from 'remix/component'
 
 import { Document } from '../../document.tsx'
+import { TRIAGE_ROLES } from '../../roles.ts'
 import {
   alertBannerStyle,
   breadcrumbNavStyle,
-  compactActionLinkStyle,
   dataTableStyle,
   heroHeaderStyle,
   heroSubtitleStyle,
@@ -23,6 +23,7 @@ import {
   tableTrStyle,
 } from '../../theme.ts'
 import { routes } from '../../../routes.ts'
+import { RequestDetailsGrid, RequestDocumentsPanel } from '../components/request-sections.tsx'
 import { StatusBadge } from '../components/status-badge.tsx'
 import type { TriageDetailProps } from '../types.ts'
 
@@ -37,33 +38,6 @@ const readOnlyNoticeStyle = css({
   borderRadius: '8px',
   marginBottom: '1.5rem',
 })
-const detailsGridStyle = css({
-  display: 'grid',
-  gridTemplateColumns: 'repeat(auto-fit, minmax(20rem, 1fr))',
-  gap: '1.25rem',
-  marginBottom: '1.5rem',
-})
-const detailsCardStyle = css({
-  backgroundColor: 'var(--panel)',
-  border: '1px solid var(--line)',
-  padding: '1.15rem 1.35rem',
-  borderRadius: '10px',
-})
-const cardHeadingStyle = css({ margin: '0 0 0.75rem', borderBottom: '1px solid var(--line)', paddingBottom: '0.45rem' })
-const cardParagraphStyle = css({ margin: '0 0 0.45rem', fontSize: '0.92rem' })
-const marginBottomHalfRem = css({ marginBottom: '0.5rem' })
-const tagsContainerStyle = css({ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', marginTop: '0.35rem' })
-const tagBadgeStyle = css({
-  padding: '0.2rem 0.55rem',
-  backgroundColor: 'var(--success-bg)',
-  color: 'var(--success-ink)',
-  border: '1px solid var(--success-line)',
-  borderRadius: '6px',
-  fontSize: '0.8rem',
-  fontWeight: 600,
-})
-const scopeParagraphStyle = css({ margin: '0.5rem 0 0.4rem', fontSize: '0.92rem' })
-const agentInfoStyle = css({ marginTop: '0.5rem', fontSize: '0.85rem', color: 'var(--muted)' })
 const decisionSectionStyle = css({
   border: '2px solid var(--accent)',
   borderRadius: '10px',
@@ -129,8 +103,8 @@ const auditDetailCellStyle = css({ padding: '0.6rem 0.75rem', fontSize: '0.8rem'
 
 export function TriageDetailPage(handle: Handle<TriageDetailProps>) {
   return () => {
-    let { csrf, role, request, documents, versions = [], stations, auditEvents, message, error } = handle.props
-    let canTriage = ['int_coordinator', 'int_manager'].includes(role)
+    let { csrf, role, request, versions = [], stations, auditEvents, message, error } = handle.props
+    let canTriage = (TRIAGE_ROLES as readonly string[]).includes(role)
     let isPending = request.status === 'submitted'
     let isReadOnly = !canTriage
 
@@ -187,94 +161,18 @@ export function TriageDetailPage(handle: Handle<TriageDetailProps>) {
             </div>
           ) : null}
 
-          {/* Request details summary */}
-          <section mix={detailsGridStyle}>
-            <div mix={detailsCardStyle}>
-              <h3 mix={cardHeadingStyle}>Port Stay & Schedule</h3>
-              <p mix={cardParagraphStyle}>
-                <strong>Port:</strong> {request.port_name}, {request.port_country} {request.port_code ? `(${request.port_code})` : ''}
-              </p>
-              <p mix={cardParagraphStyle}>
-                <strong>Arrival (ETA):</strong> {new Date(request.estimated_arrival).toLocaleString()}
-              </p>
-              <p mix={cardParagraphStyle}>
-                <strong>Departure (ETD):</strong> {new Date(request.estimated_departure).toLocaleString()}
-              </p>
-              <p mix={cardParagraphStyle}>
-                <strong>Current Station:</strong> {request.station_name}
-              </p>
-            </div>
+          <RequestDetailsGrid
+            request={request}
+            scheduleHeading="Port Stay & Schedule"
+            scopeHeading="Requested Attendance Scope"
+            descriptionLabel="Client Scope:"
+          />
 
-            <div mix={detailsCardStyle}>
-              <h3 mix={cardHeadingStyle}>Requested Attendance Scope</h3>
-              <div mix={marginBottomHalfRem}>
-                <strong>Survey Types:</strong>
-                <div mix={tagsContainerStyle}>
-                  {request.survey_types?.length > 0 ? (
-                    request.survey_types.map((st) => (
-                      <span key={st} mix={tagBadgeStyle}>
-                        {st}
-                      </span>
-                    ))
-                  ) : (
-                    <span mix={mutedNoteStyle}>None</span>
-                  )}
-                </div>
-              </div>
-              {request.scope_description ? (
-                <p mix={scopeParagraphStyle}>
-                  <strong>Client Scope:</strong> {request.scope_description}
-                </p>
-              ) : null}
-              {request.agent_contact && Object.keys(request.agent_contact).length > 0 ? (
-                <div mix={agentInfoStyle}>
-                  <strong>Port Agent:</strong> {request.agent_contact.name ?? ''} | {request.agent_contact.email ?? ''} | {request.agent_contact.phone ?? ''}
-                </div>
-              ) : null}
-            </div>
-          </section>
-
-          {/* Attached documents */}
-          <section mix={panelCardStyle}>
-            <h3 mix={sectionTitleStyle}>Attached Documents ({versions.length})</h3>
-            {versions.length === 0 ? (
-              <p mix={mutedNoteStyle}>No documents attached by client.</p>
-            ) : (
-              <div mix={tableRegionStyle}>
-                <table mix={dataTableStyle}>
-                  <thead mix={tableHeadStyle}>
-                    <tr>
-                      <th scope="col" mix={tableThStyle}>File Name</th>
-                      <th scope="col" mix={tableThStyle}>Revision</th>
-                      <th scope="col" mix={tableThStyle}>MIME</th>
-                      <th scope="col" mix={tableThStyle}>Size</th>
-                      <th scope="col" mix={tableThStyle}>Uploaded</th>
-                      <th scope="col" mix={tableThStyle}>Download</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {versions.map((v) => (
-                      <tr key={v.id} mix={tableTrStyle}>
-                        <td mix={tableTdBoldStyle}>{v.file_name}</td>
-                        <td mix={tableTdStyle}>r{v.revision_no}</td>
-                        <td mix={tableTdStyle}>{v.mime_type}</td>
-                        <td mix={tableTdStyle}>{(v.byte_size / 1024).toFixed(1)} KB</td>
-                        <td mix={tableTdStyle}>{new Date(v.created_at).toLocaleDateString()}</td>
-                        <td mix={tableTdStyle}>
-                          <a
-                            href={routes.uploads.documentDownload.href({ documentId: v.document_id, versionId: v.id })}
-                            mix={compactActionLinkStyle}
-                          >
-                            Download
-                          </a>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
+          <RequestDocumentsPanel
+            versions={versions}
+            headingId="triage-docs-heading"
+            emptyMessage="No documents attached by client."
+          />
 
           {/* Triage Decision Section (visible for coordinators/managers) */}
           {canTriage && isPending ? (

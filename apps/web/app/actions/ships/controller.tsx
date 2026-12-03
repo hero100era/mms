@@ -16,14 +16,8 @@ import { ShipDetailPage } from './pages/detail.tsx'
 import { ShipsListPage } from './pages/list.tsx'
 import { ShipRegisterPage } from './pages/register.tsx'
 import { PARTY_ROLE_LABELS } from './presenters.ts'
+import { FLEET_MANAGER_ROLE_SET as FLEET_MANAGER_ROLES, SURVEY_REQUEST_ROLE_SET as SURVEY_REQUEST_ROLES } from '../roles.ts'
 import type { ShipPartyAffiliationInput, ShipRegisterFormValues } from './types.ts'
-
-const FLEET_MANAGER_ROLES = new Set([
-  'int_surveyor',
-  'int_auditor',
-  'int_coordinator',
-  'int_manager',
-])
 
 const ALLOWED_PARTY_ROLES = new Set(Object.keys(PARTY_ROLE_LABELS))
 
@@ -67,12 +61,9 @@ function validatePartyAffiliations(raw: ShipPartyAffiliationInput[]): ShipPartyA
   return parsed
 }
 
-const SURVEY_REQUEST_ROLES = new Set([
-  'ext_user',
-  'int_coordinator',
-  'int_manager',
-  'int_sysadmin',
-])
+function parsePartyAffiliationsFromForm(formData: FormData): ShipPartyAffiliationInput[] {
+  return validatePartyAffiliations(extractRawPartyAffiliations(formData))
+}
 
 async function handleScheduleMutationError(
   context: AnyRequestContext,
@@ -336,15 +327,7 @@ export default createController(routes.ships, {
       let client = getPgrst(context)
       let detail = await loadShipDetail(client, id)
       if (!detail) {
-        if (isJsonOrProblemRequest(context.request)) {
-          return actionProblemResponse(context, new Error('Vessel not found'), {
-            status: 404,
-            title: 'Not Found',
-            code: 'NOT_FOUND',
-            detail: 'Vessel not found',
-          })
-        }
-        return new Response('Not Found', { status: 404, headers: { 'Cache-Control': 'no-store' } })
+        return notFoundResponse(context, 'Vessel not found')
       }
 
       if (wantsJsonPayload(context.request)) {

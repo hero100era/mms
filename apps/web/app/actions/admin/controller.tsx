@@ -38,7 +38,7 @@ async function loadAssignmentsData(client: PgrstClient) {
 export default createController(routes.admin, {
   actions: {
     async positions(context) {
-      let auth = requireRole(context, ['int_hr'])
+      requireRole(context, ['int_hr'])
 
       let client = getPgrst(context)
       let [positions, users, units, jobTitles] = await loadPositionsData(client)
@@ -54,7 +54,7 @@ export default createController(routes.admin, {
       )
     },
     async positionSet(context) {
-      let auth = requireRole(context, ['int_hr'])
+      requireRole(context, ['int_hr'])
       let form = (await context.get(FormData)) as FormData
       let client = getPgrst(context)
       try {
@@ -106,7 +106,7 @@ export default createController(routes.admin, {
     // Card H-13: positions proposed by the directory sync, decided by HR. The sync only
     // stages the proposal; a person becomes staff here by a human decision with a reason.
     async assignments(context) {
-      let auth = requireRole(context, ['int_sysadmin'])
+      requireRole(context, ['int_sysadmin'])
       let client = getPgrst(context)
       let [assignments, users, grantableRoles, units] = await loadAssignmentsData(client)
       return render(
@@ -121,7 +121,7 @@ export default createController(routes.admin, {
       )
     },
     async assignmentGrant(context) {
-      let auth = requireRole(context, ['int_sysadmin'])
+      requireRole(context, ['int_sysadmin'])
       let form = (await context.get(FormData)) as FormData
       let client = getPgrst(context)
       try {
@@ -175,7 +175,7 @@ export default createController(routes.admin, {
       }
     },
     async assignmentRevoke(context) {
-      let auth = requireRole(context, ['int_sysadmin'])
+      requireRole(context, ['int_sysadmin'])
       let form = (await context.get(FormData)) as FormData
       let client = getPgrst(context)
 

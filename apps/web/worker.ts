@@ -8,11 +8,7 @@
 
 import crypto from 'node:crypto'
 import os from 'node:os'
-import { drainBreakGlassDrillScheduler, startBreakGlassDrillScheduler } from './app/jobs/break-glass-alerts.ts'
-import { drainEntraSyncScheduler, startEntraSyncScheduler } from './app/jobs/entra-sync.ts'
-import { drainMalwareScanScheduler, startMalwareScanScheduler } from './app/jobs/malware-scanner.ts'
-import { drainQuarantineSweepScheduler, startQuarantineSweepScheduler } from './app/jobs/quarantine-sweep.ts'
-import { drainOutboxPoller, startOutboxPoller } from './app/jobs/poller.ts'
+import { drainBackgroundJobs, startBackgroundJobs } from './app/jobs/lifecycle.ts'
 import { assertPlan, runtimePlan } from './app/jobs/runtime.ts'
 import { defaultAlerter, OutboxAlertSink } from './app/audit_trail/alerter.ts'
 import { closeWorkerPool, getWorkerPool } from './app/jobs/worker-client.ts'
@@ -30,11 +26,7 @@ if (!plan.jobs) {
 
 const workerInstanceId = `worker-${os.hostname()}-${process.pid}-${crypto.randomUUID().slice(0, 8)}`
 defaultAlerter.addSink(new OutboxAlertSink(getWorkerPool()))
-startOutboxPoller(undefined, { keepAlive: true, workerId: workerInstanceId })
-startEntraSyncScheduler()
-startMalwareScanScheduler()
-startQuarantineSweepScheduler()
-startBreakGlassDrillScheduler()
+startBackgroundJobs({ keepAlive: true, workerId: workerInstanceId })
 console.log(`Worker started (runtime role ${plan.role})`)
 
 let shuttingDown = false
@@ -43,13 +35,7 @@ async function shutdown(signal: string) {
   if (shuttingDown) return
   shuttingDown = true
   console.log(`Worker stopping on ${signal}; draining in-flight jobs...`)
-  await Promise.allSettled([
-    drainBreakGlassDrillScheduler(15_000),
-    drainQuarantineSweepScheduler(15_000),
-    drainMalwareScanScheduler(15_000),
-    drainEntraSyncScheduler(15_000),
-    drainOutboxPoller(15_000),
-  ])
+  await drainBackgroundJobs(15_000)
   await closeWorkerPool().catch(() => {})
   process.exit(0)
 }

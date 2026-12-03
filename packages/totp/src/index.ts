@@ -3,8 +3,8 @@ import crypto from 'node:crypto'
 // RFC 4648 base32, the encoding authenticator apps expect for a manually entered key.
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
 
-export const SECRET_BYTES = 20
-export const DIGITS = 6
+const SECRET_BYTES = 20
+const DIGITS = 6
 export const PERIOD_SECONDS = 30
 
 export function base32Encode(bytes: Buffer): string {

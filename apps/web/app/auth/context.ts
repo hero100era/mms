@@ -26,8 +26,3 @@ export let AuthKey = createContextKey<SessionAuth | null>()
 export function isBreakGlassAuth(auth: SessionAuth | null | undefined): boolean {
   return Boolean(auth && auth.kind === 'internal' && auth.breakGlass === true)
 }
-
-/** Matches the actions' five divergent `['a','b'].includes(auth.activeRole)` spellings. */
-export function hasRole(auth: SessionAuth, ...roles: string[]): boolean {
-  return roles.includes(auth.activeRole)
-}

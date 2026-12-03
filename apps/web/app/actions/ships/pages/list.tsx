@@ -2,10 +2,11 @@ import type { Handle } from 'remix/component'
 import { css } from 'remix/component'
 
 import { Document } from '../../document.tsx'
+import { FLEET_MANAGER_ROLE_SET, SURVEY_REQUEST_ROLE_SET } from '../../roles.ts'
+import { ShipStatusBadge } from '../components/ship-status-badge.tsx'
 import {
   actionGroupStyle,
   alertBannerStyle,
-  badgeToneStyles,
   breadcrumbNavStyle,
   compactActionLinkStyle,
   countPillStyle,
@@ -35,7 +36,7 @@ import {
   tableTrStyle,
 } from '../../theme.ts'
 import { routes } from '../../../routes.ts'
-import { formatNumber, formatShipStatus, formatText, SHIP_STATUS_LABELS } from '../presenters.ts'
+import { formatNumber, formatText, SHIP_STATUS_LABELS } from '../presenters.ts'
 import type { ShipsListProps } from '../types.ts'
 
 const filterFormStyle = css({
@@ -75,19 +76,12 @@ const vesselLinkStyle = css({
   '&:hover': { textDecoration: 'underline' },
 })
 
-const STATUS_BADGE_MAP: Record<string, { tone: keyof typeof badgeToneStyles; symbol: string }> = {
-  in_service: { tone: 'success', symbol: '●' },
-  laid_up: { tone: 'warn', symbol: '⏸' },
-  under_construction: { tone: 'info', symbol: '◐' },
-  decommissioned: { tone: 'neutral', symbol: '○' },
-}
-
 export function ShipsListPage(handle: Handle<ShipsListProps>) {
   return () => {
     let { role, ships, filters, availableTypes, error } = handle.props
     let isInternal = role.startsWith('int_')
-    let canRegisterShip = ['int_surveyor', 'int_auditor', 'int_coordinator', 'int_manager'].includes(role)
-    let canCreateSurvey = ['ext_user', 'int_coordinator', 'int_manager', 'int_sysadmin'].includes(role)
+    let canRegisterShip = FLEET_MANAGER_ROLE_SET.has(role)
+    let canCreateSurvey = SURVEY_REQUEST_ROLE_SET.has(role)
     let inServiceCount = ships.filter((s) => s.status === 'in_service').length
     let distinctTypeCount = new Set(ships.map((s) => s.type_iacs).filter(Boolean)).size
 
@@ -250,9 +244,7 @@ export function ShipsListPage(handle: Handle<ShipsListProps>) {
                     </tr>
                   </thead>
                   <tbody>
-                    {ships.map((s) => {
-                      let badgeInfo = STATUS_BADGE_MAP[s.status] ?? { tone: 'neutral', symbol: '○' }
-                      return (
+                    {ships.map((s) => (
                         <tr key={s.id} mix={tableTrStyle}>
                           <td mix={tableTdBoldStyle}>
                             <a href={routes.ships.detail.href({ id: s.id })} mix={vesselLinkStyle}>
@@ -281,10 +273,7 @@ export function ShipsListPage(handle: Handle<ShipsListProps>) {
                           <td mix={tableTdStyle}>{formatNumber(s.gross_tonnage)}</td>
                           <td mix={tableTdStyle}>{s.build_year ?? '—'}</td>
                           <td mix={tableTdStyle}>
-                            <span mix={badgeToneStyles[badgeInfo.tone]}>
-                              <span aria-hidden="true">{badgeInfo.symbol}</span>
-                              {formatShipStatus(s.status)}
-                            </span>
+                            <ShipStatusBadge status={s.status} />
                           </td>
                           <td mix={tableTdStyle}>
                             <a
@@ -296,8 +285,7 @@ export function ShipsListPage(handle: Handle<ShipsListProps>) {
                             </a>
                           </td>
                         </tr>
-                      )
-                    })}
+                    ))}
                   </tbody>
                 </table>
               </div>

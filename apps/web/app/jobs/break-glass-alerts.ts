@@ -74,10 +74,6 @@ export function startBreakGlassDrillScheduler(intervalMs = 24 * 60 * 60 * 1000):
   drillScheduler.start(intervalMs)
 }
 
-export function stopBreakGlassDrillScheduler(): void {
-  drillScheduler.stop()
-}
-
 export function drainBreakGlassDrillScheduler(timeoutMs = 15_000): Promise<void> {
   return drillScheduler.drain(timeoutMs)
 }

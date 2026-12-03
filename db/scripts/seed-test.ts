@@ -2,7 +2,6 @@ import * as path from 'node:path'
 
 import { parseDatabaseUrl, psql, repoRoot, requireDatabaseUrl } from './lib.ts'
 import {
-  assertCanDestroyDatabase,
   isDisposableDatabaseName,
   readDatabaseComment,
   readTableMarker,

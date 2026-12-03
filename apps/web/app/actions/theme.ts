@@ -1,8 +1,8 @@
 import { css } from 'remix/component'
 
-export const FONT_STACK =
+const FONT_STACK =
   'system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif'
-export const MONO_STACK =
+const MONO_STACK =
   'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace'
 
 /**

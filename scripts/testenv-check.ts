@@ -2,7 +2,16 @@ import { spawnSync } from 'node:child_process'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 
-import { parseDatabaseUrl, psql, redactDatabaseUrl, repoRoot } from '../db/scripts/lib.ts'
+import {
+  checkPostgrestBinaryVersion,
+  listMigrationDirectories,
+  parseDatabaseUrl,
+  probePostgrest,
+  psql,
+  repoRoot,
+  REQUIRED_DB_ROLES,
+  withDatabase,
+} from '../db/scripts/lib.ts'
 import { verifyPostgresVersion } from '../db/scripts/postgres-policy.ts'
 import { isDisposableDatabase } from '../db/scripts/testenv-safety.ts'
 
@@ -110,37 +119,22 @@ export async function runTestenvCheck(options: { databaseUrl?: string; pgrstUrl?
   })
 
   // 5. PostgREST binary & version
-  let pgrstCheck = spawnSync('postgrest', ['--version'], { encoding: 'utf8' })
-  let pgrstOutput = (pgrstCheck.stdout ?? '').trim()
-  let pgrstMatch = pgrstOutput.match(/PostgREST (\d+)\.(\d+)/)
-  let pgrstMajor = pgrstMatch ? Number.parseInt(pgrstMatch[1]!, 10) : 0
-  let pgrstMinor = pgrstMatch ? Number.parseInt(pgrstMatch[2]!, 10) : 0
-  let pgrstVersionPassed = pgrstMajor === 16 && pgrstMinor === 5
+  let pgrstInfo = checkPostgrestBinaryVersion()
+  let pgrstVersionPassed = pgrstInfo.matchesBaseline
 
   results.push({
     name: 'PostgREST binary version',
     passed: pgrstVersionPassed,
-    detail: pgrstMatch ? `PostgREST ${pgrstMajor}.${pgrstMinor} (baseline 16.5)` : 'not found / invalid',
+    detail: pgrstInfo.major > 0 ? `PostgREST ${pgrstInfo.major}.${pgrstInfo.minor} (baseline 16.5)` : 'not found / invalid',
     error: pgrstVersionPassed
       ? undefined
-      : `ERROR: PostgREST 16.5 is required by R8.6 baseline, found "${pgrstOutput}".`,
+      : `ERROR: PostgREST 16.5 is required by R8.6 baseline, found "${pgrstInfo.version}".`,
   })
 
   // 6. PostgREST reachability
-  let pgrstReachable = false
-  let pgrstDetail = 'unreachable'
-  try {
-    let controller = new AbortController()
-    let timer = setTimeout(() => controller.abort(), 2000)
-    let res = await fetch(`${pgrstUrl}/`, { signal: controller.signal })
-    clearTimeout(timer)
-    if (res.status === 200 || res.status === 404) {
-      pgrstReachable = true
-      pgrstDetail = `${pgrstUrl} (status ${res.status})`
-    }
-  } catch {
-    pgrstDetail = `unreachable at ${pgrstUrl}`
-  }
+  let pgrstProbe = await probePostgrest(pgrstUrl, 2000)
+  let pgrstReachable = pgrstProbe.alive
+  let pgrstDetail = pgrstProbe.alive ? `${pgrstUrl} (status ${pgrstProbe.status})` : `unreachable at ${pgrstUrl}`
 
   results.push({
     name: 'PostgREST reachability',
@@ -191,16 +185,7 @@ export async function runTestenvCheck(options: { databaseUrl?: string; pgrstUrl?
     })
 
     // 10. Required database roles
-    let requiredRoles = [
-      'migrator',
-      'authenticator',
-      'auth_gateway',
-      'worker',
-      'audit_sealer',
-      'mms_owner',
-      'int_surveyor',
-      'ext_user',
-    ]
+    let requiredRoles = REQUIRED_DB_ROLES
     let rolesCheck = psql(
       rawUrl,
       [
@@ -221,7 +206,7 @@ export async function runTestenvCheck(options: { databaseUrl?: string; pgrstUrl?
     })
 
     // 11. Test environment positive identification
-    let isDisposable = isDisposableDatabase(rawUrl, parsed.database)
+    let isDisposable = isDisposableDatabase(rawUrl, parsed.database, withDatabase(rawUrl, 'postgres'))
     let isTestOrAcceptance = ['mms_test', 'mms_acceptance'].includes(parsed.database)
     let envIdentified = isDisposable && isTestOrAcceptance
     results.push({
@@ -234,12 +219,7 @@ export async function runTestenvCheck(options: { databaseUrl?: string; pgrstUrl?
     })
 
     // 12. Migration state
-    let migrationDir = path.join(repoRoot, 'db', 'migrations')
-    let repoMigrations = fs
-      .readdirSync(migrationDir, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => entry.name)
-      .sort()
+    let repoMigrations = listMigrationDirectories(path.join(repoRoot, 'db', 'migrations'))
 
     let appliedCheck = psql(
       rawUrl,

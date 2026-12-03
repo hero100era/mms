@@ -1,9 +1,13 @@
 import * as fs from 'node:fs'
-import * as os from 'node:os'
-import * as path from 'node:path'
-import { createHash } from 'node:crypto'
-import { spawn, spawnSync } from 'node:child_process'
-import { parseDatabaseUrl, psql, repoRoot, requireDatabaseUrl } from '../db/scripts/lib.ts'
+import { spawn } from 'node:child_process'
+import {
+  checkPostgrestBinaryVersion,
+  getPostgrestPidFile,
+  parseDatabaseUrl,
+  probePostgrest,
+  psql,
+  requireDatabaseUrl,
+} from '../db/scripts/lib.ts'
 import { verifyPostgresVersion } from '../db/scripts/postgres-policy.ts'
 import { ensureAcceptanceKeys } from './lib/test-keys.ts'
 
@@ -37,43 +41,32 @@ export async function startAcceptanceEnvironment(): Promise<void> {
   console.log(`✓ ${vCheck.detail} verified reachable on ${parsed.host}:${parsed.port}/${parsed.database}`)
 
   // 2. Query and verify PostgREST binary version
-  let pgrstCheck = spawnSync('postgrest', ['--version'], { encoding: 'utf8' })
-  let pgrstOutput = (pgrstCheck.stdout ?? '').trim()
-  let pgrstMatch = pgrstOutput.match(/PostgREST (\d+)\.(\d+)/)
-  let pgrstMajor = pgrstMatch ? Number.parseInt(pgrstMatch[1]!, 10) : 0
-  let pgrstMinor = pgrstMatch ? Number.parseInt(pgrstMatch[2]!, 10) : 0
-  if (!pgrstMatch || pgrstMajor !== 16 || pgrstMinor !== 5) {
-    console.error(`ERROR: PostgREST 16.5 is required by R8.6 baseline, found "${pgrstOutput}".`)
+  let pgrstInfo = checkPostgrestBinaryVersion()
+  if (!pgrstInfo.matchesBaseline) {
+    console.error(`ERROR: PostgREST 16.5 is required by R8.6 baseline, found "${pgrstInfo.version}".`)
     process.exit(1)
   }
 
   // 3. Check PostgREST reachability and running version
-  let pgrstRunning = false
-  let runningPgrstVer = `${pgrstMajor}.${pgrstMinor}`
-  try {
-    let controller = new AbortController()
-    let timer = setTimeout(() => controller.abort(), 1500)
-    let res = await fetch(`${pgrstUrl}/`, { signal: controller.signal })
-    clearTimeout(timer)
-    if (res.status === 200 || res.status === 404) {
-      pgrstRunning = true
-      let serverHeader = res.headers.get('server') ?? ''
-      let matchHeader = serverHeader.match(/postgrest\/(\d+\.\d+)/i)
-      if (matchHeader) {
-        runningPgrstVer = matchHeader[1]!
-        let [rMaj, rMin] = runningPgrstVer.split('.').map(Number)
-        if (rMaj !== 16 || rMin !== 5) {
-          console.error(`ERROR: Running PostgREST server version is ${runningPgrstVer}, expected 16.5.`)
-          process.exit(1)
-        }
+  let pgrstProbe = await probePostgrest(pgrstUrl, 1500)
+  let pgrstRunning = pgrstProbe.alive
+  let runningPgrstVer = `${pgrstInfo.major}.${pgrstInfo.minor}`
+  if (pgrstProbe.alive) {
+    let matchHeader = pgrstProbe.serverHeader.match(/postgrest\/(\d+\.\d+)/i)
+    if (matchHeader) {
+      runningPgrstVer = matchHeader[1]!
+      let [rMaj, rMin] = runningPgrstVer.split('.').map(Number)
+      if (rMaj !== 16 || rMin !== 5) {
+        console.error(`ERROR: Running PostgREST server version is ${runningPgrstVer}, expected 16.5.`)
+        process.exit(1)
       }
     }
-  } catch {}
+  }
 
   if (pgrstRunning) {
     console.log(`✓ PostgREST ${runningPgrstVer} verified running on ${pgrstUrl}`)
   } else {
-    console.log(`Starting native PostgREST ${pgrstMajor}.${pgrstMinor} on ${pgrstUrl}...`)
+    console.log(`Starting native PostgREST ${pgrstInfo.major}.${pgrstInfo.minor} on ${pgrstUrl}...`)
     let keySet = ensureAcceptanceKeys()
     let pgrstDbUri =
       process.env.PGRST_DB_URI ??
@@ -104,13 +97,9 @@ export async function startAcceptanceEnvironment(): Promise<void> {
     })
     pgrstProc.unref()
     if (pgrstProc.pid) {
-      let pidFile = path.join(
-        os.tmpdir(),
-        `mms-postgrest-${createHash('sha256').update(repoRoot).digest('hex').slice(0, 12)}.pid`,
-      )
-      fs.writeFileSync(pidFile, `${pgrstProc.pid}\n`)
+      fs.writeFileSync(getPostgrestPidFile(), `${pgrstProc.pid}\n`)
     }
-    console.log(`✓ Spawned native PostgREST ${pgrstMajor}.${pgrstMinor} background process (PID ${pgrstProc.pid})`)
+    console.log(`✓ Spawned native PostgREST ${pgrstInfo.major}.${pgrstInfo.minor} background process (PID ${pgrstProc.pid})`)
   }
 
   console.log('----------------------------------------------------------------')

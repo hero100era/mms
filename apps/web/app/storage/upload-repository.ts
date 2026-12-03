@@ -37,24 +37,6 @@ export type UploadRecord = {
   created_by: string | null
 }
 
-export async function dbUploadGetForFinalize(uploadId: string): Promise<UploadRecord | null> {
-  let pool = getWorkerPool()
-  let res = await pool.query<UploadRecord>(
-    `select * from private.upload_get_for_finalize($1)`,
-    [uploadId],
-  )
-  return res.rows[0] ?? null
-}
-
-export async function dbUploadClaimForFinalize(uploadId: string): Promise<UploadRecord | null> {
-  let pool = getWorkerPool()
-  let res = await pool.query<UploadRecord>(
-    `select * from private.upload_claim_for_finalize($1)`,
-    [uploadId],
-  )
-  return res.rows[0] ?? null
-}
-
 export async function dbUploadMarkUploaded(params: {
   uploadId: string
   sha256Hex: string
@@ -151,10 +133,19 @@ export async function recordScan(
   threatName: string | null,
   promotedPath: string | null,
   detail: Record<string, unknown>,
+  expectedAttempts?: number | null,
 ): Promise<void> {
   let pool = getWorkerPool()
   await pool.query(
-    `select private.document_version_record_scan($1, $2, $3, $4, $5, $6)`,
-    [versionId, status, scannerEngine, threatName, promotedPath, JSON.stringify(detail ?? {})],
+    `select private.document_version_record_scan($1, $2, $3, $4, $5, $6, $7)`,
+    [
+      versionId,
+      status,
+      scannerEngine,
+      threatName,
+      promotedPath,
+      JSON.stringify(detail ?? {}),
+      expectedAttempts ?? null,
+    ],
   )
 }

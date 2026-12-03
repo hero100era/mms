@@ -102,7 +102,7 @@ export class CryptoShredder {
   /**
    * Gets or creates a Data Encryption Key for a specific subject
    */
-  async getOrCreateKey(subjectId: string, options: { forceRefresh?: boolean } = {}): Promise<KeyRecord> {
+  async getOrCreateKey(subjectId: string): Promise<KeyRecord> {
     if (!subjectId || typeof subjectId !== 'string') {
       throw new Error('subjectId is required')
     }
@@ -191,7 +191,7 @@ export class CryptoShredder {
       throw new Error('plaintext must be a string')
     }
 
-    let key = await this.getOrCreateKey(subjectId, { forceRefresh: true })
+    let key = await this.getOrCreateKey(subjectId)
     if (key.keyStatus === 'shredded' || !key.keyBuffer) {
       throw new CryptoShreddedError(subjectId)
     }
@@ -204,7 +204,10 @@ export class CryptoShredder {
       ciphertext = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()])
       tag = cipher.getAuthTag()
     } finally {
-      if (this.pool) key.keyBuffer.fill(0)
+      if (this.pool) {
+        key.keyBuffer.fill(0)
+        this.memoryKeyStore.delete(subjectId)
+      }
     }
 
     return {
@@ -229,7 +232,7 @@ export class CryptoShredder {
       throw new Error('Encryption payload is missing required cryptographic fields')
     }
 
-    let key = await this.getOrCreateKey(payload.subjectId, { forceRefresh: true })
+    let key = await this.getOrCreateKey(payload.subjectId)
     if (key.keyStatus === 'shredded' || !key.keyBuffer) {
       throw new CryptoShreddedError(payload.subjectId)
     }
@@ -248,7 +251,37 @@ export class CryptoShredder {
       ])
       return decrypted.toString('utf8')
     } finally {
-      if (this.pool) key.keyBuffer.fill(0)
+      if (this.pool) {
+        key.keyBuffer.fill(0)
+        this.memoryKeyStore.delete(payload.subjectId)
+      }
+    }
+  }
+
+  private async finalizeShredState(
+    subjectId: string,
+    reason: string,
+    emitAlert: boolean,
+  ): Promise<void> {
+    let existing = this.memoryKeyStore.get(subjectId)
+    if (existing?.keyBuffer) {
+      existing.keyBuffer.fill(0)
+    }
+    this.memoryKeyStore.set(subjectId, {
+      subjectId,
+      keyStatus: 'shredded',
+      algorithm: 'AES-256-GCM',
+      keyBuffer: null,
+      fingerprint: 'SHREDDED',
+    })
+    if (emitAlert && this.alerter) {
+      await this.alerter.emit(
+        'CRYPTO_SHRED_EXECUTED',
+        'INFO',
+        'CryptoShredder',
+        `Personal data encryption key for subject ${subjectId} permanently shredded: ${reason}`,
+        { subjectId, reason },
+      )
     }
   }
 
@@ -271,28 +304,7 @@ export class CryptoShredder {
           reason,
         ])
         let success = res.rows[0]?.shredded ?? false
-        // Zeroize any cached memory buffer before replacing with shredded state
-        let existing = this.memoryKeyStore.get(subjectId)
-        if (existing?.keyBuffer) {
-          existing.keyBuffer.fill(0)
-        }
-        // Update local memory cache
-        this.memoryKeyStore.set(subjectId, {
-          subjectId,
-          keyStatus: 'shredded',
-          algorithm: 'AES-256-GCM',
-          keyBuffer: null,
-          fingerprint: 'SHREDDED',
-        })
-        if (success && this.alerter) {
-          await this.alerter.emit(
-            'CRYPTO_SHRED_EXECUTED',
-            'INFO',
-            'CryptoShredder',
-            `Personal data encryption key for subject ${subjectId} permanently shredded: ${reason}`,
-            { subjectId, reason },
-          )
-        }
+        await this.finalizeShredState(subjectId, reason, success)
         return success
       } finally {
         client.release()
@@ -301,48 +313,8 @@ export class CryptoShredder {
 
     // In-memory fallback
     let existing = this.memoryKeyStore.get(subjectId)
-    if (existing) {
-      if (existing.keyStatus === 'shredded') return false
-      // Zeroize the buffer before releasing reference
-      if (existing.keyBuffer) {
-        existing.keyBuffer.fill(0)
-      }
-      this.memoryKeyStore.set(subjectId, {
-        subjectId,
-        keyStatus: 'shredded',
-        algorithm: 'AES-256-GCM',
-        keyBuffer: null,
-        fingerprint: 'SHREDDED',
-      })
-      if (this.alerter) {
-        await this.alerter.emit(
-          'CRYPTO_SHRED_EXECUTED',
-          'INFO',
-          'CryptoShredder',
-          `Personal data encryption key for subject ${subjectId} permanently shredded: ${reason}`,
-          { subjectId, reason },
-        )
-      }
-      return true
-    }
-
-    // If never generated in memory, create as shredded record
-    this.memoryKeyStore.set(subjectId, {
-      subjectId,
-      keyStatus: 'shredded',
-      algorithm: 'AES-256-GCM',
-      keyBuffer: null,
-      fingerprint: 'SHREDDED',
-    })
-    if (this.alerter) {
-      await this.alerter.emit(
-        'CRYPTO_SHRED_EXECUTED',
-        'INFO',
-        'CryptoShredder',
-        `Personal data encryption key for subject ${subjectId} permanently shredded: ${reason}`,
-        { subjectId, reason },
-      )
-    }
+    if (existing?.keyStatus === 'shredded') return false
+    await this.finalizeShredState(subjectId, reason, true)
     return true
   }
 
@@ -364,19 +336,5 @@ export class CryptoShredder {
       }
       this.memoryKeyStore.clear()
     }
-  }
-
-  /**
-   * Helper to inspect key status without revealing key bytes
-   */
-  async getKeyStatus(subjectId: string): Promise<'active' | 'shredded' | 'not_found'> {
-    if (this.pool) {
-      let res = await this.pool.query<{ key_status: 'active' | 'shredded' }>(
-        'SELECT key_status FROM audit_trail.crypto_shred_key WHERE subject_id = $1',
-        [subjectId],
-      )
-      return res.rows[0]?.key_status ?? 'not_found'
-    }
-    return this.memoryKeyStore.get(subjectId)?.keyStatus ?? 'not_found'
   }
 }

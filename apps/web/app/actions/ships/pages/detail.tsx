@@ -38,13 +38,13 @@ import {
 import { routes } from '../../../routes.ts'
 import { ResponsibleOfficeEditor } from '../../public/responsible-office-editor.tsx'
 import { StatusBadge } from '../../requests/components/status-badge.tsx'
+import { ShipStatusBadge } from '../components/ship-status-badge.tsx'
 import {
   evaluateSurveyScheduleWindow,
   formatDate,
   formatNumber,
   formatPartyRole,
   formatShipStatus,
-  formatShipType,
   formatText,
 } from '../presenters.ts'
 import type { ShipDetailProps } from '../types.ts'
@@ -167,13 +167,6 @@ const nodeCardStyle = css({
 const nodeTitleStyle = css({ fontWeight: 700, marginBottom: '0.2rem', fontSize: '0.95rem' })
 const nodeMetaStyle = css({ fontSize: '0.82rem', color: 'var(--muted)', marginBottom: '0.6rem' })
 
-const STATUS_BADGE_MAP: Record<string, { tone: keyof typeof badgeToneStyles; symbol: string }> = {
-  in_service: { tone: 'success', symbol: '●' },
-  laid_up: { tone: 'warn', symbol: '⏸' },
-  under_construction: { tone: 'info', symbol: '◐' },
-  decommissioned: { tone: 'neutral', symbol: '○' },
-}
-
 export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
   return () => {
     let {
@@ -210,8 +203,6 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
       nodesByBreakdown.set(node.ship_breakdown_id, existing)
     }
 
-    let badgeInfo = STATUS_BADGE_MAP[ship.status] ?? { tone: 'neutral', symbol: '○' }
-
     return (
       <Document title={`${ship.name} (IMO ${ship.imo_number}) | Vessel Particulars`}>
         <main mix={pageShellStyle}>
@@ -227,10 +218,7 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
             <div>
               <div mix={titleRowStyle}>
                 <h1 mix={heroTitleStyle}>{ship.name}</h1>
-                <span mix={badgeToneStyles[badgeInfo.tone]}>
-                  <span aria-hidden="true">{badgeInfo.symbol}</span>
-                  {formatShipStatus(ship.status)}
-                </span>
+                <ShipStatusBadge status={ship.status} />
               </div>
               <p mix={heroSubtitleStyle}>
                 <span mix={monoTextStyle}>IMO {ship.imo_number}</span>

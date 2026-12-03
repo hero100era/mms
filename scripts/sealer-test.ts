@@ -1,5 +1,5 @@
 import { Pool } from 'pg'
-import { parseDatabaseUrl, requireDatabaseUrl } from '../db/scripts/lib.ts'
+import { requireDatabaseUrl } from '../db/scripts/lib.ts'
 import { getSealerPool, closeSealerPool } from '../apps/web/app/audit_trail/sealer-client.ts'
 import { sealHorizon } from '../apps/web/app/audit_trail/sealer.ts'
 import { verifyAuditSeals } from '../apps/web/app/audit_trail/verifier.ts'
@@ -10,7 +10,6 @@ export async function runSealerTests(): Promise<{
   tests: { name: string; passed: boolean; detail: string }[]
 }> {
   let rawUrl = requireDatabaseUrl()
-  let parsed = parseDatabaseUrl(rawUrl)
   let adminPool = new Pool({ connectionString: rawUrl })
   let sealerPool = getSealerPool()
   let wormStorage = getWormStorage()

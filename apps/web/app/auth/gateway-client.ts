@@ -2,23 +2,19 @@
 // and the SECURITY DEFINER functions in the auth schema.
 import type { QueryResultRow } from 'pg'
 
-import { createRolePool, withRole } from '../db/role-pool.ts'
+import { createRolePool, resolveRoleDatabaseUrl } from '../db/role-pool.ts'
 
-const gateway = createRolePool(() => {
-  let url = process.env.AUTH_GATEWAY_DATABASE_URL || process.env.MMS_GATEWAY_DATABASE_URL
-  if (process.env.NODE_ENV === 'production') {
-    if (!url) throw new Error('MMS_GATEWAY_DATABASE_URL is required')
-    return url
-  }
-  if (!url) {
-    let base = process.env.DATABASE_URL
-    if (!base) {
-      throw new Error('DATABASE_URL or AUTH_GATEWAY_DATABASE_URL is required. See docs/testing/native-environment.md')
-    }
-    url = withRole(base, 'auth_gateway')
-  }
-  return url
-}, 5)
+const gateway = createRolePool(
+  () =>
+    resolveRoleDatabaseUrl({
+      role: 'auth_gateway',
+      envVars: ['AUTH_GATEWAY_DATABASE_URL', 'MMS_GATEWAY_DATABASE_URL'],
+      missingProdMessage: 'MMS_GATEWAY_DATABASE_URL is required',
+      missingBaseMessage:
+        'DATABASE_URL or AUTH_GATEWAY_DATABASE_URL is required. See docs/testing/native-environment.md',
+    }),
+  5,
+)
 
 export async function authCall<T>(fn: string, args: unknown[]): Promise<T> {
   let placeholders = args.map((_, index) => `$${index + 1}`).join(', ')

@@ -71,7 +71,6 @@ export type SurveyDetailProps = {
   csrf: string
   role: string
   request: SurveyRequestItem
-  documents?: any[]
   versions?: DocumentVersionItem[]
   auditEvents?: AuditEventItem[]
   message?: string
@@ -91,7 +90,6 @@ export type TriageDetailProps = {
   csrf: string
   role: string
   request: SurveyRequestItem
-  documents?: any[]
   versions?: DocumentVersionItem[]
   stations: StationItem[]
   auditEvents?: AuditEventItem[]

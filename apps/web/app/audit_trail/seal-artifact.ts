@@ -98,10 +98,6 @@ export type SealRecord = {
   data: Record<string, unknown>
 }
 
-export type RawSealRow =
-  | { table: 'change_log'; data: Record<ChangeLogColumn, unknown> }
-  | { table: 'event'; data: Record<EventColumn, unknown> }
-
 /** Both column families, so a reader does not need to know which table it sliced. */
 export const SEAL_COLUMNS = {
   change_log: CHANGE_LOG_COLUMNS,
@@ -133,14 +129,6 @@ export function selectList(table: SealTable): string {
 /** The protocol's record ordering, shared by writer and every reader. */
 export function orderBy(): string {
   return 'tx_id ASC, id ASC'
-}
-
-/** One complete row query for the sealing protocol. */
-export function readQuery(table: SealTable, where: string): string {
-  return 'SELECT ' + selectList(table) + '\n' +
-    '           FROM audit_trail.' + table + '\n' +
-    '           WHERE ' + where + '\n' +
-    '           ORDER BY ' + orderBy()
 }
 
 // ---------------------------------------------------------------------------

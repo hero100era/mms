@@ -5,7 +5,7 @@ import {
   requireUuid,
 } from '../validation.ts'
 import { sanitizeFileName } from '../../storage/sniff.ts'
-import { getMaxUploadBytesForDocType, MAX_UPLOAD_BYTES } from '../../storage/service.ts'
+import { getMaxUploadBytesForDocType } from '../../storage/service.ts'
 
 export async function readJsonWithLimit(request: Request, maxBytes = MAX_JSON_BODY_BYTES): Promise<any> {
   let lenHeader = request.headers.get('content-length')
@@ -97,7 +97,6 @@ export function parseQuarantineParams(url: URL, params: Record<string, string | 
 }
 
 export function parseFinalizeParams(form: FormData): {
-  uploadId: string
   parsedUploadId: string
   quarantinePath: string
   entityType: string
@@ -108,7 +107,6 @@ export function parseFinalizeParams(form: FormData): {
   safeName: string
   expectedQuarantinePath: string
 } {
-  let uploadId = requireText(form, 'uploadId')
   let parsedUploadId = requireUuid(form, 'uploadId')
   let quarantinePath = requireText(form, 'quarantinePath')
   let entityType = requireText(form, 'entityType')
@@ -120,7 +118,6 @@ export function parseFinalizeParams(form: FormData): {
   let expectedQuarantinePath = `quarantine/${parsedUploadId}/${safeName}`
 
   return {
-    uploadId,
     parsedUploadId,
     quarantinePath,
     entityType,

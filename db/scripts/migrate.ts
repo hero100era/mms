@@ -3,7 +3,14 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 
-import { migrationsDir as defaultMigrationsDir, psql, repoRoot, requireDatabaseUrl } from './lib.ts'
+import {
+  listMigrationDirectories,
+  migrationsDir as defaultMigrationsDir,
+  pgschemaVersion as getPgschemaVersion,
+  psql,
+  repoRoot,
+  requireDatabaseUrl,
+} from './lib.ts'
 
 const migrationsDir =
   process.env.MMS_FREEZE_TEST_MODE === 'true' && process.env.MMS_TEST_MIGRATIONS_DIR
@@ -11,7 +18,7 @@ const migrationsDir =
     : defaultMigrationsDir
 
 const databaseUrl = requireDatabaseUrl()
-const pgschemaVersion = process.env.PGSCHEMA_VERSION ?? '1.14.1'
+const pgschemaVersion = process.env.PGSCHEMA_VERSION ?? getPgschemaVersion()
 
 function sha256(text: string): string {
   return createHash('sha256').update(text).digest('hex')
@@ -174,11 +181,7 @@ ensureLedger()
 
 let applied = appliedMigrations()
 let targetMigration = process.env.MIGRATE_TARGET
-let directories = fs
-  .readdirSync(migrationsDir, { withFileTypes: true })
-  .filter((entry) => entry.isDirectory())
-  .map((entry) => entry.name)
-  .sort()
+let directories = listMigrationDirectories(migrationsDir)
 
 let missingOnDisk = [...applied.keys()].filter((dir) => !directories.includes(dir))
 if (missingOnDisk.length > 0) {

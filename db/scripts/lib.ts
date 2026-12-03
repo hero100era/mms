@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
@@ -351,5 +352,98 @@ export function applySeeds(url: string): void {
   if (!fs.existsSync(seedDir)) return
   for (let file of fs.readdirSync(seedDir).filter((name) => name.endsWith('.sql')).sort()) {
     psql(url, ['-c', 'set role mms_owner', '-f', path.join(seedDir, file)])
+  }
+}
+
+export function listMigrationDirectories(dir = migrationsDir): string[] {
+  return fs
+    .readdirSync(dir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort()
+}
+
+export function hashMigrationDirectory(dirPath: string): string {
+  let hash = createHash('sha256')
+  for (let file of fs.readdirSync(dirPath).sort()) {
+    let full = path.join(dirPath, file)
+    if (!fs.statSync(full).isFile()) continue
+    hash.update(file)
+    hash.update('\0')
+    hash.update(fs.readFileSync(full))
+    hash.update('\0')
+  }
+  return hash.digest('hex')
+}
+
+export function runPgTapTests(url: string): boolean {
+  let testsDir = path.join(dbDir, 'tests')
+  let failed = false
+  for (let file of fs.readdirSync(testsDir).filter((name) => name.endsWith('.sql')).sort()) {
+    console.log(`running ${file}`)
+    let result = psql(url, ['-f', path.join(testsDir, file)])
+    if (/\bnot ok\b/.test(result.stdout) || result.status !== 0) {
+      console.error(result.stdout)
+      console.error(result.stderr)
+      failed = true
+    }
+  }
+  return !failed
+}
+
+export const REQUIRED_DB_ROLES = [
+  'migrator',
+  'authenticator',
+  'auth_gateway',
+  'worker',
+  'audit_sealer',
+  'mms_owner',
+  'int_surveyor',
+  'ext_user',
+] as const
+
+export function getPostgrestPidFile(): string {
+  return path.join(
+    os.tmpdir(),
+    `mms-postgrest-${createHash('sha256').update(repoRoot).digest('hex').slice(0, 12)}.pid`,
+  )
+}
+
+export function checkPostgrestBinaryVersion(): {
+  version: string
+  major: number
+  minor: number
+  matchesBaseline: boolean
+} {
+  let res = spawnSync('postgrest', ['--version'], { encoding: 'utf8' })
+  let output = (res.stdout ?? '').trim()
+  let match = output.match(/PostgREST (\d+)\.(\d+)/)
+  let major = match ? Number.parseInt(match[1]!, 10) : 0
+  let minor = match ? Number.parseInt(match[2]!, 10) : 0
+  return {
+    version: output || 'unknown',
+    major,
+    minor,
+    matchesBaseline: major === 16 && minor === 5,
+  }
+}
+
+export async function probePostgrest(
+  pgrstUrl: string,
+  timeoutMs = 2000,
+): Promise<{ alive: boolean; status?: number; serverHeader: string }> {
+  let controller = new AbortController()
+  let timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    let res = await fetch(`${pgrstUrl}/`, { signal: controller.signal })
+    return {
+      alive: res.status === 200 || res.status === 404,
+      status: res.status,
+      serverHeader: res.headers.get('server') ?? '',
+    }
+  } catch {
+    return { alive: false, serverHeader: '' }
+  } finally {
+    clearTimeout(timer)
   }
 }

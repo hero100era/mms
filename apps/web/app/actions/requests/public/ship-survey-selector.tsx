@@ -167,8 +167,6 @@ export const ShipSurveySelector = clientEntry(
     return () => {
       let {
         ships,
-        initialShipId,
-        initialSurveyTypes,
         periodicalByShip,
         nonPeriodicalSurveys,
         docSurveys,

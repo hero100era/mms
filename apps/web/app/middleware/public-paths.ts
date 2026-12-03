@@ -14,9 +14,6 @@ const SHARED_EXACT = new Set<string>([
   routes.jwks.href(), // PostgREST fetches with no credentials
 ])
 
-// /assets/* is served by an early router middleware, before these gates run.
-const SHARED_PREFIXES: string[] = []
-
 /** Routes reachable while authenticating as an external password user without MFA. */
 const MFA_EXACT = new Set<string>([
   routes.session.login.href(),
@@ -52,13 +49,11 @@ export type GatePredicate = (pathname: string) => boolean
 export const isMfaPublicPath: GatePredicate = (pathname) =>
   SHARED_EXACT.has(pathname) ||
   MFA_EXACT.has(pathname) ||
-  SHARED_PREFIXES.some((p) => pathname.startsWith(p)) ||
   MFA_PREFIXES.some((p) => pathname.startsWith(p))
 
 export const isBreakGlassPublicPath: GatePredicate = (pathname) =>
   SHARED_EXACT.has(pathname) ||
-  BREAK_GLASS_EXACT.has(pathname) ||
-  SHARED_PREFIXES.some((p) => pathname.startsWith(p))
+  BREAK_GLASS_EXACT.has(pathname)
 
 /** All patterns declared in the route contract, for drift checks in tests. */
 export function declaredRoutePatterns(): string[] {
@@ -83,4 +78,4 @@ export function declaredRoutePatterns(): string[] {
   return patterns
 }
 
-export const __testables = { SHARED_EXACT, SHARED_PREFIXES, MFA_EXACT, MFA_PREFIXES, BREAK_GLASS_EXACT }
+export const __testables = { SHARED_EXACT, MFA_EXACT, MFA_PREFIXES, BREAK_GLASS_EXACT }

@@ -172,7 +172,7 @@ export interface FinalizeUploadResult {
 export async function handleInfectedBlob(
   storage: ReturnType<typeof getStorage>,
   quarantinePath: string,
-  inspected: InspectResult,
+  meta: { fileName: string; sha256Hex: string },
   scanResult: MalwareScanResult,
   source: string,
   extraDetails?: Record<string, unknown>,
@@ -189,11 +189,13 @@ export async function handleInfectedBlob(
   let message =
     source === 'upload-finalizer' && extraDetails?.uploadId
       ? `Malware detected in upload ${extraDetails.uploadId}: ${scanResult.threatName}`
-      : `Malware detected in quarantined file ${quarantinePath}: ${scanResult.threatName}`
+      : source === 'malware-scanner-worker' && extraDetails?.versionId
+        ? `Malware detected in document version ${extraDetails.versionId}: ${scanResult.threatName}`
+        : `Malware detected in quarantined file ${quarantinePath}: ${scanResult.threatName}`
 
   let details: Record<string, unknown> = {
-    fileName: inspected.fileName,
-    sha256: inspected.sha256Hex,
+    fileName: meta.fileName,
+    sha256: meta.sha256Hex,
     threatName: scanResult.threatName,
     scannerEngine: scanResult.scannerEngine,
     ...(quarantinePurgeFailed ? { quarantinePurgeFailed: true } : {}),
@@ -203,7 +205,7 @@ export async function handleInfectedBlob(
   await defaultAlerter.emit('MALWARE_DETECTED', 'CRITICAL', source, message, details)
 }
 
-export async function promoteInspectedBlob(
+async function promoteInspectedBlob(
   storage: ReturnType<typeof getStorage>,
   quarantinePath: string,
   inspected: InspectResult,
@@ -355,64 +357,4 @@ export async function promoteQuarantinedBlob(
   }
   let storage = getStorage()
   return promoteInspectedBlob(storage, quarantinePath, inspected, entityType, entityId, fileName)
-}
-
-/**
- * Scans a quarantined blob using the malware scanner and promotes to clean storage if clean.
- * If infected, purges the quarantine blob and emits an alert.
- */
-export async function scanAndPromoteQuarantinedBlob(
-  quarantinePath: string,
-  entityType: string,
-  entityId: string,
-  fileName: string,
-): Promise<{
-  status: 'promoted' | 'infected' | 'error'
-  promotedPath?: string
-  threatName?: string
-  scannerEngine: string
-  sha256Hex: string
-  byteSize: number
-  mimeType: string
-}> {
-  let inspected = await inspectQuarantineFile(quarantinePath)
-  let storage = getStorage()
-  let scanner = getMalwareScanner()
-  let scanResult = await scanner.scanBuffer(inspected.buffer, fileName || inspected.fileName)
-
-  if (scanResult.status === 'infected') {
-    await handleInfectedBlob(storage, quarantinePath, inspected, scanResult, 'quarantine-promoter', {
-      quarantinePath,
-      fileName,
-    })
-
-    return {
-      status: 'infected',
-      threatName: scanResult.threatName || 'Malware.Detected',
-      scannerEngine: scanResult.scannerEngine,
-      sha256Hex: inspected.sha256Hex,
-      byteSize: inspected.byteSize,
-      mimeType: inspected.mimeType,
-    }
-  }
-
-  if (scanResult.status === 'error') {
-    return {
-      status: 'error',
-      scannerEngine: scanResult.scannerEngine,
-      sha256Hex: inspected.sha256Hex,
-      byteSize: inspected.byteSize,
-      mimeType: inspected.mimeType,
-    }
-  }
-
-  let promoted = await promoteInspectedBlob(storage, quarantinePath, inspected, entityType, entityId, fileName)
-  return {
-    status: 'promoted',
-    promotedPath: promoted.promotedPath,
-    scannerEngine: scanResult.scannerEngine,
-    sha256Hex: promoted.sha256Hex,
-    byteSize: promoted.byteSize,
-    mimeType: promoted.mimeType,
-  }
 }

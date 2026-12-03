@@ -1,30 +1,12 @@
 import type { Pool } from 'pg'
 import {
-  DefaultEntraDirectoryClient,
-  MockEntraDirectoryClient,
-  fetchWithGraphRetry,
   getEntraDirectoryClient,
   hasCustomEntraDirectoryClient,
-  resetEntraDirectoryClient,
-  setEntraDirectoryClient,
   type EntraDirectoryClient,
-  type EntraUserDirectoryStatus,
 } from '../auth/entra-client.ts'
 import { withClient } from '../db/role-pool.ts'
 import { createScheduler } from './scheduler.ts'
 import { getWorkerPool } from './worker-client.ts'
-
-export {
-  DefaultEntraDirectoryClient,
-  MockEntraDirectoryClient,
-  fetchWithGraphRetry,
-  getEntraDirectoryClient,
-  hasCustomEntraDirectoryClient,
-  resetEntraDirectoryClient,
-  setEntraDirectoryClient,
-  type EntraDirectoryClient,
-  type EntraUserDirectoryStatus,
-}
 
 export interface EntraSyncOptions {
   client?: EntraDirectoryClient
@@ -311,13 +293,6 @@ export function startEntraSyncScheduler(intervalMs = 24 * 60 * 60 * 1000): void 
   }
   entraIntervalMs = intervalMs
   entraSyncScheduler.start(intervalMs)
-}
-
-/**
- * Stops the periodic Entra deprovisioning sync scheduler.
- */
-export function stopEntraSyncScheduler(): void {
-  entraSyncScheduler.stop()
 }
 
 export function drainEntraSyncScheduler(timeoutMs = 15_000): Promise<void> {

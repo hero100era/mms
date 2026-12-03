@@ -138,9 +138,7 @@ export function requestContext() {
 
     let url: URL = context.url ?? new URL(context.request.url)
     const SENSITIVE_PATH = /^\/(login|logout|invite|reset-password|forgot-password|profile|admin|break-glass|mfa|auth|identity|requests|audits|triage|ships|documents|api|uploads|dev|choose-role|session|step-up|no-access)/
-    if (SENSITIVE_PATH.test(url.pathname)) {
-      out.set('Cache-Control', 'no-store')
-    } else if (!out.has('Cache-Control')) {
+    if (SENSITIVE_PATH.test(url.pathname) || !out.has('Cache-Control')) {
       out.set('Cache-Control', 'no-store')
     }
     return new Response(response.body, {

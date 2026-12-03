@@ -3,7 +3,6 @@ import {
   applyBootstrap,
   parseDatabaseUrl,
   psql,
-  redactDatabaseUrl,
   repoRoot,
   requireDatabaseUrl,
   withDatabase,
@@ -11,8 +10,6 @@ import {
 import {
   databaseExists,
   isAllowedHost,
-  isDisposableDatabase,
-  isDisposableDatabaseName,
   isSafeAppEnv,
   readDatabaseComment,
   readTableMarker,

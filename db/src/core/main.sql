@@ -245,6 +245,11 @@ create table core.document_version (
   byte_size bigint not null,
   sha256 bytea not null,
   scan_status text not null default 'pending',
+  -- Claim/lease state for the scan worker (ADR-0023 §8). 'scanning' means a
+  -- worker has taken the row; `scan_lease_expires_at` bounds how long the claim
+  -- lasts so a crashed worker cannot strand the version forever.
+  scan_lease_expires_at timestamptz,
+  scan_attempts int not null default 0,
   scanned_at timestamptz,
   threat_name text,
   scanner_engine text,
@@ -256,7 +261,7 @@ create table core.document_version (
   constraint document_version_revision_ck check (revision_no >= 1),
   constraint document_version_byte_size_ck check (byte_size >= 0),
   constraint document_version_sha256_ck check (octet_length(sha256) = 32),
-  constraint document_version_scan_status_ck check (scan_status in ('pending', 'clean', 'infected', 'error'))
+  constraint document_version_scan_status_ck check (scan_status in ('pending', 'scanning', 'clean', 'infected', 'error'))
 );
 create index document_version_document_ix on core.document_version (document_id);
 
