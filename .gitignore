@@ -15,3 +15,4 @@ tmp/
 .DS_Store
 mms-source-review.txt
 *_review_followup.md
+.codegraph/
