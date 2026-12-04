@@ -1,3 +1,4 @@
+import { isProductionEnv } from '../env.ts'
 import { defaultAlerter } from '../audit_trail/alerter.ts'
 import { alertBreakGlassActivated, sweepExpiredBreakGlass } from './break-glass-alerts.ts'
 import { devMailbox } from './dev-mailbox.ts'
@@ -110,7 +111,7 @@ export async function pollOnce(options?: PollOptions): Promise<number> {
         let currentJob = job
 
         if (currentJob.kind === 'invite_email') {
-          if (process.env.NODE_ENV === 'production') {
+          if (isProductionEnv()) {
             throw new Error('Production email transport is not configured; refusing to send invite_email to devMailbox')
           }
           let email = String(currentJob.payload.email ?? '')
@@ -124,7 +125,7 @@ export async function pollOnce(options?: PollOptions): Promise<number> {
             },
           })
         } else if (currentJob.kind === 'password_reset_email') {
-          if (process.env.NODE_ENV === 'production') {
+          if (isProductionEnv()) {
             throw new Error('Production email transport is not configured; refusing to send password_reset_email to devMailbox')
           }
           let email = String(currentJob.payload.email ?? '')
@@ -251,6 +252,6 @@ export function startOutboxPoller(
   outboxScheduler.start(intervalMs, options)
 }
 
-export function drainOutboxPoller(timeoutMs = 15_000): Promise<void> {
+export function drainOutboxPoller(timeoutMs = 15_000): Promise<boolean> {
   return outboxScheduler.drain(timeoutMs)
 }

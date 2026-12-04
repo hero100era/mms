@@ -49,19 +49,19 @@ function ensureLedger(): void {
   ])
 }
 
-function appliedMigrations(): Map<string, string> {
+function appliedMigrations(): Map<string, { sha256: string; result: string }> {
   let result = psql(databaseUrl, [
     '-Atq',
     '-c',
     'set role mms_owner',
     '-c',
-    "select directory || '|' || sha256 from public.schema_migrations order by directory",
+    "select directory || '|' || sha256 || '|' || result from public.schema_migrations order by directory",
   ])
-  let map = new Map<string, string>()
+  let map = new Map<string, { sha256: string; result: string }>()
   for (let line of result.stdout.split('\n').map((l) => l.trim()).filter(Boolean)) {
-    let sep = line.indexOf('|')
-    if (sep > 0) {
-      map.set(line.slice(0, sep), line.slice(sep + 1))
+    let [dir, digest, status] = line.split('|')
+    if (dir) {
+      map.set(dir, { sha256: digest ?? '', result: status ?? 'applied' })
     }
   }
   return map
@@ -353,11 +353,15 @@ for (let directory of directories) {
   if (targetMigration && directory > targetMigration) break
   if (applied.has(directory)) {
     let diskSha = migrationHash(migrationHashFiles(directory))
-    let recordedSha = applied.get(directory)
+    let recorded = applied.get(directory)
+    let recordedSha = recorded?.sha256
     if (recordedSha && recordedSha !== diskSha) {
       throw new Error(
         `Applied migration ${directory} was modified on disk (DB sha256=${recordedSha}, disk sha256=${diskSha}). Add a new forward migration instead of modifying applied migrations.`,
       )
+    }
+    if (recorded?.result === 'applied') {
+      continue
     }
     let resumed = applyNontxStatements(directory)
     if (resumed > 0) console.log(`resumed ${resumed} nontx statement(s) for ${directory}`)

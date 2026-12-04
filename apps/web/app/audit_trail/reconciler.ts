@@ -179,8 +179,27 @@ export async function reconcileAuditEvents(
     }
     changeSql += ` ORDER BY c.tx_id, c.id`
 
-    let changeRes = await client.query<ChangeLogRow>(changeSql, queryParams)
-    let changes = changeRes.rows
+    await client.query('BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+    let changes: ChangeLogRow[]
+    let eventRes: { rows: EventRow[] }
+    try {
+      let changeRes = await client.query<ChangeLogRow>(changeSql, queryParams)
+      changes = changeRes.rows
+      let txIds = Array.from(new Set(changes.map((c) => c.tx_id)))
+      eventRes = txIds.length > 0
+        ? await client.query<EventRow>(
+            `SELECT id::text, tx_id::text, event_type, outcome, actor_id::text,
+                    subject_type, subject_id::text, reason
+             FROM audit_trail.event
+             WHERE tx_id = ANY($1::xid8[])`,
+            [txIds],
+          )
+        : { rows: [] as EventRow[] }
+      await client.query('COMMIT')
+    } catch (readErr) {
+      await client.query('ROLLBACK').catch(() => {})
+      throw readErr
+    }
 
     if (changes.length === 0 && (options.alertOnZeroRecords ?? false)) {
       await alerter.emit(
@@ -192,17 +211,7 @@ export async function reconcileAuditEvents(
       )
     }
 
-    // Collect all tx_ids for batch event fetching
-    let txIds = Array.from(new Set(changes.map((c) => c.tx_id)))
-    let eventRes = txIds.length > 0
-      ? await client.query<EventRow>(
-          `SELECT id::text, tx_id::text, event_type, outcome, actor_id::text,
-                  subject_type, subject_id::text, reason
-           FROM audit_trail.event
-           WHERE tx_id = ANY($1::xid8[])`,
-          [txIds],
-        )
-      : { rows: [] as EventRow[] }
+    // (eventRes fetched atomically inside the REPEATABLE READ READ ONLY snapshot above)
 
     // Map: tx_id -> EventRow[]
     let eventMap = new Map<string, EventRow[]>()

@@ -17,6 +17,8 @@
 // production (`web`), because a silent default of "start everything" is how the
 // separation gets lost again.
 
+import { isProductionEnv } from '../env.ts'
+
 export type RuntimeRole = 'web' | 'worker' | 'sealer' | 'all'
 
 export type RuntimePlan = {
@@ -42,7 +44,7 @@ export function runtimeRole(env: NodeJS.ProcessEnv = process.env): RuntimeRole {
       `MMS_RUNTIME_ROLE must be one of web, worker, sealer or all (received ${JSON.stringify(raw)})`,
     )
   }
-  return env.NODE_ENV === 'production' ? 'web' : 'all'
+  return isProductionEnv(env) ? 'web' : 'all'
 }
 
 export function runtimePlan(env: NodeJS.ProcessEnv = process.env): RuntimePlan {
@@ -61,7 +63,7 @@ export function runtimePlan(env: NodeJS.ProcessEnv = process.env): RuntimePlan {
  * check while every job stalled.
  */
 export function assertPlan(plan: RuntimePlan, env: NodeJS.ProcessEnv = process.env): void {
-  if (env.NODE_ENV === 'production' && plan.role === 'all') {
+  if (isProductionEnv(env) && plan.role === 'all') {
     throw new Error('MMS_RUNTIME_ROLE=all is prohibited in production; run web, worker, and sealer separately')
   }
   if (plan.role === 'worker' && plan.http) {

@@ -29,8 +29,8 @@ export type Scheduler = {
   /** Overrides the configured cadence and optional keepAlive (used by tests and daemons). */
   start(intervalMs?: number, startOptions?: { keepAlive?: boolean }): void
   stop(): void
-  /** Stops future ticks and awaits any currently executing run up to timeoutMs. */
-  drain(timeoutMs?: number): Promise<void>
+  /** Stops future ticks and awaits any currently executing run up to timeoutMs. Returns true if drained cleanly before timeout. */
+  drain(timeoutMs?: number): Promise<boolean>
 }
 
 export function createScheduler(options: SchedulerOptions): Scheduler {
@@ -117,19 +117,24 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         clearInterval(timer)
         timer = undefined
       }
-      if (!activePromise) return
+      if (!activePromise) return true
       let timerId: ReturnType<typeof setTimeout> | undefined
+      let timedOut = false
       try {
         await Promise.race([
           activePromise,
           new Promise<void>((resolve) => {
-            timerId = setTimeout(resolve, timeoutMs)
+            timerId = setTimeout(() => {
+              timedOut = true
+              resolve()
+            }, timeoutMs)
             timerId.unref()
           }),
         ])
       } finally {
         if (timerId) clearTimeout(timerId)
       }
+      return !timedOut
     },
   }
 }

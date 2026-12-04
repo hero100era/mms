@@ -1,3 +1,4 @@
+import { isProductionEnv } from '../env.ts'
 import * as crypto from 'node:crypto'
 import { ClamAvScannerClient, type ClamAvScannerOptions } from './clamav-scanner.ts'
 
@@ -233,7 +234,7 @@ let activeScanner: MalwareScannerClient | null = null
  * development machine on the production path deliberately.
  */
 function isProductionRuntime(): boolean {
-  return process.env.NODE_ENV === 'production' || process.env.MMS_FORCE_PROD_STORAGE === '1'
+  return isProductionEnv() || process.env.MMS_FORCE_PROD_STORAGE === '1'
 }
 
 /**

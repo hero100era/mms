@@ -1,3 +1,4 @@
+import { isProductionEnv } from '../env.ts'
 import * as crypto from 'node:crypto'
 import type { FileLike, FileStorage, ListOptions, ListResult } from 'remix/file-storage'
 import { UploadTooLargeError } from './config.ts'
@@ -91,7 +92,7 @@ export function generateBlobSasToken(
   let sp = options.permissions
   let sr = 'b'
   let sv = AZURE_STORAGE_VERSION
-  let spr = options.protocol ?? (process.env.AZURITE_ENABLED === '1' && process.env.NODE_ENV !== 'production' ? 'https,http' : 'https')
+  let spr = options.protocol ?? (process.env.AZURITE_ENABLED === '1' && !isProductionEnv() ? 'https,http' : 'https')
   let rscd = options.rscd ?? ''
   let rsct = options.rsct ?? ''
   let canonicalResource = `/blob/${options.accountName}/${options.container}/${options.blobName}`

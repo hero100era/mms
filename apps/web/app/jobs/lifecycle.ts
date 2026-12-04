@@ -12,12 +12,13 @@ export function startBackgroundJobs(pollerOptions?: { keepAlive?: boolean; worke
   startBreakGlassDrillScheduler()
 }
 
-export function drainBackgroundJobs(timeoutMs: number): Promise<PromiseSettledResult<void>[]> {
-  return Promise.allSettled([
+export async function drainBackgroundJobs(timeoutMs: number): Promise<boolean> {
+  let results = await Promise.allSettled([
     drainBreakGlassDrillScheduler(timeoutMs),
     drainQuarantineSweepScheduler(timeoutMs),
     drainMalwareScanScheduler(timeoutMs),
     drainEntraSyncScheduler(timeoutMs),
     drainOutboxPoller(timeoutMs),
   ])
+  return results.every((r) => r.status === 'fulfilled' && r.value !== false)
 }

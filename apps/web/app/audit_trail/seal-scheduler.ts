@@ -163,8 +163,9 @@ export async function primeSealSchedulers(): Promise<void> {
 }
 
 /** Stops future ticks and waits for in-flight runs. */
-export async function drainSealSchedulers(timeoutMs = 15_000): Promise<void> {
-  if (!schedulers) return
-  await Promise.allSettled(schedulers.map((scheduler) => scheduler.drain(timeoutMs)))
+export async function drainSealSchedulers(timeoutMs = 15_000): Promise<boolean> {
+  if (!schedulers) return true
+  let results = await Promise.allSettled(schedulers.map((scheduler) => scheduler.drain(timeoutMs)))
   schedulers = undefined
+  return results.every((r) => r.status === 'fulfilled' && r.value !== false)
 }

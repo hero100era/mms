@@ -1,3 +1,4 @@
+import { isProductionEnv } from '../env.ts'
 import type { Pool } from 'pg'
 import { defaultAlerter } from '../audit_trail/alerter.ts'
 import {
@@ -294,7 +295,7 @@ const entraSyncScheduler = createScheduler({
 export function startEntraSyncScheduler(intervalMs = 24 * 60 * 60 * 1000): void {
   // Gracefully skip in dev/test if Entra credentials are not configured and no mock client set
   if (!process.env.MMS_ENTRA_CLIENT_SECRET && !hasCustomEntraDirectoryClient()) {
-    if (process.env.NODE_ENV === 'production') {
+    if (isProductionEnv()) {
       if (process.env.MMS_ENTRA_CLIENT_ID || process.env.MMS_ENTRA_TENANT_ID) {
         throw new Error(
           'MMS_ENTRA_CLIENT_SECRET is required in production when Entra integration is configured',
@@ -310,6 +311,6 @@ export function startEntraSyncScheduler(intervalMs = 24 * 60 * 60 * 1000): void 
   entraSyncScheduler.start(intervalMs)
 }
 
-export function drainEntraSyncScheduler(timeoutMs = 15_000): Promise<void> {
+export function drainEntraSyncScheduler(timeoutMs = 15_000): Promise<boolean> {
   return entraSyncScheduler.drain(timeoutMs)
 }

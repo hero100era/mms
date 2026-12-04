@@ -92,6 +92,6 @@ export function startQuarantineSweepScheduler(intervalMs = 60000): void {
   quarantineSweepScheduler.start(intervalMs)
 }
 
-export function drainQuarantineSweepScheduler(timeoutMs = 15_000): Promise<void> {
+export function drainQuarantineSweepScheduler(timeoutMs = 15_000): Promise<boolean> {
   return quarantineSweepScheduler.drain(timeoutMs)
 }

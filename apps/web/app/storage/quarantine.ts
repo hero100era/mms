@@ -259,7 +259,29 @@ async function promoteInspectedBlob(
   let promotedPath = `documents/${entityType}/${entityId}/${resolvedUploadId}/${safeName}`
 
   let cleanFile = new File([new Uint8Array(inspected.buffer)], safeName, { type: inspected.mimeType })
-  await storage.set(promotedPath, cleanFile)
+  try {
+    await (storage.set as (key: string, file: File, opts?: { ifNoneMatch?: boolean }) => Promise<void>)(
+      promotedPath,
+      cleanFile,
+      { ifNoneMatch: true },
+    )
+  } catch (err: any) {
+    if (err?.status === 412 || err?.code === 'EEXIST') {
+      let existing = await storage.get(promotedPath)
+      if (existing) {
+        let existingHash = crypto.createHash('sha256').update(Buffer.from(await existing.arrayBuffer())).digest('hex')
+        if (existingHash === inspected.sha256Hex) {
+          return {
+            promotedPath,
+            sha256Hex: inspected.sha256Hex,
+            byteSize: inspected.byteSize,
+            mimeType: inspected.mimeType,
+          }
+        }
+      }
+    }
+    throw err
+  }
 
   return {
     promotedPath,
@@ -392,12 +414,17 @@ export async function promoteQuarantinedBlob(
   entityId: string,
   fileName: string,
   expectedSha256Hex?: string,
+  docType?: string,
 ): Promise<{ promotedPath: string; sha256Hex: string; byteSize: number; mimeType: string }> {
-  let inspected = await inspectQuarantineFile(quarantinePath)
-  if (expectedSha256Hex && inspected.sha256Hex !== expectedSha256Hex) {
-    throw new Error(
-      `quarantine_digest_mismatch: expected ${expectedSha256Hex}, got ${inspected.sha256Hex}`,
-    )
+  let maxBytes = docType ? getMaxUploadBytesForDocType(docType) : undefined
+  let inspected = await inspectQuarantineFile(quarantinePath, maxBytes)
+  if (expectedSha256Hex) {
+    let normalizedExpected = expectedSha256Hex.trim().replace(/^\\x/i, '').toLowerCase()
+    if (inspected.sha256Hex.toLowerCase() !== normalizedExpected) {
+      throw new Error(
+        `quarantine_digest_mismatch: expected ${normalizedExpected}, got ${inspected.sha256Hex}`,
+      )
+    }
   }
   let storage = getStorage()
   return promoteInspectedBlob(storage, quarantinePath, inspected, entityType, entityId, fileName)

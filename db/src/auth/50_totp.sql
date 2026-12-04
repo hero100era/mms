@@ -178,6 +178,17 @@ begin
     raise exception 'unsupported_totp_algorithm' using errcode = '22023';
   end if;
 
+  -- Refuse re-enrolment while the credential is actively locked out so an attacker
+  -- or misconfigured flow cannot clear a 15-minute TOTP lockout by re-enrolling.
+  if exists (
+    select 1 from iam.totp_credential c
+     where c.user_id = p_user_id
+       and c.locked_until is not null
+       and c.locked_until > now()
+  ) then
+    raise exception 'totp_locked' using errcode = '42501';
+  end if;
+
   -- Enrolment is intentionally idempotent-by-replacement: re-enrolling replaces the
   -- secret and clears the replay watermark, which is what "reset my authenticator"
   -- means. `confirmed_at` is set on the first successful verification.

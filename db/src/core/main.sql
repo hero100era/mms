@@ -348,6 +348,10 @@ create trigger upload_stamp
   before insert or update on core.upload
   for each row execute function private.stamp();
 
+create trigger upload_approved_scanner_tr
+  before insert or update on core.upload
+  for each row execute function private.enforce_upload_approved_scanner();
+
 create trigger upload_audit_capture
   after insert or update or delete on core.upload
   for each row execute function private.audit_capture();

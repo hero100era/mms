@@ -210,7 +210,6 @@ export class LogForwarder {
       let lagRecords = Number((unforwardedChanges > 0n ? unforwardedChanges : 0n) + (unforwardedEvents > 0n ? unforwardedEvents : 0n))
 
       let latestTime = res.rows[0]?.latest_time ? new Date(res.rows[0].latest_time).getTime() : Date.now()
-      let lastForwardedTime = new Date(watermark.lastForwardedAt).getTime()
       let lagSeconds: number
       if (lagRecords === 0) {
         lagSeconds = 0
@@ -263,11 +262,13 @@ export class LogForwarder {
       )
       let horizonXid = horizonRes.rows[0].horizon_xid
 
-      // Dynamically allocate limits so batchSize = 1 or uneven tables do not stall
-      let changeLimit = Math.max(1, Math.ceil(this.batchSize / 2))
+      // Dynamically allocate limits so batchSize = 1 alternates between change_log and event
+      // instead of permanently starving audit_trail.event when change_log is busy.
+      let preferEventsFirst = this.batchSize === 1 && watermark.forwardedBatchCount % 2 === 1
+      let changeLimit = preferEventsFirst ? 0 : Math.max(1, Math.ceil(this.batchSize / 2))
 
       // 1. Fetch unforwarded change_log rows below the safe xid8 horizon
-      let changesRes = await client.query<{
+      let changesRes = changeLimit > 0 ? await client.query<{
         id: string
         tx_id: string
         occurred_at: string
@@ -295,7 +296,7 @@ export class LogForwarder {
          ORDER BY c.tx_id ASC, c.id ASC
          LIMIT $3`,
         [watermark.lastChangeLogTxId, watermark.lastChangeLogId, changeLimit, horizonXid],
-      )
+      ) : { rows: [] }
 
       // 2. Fetch unforwarded event rows with remaining batch capacity below safe horizon
       let eventLimit = Math.max(0, this.batchSize - changesRes.rows.length)

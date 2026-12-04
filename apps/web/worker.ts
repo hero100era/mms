@@ -36,8 +36,12 @@ async function shutdown(signal: string) {
   shuttingDown = true
   try {
     console.log(`Worker stopping on ${signal}; draining in-flight jobs...`)
-    await drainBackgroundJobs(15_000)
+    let drainedCleanly = await drainBackgroundJobs(15_000)
     await closeWorkerPool().catch(() => {})
+    if (!drainedCleanly) {
+      console.error('Worker drain timed out with in-flight jobs still active; exiting non-zero')
+      process.exit(1)
+    }
     process.exit(0)
   } catch (err) {
     console.error('Worker shutdown failed:', err)

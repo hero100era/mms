@@ -461,6 +461,31 @@ $$;
 revoke all on function private.is_approved_scanner(text) from public;
 grant execute on function private.is_approved_scanner(text) to worker;
 
+-- Enforces that newly recorded clean/infected verdicts on core.upload use an
+-- approved scanner engine without breaking pg_restore or historical rows when
+-- an older engine is retired (production = false).
+create function private.enforce_upload_approved_scanner()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if new.upload_state in ('clean', 'infected')
+     and (tg_op = 'INSERT'
+          or old.upload_state is distinct from new.upload_state
+          or old.scanner_engine is distinct from new.scanner_engine) then
+    if new.scanner_engine is null or not private.is_approved_scanner(new.scanner_engine) then
+      raise exception 'unapproved_scanner_engine: %', coalesce(new.scanner_engine, '<null>')
+        using errcode = '22023';
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+revoke all on function private.enforce_upload_approved_scanner() from public;
+
 create function private.upload_prepare(
   p_upload_id uuid,
   p_entity_type text,

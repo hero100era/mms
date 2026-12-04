@@ -9,7 +9,46 @@
 
 import type { AnyRequestContext } from './context.ts'
 import { getRequestId } from './context.ts'
+import { logAuthEvent } from '../auth/service.ts'
 import { ValidationError } from './validation.ts'
+
+const AUTHZ_DENIAL_EVENT_BY_TOKEN: Array<[RegExp, string]> = [
+  [/\bout_of_scope\b/i, 'authz.denied.out_of_scope'],
+  [/\bbreak_glass_forbidden_operation\b/i, 'authz.denied.break_glass_forbidden'],
+  [/\binsufficient_authority\b/i, 'authz.denied.insufficient_authority'],
+  [/\brole_not_eligible\b/i, 'authz.denied.role_not_eligible'],
+]
+
+function persistRolledBackAuthzDenial(context: AnyRequestContext, error: unknown): void {
+  let err = error as { code?: string; message?: string; status?: number } | null | undefined
+  if (!err || (err.code !== '42501' && err.status !== 403)) return
+  let message = String(err.message ?? '')
+  let matched = AUTHZ_DENIAL_EVENT_BY_TOKEN.find(([re]) => re.test(message))
+  if (!matched) return
+  let sessionAuth = (() => {
+    try {
+      let session = (context as any)?.get?.('session') ?? (context as any)?.session
+      return session?.get?.('auth') as { userId?: string; activeRole?: string } | undefined
+    } catch {
+      return undefined
+    }
+  })()
+  let path = (() => {
+    try {
+      let url = (context as any)?.request?.url
+      return url ? new URL(url).pathname : undefined
+    } catch {
+      return undefined
+    }
+  })()
+  // Best-effort durable denial record in a separate committed auth_gateway tx
+  // so PostgreSQL rollbacks on RAISE EXCEPTION cannot erase security-denial evidence.
+  void logAuthEvent(matched[1], 'denied', sessionAuth?.userId ?? null, {
+    role: sessionAuth?.activeRole ?? null,
+    path: path ?? null,
+    request_id: getRequestId(context) ?? null,
+  }).catch(() => {})
+}
 
 export type DomainErrorCode =
   | 'BAD_REQUEST'
@@ -317,6 +356,7 @@ export function actionProblemResponse(
   error: unknown,
   options?: ProblemDetailsOptions & { headers?: HeadersInit },
 ): Response {
+  persistRolledBackAuthzDenial(context, error)
   let correlationId = options?.correlationId ?? getRequestId(context)
   let instance = options?.instance ?? (context as any)?.request?.url
   return problemResponse(error, {

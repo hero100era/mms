@@ -29,8 +29,12 @@ async function shutdown(signal: string) {
   shuttingDown = true
   try {
     console.log(`Sealer stopping on ${signal}; draining in-flight runs...`)
-    await drainSealSchedulers(15_000)
+    let drainedCleanly = await drainSealSchedulers(15_000)
     await closeSealerPool().catch(() => {})
+    if (!drainedCleanly) {
+      console.error('Sealer drain timed out with in-flight runs still active; exiting non-zero')
+      process.exit(1)
+    }
     process.exit(0)
   } catch (err) {
     console.error('Sealer shutdown failed:', err)
