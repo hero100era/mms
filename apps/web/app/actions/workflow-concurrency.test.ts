@@ -25,7 +25,7 @@ describe('R2.2 concurrent first revision', () => {
   let pool: Pool
 
   before(async () => {
-    pool = new Pool({ connectionString: adminUrl, max: 4 })
+    pool = new Pool({ connectionString: adminUrl, max: 8 })
     // Committed fixtures: both connections must see the same request row.
     await pool.query(
       `insert into party.organization (id, name, org_type, status)
@@ -146,6 +146,85 @@ describe('R2.2 concurrent first revision', () => {
     } finally {
       a.release()
       b.release()
+    }
+  })
+
+  it('F-03 concurrent upload_prepare enforces the 20-upload quota under contention', async () => {
+    await pool.query('delete from core.upload where created_by = $1', [USER])
+
+    // Seed 18 active nonterminal uploads across prepared/uploaded/pending_scan states
+    await pool.query(
+      `insert into core.upload (
+         id, entity_type, entity_id, doc_type, file_name, quarantine_path,
+         upload_state, expires_at, created_by
+       )
+       select
+         gen_random_uuid(),
+         'survey_request',
+         $1,
+         'specification',
+         'seed_' || g || '.pdf',
+         'quarantine/conc-seed-' || g || '/seed_' || g || '.pdf',
+         (array['prepared', 'uploaded', 'pending_scan'])[(g % 3) + 1],
+         now() + interval '30 minutes',
+         $2
+       from generate_series(1, 18) as g`,
+      [REQUEST, USER],
+    )
+
+    // Fire 6 concurrent api.upload_prepare calls across 6 independent connections;
+    // the per-user advisory lock must admit exactly 2 (18 + 2 = 20) and reject 4 with SQLSTATE 54000.
+    let clients = await Promise.all(Array.from({ length: 6 }, () => pool.connect()))
+    try {
+      let results = await Promise.allSettled(
+        clients.map(async (client, idx) => {
+          await client.query('begin')
+          try {
+            await client.query(
+              `select set_config('request.jwt.claims', jsonb_build_object(
+                 'sub', $1::text, 'role', 'ext_user',
+                 'sid', 'f3333333-0000-0000-0000-000000000099')::text, true)`,
+              [USER],
+            )
+            await client.query('set local role ext_user')
+            let uploadId = randomUUID()
+            let quarantinePath = `quarantine/${uploadId}/conc_${idx}.pdf`
+            await client.query(
+              `select api.upload_prepare(
+                 $1, 'survey_request', $2, 'specification', $3, $4, now() + interval '15 minutes'
+               )`,
+              [uploadId, REQUEST, `conc_${idx}.pdf`, quarantinePath],
+            )
+            await client.query('commit')
+            return uploadId
+          } catch (error) {
+            await client.query('rollback')
+            throw error
+          }
+        }),
+      )
+
+      let succeeded = results.filter((r) => r.status === 'fulfilled')
+      let rejected = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected')
+
+      assert.equal(succeeded.length, 2, `expected exactly 2 admitted uploads, got ${succeeded.length}`)
+      assert.equal(rejected.length, 4, `expected exactly 4 quota rejections, got ${rejected.length}`)
+      for (let failure of rejected) {
+        let err = failure.reason as { code?: string; message?: string }
+        assert.equal(err?.code, '54000', `expected SQLSTATE 54000, got ${err?.code}: ${err?.message}`)
+      }
+
+      let countRes = await pool.query<{ total: string }>(
+        `select count(*)::text as total
+           from core.upload
+          where created_by = $1
+            and upload_state in ('prepared', 'uploaded', 'finalizing', 'pending_scan', 'error')`,
+        [USER],
+      )
+      assert.equal(Number(countRes.rows[0]!.total), 20, 'total active uploads must never exceed 20')
+    } finally {
+      for (let client of clients) client.release()
+      await pool.query('delete from core.upload where created_by = $1', [USER])
     }
   })
 })

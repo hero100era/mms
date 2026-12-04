@@ -93,6 +93,20 @@ jobs:
           sudo mv /tmp/postgrest /usr/local/bin/postgrest
           postgrest --version
       - run: npm ci
+      - name: Install pgTAP in PostgreSQL 18.7 container
+        run: |
+          set -euo pipefail
+          PG_CID="$(docker ps --filter ancestor=postgres:18.7 --format '{{.ID}}' | head -n 1)"
+          if [ -z "$PG_CID" ]; then
+            echo "::error::Could not locate postgres:18.7 service container" >&2
+            exit 1
+          fi
+          docker exec -u root "$PG_CID" bash -lc '
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update -qq
+            apt-get install -y -qq --no-install-recommends postgresql-18-pgtap
+            rm -rf /var/lib/apt/lists/*
+          '
       - name: Mark the acceptance database disposable
         env:
           ADMIN_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres

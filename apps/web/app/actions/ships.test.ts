@@ -87,6 +87,10 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
           '9VST2', 'Singapore', 105000, 249.00, 44.00, 15.20, '*CSM'
         );
 
+      update fleet.ship
+         set responsible_office_unit_id = (select id from core.org_unit where code = 'SHA')
+       where id = '${shipAId}';
+
       insert into fleet.ship_party (ship_id, org_id, party_role, valid) values
         ('${shipAId}', '${orgAId}', 'registered_owner', tstzrange(now() - interval '1 year', null)),
         ('${shipBId}', '${orgBId}', 'registered_owner', tstzrange(now() - interval '1 year', null));

@@ -1,6 +1,8 @@
 import { describe, it, before, after } from 'remix/test'
 import * as assert from 'node:assert/strict'
 import { createPublicKey, generateKeyPairSync } from 'node:crypto'
+import * as fs from 'node:fs'
+import * as path from 'node:path'
 
 import { signAccessToken, publicJwks, clearTokenSignerCaches } from './token-signer.ts'
 
@@ -166,27 +168,43 @@ describe('Card H-06: signing key lifecycle', () => {
   })
 
   it('reads key from MMS_JWT_PRIVATE_KEY_FILE even when path is relative to repo root', () => {
-    delete process.env.MMS_JWT_PRIVATE_KEY
-    process.env.MMS_JWT_PRIVATE_KEY_FILE = '.testdata/keys/mms-jwt-private.pem'
-    process.env.MMS_JWT_KID = 'dev'
-    let { token } = signAccessToken(claims())
-    let header = decodeHeader(token)
-    assert.equal(header.alg, 'ES256')
-    assert.equal(header.kid, 'dev')
+    let repoRoot = path.resolve(import.meta.dirname, '../../../..')
+    let tmpDir = fs.mkdtempSync(path.join(repoRoot, '.tmp-token-signer-'))
+    let keyFile = path.join(tmpDir, 'ephemeral-private.pem')
+    fs.writeFileSync(keyFile, keyA.pem, { mode: 0o600 })
+    try {
+      delete process.env.MMS_JWT_PRIVATE_KEY
+      process.env.MMS_JWT_PRIVATE_KEY_FILE = path.relative(repoRoot, keyFile)
+      process.env.MMS_JWT_KID = 'ephemeral-dev'
+      let { token } = signAccessToken(claims())
+      let header = decodeHeader(token)
+      assert.equal(header.alg, 'ES256')
+      assert.equal(header.kid, 'ephemeral-dev')
+    } finally {
+      clearTokenSignerCaches()
+      fs.rmSync(tmpDir, { recursive: true, force: true })
+    }
   })
 
   it('caches key file reads and respects clearTokenSignerCaches', () => {
-    clearTokenSignerCaches()
-    delete process.env.MMS_JWT_PRIVATE_KEY
-    process.env.MMS_JWT_PRIVATE_KEY_FILE = '.testdata/keys/mms-jwt-private.pem'
-    process.env.MMS_JWT_KID = 'dev'
+    let repoRoot = path.resolve(import.meta.dirname, '../../../..')
+    let tmpDir = fs.mkdtempSync(path.join(repoRoot, '.tmp-token-signer-'))
+    let keyFile = path.join(tmpDir, 'ephemeral-cache.pem')
+    fs.writeFileSync(keyFile, keyA.pem, { mode: 0o600 })
+    try {
+      clearTokenSignerCaches()
+      delete process.env.MMS_JWT_PRIVATE_KEY
+      process.env.MMS_JWT_PRIVATE_KEY_FILE = path.relative(repoRoot, keyFile)
+      process.env.MMS_JWT_KID = 'ephemeral-cache'
 
-    let res1 = signAccessToken(claims())
-    assert.ok(res1.token)
-    let res2 = signAccessToken(claims())
-    assert.ok(res2.token)
-
-    clearTokenSignerCaches()
+      let res1 = signAccessToken(claims())
+      assert.ok(res1.token)
+      let res2 = signAccessToken(claims())
+      assert.ok(res2.token)
+    } finally {
+      clearTokenSignerCaches()
+      fs.rmSync(tmpDir, { recursive: true, force: true })
+    }
   })
 
   it('bounds privateKeyCache to at most PRIVATE_KEY_CACHE_MAX entries', () => {

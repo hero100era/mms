@@ -22,7 +22,6 @@ const UNIT_FILES = [
   // Pure unit tests (no DB)
   'app/actions/context.test.ts',
   'app/actions/errors.test.ts',
-  'app/actions/step-up-throttle.test.ts',
   'app/actions/utils.test.ts',
   'app/actions/validation.test.ts',
   'app/audit_trail/canonical.test.ts',
@@ -56,6 +55,7 @@ const DB_PARALLEL_FILES = [
   'app/actions/r5-3-admin-controls.test.ts',
   'app/actions/r6-sod.test.ts',
   'app/actions/ships.test.ts',
+  'app/actions/step-up-throttle.test.ts',
   'app/actions/step-up.test.ts',
   'app/actions/survey.test.ts',
   'app/actions/uploads.test.ts',
