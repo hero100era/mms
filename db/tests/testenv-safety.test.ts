@@ -12,7 +12,12 @@ import { seedTestDatabase } from '../scripts/seed-test.ts'
 import { initializeTestEnvironment } from '../../scripts/testenv-init.ts'
 
 describe('R8.6.4 Protect Destructive Test Operations', () => {
-  const safeBaseUrl = 'postgresql://postgres@127.0.0.1:5432/mms_acceptance'
+  const safeBaseUrl = process.env.DATABASE_URL ?? 'postgresql://postgres@127.0.0.1:5432/mms_acceptance'
+function dbUrlWithName(dbName: string): string {
+  let u = new URL(safeBaseUrl)
+  u.pathname = `/${dbName}`
+  return u.toString()
+}
 
   it('1. Correct mms_acceptance target with disposable marker succeeds', () => {
     assert.doesNotThrow(() => {
@@ -206,9 +211,9 @@ describe('R8.6.4 Protect Destructive Test Operations', () => {
   })
 
   it('testenv:init refuses to relabel an existing unmarked database as disposable', async () => {
-    let adminUrl = 'postgresql://postgres@127.0.0.1:5432/postgres'
+    let adminUrl = dbUrlWithName('postgres')
     let scratchDb = 'mms_unmarked_safety_test'
-    let scratchUrl = `postgresql://postgres@127.0.0.1:5432/${scratchDb}`
+    let scratchUrl = dbUrlWithName(scratchDb)
 
     try {
       psql(adminUrl, ['-c', `DROP DATABASE IF EXISTS ${scratchDb};`])
@@ -231,9 +236,9 @@ describe('R8.6.4 Protect Destructive Test Operations', () => {
   })
 
   it('testenv:init refuses to overwrite or relabel a database carrying a PRODUCTION marker', async () => {
-    let adminUrl = 'postgresql://postgres@127.0.0.1:5432/postgres'
+    let adminUrl = dbUrlWithName('postgres')
     let scratchDb = 'mms_prod_safety_test'
-    let scratchUrl = `postgresql://postgres@127.0.0.1:5432/${scratchDb}`
+    let scratchUrl = dbUrlWithName(scratchDb)
 
     try {
       // 1. Production comment
@@ -280,7 +285,7 @@ describe('R8.6.4 Protect Destructive Test Operations', () => {
 
   it('testenv:init checks database existence and authorization before modifying cluster roles', async () => {
     let missingDb = 'mms_completely_unauthorized_nonexistent_test'
-    let adminUrl = 'postgresql://postgres@127.0.0.1:5432/postgres'
+    let adminUrl = dbUrlWithName('postgres')
 
     await assert.rejects(
       async () => {
