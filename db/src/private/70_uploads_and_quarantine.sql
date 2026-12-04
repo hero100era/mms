@@ -541,14 +541,17 @@ begin
     else
       raise exception 'unsupported_entity_type: %', p_entity_type using errcode = '22023';
     end if;
-    -- SEC-06 mitigation: bound concurrent unexpired prepared uploads per user
-    -- to limit quarantine storage abuse via direct-to-storage SAS tokens.
+    -- SEC-06 / F-03: serialize per-user quota reservations and count all
+    -- nonterminal uploads that can occupy quarantine storage.
+    perform pg_advisory_xact_lock(hashtextextended('upload_prepare:' || v_actor::text, 0));
     if (
       select count(*)
         from core.upload u
        where u.created_by = v_actor
-         and u.upload_state = 'prepared'
-         and u.expires_at > now()
+         and (
+           (u.upload_state = 'prepared' and u.expires_at > now())
+           or u.upload_state in ('uploaded', 'finalizing', 'pending_scan', 'error')
+         )
     ) >= 20 then
       raise exception 'too_many_pending_uploads' using errcode = '54000';
     end if;

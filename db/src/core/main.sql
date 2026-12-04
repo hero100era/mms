@@ -341,6 +341,7 @@ create table core.upload (
   )
 );
 create index upload_state_ix on core.upload (upload_state, expires_at);
+create index upload_created_by_state_ix on core.upload (created_by, upload_state);
 create unique index upload_path_uk on core.upload (quarantine_path);
 create index upload_entity_ix on core.upload (entity_type, entity_id);
 

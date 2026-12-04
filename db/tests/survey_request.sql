@@ -1,7 +1,7 @@
 begin;
 set search_path = extensions, public;
 
-select plan(130);
+select plan(140);
 
 \i db/fixtures/org.sql
 delete from survey.survey_request;
@@ -1558,8 +1558,15 @@ select is(
   'Company DOC request routes directly to company responsible office CN-EAST-RO'
 );
 
--- Regional office manager (CN-EAST-RO) sees the DOC request via RLS while SHA coordinator does not
+-- Revoke Sam's temporary global coordinator scope from section 24 before verifying SHA station isolation
 reset role;
+delete from iam.role_assignment
+ where user_id = 'c0000000-0000-0000-0000-000000000041'
+   and db_role = 'int_coordinator'
+   and scope_type = 'global'
+   and grant_reason = 'fleet registration test fixture';
+
+-- Regional office manager (CN-EAST-RO) sees the DOC request via RLS while SHA coordinator does not
 select _set_context('c0000000-0000-0000-0000-000000000041', 'int_coordinator');
 set local role int_coordinator;
 select is(
@@ -1575,6 +1582,129 @@ select is(
   (select count(*) from api.survey_requests where id = _get_test_id('req_company_doc')),
   1::bigint,
   'Regional office manager sees request assigned to their regional office'
+);
+
+-- 26. Vessel MTS Fallback & Certificate/Survey Scope Regression (SEC-02)
+reset role;
+select _set_context('c0000000-0000-0000-0000-000000000047', 'int_coordinator');
+set local role int_coordinator;
+
+select lives_ok(
+  $$ select _set_test_id('ship_mts_only', api.ship_create(
+       p_imo_number => '9788803',
+       p_name => 'MV Ningbo MTS Vessel',
+       p_responsible_mts_unit_id => _unit('NGB')
+     )) $$,
+  'Unit-scoped coordinator can register a vessel scoped via responsible_mts_unit_id'
+);
+
+-- Out-of-scope coordinator (SZX) is denied certificate, survey/audit, and office reassignment via MTS fallback
+reset role;
+select _set_context('c0000000-0000-0000-0000-000000000042', 'int_coordinator');
+set local role int_coordinator;
+
+select throws_ok(
+  $$ select api.ship_certificate_create(_get_test_id('ship_mts_only'), 'CL', current_date) $$,
+  '42501', 'out_of_scope',
+  'Out-of-scope coordinator denied ship_certificate_create via MTS fallback'
+);
+
+select throws_ok(
+  $$ select api.ship_survey_audit_create(_get_test_id('ship_mts_only'), current_date, 'Shenzhen') $$,
+  '42501', 'out_of_scope',
+  'Out-of-scope coordinator denied ship_survey_audit_create via MTS fallback'
+);
+
+select throws_ok(
+  $$ select api.ship_set_responsible_office(_get_test_id('ship_mts_only'), _unit('SZX'), 'Unauthorized takeover') $$,
+  '42501', 'out_of_scope',
+  'Out-of-scope coordinator denied ship_set_responsible_office via MTS fallback'
+);
+
+-- In-scope coordinator (NGB) succeeds on certificate, survey/audit, and office assignment
+reset role;
+select _set_context('c0000000-0000-0000-0000-000000000047', 'int_coordinator');
+set local role int_coordinator;
+
+select lives_ok(
+  $$ select api.ship_certificate_create(_get_test_id('ship_mts_only'), 'CL', current_date) $$,
+  'In-scope coordinator can issue vessel certificate via MTS fallback'
+);
+
+select lives_ok(
+  $$ select api.ship_survey_audit_create(_get_test_id('ship_mts_only'), current_date, 'Ningbo') $$,
+  'In-scope coordinator can record vessel survey/audit via MTS fallback'
+);
+
+select lives_ok(
+  $$ select api.ship_set_responsible_office(_get_test_id('ship_mts_only'), _unit('NGB'), 'Assigned to Ningbo Station') $$,
+  'In-scope coordinator can assign vessel responsible office via MTS fallback'
+);
+
+-- 27. Upload Quota Enforcement Across Nonterminal States (F-03)
+reset role;
+insert into core.upload (
+  id, entity_type, entity_id, doc_type, file_name, quarantine_path,
+  upload_state, expires_at, created_by
+)
+select
+  gen_random_uuid(),
+  'survey_request',
+  (select id from survey.survey_request where id = _get_test_id('req_ship_resp')),
+  'specification',
+  'quota_' || g || '.pdf',
+  'quarantine/quota-test-' || g || '/quota_' || g || '.pdf',
+  (array['prepared', 'uploaded', 'finalizing', 'pending_scan', 'error'])[(g % 5) + 1],
+  now() + interval '30 minutes',
+  'c0000000-0000-0000-0000-000000000031'
+from generate_series(1, 20) as g;
+
+select _set_context('c0000000-0000-0000-0000-000000000031', 'ext_user');
+set local role ext_user;
+
+select throws_ok(
+  $$ select api.upload_prepare(
+       gen_random_uuid(),
+       'survey_request',
+       _get_test_id('req_ship_resp'),
+       'specification',
+       'quota_overflow.pdf',
+       'quarantine/quota-overflow/quota_overflow.pdf',
+       now() + interval '15 minutes'
+     ) $$,
+  '54000', 'too_many_pending_uploads',
+  'Upload quota rejects 21st upload across prepared/uploaded/finalizing/pending_scan/error states (F-03)'
+);
+
+-- Abandoning one nonterminal upload frees a quota slot
+reset role;
+update core.upload
+   set upload_state = 'abandoned'
+ where created_by = 'c0000000-0000-0000-0000-000000000031'
+   and quarantine_path = 'quarantine/quota-test-1/quota_1.pdf';
+
+select _set_context('c0000000-0000-0000-0000-000000000031', 'ext_user');
+set local role ext_user;
+
+select lives_ok(
+  $$ select api.upload_prepare(
+       gen_random_uuid(),
+       'survey_request',
+       _get_test_id('req_ship_resp'),
+       'specification',
+       'quota_freed.pdf',
+       'quarantine/quota-freed/quota_freed.pdf',
+       now() + interval '15 minutes'
+     ) $$,
+  'Abandoning a nonterminal upload frees a quota slot for api.upload_prepare (F-03)'
+);
+
+select is(
+  (select count(*) from core.upload
+    where created_by = 'c0000000-0000-0000-0000-000000000031'
+      and quarantine_path = 'quarantine/quota-freed/quota_freed.pdf'),
+  1::bigint,
+  'Freed-slot upload is recorded in core.upload'
 );
 
 select * from finish();

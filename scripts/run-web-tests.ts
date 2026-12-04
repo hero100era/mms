@@ -5,6 +5,9 @@ import { probePostgrest } from '../db/scripts/lib.ts'
 import { startAcceptanceEnvironment } from './testenv-start.ts'
 import { stopPostgrestDaemon } from './testenv-stop.ts'
 
+process.env.NODE_ENV ??= 'test'
+process.env.APP_ENV ??= 'test'
+
 const webDir = path.resolve(import.meta.dirname, '..', 'apps', 'web')
 
 /**

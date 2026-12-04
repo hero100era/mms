@@ -15,12 +15,27 @@ describe('withRole', () => {
     assert.equal(parsed.pathname, '/mms_dev')
     assert.equal(parsed.searchParams.get('sslmode'), 'disable')
 
-    // Empty password in non-production resolves fallback password
-    let urlNoPass = 'postgresql://postgres@127.0.0.1:55432/mms_dev?sslmode=disable'
-    let derivedNoPass = withRole(urlNoPass, 'audit_sealer')
-    let parsedNoPass = new URL(derivedNoPass)
-    assert.equal(parsedNoPass.username, 'audit_sealer')
-    assert.equal(parsedNoPass.password, process.env.NODE_ENV !== 'production' ? 'devpassword' : '')
+    // Empty password uses PGPASSWORD when configured and never falls back to a hardcoded password
+    let prevPgPassword = process.env.PGPASSWORD
+    let prevSealerUrl = process.env.AUDIT_SEALER_DATABASE_URL
+    let prevMmsSealerUrl = process.env.MMS_SEALER_DATABASE_URL
+    try {
+      delete process.env.AUDIT_SEALER_DATABASE_URL
+      delete process.env.MMS_SEALER_DATABASE_URL
+      process.env.PGPASSWORD = 'env-test-pass'
+      let urlNoPass = 'postgresql://postgres@127.0.0.1:55432/mms_dev?sslmode=disable'
+      let derivedFromEnv = withRole(urlNoPass, 'audit_sealer')
+      let parsedFromEnv = new URL(derivedFromEnv)
+      assert.equal(parsedFromEnv.username, 'audit_sealer')
+      assert.equal(parsedFromEnv.password, process.env.NODE_ENV !== 'production' ? 'env-test-pass' : '')
+    } finally {
+      if (prevPgPassword === undefined) delete process.env.PGPASSWORD
+      else process.env.PGPASSWORD = prevPgPassword
+      if (prevSealerUrl === undefined) delete process.env.AUDIT_SEALER_DATABASE_URL
+      else process.env.AUDIT_SEALER_DATABASE_URL = prevSealerUrl
+      if (prevMmsSealerUrl === undefined) delete process.env.MMS_SEALER_DATABASE_URL
+      else process.env.MMS_SEALER_DATABASE_URL = prevMmsSealerUrl
+    }
   })
 
   it('returns an unparseable URL unchanged rather than hiding a config error', () => {

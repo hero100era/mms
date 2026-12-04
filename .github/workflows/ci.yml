@@ -16,6 +16,9 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      APP_ENV: test
+      NODE_ENV: test
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -74,16 +77,16 @@ jobs:
           pgschema --version
       - name: Install PostgREST 16.5
         env:
-          # Configure vars.POSTGREST_SHA256 (or hardcode the verified SHA-256 of
-          # postgrest-v16.5-linux-static-x64.tar.xz); CI fails closed when unset.
-          POSTGREST_SHA256: ${{ vars.POSTGREST_SHA256 }}
+          # Verified SHA-256 of postgrest-v16.5-linux-static-x86-64.tar.xz;
+          # can be overridden via vars.POSTGREST_SHA256, and still fails closed if empty.
+          POSTGREST_SHA256: ${{ vars.POSTGREST_SHA256 || '5099e7ada38f9f6846cd87c14c5f158b7c165f1e9959665ad412e61f4dceba95' }}
         run: |
           set -euo pipefail
           if [ -z "${POSTGREST_SHA256}" ]; then
-            echo "::error::POSTGREST_SHA256 must be configured to verify postgrest-v16.5-linux-static-x64.tar.xz" >&2
+            echo "::error::POSTGREST_SHA256 must be configured to verify postgrest-v16.5-linux-static-x86-64.tar.xz" >&2
             exit 1
           fi
-          curl -fsSL -o /tmp/postgrest.tar.xz https://github.com/PostgREST/postgrest/releases/download/v16.5/postgrest-v16.5-linux-static-x64.tar.xz
+          curl -fsSL -o /tmp/postgrest.tar.xz https://github.com/PostgREST/postgrest/releases/download/v16.5/postgrest-v16.5-linux-static-x86-64.tar.xz
           printf '%s  %s\n' "${POSTGREST_SHA256}" /tmp/postgrest.tar.xz | sha256sum -c -
           tar -xJf /tmp/postgrest.tar.xz -C /tmp
           rm -f /tmp/postgrest.tar.xz
