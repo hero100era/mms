@@ -1,7 +1,7 @@
 begin;
 set search_path = extensions, public;
 
-select plan(128);
+select plan(130);
 
 \i db/fixtures/org.sql
 delete from survey.survey_request;
@@ -394,19 +394,32 @@ select lives_ok(
 reset role;
 select _set_context('c0000000-0000-0000-0000-000000000041', 'int_coordinator');
 set local role int_coordinator;
+select throws_ok(
+  $$ select api.document_version_promote(_get_test_id('doc_ver1'), 'documents/survey_request/00000000-0000-0000-0000-000000000999/spec_v1.pdf') $$,
+  '22023',
+  'invalid_promoted_path',
+  'Promoting with a path outside the owning entity prefix is rejected (SEC-03)'
+);
+
 select lives_ok(
-  $$ select api.document_version_promote(_get_test_id('doc_ver1'), 'documents/survey_request/spec_v1.pdf') $$,
+  $$ select api.document_version_promote(
+       _get_test_id('doc_ver1'),
+       'documents/survey_request/' || (select id::text from api.survey_requests where ship_name = 'MV Acme Pioneer') || '/spec_v1.pdf'
+     ) $$,
   'In-scope coordinator promotes a scanned-clean document version'
 );
 
 select is(
   (select storage_path from api.document_versions where id = _get_test_id('doc_ver1')),
-  'documents/survey_request/spec_v1.pdf',
+  'documents/survey_request/' || (select id::text from api.survey_requests where ship_name = 'MV Acme Pioneer') || '/spec_v1.pdf',
   'Document version storage_path is updated to clean path'
 );
 
 select throws_ok(
-  $$ select api.document_version_promote(_get_test_id('doc_ver1'), 'documents/survey_request/spec_v1.pdf') $$,
+  $$ select api.document_version_promote(
+       _get_test_id('doc_ver1'),
+       'documents/survey_request/' || (select id::text from api.survey_requests where ship_name = 'MV Acme Pioneer') || '/spec_v1.pdf'
+     ) $$,
   '22023',
   'already_promoted',
   'Promoting already promoted document version throws'
@@ -1334,6 +1347,20 @@ select throws_ok(
   'invalid_imo_number',
   'api.ship_create rejects non-7-digit IMO numbers'
 );
+
+select throws_ok(
+  $$ select api.ship_create('9788899', 'MV Unscoped Denied') $$,
+  '42501',
+  'out_of_scope',
+  'Unit-scoped coordinator cannot register an unassigned vessel without global scope (SEC-02)'
+);
+
+-- Grant Sam temporary global coordinator scope for cross-region / unassigned fleet registration tests below
+reset role;
+insert into iam.role_assignment (user_id, user_kind, db_role, scope_type, source, granted_by, grant_reason)
+values ('c0000000-0000-0000-0000-000000000041', 'internal', 'int_coordinator', 'global', 'manual', '00000000-0000-0000-0000-000000000001', 'fleet registration test fixture');
+select _set_context('c0000000-0000-0000-0000-000000000041', 'int_coordinator');
+set local role int_coordinator;
 
 select lives_ok(
   $$ select _set_test_id('ship_reg_1', api.ship_create(

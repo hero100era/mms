@@ -4,6 +4,24 @@ import { getPostgrestPidFile, repoRoot } from '../db/scripts/lib.ts'
 
 const pgrstPidFile = getPostgrestPidFile()
 
+export function stopPostgrestDaemon(): string | null {
+  // Stop only the PostgREST daemon spawned for this repository via its PID file.
+  if (fs.existsSync(pgrstPidFile)) {
+    let rawPid = fs.readFileSync(pgrstPidFile, 'utf8').trim()
+    let stoppedMsg: string | null = null
+    if (/^\d+$/.test(rawPid) && rawPid !== String(process.pid)) {
+      let comm = spawnSync('ps', ['-p', rawPid, '-o', 'comm='], { encoding: 'utf8' })
+      if (comm.status === 0 && comm.stdout.trim() === 'postgrest') {
+        spawnSync('kill', ['-15', rawPid])
+        stoppedMsg = `PostgREST Daemon (PID ${rawPid})`
+      }
+    }
+    fs.rmSync(pgrstPidFile, { force: true })
+    return stoppedMsg
+  }
+  return null
+}
+
 export function stopAcceptanceProcesses(): { stopped: string[] } {
   let stopped: string[] = []
 
@@ -27,17 +45,9 @@ export function stopAcceptanceProcesses(): { stopped: string[] } {
     }
   }
 
-  // Stop only the PostgREST daemon spawned for this repository via its PID file.
-  if (fs.existsSync(pgrstPidFile)) {
-    let rawPid = fs.readFileSync(pgrstPidFile, 'utf8').trim()
-    if (/^\d+$/.test(rawPid) && rawPid !== String(process.pid)) {
-      let comm = spawnSync('ps', ['-p', rawPid, '-o', 'comm='], { encoding: 'utf8' })
-      if (comm.status === 0 && comm.stdout.trim() === 'postgrest') {
-        spawnSync('kill', ['-15', rawPid])
-        stopped.push(`PostgREST Daemon (PID ${rawPid})`)
-      }
-    }
-    fs.rmSync(pgrstPidFile, { force: true })
+  let stoppedPgrst = stopPostgrestDaemon()
+  if (stoppedPgrst) {
+    stopped.push(stoppedPgrst)
   }
 
   return { stopped }

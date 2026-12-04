@@ -174,7 +174,8 @@ const client = createOidcClient<EntraClaims, 'microsoft'>({
       // token may not assert an arbitrary issuer while carrying a different
       // tid (tenant-confusion). See R1.5 of docs/plans/rectification-implementation-plan.md.
       let baseAuthority = baseEntraAuthority(c.authority)
-      let issuerOk = claims.iss === `${baseAuthority}/v2.0` || claims.iss === c.authority
+      let isHomeTenant = typeof c.tenantId === 'string' && c.tenantId.length > 0 && claims.tid.toLowerCase() === c.tenantId.toLowerCase()
+      let issuerOk = isHomeTenant && (claims.iss === `${baseAuthority}/v2.0` || claims.iss === c.authority)
       if (!issuerOk && typeof claims.iss === 'string') {
         try {
           let expectedOrigin = new URL(baseAuthority).origin

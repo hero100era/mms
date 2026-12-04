@@ -172,12 +172,30 @@ describe('Entra ID token validation', () => {
     for (let [label, token] of [
       ['unrelated issuer', idToken({ tid: externalTenant, iss: 'https://evil.example/v2.0' })],
       ['issuer for another tenant', confused],
+      ['configured home issuer with external tenant', idToken({ tid: externalTenant, iss: authority })],
       ['plaintext issuer', idToken({ tid: externalTenant, iss: 'http://evil.example/v2.0' })],
       ['non-UUID tenant', idToken({ tid: 'not-a-uuid', iss: issuerFor(externalTenant) })],
     ] as const) {
       let rejected = false
       try {
         await validateIdToken(token, config(), nonce, { allowExternalTenant: true })
+      } catch {
+        rejected = true
+      }
+      if (!rejected) throw new Error(`expected rejection: ${label}`)
+    }
+  })
+
+  it('SEC-04: rejects missing or future iat and mismatched single-aud azp', async () => {
+    let now = Math.floor(Date.now() / 1000)
+    for (let [label, token] of [
+      ['missing iat', idToken({ iat: undefined })],
+      ['future iat beyond skew', idToken({ iat: now + 300 })],
+      ['mismatched azp with single aud', idToken({ azp: 'other-client-id' })],
+    ] as const) {
+      let rejected = false
+      try {
+        await validateIdToken(token, config(), nonce)
       } catch {
         rejected = true
       }

@@ -178,15 +178,21 @@ export function createOidcClient<Claims extends OidcClaims, Name extends string>
     )
     if (!valid) throw new Error('id_token_signature')
 
-    let claims: Claims & { azp?: string }
+    let claims: Claims & { azp?: string; iat?: number }
     try {
-      claims = JSON.parse(Buffer.from(payloadPart, 'base64url').toString()) as Claims & { azp?: string }
+      claims = JSON.parse(Buffer.from(payloadPart, 'base64url').toString()) as Claims & {
+        azp?: string
+        iat?: number
+      }
     } catch {
       throw new Error('id_token_malformed')
     }
     let now = Math.floor(Date.now() / 1000)
     if (typeof claims.sub !== 'string' || claims.sub.length === 0) throw new Error('id_token_sub')
     if (typeof claims.exp !== 'number' || claims.exp <= now) throw new Error('id_token_expired')
+    if (typeof claims.iat !== 'number' || !Number.isFinite(claims.iat) || claims.iat > now + 60) {
+      throw new Error('id_token_iat')
+    }
     if (typeof claims.nbf === 'number' && claims.nbf > now + 60) {
       throw new Error('id_token_not_yet_valid')
     }
@@ -197,7 +203,10 @@ export function createOidcClient<Claims extends OidcClaims, Name extends string>
     }
     let audience = Array.isArray(claims.aud) ? claims.aud : [claims.aud]
     if (!audience.includes(config.clientId)) throw new Error('id_token_audience')
-    if (Array.isArray(claims.aud) && claims.aud.length > 1 && claims.azp !== config.clientId) {
+    if (
+      (claims.azp !== undefined && claims.azp !== config.clientId) ||
+      (Array.isArray(claims.aud) && claims.aud.length > 1 && claims.azp !== config.clientId)
+    ) {
       throw new Error('id_token_azp')
     }
     spec.validateClaims?.(claims, config, options)

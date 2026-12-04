@@ -224,6 +224,7 @@ declare
   v_now timestamptz;
 begin
   perform private.assert_sysadmin();
+  perform private.assert_not_break_glass('org.coverage.set');
   perform private.set_change_context(p_reason);
 
   if v_actor is null then
@@ -279,6 +280,7 @@ declare
   v_claim_unit_id uuid := nullif(private.claim('org_unit_id'), '')::uuid;
 begin
   perform private.assert_sysadmin();
+  perform private.assert_not_break_glass('org.coverage.end');
   perform private.set_change_context(p_reason);
 
   select unit_id, covered_unit_id into v_unit, v_covered

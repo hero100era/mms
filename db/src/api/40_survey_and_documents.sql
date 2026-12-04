@@ -968,8 +968,10 @@ declare
   v_doc core.document;
   v_req survey.survey_request;
   v_role text := coalesce(private.active_role(), '');
+  v_expected_prefix text;
+  v_quarantine_upload_id text;
 begin
-  if v_role in ('', 'ext_user', 'int_viewer', 'int_compliance')
+  if v_role not in ('int_surveyor', 'int_coordinator', 'int_manager', 'int_sysadmin')
      and not private.is_worker() then
     raise exception 'insufficient_privilege' using errcode = '42501';
   end if;
@@ -1017,6 +1019,17 @@ begin
   end if;
   if v_version.scan_status <> 'clean' or v_version.scanned_at is null then
     raise exception 'unscanned_document_cannot_be_promoted' using errcode = '42501';
+  end if;
+
+  -- Bind the promoted path to the owning document entity (and upload UUID when present in quarantine path).
+  v_expected_prefix := 'documents/' || v_doc.entity_type || '/' || v_doc.entity_id::text || '/';
+  v_quarantine_upload_id := substring(v_version.storage_path from '^quarantine/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})/');
+  if v_quarantine_upload_id is not null then
+    v_expected_prefix := v_expected_prefix || v_quarantine_upload_id || '/';
+  end if;
+  if left(p_storage_path, length(v_expected_prefix)) <> v_expected_prefix
+     or length(p_storage_path) <= length(v_expected_prefix) then
+    raise exception 'invalid_promoted_path' using errcode = '22023';
   end if;
 
   update core.document_version
@@ -1091,12 +1104,10 @@ grant execute on function api.survey_request_transfer(uuid, uuid, text) to
 grant execute on function api.document_create_version(text, uuid, text, text, text, text, bigint, bytea, text, uuid) to
   ext_user, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_hr, int_finance, int_sysadmin;
--- R1.2: ext_user, int_viewer and int_compliance are always rejected inside
--- the function body, so they must not hold EXECUTE at all. int_coordinator and
--- int_manager are likewise always rejected by private.document_version_record_scan.
+-- R1.2 / SEC-05: align SQL EXECUTE grants with the web promotion allowlist;
+-- roles rejected inside the function body must not hold EXECUTE at all.
 grant execute on function api.document_version_promote(uuid, text) to
-  int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_hr, int_finance, int_sysadmin, worker;
+  int_surveyor, int_coordinator, int_manager, int_sysadmin, worker;
 create function api.upload_prepare(
   p_upload_id uuid,
   p_entity_type text,
@@ -1472,8 +1483,14 @@ begin
   if not found then
     raise exception 'ship_not_found' using errcode = 'P0002';
   end if;
-  if v_role <> 'int_sysadmin' and v_ship.responsible_office_unit_id is not null then
-    perform private.assert_in_scope(v_ship.responsible_office_unit_id);
+  if v_role <> 'int_sysadmin' then
+    if v_ship.responsible_office_unit_id is not null then
+      perform private.assert_in_scope(v_ship.responsible_office_unit_id);
+    elsif v_ship.responsible_mts_unit_id is not null then
+      perform private.assert_in_scope(v_ship.responsible_mts_unit_id);
+    elsif not exists (select 1 from private.my_scope() where is_global) then
+      raise exception 'out_of_scope' using errcode = '42501';
+    end if;
   end if;
 
   select description into v_cert_desc
@@ -1585,8 +1602,14 @@ begin
   if not found then
     raise exception 'ship_not_found' using errcode = 'P0002';
   end if;
-  if v_role <> 'int_sysadmin' and v_ship.responsible_office_unit_id is not null then
-    perform private.assert_in_scope(v_ship.responsible_office_unit_id);
+  if v_role <> 'int_sysadmin' then
+    if v_ship.responsible_office_unit_id is not null then
+      perform private.assert_in_scope(v_ship.responsible_office_unit_id);
+    elsif v_ship.responsible_mts_unit_id is not null then
+      perform private.assert_in_scope(v_ship.responsible_mts_unit_id);
+    elsif not exists (select 1 from private.my_scope() where is_global) then
+      raise exception 'out_of_scope' using errcode = '42501';
+    end if;
   end if;
 
   if p_last_held_date is null then
@@ -1873,8 +1896,18 @@ begin
      ) then
     raise exception 'responsible_office_must_be_station_or_regional_office' using errcode = '23514';
   end if;
-  if v_role <> 'int_sysadmin' and p_responsible_office_unit_id is not null then
-    perform private.assert_in_scope(p_responsible_office_unit_id);
+  if v_role <> 'int_sysadmin' then
+    if p_responsible_office_unit_id is not null then
+      perform private.assert_in_scope(p_responsible_office_unit_id);
+    end if;
+    if p_responsible_mts_unit_id is not null then
+      perform private.assert_in_scope(p_responsible_mts_unit_id);
+    end if;
+    if p_responsible_office_unit_id is null
+       and p_responsible_mts_unit_id is null
+       and not exists (select 1 from private.my_scope() where is_global) then
+      raise exception 'out_of_scope' using errcode = '42501';
+    end if;
   end if;
 
   if jsonb_typeof(v_parties) <> 'array' then
@@ -2028,8 +2061,14 @@ begin
     raise exception 'ship_not_found' using errcode = 'P0002';
   end if;
 
-  if v_role <> 'int_sysadmin' and v_ship.responsible_office_unit_id is not null then
-    perform private.assert_in_scope(v_ship.responsible_office_unit_id);
+  if v_role <> 'int_sysadmin' then
+    if v_ship.responsible_office_unit_id is not null then
+      perform private.assert_in_scope(v_ship.responsible_office_unit_id);
+    elsif v_ship.responsible_mts_unit_id is not null then
+      perform private.assert_in_scope(v_ship.responsible_mts_unit_id);
+    elsif not exists (select 1 from private.my_scope() where is_global) then
+      raise exception 'out_of_scope' using errcode = '42501';
+    end if;
   end if;
 
   if p_responsible_office_unit_id is not null and not exists (
@@ -2041,8 +2080,14 @@ begin
     raise exception 'responsible_office_must_be_station_or_regional_office' using errcode = '23514';
   end if;
 
-  if v_role <> 'int_sysadmin' and p_responsible_office_unit_id is not null then
-    perform private.assert_in_scope(p_responsible_office_unit_id);
+  if v_role <> 'int_sysadmin' then
+    if p_responsible_office_unit_id is not null then
+      perform private.assert_in_scope(p_responsible_office_unit_id);
+    elsif v_ship.responsible_mts_unit_id is not null then
+      perform private.assert_in_scope(v_ship.responsible_mts_unit_id);
+    elsif not exists (select 1 from private.my_scope() where is_global) then
+      raise exception 'out_of_scope' using errcode = '42501';
+    end if;
   end if;
 
   perform private.set_change_context(v_reason);

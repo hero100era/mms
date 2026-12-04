@@ -44,7 +44,7 @@ export async function startAcceptanceEnvironment(): Promise<void> {
   // 2. Query and verify PostgREST binary version
   let pgrstInfo = checkPostgrestBinaryVersion()
   if (!pgrstInfo.matchesBaseline) {
-    console.error(`ERROR: PostgREST 16.5 is required by R8.6 baseline, found "${pgrstInfo.version}".`)
+    console.error(`ERROR: PostgREST 16.5 or 16.6 is required by R8.6 baseline, found "${pgrstInfo.version}".`)
     process.exit(1)
   }
 
@@ -57,8 +57,8 @@ export async function startAcceptanceEnvironment(): Promise<void> {
     if (matchHeader) {
       runningPgrstVer = matchHeader[1]!
       let [rMaj, rMin] = runningPgrstVer.split('.').map(Number)
-      if (rMaj !== 16 || rMin !== 5) {
-        console.error(`ERROR: Running PostgREST server version is ${runningPgrstVer}, expected 16.5.`)
+      if (rMaj !== 16 || (rMin !== 5 && rMin !== 6)) {
+        console.error(`ERROR: Running PostgREST server version is ${runningPgrstVer}, expected 16.5 or 16.6.`)
         process.exit(1)
       }
     }

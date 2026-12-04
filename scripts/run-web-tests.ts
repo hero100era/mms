@@ -1,6 +1,9 @@
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { runRemixTest } from 'remix/test/cli'
+import { probePostgrest } from '../db/scripts/lib.ts'
+import { startAcceptanceEnvironment } from './testenv-start.ts'
+import { stopPostgrestDaemon } from './testenv-stop.ts'
 
 const webDir = path.resolve(import.meta.dirname, '..', 'apps', 'web')
 
@@ -105,39 +108,67 @@ if (unitOnly) {
   process.exit(unitCode)
 }
 
+const UNIT_FILE_SET = new Set(UNIT_FILES)
+
+async function ensurePostgrestForTests(): Promise<() => void> {
+  let pgrstUrl = process.env.MMS_PGRST_URL ?? 'http://127.0.0.1:3001'
+  let probe = await probePostgrest(pgrstUrl, 1500)
+  if (probe.alive) {
+    return () => {}
+  }
+  await startAcceptanceEnvironment()
+  return () => {
+    stopPostgrestDaemon()
+  }
+}
+
 if (customFiles) {
-  let code = await runRemixTest({
+  let needsDb = customFiles.some((file) => !UNIT_FILE_SET.has(file.replace(/^\.\//, '')))
+  let cleanup = needsDb ? await ensurePostgrestForTests() : () => {}
+  let exitCode = 1
+  try {
+    exitCode = await runRemixTest({
+      cwd: webDir,
+      pool: 'threads',
+      concurrency: 1,
+      only,
+      glob: { test: customFiles },
+    })
+  } finally {
+    cleanup()
+  }
+  process.exit(exitCode)
+}
+
+let cleanup = await ensurePostgrestForTests()
+let exitCode = 1
+try {
+  console.log(`[phase 1/2] Running ${PARALLEL_SAFE_FILES.length} isolated suites (concurrency=${parallelConcurrency}, pool=threads)`)
+  let parallelCode = await runRemixTest({
+    cwd: webDir,
+    pool: 'threads',
+    concurrency: parallelConcurrency,
+    only,
+    glob: {
+      test: PARALLEL_SAFE_FILES,
+      exclude: ['node_modules/**'],
+    },
+  })
+
+  console.log('\n[phase 2/2] Running shared-state suites serially (concurrency=1, pool=threads)')
+  let serialCode = await runRemixTest({
     cwd: webDir,
     pool: 'threads',
     concurrency: 1,
     only,
-    glob: { test: customFiles },
+    glob: {
+      test: ['**/*.test{,.e2e,.browser}.{ts,tsx}'],
+      exclude: ['node_modules/**', ...PARALLEL_SAFE_FILES],
+    },
   })
-  process.exit(code)
+
+  exitCode = parallelCode !== 0 || serialCode !== 0 ? 1 : 0
+} finally {
+  cleanup()
 }
-
-console.log(`[phase 1/2] Running ${PARALLEL_SAFE_FILES.length} isolated suites (concurrency=${parallelConcurrency}, pool=threads)`)
-let parallelCode = await runRemixTest({
-  cwd: webDir,
-  pool: 'threads',
-  concurrency: parallelConcurrency,
-  only,
-  glob: {
-    test: PARALLEL_SAFE_FILES,
-    exclude: ['node_modules/**'],
-  },
-})
-
-console.log('\n[phase 2/2] Running shared-state suites serially (concurrency=1, pool=threads)')
-let serialCode = await runRemixTest({
-  cwd: webDir,
-  pool: 'threads',
-  concurrency: 1,
-  only,
-  glob: {
-    test: ['**/*.test{,.e2e,.browser}.{ts,tsx}'],
-    exclude: ['node_modules/**', ...PARALLEL_SAFE_FILES],
-  },
-})
-
-process.exit(parallelCode !== 0 || serialCode !== 0 ? 1 : 0)
+process.exit(exitCode)

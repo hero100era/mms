@@ -193,7 +193,10 @@ select v.action_code, v.description
     ('survey.conclude', 'Survey conclusion (R9 reserved code)'),
     ('audit_trail.conclude', 'Audit conclusion (R9 reserved code)'),
     ('qualification.approve', 'Qualification approval (R9 reserved code)'),
-    ('financial.approval', 'Financial approval (R9 reserved code)')
+    ('financial.approval', 'Financial approval (R9 reserved code)'),
+    ('iam.assignment.grant', 'Privilege administration: grant a persistent role assignment'),
+    ('org.coverage.set', 'Scope administration: grant organisational unit coverage'),
+    ('org.coverage.end', 'Scope administration: end organisational unit coverage')
   ) as v(action_code, description)
  where not exists (
    select 1 from iam.break_glass_forbidden_action f where f.action_code = v.action_code

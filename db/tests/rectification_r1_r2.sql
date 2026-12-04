@@ -3,7 +3,7 @@
 begin;
 set search_path = extensions, public;
 
-select plan(25);
+select plan(28);
 
 \i db/fixtures/org.sql
 
@@ -56,6 +56,18 @@ select ok(
 select ok(
   not has_function_privilege('int_compliance', 'api.document_version_promote(uuid, text)', 'EXECUTE'),
   'int_compliance holds no EXECUTE on api.document_version_promote'
+);
+select ok(
+  not has_function_privilege('int_auditor', 'api.document_version_promote(uuid, text)', 'EXECUTE'),
+  'int_auditor holds no EXECUTE on api.document_version_promote'
+);
+select ok(
+  not has_function_privilege('int_hr', 'api.document_version_promote(uuid, text)', 'EXECUTE'),
+  'int_hr holds no EXECUTE on api.document_version_promote'
+);
+select ok(
+  not has_function_privilege('int_finance', 'api.document_version_promote(uuid, text)', 'EXECUTE'),
+  'int_finance holds no EXECUTE on api.document_version_promote'
 );
 -- document_create_version rejects int_viewer/int_compliance in its body, so the
 -- grant could never be exercised. ext_user keeps it (it passes the

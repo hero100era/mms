@@ -325,6 +325,7 @@ begin
   if p_user_id = private.uid() then
     raise exception 'cannot_grant_self' using errcode = '42501';
   end if;
+  perform private.assert_not_break_glass('iam.assignment.grant');
   perform private.assert_role_eligible(p_user_id, p_db_role);
   perform private.set_change_context(p_reason);
 

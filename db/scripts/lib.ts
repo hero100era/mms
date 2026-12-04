@@ -409,6 +409,8 @@ export function getPostgrestPidFile(): string {
   )
 }
 
+export const APPROVED_POSTGREST_VERSIONS = ['16.5', '16.6'] as const
+
 export function checkPostgrestBinaryVersion(): {
   version: string
   major: number
@@ -424,7 +426,7 @@ export function checkPostgrestBinaryVersion(): {
     version: output || 'unknown',
     major,
     minor,
-    matchesBaseline: major === 16 && minor === 5,
+    matchesBaseline: major === 16 && (minor === 5 || minor === 6),
   }
 }
 

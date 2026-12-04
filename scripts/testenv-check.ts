@@ -125,10 +125,10 @@ export async function runTestenvCheck(options: { databaseUrl?: string; pgrstUrl?
   results.push({
     name: 'PostgREST binary version',
     passed: pgrstVersionPassed,
-    detail: pgrstInfo.major > 0 ? `PostgREST ${pgrstInfo.major}.${pgrstInfo.minor} (baseline 16.5)` : 'not found / invalid',
+    detail: pgrstInfo.major > 0 ? `PostgREST ${pgrstInfo.major}.${pgrstInfo.minor} (baseline 16.5; approved: 16.5, 16.6)` : 'not found / invalid',
     error: pgrstVersionPassed
       ? undefined
-      : `ERROR: PostgREST 16.5 is required by R8.6 baseline, found "${pgrstInfo.version}".`,
+      : `ERROR: PostgREST 16.5 or 16.6 is required by R8.6 baseline, found "${pgrstInfo.version}".`,
   })
 
   // 6. PostgREST reachability

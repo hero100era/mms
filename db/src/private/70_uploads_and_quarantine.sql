@@ -76,7 +76,10 @@ begin
       btrim(p_promoted_path) = ''
       or p_promoted_path like 'quarantine/%'
       or position('..' in p_promoted_path) > 0
-      or p_promoted_path !~ '^[a-zA-Z0-9._/-]+$'
+      or p_promoted_path !~ '^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)+$'
+      or left(p_promoted_path, length('documents/' || v_doc.entity_type || '/' || v_doc.entity_id::text || '/'))
+         <> ('documents/' || v_doc.entity_type || '/' || v_doc.entity_id::text || '/')
+      or length(p_promoted_path) <= length('documents/' || v_doc.entity_type || '/' || v_doc.entity_id::text || '/')
     ) then
       raise exception 'invalid_promoted_path' using errcode = '22023';
     end if;
@@ -537,6 +540,17 @@ begin
       end if;
     else
       raise exception 'unsupported_entity_type: %', p_entity_type using errcode = '22023';
+    end if;
+    -- SEC-06 mitigation: bound concurrent unexpired prepared uploads per user
+    -- to limit quarantine storage abuse via direct-to-storage SAS tokens.
+    if (
+      select count(*)
+        from core.upload u
+       where u.created_by = v_actor
+         and u.upload_state = 'prepared'
+         and u.expires_at > now()
+    ) >= 20 then
+      raise exception 'too_many_pending_uploads' using errcode = '54000';
     end if;
   else
     v_actor := coalesce(p_created_by, private.uid());

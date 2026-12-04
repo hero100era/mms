@@ -7,7 +7,7 @@ set search_path = extensions, public;
 -- worth having only if it is dormant until someone says why, grants exactly one
 -- bounded sysadmin window, cannot approve business records, and leaves a record that
 -- survives the incident. Each assertion below is one of those guarantees.
-select plan(43);
+select plan(46);
 
 \i db/fixtures/org.sql
 
@@ -210,7 +210,8 @@ select is(
   private.audit_source(), 'break_glass',
   'actions taken inside the window are attributed to break-glass, not to the web tier');
 
--- 4. Break-glass authority stops at administration: no business approval.
+-- 4. Break-glass authority stops at administration: no business approval,
+--    and no persistent manual role grants or org coverage changes (SEC-01).
 select throws_ok(
   $$select api.staff_position_set(
       'e1000000-0000-0000-0000-000000000004', 'managers',
@@ -218,6 +219,28 @@ select throws_ok(
       'position set under break-glass authority')$$,
   '42501', 'break_glass_forbidden_operation',
   'a break-glass account cannot make a staffing decision (ADR-0022 explicit matrix)');
+
+select throws_ok(
+  $$select api.role_assignment_grant(
+      'e1000000-0000-0000-0000-000000000003', 'int_sysadmin', 'global', null,
+      'persistent grant under break-glass')$$,
+  '42501', 'break_glass_forbidden_operation',
+  'a break-glass session cannot grant persistent manual role assignments');
+
+select throws_ok(
+  $$select api.org_coverage_set(
+      (select id from core.org_unit where code = 'CN-EAST-RO'),
+      (select id from core.org_unit where code = 'CN-SOUTH-RO'),
+      'coverage grant under break-glass')$$,
+  '42501', 'break_glass_forbidden_operation',
+  'a break-glass session cannot grant organisational unit coverage');
+
+select throws_ok(
+  $$select api.org_coverage_end(
+      'e1000000-0000-0000-0000-000000000999'::uuid,
+      'coverage end under break-glass')$$,
+  '42501', 'break_glass_forbidden_operation',
+  'a break-glass session cannot end organisational unit coverage');
 
 select is(
   (select count(*) from iam.role_assignment
