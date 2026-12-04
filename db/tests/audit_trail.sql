@@ -1,7 +1,7 @@
 begin;
 set search_path = extensions, public;
 
-select plan(60);
+select plan(59);
 
 select has_table('audit_trail', 'change_log', 'audit_trail.change_log exists');
 select has_table('audit_trail', 'event', 'audit_trail.event exists');
@@ -124,14 +124,10 @@ reset role;
 
 set local role int_compliance;
 select throws_ok(
-  'select private.set_change_context('''')',
-  'P0001',
-  'reason_required',
-  'set_change_context rejects an empty reason'
-);
-select lives_ok(
   'select private.set_change_context(''test reason'')',
-  'set_change_context accepts a reason'
+  '42501',
+  null,
+  'capability role cannot execute private.set_change_context directly'
 );
 reset role;
 

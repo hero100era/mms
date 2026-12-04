@@ -73,7 +73,7 @@ select set_config('request.jwt.claims', jsonb_build_object(
 
 select throws_ok(
   $$select private.pre_request()$$,
-  'PT401', 'session_invalid',
+  'PT401', 'break_glass_expired',
   'a dormant break-glass session is refused by the pre-request gate');
 
 select is(
@@ -156,11 +156,13 @@ select is(
   1::bigint, 'a repeat activation leaves exactly one assignment');
 
 -- Self-grant is allowed only in this shape: the I7 exception is narrow.
+set local role int_sysadmin;
 select throws_ok(
   $$select api.role_assignment_grant(
       'e1000000-0000-0000-0000-000000000001', 'int_sysadmin', 'global', null, 'self grant attempt')$$,
   '42501', 'cannot_grant_self',
   'the ordinary grant path still refuses a self-grant');
+reset role;
 
 -- 3. Expiry is enforced by the request gate, not by a sweeper.
 -- The lower bound moves back too: the live row starts at the activation instant,
@@ -171,7 +173,7 @@ update iam.role_assignment
 
 select throws_ok(
   $$select private.pre_request()$$,
-  'PT401', 'session_invalid',
+  'PT401', 'break_glass_expired',
   'after the window closes the next request is refused');
 
 update iam.role_assignment
@@ -220,6 +222,7 @@ select throws_ok(
   '42501', 'break_glass_forbidden_operation',
   'a break-glass account cannot make a staffing decision (ADR-0022 explicit matrix)');
 
+set local role int_sysadmin;
 select throws_ok(
   $$select api.role_assignment_grant(
       'e1000000-0000-0000-0000-000000000003', 'int_sysadmin', 'global', null,
@@ -227,6 +230,7 @@ select throws_ok(
   '42501', 'break_glass_forbidden_operation',
   'a break-glass session cannot grant persistent manual role assignments');
 
+set local role int_sysadmin;
 select throws_ok(
   $$select api.org_coverage_set(
       (select id from core.org_unit where code = 'CN-EAST-RO'),
@@ -241,6 +245,7 @@ select throws_ok(
       'coverage end under break-glass')$$,
   '42501', 'break_glass_forbidden_operation',
   'a break-glass session cannot end organisational unit coverage');
+reset role;
 
 select is(
   (select count(*) from iam.role_assignment
@@ -397,8 +402,8 @@ select ok(
 select ok(
   has_schema_privilege('mms_emergency', 'api', 'usage')
   and has_schema_privilege('mms_emergency', 'private', 'usage')
-  and has_function_privilege('mms_emergency', 'api.emergency_suspend_user(uuid, text)', 'execute')
-  and has_function_privilege('mms_emergency', 'api.emergency_revoke_sessions(uuid, text)', 'execute'),
+  and has_function_privilege('mms_emergency', 'api.emergency_suspend_user(uuid, text, text)', 'execute')
+  and has_function_privilege('mms_emergency', 'api.emergency_revoke_sessions(uuid, text, text)', 'execute'),
   'mms_emergency has schema USAGE on api/private and may execute the fixed runbook functions');
 
 rollback;

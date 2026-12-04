@@ -29,8 +29,9 @@ select is(
 );
 
 -- 2. Setup test principals
-insert into party.organization (id, name, org_type, status) values
-  ('b0000000-0000-0000-0000-000000000001', 'Acme Shipping Ltd', 'company', 'active');
+insert into party.organization (id, name, org_type, status, responsible_office_unit_id)
+select 'b0000000-0000-0000-0000-000000000001', 'Acme Shipping Ltd', 'company', 'active', id
+  from core.org_unit where code = 'SHA';
 
 insert into iam.app_user (id, kind, display_name, entra_tenant_id, entra_object_id, email, status) values
   ('b0000000-0000-0000-0000-000000000010', 'internal', 'Alice HR', '11111111-1111-1111-1111-111111111111', 'b0000000-1111-1111-1111-111111111111', 'alice.hr@mms.example.com', 'active'),

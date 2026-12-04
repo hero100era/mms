@@ -1,6 +1,8 @@
 begin;
 set search_path = extensions, public;
 
+\i db/fixtures/org.sql
+
 insert into auth.config (singleton, entra_tenant_id)
 values (true, 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
 on conflict (singleton) do update set entra_tenant_id = excluded.entra_tenant_id;
@@ -10,18 +12,25 @@ values
   ('11111111-1111-1111-1111-111111111111', 'internal', 'Actor',
    'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'active'),
   ('22222222-2222-2222-2222-222222222222', 'internal', 'Other',
-   'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'cccccccc-cccc-cccc-cccc-cccccccccccc', 'active');
+   'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'cccccccc-cccc-cccc-cccc-cccccccccccc', 'active'),
+  ('eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', 'internal', 'Scoped Coordinator',
+   'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', 'active');
 
-insert into iam.app_user (id, kind, display_name, email, status)
+insert into iam.app_user (id, kind, display_name, email, status, created_by)
 values
-  ('33333333-3333-3333-3333-333333333333', 'external', 'External', 'external@example.com', 'active'),
-  ('44444444-4444-4444-4444-444444444444', 'external', 'Invitee', 'invitee@example.com', 'invited');
+  ('33333333-3333-3333-3333-333333333333', 'external', 'External', 'external@example.com', 'active', null),
+  ('44444444-4444-4444-4444-444444444444', 'external', 'Invitee', 'invitee@example.com', 'invited',
+   '22222222-2222-2222-2222-222222222222');
 
 insert into iam.role_assignment (user_id, db_role, scope_type, source, granted_by, grant_reason)
 values ('11111111-1111-1111-1111-111111111111', 'int_coordinator', 'global', 'manual',
         '22222222-2222-2222-2222-222222222222', 'test');
+insert into iam.role_assignment (user_id, db_role, scope_type, scope_unit_id, source, granted_by, grant_reason)
+select 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', 'int_coordinator', 'unit', id, 'manual',
+       '22222222-2222-2222-2222-222222222222', 'test scoped coordinator'
+  from core.org_unit where code = 'SHA';
 
-select plan(85);
+select plan(86);
 
 select has_table('auth', 'config', 'auth.config exists');
 
@@ -103,6 +112,8 @@ select throws_ok(
 
 select auth.session_create('11111111-1111-1111-1111-111111111111', 'entra', 'int_coordinator',
   '127.0.0.1', 'test') ->> 'session_id' as actor_sid \gset
+select auth.session_create('eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', 'entra', 'int_coordinator',
+  '127.0.0.1', 'test') ->> 'session_id' as scoped_actor_sid \gset
 
 select auth.session_create('33333333-3333-3333-3333-333333333333', 'pwd', 'ext_user',
   '127.0.0.1', 'test') ->> 'session_id' as external_sid \gset
@@ -118,6 +129,11 @@ select throws_ok(
   format('select auth.token_issue(%L, %L, %L)',
     '44444444-4444-4444-4444-444444444444', 'invite', :'external_sid'),
   '42501', 'insufficient_authority', 'a non-coordinator cannot invite');
+
+select throws_ok(
+  format('select auth.token_issue(%L, %L, %L)',
+    '44444444-4444-4444-4444-444444444444', 'invite', :'scoped_actor_sid'),
+  '42501', 'out_of_scope', 'a unit-scoped coordinator cannot invite an unrelated user');
 
 select auth.token_issue('44444444-4444-4444-4444-444444444444', 'invite',
   :'actor_sid'::uuid) as invite \gset
@@ -267,6 +283,13 @@ select is(
   1::bigint, 'auth.identity.unlinked event is recorded on unlink');
 
 -- Card I-09: Password Reset, Logout, and Session Management
+select count(*) as reset_events_before
+  from audit_trail.event
+ where event_type = 'auth.password.reset_requested'
+   and outcome = 'success'
+   and subject_id = '33333333-3333-3333-3333-333333333333'
+\gset
+
 select auth.request_password_reset('external@example.com', '192.168.1.1'::inet);
 
 select is(
@@ -289,7 +312,7 @@ select is(
     where event_type = 'auth.password.reset_requested'
       and outcome = 'success'
       and subject_id = '33333333-3333-3333-3333-333333333333'),
-  1::bigint, 'auth.password.reset_requested event recorded');
+  (:'reset_events_before'::bigint + 1), 'password reset records one additional request event');
 
 select auth.request_password_reset('nonexistent@example.com', '192.168.1.1'::inet);
 
@@ -601,7 +624,3 @@ select is(
     array['MMS.User']
   ) ->> 'status'),
   'deactivated', 'resolve_entra keeps deactivated user status terminal');
-
-
-
-

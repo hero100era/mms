@@ -73,12 +73,12 @@ select ok(
 -- grant could never be exercised. ext_user keeps it (it passes the
 -- org-membership branch for its own organisation).
 select ok(
-  not has_function_privilege('int_viewer', 'api.document_create_version(text, uuid, text, text, text, text, bigint, bytea, text)', 'EXECUTE')
-  and not has_function_privilege('int_compliance', 'api.document_create_version(text, uuid, text, text, text, text, bigint, bytea, text)', 'EXECUTE'),
+  not has_function_privilege('int_viewer', 'api.document_create_version(text, uuid, text, text, text, text, bigint, bytea, text, uuid)', 'EXECUTE')
+  and not has_function_privilege('int_compliance', 'api.document_create_version(text, uuid, text, text, text, text, bigint, bytea, text, uuid)', 'EXECUTE'),
   'viewer and compliance hold no EXECUTE on api.document_create_version'
 );
 select ok(
-  has_function_privilege('ext_user', 'api.document_create_version(text, uuid, text, text, text, text, bigint, bytea, text)', 'EXECUTE'),
+  has_function_privilege('ext_user', 'api.document_create_version(text, uuid, text, text, text, text, bigint, bytea, text, uuid)', 'EXECUTE'),
   'ext_user still holds EXECUTE on api.document_create_version'
 );
 select ok(
@@ -144,6 +144,15 @@ select set_config('request.jwt.claims', json_build_object(
   'role', 'ext_user',
   'sid', 'f1111111-0000-0000-0000-000000000099'
 )::text, true);
+
+insert into core.upload (
+  id, entity_type, entity_id, doc_type, file_name, mime_type, byte_size, sha256,
+  quarantine_path, upload_state, expires_at, finalize_lease_expires_at, created_by
+)
+values
+  ('f1111111-0000-0000-0000-000000000101', 'survey_request', 'f1111111-0000-0000-0000-000000000020', 'specification', 'v1.pdf', 'application/pdf', 1024, decode(repeat('ab', 32), 'hex'), 'quarantine/r1r2/v1.pdf', 'finalizing', now() + interval '1 hour', now() + interval '15 minutes', 'f1111111-0000-0000-0000-000000000031'),
+  ('f1111111-0000-0000-0000-000000000102', 'survey_request', 'f1111111-0000-0000-0000-000000000020', 'specification', 'v2.pdf', 'application/pdf', 2048, decode(repeat('cd', 32), 'hex'), 'quarantine/r1r2/v2.pdf', 'finalizing', now() + interval '1 hour', now() + interval '15 minutes', 'f1111111-0000-0000-0000-000000000031'),
+  ('f1111111-0000-0000-0000-000000000103', 'survey_request', 'f1111111-0000-0000-0000-000000000020', 'report', 'r1.pdf', 'application/pdf', 512, decode(repeat('ef', 32), 'hex'), 'quarantine/r1r2/r1.pdf', 'finalizing', now() + interval '1 hour', now() + interval '15 minutes', 'f1111111-0000-0000-0000-000000000031');
 
 select lives_ok(
   $$ select api.document_create_version(

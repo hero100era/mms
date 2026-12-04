@@ -76,7 +76,7 @@ select lives_ok(
 
 -- 4. An ordinary caller is unaffected by the matrix.
 select set_config('request.jwt.claims', jsonb_build_object(
-  'sub', 'f2222222-0000-0000-0000-000000000001',
+  'sub', '00000000-0000-4000-8000-000000000113',
   'role', 'int_sysadmin'
 )::text, false);
 select lives_ok(

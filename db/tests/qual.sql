@@ -9,6 +9,18 @@ select plan(11);
 
 \i db/fixtures/org.sql
 
+create function api._test_assert_authority(p_action_code text, p_amount numeric default null)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  perform * from private.assert_authority(p_action_code, p_amount);
+end;
+$$;
+grant execute on function api._test_assert_authority(text, numeric) to int_surveyor, ext_user;
+
 insert into iam.app_user (id, kind, display_name, email, entra_tenant_id, entra_object_id, status) values
   ('a6000000-0000-0000-0000-000000000001','internal','Qualified Surveyor','qualified.surveyor@mms.example.com','11111111-1111-1111-1111-111111111111','a6000000-1111-1111-1111-111111111111','active'),
   ('a6000000-0000-0000-0000-000000000002','internal','Unqualified Surveyor','unqualified.surveyor@mms.example.com','11111111-1111-1111-1111-111111111111','a6000000-2222-2222-2222-222222222222','active'),
@@ -48,6 +60,12 @@ values
   ('a6000000-0000-0000-0000-000000000004', 'internal', 'int_surveyor', 'global', 'manual', 'a6000000-0000-0000-0000-000000000005', 'test grant'),
   ('a6000000-0000-0000-0000-000000000005', 'internal', 'int_hr', 'global', 'manual', 'a6000000-0000-0000-0000-000000000001', 'test grant');
 
+insert into iam.authority_rule
+  (action_code, db_role, job_family, min_grade, requires_qualification)
+values
+  ('qual.grant', 'int_hr', 'hr', 1, false),
+  ('qual.revoke', 'int_hr', 'hr', 1, false);
+
 -- HR grants the release qualification to two of the surveyors, grants expired to one, revoked to one.
 set role int_hr;
 select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000005', 'role', 'int_hr')::text, true);
@@ -68,23 +86,22 @@ update qual.staff_qualification set revoked_at = now(), revoked_by = 'a6000000-0
 set role int_surveyor;
 select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000002', 'role', 'int_surveyor')::text, true);
 select throws_ok(
-  $$select private.assert_authority('survey.report.release')$$,
+  $$select api._test_assert_authority('survey.report.release', null)$$,
   '42501', 'insufficient_authority',
   'a surveyor without the qualification is refused with insufficient_authority'
 );
 
 -- 2. The qualified surveyor is accepted.
 select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000001', 'role', 'int_surveyor')::text, true);
-select is(
-  (select count(*) from private.assert_authority('survey.report.release')),
-  1::bigint,
+select lives_ok(
+  $$select api._test_assert_authority('survey.report.release', null)$$,
   'a surveyor with the live qualification is accepted'
 );
 
 -- 3. The expired qualification does not satisfy the rule.
 select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000003', 'role', 'int_surveyor')::text, true);
 select throws_ok(
-  $$select private.assert_authority('survey.report.release')$$,
+  $$select api._test_assert_authority('survey.report.release', null)$$,
   '42501', 'insufficient_authority',
   'an expired qualification does not satisfy the rule'
 );
@@ -92,7 +109,7 @@ select throws_ok(
 -- 4. A qualification revoked before the call does not satisfy the rule.
 select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000004', 'role', 'int_surveyor')::text, true);
 select throws_ok(
-  $$select private.assert_authority('survey.report.release')$$,
+  $$select api._test_assert_authority('survey.report.release', null)$$,
   '42501', 'insufficient_authority',
   'a revoked qualification does not satisfy the rule'
 );
@@ -115,7 +132,7 @@ select lives_ok(
 reset role;
 select set_config('request.jwt.claims', '', true);
 select throws_ok(
-  $$select private.assert_authority('survey.report.release')$$,
+  $$select api._test_assert_authority('survey.report.release', null)$$,
   '42501', 'insufficient_authority',
   'an anonymous caller is refused'
 );
@@ -125,7 +142,7 @@ select throws_ok(
 set role int_surveyor;
 select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000001', 'role', 'int_surveyor')::text, true);
 select throws_ok(
-  $$select private.assert_authority('survey.report.countersign')$$,
+  $$select api._test_assert_authority('survey.report.countersign', null)$$,
   '42501', 'insufficient_authority',
   'the release qualification does not satisfy the countersign rule'
 );
@@ -134,7 +151,7 @@ select throws_ok(
 select set_config('request.jwt.claims', json_build_object('sub', 'a0000000-0000-0000-0000-000000000001', 'role', 'ext_user')::text, true);
 reset role;
 select throws_ok(
-  $$select private.assert_authority('survey.report.release')$$,
+  $$select api._test_assert_authority('survey.report.release', null)$$,
   '42501', 'insufficient_authority',
   'an external user is refused'
 );

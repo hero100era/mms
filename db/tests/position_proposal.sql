@@ -101,13 +101,18 @@ select throws_ok(
   'a surveyor cannot stage a proposal'
 );
 select set_config('request.jwt.claims', json_build_object('sub','a5000000-0000-0000-0000-000000000001','role','int_hr')::text, true);
+set role worker;
+select set_config('request.jwt.claims', '', true);
 select throws_ok(
   $$select private.position_proposal_record('a5000000-0000-0000-0000-000000000099','x',null,null)$$,
   'P0001', 'internal_user_not_found',
   'an unknown person cannot be proposed'
 );
+reset role;
 
 -- 5. Confirmation goes through the ordinary position path and needs real values.
+select set_config('request.jwt.claims', json_build_object('sub','a5000000-0000-0000-0000-000000000001','role','int_hr')::text, true);
+set local role int_hr;
 select throws_ok(
   format('select api.position_proposal_confirm(%L, null, null, null, %L)',
     (select id from iam.position_proposal where user_id = 'a5000000-0000-0000-0000-000000000003'), ''),
@@ -184,6 +189,7 @@ select throws_ok(
   '22023', 'position_proposal_already_decided',
   'a rejected proposal cannot be rejected twice'
 );
+reset role;
 
 -- 7. Both decisions leave an audit trail naming the person.
 select is(

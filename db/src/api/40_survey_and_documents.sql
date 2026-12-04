@@ -1488,6 +1488,8 @@ begin
       perform private.assert_in_scope(v_ship.responsible_office_unit_id);
     elsif v_ship.responsible_mts_unit_id is not null then
       perform private.assert_in_scope(v_ship.responsible_mts_unit_id);
+    elsif not exists (select 1 from private.my_scope() where is_global) then
+      raise exception 'out_of_scope' using errcode = '42501';
     end if;
   end if;
 
@@ -1605,6 +1607,8 @@ begin
       perform private.assert_in_scope(v_ship.responsible_office_unit_id);
     elsif v_ship.responsible_mts_unit_id is not null then
       perform private.assert_in_scope(v_ship.responsible_mts_unit_id);
+    elsif not exists (select 1 from private.my_scope() where is_global) then
+      raise exception 'out_of_scope' using errcode = '42501';
     end if;
   end if;
 
@@ -2062,6 +2066,8 @@ begin
       perform private.assert_in_scope(v_ship.responsible_office_unit_id);
     elsif v_ship.responsible_mts_unit_id is not null then
       perform private.assert_in_scope(v_ship.responsible_mts_unit_id);
+    elsif not exists (select 1 from private.my_scope() where is_global) then
+      raise exception 'out_of_scope' using errcode = '42501';
     end if;
   end if;
 
@@ -2111,5 +2117,4 @@ grant execute on function api.ship_create(text, text, text, text, text, text, te
 revoke all on function api.ship_set_responsible_office(uuid, uuid, text) from public;
 grant execute on function api.ship_set_responsible_office(uuid, uuid, text) to
   int_surveyor, int_auditor, int_coordinator, int_manager;
-
 

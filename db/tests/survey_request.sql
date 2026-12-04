@@ -1,7 +1,7 @@
 begin;
 set search_path = extensions, public;
 
-select plan(140);
+select plan(143);
 
 \i db/fixtures/org.sql
 delete from survey.survey_request;
@@ -10,6 +10,10 @@ delete from survey.survey_request;
 insert into party.organization (id, name, org_type, status) values
   ('c0000000-0000-0000-0000-000000000001', 'Acme Shipping Line', 'company', 'active'),
   ('c0000000-0000-0000-0000-000000000002', 'Bravo Tankers Corp', 'company', 'active');
+update party.organization
+   set responsible_office_unit_id = (select id from core.org_unit where code = 'SHA')
+ where id in ('c0000000-0000-0000-0000-000000000001',
+              'c0000000-0000-0000-0000-000000000002');
 
 -- 2. Setup Test Fleet
 insert into fleet.ship (id, imo_number, name, type_iacs, type_mms, flag_code, gross_tonnage, build_year, status) values
@@ -307,6 +311,51 @@ select is(
   'survey.request.created event recorded'
 );
 
+reset role;
+select _set_context('c0000000-0000-0000-0000-000000000042', 'int_coordinator');
+set local role int_coordinator;
+
+select throws_ok(
+  $$ select api.ship_certificate_create('c0000000-0000-0000-0000-000000000010', 'CL', current_date) $$,
+  '42501', 'out_of_scope',
+  'Unit-scoped coordinator cannot issue a certificate for an unassigned vessel (SEC-02)'
+);
+
+select throws_ok(
+  $$ select api.ship_survey_audit_create('c0000000-0000-0000-0000-000000000010', current_date, 'Shenzhen') $$,
+  '42501', 'out_of_scope',
+  'Unit-scoped coordinator cannot record a survey for an unassigned vessel (SEC-02)'
+);
+
+select throws_ok(
+  $$ select api.ship_set_responsible_office('c0000000-0000-0000-0000-000000000010', _unit('SZX'), 'Unauthorized assignment') $$,
+  '42501', 'out_of_scope',
+  'Unit-scoped coordinator cannot assign an office to an unassigned vessel (SEC-02)'
+);
+
+reset role;
+select _set_context('c0000000-0000-0000-0000-000000000031', 'ext_user');
+
+insert into core.upload (
+  id, entity_type, entity_id, doc_type, file_name, mime_type, byte_size,
+  sha256, quarantine_path, upload_state, expires_at, finalize_lease_expires_at, created_by
+)
+select 'c0000000-0000-0000-0000-000000000070',
+       'survey_request',
+       (select id from api.survey_requests where ship_name = 'MV Acme Pioneer'),
+       'specification',
+       'spec_v1.pdf',
+       'application/pdf',
+       1048576,
+       decode('e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855', 'hex'),
+       'quarantine/spec_v1.pdf',
+       'finalizing',
+       now() + interval '1 hour',
+       now() + interval '15 minutes',
+       'c0000000-0000-0000-0000-000000000031';
+
+set local role ext_user;
+
 -- 7. Test Document Attachment
 select _set_test_id('doc_ver1', api.document_create_version(
   'survey_request',
@@ -317,7 +366,8 @@ select _set_test_id('doc_ver1', api.document_create_version(
   'application/pdf',
   1048576,
   decode('e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855', 'hex'),
-  'quarantine/spec_v1.pdf'
+  'quarantine/spec_v1.pdf',
+  'c0000000-0000-0000-0000-000000000070'
 ));
 
 select is(
@@ -385,10 +435,18 @@ select is(
 reset role;
 select set_config('request.jwt.claims', '', true);
 set local role worker;
+select private.claim_quarantine_scan(_get_test_id('doc_ver1'));
 select lives_ok(
   $$ select private.document_version_record_scan(
        _get_test_id('doc_ver1'), 'clean', 'clamav', null, null, '{}'::jsonb) $$,
   'The worker records a clean verdict for the version'
+);
+select private.upload_mark_verdict(
+  'c0000000-0000-0000-0000-000000000070',
+  'clean',
+  'clamav',
+  null,
+  _get_test_id('doc_ver1')
 );
 
 reset role;
@@ -1383,7 +1441,7 @@ select lives_ok(
          {"org_id": "c0000000-0000-0000-0000-000000000002", "party_role": "doc_company"}
        ]'::jsonb
      )) $$,
-  'Operational coordinator can register a vessel with multiple organization affiliations'
+     'Operational coordinator can register a vessel with multiple organization affiliations'
 );
 
 select is(
@@ -1507,9 +1565,9 @@ select lives_ok(
        _get_test_id('ship_reg_1'),
        'c0000000-0000-0000-0000-000000000001',
        null,
-       'Port of Antwerp',
-       'BE',
-       'BEANR',
+       'Unrecognized Port',
+       'ZZ',
+       'ZZUNKNOWN',
        now() + interval '4 days',
        now() + interval '6 days',
        array['CL-I'],
@@ -1632,7 +1690,10 @@ select lives_ok(
 );
 
 select lives_ok(
-  $$ select api.ship_survey_audit_create(_get_test_id('ship_mts_only'), current_date, 'Ningbo') $$,
+  $$ select api.ship_survey_audit_create(
+       _get_test_id('ship_mts_only'), current_date, 'Ningbo',
+       p_description => 'Survey recorded through MTS scope'
+     ) $$,
   'In-scope coordinator can record vessel survey/audit via MTS fallback'
 );
 
@@ -1699,6 +1760,7 @@ select lives_ok(
   'Abandoning a nonterminal upload frees a quota slot for api.upload_prepare (F-03)'
 );
 
+reset role;
 select is(
   (select count(*) from core.upload
     where created_by = 'c0000000-0000-0000-0000-000000000031'

@@ -3,6 +3,19 @@ set search_path = extensions, public;
 select plan(41);
 \i db/fixtures/org.sql
 
+create function api._test_assert_authority(p_action_code text, p_amount numeric default null)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  perform * from private.assert_authority(p_action_code, p_amount);
+end;
+$$;
+grant execute on function api._test_assert_authority(text, numeric)
+  to int_surveyor, int_compliance, int_finance, int_viewer;
+
 insert into iam.app_user (id, kind, display_name, entra_tenant_id, entra_object_id, status) values
   ('a0000000-0000-0000-0000-000000000001','internal','HR','11111111-1111-1111-1111-111111111111','a0000000-1111-1111-1111-111111111111','active'),
   ('a0000000-0000-0000-0000-000000000002','internal','Senior','11111111-1111-1111-1111-111111111111','a0000000-2222-2222-2222-222222222222','active'),
@@ -43,7 +56,9 @@ select api.staff_position_set('a0000000-0000-0000-0000-00000000000a','finance_di
 select api.staff_position_set('a0000000-0000-0000-0000-00000000000c','interns',(select id from core.org_unit where code='SHA'),'survey',null,now(),'test');
 
 select set_config('request.jwt.claims', json_build_object('sub','a0000000-0000-0000-0000-00000000000b','role','int_sysadmin')::text, true);
+set local role int_sysadmin;
 select api.role_assignment_grant('a0000000-0000-0000-0000-000000000002','int_surveyor','unit',(select id from core.org_unit where code='NGB'),'manual survives move');
+reset role;
 
 select is((select count(*) from iam.role_assignment where user_id='a0000000-0000-0000-0000-000000000002' and revoked_at is null), 3::bigint, 'senior has surveyor, viewer and manual assignment');
 select is((select count(*) from iam.role_assignment where user_id='a0000000-0000-0000-0000-000000000002' and db_role='int_surveyor' and revoked_at is null and scope_unit_id=(select id from core.org_unit where code='SHA')), 1::bigint, 'senior surveyor is station scoped');
@@ -86,9 +101,13 @@ select lives_ok($$select api.staff_position_set('a0000000-0000-0000-0000-0000000
 select throws_ok($$select api.staff_position_set('a0000000-0000-0000-0000-000000000001','hr_directors',(select id from core.org_unit where code='HO'),null,null,now(),'self')$$, '42501', 'cannot_set_own_position', 'HR cannot set own position');
 
 select set_config('request.jwt.claims', json_build_object('sub','a0000000-0000-0000-0000-00000000000b','role','int_sysadmin')::text, true);
+set local role int_sysadmin;
 select throws_ok($$select api.role_assignment_grant('a0000000-0000-0000-0000-00000000000b','int_viewer','global',null,'self')$$, '42501', 'cannot_grant_self', 'sysadmin cannot self grant');
+reset role;
 select throws_ok($$insert into iam.role_assignment (user_id,user_kind,db_role,scope_type,source,granted_by,grant_reason) values ('a0000000-0000-0000-0000-00000000000b','internal','int_viewer','global','manual','a0000000-0000-0000-0000-000000000001','bad')$$, '23514', null, 'sysadmin cannot hold business role');
+set local role int_sysadmin;
 select throws_ok($$select api.role_assignment_grant('a0000000-0000-0000-0000-00000000000c','int_surveyor','unit',(select id from core.org_unit where code='SHA'),'intern')$$, '42501', 'role_not_eligible', 'intern cannot receive manual surveyor');
+reset role;
 
 -- Intern with manual surveyor role fails assert_authority
 insert into iam.role_assignment (user_id,user_kind,db_role,scope_type,scope_unit_id,source,granted_by,grant_reason)
@@ -96,29 +115,29 @@ values ('a0000000-0000-0000-0000-00000000000c','internal','int_surveyor','unit',
 
 select set_config('request.jwt.claims', json_build_object('sub','a0000000-0000-0000-0000-00000000000c','role','int_surveyor')::text, true);
 set local role int_surveyor;
-select throws_ok($$select private.assert_authority('survey.report.release',null)$$, '42501', 'insufficient_authority', 'intern with manual surveyor fails assert_authority');
+select throws_ok($$select api._test_assert_authority('survey.report.release',null)$$, '42501', 'insufficient_authority', 'intern with manual surveyor fails assert_authority');
 reset role;
 
 select set_config('request.jwt.claims', json_build_object('sub','a0000000-0000-0000-0000-000000000008','role','int_surveyor')::text, true);
 set local role int_surveyor;
-select throws_ok($$select private.assert_authority('survey.report.release',null)$$, '42501', 'insufficient_authority', 'junior cannot release survey report');
+select throws_ok($$select api._test_assert_authority('survey.report.release',null)$$, '42501', 'insufficient_authority', 'junior cannot release survey report');
 reset role;
 
 select set_config('request.jwt.claims', json_build_object('sub','a0000000-0000-0000-0000-000000000007','role','int_compliance')::text, true);
 set local role int_compliance;
-select throws_ok($$select private.assert_authority('survey.report.release',null)$$, '42501', 'insufficient_authority', 'compliance cannot run survey transition');
+select throws_ok($$select api._test_assert_authority('survey.report.release',null)$$, '42501', 'insufficient_authority', 'compliance cannot run survey transition');
 reset role;
 
 select set_config('request.jwt.claims', json_build_object('sub','a0000000-0000-0000-0000-000000000009','role','int_finance')::text, true);
 set local role int_finance;
-select lives_ok($$select private.assert_authority('billing.credit_note.approve',9000)$$, 'finance grade 4 passes 9000');
-select throws_ok($$select private.assert_authority('billing.credit_note.approve',20000)$$, '42501', 'insufficient_authority', 'finance grade 4 fails 20000');
+select lives_ok($$select api._test_assert_authority('billing.credit_note.approve',9000)$$, 'finance grade 4 passes 9000');
+select throws_ok($$select api._test_assert_authority('billing.credit_note.approve',20000)$$, '42501', 'insufficient_authority', 'finance grade 4 fails 20000');
 select is((select count(*) from api.my_authorities() where action_code='billing.credit_note.approve'), 1::bigint, 'finance sees its authority');
 reset role;
 
 select set_config('request.jwt.claims', json_build_object('sub','a0000000-0000-0000-0000-00000000000a','role','int_finance')::text, true);
 set local role int_finance;
-select lives_ok($$select private.assert_authority('billing.credit_note.approve',20000)$$, 'finance grade 6 passes 20000');
+select lives_ok($$select api._test_assert_authority('billing.credit_note.approve',20000)$$, 'finance grade 6 passes 20000');
 reset role;
 
 select private.emit_event('authz.denied.insufficient_authority', 'denied', 'authority_rule', null, null, null, jsonb_build_object('action', 'survey.report.release'));
@@ -132,18 +151,22 @@ select is((select status from iam.app_user where id='a0000000-0000-0000-0000-000
 
 -- R3.3: assignable_roles centralized in database API
 select set_config('request.jwt.claims', json_build_object('sub','a0000000-0000-0000-0000-00000000000b','role','int_sysadmin')::text, true);
+set local role int_sysadmin;
 select is((select count(*) from api.assignable_roles()), 9::bigint, 'sysadmin retrieves all internal assignable roles');
 select is((select eligible from api.assignable_roles('a0000000-0000-0000-0000-00000000000c') where role_name = 'int_surveyor'), false, 'intern is not eligible for int_surveyor');
 select is((select eligible from api.assignable_roles('a0000000-0000-0000-0000-000000000003') where role_name = 'int_surveyor'), true, 'principal surveyor is eligible for int_surveyor');
+reset role;
 
 -- Non-sysadmin is denied from calling assignable_roles
 select set_config('request.jwt.claims', json_build_object('sub','a0000000-0000-0000-0000-000000000001','role','int_hr')::text, true);
-select throws_ok($$select * from api.assignable_roles()$$, '42501', 'insufficient_authority', 'non-sysadmin cannot call assignable_roles');
+set local role int_hr;
+select throws_ok($$select * from api.assignable_roles()$$, '42501', 'permission denied for function assignable_roles', 'non-sysadmin cannot call assignable_roles');
+reset role;
 
 -- R3.3 / Step 5: Proving title/grade alone does not grant regulated authority without active role
 select set_config('request.jwt.claims', json_build_object('sub','a0000000-0000-0000-0000-000000000003','role','int_viewer')::text, true);
 set local role int_viewer;
-select throws_ok($$select private.assert_authority('survey.report.release', null)$$, '42501', 'insufficient_authority', 'principal surveyor with int_viewer role cannot release survey report');
+select throws_ok($$select api._test_assert_authority('survey.report.release', null)$$, '42501', 'insufficient_authority', 'principal surveyor with int_viewer role cannot release survey report');
 reset role;
 
 select * from finish();

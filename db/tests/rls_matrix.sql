@@ -5,6 +5,18 @@ select plan(144);
 
 \i db/fixtures/org.sql
 
+create function api._test_assert_authority(p_action_code text, p_amount numeric default null)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  perform * from private.assert_authority(p_action_code, p_amount);
+end;
+$$;
+grant execute on function api._test_assert_authority(text, numeric) to int_viewer;
+
 -- 1. Structural checks
 select has_table('party', 'organization', 'party.organization exists');
 select has_view('api', 'organizations', 'api.organizations view exists');
@@ -46,6 +58,7 @@ insert into iam.app_user (id, kind, display_name, entra_tenant_id, entra_object_
   ('c0000000-0000-0000-0000-00000000000b', 'internal', 'Wendy Multi', '11111111-1111-1111-1111-111111111111', 'c0000000-9999-9999-9999-999999999999', 'wendy@mms.example.com', 'active'),
   ('c0000000-0000-0000-0000-00000000000c', 'internal', 'Frank AreaMgr', '11111111-1111-1111-1111-111111111111', 'c0000000-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'frank@mms.example.com', 'active'),
   ('c0000000-0000-0000-0000-00000000000d', 'internal', 'Paul Plan', '11111111-1111-1111-1111-111111111111', 'c0000000-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'paul@mms.example.com', 'active'),
+  ('c0000000-0000-0000-0000-00000000000e', 'internal', 'George Global Coordinator', '11111111-1111-1111-1111-111111111111', 'c0000000-eeee-eeee-eeee-eeeeeeeeeeee', 'george.coord@mms.example.com', 'active'),
   ('c0000000-0000-0000-0000-00000000000f', 'internal', 'Fiona Finance', '11111111-1111-1111-1111-111111111111', 'c0000000-ffff-ffff-ffff-ffffffffffff', 'fiona@mms.example.com', 'active');
 
 insert into iam.org_membership (id, user_id, org_id, member_role, granted_by, valid) values
@@ -120,6 +133,10 @@ select 'c0000000-0000-0000-0000-000000000006', 'int_surveyor', 'unit', u.id, 'ma
 insert into iam.role_assignment (user_id, db_role, scope_type, scope_unit_id, source, granted_by, grant_reason)
 select 'c0000000-0000-0000-0000-000000000007', 'int_coordinator', 'unit', u.id, 'manual', 'c0000000-0000-0000-0000-000000000003', 'init'
   from core.org_unit u where u.code = 'SHA';
+
+insert into iam.role_assignment (user_id, db_role, scope_type, source, granted_by, grant_reason)
+values ('c0000000-0000-0000-0000-00000000000e', 'int_coordinator', 'global', 'manual',
+        'c0000000-0000-0000-0000-000000000003', 'init');
 
 insert into iam.role_assignment (user_id, db_role, scope_type, scope_unit_id, source, granted_by, grant_reason)
 select 'c0000000-0000-0000-0000-00000000000a', 'int_viewer', 'unit', u.id, 'manual', 'c0000000-0000-0000-0000-000000000003', 'init'
@@ -287,7 +304,11 @@ begin
       v_uid := 'c0000000-0000-0000-0000-000000000005';
       v_role := 'int_surveyor';
     when 'int_coordinator' then
-      v_uid := 'c0000000-0000-0000-0000-000000000007';
+      if p_scope_type = 'global' then
+        v_uid := 'c0000000-0000-0000-0000-00000000000e';
+      else
+        v_uid := 'c0000000-0000-0000-0000-000000000007';
+      end if;
       v_role := 'int_coordinator';
     when 'int_manager' then
       if p_scope_type = 'parent_unit' then
@@ -674,7 +695,7 @@ select set_config('request.jwt.claims', jsonb_build_object('sub', 'c0000000-0000
 select is((select count(*) from private.my_position()), 0::bigint,
           'expired staff position yields 0 rows in private.my_position()');
 select throws_ok(
-  $$select private.assert_authority('survey.report.release', null)$$,
+  $$select api._test_assert_authority('survey.report.release', null)$$,
   '42501', 'insufficient_authority',
   'expired staff position denies exercising regulated authority'
 );

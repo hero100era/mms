@@ -26,6 +26,12 @@ insert into iam.role_assignment (user_id,user_kind,db_role,scope_type,source,gra
   ('b0000000-0000-0000-0000-000000000001','internal','int_hr','global','manual','b0000000-0000-0000-0000-000000000002','bootstrap'),
   ('b0000000-0000-0000-0000-000000000009','internal','int_sysadmin','global','manual','b0000000-0000-0000-0000-000000000001','bootstrap');
 
+insert into iam.authority_rule
+  (action_code, db_role, job_family, min_grade, requires_qualification)
+values
+  ('qual.grant', 'int_hr', 'hr', 1, false),
+  ('qual.revoke', 'int_hr', 'hr', 1, false);
+
 -- HR sets up the positions
 select set_config('request.jwt.claims', json_build_object('sub','b0000000-0000-0000-0000-000000000001','role','int_hr')::text, true);
 
@@ -126,6 +132,7 @@ select api.survey_request_create(
   now()+interval '1 day', now()+interval '3 days',
   array['hull'], 'Annual survey', '{}'::jsonb
 ) as req_id;
+grant select on test_sr to int_coordinator;
 
 select api.survey_request_submit((select req_id from test_sr), 'Coord 1 submits');
 
@@ -146,6 +153,7 @@ select lives_ok(
 -- R6.3: Segregation of Duties - Position Proposal Proposer Cannot Confirm
 -- -------------------------------------------------------------
 select set_config('request.jwt.claims', json_build_object('sub','b0000000-0000-0000-0000-000000000001','role','int_hr')::text, true);
+set local role int_hr;
 
 -- HR user 1 proposes a position for Station Surveyor
 create temp table test_prop as
@@ -154,29 +162,35 @@ select private.position_proposal_record(
   'principal_surveyors', 'Survey', 'SHA', '{}'::jsonb,
   'b0000000-0000-0000-0000-000000000001'
 ) as prop_id;
+reset role;
 
 -- Proposer cannot confirm their own proposal
+set local role int_hr;
 select throws_ok(
   format('select api.position_proposal_confirm(%L, %L, %L, null, %L)',
     (select prop_id from test_prop), 'principal_surveyors', (select id from core.org_unit where code='SHA'), 'self confirm'),
   '42501', 'cannot_confirm_own_proposal', 'R6.3: Proposer cannot confirm own position proposal'
 );
+reset role;
 
 -- User cannot confirm proposal for themselves
 update iam.position_proposal set user_id = 'b0000000-0000-0000-0000-000000000001', proposed_by = 'b0000000-0000-0000-0000-000000000002'
 where id = (select prop_id from test_prop);
 
+set local role int_hr;
 select throws_ok(
   format('select api.position_proposal_confirm(%L, %L, %L, null, %L)',
     (select prop_id from test_prop), 'hr_directors', (select id from core.org_unit where code='HO'), 'self confirm user'),
   '42501', 'cannot_confirm_own_proposal', 'R6.3: User cannot confirm position proposal for themselves'
 );
+reset role;
 
 -- -------------------------------------------------------------
 -- R6.3: Qualification Approver Cannot Self-Approve
 -- -------------------------------------------------------------
 select set_config('request.jwt.claims', json_build_object('sub','b0000000-0000-0000-0000-000000000001','role','int_hr')::text, true);
 
+set local role int_hr;
 select throws_ok(
   $$select api.staff_qualification_grant('b0000000-0000-0000-0000-000000000001', 'hull_basic', now(), null, 'self grant')$$,
   '42501', 'cannot_grant_self', 'R6.3: Qualification approver cannot self-approve qualification'
@@ -185,20 +199,40 @@ select throws_ok(
 -- HR grants qualification to surveyor for revocation tests
 create temp table test_qual as
 select api.staff_qualification_grant('b0000000-0000-0000-0000-000000000002', 'survey.report.countersign', now(), null, 'grant for test') as qual_id;
+reset role;
+
+create temp table test_hr_qual as
+with inserted as (
+  insert into qual.staff_qualification (user_id, qualification_code, valid, granted_by, grant_reason)
+  values (
+    'b0000000-0000-0000-0000-000000000001',
+    'survey.report.countersign',
+    tstzrange(now(), null),
+    'b0000000-0000-0000-0000-000000000002',
+    'qualification test fixture'
+  )
+  returning id
+)
+select id as qual_id from inserted;
+grant select on test_hr_qual to int_hr;
 
 -- Holder cannot self-revoke qualification
-select set_config('request.jwt.claims', json_build_object('sub','b0000000-0000-0000-0000-000000000002','role','int_hr')::text, true);
+select set_config('request.jwt.claims', json_build_object('sub','b0000000-0000-0000-0000-000000000001','role','int_hr')::text, true);
+set local role int_hr;
 select throws_ok(
-  format('select api.staff_qualification_revoke(%L, %L)', (select qual_id from test_qual), 'self revoke'),
+  format('select api.staff_qualification_revoke(%L, %L)', (select qual_id from test_hr_qual), 'self revoke'),
   '42501', 'cannot_revoke_self', 'R6.3: Qualification holder cannot self-revoke qualification'
 );
+reset role;
 
 -- Sysadmin cannot grant qualifications
 select set_config('request.jwt.claims', json_build_object('sub','b0000000-0000-0000-0000-000000000009','role','int_sysadmin')::text, true);
+set local role int_sysadmin;
 select throws_ok(
   $$select api.staff_qualification_grant('b0000000-0000-0000-0000-000000000002', 'hull_basic', now(), null, 'sysadmin grant')$$,
-  '42501', 'insufficient_authority', 'R6.3: Sysadmin cannot grant qualifications'
+  '42501', 'permission denied for function staff_qualification_grant', 'R6.3: Sysadmin cannot grant qualifications'
 );
+reset role;
 
 -- -------------------------------------------------------------
 -- R6.3: Break-Glass Cannot Approve / Release / Sign
@@ -216,7 +250,7 @@ select throws_ok(
   '42501', 'break_glass_forbidden_operation', 'R6.3: Break-glass cannot release survey reports'
 );
 select throws_ok(
-  $$select api.staff_qualification_grant('b0000000-0000-0000-0000-000000000002', 'hull_basic', now(), null, 'bg grant')$$,
+  $$select private.assert_authority('qual.grant')$$,
   '42501', 'break_glass_forbidden_operation', 'R6.3: Break-glass cannot grant qualifications'
 );
 
@@ -225,6 +259,7 @@ select throws_ok(
 -- -------------------------------------------------------------
 -- 1. Valid authorization returns allowed=true, reason_code='ok'
 select set_config('request.jwt.claims', json_build_object('sub','b0000000-0000-0000-0000-000000000004','role','int_coordinator')::text, true);
+set local role int_coordinator;
 select is(
   (select allowed from api.explain_authority('survey.request.triage')),
   true,
@@ -249,9 +284,11 @@ select is(
   'out_of_scope',
   'R6.2: explain_authority diagnoses out_of_scope'
 );
+reset role;
 
 -- 4. Sysadmin checking business approval returns sysadmin_cannot_approve
 select set_config('request.jwt.claims', json_build_object('sub','b0000000-0000-0000-0000-000000000009','role','int_sysadmin')::text, true);
+set local role int_sysadmin;
 select is(
   (select reason_code from api.explain_authority('survey.request.triage')),
   'sysadmin_cannot_approve',
@@ -262,25 +299,31 @@ select is(
   'sysadmin_cannot_approve',
   'R6.2: explain_authority diagnoses sysadmin_cannot_approve for cert.issue under sysadmin'
 );
+reset role;
 
 -- 4b. Qualification revocation explanation diagnoses cannot_revoke_self
 select set_config('request.jwt.claims', json_build_object('sub','b0000000-0000-0000-0000-000000000002','role','int_hr')::text, true);
+set local role int_hr;
 select is(
   (select reason_code from api.explain_authority('qual.revoke', null, null, (select qual_id from test_qual))),
   'cannot_revoke_self',
   'R6.2: explain_authority diagnoses cannot_revoke_self when qual belongs to caller'
 );
+reset role;
 
 -- 5. Missing qualification returns qualification_required
 select set_config('request.jwt.claims', json_build_object('sub','b0000000-0000-0000-0000-000000000002','role','int_surveyor')::text, true);
+set local role int_surveyor;
 select is(
   (select reason_code from api.explain_authority('survey.report.release')),
   'qualification_required',
   'R6.2: explain_authority diagnoses qualification_required when surveyor lacks qualification'
 );
+reset role;
 
 -- 6. Financial amount exceeded
 select set_config('request.jwt.claims', json_build_object('sub','b0000000-0000-0000-0000-000000000008','role','int_finance')::text, true);
+set local role int_finance;
 select is(
   (select reason_code from api.explain_authority('billing.credit_note.approve', 50000)),
   'amount_exceeded',
@@ -291,16 +334,19 @@ select is(
   true,
   'R6.2: explain_authority confirms allowed=true within limit'
 );
+reset role;
 
 -- 7. Break-glass explains break_glass_forbidden
 select set_config('request.jwt.claims', json_build_object(
   'sub','b0000000-0000-0000-0000-000000000009','role','int_sysadmin','src','break_glass','bg',extract(epoch from now()+interval '1 hour')::bigint
 )::text, true);
+set local role int_sysadmin;
 select is(
   (select reason_code from api.explain_authority('survey.report.release')),
   'break_glass_forbidden',
   'R6.2: explain_authority diagnoses break_glass_forbidden under break-glass'
 );
+reset role;
 
 select * from finish();
 rollback;

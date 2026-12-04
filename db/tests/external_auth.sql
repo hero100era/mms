@@ -78,6 +78,7 @@ select is(
 
 -- 5. Sysadmin can create external user
 select set_config('request.jwt.claims', json_build_object('sub','e0000000-0000-0000-0000-000000000005','role','int_sysadmin')::text, true);
+set local role int_sysadmin;
 select lives_ok(
   $$select api.create_external_user('ext2@example.com', 'Ext Two', 'sysadmin invite')$$,
   'sysadmin can create external user'
@@ -88,6 +89,7 @@ select throws_ok(
   $$select api.create_external_user('ext1@example.com', 'Duplicate One', 'dup test')$$,
   '23505', 'email_already_registered', 'cannot create user with already registered email'
 );
+reset role;
 
 -- 6. Re-invite external user
 select set_config('request.jwt.claims', json_build_object('sub','e0000000-0000-0000-0000-000000000003','role','int_coordinator')::text, true);
@@ -151,7 +153,9 @@ select is(
 
 set session authorization worker;
 select lives_ok(
-  $$select private.job_complete((select (job->>'id')::uuid from _worker_test_job), 'done')$$,
+  $$select private.job_complete(
+      (select (job->>'id')::uuid from _worker_test_job), 'done', null, null, null,
+      (select job->>'leased_by' from _worker_test_job))$$,
   'worker can complete job'
 );
 
@@ -163,7 +167,9 @@ select throws_ok(
 
 -- 9c. Cannot complete a job that is not in processing state
 select throws_ok(
-  $$select private.job_complete((select (job->>'id')::uuid from _worker_test_job), 'done')$$,
+  $$select private.job_complete(
+      (select (job->>'id')::uuid from _worker_test_job), 'done', null, null, null,
+      (select job->>'leased_by' from _worker_test_job))$$,
   'job_not_processing', 'cannot complete a job that is not in processing state'
 );
 
@@ -172,7 +178,9 @@ create temp table _worker_fail_job as
 select private.job_begin((select id from private.job_poll(10) where kind = 'invite_email' and payload ->> 'email' = 'ext2@example.com' limit 1)) as job;
 
 select lives_ok(
-  $$select private.job_complete((select (job->>'id')::uuid from _worker_fail_job), 'failed', 'delivery error')$$,
+  $$select private.job_complete(
+      (select (job->>'id')::uuid from _worker_fail_job), 'failed', 'delivery error',
+      null, null, (select job->>'leased_by' from _worker_fail_job))$$,
   'worker can complete job as failed'
 );
 reset session authorization;

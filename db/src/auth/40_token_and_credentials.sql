@@ -67,7 +67,7 @@ begin
            and a.db_role = 'int_coordinator'
            and a.revoked_at is null
            and a.valid @> now()
-           and a.unit_id = o.responsible_office_unit_id
+           and a.scope_unit_id = o.responsible_office_unit_id
          where m.user_id = p_target_user
            and m.revoked_at is null
            and m.valid @> now()
@@ -592,4 +592,3 @@ revoke all on schema auth from public;
 revoke all on all functions in schema auth from public;
 grant usage on schema auth to auth_gateway, worker;
 grant execute on all functions in schema auth to auth_gateway;
-
