@@ -1,5 +1,6 @@
 import { createController } from 'remix/router'
 import type { PgrstClient } from '@mms/pgrst-client'
+import type { AppContext } from '../../router.ts'
 import { routes } from '../../routes.ts'
 import { getCsrfToken } from 'remix/middleware/csrf'
 import { redirect } from 'remix/response/redirect'
@@ -7,7 +8,7 @@ import { getPgrst, render, requireAuth, requireRole, forbiddenResponse, notFound
 import { TriageDetailPage } from '../requests/pages/triage-detail.tsx'
 import { TriageQueuePage } from '../requests/pages/triage-queue.tsx'
 import { parseUuidOrNull } from '../utils.ts'
-import { actionProblemResponse, actionStatusFor, classifyActionError, isJsonOrProblemRequest, safeActionError } from '../errors.ts'
+import { actionStatusFor, mutationProtocolResponse, safeActionError } from '../errors.ts'
 import {
   optionalText,
   requireBoundedReason,
@@ -18,7 +19,7 @@ import { loadSurveyDetail } from '../requests/loaders.ts'
 import { TRIAGE_ROLES } from '../roles.ts'
 
 async function runTriageMutation(
-  context: any,
+  context: AppContext,
   fn: (id: string, form: FormData, client: PgrstClient) => Promise<void>,
 ): Promise<Response> {
   let auth = requireRole(context, TRIAGE_ROLES)
@@ -30,19 +31,14 @@ async function runTriageMutation(
   try {
     await fn(id, form, client)
     return redirect(routes.triage.detail.href({ id }))
-  } catch (error: any) {
-    if (isJsonOrProblemRequest(context.request)) {
-      return actionProblemResponse(context, error)
-    }
-    let kind = classifyActionError(error)
-    if (kind === 'privilege') {
-      return forbiddenResponse(context, 'Insufficient triage authority')
-    }
-    if (kind === 'not_found') {
-      return new Response('Not Found', { status: 404 })
-    }
+  } catch (error: unknown) {
+    let protocolResponse = mutationProtocolResponse(context, error, {
+      privilegeResponse: () => forbiddenResponse(context, 'Insufficient triage authority'),
+      notFoundResponse: () => new Response('Not Found', { status: 404 }),
+    })
+    if (protocolResponse) return protocolResponse
     let errMsg = safeActionError(error, 'Triage action failed')
-    let detail = await loadSurveyDetail(client, id, { includeStations: true, includeAudit: true }).catch(() => null)
+    let detail = await loadSurveyDetail(client, id, { includeStations: true, includeAudit: true })
     if (detail) {
       return render(
         context,

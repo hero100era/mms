@@ -13,6 +13,7 @@ import { gatewayUploadMarkUploaded } from '../../auth/service.ts'
 import { actionProblemResponse, safeActionError } from '../errors.ts'
 import { parseFinalizeParams } from './validation.ts'
 import { asErrorLike, assertUploadEntityAccess, parseUploadFormData } from './shared.ts'
+import { log, logError } from '../../logger.ts'
 
 function uploadBindingMismatchResponse(context: AnyRequestContext): Response {
   return actionProblemResponse(context, new Error('upload_binding_mismatch'), {
@@ -223,7 +224,7 @@ export async function handleFinalize(context: AnyRequestContext): Promise<Respon
             threatName,
           })
         } catch (logErr) {
-          console.error('Failed to log infected scan in audit ledger:', logErr)
+          logError('infected_scan_audit_log_failed', logErr, { uploadId: params.parsedUploadId })
         }
       } else {
         await client.rpc('upload_release_finalize_claim', { p_upload_id: parsedUploadId }).catch(() => {})
@@ -311,11 +312,14 @@ export async function handleFinalize(context: AnyRequestContext): Promise<Respon
           const { getStorage } = await import('../../storage/config.ts')
           await getStorage().remove(expectedQuarantinePath)
         } catch (removeErr) {
-          console.warn(`Failed to remove promoted quarantine blob ${expectedQuarantinePath}:`, removeErr)
+          log('warn', 'promoted_quarantine_blob_removal_failed', {
+            quarantinePath: expectedQuarantinePath,
+            errorMessage: removeErr instanceof Error ? removeErr.message : String(removeErr),
+          })
         }
         scanSettled = true
       } catch (recordErr) {
-        console.error('Failed to record clean scan verdict:', recordErr)
+        logError('clean_scan_verdict_record_failed', recordErr, { uploadId: params.parsedUploadId })
         try {
           const { getStorage } = await import('../../storage/config.ts')
           await getStorage().remove(finalizeResult.storagePath)
@@ -332,7 +336,7 @@ export async function handleFinalize(context: AnyRequestContext): Promise<Respon
         await client.rpc('upload_mark_pending_scan', { p_upload_id: parsedUploadId })
         await client.rpc('upload_enqueue_scan', { p_version_id: versionId as string })
       } catch (pendingErr) {
-        console.error('Failed to mark upload pending_scan or enqueue scan:', pendingErr)
+        logError('pending_scan_mark_or_enqueue_failed', pendingErr, { uploadId: params.parsedUploadId })
         let msg = safeActionError(pendingErr, 'Failed to enqueue malware scan')
         return actionProblemResponse(context, pendingErr, {
           status: 503,

@@ -8,7 +8,7 @@ import { type AnyRequestContext,
   getPgrst,
   render,
   requireAuth, notFoundResponse } from '../context.ts'
-import { actionProblemResponse, classifyActionError, isJsonOrProblemRequest, safeActionError, actionStatusFor } from '../errors.ts'
+import { actionProblemResponse, classifyActionError, isJsonOrProblemRequest, mutationProtocolResponse, safeActionError, actionStatusFor } from '../errors.ts'
 import { parseUuidOrNull } from '../utils.ts'
 import { optionalText, optionalUuid,
   requireBoundedReason, requireText, validatePagination, ValidationError } from '../validation.ts'
@@ -19,6 +19,13 @@ import { ShipRegisterPage } from './pages/register.tsx'
 import { PARTY_ROLE_LABELS } from './presenters.ts'
 import { FLEET_MANAGER_ROLE_SET as FLEET_MANAGER_ROLES, SURVEY_REQUEST_ROLE_SET as SURVEY_REQUEST_ROLES } from '../roles.ts'
 import type { ShipPartyAffiliationInput, ShipRegisterFormValues } from './types.ts'
+import {
+  createShip,
+  createShipCertificate,
+  createShipSurveyAudit,
+  setShipResponsibleOffice,
+} from './mutations.ts'
+import { logError } from '../../logger.ts'
 
 const ALLOWED_PARTY_ROLES = new Set(Object.keys(PARTY_ROLE_LABELS))
 
@@ -105,12 +112,11 @@ async function handleScheduleMutationError(
   err: unknown,
   fallbackMessage: string,
 ): Promise<Response> {
-  if (isJsonOrProblemRequest(context.request)) {
-    return actionProblemResponse(context, err)
-  }
-  if (classifyActionError(err) === 'privilege') {
-    return forbiddenResponse(context, 'Forbidden')
-  }
+  logError('ship_mutation_failed', err, { shipId })
+  let protocolResponse = mutationProtocolResponse(context, err, {
+    privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
+  })
+  if (protocolResponse) return protocolResponse
   let status = actionStatusFor(err)
   let errMsg =
     err instanceof ValidationError
@@ -292,26 +298,26 @@ export default createController(routes.ships, {
         let responsibleOfficeUnitId = optionalUuid(formData, 'responsible_office_unit_id')
         let parties = validatePartyAffiliations(rawParties)
 
-        let shipId = await client.rpc('ship_create', {
-          p_imo_number: imoNumber,
-          p_name: name,
-          p_flag_code: values.flag_code,
-          p_type_iacs: values.type_iacs,
-          p_type_mms: values.type_mms,
-          p_status: values.status,
-          p_administration_type: values.administration_type,
-          p_classed_by: values.classed_by || null,
-          p_class_status: values.class_status || null,
-          p_main_class: values.main_class || null,
-          p_gross_tonnage: grossTonnage,
-          p_deadweight: deadweight,
-          p_build_year: buildYear,
-          p_port_of_registry: values.port_of_registry || null,
-          p_call_sign: values.call_sign || null,
-          p_mmsi_number: values.mmsi_number || null,
-          p_responsible_mts_unit_id: responsibleMtsUnitId,
-          p_parties: parties,
-          p_responsible_office_unit_id: responsibleOfficeUnitId,
+        let shipId = await createShip(client, {
+          imoNumber,
+          name,
+          flagCode: values.flag_code!,
+          typeIacs: values.type_iacs!,
+          typeMms: values.type_mms!,
+          status: values.status!,
+          administrationType: values.administration_type!,
+          classedBy: values.classed_by ?? '',
+          classStatus: values.class_status ?? '',
+          mainClass: values.main_class ?? '',
+          grossTonnage,
+          deadweight,
+          buildYear,
+          portOfRegistry: values.port_of_registry ?? '',
+          callSign: values.call_sign ?? '',
+          mmsiNumber: values.mmsi_number ?? '',
+          responsibleMtsUnitId,
+          parties,
+          responsibleOfficeUnitId,
         })
 
         if (isJsonOrProblemRequest(context.request)) {
@@ -319,13 +325,11 @@ export default createController(routes.ships, {
         }
         return redirect(`${routes.ships.detail.href({ id: shipId })}?notice=registered`)
       } catch (err) {
-        if (isJsonOrProblemRequest(context.request)) {
-          return actionProblemResponse(context, err)
-        }
+        let protocolResponse = mutationProtocolResponse(context, err, {
+          privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
+        })
+        if (protocolResponse) return protocolResponse
         let kind = classifyActionError(err)
-        if (kind === 'privilege') {
-          return forbiddenResponse(context, 'Forbidden')
-        }
         let status = actionStatusFor(err)
         let rawMsg = typeof (err as { message?: unknown })?.message === 'string'
           ? (err as { message: string }).message
@@ -421,11 +425,7 @@ export default createController(routes.ships, {
         let officeUnitId = optionalUuid(formData, 'responsible_office_unit_id')
         let reason = requireBoundedReason(formData, 'reason', 5, 200)
 
-        await client.rpc('ship_set_responsible_office', {
-          p_ship_id: id,
-          p_responsible_office_unit_id: officeUnitId,
-          p_reason: reason,
-        })
+        await setShipResponsibleOffice(client, id, officeUnitId, reason)
 
         if (isJsonOrProblemRequest(context.request)) {
           return Response.json({ ok: true }, { status: 200, headers: { 'Cache-Control': 'no-store' } })
@@ -467,19 +467,19 @@ export default createController(routes.ships, {
         let description = optionalText(formData, 'description', 500)
         let remarks = optionalText(formData, 'remarks', 1000)
 
-        let certId = await client.rpc('ship_certificate_create', {
-          p_ship_id: id,
-          p_cert_code: certCode,
-          p_issue_date: issueDate,
-          p_issuing_society_code: issuingSocietyCode,
-          p_status: status,
-          p_validity_type: validityType,
-          p_category: category,
-          p_internal_category: internalCategory,
-          p_expiry_date: expiryDate,
-          p_extended_date: extendedDate,
-          p_description: description,
-          p_remarks: remarks,
+        let certId = await createShipCertificate(client, {
+          shipId: id,
+          certCode,
+          issueDate,
+          issuingSocietyCode,
+          status,
+          validityType,
+          category,
+          internalCategory,
+          expiryDate,
+          extendedDate,
+          description,
+          remarks,
         })
 
         if (isJsonOrProblemRequest(context.request)) {
@@ -537,18 +537,18 @@ export default createController(routes.ships, {
         let postponementDate = validateOptionalIsoDate(optionalText(formData, 'postponement_date', 20), 'postponement_date')
         let scheduleStatus = optionalText(formData, 'schedule_status', 10)
 
-        let saId = await client.rpc('ship_survey_audit_create', {
-          p_ship_id: id,
-          p_last_held_date: lastHeldDate,
-          p_place_held: placeHeld,
-          p_certificate_id: certificateId,
-          p_survey_catalog_id: surveyCatalogId,
-          p_description: description,
-          p_next_due_date: nextDueDate,
-          p_range_from_date: rangeFromDate,
-          p_range_to_date: rangeToDate,
-          p_postponement_date: postponementDate,
-          p_schedule_status: scheduleStatus,
+        let saId = await createShipSurveyAudit(client, {
+          shipId: id,
+          lastHeldDate,
+          placeHeld,
+          certificateId,
+          surveyCatalogId,
+          description,
+          nextDueDate,
+          rangeFromDate,
+          rangeToDate,
+          postponementDate,
+          scheduleStatus,
         })
 
         if (isJsonOrProblemRequest(context.request)) {

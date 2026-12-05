@@ -10,6 +10,7 @@ import { closeSealerPool } from './app/audit_trail/sealer-client.ts'
 import { drainSealSchedulers, primeSealSchedulers } from './app/audit_trail/seal-scheduler.ts'
 import { setPeerAddress } from './app/middleware/request-context.ts'
 import { router } from './app/router.ts'
+import { log, logError } from './app/logger.ts'
 
 assertDevAuthAllowed()
 
@@ -59,13 +60,13 @@ server.listen(port, host, () => {
   // sealing, or the runbook's claim that `all` seals is false and the first seal in
   // production is the first seal anyone has seen.
   if (plan.sealer) {
-    void primeSealSchedulers().catch((err) => console.error('Sealer startup failed:', err))
+    void primeSealSchedulers().catch((err) => logError('sealer_startup_failed', err))
   }
 
   if (plan.jobs) {
     startBackgroundJobs()
   }
-  console.log(`Server listening on http://localhost:${hmrProxyPort ?? port}`)
+  log('info', 'server_listening', { url: `http://localhost:${hmrProxyPort ?? port}` })
 })
 
 let shuttingDown = false

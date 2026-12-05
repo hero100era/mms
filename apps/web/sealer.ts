@@ -10,6 +10,7 @@ import { closeSealerPool } from './app/audit_trail/sealer-client.ts'
 import { drainSealSchedulers, primeSealSchedulers } from './app/audit_trail/seal-scheduler.ts'
 import { assertPlan, runtimePlan } from './app/jobs/runtime.ts'
 import { assertDevAuthAllowed } from './app/auth/dev-stub.ts'
+import { log, logError } from './app/logger.ts'
 
 assertDevAuthAllowed()
 
@@ -28,16 +29,16 @@ async function shutdown(signal: string) {
   if (shuttingDown) return
   shuttingDown = true
   try {
-    console.log(`Sealer stopping on ${signal}; draining in-flight runs...`)
+    log('info', 'sealer_stopping', { signal })
     let drainedCleanly = await drainSealSchedulers(15_000)
     await closeSealerPool().catch(() => {})
     if (!drainedCleanly) {
-      console.error('Sealer drain timed out with in-flight runs still active; exiting non-zero')
+      logError('sealer_drain_timeout', new Error('In-flight runs remain active'))
       process.exit(1)
     }
     process.exit(0)
   } catch (err) {
-    console.error('Sealer shutdown failed:', err)
+    logError('sealer_shutdown_failed', err)
     process.exit(1)
   }
 }

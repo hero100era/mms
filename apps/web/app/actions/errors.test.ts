@@ -7,6 +7,7 @@ import {
   actionProblemResponse,
   domainCodeToStatus,
   isJsonOrProblemRequest,
+  mutationProtocolResponse,
   problemResponse,
   toDomainErrorCode,
   toProblemDetails,
@@ -172,6 +173,30 @@ describe('R4.2: RFC 9457 Problem Details standardization', () => {
 
     let postJsonReq = new Request('http://localhost/', { headers: { 'content-type': 'application/json' } })
     assert.equal(isJsonOrProblemRequest(postJsonReq), true)
+  })
+
+  it('mutationProtocolResponse centralizes Response passthrough and JSON handling', () => {
+    let htmlContext = new RequestContext(new Request('http://localhost/mutation', {
+      headers: { accept: 'text/html' },
+    }))
+    let passthrough = new Response('redirected', { status: 302 })
+    assert.equal(mutationProtocolResponse(htmlContext, passthrough), passthrough)
+
+    let privilegeCalled = false
+    let recovered = mutationProtocolResponse(htmlContext, { code: '42501' }, {
+      privilegeResponse: () => {
+        privilegeCalled = true
+        return new Response('Forbidden', { status: 403 })
+      },
+    })
+    assert.equal(privilegeCalled, true)
+    assert.equal(recovered?.status, 403)
+
+    let jsonContext = new RequestContext(new Request('http://localhost/mutation', {
+      headers: { accept: 'application/json' },
+    }))
+    let jsonResponse = mutationProtocolResponse(jsonContext, { code: 'PGRST116' })
+    assert.equal(jsonResponse?.status, 404)
   })
 
   it('P0.3: public error surface never leaks internals and classifies by code only', () => {

@@ -36,6 +36,8 @@ import { contentSecurityPolicy, securityHeaders } from './middleware/security-he
 import { sessionAuth } from './middleware/session-auth.ts'
 import { bodyLimits, MAX_FORM_BODY_BYTES } from './middleware/body-limits.ts'
 import { routes } from './routes.ts'
+import { logError } from './logger.ts'
+import { log } from './logger.ts'
 
 assertDevAuthAllowed()
 
@@ -48,7 +50,7 @@ function logUnexpectedError(context: AppContext, err: unknown): void {
   let name = err instanceof Error ? err.name : typeof err
   let message = err instanceof Error ? err.message : String(err)
   let stack = err instanceof Error ? err.stack : undefined
-  console.error('unhandled request error', {
+  logError('unhandled_request_error', err, {
     requestId: getRequestId(context) ?? 'unknown',
     method: context.request?.method,
     pathname: context.url?.pathname,
@@ -64,7 +66,9 @@ export const router = createRouter({
     logger({
       format: '%method %pathname %status %duration',
       log: (message) => {
-        console.log(message.replace(/(\/(?:reset-password|invite)\/)[^\s?#]+/g, '$1[redacted]'))
+        log('info', 'http_request', {
+          message: message.replace(/(\/(?:reset-password|invite)\/)[^\s?#]+/g, '$1[redacted]'),
+        })
       },
     }),
     securityHeaders(),

@@ -25,7 +25,9 @@ select id, occurred_at, event_type, outcome, subject_type, subject_id,
   from audit_trail.event
  where actor_id = private.uid();
 
-grant select on api.audit_events to int_compliance, int_sysadmin, int_manager;
+grant select on api.audit_events to
+  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_sysadmin;
 grant select on api.audit_changes to int_compliance, int_sysadmin;
 grant select on api.my_activity to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,

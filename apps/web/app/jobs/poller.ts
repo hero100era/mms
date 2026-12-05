@@ -1,11 +1,16 @@
 import { isProductionEnv } from '../env.ts'
-import { defaultAlerter } from '../audit_trail/alerter.ts'
+import {
+  defaultAlerter,
+  type AlertSeverity,
+  type AlertType,
+} from '../audit_trail/alerter.ts'
 import { alertBreakGlassActivated, sweepExpiredBreakGlass } from './break-glass-alerts.ts'
 import { devMailbox } from './dev-mailbox.ts'
 import { runEntraDeprovisionSync } from './entra-sync.ts'
 import { scanQuarantinedDocumentVersion } from './malware-scanner.ts'
 import { createScheduler } from './scheduler.ts'
 import { getWorkerPool } from './worker-client.ts'
+import { logError, log } from '../logger.ts'
 
 export type OutboxJob = {
   id: string
@@ -21,6 +26,101 @@ export interface PollOptions {
   workerId?: string
   retryTransient?: boolean
   defaultRetryDelaySeconds?: number
+}
+
+type OutboxJobHandler = (
+  job: OutboxJob,
+  signal: AbortSignal,
+) => Promise<void>
+
+const outboxJobHandlers: Record<string, OutboxJobHandler> = {
+  invite_email: async (job) => {
+    if (isProductionEnv()) {
+      throw new Error('Production email transport is not configured; refusing to send invite_email to devMailbox')
+    }
+    let email = String(job.payload.email ?? '')
+    let token = String(job.payload.token ?? '')
+    devMailbox.send({
+      to: email,
+      subject: 'Invitation to MMS',
+      payload: {
+        ...job.payload,
+        inviteUrl: `/invite/${token}`,
+      },
+    })
+  },
+  password_reset_email: async (job) => {
+    if (isProductionEnv()) {
+      throw new Error('Production email transport is not configured; refusing to send password_reset_email to devMailbox')
+    }
+    let email = String(job.payload.email ?? '')
+    let token = String(job.payload.token ?? '')
+    devMailbox.send({
+      to: email,
+      subject: 'Reset your MMS password',
+      payload: {
+        ...job.payload,
+        resetUrl: `/reset-password/${token}`,
+      },
+    })
+  },
+  entra_deprovision_sync: async () => {
+    await runEntraDeprovisionSync()
+  },
+  malware_scan: async (job, signal) => {
+    let versionId = String(job.payload.versionId ?? '')
+    if (!versionId) {
+      throw new Error('unknown_outbox_kind: malware_scan missing versionId')
+    }
+    let scanOutcome = await scanQuarantinedDocumentVersion(versionId, { signal })
+    if (scanOutcome.status === 'error') {
+      let reason = scanOutcome.error ?? 'scanner_error'
+      let isPermanentScanError =
+        /^(document_version_not_found|quarantine_blob_not_found|unscanned_file_outside_quarantine|quarantine_digest_mismatch)/.test(
+          reason,
+        )
+      throw new Error(
+        `${isPermanentScanError ? 'malware_scan_fatal_error' : 'malware_scan_transient_error'}: ${reason}`,
+      )
+    }
+  },
+  break_glass_alert: async (job) => {
+    await alertBreakGlassActivated(
+      String(job.payload.user_id ?? ''),
+      job.payload.valid_until == null ? null : String(job.payload.valid_until),
+      job.payload.reason == null ? null : String(job.payload.reason),
+      { direct: true },
+    )
+  },
+  security_alert: async (job) => {
+    let rawAlertType = String(job.payload.alert_type ?? '')
+    let alertTypes: readonly AlertType[] = [
+      'RECONCILIATION_DISCREPANCY',
+      'SEAL_LAG_EXCEEDED',
+      'FORWARDER_LAG_EXCEEDED',
+      'FORWARDER_DELIVERY_FAILURE',
+      'WORM_COLLISION_OR_CORRUPTION',
+      'SEAL_TAMPER_DETECTED',
+      'RETENTION_PURGE_EXECUTED',
+      'CRYPTO_SHRED_EXECUTED',
+      'MALWARE_DETECTED',
+      'MALWARE_SCANNER_FAILURE',
+      'ZERO_RECORD_ANOMALY',
+      'BREAK_GLASS_ACTIVATED',
+      'BREAK_GLASS_DRILL_OVERDUE',
+      'ENTRA_SYNC_FAILURE',
+    ]
+    if (!alertTypes.includes(rawAlertType as AlertType)) {
+      throw new Error(`unknown_security_alert_type: ${rawAlertType}`)
+    }
+    let rawSeverity = String(job.payload.severity ?? 'WARNING')
+    let severity: AlertSeverity =
+      rawSeverity === 'CRITICAL' || rawSeverity === 'INFO' ? rawSeverity : 'WARNING'
+    let source = String(job.payload.source ?? 'outbox')
+    let message = String(job.payload.message ?? '')
+    let details = (job.payload.details as Record<string, unknown>) ?? {}
+    await defaultAlerter.emitDirect(rawAlertType as AlertType, severity, source, message, details)
+  },
 }
 
 export async function heartbeatJob(
@@ -41,7 +141,7 @@ export async function pollOnce(options?: PollOptions): Promise<number> {
 
   // R8.5: Asynchronous cleanup of expired break-glass accounts
   await sweepExpiredBreakGlass().catch((err) => {
-    console.error('Failed to sweep expired break-glass accounts:', err)
+    logError('expired_break_glass_sweep_failed', err)
     return 0
   })
 
@@ -88,7 +188,7 @@ export async function pollOnce(options?: PollOptions): Promise<number> {
           }
         }
       } catch (err) {
-        console.error('Failed to batch-heartbeat outbox jobs:', err)
+        logError('outbox_batch_heartbeat_failed', err)
       } finally {
         heartbeatInFlight = false
       }
@@ -101,7 +201,7 @@ export async function pollOnce(options?: PollOptions): Promise<number> {
     for (let job of jobs) {
       if (lostLeases.has(job.id)) {
         pendingLeases.delete(job.id)
-        console.warn(`Skipping outbox job ${job.id} (${job.kind}): lease lost before execution`)
+        log('warn', 'outbox_job_skipped_lease_lost', { jobId: job.id, jobKind: job.kind })
         continue
       }
       let leaseOwner = workerId ?? job.leased_by ?? null
@@ -109,78 +209,11 @@ export async function pollOnce(options?: PollOptions): Promise<number> {
       activeJobAbort = new AbortController()
       try {
         let currentJob = job
-
-        if (currentJob.kind === 'invite_email') {
-          if (isProductionEnv()) {
-            throw new Error('Production email transport is not configured; refusing to send invite_email to devMailbox')
-          }
-          let email = String(currentJob.payload.email ?? '')
-          let token = String(currentJob.payload.token ?? '')
-          devMailbox.send({
-            to: email,
-            subject: 'Invitation to MMS',
-            payload: {
-              ...currentJob.payload,
-              inviteUrl: `/invite/${token}`,
-            },
-          })
-        } else if (currentJob.kind === 'password_reset_email') {
-          if (isProductionEnv()) {
-            throw new Error('Production email transport is not configured; refusing to send password_reset_email to devMailbox')
-          }
-          let email = String(currentJob.payload.email ?? '')
-          let token = String(currentJob.payload.token ?? '')
-          devMailbox.send({
-            to: email,
-            subject: 'Reset your MMS password',
-            payload: {
-              ...currentJob.payload,
-              resetUrl: `/reset-password/${token}`,
-            },
-          })
-        } else if (currentJob.kind === 'entra_deprovision_sync') {
-          await runEntraDeprovisionSync()
-        } else if (currentJob.kind === 'malware_scan') {
-          let versionId = String(currentJob.payload.versionId ?? '')
-          if (!versionId) {
-            throw new Error('unknown_outbox_kind: malware_scan missing versionId')
-          }
-          let scanOutcome = await scanQuarantinedDocumentVersion(versionId, {
-            signal: activeJobAbort.signal,
-          })
-          if (scanOutcome.status === 'error') {
-            let reason = scanOutcome.error ?? 'scanner_error'
-            let isPermanentScanError =
-              /^(document_version_not_found|quarantine_blob_not_found|unscanned_file_outside_quarantine|quarantine_digest_mismatch)/.test(
-                reason,
-              )
-            throw new Error(
-              `${isPermanentScanError ? 'malware_scan_fatal_error' : 'malware_scan_transient_error'}: ${reason}`,
-            )
-          }
-        } else if (currentJob.kind === 'break_glass_alert') {
-          // R1.6: activation writes two outbox rows transactionally (IT security
-          // and HO Compliance). Until this branch existed they were claimed and
-          // silently marked done without ever leaving the process.
-          await alertBreakGlassActivated(
-            String(currentJob.payload.user_id ?? ''),
-            currentJob.payload.valid_until == null ? null : String(currentJob.payload.valid_until),
-            currentJob.payload.reason == null ? null : String(currentJob.payload.reason),
-            { direct: true },
-          )
-        } else if (currentJob.kind === 'security_alert') {
-          // R8.5: Security-critical event alert delivery with durable retries & dead-letter queue
-          let alertType = String(currentJob.payload.alert_type ?? '')
-          let severity = (currentJob.payload.severity ?? 'WARNING') as any
-          let source = String(currentJob.payload.source ?? 'outbox')
-          let message = String(currentJob.payload.message ?? '')
-          let details = (currentJob.payload.details as Record<string, unknown>) ?? {}
-          await defaultAlerter.emitDirect(alertType as any, severity, source, message, details)
-        } else {
-          // An unrecognised kind must not be acknowledged. Marking it `failed`
-          // makes the gap visible in the outbox instead of losing the work.
+        let handler = outboxJobHandlers[currentJob.kind]
+        if (!handler) {
           throw new Error(`unknown_outbox_kind: ${currentJob.kind}`)
         }
+        await handler(currentJob, activeJobAbort.signal)
 
         await pool.query('select private.job_complete($1, $2, $3, $4, $5, $6)', [
           job.id,
@@ -219,7 +252,7 @@ export async function pollOnce(options?: PollOptions): Promise<number> {
           }
           processedCount++
         } catch (secondaryError) {
-          console.error('Failed to complete job as failed:', secondaryError)
+          logError('outbox_job_completion_failed', secondaryError, { jobId: job.id, jobKind: job.kind })
         }
       } finally {
         activeJobId = null
@@ -239,7 +272,7 @@ const outboxScheduler = createScheduler({
   label: 'outbox poller',
   intervalMs: 5000,
   run: () => pollOnce({ retryTransient: true, workerId: activeWorkerId }),
-  onError: (error) => console.error('outbox poller error:', error),
+  onError: (error) => logError('outbox_poller_error', error),
 })
 
 export function startOutboxPoller(

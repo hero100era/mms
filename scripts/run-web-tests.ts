@@ -22,6 +22,7 @@ const UNIT_FILES = [
   // Pure unit tests (no DB)
   'app/actions/context.test.ts',
   'app/actions/errors.test.ts',
+  'app/actions/loaders.test.ts',
   'app/actions/utils.test.ts',
   'app/actions/validation.test.ts',
   'app/audit_trail/canonical.test.ts',
@@ -33,6 +34,10 @@ const UNIT_FILES = [
   'app/auth/password.test.ts',
   'app/auth/token-signer.test.ts',
   'app/db/role-pool.test.ts',
+  'app/env.test.ts',
+  'app/csrf-exemption.test.ts',
+  'app/health.test.ts',
+  'app/logger.test.ts',
   'app/jobs/runtime.test.ts',
   'app/jobs/scheduler.test.ts',
   'app/middleware/public-paths.test.ts',

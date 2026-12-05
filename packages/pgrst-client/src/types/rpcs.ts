@@ -8,6 +8,12 @@ import type {
 } from './views.ts'
 
 export interface ApiRpcs {
+  ship_detail: {
+    args: {
+      p_ship_id: string
+    }
+    result: unknown
+  }
   survey_request_create: {
     args: {
       p_ship_id: string | null

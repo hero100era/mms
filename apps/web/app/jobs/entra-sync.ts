@@ -9,6 +9,7 @@ import {
 import { withClient } from '../db/role-pool.ts'
 import { createScheduler } from './scheduler.ts'
 import { getWorkerPool } from './worker-client.ts'
+import { log, logError } from '../logger.ts'
 
 export interface EntraSyncOptions {
   client?: EntraDirectoryClient
@@ -79,7 +80,7 @@ export async function runEntraDeprovisionSync(options?: EntraSyncOptions): Promi
         return { user, status }
       } catch (dirErr) {
         let msg = dirErr instanceof Error ? dirErr.message : String(dirErr)
-        console.error(`Entra directory check error for user ${user.user_id}:`, dirErr)
+        logError('entra_directory_check_failed', dirErr, { userId: user.user_id })
         return { user, error: msg }
       }
     })
@@ -129,7 +130,7 @@ export async function runEntraDeprovisionSync(options?: EntraSyncOptions): Promi
           }
         } catch (depErr) {
           let msg = depErr instanceof Error ? depErr.message : String(depErr)
-          console.error(`Entra deprovision DB error for user ${user.user_id}:`, depErr)
+          logError('entra_deprovision_db_failed', depErr, { userId: user.user_id })
           userErrors[user.user_id] = msg
         }
 
@@ -164,7 +165,7 @@ export async function runEntraDeprovisionSync(options?: EntraSyncOptions): Promi
           // deprovisioning pass: losing an account revocation to a staging problem
           // would be a worse outcome than a missing proposal.
           let msg = proposalErr instanceof Error ? proposalErr.message : String(proposalErr)
-          console.error(`Entra position proposal error for user ${user.user_id}:`, proposalErr)
+          logError('entra_position_proposal_failed', proposalErr, { userId: user.user_id })
           userErrors[user.user_id] = msg
         }
       }
@@ -233,7 +234,7 @@ export async function runEntraDeprovisionSync(options?: EntraSyncOptions): Promi
           ],
         )
       } catch (recordErr) {
-        console.error('Failed to record failed Entra sync run:', recordErr)
+        logError('entra_sync_run_record_failed', recordErr)
       }
     }
     throw error
@@ -260,7 +261,7 @@ export async function checkAndRunOverdueEntraSync(intervalMs = 24 * 60 * 60 * 10
     }
   } catch (err) {
     let msg = err instanceof Error ? err.message : String(err)
-    console.error('[SECURITY ALERT] Overdue Entra deprovisioning sync failed:', err)
+    logError('entra_sync_overdue_check_failed', err)
     await defaultAlerter
       .emit(
         'ENTRA_SYNC_FAILURE',
@@ -270,7 +271,7 @@ export async function checkAndRunOverdueEntraSync(intervalMs = 24 * 60 * 60 * 10
         { error: msg, intervalMs },
       )
       .catch((alertErr) => {
-        console.error('Failed to emit ENTRA_SYNC_FAILURE alert:', alertErr)
+        logError('entra_sync_failure_alert_failed', alertErr)
       })
   }
 }
@@ -284,8 +285,8 @@ const entraSyncScheduler = createScheduler({
   onStart: () => checkAndRunOverdueEntraSync(entraIntervalMs),
   onError: (error, phase) =>
     phase === 'startup'
-      ? console.error('Initial overdue entra sync check error:', error)
-      : console.error('scheduled entra deprovision sync error:', error),
+      ? logError('entra_sync_initial_check_failed', error)
+      : logError('entra_sync_scheduled_check_failed', error),
 })
 
 /**
@@ -301,9 +302,9 @@ export function startEntraSyncScheduler(intervalMs = 24 * 60 * 60 * 1000): void 
           'MMS_ENTRA_CLIENT_SECRET is required in production when Entra integration is configured',
         )
       }
-      console.warn(
-        '[SECURITY WARNING] Entra deprovisioning sync scheduler disabled in production: MMS_ENTRA_CLIENT_SECRET, MMS_ENTRA_CLIENT_ID, and MMS_ENTRA_TENANT_ID are all unset.',
-      )
+      log('warn', 'entra_sync_scheduler_disabled', {
+        reason: 'MMS_ENTRA_CLIENT_SECRET, MMS_ENTRA_CLIENT_ID, and MMS_ENTRA_TENANT_ID are all unset',
+      })
     }
     return
   }

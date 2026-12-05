@@ -23,6 +23,7 @@ import {
 import { MfaEnrolPage, MfaPage, StepUpPage } from '../auth-pages.tsx'
 import { isStepUpValid, safeReturnTo } from '../utils.ts'
 import { optionalText, requireText } from '../validation.ts'
+import { log, logError } from '../../logger.ts'
 import { resolveOAuthProvider, setLinkIntent } from '../auth/oauth-helpers.ts'
 
 function verifyPendingTotpCode(secretBase32: string, submittedCode: string): boolean {
@@ -214,11 +215,9 @@ export default createController(routes.mfa, {
         ok = await totpVerify(auth.userId, code)
       } catch (err: any) {
         let correlationId = getRequestId(context)
-        console.error('mfa enrolment error:', {
+        logError('mfa_enrolment_failed', err, {
           correlationId: correlationId ?? 'none',
           userId: auth.userId,
-          error: err instanceof Error ? err.name : typeof err,
-          message: err instanceof Error ? err.message : String(err),
         })
 
         if (isJsonOrProblemRequest(context.request)) {
@@ -309,7 +308,7 @@ export default createController(routes.mfa, {
       let throttleStatus = await isStepUpThrottled(auth.userId, ip, session.id)
       if (throttleStatus.throttled) {
         let retryAfter = throttleStatus.retryAfter
-        console.warn('auth.step_up_throttled', {
+        log('warn', 'auth_step_up_throttled', {
           userId: auth.userId,
           ip,
           retryAfter,

@@ -6,6 +6,8 @@
 // and the sealer deliberately kept its timer referenced. This module owns all
 // of that mechanics behind a single interface; a job supplies only what varies
 // (its cadence, its work, and how it reports a failure).
+import { logError } from '../logger.ts'
+
 export type SchedulerPhase = 'startup' | 'scheduled'
 
 export type SchedulerOptions = {
@@ -54,7 +56,7 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
       onError(error, phase)
       return
     }
-    console.error(`${label} ${phase} run error:`, error)
+    logError('scheduler_run_error', error, { scheduler: label, phase })
   }
 
   function invoke(work: () => unknown | Promise<unknown>, phase: 'startup' | 'scheduled'): Promise<void> {

@@ -11,6 +11,7 @@ import type { AnyRequestContext } from './context.ts'
 import { getRequestId } from './context.ts'
 import { logAuthEvent } from '../auth/service.ts'
 import { ValidationError } from './validation.ts'
+import { logError } from '../logger.ts'
 
 const AUTHZ_DENIAL_EVENT_BY_TOKEN: Array<[RegExp, string]> = [
   [/\bout_of_scope\b/i, 'authz.denied.out_of_scope'],
@@ -205,7 +206,7 @@ export function safeActionError(error: unknown, fallback: string): string {
       ? { name: error.name, message: error.message, code: (error as any).code }
       : { value: String(error) }
 
-  console.error('action failed:', detail)
+  logError('action_failed', error, detail)
   return fallback
 }
 
@@ -332,7 +333,7 @@ export function actionErrorToResponse(
   let domainCode = toDomainErrorCode(error)
   let status = domainCodeToStatus(domainCode)
 
-  console.error('action error:', {
+  logError('action_error', error, {
     domainCode,
     status,
     correlationId: correlationId ?? 'none',
@@ -376,6 +377,38 @@ export function isJsonOrProblemRequest(request?: Request | null): boolean {
     accept.includes('application/json') ||
     contentType.includes('application/json')
   )
+}
+
+export interface MutationProtocolOptions {
+  privilegeResponse?: () => Response
+  notFoundResponse?: () => Response
+}
+
+/**
+ * Handles protocol-level mutation failures once, before a controller rebuilds
+ * its HTML form or detail page.
+ *
+ * Returns null when the caller should continue with its domain-specific HTML
+ * recovery. Explicit Response passthrough prevents catching Remix redirects or
+ * other controller responses.
+ */
+export function mutationProtocolResponse(
+  context: AnyRequestContext,
+  error: unknown,
+  options: MutationProtocolOptions = {},
+): Response | null {
+  if (error instanceof Response) return error
+  if (isJsonOrProblemRequest(context.request)) {
+    return actionProblemResponse(context, error)
+  }
+  let kind = classifyActionError(error)
+  if (kind === 'privilege' && options.privilegeResponse) {
+    return options.privilegeResponse()
+  }
+  if (kind === 'not_found' && options.notFoundResponse) {
+    return options.notFoundResponse()
+  }
+  return null
 }
 
 /** Coarse classification used to choose an HTTP status without string matching. */

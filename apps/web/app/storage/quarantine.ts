@@ -11,6 +11,7 @@ import {
   UploadEmptyError,
   UploadTooLargeError,
 } from './config.ts'
+import { log, logError } from '../logger.ts'
 
 async function setQuarantineWriteOnce(
   storage: ReturnType<typeof getStorage>,
@@ -214,7 +215,7 @@ export async function handleInfectedBlob(
     await storage.remove(quarantinePath)
   } catch (err) {
     quarantinePurgeFailed = true
-    console.error(`Failed to purge infected quarantine blob ${quarantinePath}:`, err)
+    logError('infected_quarantine_purge_failed', err, { quarantinePath })
   }
 
   let message =
@@ -368,7 +369,10 @@ export async function finalizeUpload(params: {
       try {
         await storage.remove(params.quarantinePath)
       } catch (removeErr) {
-        console.warn(`Failed to remove promoted quarantine blob ${params.quarantinePath}:`, removeErr)
+        log('warn', 'promoted_quarantine_blob_removal_failed', {
+          quarantinePath: params.quarantinePath,
+          errorMessage: removeErr instanceof Error ? removeErr.message : String(removeErr),
+        })
       }
     }
 

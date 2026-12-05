@@ -11,6 +11,7 @@ import { defaultAlerter, OutboxAlertSink } from './alerter.ts'
 import { getSealerPool } from './sealer-client.ts'
 import { pruneSealedAudit, STATUTORY_RETENTION_CLASSES } from './retention.ts'
 import { createScheduler, type Scheduler } from '../jobs/scheduler.ts'
+import { log, logError } from '../logger.ts'
 
 function parseIntervalMs(raw: string | undefined, fallbackSeconds: number, minSeconds = 10): number {
   let parsed = Number.parseInt(raw ?? String(fallbackSeconds), 10)
@@ -28,20 +29,24 @@ async function runSealOnce(trigger: string): Promise<void> {
   try {
     let result = await sealHorizon({ alerter: defaultAlerter })
     if (!result.sealed) {
-      console.log(`Sealer ${trigger}: nothing to seal (${result.reason ?? 'empty horizon'})`)
+      log('info', 'sealer_empty_horizon', { trigger, reason: result.reason ?? 'empty horizon' })
     } else {
-      console.log(
-        `Sealer ${trigger}: sealed ${result.fromXid}..${result.toXid} ` +
-          `(${result.changeLogCount} changes, ${result.eventCount} events) in ` +
-          `${Date.now() - startedAt}ms -> ${result.wormUri}`,
-      )
+      log('info', 'sealer_horizon_sealed', {
+        trigger,
+        fromXid: result.fromXid,
+        toXid: result.toXid,
+        changeLogCount: result.changeLogCount,
+        eventCount: result.eventCount,
+        durationMs: Date.now() - startedAt,
+        wormUri: result.wormUri,
+      })
     }
-    if (result.lagWarning) console.error(`Sealer lag warning: ${result.lagWarning}`)
+    if (result.lagWarning) logError('sealer_lag_warning', new Error(result.lagWarning))
   } catch (error) {
     // A failed seal must not kill the process: the horizon is unchanged, and the next
     // tick retries it. It must be loud, though, because an unsealed horizon is exactly
     // what the control is there to bound.
-    console.error('Sealer run failed:', error)
+    logError('sealer_run_failed', error)
   }
 }
 
@@ -68,10 +73,14 @@ export function startSealSchedulers(): void {
       try {
         let report = await reconcileAuditEvents({ alerter: defaultAlerter })
         if (report.status === 'discrepancies_found') {
-          console.error(`Reconciliation detected ${report.discrepancyCount} discrepancy(ies)`)
+          logError(
+            'audit_reconciliation_discrepancy',
+            new Error(`${report.discrepancyCount} discrepancy(ies) detected`),
+            { discrepancyCount: report.discrepancyCount },
+          )
         }
       } catch (err) {
-        console.error('Audit reconciliation run failed:', err)
+        logError('audit_reconciliation_run_failed', err)
       }
     },
     keepAlive: true,
@@ -86,11 +95,15 @@ export function startSealSchedulers(): void {
         // signals that sealing has silently stopped; both are alerts, not log lines.
         let report = await verifyAuditSeals({ alerter: defaultAlerter, alertOnZeroRecords: true })
         if (report.status !== 'PASS') {
-          console.error(`Audit verification detected ${report.errors.length} tamper/gap error(s)`)
+          logError(
+            'audit_verification_failed',
+            new Error(`${report.errors.length} tamper/gap error(s) detected`),
+            { errorCount: report.errors.length },
+          )
         }
         let backlog = await checkSealBacklog(getSealerPool())
         if (backlog.hasWarning && backlog.warningMessage) {
-          console.error(backlog.warningMessage)
+          logError('audit_seal_lag_warning', new Error(backlog.warningMessage))
           await defaultAlerter.emit(
             'SEAL_LAG_EXCEEDED',
             'WARNING',
@@ -100,7 +113,7 @@ export function startSealSchedulers(): void {
           )
         }
       } catch (err) {
-        console.error('Audit verification run failed:', err)
+        logError('audit_verification_run_failed', err)
       }
     },
     keepAlive: true,
@@ -132,15 +145,17 @@ export function startSealSchedulers(): void {
               alerter: defaultAlerter,
             })
             if (result.changeLogsPurged > 0 || result.eventsPurged > 0) {
-              console.log(
-                `Retention ${code}: purged ${result.changeLogsPurged} change_log and ` +
-                  `${result.eventsPurged} event rows sealed before ${cutoff.toISOString()}`,
-              )
+              log('info', 'audit_retention_purged', {
+                retentionClass: code,
+                changeLogsPurged: result.changeLogsPurged,
+                eventsPurged: result.eventsPurged,
+                cutoff: cutoff.toISOString(),
+              })
             }
           } catch (err) {
             // A refused purge (unverified seal, window not reached) is expected; log it
             // and keep the other classes moving.
-            console.error(`Retention ${code} skipped:`, err instanceof Error ? err.message : err)
+            logError('audit_retention_skipped', err, { retentionClass: code })
           }
         }
       },

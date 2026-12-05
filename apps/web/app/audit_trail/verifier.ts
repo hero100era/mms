@@ -13,6 +13,7 @@ import {
   selectList,
 } from './seal-artifact.ts'
 import { getSealerPool } from './sealer-client.ts'
+import { logError } from '../logger.ts'
 import { type WormStorage, getWormStorage } from './worm-storage.ts'
 
 // Live-database verification must not load a whole seal into memory. Counts are
@@ -604,7 +605,7 @@ export async function verifyAuditSeals(
           recordClient.release()
         }
       } catch (err) {
-        console.error('Failed to record seal verification outcome:', err)
+        logError('seal_verification_outcome_record_failed', err)
       }
     }
     return report

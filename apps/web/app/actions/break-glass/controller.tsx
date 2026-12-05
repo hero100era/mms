@@ -14,6 +14,7 @@ import {
 import { BreakGlassPage, NoAccessPage } from '../auth-pages.tsx'
 import { actionProblemResponse, isJsonOrProblemRequest } from '../errors.ts'
 import { optionalText } from '../validation.ts'
+import { logError } from '../../logger.ts'
 
 export default createController(routes.breakGlass, {
   actions: {
@@ -114,7 +115,7 @@ export default createController(routes.breakGlass, {
       try {
         await alertBreakGlassActivated(auth.userId, activated?.valid_until ?? null, reason)
       } catch (alertErr) {
-        console.error('[break-glass] Failed to emit activation alert after DB commit:', alertErr)
+        logError('break_glass_activation_alert_failed', alertErr)
       }
       return redirect(routes.breakGlass.index.href())
     },

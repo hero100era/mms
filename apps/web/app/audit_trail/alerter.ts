@@ -1,4 +1,5 @@
 import * as crypto from 'node:crypto'
+import { log, logError } from '../logger.ts'
 
 export type AlertSeverity = 'CRITICAL' | 'WARNING' | 'INFO'
 
@@ -54,13 +55,19 @@ export class MemoryAlertSink implements AlertSink {
 
 export class ConsoleAlertSink implements AlertSink {
   async emit(alert: SecurityAlert): Promise<void> {
-    let prefix = `[SECURITY ALERT] [${alert.severity}] [${alert.type}]`
+    let fields = {
+      alertId: alert.id,
+      alertType: alert.type,
+      alertSeverity: alert.severity,
+      source: alert.source,
+      details: alert.details,
+    }
     if (alert.severity === 'CRITICAL') {
-      console.error(`${prefix} ${alert.message}`, alert.details ?? '')
+      logError('security_alert', new Error(alert.message), fields)
     } else if (alert.severity === 'WARNING') {
-      console.warn(`${prefix} ${alert.message}`, alert.details ?? '')
+      log('warn', 'security_alert', { ...fields, message: alert.message })
     } else {
-      console.info(`${prefix} ${alert.message}`, alert.details ?? '')
+      log('info', 'security_alert', { ...fields, message: alert.message })
     }
   }
 }
@@ -130,10 +137,10 @@ export class Alerter {
         await sink.emit(alert)
       } catch (err) {
         if (direct) {
-          console.error(`Alert sink error in direct delivery ${alert.id}:`, err)
+          logError('alert_sink_direct_delivery_failed', err, { alertId: alert.id })
           throw err
         }
-        console.error(`Alert sink error delivering alert ${alert.id}:`, err)
+        logError('alert_sink_delivery_failed', err, { alertId: alert.id })
       }
     }
     return alert

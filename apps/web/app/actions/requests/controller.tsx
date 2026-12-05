@@ -7,7 +7,7 @@ import { SurveyDetailPage } from './pages/detail.tsx'
 import { NewSurveyRequestPage } from './pages/form.tsx'
 import { SurveyListPage } from './pages/list.tsx'
 import { parseUuidOrNull } from '../utils.ts'
-import { actionProblemResponse, actionStatusFor, classifyActionError, isJsonOrProblemRequest, safeActionError } from '../errors.ts'
+import { actionStatusFor, mutationProtocolResponse, safeActionError } from '../errors.ts'
 import {
   ensureText,
   optionalText,
@@ -19,6 +19,7 @@ import {
 } from '../validation.ts'
 import { loadSurveyDetail, loadSurveyFormLookups } from './loaders.ts'
 import { SURVEY_REQUEST_ROLES } from '../roles.ts'
+import { createSurveyRequest, submitSurveyRequest } from './mutations.ts'
 
 function parseScheduleDateTime(raw: string): Date {
   // Bare datetime-local strings (YYYY-MM-DDTHH:MM[:SS]) carry no timezone; interpret
@@ -239,47 +240,36 @@ export default createController(routes.requests, {
           return forbiddenResponse(context, 'Requesting organization is not in your scope')
         }
 
-        let newId = await client.rpc('survey_request_create', {
-          p_ship_id: shipId,
-          p_org_id: orgId,
-          p_office_unit_id: null,
-          p_port_name: portName,
-          p_port_country: portCountry,
-          p_port_code: portCode,
-          p_estimated_arrival: arrivalDate.toISOString(),
-          p_estimated_departure: departureDate.toISOString(),
-          p_survey_types: surveyTypes,
-          p_scope_description: scopeDescription,
-          p_agent_contact: agentContact,
-          p_request_kind: rawRequestKind,
+        let newId = await createSurveyRequest(client, {
+          shipId,
+          orgId,
+          portName,
+          portCountry,
+          portCode,
+          estimatedArrival: arrivalDate.toISOString(),
+          estimatedDeparture: departureDate.toISOString(),
+          surveyTypes,
+          scopeDescription,
+          agentContact,
+          requestKind: rawRequestKind,
         })
 
         if (submitAction === 'submit') {
           try {
-            await client.rpc('survey_request_submit', {
-              p_id: newId,
-              p_reason: 'Initial submission for station triage',
-            })
-          } catch (submitError: any) {
-            if (isJsonOrProblemRequest(context.request)) {
-              return actionProblemResponse(context, submitError)
-            }
+            await submitSurveyRequest(client, newId, 'Initial submission for station triage')
+          } catch (submitError: unknown) {
+            let protocolResponse = mutationProtocolResponse(context, submitError)
+            if (protocolResponse) return protocolResponse
             return redirect(`${routes.requests.detail.href({ id: newId })}?submitError=1`)
           }
         }
 
         return redirect(routes.requests.detail.href({ id: newId }))
-      } catch (error: any) {
-        if (error instanceof Response) {
-          return error
-        }
-        if (isJsonOrProblemRequest(context.request)) {
-          return actionProblemResponse(context, error)
-        }
-
-        if (classifyActionError(error) === 'privilege') {
-          return forbiddenResponse(context, 'Forbidden')
-        }
+      } catch (error: unknown) {
+        let protocolResponse = mutationProtocolResponse(context, error, {
+          privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
+        })
+        if (protocolResponse) return protocolResponse
 
         let {
           ships,
@@ -330,7 +320,9 @@ export default createController(routes.requests, {
       if (!id) throw notFoundResponse(context)
 
       let client = getPgrst(context)
-      let detail = await loadSurveyDetail(client, id, { includeAudit: true })
+      let detail = await loadSurveyDetail(client, id, {
+        includeAudit: auth.kind === 'internal',
+      })
       if (!detail) {
         return notFoundResponse(context, 'Survey request not found')
       }
@@ -363,26 +355,14 @@ export default createController(routes.requests, {
 
       try {
         let reason = validateReason(optionalText(form, 'reason') || 'Submitted survey request')
-        await client.rpc('survey_request_submit', {
-          p_id: id,
-          p_reason: reason,
-        })
+        await submitSurveyRequest(client, id, reason)
         return redirect(routes.requests.detail.href({ id }))
-      } catch (error: any) {
-        if (error instanceof Response) {
-          return error
-        }
-        if (isJsonOrProblemRequest(context.request)) {
-          return actionProblemResponse(context, error)
-        }
-
-        let kind = classifyActionError(error)
-        if (kind === 'privilege') {
-          return forbiddenResponse(context, 'Forbidden')
-        }
-        if (kind === 'not_found') {
-          return new Response('Not Found', { status: 404 })
-        }
+      } catch (error: unknown) {
+        let protocolResponse = mutationProtocolResponse(context, error, {
+          privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
+          notFoundResponse: () => new Response('Not Found', { status: 404 }),
+        })
+        if (protocolResponse) return protocolResponse
 
         let detail = await loadSurveyDetail(client, id, { includeAudit: false })
         if (!detail) {

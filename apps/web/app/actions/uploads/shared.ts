@@ -7,6 +7,7 @@ import { parseUuidOrNull } from '../utils.ts'
 import { runtimePlan } from '../../jobs/runtime.ts'
 import { getStorage, promoteQuarantinedBlob } from '../../storage/service.ts'
 import type { SessionAuth } from '../../auth/context.ts'
+import { log, logError } from '../../logger.ts'
 
 export interface ErrorLike {
   name?: string
@@ -266,7 +267,10 @@ export async function executeVersionScanOrPromote(
         try {
           await getStorage().remove(version.storage_path)
         } catch (removeErr) {
-          console.warn(`Failed to remove promoted quarantine blob ${version.storage_path}:`, removeErr)
+          log('warn', 'promoted_quarantine_blob_removal_failed', {
+            quarantinePath: version.storage_path,
+            errorMessage: removeErr instanceof Error ? removeErr.message : String(removeErr),
+          })
         }
         return Response.json({
           success: true,
@@ -343,7 +347,7 @@ export async function executeVersionScanOrPromote(
     }
 
     if (outcome.error) {
-      console.error('malware scan error:', { versionId, error: outcome.error })
+      logError('malware_scan_failed', new Error(outcome.error ?? 'scanner_error'), { versionId })
     }
     let genericMessage = 'Malware scanning service unavailable; file remains quarantined'
     return actionProblemResponse(context, new Error('scanner_unavailable'), {

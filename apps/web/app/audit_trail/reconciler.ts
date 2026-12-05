@@ -2,6 +2,7 @@
 import type { Pool } from 'pg'
 import { Alerter, defaultAlerter } from './alerter.ts'
 import { getSealerPool } from './sealer-client.ts'
+import { log } from '../logger.ts'
 
 export type DiscrepancyType =
   | 'missing_event'
@@ -437,9 +438,11 @@ export async function reconcileAuditEvents(
         },
       )
     } else {
-      console.log(
-        `Daily reconciliation clean: verified ${checkedChangeCount} controlled-column changes against ${eventRes.rows.length} events (runId=${runId}).`,
-      )
+      log('info', 'audit_reconciliation_clean', {
+        checkedChangeCount,
+        eventCount: eventRes.rows.length,
+        runId,
+      })
     }
 
     return {

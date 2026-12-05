@@ -379,6 +379,73 @@ grant select on api.document_versions to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_finance, int_sysadmin;
 
+create function api.ship_detail(p_ship_id uuid)
+returns jsonb
+language sql
+stable
+security invoker
+set search_path = ''
+as $$
+  select case
+    when exists (select 1 from api.ships s where s.id = p_ship_id) then
+      jsonb_build_object(
+        'ship', (select to_jsonb(s) from api.ships s where s.id = p_ship_id),
+        'parties', coalesce((
+          select jsonb_agg(to_jsonb(p) order by p.party_role)
+          from api.ship_parties p
+          where p.ship_id = p_ship_id
+        ), '[]'::jsonb),
+        'notations', coalesce((
+          select jsonb_agg(to_jsonb(n) order by n.display_order)
+          from api.ship_class_notations n
+          where n.ship_id = p_ship_id
+        ), '[]'::jsonb),
+        'certificates', coalesce((
+          select jsonb_agg(to_jsonb(c) order by c.expiry_date)
+          from api.ship_certificates c
+          where c.ship_id = p_ship_id
+        ), '[]'::jsonb),
+        'surveyAudits', coalesce((
+          select jsonb_agg(to_jsonb(a) order by a.next_due_date)
+          from api.ship_survey_audits a
+          where a.ship_id = p_ship_id
+        ), '[]'::jsonb),
+        'findings', coalesce((
+          select jsonb_agg(to_jsonb(f) order by f.date_issued desc)
+          from api.ship_finding_comments f
+          where f.ship_id = p_ship_id
+        ), '[]'::jsonb),
+        'breakdowns', coalesce((
+          select jsonb_agg(to_jsonb(b) order by b.revision desc)
+          from api.ship_breakdowns b
+          where b.ship_id = p_ship_id
+        ), '[]'::jsonb),
+        'breakdownNodes', coalesce((
+          select jsonb_agg(to_jsonb(n) order by n.level, n.sort_order)
+          from api.ship_breakdown_nodes n
+          where n.ship_id = p_ship_id
+        ), '[]'::jsonb),
+        'breakdownParticulars', coalesce((
+          select jsonb_agg(to_jsonb(p) order by p.sort_order)
+          from api.ship_breakdown_node_particulars p
+          where p.ship_id = p_ship_id
+        ), '[]'::jsonb),
+        'surveyRequests', coalesce((
+          select jsonb_agg(to_jsonb(r) order by r.created_at desc)
+          from api.survey_requests r
+          where r.ship_id = p_ship_id
+        ), '[]'::jsonb)
+      )
+    else null
+  end;
+$$;
+
+grant execute on function api.ship_detail(uuid) to
+  ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_finance, int_sysadmin;
+
+revoke execute on function api.ship_detail(uuid) from public;
+
 create function api.survey_request_create(
   p_ship_id uuid,
   p_org_id uuid,
@@ -1898,7 +1965,34 @@ begin
   end if;
   if v_role <> 'int_sysadmin' then
     if p_responsible_office_unit_id is not null then
-      perform private.assert_in_scope(p_responsible_office_unit_id);
+      if not exists (
+        select 1
+        from iam.role_assignment a
+        where a.user_id = private.uid()
+          and a.db_role = v_role
+          and a.revoked_at is null
+          and a.valid @> now()
+          and (
+            a.scope_type = 'global'
+            or p_responsible_office_unit_id = a.scope_unit_id
+            or p_responsible_office_unit_id in (
+              select d.id
+              from core.org_unit_descendants(array[a.scope_unit_id]) d
+            )
+            or exists (
+              select 1
+              from core.org_unit_coverage c
+              where c.unit_id = a.scope_unit_id
+                and c.valid @> now()
+                and p_responsible_office_unit_id in (
+                  select d.id
+                  from core.org_unit_descendants(array[c.covered_unit_id]) d
+                )
+            )
+          )
+      ) then
+        raise exception 'out_of_scope' using errcode = '42501';
+      end if;
     end if;
     if p_responsible_mts_unit_id is not null then
       perform private.assert_in_scope(p_responsible_mts_unit_id);
@@ -2066,8 +2160,6 @@ begin
       perform private.assert_in_scope(v_ship.responsible_office_unit_id);
     elsif v_ship.responsible_mts_unit_id is not null then
       perform private.assert_in_scope(v_ship.responsible_mts_unit_id);
-    elsif not exists (select 1 from private.my_scope() where is_global) then
-      raise exception 'out_of_scope' using errcode = '42501';
     end if;
   end if;
 
@@ -2082,7 +2174,34 @@ begin
 
   if v_role <> 'int_sysadmin' then
     if p_responsible_office_unit_id is not null then
-      perform private.assert_in_scope(p_responsible_office_unit_id);
+      if not exists (
+        select 1
+        from iam.role_assignment a
+        where a.user_id = private.uid()
+          and a.db_role = v_role
+          and a.revoked_at is null
+          and a.valid @> now()
+          and (
+            a.scope_type = 'global'
+            or p_responsible_office_unit_id = a.scope_unit_id
+            or p_responsible_office_unit_id in (
+              select d.id
+              from core.org_unit_descendants(array[a.scope_unit_id]) d
+            )
+            or exists (
+              select 1
+              from core.org_unit_coverage c
+              where c.unit_id = a.scope_unit_id
+                and c.valid @> now()
+                and p_responsible_office_unit_id in (
+                  select d.id
+                  from core.org_unit_descendants(array[c.covered_unit_id]) d
+                )
+            )
+          )
+      ) then
+        raise exception 'out_of_scope' using errcode = '42501';
+      end if;
     elsif v_ship.responsible_mts_unit_id is not null then
       perform private.assert_in_scope(v_ship.responsible_mts_unit_id);
     end if;

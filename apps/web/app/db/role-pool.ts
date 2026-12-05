@@ -11,6 +11,7 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { Pool, type PoolClient } from 'pg'
+import { logError } from '../logger.ts'
 
 // Load database URLs and passwords from .env in non-production environments only
 if (process.env.NODE_ENV !== 'production' && process.env.APP_ENV !== 'production') try {
@@ -182,7 +183,7 @@ export function createRolePool(resolve: () => string, max: number): RolePool {
           allowExitOnIdle: process.env.NODE_ENV === 'test',
         })
         pool.on('error', (err) => {
-          console.error('Unexpected idle PostgreSQL client error:', err)
+          logError('idle_postgres_client_error', err)
         })
       }
       return pool

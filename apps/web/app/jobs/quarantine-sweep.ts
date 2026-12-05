@@ -1,6 +1,7 @@
 import { getWorkerPool } from './worker-client.ts'
 import { getStorage } from '../storage/service.ts'
 import { createScheduler } from './scheduler.ts'
+import { logError } from '../logger.ts'
 
 export interface AbandonedUploadInfo {
   uploadId: string
@@ -54,7 +55,7 @@ export async function runQuarantineSweep(retentionInterval = '24 hours'): Promis
         byteSize: bytes,
       })
     } catch (err: any) {
-      console.error(`Failed to remove swept quarantine file ${upload.quarantine_path}:`, err)
+      logError('quarantine_sweep_remove_failed', err, { uploadId: upload.upload_id, quarantinePath: upload.quarantine_path })
       // The row is already marked 'abandoned'. Put it back before reporting, otherwise
       // the database says the blob was swept while it is still sitting in storage and
       // no later sweep will ever look at it again.
@@ -63,7 +64,7 @@ export async function runQuarantineSweep(retentionInterval = '24 hours'): Promis
           upload.upload_id,
         ])
       } catch (restoreErr) {
-        console.error(`Failed to restore upload ${upload.upload_id} after a failed sweep:`, restoreErr)
+        logError('quarantine_sweep_restore_failed', restoreErr, { uploadId: upload.upload_id })
       }
       failedUploads.push({
         uploadId: upload.upload_id,
@@ -85,7 +86,7 @@ const quarantineSweepScheduler = createScheduler({
   label: 'quarantine sweeper',
   intervalMs: 60000,
   run: () => runQuarantineSweep(),
-  onError: (error) => console.error('Quarantine sweeper batch error:', error),
+  onError: (error) => logError('quarantine_sweep_batch_failed', error),
 })
 
 export function startQuarantineSweepScheduler(intervalMs = 60000): void {

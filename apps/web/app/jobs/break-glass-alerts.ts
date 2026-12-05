@@ -1,6 +1,7 @@
 import { defaultAlerter } from '../audit_trail/alerter.ts'
 import { createScheduler } from './scheduler.ts'
 import { getWorkerPool } from './worker-client.ts'
+import { logError } from '../logger.ts'
 
 // Card H-10: break-glass access is the most dangerous privilege in the system -- an
 // account that can act when every other control has failed. Two facts therefore have to
@@ -76,8 +77,8 @@ const drillScheduler = createScheduler({
   runImmediately: true,
   onError: (error, phase) =>
     phase === 'startup'
-      ? console.error('initial break-glass drill check error:', error)
-      : console.error('scheduled break-glass drill check error:', error),
+      ? logError('break_glass_initial_drill_check_failed', error)
+      : logError('break_glass_scheduled_drill_check_failed', error),
 })
 
 export function startBreakGlassDrillScheduler(intervalMs = 24 * 60 * 60 * 1000): void {

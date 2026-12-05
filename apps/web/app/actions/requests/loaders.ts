@@ -1,17 +1,22 @@
 import type {
+  AuditEventRow,
+  DocumentRow,
+  DocumentVersionRow,
+  OrgUnitRow,
   PgrstClient,
   ShipSurveyAuditRow,
   SurveyAuditCatalogRow,
+  SurveyRequestRow,
 } from '@mms/pgrst-client'
 import { evaluateSurveyScheduleWindow, formatDate } from '../ships/presenters.ts'
 import type { NonPeriodicalCatalogOption, PeriodicalScheduleOption } from './types.ts'
 
 export interface SurveyDetailResult {
-  request: any
-  documents: any[]
-  versions: any[]
-  auditEvents: any[]
-  stations: any[]
+  request: SurveyRequestRow
+  documents: DocumentRow[]
+  versions: DocumentVersionRow[]
+  auditEvents: AuditEventRow[]
+  stations: OrgUnitRow[]
 }
 
 export async function loadSurveyDetail(
@@ -19,50 +24,43 @@ export async function loadSurveyDetail(
   id: string,
   options?: { includeStations?: boolean; includeAudit?: boolean },
 ): Promise<SurveyDetailResult | null> {
-  let requests: any[] = []
-  try {
-    requests = await client.select('survey_requests', { id: `eq.${id}` })
-  } catch {
+  let requests = await client.select('survey_requests', { id: `eq.${id}` })
+
+  if (requests.length === 0) {
     return null
   }
+  let request = requests[0]!
 
-  if (!requests || requests.length === 0) {
-    return null
-  }
-  let request = requests[0]
-
-  let docsPromise = client
-    .select('documents', { entity_type: 'eq.survey_request', entity_id: `eq.${id}` })
-    .catch(() => [])
+  let docsPromise = client.select('documents', {
+    entity_type: 'eq.survey_request',
+    entity_id: `eq.${id}`,
+  })
 
   let stationsPromise = options?.includeStations
-    ? client
-        .select('org_units', {
-          unit_type: 'in.(station,regional_office)',
-          active: 'eq.true',
-          order: 'unit_type.asc,name.asc',
-        })
-        .catch(() => [])
+    ? client.select('org_units', {
+        unit_type: 'in.(station,regional_office)',
+        active: 'eq.true',
+        order: 'unit_type.asc,name.asc',
+      })
     : Promise.resolve([])
 
   let auditEventsPromise =
     options?.includeAudit !== false
-      ? client
-          .select('audit_events', { subject_id: `eq.${id}`, order: 'occurred_at.desc' })
-          .catch(() => [])
+      ? client.select('audit_events', {
+          subject_id: `eq.${id}`,
+          order: 'occurred_at.desc',
+        })
       : Promise.resolve([])
 
-  let docs: any[] = (await docsPromise) ?? []
-  let docIds = docs.map((d: any) => d.id)
+  let docs = await docsPromise
+  let docIds = docs.map((document) => document.id)
 
   let versionsPromise =
     docIds.length > 0
-      ? client
-          .select('document_versions', {
-            document_id: `in.(${docIds.join(',')})`,
-            order: 'revision_no.desc',
-          })
-          .catch(() => [])
+      ? client.select('document_versions', {
+          document_id: `in.(${docIds.join(',')})`,
+          order: 'revision_no.desc',
+        })
       : Promise.resolve([])
 
   let [stations, auditEvents, versions] = await Promise.all([
@@ -74,9 +72,9 @@ export async function loadSurveyDetail(
   return {
     request,
     documents: docs,
-    versions: versions ?? [],
-    auditEvents: auditEvents ?? [],
-    stations: stations ?? [],
+    versions,
+    auditEvents,
+    stations,
   }
 }
 
@@ -140,35 +138,29 @@ export function buildSurveyTypeOptions(
 
 export async function loadSurveyFormLookups(client: PgrstClient) {
   let [ships, orgs, catalogSurveys, docCatalog, shipSurveyAudits] = await Promise.all([
-    client.select('ships', { order: 'name.asc' }).catch(() => []),
-    client.select('organizations', { order: 'name.asc' }).catch(() => []),
-    client
-      .select('survey_audit_catalog', {
-        item_kind: 'eq.survey',
-        is_periodical: 'eq.false',
-        order: 'name.asc,code.asc',
-      })
-      .catch(() => []),
-    client
-      .select('survey_audit_catalog', {
-        item_kind: 'eq.doc',
-        order: 'name.asc,code.asc',
-      })
-      .catch(() => []),
-    client
-      .select('ship_survey_audits', {
-        is_active: 'eq.true',
-        order: 'next_due_date.asc',
-      })
-      .catch(() => []),
+    client.select('ships', { order: 'name.asc' }),
+    client.select('organizations', { order: 'name.asc' }),
+    client.select('survey_audit_catalog', {
+      item_kind: 'eq.survey',
+      is_periodical: 'eq.false',
+      order: 'name.asc,code.asc',
+    }),
+    client.select('survey_audit_catalog', {
+      item_kind: 'eq.doc',
+      order: 'name.asc,code.asc',
+    }),
+    client.select('ship_survey_audits', {
+      is_active: 'eq.true',
+      order: 'next_due_date.asc',
+    }),
   ])
 
   let { periodicalByShip, nonPeriodicalSurveys } = buildSurveyTypeOptions(
-    shipSurveyAudits ?? [],
-    catalogSurveys ?? [],
+    shipSurveyAudits,
+    catalogSurveys,
   )
 
-  let docSurveys: NonPeriodicalCatalogOption[] = (docCatalog ?? []).map((item) => ({
+  let docSurveys: NonPeriodicalCatalogOption[] = docCatalog.map((item) => ({
     id: item.id,
     code: item.code,
     name: item.name,
@@ -176,8 +168,8 @@ export async function loadSurveyFormLookups(client: PgrstClient) {
   }))
 
   return {
-    ships: ships ?? [],
-    orgs: orgs ?? [],
+    ships,
+    orgs,
     periodicalByShip,
     nonPeriodicalSurveys,
     docSurveys,
