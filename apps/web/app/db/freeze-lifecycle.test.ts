@@ -36,6 +36,16 @@ function computeDirHash(dir: string): string {
 
 describe('FIRST_PRODUCTION_BASELINE Freeze Lifecycle Integration Test', () => {
   it('verifies the entire one-way baseline transition without touching real repository', async () => {
+    let capturedLogs: string[] = []
+    let origLog = console.log
+    let origErr = console.error
+    console.log = (...args: unknown[]) => {
+      capturedLogs.push(args.map(String).join(' '))
+    }
+    console.error = (...args: unknown[]) => {
+      capturedLogs.push(args.map(String).join(' '))
+    }
+    let testFailed = false
     let realRepoRoot = path.resolve(import.meta.dirname, '../../../../')
     let tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mms-freeze-lifecycle-test-'))
 
@@ -260,7 +270,15 @@ describe('FIRST_PRODUCTION_BASELINE Freeze Lifecycle Integration Test', () => {
       let realVerify = verifyBaseline({ repoRoot: realRepoRoot })
       assert.equal(realVerify.status, 'NOT_ESTABLISHED')
       assert.equal(realVerify.passed, true)
+    } catch (err) {
+      testFailed = true
+      throw err
     } finally {
+      console.log = origLog
+      console.error = origErr
+      if (testFailed && capturedLogs.length > 0) {
+        origErr(capturedLogs.join('\n'))
+      }
       fs.rmSync(tempDir, { recursive: true, force: true })
     }
   })

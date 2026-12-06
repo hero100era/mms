@@ -5,6 +5,7 @@ import { Pool } from 'pg'
 import { ensureTestJwtKey, extractFirstCookie, getTestDbUrl } from '@mms/test-utils'
 
 import { router } from '../router.ts'
+import { makeSignedSessionCookie } from './test-helpers.ts'
 import { routes } from '../routes.ts'
 import { sessionStorage, sessionCookie } from '../auth/session-cookie.ts'
 import { sessionCreate } from '../auth/service.ts'
@@ -22,14 +23,6 @@ import { readJsonWithLimit } from './uploads/validation.ts'
 
 const dbUrl = getTestDbUrl()
 
-async function makeSignedSessionCookie(sid: string): Promise<string> {
-  let cookieVal = JSON.stringify({
-    value: sid,
-    expires: Date.now() + 12 * 60 * 60 * 1000,
-  })
-  let raw = await sessionCookie.serialize(cookieVal)
-  return extractFirstCookie(raw)
-}
 
 describe('R4.3: Request-body and upload limits with streaming quarantine', () => {
   let pool: Pool

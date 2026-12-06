@@ -1,3 +1,4 @@
+import { getCsrfAndCookie } from './test-helpers.ts'
 import * as assert from 'remix/assert'
 import { after, before, describe, it } from 'remix/test'
 import { Pool } from 'pg'
@@ -26,14 +27,6 @@ const adminUrl =
 
 const adminPoolPool = createRolePool(() => adminUrl, 1)
 
-async function getCsrfAndCookie(path: string): Promise<{ csrf: string; cookie: string }> {
-  let res = await router.fetch(new URL(path, 'http://localhost'))
-  let text = await res.text()
-  let match = text.match(/name="_csrf"\s+value="([^"]+)"/)
-  let cookieHeader = res.headers.get('set-cookie') ?? ''
-  let sid = cookieHeader.split(';')[0] ?? ''
-  return { csrf: match?.[1] ?? '', cookie: sid }
-}
 
 describe('root controller', () => {
   let adminPool: Pool

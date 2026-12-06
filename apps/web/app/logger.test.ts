@@ -1,9 +1,21 @@
 import * as assert from 'remix/assert'
-import { describe, it } from 'remix/test'
+import { after, before, describe, it } from 'remix/test'
 
 import { formatPrettyLog, log, logError } from './logger.ts'
 
 describe('structured logger', () => {
+  let prevLogLevel: string | undefined
+
+  before(() => {
+    prevLogLevel = process.env.MMS_LOG_LEVEL
+    delete process.env.MMS_LOG_LEVEL
+  })
+
+  after(() => {
+    if (prevLogLevel === undefined) delete process.env.MMS_LOG_LEVEL
+    else process.env.MMS_LOG_LEVEL = prevLogLevel
+  })
+
   it('writes JSON-formatted error entries with stable event fields', () => {
     let original = console.error
     let captured = ''
@@ -115,5 +127,29 @@ describe('structured logger', () => {
     assert.match(formatted, /^\[01:17:29\] ERROR unhandled_request_error/)
     assert.match(formatted, /pathname=\/ships/)
     assert.match(formatted, /Caused by: Error: connect ECONNREFUSED 127\.0\.0\.1:3001 \(code=ECONNREFUSED target=127\.0\.0\.1:3001\)/)
+  })
+
+  it('suppresses output when MMS_LOG_LEVEL=silent in test mode, but never in production', () => {
+    let originalInfo = console.info
+    let originalNodeEnv = process.env.NODE_ENV
+    let lines: string[] = []
+    console.info = (line?: unknown) => {
+      lines.push(String(line ?? ''))
+    }
+    try {
+      process.env.NODE_ENV = 'test'
+      process.env.MMS_LOG_LEVEL = 'silent'
+      log('info', 'suppressed_in_test')
+      assert.equal(lines.length, 0)
+
+      process.env.NODE_ENV = 'production'
+      log('info', 'never_suppressed_in_production')
+      assert.equal(lines.length, 1)
+    } finally {
+      console.info = originalInfo
+      if (originalNodeEnv === undefined) delete process.env.NODE_ENV
+      else process.env.NODE_ENV = originalNodeEnv
+      delete process.env.MMS_LOG_LEVEL
+    }
   })
 })

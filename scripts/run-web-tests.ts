@@ -9,6 +9,7 @@ import { stopPostgrestDaemon } from './testenv-stop.ts'
 process.env.NODE_ENV ??= 'test'
 process.env.APP_ENV ??= 'test'
 process.env.MMS_FAST_TEST_HASH ??= '1'
+process.env.MMS_LOG_LEVEL ??= 'silent'
 
 const webDir = path.resolve(import.meta.dirname, '..', 'apps', 'web')
 

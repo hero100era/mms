@@ -1,3 +1,4 @@
+import { makeSignedSessionCookie } from './test-helpers.ts'
 import * as assert from 'remix/assert'
 import { after, before, beforeEach, describe, it } from 'remix/test'
 import { generateKeyPairSync } from 'node:crypto'
@@ -30,14 +31,6 @@ process.env.AUTH_GATEWAY_DATABASE_URL =
   process.env.MMS_GATEWAY_DATABASE_URL ||
   withRole(adminUrl, 'auth_gateway')
 
-async function makeSignedSessionCookie(sid: string): Promise<string> {
-  let cookieVal = JSON.stringify({
-    value: sid,
-    expires: Date.now() + 12 * 60 * 60 * 1000,
-  })
-  let raw = await sessionCookie.serialize(cookieVal)
-  return raw.split(';')[0] ?? ''
-}
 
 async function getStepUpCsrf(cookie: string): Promise<string> {
   let res = await router.fetch(new URL(routes.mfa.stepUp.href(), 'http://localhost'), {

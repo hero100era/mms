@@ -188,11 +188,20 @@ function shouldPrettyPrint(level: LogLevel): boolean {
   return level === 'error' || level === 'warn' ? Boolean(process.stderr?.isTTY) : Boolean(process.stdout?.isTTY)
 }
 
+function shouldSuppressLog(): boolean {
+  return (
+    process.env.NODE_ENV === 'test' &&
+    process.env.MMS_LOG_LEVEL?.trim().toLowerCase() === 'silent'
+  )
+}
+
 export function log(
   level: LogLevel,
   event: string,
   fields: LogFields = {},
 ): void {
+  if (shouldSuppressLog()) return
+
   let entry: LogFields = {
     timestamp: new Date().toISOString(),
     level,

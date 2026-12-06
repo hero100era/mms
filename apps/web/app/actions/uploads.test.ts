@@ -1,3 +1,4 @@
+import { makeSignedSessionCookie } from './test-helpers.ts'
 import * as assert from 'remix/assert'
 import { after, before, describe, it } from 'remix/test'
 import { Pool } from 'pg'
@@ -28,14 +29,6 @@ const router = {
 
 const adminUrl = getTestDbUrl()
 
-async function makeSignedSessionCookie(sid: string): Promise<string> {
-  let cookieVal = JSON.stringify({
-    value: sid,
-    expires: Date.now() + 12 * 60 * 60 * 1000,
-  })
-  let raw = await sessionCookie.serialize(cookieVal)
-  return extractFirstCookie(raw)
-}
 
 async function getAnonSession(): Promise<{ cookie: string; csrf: string }> {
   let res = await router.fetch(new URL(routes.session.login.href(), 'http://localhost'))

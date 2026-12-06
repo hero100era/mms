@@ -8,8 +8,16 @@ interface SuiteSpec {
   streamLive?: boolean
 }
 
+interface SuiteResult {
+  name: string
+  code: number
+  durationMs: number
+  output: string
+}
+
 const rootDir = path.resolve(import.meta.dirname, '..')
 const npmBin = process.platform === 'win32' ? 'npm.cmd' : 'npm'
+const verbose = process.env.MMS_TEST_VERBOSE === '1'
 
 const suites: SuiteSpec[] = [
   { name: '@mms/web', command: npmBin, args: ['run', 'test', '--workspace', '@mms/web'], streamLive: true },
@@ -18,7 +26,8 @@ const suites: SuiteSpec[] = [
   { name: 'test:scripts', command: npmBin, args: ['run', 'test:scripts'] },
 ]
 
-function runSuite(suite: SuiteSpec): Promise<{ name: string; code: number; output: string }> {
+function runSuite(suite: SuiteSpec): Promise<SuiteResult> {
+  let startedAt = Date.now()
   return new Promise((resolve) => {
     let chunks: Buffer[] = []
     let child = spawn(suite.command, suite.args, {
@@ -33,25 +42,34 @@ function runSuite(suite: SuiteSpec): Promise<{ name: string; code: number; outpu
     }
 
     child.on('error', (err) => {
-      resolve({ name: suite.name, code: 1, output: String(err) })
+      resolve({ name: suite.name, code: 1, durationMs: Date.now() - startedAt, output: String(err) })
     })
 
     child.on('close', (code) => {
       resolve({
         name: suite.name,
         code: code ?? 1,
+        durationMs: Date.now() - startedAt,
         output: Buffer.concat(chunks).toString('utf8'),
       })
     })
   })
 }
 
+let wallStart = Date.now()
 let results = await Promise.all(suites.map(runSuite))
+let totalMs = Date.now() - wallStart
 
 for (let result of results) {
-  if (result.output.trim().length > 0) {
+  if ((result.code !== 0 || verbose) && result.output.trim().length > 0) {
     process.stdout.write(`\n=== ${result.name} ===\n${result.output}`)
   }
+}
+
+console.log(`\n=== Test Summary (${(totalMs / 1000).toFixed(1)}s) ===`)
+for (let result of results) {
+  let mark = result.code === 0 ? '✓' : '✗'
+  console.log(`  ${mark} ${result.name} (${(result.durationMs / 1000).toFixed(1)}s)`)
 }
 
 let failed = results.filter((r) => r.code !== 0)

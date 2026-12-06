@@ -1,3 +1,4 @@
+import { getCsrfAndCookie, makeSignedSessionCookie } from './test-helpers.ts'
 import * as assert from 'remix/assert'
 import { after, before, describe, it } from 'remix/test'
 import { generateKeyPairSync } from 'node:crypto'
@@ -28,23 +29,7 @@ const adminUrl =
   process.env.DATABASE_URL ??
   'postgresql://postgres@127.0.0.1:5432/mms_acceptance'
 
-async function getCsrfAndCookie(path: string): Promise<{ csrf: string; cookie: string }> {
-  let res = await router.fetch(new URL(path, 'http://localhost'))
-  let text = await res.text()
-  let match = text.match(/name="_csrf"\s+value="([^"]+)"/)
-  let cookieHeader = res.headers.get('set-cookie') ?? ''
-  let sid = cookieHeader.split(';')[0] ?? ''
-  return { csrf: match?.[1] ?? '', cookie: sid }
-}
 
-async function makeSignedSessionCookie(sid: string): Promise<string> {
-  let cookieVal = JSON.stringify({
-    value: sid,
-    expires: Date.now() + 12 * 60 * 60 * 1000,
-  })
-  let raw = await sessionCookie.serialize(cookieVal)
-  return raw.split(';')[0] ?? ''
-}
 
 async function getAuthenticatedCsrf(cookie: string): Promise<string> {
   let res = await router.fetch(new URL(routes.session.profile.href(), 'http://localhost'), {

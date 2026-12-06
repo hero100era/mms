@@ -6,18 +6,11 @@ import { ensureTestJwtKey, extractFirstCookie, getTestDbUrl } from '@mms/test-ut
 import { sessionStorage, sessionCookie } from '../auth/session-cookie.ts'
 import { sessionCreate } from '../auth/service.ts'
 import { router } from '../router.ts'
+import { makeSignedSessionCookie } from './test-helpers.ts'
 import { routes } from '../routes.ts'
 
 const adminUrl = getTestDbUrl()
 
-async function makeSignedSessionCookie(sid: string): Promise<string> {
-  let cookieVal = JSON.stringify({
-    value: sid,
-    expires: Date.now() + 12 * 60 * 60 * 1000,
-  })
-  let raw = await sessionCookie.serialize(cookieVal)
-  return extractFirstCookie(raw)
-}
 
 interface TestUserSession {
   userId: string
