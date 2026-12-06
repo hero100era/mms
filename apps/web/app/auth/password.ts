@@ -44,17 +44,30 @@ const DEFAULT_PASSES = 2
 const DEFAULT_PARALLELISM = 1
 const DEFAULT_TAG_LENGTH = 32
 
+const TEST_FAST_MEMORY = 1024
+const TEST_FAST_PASSES = 1
+
+function useFastTestHash(): boolean {
+  return (
+    process.env.NODE_ENV === 'test' &&
+    process.env.APP_ENV === 'test' &&
+    process.env.MMS_FAST_TEST_HASH === '1'
+  )
+}
+
 export async function hashPassword(password: string): Promise<string> {
+  let memory = useFastTestHash() ? TEST_FAST_MEMORY : DEFAULT_MEMORY
+  let passes = useFastTestHash() ? TEST_FAST_PASSES : DEFAULT_PASSES
   let nonce = crypto.randomBytes(16)
   let derived = await argon2Async('argon2id', {
     message: password,
     nonce,
     parallelism: DEFAULT_PARALLELISM,
     tagLength: DEFAULT_TAG_LENGTH,
-    memory: DEFAULT_MEMORY,
-    passes: DEFAULT_PASSES,
+    memory,
+    passes,
   })
-  return `$argon2id$v=19$m=${DEFAULT_MEMORY},t=${DEFAULT_PASSES},p=${DEFAULT_PARALLELISM}$${nonce.toString('base64url')}$${derived.toString('base64url')}`
+  return `$argon2id$v=19$m=${memory},t=${passes},p=${DEFAULT_PARALLELISM}$${nonce.toString('base64url')}$${derived.toString('base64url')}`
 }
 
 export async function verifyPassword(password: string, encoded: string): Promise<boolean> {
@@ -73,8 +86,9 @@ export async function verifyPassword(password: string, encoded: string): Promise
     let memory = Number(mMatch[1])
     let passes = Number(tMatch[1])
     let parallelism = Number(pMatch[1])
+    let minMemory = useFastTestHash() ? TEST_FAST_MEMORY : DEFAULT_MEMORY
     if (
-      !Number.isInteger(memory) || memory < 19456 || memory > 262144 ||
+      !Number.isInteger(memory) || memory < minMemory || memory > 262144 ||
       !Number.isInteger(passes) || passes < 1 || passes > 10 ||
       !Number.isInteger(parallelism) || parallelism < 1 || parallelism > 4
     ) {
@@ -100,14 +114,19 @@ export async function verifyPassword(password: string, encoded: string): Promise
   }
 }
 
-// Process-stable precomputed dummy hash generated once at module load with production argon2id parameters
-export const DUMMY_HASH: string = await hashPassword('mms-process-stable-dummy-password-timing-mitigation')
+// Precomputed static dummy hash with production argon2id parameters (avoids top-level CPU cost at module load).
+export const DUMMY_HASH: string =
+  '$argon2id$v=19$m=19456,t=2,p=1$Dqv45Yg6gPDo8n3rIgV19Q$WpTI5_CKdwI4ryBNM0pJGKdnoIju2Qdd3c57hH9vOUI'
+
+// Matching low-cost dummy hash used only when MMS_FAST_TEST_HASH=1 in test environments to preserve timing parity.
+const FAST_TEST_DUMMY_HASH: string =
+  '$argon2id$v=19$m=1024,t=1,p=1$aOSfnwukMQo2yEy_cme5AA$AcyuTWq_7lcxj-6pE7M9dqQeNeiMXTw_Ohnq_TDrKPU'
 
 /**
- * Verifies submitted password against a process-stable dummy hash to equalize timing.
+ * Verifies submitted password against a precomputed dummy hash to equalize timing.
  */
 export async function dummyVerifyPassword(password: string = 'dummy-password'): Promise<boolean> {
-  return verifyPassword(password, DUMMY_HASH)
+  return verifyPassword(password, useFastTestHash() ? FAST_TEST_DUMMY_HASH : DUMMY_HASH)
 }
 
 export function validateToken(token: string): boolean {

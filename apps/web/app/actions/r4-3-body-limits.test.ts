@@ -50,6 +50,10 @@ describe('R4.3: Request-body and upload limits with streaming quarantine', () =>
     await pool.query(`delete from iam.session where user_id = $1`, [testUserId])
     await pool.query(`delete from iam.role_assignment where user_id = $1`, [testUserId])
     await pool.query(`delete from iam.staff_position where user_id = $1`, [testUserId])
+    await pool.query(
+      `delete from core.upload where created_by = $1 or entity_id in (select id from survey.survey_request where org_id = $2)`,
+      [testUserId, testOrgId],
+    )
     await pool.query(`delete from survey.survey_request where org_id = $1`, [testOrgId])
     await pool.query(`delete from fleet.ship_party where ship_id = $1`, [testShipId])
     await pool.query(`delete from fleet.ship where id = $1`, [testShipId])
@@ -123,6 +127,10 @@ describe('R4.3: Request-body and upload limits with streaming quarantine', () =>
       await pool.query(`delete from iam.session where user_id = $1`, [testUserId]).catch(() => {})
       await pool.query(`delete from iam.role_assignment where user_id = $1`, [testUserId]).catch(() => {})
       await pool.query(`delete from iam.staff_position where user_id = $1`, [testUserId]).catch(() => {})
+      await pool.query(
+        `delete from core.upload where created_by = $1 or entity_id in (select id from survey.survey_request where org_id = $2)`,
+        [testUserId, testOrgId],
+      ).catch(() => {})
       await pool.query(`delete from survey.survey_request where org_id = $1`, [testOrgId]).catch(() => {})
       await pool.query(`delete from fleet.ship_party where ship_id = $1`, [testShipId]).catch(() => {})
       await pool.query(`delete from fleet.ship where id = $1`, [testShipId]).catch(() => {})

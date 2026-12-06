@@ -48,3 +48,23 @@ test('dummy verify runs with timing parity and returns false', async () => {
   let emptyResult = await dummyVerifyPassword('')
   assert.equal(emptyResult, false)
 })
+
+test('hashPassword always uses production argon2id parameters outside fast-test opt-in', async () => {
+  let prevFast = process.env.MMS_FAST_TEST_HASH
+  let prevAppEnv = process.env.APP_ENV
+  try {
+    delete process.env.MMS_FAST_TEST_HASH
+    let defaultHash = await hashPassword('ProductionParams2026!')
+    assert.match(defaultHash, /^\$argon2id\$v=19\$m=19456,t=2,p=1\$/)
+
+    process.env.MMS_FAST_TEST_HASH = '1'
+    process.env.APP_ENV = 'production'
+    let prodHash = await hashPassword('ProductionParams2026!')
+    assert.match(prodHash, /^\$argon2id\$v=19\$m=19456,t=2,p=1\$/)
+  } finally {
+    if (prevFast === undefined) delete process.env.MMS_FAST_TEST_HASH
+    else process.env.MMS_FAST_TEST_HASH = prevFast
+    if (prevAppEnv === undefined) delete process.env.APP_ENV
+    else process.env.APP_ENV = prevAppEnv
+  }
+})

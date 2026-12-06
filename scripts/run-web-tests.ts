@@ -1,3 +1,4 @@
+import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { runRemixTest } from 'remix/test/cli'
@@ -7,6 +8,7 @@ import { stopPostgrestDaemon } from './testenv-stop.ts'
 
 process.env.NODE_ENV ??= 'test'
 process.env.APP_ENV ??= 'test'
+process.env.MMS_FAST_TEST_HASH ??= '1'
 
 const webDir = path.resolve(import.meta.dirname, '..', 'apps', 'web')
 
@@ -15,8 +17,9 @@ const webDir = path.resolve(import.meta.dirname, '..', 'apps', 'web')
  * - Pure unit tests (no PostgreSQL access)
  * - Integration tests using disjoint UUID prefixes, client IPs, and scratch DBs
  *
- * Any test file NOT listed here automatically runs in Phase 2 with
- * `concurrency: 1`, so newly added integration tests remain serialized by default.
+ * Any test file NOT listed in PARALLEL_SAFE_FILES or SERIAL_LANES automatically
+ * runs in a final serial catch-all pass (`concurrency: 1`), so newly added
+ * integration tests remain serialized by default.
  */
 const UNIT_FILES = [
   // Pure unit tests (no DB)
@@ -55,6 +58,7 @@ const DB_PARALLEL_FILES = [
   // Disjoint-entity DB/HTTP tests
   'app/actions/controller.test.ts',
   'app/actions/dev-login.test.ts',
+  'app/actions/health-route.test.ts',
   'app/actions/jwks.test.ts',
   'app/actions/proposals.test.ts',
   'app/actions/r4-2-response.test.ts',
@@ -74,7 +78,63 @@ const DB_PARALLEL_FILES = [
   'app/middleware/security-headers.test.ts',
 ]
 
+/**
+ * Shared-state suites partitioned into disjoint resource domains.
+ * Each lane runs strictly serially (`concurrency: 1`), while independent lanes
+ * execute concurrently in Phase 2.
+ */
+const SERIAL_LANES: Record<string, string[]> = {
+  outbox_and_worker: [
+    'app/actions/reset-logout-sessions.test.ts',
+    'app/jobs/entra-sync.test.ts',
+    'app/jobs/poller.test.ts',
+    'app/jobs/r7-2-outbox-leasing.test.ts',
+  ],
+  malware_and_quarantine: [
+    'app/actions/malware-scan.test.ts',
+    'app/jobs/r7-3-malware-quarantine.test.ts',
+    'app/jobs/r7-3-scan-lease.test.ts',
+  ],
+  auth_and_oauth: [
+    'app/actions/oauth-callback.test.ts',
+    'app/actions/oauth-entra.test.ts',
+    'app/actions/oauth-google.test.ts',
+  ],
+}
+
+/**
+ * Audit-trail sealing & verification suites require a quiescent database
+ * (no concurrent transactions advancing tx_id horizons mid-pagination).
+ */
+const QUIESCENT_AUDIT_FILES = [
+  'app/audit_trail/retention.test.ts',
+  'app/audit_trail/seal-readback.test.ts',
+  'app/audit_trail/sealer.test.ts',
+  'app/audit_trail/verifier.test.ts',
+]
+
 const PARALLEL_SAFE_FILES = [...UNIT_FILES, ...DB_PARALLEL_FILES]
+const ALL_SERIAL_LANE_FILES = Object.values(SERIAL_LANES).flat()
+const CATEGORIZED_FILES = new Set([
+  ...PARALLEL_SAFE_FILES,
+  ...ALL_SERIAL_LANE_FILES,
+  ...QUIESCENT_AUDIT_FILES,
+])
+
+function findUncategorizedTestFiles(dir: string, relBase = ''): string[] {
+  let found: string[] = []
+  for (let entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === 'node_modules') continue
+    let rel = relBase ? `${relBase}/${entry.name}` : entry.name
+    let full = path.join(dir, entry.name)
+    if (entry.isDirectory()) {
+      found.push(...findUncategorizedTestFiles(full, rel))
+    } else if (/\.test(?:\.(?:e2e|browser))?\.tsx?$/.test(entry.name) && !CATEGORIZED_FILES.has(rel)) {
+      found.push(rel)
+    }
+  }
+  return found.sort()
+}
 
 function parseArgs(argv: string[]): { only?: string[]; customFiles?: string[]; unitOnly: boolean } {
   let only: string[] = []
@@ -101,7 +161,11 @@ function parseArgs(argv: string[]): { only?: string[]; customFiles?: string[]; u
 
 let { only, customFiles, unitOnly } = parseArgs(process.argv.slice(2))
 
-let parallelConcurrency = Math.min(8, Math.max(2, os.availableParallelism()))
+let envConcurrency = Number(process.env.MMS_TEST_CONCURRENCY)
+let parallelConcurrency =
+  Number.isInteger(envConcurrency) && envConcurrency >= 1
+    ? Math.min(16, envConcurrency)
+    : Math.min(8, Math.max(3, Math.ceil(os.availableParallelism() * 1.5)))
 
 if (unitOnly) {
   console.log(`[unit] Running ${UNIT_FILES.length} unit suites without DB dependency (concurrency=${parallelConcurrency}, pool=threads)`)
@@ -153,7 +217,7 @@ if (customFiles) {
 let cleanup = await ensurePostgrestForTests()
 let exitCode = 1
 try {
-  console.log(`[phase 1/2] Running ${PARALLEL_SAFE_FILES.length} isolated suites (concurrency=${parallelConcurrency}, pool=threads)`)
+  console.log(`[phase 1/3] Running ${PARALLEL_SAFE_FILES.length} isolated suites (concurrency=${parallelConcurrency}, pool=threads)`)
   let parallelCode = await runRemixTest({
     cwd: webDir,
     pool: 'threads',
@@ -165,19 +229,39 @@ try {
     },
   })
 
-  console.log('\n[phase 2/2] Running shared-state suites serially (concurrency=1, pool=threads)')
-  let serialCode = await runRemixTest({
+  let laneNames = Object.keys(SERIAL_LANES)
+  console.log(`\n[phase 2/3] Running ${ALL_SERIAL_LANE_FILES.length} shared-state suites across ${laneNames.length} disjoint serial lanes (${laneNames.join(', ')})`)
+  let laneCodes = await Promise.all(
+    laneNames.map((lane) =>
+      runRemixTest({
+        cwd: webDir,
+        pool: 'threads',
+        concurrency: 1,
+        only,
+        glob: {
+          test: SERIAL_LANES[lane]!,
+          exclude: ['node_modules/**'],
+        },
+      }),
+    ),
+  )
+
+  let uncategorized = findUncategorizedTestFiles(path.join(webDir, 'app'), 'app')
+  let quiescentFiles = [...QUIESCENT_AUDIT_FILES, ...uncategorized]
+  console.log(`\n[phase 3/3] Running ${quiescentFiles.length} quiescent audit/uncategorized suites serially (concurrency=1, pool=threads)`)
+  let quiescentCode = await runRemixTest({
     cwd: webDir,
     pool: 'threads',
     concurrency: 1,
     only,
     glob: {
-      test: ['**/*.test{,.e2e,.browser}.{ts,tsx}'],
-      exclude: ['node_modules/**', ...PARALLEL_SAFE_FILES],
+      test: quiescentFiles,
+      exclude: ['node_modules/**'],
     },
   })
 
-  exitCode = parallelCode !== 0 || serialCode !== 0 ? 1 : 0
+  exitCode =
+    parallelCode !== 0 || laneCodes.some((code) => code !== 0) || quiescentCode !== 0 ? 1 : 0
 } finally {
   cleanup()
 }
