@@ -217,23 +217,88 @@ export default createController(routes.ships, {
           let v = formData.get(field)
           return typeof v === 'string' ? v.trim() : fallback
         }
+        let optDecimal = (
+          field: string,
+          label: string,
+          options?: { positive?: boolean },
+        ): number | null => {
+          let raw = rawText(field)
+          if (!raw) return null
+          let parsed = Number(raw)
+          let minOk = options?.positive ? parsed > 0 : parsed >= 0
+          if (!Number.isFinite(parsed) || !minOk || parsed > 9_999_999.99) {
+            throw new ValidationError({
+              [field]: options?.positive
+                ? `${label} must be greater than 0.`
+                : `${label} must be a valid non-negative number.`,
+            })
+          }
+          return parsed
+        }
+        let optInt = (
+          field: string,
+          label: string,
+          options: { min: number; max?: number; errorMessage?: string },
+        ): number | null => {
+          let raw = rawText(field)
+          if (!raw) return null
+          let parsed = Number(raw)
+          let outOfMax = options.max !== undefined && parsed > options.max
+          if (!Number.isInteger(parsed) || parsed < options.min || outOfMax) {
+            throw new ValidationError({
+              [field]: options.errorMessage ?? `${label} must be an integer >= ${options.min}.`,
+            })
+          }
+          return parsed
+        }
+        let optBoundedText = (field: string, label: string, maxLength: number): string => {
+          let raw = rawText(field)
+          if (raw.length > maxLength) {
+            throw new ValidationError({ [field]: `${label} cannot exceed ${maxLength} characters.` })
+          }
+          return raw
+        }
+
         let rawParties = extractRawPartyAffiliations(formData)
         values = {
           name: rawText('name'),
           imo_number: rawText('imo_number'),
+          previous_names: rawText('previous_names'),
           flag_code: rawText('flag_code', 'PA') || 'PA',
           type_iacs: rawText('type_iacs', 'BC') || 'BC',
           type_mms: rawText('type_mms', 'OC') || 'OC',
+          type_other: rawText('type_other'),
           status: rawText('status', 'in_service') || 'in_service',
           administration_type: rawText('administration_type', 'C') || 'C',
-          classed_by: rawText('classed_by'),
+          previous_society: rawText('previous_society'),
+          dual_class: rawText('dual_class'),
           class_status: rawText('class_status'),
-          main_class: rawText('main_class'),
+          class_entry_date: rawText('class_entry_date'),
           gross_tonnage: rawText('gross_tonnage'),
+          net_tons: rawText('net_tons'),
+          national_tons: rawText('national_tons'),
           deadweight: rawText('deadweight'),
+          light_ship: rawText('light_ship'),
+          ballast_capacity: rawText('ballast_capacity'),
+          equipment_number: rawText('equipment_number'),
+          length: rawText('length'),
+          length_oa: rawText('length_oa'),
+          length_bp: rawText('length_bp'),
+          moulded_breadth: rawText('moulded_breadth'),
+          moulded_depth: rawText('moulded_depth'),
+          moulded_draft: rawText('moulded_draft'),
+          design_draft: rawText('design_draft'),
           build_year: rawText('build_year'),
+          build_date: rawText('build_date'),
+          contract_date: rawText('contract_date'),
+          keel_laid_date: rawText('keel_laid_date'),
+          commissioning_date: rawText('commissioning_date'),
           port_of_registry: rawText('port_of_registry'),
+          date_of_registry: rawText('date_of_registry'),
+          registry_number: rawText('registry_number'),
+          official_number: rawText('official_number'),
           call_sign: rawText('call_sign'),
+          signal_letter: rawText('signal_letter'),
           mmsi_number: rawText('mmsi_number'),
           responsible_office_unit_id: rawText('responsible_office_unit_id'),
           parties: rawParties,
@@ -245,32 +310,47 @@ export default createController(routes.ships, {
           throw new ValidationError({ imo_number: 'IMO number must be exactly 7 digits.' })
         }
 
-        let grossTonnage: number | null = null
-        if (values.gross_tonnage) {
-          let parsed = Number(values.gross_tonnage)
-          if (!Number.isFinite(parsed) || parsed <= 0) {
-            throw new ValidationError({ gross_tonnage: 'Gross tonnage must be greater than 0.' })
-          }
-          grossTonnage = parsed
-        }
+        let previousNames = optBoundedText('previous_names', 'Previous names', 500)
+        let typeOther = optBoundedText('type_other', 'Other vessel type', 50)
+        let portOfRegistry = optBoundedText('port_of_registry', 'Port of registry', 50)
+        let registryNumber = optBoundedText('registry_number', 'Registry number', 20)
+        let officialNumber = optBoundedText('official_number', 'Official number', 10)
+        let callSign = optBoundedText('call_sign', 'Call sign', 10)
+        let signalLetter = optBoundedText('signal_letter', 'Signal letter', 10)
+        let mmsiNumber = optBoundedText('mmsi_number', 'MMSI number', 10)
 
-        let deadweight: number | null = null
-        if (values.deadweight) {
-          let parsed = Number(values.deadweight)
-          if (!Number.isInteger(parsed) || parsed <= 0) {
-            throw new ValidationError({ deadweight: 'Deadweight must be a positive whole number.' })
-          }
-          deadweight = parsed
-        }
+        let dateOfRegistry = validateOptionalIsoDate(optionalText(formData, 'date_of_registry', 20), 'date_of_registry')
+        let classEntryDate = validateOptionalIsoDate(optionalText(formData, 'class_entry_date', 20), 'class_entry_date')
+        let contractDate = validateOptionalIsoDate(optionalText(formData, 'contract_date', 20), 'contract_date')
+        let keelLaidDate = validateOptionalIsoDate(optionalText(formData, 'keel_laid_date', 20), 'keel_laid_date')
+        let buildDate = validateOptionalIsoDate(optionalText(formData, 'build_date', 20), 'build_date')
+        let commissioningDate = validateOptionalIsoDate(
+          optionalText(formData, 'commissioning_date', 20),
+          'commissioning_date',
+        )
 
-        let buildYear: number | null = null
-        if (values.build_year) {
-          let parsed = Number(values.build_year)
-          if (!Number.isInteger(parsed) || parsed < 1900 || parsed > 2100) {
-            throw new ValidationError({ build_year: 'Build year must be between 1900 and 2100.' })
-          }
-          buildYear = parsed
-        }
+        let grossTonnage = optDecimal('gross_tonnage', 'Gross tonnage', { positive: true })
+        let netTons = optDecimal('net_tons', 'Net tons')
+        let nationalTons = optDecimal('national_tons', 'National tons')
+        let deadweight = optInt('deadweight', 'Deadweight', {
+          min: 1,
+          errorMessage: 'Deadweight must be a positive whole number.',
+        })
+        let lightShip = optDecimal('light_ship', 'Light ship')
+        let ballastCapacity = optDecimal('ballast_capacity', 'Ballast capacity')
+        let equipmentNumber = optInt('equipment_number', 'Equipment number', { min: 0 })
+        let length = optDecimal('length', 'Length')
+        let lengthOa = optDecimal('length_oa', 'Length overall (LOA)')
+        let lengthBp = optDecimal('length_bp', 'Length between perpendiculars (LBP)')
+        let mouldedBreadth = optDecimal('moulded_breadth', 'Moulded breadth')
+        let mouldedDepth = optDecimal('moulded_depth', 'Moulded depth')
+        let mouldedDraft = optDecimal('moulded_draft', 'Moulded draft')
+        let designDraft = optDecimal('design_draft', 'Design draft')
+        let buildYear = optInt('build_year', 'Build year', {
+          min: 1900,
+          max: 2100,
+          errorMessage: 'Build year must be between 1900 and 2100.',
+        })
 
         let responsibleOfficeUnitId = optionalUuid(formData, 'responsible_office_unit_id')
         let parties = validatePartyAffiliations(rawParties)
@@ -278,20 +358,43 @@ export default createController(routes.ships, {
         let shipId = await createShip(client, {
           imoNumber,
           name,
+          previousNames,
           flagCode: values.flag_code!,
           typeIacs: values.type_iacs!,
           typeMms: values.type_mms!,
+          typeOther,
           status: values.status!,
           administrationType: values.administration_type!,
-          classedBy: values.classed_by ?? '',
+          previousSociety: values.previous_society ?? '',
+          dualClass: values.dual_class ?? '',
           classStatus: values.class_status ?? '',
-          mainClass: values.main_class ?? '',
+          classEntryDate,
           grossTonnage,
+          netTons,
+          nationalTons,
           deadweight,
+          lightShip,
+          ballastCapacity,
+          equipmentNumber,
+          length,
+          lengthOa,
+          lengthBp,
+          mouldedBreadth,
+          mouldedDepth,
+          mouldedDraft,
+          designDraft,
           buildYear,
-          portOfRegistry: values.port_of_registry ?? '',
-          callSign: values.call_sign ?? '',
-          mmsiNumber: values.mmsi_number ?? '',
+          buildDate,
+          contractDate,
+          keelLaidDate,
+          commissioningDate,
+          portOfRegistry,
+          dateOfRegistry,
+          registryNumber,
+          officialNumber,
+          callSign,
+          signalLetter,
+          mmsiNumber,
           parties,
           responsibleOfficeUnitId,
         })

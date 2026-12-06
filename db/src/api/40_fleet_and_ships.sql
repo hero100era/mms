@@ -26,6 +26,7 @@ select
   s.class_entry_date,
   s.administration_type,
   s.classed_by,
+  s.previous_society,
   s.port_of_registry,
   s.date_of_registry,
   s.registry_number,
@@ -34,7 +35,6 @@ select
   s.signal_letter,
   s.mmsi_number,
   s.class_status,
-  s.main_class,
   s.dual_class,
   s.net_tons,
   s.national_tons,
@@ -56,14 +56,24 @@ select
   f.fullname as flag_name,
   vt.name as type_iacs_name,
   vtm.name as type_mms_name,
+  admin_type.name as administration_type_name,
+  cb.name as classed_by_name,
+  ps.name as previous_society_name,
+  dc.name as dual_class_name,
   cs.name as class_status_name,
-  ss.name as ship_status_name
+  ss.name as ship_status_name,
+  bt.name as breakdown_template_name
 from fleet.ship s
 left join core.flag f on f.code = s.flag_code
 left join core.vessel_type_iacs vt on vt.code = s.type_iacs
 left join core.vessel_type_mms vtm on vtm.code = s.type_mms
+left join core.administration_type admin_type on admin_type.code = s.administration_type
+left join core.classification_society cb on cb.code = s.classed_by
+left join core.classification_society ps on ps.code = s.previous_society
+left join core.classification_society dc on dc.code = s.dual_class
 left join core.class_status cs on cs.code = s.class_status
-left join core.ship_status ss on ss.code = s.status;
+left join core.ship_status ss on ss.code = s.status
+left join core.breakdown_template bt on bt.id = s.breakdown_template_id;
 
 create view api.ship_parties
 with (security_invoker = true)
@@ -400,16 +410,40 @@ create function api.ship_create(
   p_flag_code text default 'PA',
   p_type_iacs text default 'BC',
   p_type_mms text default 'OC',
+  p_type_other text default null,
   p_status text default 'in_service',
   p_administration_type text default 'C',
   p_classed_by text default null,
+  p_previous_society text default null,
+  p_dual_class text default null,
   p_class_status text default null,
-  p_main_class text default null,
+  p_class_entry_date date default null,
+  p_previous_names text default null,
   p_gross_tonnage numeric default null,
+  p_net_tons numeric default null,
+  p_national_tons numeric default null,
   p_deadweight integer default null,
+  p_light_ship numeric default null,
+  p_ballast_capacity numeric default null,
+  p_equipment_number integer default null,
+  p_length numeric default null,
+  p_length_oa numeric default null,
+  p_length_bp numeric default null,
+  p_moulded_breadth numeric default null,
+  p_moulded_depth numeric default null,
+  p_moulded_draft numeric default null,
+  p_design_draft numeric default null,
   p_build_year integer default null,
+  p_build_date date default null,
+  p_contract_date date default null,
+  p_keel_laid_date date default null,
+  p_commissioning_date date default null,
   p_port_of_registry text default null,
+  p_date_of_registry date default null,
+  p_registry_number text default null,
+  p_official_number text default null,
   p_call_sign text default null,
+  p_signal_letter text default null,
   p_mmsi_number text default null,
   p_parties jsonb default '[]'::jsonb,
   p_responsible_office_unit_id uuid default null
@@ -424,16 +458,22 @@ declare
   v_role text := coalesce(private.active_role(), '');
   v_imo text := btrim(coalesce(p_imo_number, ''));
   v_name text := btrim(coalesce(p_name, ''));
+  v_previous_names text := left(nullif(btrim(p_previous_names), ''), 500);
   v_flag text := coalesce(nullif(upper(btrim(p_flag_code)), ''), 'PA');
   v_type_iacs text := coalesce(nullif(upper(btrim(p_type_iacs)), ''), 'BC');
   v_type_mms text := coalesce(nullif(upper(btrim(p_type_mms)), ''), 'OC');
+  v_type_other text := left(nullif(btrim(p_type_other), ''), 50);
   v_status text := coalesce(nullif(lower(btrim(p_status)), ''), 'in_service');
   v_admin_type text := coalesce(nullif(upper(btrim(p_administration_type)), ''), 'C');
   v_classed_by text := nullif(upper(btrim(p_classed_by)), '');
+  v_previous_society text := nullif(upper(btrim(p_previous_society)), '');
+  v_dual_class text := nullif(upper(btrim(p_dual_class)), '');
   v_class_status text := nullif(upper(btrim(p_class_status)), '');
-  v_main_class text := left(nullif(btrim(p_main_class), ''), 30);
   v_port text := left(nullif(btrim(p_port_of_registry), ''), 50);
+  v_registry_number text := left(nullif(upper(btrim(p_registry_number)), ''), 20);
+  v_official_number text := left(nullif(upper(btrim(p_official_number)), ''), 10);
   v_call_sign text := left(nullif(upper(btrim(p_call_sign)), ''), 10);
+  v_signal_letter text := left(nullif(upper(btrim(p_signal_letter)), ''), 10);
   v_mmsi text := left(nullif(btrim(p_mmsi_number), ''), 10);
   v_parties jsonb := coalesce(p_parties, '[]'::jsonb);
   v_responsible_office_unit_id uuid := p_responsible_office_unit_id;
@@ -476,6 +516,12 @@ begin
   if v_classed_by is not null and not exists (select 1 from core.classification_society where code = v_classed_by) then
     raise exception 'classification_society_not_found' using errcode = 'P0002';
   end if;
+  if v_previous_society is not null and not exists (select 1 from core.classification_society where code = v_previous_society) then
+    raise exception 'previous_society_not_found' using errcode = 'P0002';
+  end if;
+  if v_dual_class is not null and not exists (select 1 from core.classification_society where code = v_dual_class) then
+    raise exception 'dual_class_society_not_found' using errcode = 'P0002';
+  end if;
   if v_class_status is not null and not exists (select 1 from core.class_status where code = v_class_status) then
     raise exception 'class_status_not_found' using errcode = 'P0002';
   end if;
@@ -488,6 +534,20 @@ begin
   end if;
   if p_build_year is not null and (p_build_year < 1900 or p_build_year > 2100) then
     raise exception 'invalid_build_year' using errcode = '22023';
+  end if;
+  if (p_net_tons is not null and p_net_tons < 0)
+     or (p_national_tons is not null and p_national_tons < 0)
+     or (p_light_ship is not null and p_light_ship < 0)
+     or (p_ballast_capacity is not null and p_ballast_capacity < 0)
+     or (p_equipment_number is not null and p_equipment_number < 0)
+     or (p_length is not null and p_length < 0)
+     or (p_length_oa is not null and p_length_oa < 0)
+     or (p_length_bp is not null and p_length_bp < 0)
+     or (p_moulded_breadth is not null and p_moulded_breadth < 0)
+     or (p_moulded_depth is not null and p_moulded_depth < 0)
+     or (p_moulded_draft is not null and p_moulded_draft < 0)
+     or (p_design_draft is not null and p_design_draft < 0) then
+    raise exception 'invalid_ship_particular' using errcode = '22023';
   end if;
 
   if jsonb_typeof(v_parties) <> 'array' then
@@ -564,19 +624,43 @@ begin
   insert into fleet.ship (
     imo_number,
     name,
+    previous_names,
     flag_code,
     type_iacs,
     type_mms,
+    type_other,
     status,
     administration_type,
     classed_by,
+    previous_society,
+    dual_class,
     class_status,
-    main_class,
+    class_entry_date,
     gross_tonnage,
+    net_tons,
+    national_tons,
     deadweight,
+    light_ship,
+    ballast_capacity,
+    equipment_number,
+    length,
+    length_oa,
+    length_bp,
+    moulded_breadth,
+    moulded_depth,
+    moulded_draft,
+    design_draft,
     build_year,
+    build_date,
+    contract_date,
+    keel_laid_date,
+    commissioning_date,
     port_of_registry,
+    date_of_registry,
+    registry_number,
+    official_number,
     call_sign,
+    signal_letter,
     mmsi_number,
     responsible_office_unit_id,
     created_by,
@@ -584,19 +668,43 @@ begin
   ) values (
     v_imo,
     v_name,
+    v_previous_names,
     v_flag,
     v_type_iacs,
     v_type_mms,
+    v_type_other,
     v_status,
     v_admin_type,
     v_classed_by,
+    v_previous_society,
+    v_dual_class,
     v_class_status,
-    v_main_class,
+    p_class_entry_date,
     p_gross_tonnage,
+    p_net_tons,
+    p_national_tons,
     p_deadweight,
+    p_light_ship,
+    p_ballast_capacity,
+    p_equipment_number,
+    p_length,
+    p_length_oa,
+    p_length_bp,
+    p_moulded_breadth,
+    p_moulded_depth,
+    p_moulded_draft,
+    p_design_draft,
     p_build_year,
+    p_build_date,
+    p_contract_date,
+    p_keel_laid_date,
+    p_commissioning_date,
     v_port,
+    p_date_of_registry,
+    v_registry_number,
+    v_official_number,
     v_call_sign,
+    v_signal_letter,
     v_mmsi,
     v_responsible_office_unit_id,
     private.uid(),
@@ -740,8 +848,20 @@ begin
 end;
 $$;
 
-revoke all on function api.ship_create(text, text, text, text, text, text, text, text, text, text, numeric, integer, integer, text, text, text, jsonb, uuid) from public;
-grant execute on function api.ship_create(text, text, text, text, text, text, text, text, text, text, numeric, integer, integer, text, text, text, jsonb, uuid) to
+revoke all on function api.ship_create(
+  text, text, text, text, text, text, text, text, text, text,
+  text, text, date, text, numeric, numeric, numeric, integer, numeric, numeric,
+  integer, numeric, numeric, numeric, numeric, numeric, numeric, numeric, integer, date,
+  date, date, date, text, date, text, text, text, text, text,
+  jsonb, uuid
+) from public;
+grant execute on function api.ship_create(
+  text, text, text, text, text, text, text, text, text, text,
+  text, text, date, text, numeric, numeric, numeric, integer, numeric, numeric,
+  integer, numeric, numeric, numeric, numeric, numeric, numeric, numeric, integer, date,
+  date, date, date, text, date, text, text, text, text, text,
+  jsonb, uuid
+) to
   int_surveyor, int_auditor, int_coordinator, int_manager;
 revoke all on function api.ship_set_responsible_office(uuid, uuid, text) from public;
 grant execute on function api.ship_set_responsible_office(uuid, uuid, text) to

@@ -101,19 +101,42 @@ export type ShipPartyAffiliationInput = {
 export type ShipRegisterFormValues = {
   name?: string
   imo_number?: string
+  previous_names?: string
   flag_code?: string
   type_iacs?: string
   type_mms?: string
+  type_other?: string
   status?: string
   administration_type?: string
-  classed_by?: string
+  previous_society?: string
+  dual_class?: string
   class_status?: string
-  main_class?: string
+  class_entry_date?: string
   gross_tonnage?: string
+  net_tons?: string
+  national_tons?: string
   deadweight?: string
+  light_ship?: string
+  ballast_capacity?: string
+  equipment_number?: string
+  length?: string
+  length_oa?: string
+  length_bp?: string
+  moulded_breadth?: string
+  moulded_depth?: string
+  moulded_draft?: string
+  design_draft?: string
   build_year?: string
+  build_date?: string
+  contract_date?: string
+  keel_laid_date?: string
+  commissioning_date?: string
   port_of_registry?: string
+  date_of_registry?: string
+  registry_number?: string
+  official_number?: string
   call_sign?: string
+  signal_letter?: string
   mmsi_number?: string
   responsible_office_unit_id?: string
   parties?: ShipPartyAffiliationInput[]

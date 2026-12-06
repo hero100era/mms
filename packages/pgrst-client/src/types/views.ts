@@ -55,6 +55,7 @@ export interface ShipRow {
   class_entry_date?: string | null
   administration_type?: string
   classed_by?: string | null
+  previous_society?: string | null
   port_of_registry?: string | null
   date_of_registry?: string | null
   registry_number?: string | null
@@ -63,7 +64,6 @@ export interface ShipRow {
   signal_letter?: string | null
   mmsi_number?: string | null
   class_status?: string | null
-  main_class?: string | null
   dual_class?: string | null
   net_tons?: number | null
   national_tons?: number | null
@@ -85,8 +85,13 @@ export interface ShipRow {
   flag_name?: string | null
   type_iacs_name?: string | null
   type_mms_name?: string | null
+  administration_type_name?: string | null
+  classed_by_name?: string | null
+  previous_society_name?: string | null
+  dual_class_name?: string | null
   class_status_name?: string | null
   ship_status_name?: string | null
+  breakdown_template_name?: string | null
 }
 
 export interface ShipPartyRow {

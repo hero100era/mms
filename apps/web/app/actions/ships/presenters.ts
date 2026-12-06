@@ -46,6 +46,12 @@ export function formatText(value: string | number | null | undefined): string {
   return String(value)
 }
 
+export function formatSociety(code: string | null | undefined, name: string | null | undefined): string {
+  if (!code && !name) return '—'
+  if (name && code) return `${name} (${code})`
+  return name ?? code ?? '—'
+}
+
 type ScheduleWindowState = 'overdue' | 'due' | 'in_window' | 'scheduled' | 'inactive'
 
 interface ScheduleWindowEvaluation {

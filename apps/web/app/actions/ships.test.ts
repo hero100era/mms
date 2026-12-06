@@ -69,15 +69,15 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
 
       insert into fleet.ship (
         id, imo_number, name, type_iacs, type_mms, flag_code, gross_tonnage, build_year, status,
-        call_sign, port_of_registry, deadweight, length_oa, moulded_breadth, design_draft, main_class
+        call_sign, port_of_registry, deadweight, length_oa, moulded_breadth, design_draft, classed_by, previous_society
       ) values
         (
           '${shipAId}', '9777001', 'MV ShipTest Alpha', 'BC', 'BC', 'PA', 42500, 2020, 'in_service',
-          '3EST1', 'Panama', 75000, 225.50, 32.20, 14.10, '*CSA'
+          '3EST1', 'Panama', 75000, 225.50, 32.20, 14.10, 'MMS', 'LR'
         ),
         (
           '${shipBId}', '9777002', 'MV ShipTest Bravo', 'OT', 'OT', 'SG', 61000, 2021, 'laid_up',
-          '9VST2', 'Singapore', 105000, 249.00, 44.00, 15.20, '*CSM'
+          '9VST2', 'Singapore', 105000, 249.00, 44.00, 15.20, 'MMS', null
         );
 
       update fleet.ship
@@ -558,6 +558,13 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
     assert.equal(newRes.status, 200)
     let newHtml = await newRes.text()
     assert.ok(newHtml.includes('Register New Vessel'))
+    assert.ok(newHtml.includes('Previous Classification Society'), 'Uses Previous Classification Society label')
+    assert.ok(newHtml.includes('MMS Classification (MMS)'), 'Includes seeded MMS society option')
+    assert.ok(!newHtml.includes('name="main_class"'), 'Removes main_class field from /ships/new')
+    assert.ok(!newHtml.includes('name="classed_by"'), 'Omits classed_by at registration')
+    assert.ok(!newHtml.includes('name="breakdown_template_id"'), 'Omits breakdown_template_id at registration')
+    assert.ok(newHtml.includes('Signal Letter'), 'Includes extended registry fields expanded by default')
+    assert.ok(newHtml.includes('Length Overall (LOA, m)'), 'Includes tonnage and dimensions expanded by default')
     assert.ok(newHtml.includes('ShipTest Maritime Ltd'), 'Lists active organizations for optional ship_party link')
     assert.ok(newHtml.includes('Responsible Office'), 'Renders Responsible Office dropdown')
     assert.ok(newHtml.includes('Republic of Panama'), 'Lists flag lookup options')
@@ -595,18 +602,29 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
       _csrf: 'csrf-' + surveyorId,
       name: 'MV ShipTest Registered',
       imo_number: '9777099',
+      previous_names: 'MV Former Star',
       flag_code: 'SG',
       type_iacs: 'BC',
       type_mms: 'BC',
+      type_other: 'Panamax Gearless',
       status: 'in_service',
       administration_type: 'C',
-      classed_by: 'CCS',
+      previous_society: 'CCS',
+      dual_class: 'LR',
       class_status: 'V',
-      main_class: '*CSA Bulk Carrier',
+      class_entry_date: '2025-03-01',
       gross_tonnage: '48200',
+      net_tons: '29500',
       deadweight: '82000',
+      length_oa: '229.5',
       build_year: '2025',
+      build_date: '2025-01-15',
       port_of_registry: 'Singapore',
+      registry_number: 'REG-2025-1',
+      date_of_registry: '2025-02-01',
+      official_number: 'OFF-901',
+      call_sign: '9VTEST',
+      signal_letter: '9VXY',
       responsible_office_unit_id: shaUnitId,
     })
     multiPartyBody.append('party_org_id', orgAId)
@@ -653,6 +671,15 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
     let survCreatedHtml = await survCreatedDetail.text()
     assert.ok(survCreatedHtml.includes('MV ShipTest Registered'))
     assert.ok(survCreatedHtml.includes('9777099'))
+    assert.ok(survCreatedHtml.includes('MV Former Star'))
+    assert.ok(survCreatedHtml.includes('Panamax Gearless'))
+    assert.ok(survCreatedHtml.includes('Previous Classification Society'))
+    assert.ok(survCreatedHtml.includes('China Classification Society (CCS)'))
+    assert.ok(survCreatedHtml.includes('Register of Shipping (LR)'))
+    assert.ok(survCreatedHtml.includes('Civilian'))
+    assert.ok(survCreatedHtml.includes('9VXY'))
+    assert.ok(survCreatedHtml.includes('OFF-901'))
+    assert.ok(!survCreatedHtml.includes('<dt>Main Class</dt>'))
     assert.ok(survCreatedHtml.includes('ShipTest Maritime Ltd'))
     assert.ok(survCreatedHtml.includes('ShipTest Rival Shipping'))
     assert.ok(survCreatedHtml.includes('DOC Company'))

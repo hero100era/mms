@@ -249,6 +249,7 @@ insert into core.classification_society (code, name) values
   ('IRS', 'Indian Register of Shipping'),
   ('KR', 'Korean Register of Shipping'),
   ('LR', 'Lloyd''s Register of Shipping'),
+  ('MMS', 'MMS Classification'),
   ('NK', 'Nippon Kaiji Kyokai'),
   ('PRS', 'Polish Register of Shipping'),
   ('RINA', 'RINA Services S.p.A.'),

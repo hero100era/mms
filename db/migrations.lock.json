@@ -13,5 +13,6 @@
   "20261206T022647Z_remove-ship-responsible-mts": "3dc7482714a70f0e3a410fd99805c4fe6abf14cce87ea16a9bd5a9d2a68ba684",
   "20261206T070722Z_architecture-refactor": "f3680a70621fb962bf083a4ff31ab4e92589d58bacbf7a767520100e329906d9",
   "20261206T120352Z_survey-request-additional-emails": "84e38a58f35a274b3e050a9a4c179a46c7fff2b583c051cf5cd354d374372434",
-  "20261206T122509Z_survey-request-email-hardening": "22d4da0e9189638b9be60851e6d86562b4a6c413f06c1e6d24de4c09391488fe"
+  "20261206T122509Z_survey-request-email-hardening": "22d4da0e9189638b9be60851e6d86562b4a6c413f06c1e6d24de4c09391488fe",
+  "20261206T142414Z_ship-previous-society-drop-main-class": "f9cf963ba529fd041a3233b039bd735c9ec364fa6b4164c470ddcff5cfc64fd8"
 }

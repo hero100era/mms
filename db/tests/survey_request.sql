@@ -1430,8 +1430,8 @@ select lives_ok(
        p_status => 'in_service',
        p_administration_type => 'C',
        p_classed_by => 'CCS',
+       p_previous_society => 'LR',
        p_class_status => 'V',
-       p_main_class => '*CSA Bulk Carrier',
        p_gross_tonnage => 41200,
        p_deadweight => 74000,
        p_build_year => 2024,
@@ -1445,8 +1445,8 @@ select lives_ok(
 );
 
 select is(
-  (select imo_number || ':' || flag_code from api.ships where id = _get_test_id('ship_reg_1')),
-  '9788801:SG',
+  (select imo_number || ':' || flag_code || ':' || coalesce(previous_society, '') from api.ships where id = _get_test_id('ship_reg_1')),
+  '9788801:SG:LR',
   'Registered vessel appears in api.ships'
 );
 

@@ -355,16 +355,40 @@ export interface ApiRpcs {
       p_flag_code?: string
       p_type_iacs?: string
       p_type_mms?: string
+      p_type_other?: string | null
       p_status?: string
       p_administration_type?: string
       p_classed_by?: string | null
+      p_previous_society?: string | null
+      p_dual_class?: string | null
       p_class_status?: string | null
-      p_main_class?: string | null
+      p_class_entry_date?: string | null
+      p_previous_names?: string | null
       p_gross_tonnage?: number | null
+      p_net_tons?: number | null
+      p_national_tons?: number | null
       p_deadweight?: number | null
+      p_light_ship?: number | null
+      p_ballast_capacity?: number | null
+      p_equipment_number?: number | null
+      p_length?: number | null
+      p_length_oa?: number | null
+      p_length_bp?: number | null
+      p_moulded_breadth?: number | null
+      p_moulded_depth?: number | null
+      p_moulded_draft?: number | null
+      p_design_draft?: number | null
       p_build_year?: number | null
+      p_build_date?: string | null
+      p_contract_date?: string | null
+      p_keel_laid_date?: string | null
+      p_commissioning_date?: string | null
       p_port_of_registry?: string | null
+      p_date_of_registry?: string | null
+      p_registry_number?: string | null
+      p_official_number?: string | null
       p_call_sign?: string | null
+      p_signal_letter?: string | null
       p_mmsi_number?: string | null
       p_parties?: Array<{
         org_id: string

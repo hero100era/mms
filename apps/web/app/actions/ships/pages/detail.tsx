@@ -45,6 +45,7 @@ import {
   formatNumber,
   formatPartyRole,
   formatShipStatus,
+  formatSociety,
   formatText,
 } from '../presenters.ts'
 import type { ShipDetailProps } from '../types.ts'
@@ -287,9 +288,13 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
                 </dd>
                 <dt mix={dtStyle}>Class Number</dt>
                 <dd mix={ddStyle}>{formatText(ship.class_number)}</dd>
-                <dt mix={dtStyle}>Call Sign / Signal</dt>
+                <dt mix={dtStyle}>Call Sign</dt>
                 <dd mix={ddStyle}>
-                  <span mix={monoTextStyle}>{formatText(ship.call_sign ?? ship.signal_letter)}</span>
+                  <span mix={monoTextStyle}>{formatText(ship.call_sign)}</span>
+                </dd>
+                <dt mix={dtStyle}>Signal Letter</dt>
+                <dd mix={ddStyle}>
+                  <span mix={monoTextStyle}>{formatText(ship.signal_letter)}</span>
                 </dd>
                 <dt mix={dtStyle}>MMSI Number</dt>
                 <dd mix={ddStyle}>
@@ -318,19 +323,21 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
                   {formatText(ship.type_iacs_name ?? ship.type_iacs)} ({ship.type_iacs})
                   {ship.type_mms_name ? ` / MMS: ${ship.type_mms_name}` : ''}
                 </dd>
-                <dt mix={dtStyle}>Main Class</dt>
-                <dd mix={ddStyle}>{formatText(ship.main_class)}</dd>
-                <dt mix={dtStyle}>Classed By / Dual</dt>
-                <dd mix={ddStyle}>
-                  {formatText(ship.classed_by)} / {formatText(ship.dual_class)}
-                </dd>
+                <dt mix={dtStyle}>Other Type</dt>
+                <dd mix={ddStyle}>{formatText(ship.type_other)}</dd>
+                <dt mix={dtStyle}>Classed By</dt>
+                <dd mix={ddStyle}>{formatSociety(ship.classed_by, ship.classed_by_name)}</dd>
+                <dt mix={dtStyle}>Previous Classification Society</dt>
+                <dd mix={ddStyle}>{formatSociety(ship.previous_society, ship.previous_society_name)}</dd>
+                <dt mix={dtStyle}>Dual Class</dt>
+                <dd mix={ddStyle}>{formatSociety(ship.dual_class, ship.dual_class_name)}</dd>
                 <dt mix={dtStyle}>Class / Ship Status</dt>
                 <dd mix={ddStyle}>
                   {formatText(ship.class_status_name ?? ship.class_status)} /{' '}
                   {formatText(ship.ship_status_name ?? formatShipStatus(ship.status))}
                 </dd>
                 <dt mix={dtStyle}>Administration</dt>
-                <dd mix={ddStyle}>{formatText(ship.administration_type)}</dd>
+                <dd mix={ddStyle}>{formatText(ship.administration_type_name ?? ship.administration_type)}</dd>
                 <dt mix={dtStyle}>Responsible Office</dt>
                 <dd mix={ddStyle}>
                   {canSetResponsibleOffice && officeUnits && officeUnits.length > 0 ? (
@@ -412,6 +419,9 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
                 <span mix={countPillStyle}>{breakdowns.length}</span>
               </h2>
             </div>
+            {ship.breakdown_template_name ? (
+              <p mix={mutedNoteStyle}>Breakdown Template: {ship.breakdown_template_name}</p>
+            ) : null}
             {breakdowns.length === 0 ? (
               <p mix={mutedNoteStyle}>No ship technical breakdown recorded.</p>
             ) : (
