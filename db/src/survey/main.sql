@@ -44,7 +44,8 @@ create table survey.survey_request (
     (request_kind = 'ship' and ship_id is not null)
     or (request_kind = 'doc' and ship_id is null)
   ),
-  constraint survey_request_dates_ck check (estimated_departure >= estimated_arrival)
+  constraint survey_request_dates_ck check (estimated_departure >= estimated_arrival),
+  constraint survey_request_additional_emails_ck check (cardinality(additional_emails) <= 20)
 );
 create index survey_request_ship_ix on survey.survey_request (ship_id);
 create index survey_request_org_ix on survey.survey_request (org_id);

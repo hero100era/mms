@@ -6,7 +6,7 @@ import {
 } from '../audit_trail/alerter.ts'
 import { alertBreakGlassActivated, sweepExpiredBreakGlass } from './break-glass-alerts.ts'
 import { devMailbox } from './dev-mailbox.ts'
-import { buildSurveyScopeAttachment } from './survey-scope-attachment.ts'
+import { buildSurveyScopeAttachment, sanitizeSingleLine } from './survey-scope-attachment.ts'
 import { runEntraDeprovisionSync } from './entra-sync.ts'
 import { scanQuarantinedDocumentVersion } from './malware-scanner.ts'
 import { createScheduler } from './scheduler.ts'
@@ -71,28 +71,37 @@ const outboxJobHandlers: Record<string, OutboxJobHandler> = {
         'Production email transport is not configured; refusing to send survey_request_submitted_email to devMailbox',
       )
     }
-    let rawEmails = Array.isArray(job.payload.additional_emails) ? job.payload.additional_emails : []
+    // Primary path: one outbox job per recipient (isolates delivery retries per address).
+    // Fallback: legacy multi-recipient `additional_emails` array for any pre-migration rows.
+    let singleRecipient = sanitizeSingleLine(job.payload.recipient).toLowerCase()
+    let rawEmails = singleRecipient
+      ? [singleRecipient]
+      : Array.isArray(job.payload.additional_emails)
+        ? job.payload.additional_emails
+        : []
     let recipients = [
       ...new Set(
         rawEmails
-          .map((e) => String(e ?? '').trim().toLowerCase())
+          .map((e) => sanitizeSingleLine(e).toLowerCase())
           .filter((e) => e.length > 0),
       ),
     ]
     if (recipients.length === 0) return
 
-    let requestNo = String(job.payload.request_no ?? '').trim() || 'Survey Request'
-    let requestKind = String(job.payload.request_kind ?? '') === 'doc' ? 'doc' : 'ship'
-    let shipName = String(job.payload.ship_name ?? '').trim()
-    let orgName = String(job.payload.org_name ?? '').trim()
+    let requestNo = sanitizeSingleLine(job.payload.request_no) || 'Survey Request'
+    let requestKind = sanitizeSingleLine(job.payload.request_kind) === 'doc' ? 'doc' : 'ship'
+    let isResubmission = job.payload.is_resubmission === true
+    let shipName = sanitizeSingleLine(job.payload.ship_name)
+    let orgName = sanitizeSingleLine(job.payload.org_name)
     let targetLabel =
       requestKind === 'doc' ? orgName || 'Company DOC Audit' : shipName || 'Vessel Survey'
+    let statusVerb = isResubmission ? 'Resubmitted' : 'Submitted'
     let attachment = buildSurveyScopeAttachment(job.payload)
 
     for (let email of recipients) {
       devMailbox.send({
         to: email,
-        subject: `Survey Request ${requestNo} Submitted — ${targetLabel}`,
+        subject: `Survey Request ${requestNo} ${statusVerb} — ${targetLabel}`,
         payload: {
           ...job.payload,
           recipient: email,

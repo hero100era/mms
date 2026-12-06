@@ -142,6 +142,50 @@ describe('outbox poller worker execution', () => {
     assert.equal(statusRes.rows[0]?.status, 'done')
   })
 
+  it('delivers per-recipient survey_request_submitted_email with resubmission subject and stripped CRLF', async () => {
+    devMailbox.clear()
+    await adminPool.query(
+      `delete from core.outbox where payload ->> 'request_id' = 'e0000000-0000-0000-0000-000000000777'`,
+    )
+
+    let insertRes = await adminPool.query<{ id: string }>(
+      `insert into core.outbox (kind, payload, status)
+       values ('survey_request_submitted_email', $1::jsonb, 'pending')
+       returning id`,
+      [
+        JSON.stringify({
+          request_id: 'e0000000-0000-0000-0000-000000000777',
+          request_no: 'SR-202612-09998',
+          request_kind: 'ship',
+          recipient: 'single@acme.example.com',
+          is_resubmission: true,
+          ship_name: 'MV Poller\r\nInjected',
+          org_name: 'Acme Shipping Line',
+          survey_items: [{ code: 'CL-A', name: 'Annual Class Survey', description: null }],
+        }),
+      ],
+    )
+    let jobId = insertRes.rows[0]!.id
+
+    let processed = await pollOnce()
+    assert.ok(processed >= 1)
+
+    let mail = devMailbox.findSurveyRequestNotification(
+      'single@acme.example.com',
+      'e0000000-0000-0000-0000-000000000777',
+    )
+    assert.ok(mail, 'single recipient received notification')
+    assert.equal(mail!.subject, 'Survey Request SR-202612-09998 Resubmitted — MV Poller Injected')
+    assert.ok(!/[\r\n]/.test(mail!.subject), 'subject contains no CR/LF characters')
+    assert.match(mail!.attachments?.[0]?.content ?? '', /Status: Resubmitted \(Clarification Provided\)/)
+
+    let statusRes = await adminPool.query<{ status: string }>(
+      'select status from core.outbox where id = $1',
+      [jobId],
+    )
+    assert.equal(statusRes.rows[0]?.status, 'done')
+  })
+
   it('skips non-pending jobs', async () => {
     await adminPool.query(`
       insert into core.outbox (kind, payload, status)

@@ -58,4 +58,22 @@ describe('buildSurveyScopeAttachment', () => {
     assert.match(attachment.content, /- Annual DOC Audit \(DOC-A\)/)
     assert.ok(!attachment.content.includes('Vessel:'))
   })
+
+  it('sanitizes CR/LF in single-line metadata fields and marks resubmissions', () => {
+    let attachment = buildSurveyScopeAttachment({
+      request_no: 'SR-202612-01002\r\nBcc: evil@attacker.test',
+      request_kind: 'ship',
+      is_resubmission: true,
+      ship_name: 'MV Safe\r\nInjected',
+      org_name: 'Acme\nLine',
+      station_name: 'Shanghai\rStation',
+      port_name: 'Shanghai\nPort',
+      survey_items: [{ code: 'CL-A', name: 'Annual\r\nSurvey', description: 'Hull\nCheck' }],
+    })
+
+    assert.match(attachment.content, /Status: Resubmitted \(Clarification Provided\)/)
+    assert.match(attachment.content, /Vessel: MV Safe Injected/)
+    assert.match(attachment.content, /Requesting Organization: Acme Line/)
+    assert.ok(!attachment.content.includes('\r'))
+  })
 })

@@ -10,6 +10,7 @@ export interface SurveyScopePayload {
   request_id?: unknown
   request_no?: unknown
   request_kind?: unknown
+  is_resubmission?: unknown
   ship_name?: unknown
   ship_imo_number?: unknown
   org_name?: unknown
@@ -30,6 +31,11 @@ function asText(val: unknown): string {
   return String(val).trim()
 }
 
+/** Sanitizes single-line header/metadata fields by collapsing CR/LF and runs of whitespace. */
+export function sanitizeSingleLine(val: unknown): string {
+  return asText(val).replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim()
+}
+
 function formatUtc(val: unknown): string {
   let raw = asText(val)
   if (!raw) return '—'
@@ -45,15 +51,16 @@ function sanitizeFileSlug(raw: string): string {
 
 /** Builds a plain-text requested survey scope attachment for submitted request notifications. */
 export function buildSurveyScopeAttachment(payload: SurveyScopePayload): MailAttachment {
-  let requestNo = asText(payload.request_no) || 'SURVEY-REQUEST'
-  let requestKind = asText(payload.request_kind) === 'doc' ? 'doc' : 'ship'
-  let shipName = asText(payload.ship_name)
-  let shipImo = asText(payload.ship_imo_number)
-  let orgName = asText(payload.org_name) || '—'
-  let stationName = asText(payload.station_name) || '—'
-  let portName = asText(payload.port_name) || '—'
-  let portCountry = asText(payload.port_country)
-  let portCode = asText(payload.port_code)
+  let requestNo = sanitizeSingleLine(payload.request_no) || 'SURVEY-REQUEST'
+  let requestKind = sanitizeSingleLine(payload.request_kind) === 'doc' ? 'doc' : 'ship'
+  let isResubmission = payload.is_resubmission === true
+  let shipName = sanitizeSingleLine(payload.ship_name)
+  let shipImo = sanitizeSingleLine(payload.ship_imo_number)
+  let orgName = sanitizeSingleLine(payload.org_name) || '—'
+  let stationName = sanitizeSingleLine(payload.station_name) || '—'
+  let portName = sanitizeSingleLine(payload.port_name) || '—'
+  let portCountry = sanitizeSingleLine(payload.port_country)
+  let portCode = sanitizeSingleLine(payload.port_code)
   let eta = formatUtc(payload.estimated_arrival)
   let etd = formatUtc(payload.estimated_departure)
   let scopeDescription = asText(payload.scope_description)
@@ -64,12 +71,12 @@ export function buildSurveyScopeAttachment(payload: SurveyScopePayload): MailAtt
     for (let item of payload.survey_items) {
       if (item && typeof item === 'object') {
         let rec = item as Record<string, unknown>
-        let code = asText(rec.code)
+        let code = sanitizeSingleLine(rec.code)
         if (code) {
           surveyItems.push({
             code,
-            name: asText(rec.name) || null,
-            description: asText(rec.description) || null,
+            name: sanitizeSingleLine(rec.name) || null,
+            description: sanitizeSingleLine(rec.description) || null,
           })
         }
       }
@@ -80,9 +87,9 @@ export function buildSurveyScopeAttachment(payload: SurveyScopePayload): MailAtt
     payload.agent_contact && typeof payload.agent_contact === 'object'
       ? (payload.agent_contact as Record<string, unknown>)
       : {}
-  let agentName = asText(agent.name)
-  let agentEmail = asText(agent.email)
-  let agentPhone = asText(agent.phone)
+  let agentName = sanitizeSingleLine(agent.name)
+  let agentEmail = sanitizeSingleLine(agent.email)
+  let agentPhone = sanitizeSingleLine(agent.phone)
 
   let portLine = portCountry ? `${portName}, ${portCountry}` : portName
   if (portCode) portLine += ` (${portCode})`
@@ -93,7 +100,7 @@ export function buildSurveyScopeAttachment(payload: SurveyScopePayload): MailAtt
     '',
     `Request No: ${requestNo}`,
     `Request Type: ${requestKind === 'doc' ? 'Company DOC Audit' : 'Vessel Survey'}`,
-    'Status: Submitted',
+    `Status: ${isResubmission ? 'Resubmitted (Clarification Provided)' : 'Submitted'}`,
     `Requesting Organization: ${orgName}`,
     `Attending Station: ${stationName}`,
   ]

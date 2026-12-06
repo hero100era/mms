@@ -1,7 +1,7 @@
 begin;
 set search_path = extensions, public;
 
-select plan(152);
+select plan(156);
 
 \i db/fixtures/org.sql
 delete from survey.survey_request;
@@ -1874,8 +1874,72 @@ select is(
   (select count(*) from core.outbox
     where kind = 'survey_request_submitted_email'
       and payload ->> 'request_id' = _get_test_id('req_notify')::text),
-  1::bigint,
-  'Submitting enqueues exactly one survey_request_submitted_email outbox job'
+  2::bigint,
+  'Submitting enqueues one survey_request_submitted_email outbox job per recipient'
+);
+
+select is(
+  (select array_agg(payload ->> 'recipient' order by id) from core.outbox
+    where kind = 'survey_request_submitted_email'
+      and payload ->> 'request_id' = _get_test_id('req_notify')::text
+      and (payload ->> 'is_resubmission')::boolean is false),
+  array['ops@acme.example.com', 'master@acme.example.com'],
+  'Per-recipient outbox jobs record recipient and is_resubmission = false on initial submit'
+);
+
+-- Pre-dedup raw array > 20 must be rejected even if all elements are duplicates
+select _set_context('c0000000-0000-0000-0000-000000000031', 'ext_user');
+set local role ext_user;
+select throws_ok(
+  $$ select api.survey_request_create(
+       'c0000000-0000-0000-0000-000000000010',
+       'c0000000-0000-0000-0000-000000000001',
+       _unit('SHA'),
+       'Port of Shanghai',
+       'CN',
+       'CNSHA',
+       now() + interval '5 days',
+       now() + interval '8 days',
+       array['CL-A'],
+       'Oversized duplicate array test',
+       '{}'::jsonb,
+       'ship',
+       array_fill('dup@acme.example.com'::text, array[21])
+     ) $$,
+  '22023',
+  null,
+  'api.survey_request_create rejects raw additional_emails array exceeding 20 entries before deduplication'
+);
+
+-- Clarification -> resubmission enqueues per-recipient jobs flagged is_resubmission = true
+reset role;
+select _set_context('c0000000-0000-0000-0000-000000000041', 'int_coordinator');
+set local role int_coordinator;
+select api.survey_request_request_clarification(_get_test_id('req_notify'), 'Need updated ETA', 'Confirm berth');
+
+reset role;
+select _set_context('c0000000-0000-0000-0000-000000000031', 'ext_user');
+set local role ext_user;
+select api.survey_request_submit(_get_test_id('req_notify'), 'Updated ETA confirmed');
+
+reset role;
+select is(
+  (select count(*) from core.outbox
+    where kind = 'survey_request_submitted_email'
+      and payload ->> 'request_id' = _get_test_id('req_notify')::text
+      and (payload ->> 'is_resubmission')::boolean is true),
+  2::bigint,
+  'Resubmitting after clarification enqueues per-recipient jobs with is_resubmission = true'
+);
+
+-- Table-level CHECK constraint rejects > 20 additional_emails directly
+select throws_ok(
+  $$ update survey.survey_request
+        set additional_emails = array_fill('x@example.com'::text, array[21])
+      where id = _get_test_id('req_notify') $$,
+  '23514',
+  null,
+  'survey.survey_request CHECK constraint caps additional_emails at 20'
 );
 
 select * from finish();

@@ -1575,15 +1575,16 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
     assert.equal(submitRes.status, 302)
 
     let outboxSubmitted = await adminPool.query<{ payload: Record<string, unknown> }>(
-      `select payload from core.outbox where kind = 'survey_request_submitted_email' and payload ->> 'request_id' = $1`,
+      `select payload from core.outbox where kind = 'survey_request_submitted_email' and payload ->> 'request_id' = $1 order by id`,
       [draftId],
     )
-    assert.equal(outboxSubmitted.rows.length, 1, 'submit enqueues one email outbox job')
+    assert.equal(outboxSubmitted.rows.length, 2, 'submit enqueues one email outbox job per recipient')
+    assert.deepEqual(
+      outboxSubmitted.rows.map((r) => r.payload.recipient),
+      ['ops.notify@acme.example.com', 'master@acme.example.com'],
+    )
     let jobPayload = outboxSubmitted.rows[0]!.payload
-    assert.deepEqual(jobPayload.additional_emails, [
-      'ops.notify@acme.example.com',
-      'master@acme.example.com',
-    ])
+    assert.equal(jobPayload.is_resubmission, false)
     assert.equal(jobPayload.scope_description, 'Annual & intermediate hull scope for email test.')
     assert.deepEqual(jobPayload.survey_types, ['CL-A', 'CL-I'])
 
@@ -1613,6 +1614,7 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
       [oneStepId],
     )
     assert.equal(oneStepOutbox.rows.length, 1, 'single-step Save & Submit enqueues email outbox job')
-    assert.deepEqual(oneStepOutbox.rows[0]!.payload.additional_emails, ['onestep@acme.example.com'])
+    assert.equal(oneStepOutbox.rows[0]!.payload.recipient, 'onestep@acme.example.com')
+    assert.equal(oneStepOutbox.rows[0]!.payload.is_resubmission, false)
   })
 })

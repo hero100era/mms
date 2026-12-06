@@ -258,6 +258,10 @@ begin
     raise exception 'invalid_dates: departure must be >= arrival' using errcode = '22023';
   end if;
 
+  if coalesce(cardinality(p_additional_emails), 0) > 20 then
+    raise exception 'too_many_additional_emails' using errcode = '22023';
+  end if;
+
   select coalesce(array_agg(email order by first_ord), '{}'::text[])
     into v_additional_emails
     from (
@@ -273,7 +277,8 @@ begin
   if exists (
     select 1
       from unnest(v_additional_emails) as e
-     where length(e) > 254
+     where length(e) < 3
+        or length(e) > 254
         or e !~ '^[^\s@]+@[^\s@]+\.[^\s@]+$'
   ) then
     raise exception 'invalid_additional_email' using errcode = '22023';
@@ -408,13 +413,14 @@ begin
       left join core.survey_audit_catalog cat on cat.code = st.code;
 
     insert into core.outbox (kind, payload, status, enqueued_by)
-    values (
+    select
       'survey_request_submitted_email',
       jsonb_build_object(
         'request_id', p_id,
         'request_no', v_req.request_no,
         'request_kind', v_req.request_kind,
-        'additional_emails', to_jsonb(v_req.additional_emails),
+        'recipient', rec.email,
+        'is_resubmission', (v_req.status = 'clarification_requested'),
         'ship_name', v_ship_name,
         'ship_imo_number', v_ship_imo,
         'org_name', v_org_name,
@@ -432,7 +438,8 @@ begin
       ),
       'pending',
       private.uid()
-    );
+    from unnest(v_req.additional_emails) with ordinality as rec(email, ord)
+    order by rec.ord;
   end if;
 
   return p_id;
