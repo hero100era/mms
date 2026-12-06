@@ -133,6 +133,53 @@ export function validateEmail(val: unknown, fieldName = 'email'): string {
   return text
 }
 
+/**
+ * Parses and validates an optional list of email addresses separated by ";" or ",".
+ * Returns normalized, deduplicated lowercase email addresses, or [] when blank.
+ */
+export function validateEmailList(
+  val: unknown,
+  fieldName = 'additional_emails',
+  options?: { maxLength?: number; maxEmails?: number },
+): string[] {
+  let maxLength = options?.maxLength ?? 2000
+  let maxEmails = options?.maxEmails ?? 20
+  let raw = validateOptionalString(val, fieldName, maxLength)
+  if (!raw) return []
+
+  let parts = raw
+    .split(/[;,]+/)
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0)
+
+  if (parts.length === 0) {
+    throw new ValidationError({
+      [fieldName]: 'Enter valid email addresses separated by ";" or ",", or leave the field blank',
+    })
+  }
+  if (parts.length > maxEmails) {
+    throw new ValidationError({
+      [fieldName]: `Additional email addresses cannot exceed ${maxEmails} recipients`,
+    })
+  }
+
+  let normalized: string[] = []
+  let seen = new Set<string>()
+  for (let part of parts) {
+    let email = part.toLowerCase()
+    if (email.length < 3 || email.length > 254 || !EMAIL_RE.test(email)) {
+      throw new ValidationError({
+        [fieldName]: 'Invalid additional email address format. Separate multiple addresses with ";" or ",".',
+      })
+    }
+    if (!seen.has(email)) {
+      seen.add(email)
+      normalized.push(email)
+    }
+  }
+  return normalized
+}
+
 /** Validates an audit or change reason string with strict length boundaries. */
 export function validateReason(
   val: unknown,
@@ -227,4 +274,28 @@ export function validateFilename(val: unknown, fieldName = 'file_name'): string 
     throw new ValidationError({ [fieldName]: 'Invalid filename: disallowed characters or reserved name' })
   }
   return name
+}
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/
+
+export function validateIsoDate(value: string, fieldName: string): string {
+  if (!ISO_DATE_RE.test(value)) {
+    throw new ValidationError({ [fieldName]: `${fieldName} must be in YYYY-MM-DD format.` })
+  }
+  let [year, month, day] = value.split('-').map(Number)
+  let date = new Date(Date.UTC(year!, month! - 1, day!))
+  if (
+    Number.isNaN(date.getTime()) ||
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month! - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    throw new ValidationError({ [fieldName]: `${fieldName} must be a valid calendar date.` })
+  }
+  return value
+}
+
+export function validateOptionalIsoDate(value: string | null, fieldName: string): string | null {
+  if (!value) return null
+  return validateIsoDate(value, fieldName)
 }

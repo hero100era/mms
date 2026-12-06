@@ -1,0 +1,748 @@
+
+create view api.ships
+with (security_invoker = true)
+as
+select
+  s.id,
+  s.imo_number,
+  s.name,
+  s.type_iacs,
+  s.type_mms,
+  s.type_other,
+  s.flag_code,
+  s.gross_tonnage,
+  s.build_year,
+  s.status,
+  private.mts_unit_for_office(s.responsible_office_unit_id) as responsible_mts_unit_id,
+  s.responsible_office_unit_id,
+  s.created_at,
+  s.updated_at,
+  s.class_number,
+  s.previous_names,
+  s.build_date,
+  s.commissioning_date,
+  s.keel_laid_date,
+  s.contract_date,
+  s.class_entry_date,
+  s.administration_type,
+  s.classed_by,
+  s.port_of_registry,
+  s.date_of_registry,
+  s.registry_number,
+  s.call_sign,
+  s.official_number,
+  s.signal_letter,
+  s.mmsi_number,
+  s.class_status,
+  s.main_class,
+  s.dual_class,
+  s.net_tons,
+  s.national_tons,
+  s.deadweight,
+  s.light_ship,
+  s.ballast_capacity,
+  s.equipment_number,
+  s.length,
+  s.length_oa,
+  s.length_bp,
+  s.moulded_depth,
+  s.moulded_breadth,
+  s.moulded_draft,
+  s.design_draft,
+  s.breakdown_template_id,
+  s.is_active,
+  private.org_unit_name(private.mts_unit_for_office(s.responsible_office_unit_id)) as responsible_mts_unit_name,
+  private.org_unit_name(s.responsible_office_unit_id) as responsible_office_unit_name,
+  f.fullname as flag_name,
+  vt.name as type_iacs_name,
+  vtm.name as type_mms_name,
+  cs.name as class_status_name,
+  ss.name as ship_status_name
+from fleet.ship s
+left join core.flag f on f.code = s.flag_code
+left join core.vessel_type_iacs vt on vt.code = s.type_iacs
+left join core.vessel_type_mms vtm on vtm.code = s.type_mms
+left join core.class_status cs on cs.code = s.class_status
+left join core.ship_status ss on ss.code = s.status;
+
+create view api.ship_parties
+with (security_invoker = true)
+as
+select
+  sp.id,
+  sp.ship_id,
+  sp.org_id,
+  o.name as org_name,
+  o.org_type,
+  sp.party_role,
+  sp.valid,
+  (sp.valid @> now()) as is_current,
+  sp.created_at,
+  sp.updated_at
+from fleet.ship_party sp
+join party.organization o on o.id = sp.org_id;
+
+create view api.ship_class_notations
+with (security_invoker = true)
+as
+select
+  scn.id,
+  scn.ship_id,
+  scn.notation_id,
+  cn.notation_code,
+  cn.notation_symbol,
+  cn.notation_name,
+  scn.society_code,
+  scn.group_id,
+  ng.group_code,
+  ng.group_name,
+  scn.status,
+  scn.display_order,
+  scn.assigned_date,
+  scn.effective_date,
+  scn.expiry_date,
+  scn.resolved_notation,
+  scn.last_survey_date,
+  scn.next_survey_due,
+  scn.survey_cycle_months,
+  scn.remarks,
+  scn.is_current,
+  scn.created_at,
+  scn.updated_at
+from fleet.ship_class_notation scn
+join core.class_notation cn on cn.id = scn.notation_id
+join core.notation_group ng on ng.id = scn.group_id;
+
+create view api.ship_certificates
+with (security_invoker = true)
+as
+select
+  c.id,
+  c.certificate_no,
+  c.version,
+  c.ship_id,
+  c.org_id,
+  c.certificate_template_code,
+  c.status,
+  cs.name as status_name,
+  c.remarks,
+  c.issuing_society_code,
+  c.cert_code,
+  c.validity_type,
+  c.category,
+  c.internal_category,
+  c.description,
+  c.issue_date,
+  c.expiry_date,
+  c.extended_date,
+  c.doc_administration,
+  c.is_active,
+  c.created_at,
+  c.updated_at
+from fleet.certificate c
+left join core.certificate_status cs on cs.code = c.status;
+
+create view api.ship_survey_audits
+with (security_invoker = true)
+as
+select
+  sa.id,
+  sa.ship_id,
+  sa.org_id,
+  sa.certificate_type_code,
+  sa.certificate_id,
+  sa.survey_catalog_id,
+  sac.code as survey_catalog_code,
+  sac.name as survey_catalog_name,
+  sac.item_kind,
+  sa.description,
+  sa.last_held_date,
+  sa.place_held,
+  sa.next_due_date,
+  sa.postponement_date,
+  sa.schedule_status,
+  sas.name as schedule_status_name,
+  sa.range_from_date,
+  sa.range_to_date,
+  sa.fee,
+  sa.is_ordered,
+  sa.is_active,
+  sa.created_at,
+  sa.updated_at,
+  sac.is_periodical as survey_catalog_is_periodical
+from fleet.survey_audit sa
+left join core.survey_audit_catalog sac on sac.id = sa.survey_catalog_id
+left join core.survey_audit_status sas on sas.code = sa.schedule_status;
+
+create view api.ship_finding_comments
+with (security_invoker = true)
+as
+select
+  fc.id,
+  fc.ship_id,
+  fc.org_id,
+  fc.finding_type,
+  ft.name as finding_type_name,
+  fc.is_private,
+  fc.date_issued,
+  fc.place_issued,
+  fc.due_date,
+  fc.status,
+  fs.name as status_name,
+  fc.postponed_due_date,
+  fc.mms_reference,
+  fc.subject,
+  fc.body,
+  fc.is_active,
+  fc.created_at,
+  fc.updated_at
+from fleet.finding_comment fc
+left join core.finding_type ft on ft.code = fc.finding_type
+left join core.finding_status fs on fs.code = fc.status;
+
+create view api.ship_breakdowns
+with (security_invoker = true)
+as
+select
+  sb.id,
+  sb.ship_id,
+  sb.template_id,
+  sb.name,
+  sb.description,
+  sb.revision,
+  sb.is_active,
+  sb.applied_at,
+  sb.applied_by,
+  sb.created_at,
+  sb.updated_at
+from fleet.ship_breakdown sb;
+
+create view api.ship_breakdown_nodes
+with (security_invoker = true)
+as
+select
+  sbn.id,
+  sbn.ship_breakdown_id,
+  sb.ship_id,
+  sbn.parent_node_id,
+  sbn.template_node_id,
+  sbn.code,
+  sbn.name,
+  sbn.description,
+  sbn.category,
+  sbn.node_type,
+  sbn.level,
+  sbn.sort_order,
+  sbn.is_from_template,
+  sbn.is_modified,
+  sbn.is_active,
+  sbn.metadata,
+  sbn.created_at,
+  sbn.updated_at
+from fleet.ship_breakdown_node sbn
+join fleet.ship_breakdown sb on sb.id = sbn.ship_breakdown_id;
+
+create view api.ship_breakdown_node_particulars
+with (security_invoker = true)
+as
+select
+  sbnp.id,
+  sbnp.ship_breakdown_node_id,
+  sbn.ship_breakdown_id,
+  sb.ship_id,
+  sbnp.template_particular_id,
+  sbnp.attr_key,
+  sbnp.attr_title,
+  sbnp.attr_value,
+  sbnp.selection_options,
+  sbnp.data_type,
+  sbnp.unit,
+  sbnp.is_modified,
+  sbnp.sort_order,
+  sbnp.created_at,
+  sbnp.updated_at
+from fleet.ship_breakdown_node_particular sbnp
+join fleet.ship_breakdown_node sbn on sbn.id = sbnp.ship_breakdown_node_id
+join fleet.ship_breakdown sb on sb.id = sbn.ship_breakdown_id;
+
+create function api.ship_detail(p_ship_id uuid)
+returns jsonb
+language sql
+stable
+security invoker
+set search_path = ''
+as $$
+  select case
+    when exists (select 1 from api.ships s where s.id = p_ship_id) then
+      jsonb_build_object(
+        'ship', (select to_jsonb(s) from api.ships s where s.id = p_ship_id),
+        'parties', coalesce((
+          select jsonb_agg(to_jsonb(p) order by p.party_role)
+          from api.ship_parties p
+          where p.ship_id = p_ship_id
+        ), '[]'::jsonb),
+        'notations', coalesce((
+          select jsonb_agg(to_jsonb(n) order by n.display_order)
+          from api.ship_class_notations n
+          where n.ship_id = p_ship_id
+        ), '[]'::jsonb),
+        'certificates', coalesce((
+          select jsonb_agg(to_jsonb(c) order by c.expiry_date)
+          from api.ship_certificates c
+          where c.ship_id = p_ship_id
+        ), '[]'::jsonb),
+        'surveyAudits', coalesce((
+          select jsonb_agg(to_jsonb(a) order by a.next_due_date)
+          from api.ship_survey_audits a
+          where a.ship_id = p_ship_id
+        ), '[]'::jsonb),
+        'findings', coalesce((
+          select jsonb_agg(to_jsonb(f) order by f.date_issued desc)
+          from api.ship_finding_comments f
+          where f.ship_id = p_ship_id
+        ), '[]'::jsonb),
+        'breakdowns', coalesce((
+          select jsonb_agg(to_jsonb(b) order by b.revision desc)
+          from api.ship_breakdowns b
+          where b.ship_id = p_ship_id
+        ), '[]'::jsonb),
+        'breakdownNodes', coalesce((
+          select jsonb_agg(to_jsonb(n) order by n.level, n.sort_order)
+          from api.ship_breakdown_nodes n
+          where n.ship_id = p_ship_id
+        ), '[]'::jsonb),
+        'breakdownParticulars', coalesce((
+          select jsonb_agg(to_jsonb(p) order by p.sort_order)
+          from api.ship_breakdown_node_particulars p
+          where p.ship_id = p_ship_id
+        ), '[]'::jsonb),
+        'surveyRequests', coalesce((
+          select jsonb_agg(to_jsonb(r) order by r.created_at desc)
+          from api.survey_requests r
+          where r.ship_id = p_ship_id
+        ), '[]'::jsonb)
+      )
+    else null
+  end;
+$$;
+
+grant execute on function api.ship_detail(uuid) to
+  ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_finance, int_sysadmin;
+
+revoke execute on function api.ship_detail(uuid) from public;
+
+create view api.flags
+with (security_invoker = true)
+as
+select code, name, fullname
+  from core.flag
+ where is_active is true
+ order by fullname, code;
+
+create view api.vessel_types_iacs
+with (security_invoker = true)
+as
+select code, name
+  from core.vessel_type_iacs
+ order by code;
+
+create view api.vessel_types_mms
+with (security_invoker = true)
+as
+select code, name
+  from core.vessel_type_mms
+ order by code;
+
+create view api.ship_statuses
+with (security_invoker = true)
+as
+select code, name
+  from core.ship_status
+ order by code;
+
+create view api.administration_types
+with (security_invoker = true)
+as
+select code, name
+  from core.administration_type
+ order by code;
+
+create view api.class_statuses
+with (security_invoker = true)
+as
+select code, name
+  from core.class_status
+ order by code;
+
+grant select on api.flags to
+  ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_finance, int_sysadmin;
+grant select on api.vessel_types_iacs to
+  ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_finance, int_sysadmin;
+grant select on api.vessel_types_mms to
+  ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_finance, int_sysadmin;
+grant select on api.ship_statuses to
+  ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_finance, int_sysadmin;
+grant select on api.administration_types to
+  ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_finance, int_sysadmin;
+grant select on api.class_statuses to
+  ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_finance, int_sysadmin;
+
+create function api.ship_create(
+  p_imo_number text,
+  p_name text,
+  p_flag_code text default 'PA',
+  p_type_iacs text default 'BC',
+  p_type_mms text default 'OC',
+  p_status text default 'in_service',
+  p_administration_type text default 'C',
+  p_classed_by text default null,
+  p_class_status text default null,
+  p_main_class text default null,
+  p_gross_tonnage numeric default null,
+  p_deadweight integer default null,
+  p_build_year integer default null,
+  p_port_of_registry text default null,
+  p_call_sign text default null,
+  p_mmsi_number text default null,
+  p_parties jsonb default '[]'::jsonb,
+  p_responsible_office_unit_id uuid default null
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_id uuid;
+  v_role text := coalesce(private.active_role(), '');
+  v_imo text := btrim(coalesce(p_imo_number, ''));
+  v_name text := btrim(coalesce(p_name, ''));
+  v_flag text := coalesce(nullif(upper(btrim(p_flag_code)), ''), 'PA');
+  v_type_iacs text := coalesce(nullif(upper(btrim(p_type_iacs)), ''), 'BC');
+  v_type_mms text := coalesce(nullif(upper(btrim(p_type_mms)), ''), 'OC');
+  v_status text := coalesce(nullif(lower(btrim(p_status)), ''), 'in_service');
+  v_admin_type text := coalesce(nullif(upper(btrim(p_administration_type)), ''), 'C');
+  v_classed_by text := nullif(upper(btrim(p_classed_by)), '');
+  v_class_status text := nullif(upper(btrim(p_class_status)), '');
+  v_main_class text := left(nullif(btrim(p_main_class), ''), 30);
+  v_port text := left(nullif(btrim(p_port_of_registry), ''), 50);
+  v_call_sign text := left(nullif(upper(btrim(p_call_sign)), ''), 10);
+  v_mmsi text := left(nullif(btrim(p_mmsi_number), ''), 10);
+  v_parties jsonb := coalesce(p_parties, '[]'::jsonb);
+  v_responsible_office_unit_id uuid := p_responsible_office_unit_id;
+  v_party jsonb;
+  v_party_org_text text;
+  v_party_org_id uuid;
+  v_party_role text;
+begin
+  if v_role not in ('int_surveyor', 'int_auditor', 'int_coordinator', 'int_manager') then
+    raise exception 'insufficient_privilege' using errcode = '42501';
+  end if;
+  perform private.assert_authority('fleet.ship.create');
+
+  if v_name = '' then
+    raise exception 'ship_name_required' using errcode = '22023';
+  end if;
+  if v_imo !~ '^[0-9]{7}$' then
+    raise exception 'invalid_imo_number' using errcode = '22023';
+  end if;
+  if exists (select 1 from fleet.ship where imo_number = v_imo) then
+    raise exception 'imo_number_already_exists' using errcode = '23505';
+  end if;
+
+  if not exists (select 1 from core.flag where code = v_flag and is_active is true) then
+    raise exception 'flag_not_found' using errcode = 'P0002';
+  end if;
+  if not exists (select 1 from core.vessel_type_iacs where code = v_type_iacs) then
+    raise exception 'vessel_type_iacs_not_found' using errcode = 'P0002';
+  end if;
+  if not exists (select 1 from core.vessel_type_mms where code = v_type_mms) then
+    raise exception 'vessel_type_mms_not_found' using errcode = 'P0002';
+  end if;
+  if not exists (select 1 from core.ship_status where code = v_status) then
+    raise exception 'ship_status_not_found' using errcode = 'P0002';
+  end if;
+  if not exists (select 1 from core.administration_type where code = v_admin_type) then
+    raise exception 'administration_type_not_found' using errcode = 'P0002';
+  end if;
+
+  if v_classed_by is not null and not exists (select 1 from core.classification_society where code = v_classed_by) then
+    raise exception 'classification_society_not_found' using errcode = 'P0002';
+  end if;
+  if v_class_status is not null and not exists (select 1 from core.class_status where code = v_class_status) then
+    raise exception 'class_status_not_found' using errcode = 'P0002';
+  end if;
+
+  if p_gross_tonnage is not null and p_gross_tonnage <= 0 then
+    raise exception 'invalid_gross_tonnage' using errcode = '22023';
+  end if;
+  if p_deadweight is not null and p_deadweight <= 0 then
+    raise exception 'invalid_deadweight' using errcode = '22023';
+  end if;
+  if p_build_year is not null and (p_build_year < 1900 or p_build_year > 2100) then
+    raise exception 'invalid_build_year' using errcode = '22023';
+  end if;
+
+  if jsonb_typeof(v_parties) <> 'array' then
+    raise exception 'invalid_parties_payload' using errcode = '22023';
+  end if;
+
+  if v_responsible_office_unit_id is null then
+    select o.responsible_office_unit_id
+      into v_responsible_office_unit_id
+      from jsonb_array_elements(v_parties) with ordinality as elem(val, idx)
+      join party.organization o
+        on o.id::text = lower(nullif(btrim(coalesce(elem.val ->> 'org_id', '')), ''))
+       and o.status = 'active'
+      join core.org_unit u
+        on u.id = o.responsible_office_unit_id
+       and u.unit_type in ('station', 'regional_office')
+       and u.active is true
+     where jsonb_typeof(elem.val) = 'object'
+     order by case coalesce(nullif(lower(btrim(elem.val ->> 'party_role')), ''), 'registered_owner')
+       when 'doc_company' then 1
+       when 'ism_manager' then 2
+       when 'registered_owner' then 3
+       else 4
+     end, elem.idx
+     limit 1;
+  end if;
+
+  if v_responsible_office_unit_id is not null
+     and not exists (
+       select 1 from core.org_unit
+        where id = v_responsible_office_unit_id
+          and unit_type in ('station', 'regional_office')
+          and active is true
+     ) then
+    raise exception 'responsible_office_must_be_station_or_regional_office' using errcode = '23514';
+  end if;
+  if v_role <> 'int_sysadmin' then
+    if v_responsible_office_unit_id is not null then
+      if not exists (
+        select 1
+        from iam.role_assignment a
+        where a.user_id = private.uid()
+          and a.db_role = v_role
+          and a.revoked_at is null
+          and a.valid @> now()
+          and (
+            a.scope_type = 'global'
+            or v_responsible_office_unit_id = a.scope_unit_id
+            or v_responsible_office_unit_id in (
+              select d.id
+              from core.org_unit_descendants(array[a.scope_unit_id]) d
+            )
+            or exists (
+              select 1
+              from core.org_unit_coverage c
+              where c.unit_id = a.scope_unit_id
+                and c.valid @> now()
+                and v_responsible_office_unit_id in (
+                  select d.id
+                  from core.org_unit_descendants(array[c.covered_unit_id]) d
+                )
+            )
+          )
+      ) then
+        raise exception 'out_of_scope' using errcode = '42501';
+      end if;
+    elsif not exists (select 1 from private.my_scope() where is_global) then
+      raise exception 'out_of_scope' using errcode = '42501';
+    end if;
+  end if;
+
+  perform private.set_change_context('Registered vessel in fleet database');
+
+  insert into fleet.ship (
+    imo_number,
+    name,
+    flag_code,
+    type_iacs,
+    type_mms,
+    status,
+    administration_type,
+    classed_by,
+    class_status,
+    main_class,
+    gross_tonnage,
+    deadweight,
+    build_year,
+    port_of_registry,
+    call_sign,
+    mmsi_number,
+    responsible_office_unit_id,
+    created_by,
+    updated_by
+  ) values (
+    v_imo,
+    v_name,
+    v_flag,
+    v_type_iacs,
+    v_type_mms,
+    v_status,
+    v_admin_type,
+    v_classed_by,
+    v_class_status,
+    v_main_class,
+    p_gross_tonnage,
+    p_deadweight,
+    p_build_year,
+    v_port,
+    v_call_sign,
+    v_mmsi,
+    v_responsible_office_unit_id,
+    private.uid(),
+    private.uid()
+  ) returning id into v_id;
+
+  for v_party in select value from jsonb_array_elements(v_parties) loop
+    if jsonb_typeof(v_party) <> 'object' then
+      raise exception 'invalid_parties_payload' using errcode = '22023';
+    end if;
+
+    v_party_org_text := nullif(btrim(coalesce(v_party ->> 'org_id', '')), '');
+    if v_party_org_text is null
+       or v_party_org_text !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+      raise exception 'organization_not_found' using errcode = 'P0002';
+    end if;
+    v_party_org_id := v_party_org_text::uuid;
+
+    if not exists (select 1 from party.organization where id = v_party_org_id and status = 'active') then
+      raise exception 'organization_not_found' using errcode = 'P0002';
+    end if;
+
+    v_party_role := coalesce(nullif(lower(btrim(v_party ->> 'party_role')), ''), 'registered_owner');
+    if v_party_role not in (
+      'registered_owner',
+      'bareboat_charterer',
+      'doc_company',
+      'ism_manager',
+      'isps_operator',
+      'commercial_operator',
+      'builder',
+      'agent',
+      'mlc_owner'
+    ) then
+      raise exception 'invalid_party_role' using errcode = '22023';
+    end if;
+
+    if exists (
+      select 1 from fleet.ship_party
+       where ship_id = v_id
+         and org_id = v_party_org_id
+         and party_role = v_party_role
+    ) then
+      raise exception 'duplicate_ship_party' using errcode = '23505';
+    end if;
+
+    insert into fleet.ship_party (
+      ship_id,
+      org_id,
+      party_role,
+      created_by,
+      updated_by
+    ) values (
+      v_id,
+      v_party_org_id,
+      v_party_role,
+      private.uid(),
+      private.uid()
+    );
+  end loop;
+
+  perform private.emit_event(
+    'fleet.ship.registered',
+    'success',
+    'ship',
+    v_id,
+    v_responsible_office_unit_id,
+    null,
+    jsonb_build_object(
+      'imo_number', v_imo,
+      'name', v_name,
+      'flag_code', v_flag,
+      'type_iacs', v_type_iacs,
+      'responsible_office_unit_id', v_responsible_office_unit_id,
+      'party_count', jsonb_array_length(v_parties)
+    )
+  );
+
+  return v_id;
+end;
+$$;
+
+create function api.ship_set_responsible_office(
+  p_ship_id uuid,
+  p_responsible_office_unit_id uuid,
+  p_reason text default 'Updated vessel responsible office'
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_role text := coalesce(private.active_role(), '');
+  v_reason text := coalesce(nullif(btrim(p_reason), ''), 'Updated vessel responsible office');
+  v_ship fleet.ship;
+begin
+  v_role := private.assert_role_in(array['int_surveyor', 'int_auditor', 'int_coordinator', 'int_manager']);
+  perform private.assert_authority('fleet.ship.responsible_office.set');
+
+  select * into v_ship from fleet.ship where id = p_ship_id for update;
+  if not found then
+    raise exception 'ship_not_found' using errcode = 'P0002';
+  end if;
+
+  perform private.assert_ship_in_scope(v_ship.responsible_office_unit_id);
+
+  if p_responsible_office_unit_id is not null and not exists (
+    select 1 from core.org_unit u
+     where u.id = p_responsible_office_unit_id
+       and u.unit_type in ('station', 'regional_office')
+       and u.active is true
+  ) then
+    raise exception 'responsible_office_must_be_station_or_regional_office' using errcode = '23514';
+  end if;
+
+  if v_role <> 'int_sysadmin' and p_responsible_office_unit_id is not null then
+    perform private.assert_in_scope(p_responsible_office_unit_id);
+  end if;
+
+  perform private.set_change_context(v_reason);
+
+  update fleet.ship
+     set responsible_office_unit_id = p_responsible_office_unit_id,
+         updated_by = private.uid()
+   where id = p_ship_id;
+
+  perform private.emit_event(
+    'fleet.ship.responsible_office_changed',
+    'success',
+    'ship',
+    p_ship_id,
+    coalesce(p_responsible_office_unit_id, v_ship.responsible_office_unit_id),
+    v_reason,
+    jsonb_build_object(
+      'imo_number', v_ship.imo_number,
+      'previous_office_unit_id', v_ship.responsible_office_unit_id,
+      'new_office_unit_id', p_responsible_office_unit_id
+    )
+  );
+end;
+$$;
+
+revoke all on function api.ship_create(text, text, text, text, text, text, text, text, text, text, numeric, integer, integer, text, text, text, jsonb, uuid) from public;
+grant execute on function api.ship_create(text, text, text, text, text, text, text, text, text, text, numeric, integer, integer, text, text, text, jsonb, uuid) to
+  int_surveyor, int_auditor, int_coordinator, int_manager;
+revoke all on function api.ship_set_responsible_office(uuid, uuid, text) from public;
+grant execute on function api.ship_set_responsible_office(uuid, uuid, text) to
+  int_surveyor, int_auditor, int_coordinator, int_manager;

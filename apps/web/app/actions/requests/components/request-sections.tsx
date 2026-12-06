@@ -108,6 +108,12 @@ export function RequestDetailsGrid(handle: Handle<{
               {request.agent_contact.email ?? ''} | {request.agent_contact.phone ?? ''}
             </p>
           ) : null}
+          {request.additional_emails && request.additional_emails.length > 0 ? (
+            <p mix={cardParagraphStyle}>
+              <strong>Additional Notification Emails:</strong>{' '}
+              {request.additional_emails.join('; ')}
+            </p>
+          ) : null}
         </div>
       </section>
     )

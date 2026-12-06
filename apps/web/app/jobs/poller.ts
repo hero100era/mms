@@ -6,6 +6,7 @@ import {
 } from '../audit_trail/alerter.ts'
 import { alertBreakGlassActivated, sweepExpiredBreakGlass } from './break-glass-alerts.ts'
 import { devMailbox } from './dev-mailbox.ts'
+import { buildSurveyScopeAttachment } from './survey-scope-attachment.ts'
 import { runEntraDeprovisionSync } from './entra-sync.ts'
 import { scanQuarantinedDocumentVersion } from './malware-scanner.ts'
 import { createScheduler } from './scheduler.ts'
@@ -63,6 +64,42 @@ const outboxJobHandlers: Record<string, OutboxJobHandler> = {
         resetUrl: `/reset-password/${token}`,
       },
     })
+  },
+  survey_request_submitted_email: async (job) => {
+    if (isProductionEnv()) {
+      throw new Error(
+        'Production email transport is not configured; refusing to send survey_request_submitted_email to devMailbox',
+      )
+    }
+    let rawEmails = Array.isArray(job.payload.additional_emails) ? job.payload.additional_emails : []
+    let recipients = [
+      ...new Set(
+        rawEmails
+          .map((e) => String(e ?? '').trim().toLowerCase())
+          .filter((e) => e.length > 0),
+      ),
+    ]
+    if (recipients.length === 0) return
+
+    let requestNo = String(job.payload.request_no ?? '').trim() || 'Survey Request'
+    let requestKind = String(job.payload.request_kind ?? '') === 'doc' ? 'doc' : 'ship'
+    let shipName = String(job.payload.ship_name ?? '').trim()
+    let orgName = String(job.payload.org_name ?? '').trim()
+    let targetLabel =
+      requestKind === 'doc' ? orgName || 'Company DOC Audit' : shipName || 'Vessel Survey'
+    let attachment = buildSurveyScopeAttachment(job.payload)
+
+    for (let email of recipients) {
+      devMailbox.send({
+        to: email,
+        subject: `Survey Request ${requestNo} Submitted — ${targetLabel}`,
+        payload: {
+          ...job.payload,
+          recipient: email,
+        },
+        attachments: [attachment],
+      })
+    }
   },
   entra_deprovision_sync: async () => {
     await runEntraDeprovisionSync()

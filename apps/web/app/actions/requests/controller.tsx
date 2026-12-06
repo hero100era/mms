@@ -11,6 +11,7 @@ import { actionStatusFor, mutationProtocolResponse, safeActionError } from '../e
 import {
   ensureText,
   optionalText,
+  validateEmailList,
   validateOptionalString,
   validateReason,
   validatePagination,
@@ -123,6 +124,7 @@ export default createController(routes.requests, {
       let rawAgentName: string | null = null
       let rawAgentEmail: string | null = null
       let rawAgentPhone: string | null = null
+      let rawAdditionalEmails: string | null = null
 
       try {
         let formKind = optionalText(form, 'request_kind')
@@ -145,7 +147,10 @@ export default createController(routes.requests, {
         rawAgentName = optionalText(form, 'agent_name')
         rawAgentEmail = optionalText(form, 'agent_email')
         rawAgentPhone = optionalText(form, 'agent_phone')
+        rawAdditionalEmails = optionalText(form, 'additional_emails', 2000)
         rawOrgId = optionalText(form, 'org_id') ?? ''
+
+        let additionalEmails = validateEmailList(rawAdditionalEmails, 'additional_emails')
 
         let shipId = rawRequestKind === 'doc' ? null : validateUuid(rawShipId, 'ship_id')
         let portName =
@@ -252,6 +257,7 @@ export default createController(routes.requests, {
           scopeDescription,
           agentContact,
           requestKind: rawRequestKind,
+          additionalEmails,
         })
 
         if (submitAction === 'submit') {
@@ -302,6 +308,7 @@ export default createController(routes.requests, {
               agent_name: rawAgentName ?? undefined,
               agent_email: rawAgentEmail ?? undefined,
               agent_phone: rawAgentPhone ?? undefined,
+              additional_emails: rawAdditionalEmails ?? undefined,
             }}
             error={
               error instanceof ValidationError

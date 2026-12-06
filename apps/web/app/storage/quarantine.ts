@@ -270,7 +270,11 @@ async function promoteInspectedBlob(
     if (err?.status === 412 || err?.code === 'EEXIST') {
       let existing = await storage.get(promotedPath)
       if (existing) {
-        let existingHash = crypto.createHash('sha256').update(Buffer.from(await existing.arrayBuffer())).digest('hex')
+        let hasher = crypto.createHash('sha256')
+        for await (let chunk of existing.stream()) {
+          hasher.update(chunk)
+        }
+        let existingHash = hasher.digest('hex')
         if (existingHash === inspected.sha256Hex) {
           return {
             promotedPath,

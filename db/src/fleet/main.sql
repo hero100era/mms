@@ -69,6 +69,15 @@ create table fleet.ship (
   constraint ship_responsible_office_fk foreign key (responsible_office_unit_id) references core.org_unit (id)
 );
 create index ship_responsible_office_ix on fleet.ship (responsible_office_unit_id);
+create index ship_search_fts_ix on fleet.ship
+  using gin (
+    to_tsvector(
+      'simple',
+      coalesce(name, '') || ' ' || coalesce(imo_number, '') || ' ' ||
+      coalesce(call_sign, '') || ' ' || coalesce(mmsi_number, '') || ' ' ||
+      coalesce(port_of_registry, '')
+    )
+  );
 create index ship_breakdown_template_ix on fleet.ship (breakdown_template_id);
 
 create table fleet.ship_party (
@@ -216,7 +225,7 @@ create policy ship_ext_read on fleet.ship
     select 1
     from fleet.ship_party sp
     where sp.ship_id = fleet.ship.id
-      and sp.org_id = any (private.my_org_ids())
+      and sp.org_id = any ((select private.my_org_ids())::uuid[])
       and sp.valid @> now()
   ));
 
@@ -227,7 +236,7 @@ create policy ship_party_staff_read on fleet.ship_party
 
 create policy ship_party_ext_read on fleet.ship_party
   for select to ext_user
-  using (org_id = any (private.my_org_ids()));
+  using (org_id = any ((select private.my_org_ids())::uuid[]));
 
 create policy ship_breakdown_staff_read on fleet.ship_breakdown
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
@@ -240,7 +249,7 @@ create policy ship_breakdown_ext_read on fleet.ship_breakdown
     select 1
     from fleet.ship_party sp
     where sp.ship_id = fleet.ship_breakdown.ship_id
-      and sp.org_id = any (private.my_org_ids())
+      and sp.org_id = any ((select private.my_org_ids())::uuid[])
       and sp.valid @> now()
   ));
 
@@ -256,7 +265,7 @@ create policy ship_breakdown_node_ext_read on fleet.ship_breakdown_node
     from fleet.ship_breakdown sb
     join fleet.ship_party sp on sp.ship_id = sb.ship_id
     where sb.id = fleet.ship_breakdown_node.ship_breakdown_id
-      and sp.org_id = any (private.my_org_ids())
+      and sp.org_id = any ((select private.my_org_ids())::uuid[])
       and sp.valid @> now()
   ));
 
@@ -273,7 +282,7 @@ create policy ship_breakdown_node_particular_ext_read on fleet.ship_breakdown_no
     join fleet.ship_breakdown sb on sb.id = sbn.ship_breakdown_id
     join fleet.ship_party sp on sp.ship_id = sb.ship_id
     where sbn.id = fleet.ship_breakdown_node_particular.ship_breakdown_node_id
-      and sp.org_id = any (private.my_org_ids())
+      and sp.org_id = any ((select private.my_org_ids())::uuid[])
       and sp.valid @> now()
   ));
 
@@ -546,7 +555,7 @@ create policy ship_class_notation_ext_read on fleet.ship_class_notation
     select 1
     from fleet.ship_party sp
     where sp.ship_id = fleet.ship_class_notation.ship_id
-      and sp.org_id = any (private.my_org_ids())
+      and sp.org_id = any ((select private.my_org_ids())::uuid[])
       and sp.valid @> now()
   ));
 
@@ -558,12 +567,12 @@ create policy certificate_staff_read on fleet.certificate
 create policy certificate_ext_read on fleet.certificate
   for select to ext_user
   using (
-    org_id = any (private.my_org_ids())
+    org_id = any ((select private.my_org_ids())::uuid[])
     or exists (
       select 1
       from fleet.ship_party sp
       where sp.ship_id = fleet.certificate.ship_id
-        and sp.org_id = any (private.my_org_ids())
+        and sp.org_id = any ((select private.my_org_ids())::uuid[])
         and sp.valid @> now()
     )
   );
@@ -576,12 +585,12 @@ create policy survey_audit_staff_read on fleet.survey_audit
 create policy survey_audit_ext_read on fleet.survey_audit
   for select to ext_user
   using (
-    org_id = any (private.my_org_ids())
+    org_id = any ((select private.my_org_ids())::uuid[])
     or exists (
       select 1
       from fleet.ship_party sp
       where sp.ship_id = fleet.survey_audit.ship_id
-        and sp.org_id = any (private.my_org_ids())
+        and sp.org_id = any ((select private.my_org_ids())::uuid[])
         and sp.valid @> now()
     )
     or exists (
@@ -601,12 +610,12 @@ create policy finding_comment_ext_read on fleet.finding_comment
   using (
     is_private is false
     and (
-      org_id = any (private.my_org_ids())
+      org_id = any ((select private.my_org_ids())::uuid[])
       or exists (
         select 1
         from fleet.ship_party sp
         where sp.ship_id = fleet.finding_comment.ship_id
-          and sp.org_id = any (private.my_org_ids())
+          and sp.org_id = any ((select private.my_org_ids())::uuid[])
           and sp.valid @> now()
       )
     )

@@ -13,6 +13,7 @@ import type {
   SurveyRequestRow,
 } from '@mms/pgrst-client'
 
+import { getCachedCatalog } from '../catalog-cache.ts'
 import { FLEET_MANAGER_ROLE_SET } from '../roles.ts'
 import type { ShipScheduleLookups, ShipsFilterState } from './types.ts'
 
@@ -62,7 +63,7 @@ export async function loadShipsList(
   // catalogue view instead of deriving it from whichever ships happen to be returned.
   let [ships, typeRows] = await Promise.all([
     client.select('ships', params),
-    client.select('vessel_types_iacs', { order: 'code.asc' }),
+    getCachedCatalog('vessel_types_iacs', () => client.select('vessel_types_iacs', { order: 'code.asc' })),
   ])
   let availableTypes = typeRows.map((t) => ({ code: t.code, name: t.name }))
   return { ships, availableTypes }
@@ -86,19 +87,19 @@ export async function loadShipScheduleLookups(client: PgrstClient) {
     surveyAuditCatalog,
     surveyAuditStatuses,
   ] = await Promise.all([
-    client.select('certificate_types', { order: 'description.asc,code.asc' }),
-    client.select('classification_societies', { order: 'name.asc,code.asc' }),
-    client.select('certificate_statuses', { order: 'code.asc' }),
-    client.select('certificate_validity_types', { order: 'code.asc' }),
-    client.select('certificate_categories', { order: 'code.asc' }),
-    client.select('certificate_internal_categories', { order: 'code.asc' }),
-    client.select('survey_audit_catalog', {
+    getCachedCatalog('certificate_types', () => client.select('certificate_types', { order: 'description.asc,code.asc' })),
+    getCachedCatalog('classification_societies', () => client.select('classification_societies', { order: 'name.asc,code.asc' })),
+    getCachedCatalog('certificate_statuses', () => client.select('certificate_statuses', { order: 'code.asc' })),
+    getCachedCatalog('certificate_validity_types', () => client.select('certificate_validity_types', { order: 'code.asc' })),
+    getCachedCatalog('certificate_categories', () => client.select('certificate_categories', { order: 'code.asc' })),
+    getCachedCatalog('certificate_internal_categories', () => client.select('certificate_internal_categories', { order: 'code.asc' })),
+    getCachedCatalog('survey_audit_catalog:periodical', () => client.select('survey_audit_catalog', {
       item_kind: 'eq.survey',
       is_periodical: 'eq.true',
       has_window_period: 'eq.true',
       order: 'name.asc,code.asc',
-    }),
-    client.select('survey_audit_statuses', { order: 'code.asc' }),
+    })),
+    getCachedCatalog('survey_audit_statuses', () => client.select('survey_audit_statuses', { order: 'code.asc' })),
   ])
 
   return {

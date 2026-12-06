@@ -22,6 +22,7 @@ export interface SurveyRequestRow {
     phone?: string
     company?: string
   }
+  additional_emails: string[]
   scope_description: string | null
   triage_notes: string | null
   created_at: string

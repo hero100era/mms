@@ -12,6 +12,7 @@ export interface CreateSurveyRequestInput {
   scopeDescription: string | null
   agentContact: Record<string, unknown>
   requestKind: 'ship' | 'doc'
+  additionalEmails: string[]
 }
 
 export function createSurveyRequest(
@@ -31,6 +32,7 @@ export function createSurveyRequest(
     p_scope_description: input.scopeDescription,
     p_agent_contact: input.agentContact,
     p_request_kind: input.requestKind,
+    p_additional_emails: input.additionalEmails,
   })
 }
 

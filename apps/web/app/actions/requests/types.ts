@@ -64,6 +64,7 @@ export type NewSurveyProps = {
     agent_name?: string
     agent_email?: string
     agent_phone?: string
+    additional_emails?: string
   }
 }
 

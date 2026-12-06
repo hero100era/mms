@@ -15,6 +15,14 @@ export interface ApiRpcs {
     }
     result: unknown
   }
+  survey_request_detail: {
+    args: {
+      p_request_id: string
+      p_include_stations?: boolean
+      p_include_audit?: boolean
+    }
+    result: unknown
+  }
   survey_request_create: {
     args: {
       p_ship_id: string | null
@@ -29,6 +37,7 @@ export interface ApiRpcs {
       p_scope_description?: string | null
       p_agent_contact?: Record<string, unknown>
       p_request_kind?: 'ship' | 'doc' | null
+      p_additional_emails?: string[]
     }
     result: string
   }

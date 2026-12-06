@@ -33,6 +33,8 @@ describe('Dev Persona Login (/dev/login)', () => {
 
   it('GET /dev/login returns 404 when APP_ENV=production', async () => {
     process.env.APP_ENV = 'production'
+    process.env.MMS_GATEWAY_DATABASE_URL ??=
+      process.env.DATABASE_URL ?? 'postgresql://auth_gateway:postgres@127.0.0.1:5432/mms_acceptance'
     delete process.env.ALLOW_DEV_LOGIN
     let res = await router.fetch('/dev/login')
     assert.equal(res.status, 404)

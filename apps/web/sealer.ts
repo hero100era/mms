@@ -10,7 +10,7 @@ import { closeSealerPool } from './app/audit_trail/sealer-client.ts'
 import { drainSealSchedulers, primeSealSchedulers } from './app/audit_trail/seal-scheduler.ts'
 import { assertPlan, runtimePlan } from './app/jobs/runtime.ts'
 import { assertDevAuthAllowed } from './app/auth/dev-stub.ts'
-import { log, logError } from './app/logger.ts'
+import { registerGracefulShutdown } from './app/jobs/process-runner.ts'
 
 assertDevAuthAllowed()
 
@@ -24,24 +24,8 @@ if (!plan.sealer) {
 
 await primeSealSchedulers()
 
-let shuttingDown = false
-async function shutdown(signal: string) {
-  if (shuttingDown) return
-  shuttingDown = true
-  try {
-    log('info', 'sealer_stopping', { signal })
-    let drainedCleanly = await drainSealSchedulers(15_000)
-    await closeSealerPool().catch(() => {})
-    if (!drainedCleanly) {
-      logError('sealer_drain_timeout', new Error('In-flight runs remain active'))
-      process.exit(1)
-    }
-    process.exit(0)
-  } catch (err) {
-    logError('sealer_shutdown_failed', err)
-    process.exit(1)
-  }
-}
-
-process.on('SIGINT', () => void shutdown('SIGINT'))
-process.on('SIGTERM', () => void shutdown('SIGTERM'))
+registerGracefulShutdown({
+  name: 'sealer',
+  drain: drainSealSchedulers,
+  cleanup: closeSealerPool,
+})

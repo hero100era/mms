@@ -239,6 +239,28 @@ export function NewSurveyRequestPage(handle: Handle<NewSurveyProps>) {
                 </div>
               </div>
 
+              {/* Additional notification emails */}
+              <div mix={formGroupStyle}>
+                <label htmlFor="request-additional-emails" mix={fieldLabelStyle}>
+                  Additional Notification Emails
+                </label>
+                <input
+                  type="text"
+                  id="request-additional-emails"
+                  name="additional_emails"
+                  inputMode="email"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  aria-describedby="request-additional-emails-help"
+                  placeholder="e.g. ops@company.com; superintendent@fleet.com"
+                  defaultValue={values?.additional_emails ?? ''}
+                  mix={textInputStyle}
+                />
+                <small id="request-additional-emails-help" mix={hintTextStyle}>
+                  Optional. Separate multiple email addresses with &quot;;&quot; or &quot;,&quot;. Each address will receive an email with the requested survey scope attached when the request is submitted.
+                </small>
+              </div>
+
               {/* Submission buttons */}
               <div mix={buttonsContainerStyle}>
                 <button

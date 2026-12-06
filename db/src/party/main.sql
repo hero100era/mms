@@ -30,7 +30,7 @@ alter table party.organization enable row level security;
 
 create policy organization_ext_read on party.organization
   for select to ext_user
-  using (id = any (private.my_org_ids()));
+  using (id = any ((select private.my_org_ids())::uuid[]));
 
 create policy organization_staff_read on party.organization
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,

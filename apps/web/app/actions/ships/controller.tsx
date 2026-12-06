@@ -11,7 +11,7 @@ import { type AnyRequestContext,
 import { actionProblemResponse, classifyActionError, isJsonOrProblemRequest, mutationProtocolResponse, safeActionError, actionStatusFor } from '../errors.ts'
 import { parseUuidOrNull } from '../utils.ts'
 import { optionalText, optionalUuid,
-  requireBoundedReason, requireText, validatePagination, ValidationError } from '../validation.ts'
+  requireBoundedReason, requireText, validateIsoDate, validateOptionalIsoDate, validatePagination, ValidationError } from '../validation.ts'
 import { loadShipDetail, loadShipDetailViewData, loadShipRegistrationLookups, loadShipsList } from './loaders.ts'
 import { ShipDetailPage } from './pages/detail.tsx'
 import { ShipsListPage } from './pages/list.tsx'
@@ -38,30 +38,6 @@ const SHIP_NOTICE_MESSAGES: Record<string, string> = {
 
 const SHIP_ERROR_MESSAGES: Record<string, string> = {
   action_failed: 'Unable to complete the requested vessel action.',
-}
-
-const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/
-
-function validateIsoDate(value: string, fieldName: string): string {
-  if (!ISO_DATE_RE.test(value)) {
-    throw new ValidationError({ [fieldName]: `${fieldName} must be in YYYY-MM-DD format.` })
-  }
-  let [year, month, day] = value.split('-').map(Number)
-  let date = new Date(Date.UTC(year!, month! - 1, day!))
-  if (
-    Number.isNaN(date.getTime()) ||
-    date.getUTCFullYear() !== year ||
-    date.getUTCMonth() !== month! - 1 ||
-    date.getUTCDate() !== day
-  ) {
-    throw new ValidationError({ [fieldName]: `${fieldName} must be a valid calendar date.` })
-  }
-  return value
-}
-
-function validateOptionalIsoDate(value: string | null, fieldName: string): string | null {
-  if (!value) return null
-  return validateIsoDate(value, fieldName)
 }
 
 function extractRawPartyAffiliations(formData: FormData): ShipPartyAffiliationInput[] {

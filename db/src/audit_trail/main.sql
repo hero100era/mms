@@ -331,8 +331,8 @@ create policy event_read on audit_trail.event
 create policy event_manager_read on audit_trail.event
   for select to int_manager
   using (
-    scope_unit_id = any (private.my_offices())
-    or scope_unit_id = any (private.my_units())
+    scope_unit_id = any ((select private.my_offices())::uuid[])
+    or scope_unit_id = any ((select private.my_units())::uuid[])
   );
 
 create policy event_own_read on audit_trail.event

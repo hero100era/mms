@@ -1,8 +1,15 @@
+export type MailAttachment = {
+  filename: string
+  contentType: string
+  content: string
+}
+
 export type MailMessage = {
   id: string
   to: string
   subject: string
   payload: Record<string, unknown>
+  attachments?: MailAttachment[]
   sentAt: string
 }
 
@@ -20,12 +27,20 @@ function findLastMessage(
 class DevMailbox {
   private messages: MailMessage[] = []
 
-  send(message: { to: string; subject: string; payload: Record<string, unknown> }): MailMessage {
+  send(message: {
+    to: string
+    subject: string
+    payload: Record<string, unknown>
+    attachments?: MailAttachment[]
+  }): MailMessage {
     let msg: MailMessage = {
       id: crypto.randomUUID(),
       to: message.to,
       subject: message.subject,
       payload: message.payload,
+      ...(message.attachments && message.attachments.length > 0
+        ? { attachments: message.attachments }
+        : {}),
       sentAt: new Date().toISOString(),
     }
     this.messages.push(msg)
@@ -51,6 +66,16 @@ class DevMailbox {
       (m) =>
         m.to.toLowerCase() === email.toLowerCase() &&
         (m.payload.resetUrl !== undefined || m.subject.toLowerCase().includes('reset')),
+    )
+  }
+
+  findSurveyRequestNotification(email: string, requestId?: string): MailMessage | undefined {
+    return findLastMessage(
+      this.messages,
+      (m) =>
+        m.to.toLowerCase() === email.toLowerCase() &&
+        m.payload.request_id !== undefined &&
+        (!requestId || m.payload.request_id === requestId),
     )
   }
 

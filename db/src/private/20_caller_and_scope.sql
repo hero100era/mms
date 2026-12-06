@@ -538,6 +538,49 @@ $$;
 
 revoke all on function private.assert_not_break_glass(text) from public;
 
+-- Centralized capability-role guard (DUP-01) so API RPCs do not duplicate inline
+-- `if v_role not in (...)` lists.
+create function private.assert_role_in(p_allowed text[])
+returns text
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_role text := coalesce(private.active_role(), '');
+begin
+  if not (v_role = any (p_allowed)) then
+    raise exception 'insufficient_privilege' using errcode = '42501';
+  end if;
+  return v_role;
+end;
+$$;
+
+revoke all on function private.assert_role_in(text[]) from public;
+
+-- Centralized vessel target-scope guard (DUP-02 / SEC-02): enforces responsible-office
+-- scope when assigned, and requires global scope when unassigned.
+create function private.assert_ship_in_scope(p_responsible_office_unit_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if coalesce(private.active_role(), '') = 'int_sysadmin' then
+    return;
+  end if;
+  if p_responsible_office_unit_id is not null then
+    perform private.assert_in_scope(p_responsible_office_unit_id);
+  elsif not exists (select 1 from private.my_scope() where is_global) then
+    raise exception 'out_of_scope' using errcode = '42501';
+  end if;
+end;
+$$;
+
+revoke all on function private.assert_ship_in_scope(uuid) from public;
+
 create function private.assert_authority(p_action_code text, p_amount numeric default null)
 returns table(rule_id uuid, title text, grade int, unit_id uuid, unit_type text)
 language plpgsql

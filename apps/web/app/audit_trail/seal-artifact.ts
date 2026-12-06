@@ -128,7 +128,9 @@ export function selectList(table: SealTable): string {
 
 /** The protocol's record ordering, shared by writer and every reader. */
 export function orderBy(): string {
-  return 'tx_id ASC, id ASC'
+  // Cast explicitly so ORDER BY sorts numerically as xid8/bigint rather than
+  // binding to the SELECT alias `tx_id::text` (which sorts lexicographically once xid crosses 10000).
+  return 'tx_id::xid8 ASC, id::bigint ASC'
 }
 
 // ---------------------------------------------------------------------------

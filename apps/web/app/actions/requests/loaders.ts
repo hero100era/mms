@@ -24,58 +24,11 @@ export async function loadSurveyDetail(
   id: string,
   options?: { includeStations?: boolean; includeAudit?: boolean },
 ): Promise<SurveyDetailResult | null> {
-  let requests = await client.select('survey_requests', { id: `eq.${id}` })
-
-  if (requests.length === 0) {
-    return null
-  }
-  let request = requests[0]!
-
-  let docsPromise = client.select('documents', {
-    entity_type: 'eq.survey_request',
-    entity_id: `eq.${id}`,
-  })
-
-  let stationsPromise = options?.includeStations
-    ? client.select('org_units', {
-        unit_type: 'in.(station,regional_office)',
-        active: 'eq.true',
-        order: 'unit_type.asc,name.asc',
-      })
-    : Promise.resolve([])
-
-  let auditEventsPromise =
-    options?.includeAudit !== false
-      ? client.select('audit_events', {
-          subject_id: `eq.${id}`,
-          order: 'occurred_at.desc',
-        })
-      : Promise.resolve([])
-
-  let docs = await docsPromise
-  let docIds = docs.map((document) => document.id)
-
-  let versionsPromise =
-    docIds.length > 0
-      ? client.select('document_versions', {
-          document_id: `in.(${docIds.join(',')})`,
-          order: 'revision_no.desc',
-        })
-      : Promise.resolve([])
-
-  let [stations, auditEvents, versions] = await Promise.all([
-    stationsPromise,
-    auditEventsPromise,
-    versionsPromise,
-  ])
-
-  return {
-    request,
-    documents: docs,
-    versions,
-    auditEvents,
-    stations,
-  }
+  return client.rpc('survey_request_detail', {
+    p_request_id: id,
+    p_include_stations: Boolean(options?.includeStations),
+    p_include_audit: options?.includeAudit !== false,
+  }) as Promise<SurveyDetailResult | null>
 }
 
 export function buildSurveyTypeOptions(

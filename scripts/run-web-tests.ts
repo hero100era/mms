@@ -20,6 +20,7 @@ const webDir = path.resolve(import.meta.dirname, '..', 'apps', 'web')
  */
 const UNIT_FILES = [
   // Pure unit tests (no DB)
+  'app/actions/catalog-cache.test.ts',
   'app/actions/context.test.ts',
   'app/actions/errors.test.ts',
   'app/actions/loaders.test.ts',
@@ -40,6 +41,7 @@ const UNIT_FILES = [
   'app/logger.test.ts',
   'app/jobs/runtime.test.ts',
   'app/jobs/scheduler.test.ts',
+  'app/jobs/survey-scope-attachment.test.ts',
   'app/middleware/public-paths.test.ts',
   'app/middleware/request-context.test.ts',
   'app/r7-5-r8-release-gate.test.ts',

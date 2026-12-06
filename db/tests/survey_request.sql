@@ -1,7 +1,7 @@
 begin;
 set search_path = extensions, public;
 
-select plan(147);
+select plan(152);
 
 \i db/fixtures/org.sql
 delete from survey.survey_request;
@@ -1802,6 +1802,80 @@ select is(
       and quarantine_path = 'quarantine/quota-freed/quota_freed.pdf'),
   1::bigint,
   'Freed-slot upload is recorded in core.upload'
+);
+
+-- 28. Additional Notification Emails & Outbox Enqueue on Submit
+select _set_context('c0000000-0000-0000-0000-000000000031', 'ext_user');
+set local role ext_user;
+
+select throws_ok(
+  $$ select api.survey_request_create(
+       'c0000000-0000-0000-0000-000000000010',
+       'c0000000-0000-0000-0000-000000000001',
+       _unit('SHA'),
+       'Port of Shanghai',
+       'CN',
+       'CNSHA',
+       now() + interval '5 days',
+       now() + interval '8 days',
+       array['CL-A'],
+       'Invalid email test',
+       '{}'::jsonb,
+       'ship',
+       array['not-an-email']
+     ) $$,
+  '22023',
+  null,
+  'api.survey_request_create rejects invalid additional email address'
+);
+
+select lives_ok(
+  $$ select _set_test_id('req_notify', api.survey_request_create(
+       'c0000000-0000-0000-0000-000000000010',
+       'c0000000-0000-0000-0000-000000000001',
+       _unit('SHA'),
+       'Port of Shanghai',
+       'CN',
+       'CNSHA',
+       now() + interval '5 days',
+       now() + interval '8 days',
+       array['CL-A'],
+       'Scope with notification emails',
+       '{}'::jsonb,
+       'ship',
+       array[' Ops@Acme.Example.com ', 'master@acme.example.com', 'ops@acme.example.com']
+     )) $$,
+  'api.survey_request_create stores normalized additional_emails'
+);
+
+select is(
+  (select additional_emails from api.survey_requests where id = _get_test_id('req_notify')),
+  array['ops@acme.example.com', 'master@acme.example.com'],
+  'api.survey_requests view exposes normalized, deduplicated additional_emails'
+);
+
+reset role;
+select is(
+  (select count(*) from core.outbox
+    where kind = 'survey_request_submitted_email'
+      and payload ->> 'request_id' = _get_test_id('req_notify')::text),
+  0::bigint,
+  'Draft creation does not enqueue survey_request_submitted_email'
+);
+
+select _set_context('c0000000-0000-0000-0000-000000000031', 'ext_user');
+set local role ext_user;
+select api.survey_request_submit(_get_test_id('req_notify'), 'Notify additional recipients');
+-- Idempotent duplicate submit must not enqueue a second email job
+select api.survey_request_submit(_get_test_id('req_notify'), 'Duplicate submit');
+
+reset role;
+select is(
+  (select count(*) from core.outbox
+    where kind = 'survey_request_submitted_email'
+      and payload ->> 'request_id' = _get_test_id('req_notify')::text),
+  1::bigint,
+  'Submitting enqueues exactly one survey_request_submitted_email outbox job'
 );
 
 select * from finish();

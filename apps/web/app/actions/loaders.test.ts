@@ -22,7 +22,8 @@ function emptyClient(): PgrstClient {
     baseUrl: 'http://postgrest.test',
     token: 'test-token',
     fetch: async (input) => {
-      let body = String(input).includes('/rpc/ship_detail') ? 'null' : '[]'
+      let url = String(input)
+      let body = url.includes('/rpc/ship_detail') || url.includes('/rpc/survey_request_detail') ? 'null' : '[]'
       return new Response(body, {
         status: 200,
         headers: { 'Content-Type': 'application/json' },

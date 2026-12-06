@@ -8,12 +8,7 @@ export function sha256(data: Buffer | Uint8Array): Buffer {
   return crypto.createHash('sha256').update(data).digest()
 }
 
-/**
- * Computes the SHA-256 hash of a buffer, returning the 64-character lowercase hexadecimal string.
- */
-export function sha256Hex(data: Buffer | Uint8Array): string {
-  return crypto.createHash('sha256').update(data).digest('hex')
-}
+export { sha256Hex } from '../audit_trail/canonical.ts'
 
 /**
  * Sanitizes a user-supplied file name to prevent path traversal or problematic characters.

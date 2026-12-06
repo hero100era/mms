@@ -40,6 +40,7 @@ describe('outbox poller worker execution', () => {
 
   after(async () => {
     await adminPool.query(`delete from core.outbox where payload ->> 'email' = 'poller_test@example.com'
+      or payload ->> 'request_id' = 'e0000000-0000-0000-0000-000000000777'
       or kind in ('break_glass_alert', 'unknown_kind_for_test')`)
     await adminPool.end()
     await closeWorkerPool()
@@ -74,6 +75,71 @@ describe('outbox poller worker execution', () => {
     // Polling again finds no more pending jobs
     let secondPoll = await pollOnce()
     assert.equal(secondPoll, 0)
+  })
+
+  it('polls pending survey_request_submitted_email, delivers to each recipient with scope attachment, and marks done', async () => {
+    devMailbox.clear()
+    await adminPool.query(
+      `delete from core.outbox where payload ->> 'request_id' = 'e0000000-0000-0000-0000-000000000777'`,
+    )
+
+    let payload = {
+      request_id: 'e0000000-0000-0000-0000-000000000777',
+      request_no: 'SR-202612-09999',
+      request_kind: 'ship',
+      additional_emails: ['ops@acme.example.com', 'master@acme.example.com'],
+      ship_name: 'MV Poller Explorer',
+      ship_imo_number: '9999888',
+      org_name: 'Acme Shipping Line',
+      station_name: 'Shanghai Station',
+      port_name: 'Port of Shanghai',
+      port_country: 'CN',
+      port_code: 'CNSHA',
+      estimated_arrival: '2026-12-10T08:00:00Z',
+      estimated_departure: '2026-12-12T18:00:00Z',
+      survey_types: ['CL-A', 'CL-I'],
+      survey_items: [
+        { code: 'CL-A', name: 'Annual Class Survey', description: 'Annual hull and machinery' },
+        { code: 'CL-I', name: 'Intermediate Survey', description: null },
+      ],
+      scope_description: 'Inspect hatch coamings and main engine.',
+      agent_contact: { name: 'Port Agent', email: 'agent@port.example.com', phone: '+86 21 0000' },
+      reason: 'Initial submission for station triage',
+    }
+
+    let insertRes = await adminPool.query<{ id: string }>(
+      `insert into core.outbox (kind, payload, status)
+       values ('survey_request_submitted_email', $1::jsonb, 'pending')
+       returning id`,
+      [JSON.stringify(payload)],
+    )
+    let jobId = insertRes.rows[0]!.id
+
+    let processed = await pollOnce()
+    assert.ok(processed >= 1)
+
+    let opsMail = devMailbox.findSurveyRequestNotification(
+      'ops@acme.example.com',
+      'e0000000-0000-0000-0000-000000000777',
+    )
+    let masterMail = devMailbox.findSurveyRequestNotification(
+      'master@acme.example.com',
+      'e0000000-0000-0000-0000-000000000777',
+    )
+    assert.ok(opsMail, 'first additional email received notification')
+    assert.ok(masterMail, 'second additional email received notification')
+    assert.match(opsMail!.subject, /SR-202612-09999/)
+    assert.equal(opsMail!.attachments?.length, 1)
+    assert.equal(opsMail!.attachments?.[0]?.filename, 'survey-scope-SR-202612-09999.txt')
+    assert.equal(opsMail!.attachments?.[0]?.contentType, 'text/plain; charset=utf-8')
+    assert.match(opsMail!.attachments?.[0]?.content ?? '', /Annual Class Survey \(CL-A\)/)
+    assert.match(opsMail!.attachments?.[0]?.content ?? '', /Inspect hatch coamings and main engine\./)
+
+    let statusRes = await adminPool.query<{ status: string }>(
+      'select status from core.outbox where id = $1',
+      [jobId],
+    )
+    assert.equal(statusRes.rows[0]?.status, 'done')
   })
 
   it('skips non-pending jobs', async () => {

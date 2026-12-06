@@ -1,5 +1,5 @@
 import type { AnyRequestContext, RequestContextLike } from '../context.ts'
-import { getPgrst, requireAuth, requireRole } from '../context.ts'
+import { getPgrst, getRouteParam, requireAuth, requireRole } from '../context.ts'
 import { actionProblemResponse, safeActionError } from '../errors.ts'
 import { MAX_JSON_BODY_BYTES } from '../../middleware/body-limits.ts'
 import { readJsonWithLimit } from './validation.ts'
@@ -148,8 +148,7 @@ export async function executeVersionScanOrPromote(
   // Enforce role authorization: external users and interns cannot trigger scans or promotions
   requireRole(context, ['int_surveyor', 'int_coordinator', 'int_manager', 'int_sysadmin'])
 
-  let ctx = context as any
-  let versionId = parseUuidOrNull(ctx.params?.versionId)
+  let versionId = parseUuidOrNull(getRouteParam(context, 'versionId'))
   if (!versionId) {
     return actionProblemResponse(context, new Error('invalid_version_id'), {
       status: 400,

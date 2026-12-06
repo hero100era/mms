@@ -26,6 +26,11 @@ export interface RequestContextLike {
 
 export type AnyRequestContext = RequestContext<any, any> | RequestContextLike
 
+export function getRouteParam(context: AnyRequestContext, name: string): string | undefined {
+  let ctx = context as RequestContextLike
+  return ctx.params?.[name]
+}
+
 export function getSession(context: AnyRequestContext): Session {
   let ctx = context as RequestContextLike
   let s = ctx.session

@@ -120,6 +120,11 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
       `delete from core.document where entity_type = 'survey_request' and entity_id in (select id from survey.survey_request where org_id in ($1, $2))`,
       [orgAId, orgBId],
     )
+    await adminPool.query(
+      `delete from core.outbox where kind = 'survey_request_submitted_email'
+        and payload ->> 'request_id' in (select id::text from survey.survey_request where org_id in ($1, $2))`,
+      [orgAId, orgBId],
+    )
     await adminPool.query(`delete from survey.survey_request where org_id in ($1, $2)`, [orgAId, orgBId])
     await adminPool.query(`delete from fleet.survey_audit where ship_id in ($1, $2)`, [shipAId, shipBId])
     await adminPool.query(`delete from fleet.ship_party where ship_id in ($1, $2)`, [shipAId, shipBId])
@@ -336,6 +341,11 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
         `delete from core.document where entity_type = 'survey_request' and entity_id in (select id from survey.survey_request where org_id in ($1, $2))`,
         [orgAId, orgBId],
       )
+      await adminPool.query(
+        `delete from core.outbox where kind = 'survey_request_submitted_email'
+          and payload ->> 'request_id' in (select id::text from survey.survey_request where org_id in ($1, $2))`,
+        [orgAId, orgBId],
+      )
       await adminPool.query(`delete from survey.survey_request where org_id in ($1, $2)`, [orgAId, orgBId])
       await adminPool.query(`delete from fleet.survey_audit where ship_id in ($1, $2)`, [shipAId, shipBId])
       await adminPool.query(`delete from fleet.ship_party where ship_id in ($1, $2)`, [shipAId, shipBId])
@@ -403,6 +413,7 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
     assert.equal(newPageRes.status, 200)
     let pageHtml = await newPageRes.text()
     assert.ok(pageHtml.includes('MV Acme Horizon'), 'lists eligible fleet vessel')
+    assert.ok(pageHtml.includes('name="additional_emails"'), 'includes additional notification emails input')
     assert.ok(!pageHtml.includes('name="office_unit_id"'), 'omits station selection dropdown from request form')
     assert.ok(!pageHtml.includes('Preferred Attending Station'), 'removes Preferred Attending Station label')
     assert.ok(
@@ -1476,5 +1487,132 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
       await adminPool.query(`update fleet.ship set responsible_office_unit_id = null where id = $1`, [shipAId]).catch(() => {})
       await adminPool.query(`update party.organization set responsible_office_unit_id = null where id = $1`, [orgAId]).catch(() => {})
     }
+  })
+
+  it('validates additional_emails on /requests/new and enqueues scope email notification only on submit', async () => {
+    // 1. Invalid email list returns 422 and preserves entered text
+    let badForm = new FormData()
+    badForm.set('_csrf', userA.csrf)
+    badForm.set('ship_id', shipAId)
+    badForm.set('org_id', orgAId)
+    badForm.set('port_name', 'Port of Shanghai')
+    badForm.set('port_country', 'CN')
+    badForm.set('estimated_arrival', new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 16))
+    badForm.set('estimated_departure', new Date(Date.now() + 8 * 86400000).toISOString().slice(0, 16))
+    badForm.append('survey_types', 'CL-I')
+    badForm.set('additional_emails', 'good@acme.example.com; invalid-email')
+    badForm.set('submit_action', 'draft')
+
+    let badRes = await router.fetch(new URL(routes.requests.create.href(), 'http://localhost'), {
+      method: 'POST',
+      headers: { cookie: userA.cookie },
+      body: badForm,
+    })
+    assert.equal(badRes.status, 422)
+    let badHtml = await badRes.text()
+    assert.match(badHtml, /Invalid additional email address format/)
+    assert.ok(badHtml.includes('good@acme.example.com; invalid-email'), 'preserves additional_emails on validation failure')
+
+    // 2. Draft with ";" and "," separated emails saves normalized array without enqueuing email yet
+    let draftForm = new FormData()
+    draftForm.set('_csrf', userA.csrf)
+    draftForm.set('ship_id', shipAId)
+    draftForm.set('org_id', orgAId)
+    draftForm.set('port_name', 'Port of Shanghai')
+    draftForm.set('port_country', 'CN')
+    draftForm.set('port_code', 'CNSHA')
+    draftForm.set('estimated_arrival', new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 16))
+    draftForm.set('estimated_departure', new Date(Date.now() + 8 * 86400000).toISOString().slice(0, 16))
+    draftForm.append('survey_types', 'CL-A')
+    draftForm.append('survey_types', 'CL-I')
+    draftForm.set('scope_description', 'Annual & intermediate hull scope for email test.')
+    draftForm.set('additional_emails', ' Ops.Notify@Acme.Example.com ; master@acme.example.com, ops.notify@acme.example.com ')
+    draftForm.set('submit_action', 'draft')
+
+    let draftRes = await router.fetch(new URL(routes.requests.create.href(), 'http://localhost'), {
+      method: 'POST',
+      headers: { cookie: userA.cookie },
+      body: draftForm,
+    })
+    assert.equal(draftRes.status, 302)
+    let draftId = (draftRes.headers.get('location') ?? '').split('/requests/')[1] ?? ''
+
+    let dbDraft = await adminPool.query<{ additional_emails: string[] }>(
+      `select additional_emails from survey.survey_request where id = $1`,
+      [draftId],
+    )
+    assert.deepEqual(dbDraft.rows[0]?.additional_emails, [
+      'ops.notify@acme.example.com',
+      'master@acme.example.com',
+    ])
+
+    let detailRes = await router.fetch(
+      new URL(routes.requests.detail.href({ id: draftId }), 'http://localhost'),
+      { headers: { cookie: userA.cookie } },
+    )
+    assert.equal(detailRes.status, 200)
+    let detailHtml = await detailRes.text()
+    assert.ok(detailHtml.includes('ops.notify@acme.example.com; master@acme.example.com'))
+
+    let outboxDraft = await adminPool.query(
+      `select id from core.outbox where kind = 'survey_request_submitted_email' and payload ->> 'request_id' = $1`,
+      [draftId],
+    )
+    assert.equal(outboxDraft.rows.length, 0, 'draft must not enqueue email notification')
+
+    // 3. Submitting draft enqueues survey_request_submitted_email with scope payload
+    let submitForm = new FormData()
+    submitForm.set('_csrf', userA.csrf)
+    submitForm.set('reason', 'Submitting scope for notification check')
+    let submitRes = await router.fetch(
+      new URL(routes.requests.submit.href({ id: draftId }), 'http://localhost'),
+      {
+        method: 'POST',
+        headers: { cookie: userA.cookie },
+        body: submitForm,
+      },
+    )
+    assert.equal(submitRes.status, 302)
+
+    let outboxSubmitted = await adminPool.query<{ payload: Record<string, unknown> }>(
+      `select payload from core.outbox where kind = 'survey_request_submitted_email' and payload ->> 'request_id' = $1`,
+      [draftId],
+    )
+    assert.equal(outboxSubmitted.rows.length, 1, 'submit enqueues one email outbox job')
+    let jobPayload = outboxSubmitted.rows[0]!.payload
+    assert.deepEqual(jobPayload.additional_emails, [
+      'ops.notify@acme.example.com',
+      'master@acme.example.com',
+    ])
+    assert.equal(jobPayload.scope_description, 'Annual & intermediate hull scope for email test.')
+    assert.deepEqual(jobPayload.survey_types, ['CL-A', 'CL-I'])
+
+    // 4. Single-step Save & Submit on /requests/new also enqueues notification email
+    let oneStepForm = new FormData()
+    oneStepForm.set('_csrf', userA.csrf)
+    oneStepForm.set('ship_id', shipAId)
+    oneStepForm.set('org_id', orgAId)
+    oneStepForm.set('port_name', 'Port of Shanghai')
+    oneStepForm.set('port_country', 'CN')
+    oneStepForm.set('estimated_arrival', new Date(Date.now() + 6 * 86400000).toISOString().slice(0, 16))
+    oneStepForm.set('estimated_departure', new Date(Date.now() + 9 * 86400000).toISOString().slice(0, 16))
+    oneStepForm.append('survey_types', 'CL-I')
+    oneStepForm.set('scope_description', 'One-step submit scope notification test')
+    oneStepForm.set('additional_emails', 'onestep@acme.example.com')
+    oneStepForm.set('submit_action', 'submit')
+
+    let oneStepRes = await router.fetch(new URL(routes.requests.create.href(), 'http://localhost'), {
+      method: 'POST',
+      headers: { cookie: userA.cookie },
+      body: oneStepForm,
+    })
+    assert.equal(oneStepRes.status, 302)
+    let oneStepId = (oneStepRes.headers.get('location') ?? '').split('/requests/')[1] ?? ''
+    let oneStepOutbox = await adminPool.query<{ payload: Record<string, unknown> }>(
+      `select payload from core.outbox where kind = 'survey_request_submitted_email' and payload ->> 'request_id' = $1`,
+      [oneStepId],
+    )
+    assert.equal(oneStepOutbox.rows.length, 1, 'single-step Save & Submit enqueues email outbox job')
+    assert.deepEqual(oneStepOutbox.rows[0]!.payload.additional_emails, ['onestep@acme.example.com'])
   })
 })

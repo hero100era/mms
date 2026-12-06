@@ -5,6 +5,7 @@ import {
   ensureText,
   optionalInteger,
   validateEmail,
+  validateEmailList,
   validateEnum,
   validateFilename,
   validateInteger,
@@ -38,6 +39,24 @@ describe('R4.1: Shared validation layer', () => {
     assert.equal(validateEmail('  USER@Domain.COM '), 'user@domain.com')
     assert.throws(() => validateEmail('not-an-email'), ValidationError)
     assert.throws(() => validateEmail(''), ValidationError)
+  })
+
+  it('parses and validates semicolon- or comma-separated additional email lists', () => {
+    assert.deepEqual(validateEmailList(undefined), [])
+    assert.deepEqual(validateEmailList('   '), [])
+    assert.deepEqual(
+      validateEmailList(' Ops@Acme.com ; super@fleet.org, ops@acme.com; '),
+      ['ops@acme.com', 'super@fleet.org'],
+    )
+    assert.deepEqual(
+      validateEmailList('a@example.com,b@example.com;c@example.com'),
+      ['a@example.com', 'b@example.com', 'c@example.com'],
+    )
+    assert.throws(() => validateEmailList(';;; , '), ValidationError)
+    assert.throws(() => validateEmailList('ok@example.com; not-an-email'), ValidationError)
+    assert.throws(() => validateEmailList(new Blob(['a@b.com'])), ValidationError)
+    let twentyOne = Array.from({ length: 21 }, (_, i) => `u${i}@example.com`).join('; ')
+    assert.throws(() => validateEmailList(twentyOne), ValidationError)
   })
 
   it('rejects File objects flowing into text fields', () => {
