@@ -10,8 +10,17 @@ import { type AnyRequestContext,
   requireAuth, notFoundResponse } from '../context.ts'
 import { actionProblemResponse, classifyActionError, isJsonOrProblemRequest, mutationProtocolResponse, safeActionError, actionStatusFor } from '../errors.ts'
 import { parseUuidOrNull } from '../utils.ts'
-import { optionalText, optionalUuid,
-  requireBoundedReason, requireText, validateIsoDate, validateOptionalIsoDate, validatePagination, ValidationError } from '../validation.ts'
+import {
+  optionalText,
+  optionalUuid,
+  requireBoundedReason,
+  requireEnum,
+  requireText,
+  validateIsoDate,
+  validateOptionalIsoDate,
+  validatePagination,
+  ValidationError,
+} from '../validation.ts'
 import { loadShipDetail, loadShipDetailViewData, loadShipRegistrationLookups, loadShipsList } from './loaders.ts'
 import { ShipDetailPage } from './pages/detail.tsx'
 import { ShipsListPage } from './pages/list.tsx'
@@ -23,15 +32,23 @@ import {
   createShip,
   createShipCertificate,
   createShipSurveyAudit,
+  setShipClassificationSociety,
   setShipResponsibleOffice,
+  type ShipClassificationSocietyField,
 } from './mutations.ts'
 import { logError } from '../../logger.ts'
 
 const ALLOWED_PARTY_ROLES = new Set(Object.keys(PARTY_ROLE_LABELS))
+const CLASSIFICATION_SOCIETY_FIELDS = [
+  'classed_by',
+  'previous_society',
+  'dual_class',
+] as const satisfies readonly ShipClassificationSocietyField[]
 
 const SHIP_NOTICE_MESSAGES: Record<string, string> = {
   registered: 'Vessel registered in fleet database.',
   responsible_office_updated: 'Vessel responsible office updated.',
+  classification_society_updated: 'Vessel classification society updated.',
   certificate_added: 'Certificate added to vessel.',
   survey_audit_added: 'Survey & audit schedule item added.',
 }
@@ -102,7 +119,7 @@ async function handleScheduleMutationError(
   if (!detail) {
     return new Response('Not Found', { status: 404, headers: { 'Cache-Control': 'no-store' } })
   }
-  let { permissions, lookups, officeUnits } = await loadShipDetailViewData(
+  let { permissions, lookups, officeUnits, classificationSocieties } = await loadShipDetailViewData(
     client,
     detail.ship,
     activeRole,
@@ -113,6 +130,7 @@ async function handleScheduleMutationError(
       role={activeRole}
       csrf={getCsrfToken(context as any)}
       canSetResponsibleOffice={permissions.canSetResponsibleOffice}
+      canSetClassificationSociety={permissions.canSetClassificationSociety}
       canAddCertificate={permissions.canAddCertificate}
       canAddSurveyAudit={permissions.canAddSurveyAudit}
       canRequestSurvey={SURVEY_REQUEST_ROLES.has(activeRole)}
@@ -128,6 +146,7 @@ async function handleScheduleMutationError(
       surveyRequests={detail.surveyRequests}
       lookups={lookups}
       officeUnits={officeUnits}
+      classificationSocieties={classificationSocieties}
       error={errMsg}
     />,
     { status },
@@ -451,7 +470,7 @@ export default createController(routes.ships, {
         return Response.json(detail, { headers: { 'Cache-Control': 'no-store' } })
       }
 
-      let { permissions, lookups, officeUnits } = await loadShipDetailViewData(
+      let { permissions, lookups, officeUnits, classificationSocieties } = await loadShipDetailViewData(
         client,
         detail.ship,
         auth.activeRole,
@@ -471,6 +490,7 @@ export default createController(routes.ships, {
           role={auth.activeRole}
           csrf={getCsrfToken(context)}
           canSetResponsibleOffice={permissions.canSetResponsibleOffice}
+          canSetClassificationSociety={permissions.canSetClassificationSociety}
           canAddCertificate={permissions.canAddCertificate}
           canAddSurveyAudit={permissions.canAddSurveyAudit}
           canRequestSurvey={canRequestSurvey}
@@ -486,6 +506,7 @@ export default createController(routes.ships, {
           surveyRequests={detail.surveyRequests}
           lookups={lookups}
           officeUnits={officeUnits}
+          classificationSocieties={classificationSocieties}
           message={message}
           error={error}
         />,
@@ -521,6 +542,40 @@ export default createController(routes.ships, {
           auth.activeRole,
           err,
           'Unable to update vessel responsible office.',
+        )
+      }
+    },
+
+    async setClassificationSociety(context) {
+      let auth = requireAuth(context)
+      if (!FLEET_MANAGER_ROLES.has(auth.activeRole)) {
+        return forbiddenResponse(context, 'Only authorized operational staff can update vessel classification societies')
+      }
+
+      let id = parseUuidOrNull(context.params.id)
+      if (!id) throw notFoundResponse(context)
+
+      let client = getPgrst(context)
+      try {
+        let formData = (await context.get(FormData)) as FormData
+        let field = requireEnum(formData, 'field', CLASSIFICATION_SOCIETY_FIELDS)
+        let societyCode = optionalText(formData, 'society_code', 20)?.toUpperCase() ?? null
+        let reason = requireBoundedReason(formData, 'reason', 5, 200)
+
+        await setShipClassificationSociety(client, id, field, societyCode, reason)
+
+        if (isJsonOrProblemRequest(context.request)) {
+          return Response.json({ ok: true }, { status: 200, headers: { 'Cache-Control': 'no-store' } })
+        }
+        return redirect(`${routes.ships.detail.href({ id })}?notice=classification_society_updated`)
+      } catch (err) {
+        return handleScheduleMutationError(
+          context,
+          client,
+          id,
+          auth.activeRole,
+          err,
+          'Unable to update vessel classification society.',
         )
       }
     },

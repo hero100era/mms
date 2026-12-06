@@ -1,4 +1,5 @@
 import type {
+  ClassificationSocietyRow,
   OrgUnitRow,
   PgrstClient,
   ShipBreakdownNodeParticularRow,
@@ -19,6 +20,7 @@ import type { ShipScheduleLookups, ShipsFilterState } from './types.ts'
 
 export interface ShipSchedulePermissions {
   canSetResponsibleOffice: boolean
+  canSetClassificationSociety: boolean
   canAddCertificate: boolean
   canAddSurveyAudit: boolean
 }
@@ -134,15 +136,20 @@ export async function loadShipSchedulePermissions(
   if (!FLEET_MANAGER_ROLE_SET.has(activeRole)) {
     return {
       canSetResponsibleOffice: false,
+      canSetClassificationSociety: false,
       canAddCertificate: false,
       canAddSurveyAudit: false,
     }
   }
 
   let targetUnitId = ship.responsible_office_unit_id ?? null
-  let [officeAuth, certAuth, surveyAuth, assignments] = await Promise.all([
+  let [officeAuth, societyAuth, certAuth, surveyAuth, assignments] = await Promise.all([
     client.rpc('explain_authority', {
       p_action_code: 'fleet.ship.responsible_office.set',
+      p_unit_id: targetUnitId,
+    }),
+    client.rpc('explain_authority', {
+      p_action_code: 'fleet.ship.classification_society.set',
       p_unit_id: targetUnitId,
     }),
     client.rpc('explain_authority', {
@@ -162,6 +169,7 @@ export async function loadShipSchedulePermissions(
 
   return {
     canSetResponsibleOffice: Boolean(officeAuth[0]?.allowed) && hasScope,
+    canSetClassificationSociety: Boolean(societyAuth[0]?.allowed) && hasScope,
     canAddCertificate: Boolean(certAuth[0]?.allowed) && hasScope,
     canAddSurveyAudit: Boolean(surveyAuth[0]?.allowed) && hasScope,
   }
@@ -175,14 +183,25 @@ export async function loadShipDetailViewData(
   permissions: ShipSchedulePermissions
   lookups?: ShipScheduleLookups
   officeUnits?: OrgUnitRow[]
+  classificationSocieties?: ClassificationSocietyRow[]
 }> {
   let permissions = await loadShipSchedulePermissions(client, ship, activeRole)
   let needsLookups = permissions.canAddCertificate || permissions.canAddSurveyAudit
-  let [lookups, officeUnits] = await Promise.all([
+  let [lookups, officeUnits, classificationSocieties] = await Promise.all([
     needsLookups ? loadShipScheduleLookups(client) : Promise.resolve(undefined),
     permissions.canSetResponsibleOffice ? loadShipOfficeUnits(client) : Promise.resolve(undefined),
+    permissions.canSetClassificationSociety && !needsLookups
+      ? getCachedCatalog('classification_societies', () =>
+          client.select('classification_societies', { order: 'name.asc,code.asc' }),
+        )
+      : Promise.resolve(undefined),
   ])
-  return { permissions, lookups, officeUnits }
+  return {
+    permissions,
+    lookups,
+    officeUnits,
+    classificationSocieties: lookups?.classificationSocieties ?? classificationSocieties,
+  }
 }
 
 export async function loadShipRegistrationLookups(client: PgrstClient) {

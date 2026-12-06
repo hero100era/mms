@@ -684,6 +684,90 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
     assert.ok(survCreatedHtml.includes('ShipTest Rival Shipping'))
     assert.ok(survCreatedHtml.includes('DOC Company'))
     assert.ok(survCreatedHtml.includes('Shanghai Station'), 'Displays vessel responsible office on detail page')
+    assert.ok(survCreatedHtml.includes('Update Classed By'), 'Renders Classed By inline editor for in-scope staff')
+    assert.ok(survCreatedHtml.includes('Update Previous Classification Society'), 'Renders Previous Society inline editor')
+    assert.ok(survCreatedHtml.includes('Update Dual Class'), 'Renders Dual Class inline editor')
+
+    // 6a-2. In-scope staff can edit Classed By, Previous Classification Society, and Dual Class via dialog route; ext_user is denied
+    let extSocietyRes = await router.fetch(
+      new URL(routes.ships.setClassificationSociety.href({ id: createdShipId }), 'http://localhost'),
+      {
+        method: 'POST',
+        headers: {
+          cookie: userA.cookie,
+          'content-type': 'application/x-www-form-urlencoded',
+        },
+        body: new URLSearchParams({
+          _csrf: 'csrf-' + userAId,
+          field: 'classed_by',
+          society_code: 'MMS',
+          reason: 'External user must be denied',
+        }),
+      },
+    )
+    assert.equal(extSocietyRes.status, 403)
+
+    let setClassedByRes = await router.fetch(
+      new URL(routes.ships.setClassificationSociety.href({ id: createdShipId }), 'http://localhost'),
+      {
+        method: 'POST',
+        headers: {
+          cookie: surveyor.cookie,
+          'content-type': 'application/x-www-form-urlencoded',
+        },
+        body: new URLSearchParams({
+          _csrf: 'csrf-' + surveyorId,
+          field: 'classed_by',
+          society_code: 'MMS',
+          reason: 'Assigned vessel primary classification to MMS',
+        }),
+      },
+    )
+    assert.equal(setClassedByRes.status, 302)
+
+    let setPrevSocietyRes = await router.fetch(
+      new URL(routes.ships.setClassificationSociety.href({ id: createdShipId }), 'http://localhost'),
+      {
+        method: 'POST',
+        headers: {
+          cookie: surveyor.cookie,
+          'content-type': 'application/x-www-form-urlencoded',
+        },
+        body: new URLSearchParams({
+          _csrf: 'csrf-' + surveyorId,
+          field: 'previous_society',
+          society_code: 'ABS',
+          reason: 'Corrected prior society record to ABS',
+        }),
+      },
+    )
+    assert.equal(setPrevSocietyRes.status, 302)
+
+    let clearDualClassRes = await router.fetch(
+      new URL(routes.ships.setClassificationSociety.href({ id: createdShipId }), 'http://localhost'),
+      {
+        method: 'POST',
+        headers: {
+          cookie: surveyor.cookie,
+          'content-type': 'application/x-www-form-urlencoded',
+        },
+        body: new URLSearchParams({
+          _csrf: 'csrf-' + surveyorId,
+          field: 'dual_class',
+          society_code: '',
+          reason: 'Cleared dual class assignment',
+        }),
+      },
+    )
+    assert.equal(clearDualClassRes.status, 302)
+
+    let editedSocietyDetail = await router.fetch(
+      new URL(routes.ships.detail.href({ id: createdShipId }), 'http://localhost'),
+      { headers: { cookie: surveyor.cookie } },
+    )
+    let editedSocietyHtml = await editedSocietyDetail.text()
+    assert.ok(editedSocietyHtml.includes('MMS Classification (MMS)'), 'Updated Classed By displays on detail page')
+    assert.ok(editedSocietyHtml.includes('American Bureau of Shipping (ABS)'), 'Updated Previous Society displays on detail page')
 
     // 6b. Out-of-scope station reassignment is denied for SHA-scoped surveyor (403);
     // global sysadmin can reassign responsible office across stations.
@@ -729,6 +813,7 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
     assert.ok(!updatedHtml.includes('+ Add Certificate'), 'Out-of-scope surveyor must not see Add Certificate form')
     assert.ok(!updatedHtml.includes('+ Add Survey &amp; Audit Schedule'), 'Out-of-scope surveyor must not see Add Survey & Audit Schedule form')
     assert.ok(!updatedHtml.includes('Update Responsible Office'), 'Out-of-scope surveyor must not see Update Responsible Office editor')
+    assert.ok(!updatedHtml.includes('Update Classed By'), 'Out-of-scope surveyor must not see classification society editors')
 
     let outOfScopeCertRes = await router.fetch(
       new URL(routes.ships.addCertificate.href({ id: createdShipId }), 'http://localhost'),

@@ -133,6 +133,7 @@ insert into audit_trail.event_type (code, description, regulated, reason_require
   ('fleet.ship.status_changed', 'Vessel service status changed', true, true, 'RC-3'),
   ('fleet.ship.registered', 'Vessel registered in fleet database', true, false, 'RC-3'),
   ('fleet.ship.responsible_office_changed', 'Vessel responsible office updated', true, false, 'RC-3'),
+  ('fleet.ship.classification_society_changed', 'Vessel classification society updated', true, false, 'RC-3'),
   ('party.organization.responsible_office_changed', 'Company responsible office updated', true, false, 'RC-6'),
   ('fleet.certificate.created', 'Vessel certificate recorded', true, false, 'RC-3'),
   ('fleet.survey_audit.created', 'Vessel survey or audit schedule recorded', true, false, 'RC-3')

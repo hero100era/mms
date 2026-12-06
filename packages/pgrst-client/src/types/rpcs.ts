@@ -406,6 +406,15 @@ export interface ApiRpcs {
     }
     result: void
   }
+  ship_set_classification_society: {
+    args: {
+      p_ship_id: string
+      p_field: string
+      p_society_code: string | null
+      p_reason?: string
+    }
+    result: void
+  }
   organization_set_responsible_office: {
     args: {
       p_org_id: string

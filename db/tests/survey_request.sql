@@ -1,7 +1,7 @@
 begin;
 set search_path = extensions, public;
 
-select plan(156);
+select plan(164);
 
 \i db/fixtures/org.sql
 delete from survey.survey_request;
@@ -1690,7 +1690,13 @@ select throws_ok(
   'Out-of-scope coordinator denied ship_set_responsible_office'
 );
 
--- In-scope coordinator (NGB) succeeds on certificate, survey/audit, and office assignment
+select throws_ok(
+  $$ select api.ship_set_classification_society(_get_test_id('ship_office_only'), 'classed_by', 'MMS', 'Unauthorized society update') $$,
+  '42501', 'out_of_scope',
+  'Out-of-scope coordinator denied ship_set_classification_society'
+);
+
+-- In-scope coordinator (NGB) succeeds on certificate, survey/audit, office, and classification society updates
 reset role;
 select _set_context('c0000000-0000-0000-0000-000000000047', 'int_coordinator');
 set local role int_coordinator;
@@ -1711,6 +1717,44 @@ select lives_ok(
 select lives_ok(
   $$ select api.ship_set_responsible_office(_get_test_id('ship_office_only'), _unit('NGB'), 'Confirmed Ningbo Station') $$,
   'In-scope coordinator can confirm vessel responsible office'
+);
+
+select throws_ok(
+  $$ select api.ship_set_classification_society(_get_test_id('ship_office_only'), 'invalid_col', 'MMS', 'Reject unknown field') $$,
+  '22023', 'invalid_classification_society_field',
+  'ship_set_classification_society rejects unsupported target column'
+);
+
+select throws_ok(
+  $$ select api.ship_set_classification_society(_get_test_id('ship_office_only'), 'classed_by', 'NOPE', 'Reject unknown society') $$,
+  'P0002', 'classification_society_not_found',
+  'ship_set_classification_society rejects unknown classification society code'
+);
+
+select lives_ok(
+  $$ select api.ship_set_classification_society(_get_test_id('ship_office_only'), 'classed_by', 'MMS', 'Assigned MMS class') $$,
+  'In-scope coordinator can set ship classed_by'
+);
+
+select lives_ok(
+  $$ select api.ship_set_classification_society(_get_test_id('ship_office_only'), 'previous_society', 'CCS', 'Recorded prior class') $$,
+  'In-scope coordinator can set ship previous_society'
+);
+
+select lives_ok(
+  $$ select api.ship_set_classification_society(_get_test_id('ship_office_only'), 'dual_class', 'LR', 'Recorded dual class') $$,
+  'In-scope coordinator can set ship dual_class'
+);
+
+select is(
+  (select classed_by || ':' || previous_society || ':' || dual_class from api.ships where id = _get_test_id('ship_office_only')),
+  'MMS:CCS:LR',
+  'api.ships reflects updated classed_by, previous_society, and dual_class'
+);
+
+select lives_ok(
+  $$ select api.ship_set_classification_society(_get_test_id('ship_office_only'), 'dual_class', null, 'Cleared dual class') $$,
+  'In-scope coordinator can clear dual_class back to null'
 );
 
 -- Auto-assign ship.responsible_office_unit_id from linked managing company when omitted

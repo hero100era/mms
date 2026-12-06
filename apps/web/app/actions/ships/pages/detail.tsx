@@ -36,6 +36,7 @@ import {
   tableTrStyle,
 } from '../../theme.ts'
 import { routes } from '../../../routes.ts'
+import { InlineSelectDialogEditor } from '../../public/inline-select-dialog-editor.tsx'
 import { ResponsibleOfficeEditor } from '../../public/responsible-office-editor.tsx'
 import { StatusBadge } from '../../requests/components/status-badge.tsx'
 import { ShipStatusBadge } from '../components/ship-status-badge.tsx'
@@ -173,6 +174,7 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
     let {
       csrf,
       canSetResponsibleOffice,
+      canSetClassificationSociety,
       canAddCertificate,
       canAddSurveyAudit,
       canRequestSurvey,
@@ -188,9 +190,41 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
       surveyRequests,
       lookups,
       officeUnits,
+      classificationSocieties,
       message,
       error,
     } = handle.props
+
+    let societyOptions = (classificationSocieties ?? []).map((cs) => ({
+      value: cs.code,
+      label: `${cs.name} (${cs.code})`,
+    }))
+    let societyFieldConfigs = [
+      {
+        field: 'classed_by' as const,
+        dtLabel: 'Classed By',
+        dialogTitle: 'Update Classed By',
+        defaultReason: 'Updated vessel classed by society',
+        code: ship.classed_by,
+        name: ship.classed_by_name,
+      },
+      {
+        field: 'previous_society' as const,
+        dtLabel: 'Previous Classification Society',
+        dialogTitle: 'Update Previous Classification Society',
+        defaultReason: 'Updated vessel previous classification society',
+        code: ship.previous_society,
+        name: ship.previous_society_name,
+      },
+      {
+        field: 'dual_class' as const,
+        dtLabel: 'Dual Class',
+        dialogTitle: 'Update Dual Class',
+        defaultReason: 'Updated vessel dual class society',
+        code: ship.dual_class,
+        name: ship.dual_class_name,
+      },
+    ]
 
     let particularsByNode = new Map<number, typeof breakdownParticulars>()
     for (let p of breakdownParticulars) {
@@ -325,12 +359,36 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
                 </dd>
                 <dt mix={dtStyle}>Other Type</dt>
                 <dd mix={ddStyle}>{formatText(ship.type_other)}</dd>
-                <dt mix={dtStyle}>Classed By</dt>
-                <dd mix={ddStyle}>{formatSociety(ship.classed_by, ship.classed_by_name)}</dd>
-                <dt mix={dtStyle}>Previous Classification Society</dt>
-                <dd mix={ddStyle}>{formatSociety(ship.previous_society, ship.previous_society_name)}</dd>
-                <dt mix={dtStyle}>Dual Class</dt>
-                <dd mix={ddStyle}>{formatSociety(ship.dual_class, ship.dual_class_name)}</dd>
+                {societyFieldConfigs.map((cfg) => {
+                  let formatted = formatSociety(cfg.code, cfg.name)
+                  return (
+                    <>
+                      <dt key={`${cfg.field}-dt`} mix={dtStyle}>
+                        {cfg.dtLabel}
+                      </dt>
+                      <dd key={`${cfg.field}-dd`} mix={ddStyle}>
+                        {canSetClassificationSociety && societyOptions.length > 0 ? (
+                          <InlineSelectDialogEditor
+                            dialogId={`ship-${cfg.field}-${ship.id}`}
+                            action={routes.ships.setClassificationSociety.href({ id: ship.id })}
+                            csrf={csrf}
+                            fieldName="society_code"
+                            fieldLabel={cfg.dtLabel}
+                            currentValue={cfg.code}
+                            currentDisplayName={cfg.code || cfg.name ? formatted : null}
+                            emptyOptionLabel="-- Unassigned --"
+                            dialogTitle={cfg.dialogTitle}
+                            defaultReason={cfg.defaultReason}
+                            options={societyOptions}
+                            hiddenFields={{ field: cfg.field }}
+                          />
+                        ) : (
+                          formatted
+                        )}
+                      </dd>
+                    </>
+                  )
+                })}
                 <dt mix={dtStyle}>Class / Ship Status</dt>
                 <dd mix={ddStyle}>
                   {formatText(ship.class_status_name ?? ship.class_status)} /{' '}

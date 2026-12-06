@@ -105,6 +105,23 @@ export async function setShipResponsibleOffice(
   })
 }
 
+export type ShipClassificationSocietyField = 'classed_by' | 'previous_society' | 'dual_class'
+
+export async function setShipClassificationSociety(
+  client: PgrstClient,
+  shipId: string,
+  field: ShipClassificationSocietyField,
+  societyCode: string | null,
+  reason: string,
+): Promise<void> {
+  await client.rpc('ship_set_classification_society', {
+    p_ship_id: shipId,
+    p_field: field,
+    p_society_code: societyCode,
+    p_reason: reason,
+  })
+}
+
 export async function createShipCertificate(
   client: PgrstClient,
   input: {

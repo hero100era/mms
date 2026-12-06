@@ -62,6 +62,7 @@ export type ShipDetailProps = {
   role: string
   csrf: string
   canSetResponsibleOffice: boolean
+  canSetClassificationSociety: boolean
   canAddCertificate: boolean
   canAddSurveyAudit: boolean
   canRequestSurvey: boolean
@@ -77,6 +78,7 @@ export type ShipDetailProps = {
   surveyRequests: SurveyRequestRow[]
   lookups?: ShipScheduleLookups
   officeUnits?: OrgUnitRow[]
+  classificationSocieties?: ClassificationSocietyRow[]
   message?: string
   error?: string
 }

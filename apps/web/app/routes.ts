@@ -135,6 +135,7 @@ export const routes = route({
     create: post('/ships/create'),
     detail: get('/ships/:id'),
     setResponsibleOffice: post('/ships/:id/responsible-office'),
+    setClassificationSociety: post('/ships/:id/classification-society'),
     addCertificate: post('/ships/:id/certificates'),
     addSurveyAudit: post('/ships/:id/survey-audits'),
   },
