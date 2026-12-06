@@ -12,7 +12,7 @@ import { actionProblemResponse, classifyActionError, isJsonOrProblemRequest, mut
 import { parseUuidOrNull } from '../utils.ts'
 import { optionalText, optionalUuid,
   requireBoundedReason, requireText, validatePagination, ValidationError } from '../validation.ts'
-import { loadShipDetail, loadShipOfficeUnits, loadShipRegistrationLookups, loadShipScheduleLookups, loadShipsList } from './loaders.ts'
+import { loadShipDetail, loadShipDetailViewData, loadShipRegistrationLookups, loadShipsList } from './loaders.ts'
 import { ShipDetailPage } from './pages/detail.tsx'
 import { ShipsListPage } from './pages/list.tsx'
 import { ShipRegisterPage } from './pages/register.tsx'
@@ -122,20 +122,23 @@ async function handleScheduleMutationError(
     err instanceof ValidationError
       ? Object.values(err.fields)[0] ?? err.message
       : safeActionError(err, fallbackMessage)
-  let [detail, lookups, officeUnits] = await Promise.all([
-    loadShipDetail(client, shipId),
-    loadShipScheduleLookups(client),
-    loadShipOfficeUnits(client),
-  ])
+  let detail = await loadShipDetail(client, shipId)
   if (!detail) {
     return new Response('Not Found', { status: 404, headers: { 'Cache-Control': 'no-store' } })
   }
+  let { permissions, lookups, officeUnits } = await loadShipDetailViewData(
+    client,
+    detail.ship,
+    activeRole,
+  )
   return render(
     context,
     <ShipDetailPage
       role={activeRole}
       csrf={getCsrfToken(context as any)}
-      canManageSchedule={true}
+      canSetResponsibleOffice={permissions.canSetResponsibleOffice}
+      canAddCertificate={permissions.canAddCertificate}
+      canAddSurveyAudit={permissions.canAddSurveyAudit}
       canRequestSurvey={SURVEY_REQUEST_ROLES.has(activeRole)}
       ship={detail.ship}
       parties={detail.parties}
@@ -256,7 +259,6 @@ export default createController(routes.ships, {
           port_of_registry: rawText('port_of_registry'),
           call_sign: rawText('call_sign'),
           mmsi_number: rawText('mmsi_number'),
-          responsible_mts_unit_id: rawText('responsible_mts_unit_id'),
           responsible_office_unit_id: rawText('responsible_office_unit_id'),
           parties: rawParties,
         }
@@ -294,7 +296,6 @@ export default createController(routes.ships, {
           buildYear = parsed
         }
 
-        let responsibleMtsUnitId = optionalUuid(formData, 'responsible_mts_unit_id')
         let responsibleOfficeUnitId = optionalUuid(formData, 'responsible_office_unit_id')
         let parties = validatePartyAffiliations(rawParties)
 
@@ -315,7 +316,6 @@ export default createController(routes.ships, {
           portOfRegistry: values.port_of_registry ?? '',
           callSign: values.call_sign ?? '',
           mmsiNumber: values.mmsi_number ?? '',
-          responsibleMtsUnitId,
           parties,
           responsibleOfficeUnitId,
         })
@@ -372,11 +372,12 @@ export default createController(routes.ships, {
         return Response.json(detail, { headers: { 'Cache-Control': 'no-store' } })
       }
 
-      let canManageSchedule = FLEET_MANAGER_ROLES.has(auth.activeRole)
+      let { permissions, lookups, officeUnits } = await loadShipDetailViewData(
+        client,
+        detail.ship,
+        auth.activeRole,
+      )
       let canRequestSurvey = SURVEY_REQUEST_ROLES.has(auth.activeRole)
-      let [lookups, officeUnits] = canManageSchedule
-        ? await Promise.all([loadShipScheduleLookups(client), loadShipOfficeUnits(client)])
-        : [undefined, undefined]
       let url = context.url ?? new URL(context.request.url)
       let notice = url.searchParams.get('notice')
       let errorCode = url.searchParams.get('error')
@@ -390,7 +391,9 @@ export default createController(routes.ships, {
         <ShipDetailPage
           role={auth.activeRole}
           csrf={getCsrfToken(context)}
-          canManageSchedule={canManageSchedule}
+          canSetResponsibleOffice={permissions.canSetResponsibleOffice}
+          canAddCertificate={permissions.canAddCertificate}
+          canAddSurveyAudit={permissions.canAddSurveyAudit}
           canRequestSurvey={canRequestSurvey}
           ship={detail.ship}
           parties={detail.parties}

@@ -1,4 +1,5 @@
 import type {
+  OrgUnitRow,
   PgrstClient,
   ShipBreakdownNodeParticularRow,
   ShipBreakdownNodeRow,
@@ -12,7 +13,14 @@ import type {
   SurveyRequestRow,
 } from '@mms/pgrst-client'
 
-import type { ShipsFilterState } from './types.ts'
+import { FLEET_MANAGER_ROLE_SET } from '../roles.ts'
+import type { ShipScheduleLookups, ShipsFilterState } from './types.ts'
+
+export interface ShipSchedulePermissions {
+  canSetResponsibleOffice: boolean
+  canAddCertificate: boolean
+  canAddSurveyAudit: boolean
+}
 
 export interface ShipDetailData {
   ship: ShipRow
@@ -113,6 +121,69 @@ export async function loadShipOfficeUnits(client: PgrstClient) {
   })
 }
 
+/**
+ * Evaluates ship mutation capabilities against the DB authority and unit-scope rules
+ * so the detail page only renders forms the caller can actually submit.
+ */
+export async function loadShipSchedulePermissions(
+  client: PgrstClient,
+  ship: Pick<ShipRow, 'responsible_office_unit_id'>,
+  activeRole: string,
+): Promise<ShipSchedulePermissions> {
+  if (!FLEET_MANAGER_ROLE_SET.has(activeRole)) {
+    return {
+      canSetResponsibleOffice: false,
+      canAddCertificate: false,
+      canAddSurveyAudit: false,
+    }
+  }
+
+  let targetUnitId = ship.responsible_office_unit_id ?? null
+  let [officeAuth, certAuth, surveyAuth, assignments] = await Promise.all([
+    client.rpc('explain_authority', {
+      p_action_code: 'fleet.ship.responsible_office.set',
+      p_unit_id: targetUnitId,
+    }),
+    client.rpc('explain_authority', {
+      p_action_code: 'certificate.issue',
+      p_unit_id: targetUnitId,
+    }),
+    client.rpc('explain_authority', {
+      p_action_code: 'fleet.survey_audit.create',
+      p_unit_id: targetUnitId,
+    }),
+    targetUnitId === null ? client.rpc('my_assignments', {}) : Promise.resolve(null),
+  ])
+
+  let hasScope =
+    targetUnitId !== null ||
+    Boolean(assignments?.some((a) => a.db_role === activeRole && a.scope_type === 'global'))
+
+  return {
+    canSetResponsibleOffice: Boolean(officeAuth[0]?.allowed) && hasScope,
+    canAddCertificate: Boolean(certAuth[0]?.allowed) && hasScope,
+    canAddSurveyAudit: Boolean(surveyAuth[0]?.allowed) && hasScope,
+  }
+}
+
+export async function loadShipDetailViewData(
+  client: PgrstClient,
+  ship: Pick<ShipRow, 'responsible_office_unit_id'>,
+  activeRole: string,
+): Promise<{
+  permissions: ShipSchedulePermissions
+  lookups?: ShipScheduleLookups
+  officeUnits?: OrgUnitRow[]
+}> {
+  let permissions = await loadShipSchedulePermissions(client, ship, activeRole)
+  let needsLookups = permissions.canAddCertificate || permissions.canAddSurveyAudit
+  let [lookups, officeUnits] = await Promise.all([
+    needsLookups ? loadShipScheduleLookups(client) : Promise.resolve(undefined),
+    permissions.canSetResponsibleOffice ? loadShipOfficeUnits(client) : Promise.resolve(undefined),
+  ])
+  return { permissions, lookups, officeUnits }
+}
+
 export async function loadShipRegistrationLookups(client: PgrstClient) {
   let [
     flags,
@@ -122,7 +193,6 @@ export async function loadShipRegistrationLookups(client: PgrstClient) {
     administrationTypes,
     classificationSocieties,
     classStatuses,
-    mtsUnits,
     officeUnits,
     organizations,
   ] = await Promise.all([
@@ -133,7 +203,6 @@ export async function loadShipRegistrationLookups(client: PgrstClient) {
     client.select('administration_types', { order: 'code.asc' }),
     client.select('classification_societies', { order: 'name.asc,code.asc' }),
     client.select('class_statuses', { order: 'code.asc' }),
-    client.select('org_units', { unit_type: 'eq.mts_centre', active: 'eq.true', order: 'name.asc' }),
     loadShipOfficeUnits(client),
     client.select('organizations', { status: 'eq.active', order: 'name.asc' }),
   ])
@@ -146,7 +215,6 @@ export async function loadShipRegistrationLookups(client: PgrstClient) {
     administrationTypes,
     classificationSocieties,
     classStatuses,
-    mtsUnits,
     officeUnits,
     organizations,
   }

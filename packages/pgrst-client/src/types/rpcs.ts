@@ -2,6 +2,7 @@ import type {
   AssignableRoleRow,
   ExplainAuthorityResult,
   ExternalUserRow,
+  MyAssignmentRow,
   MyQualificationRow,
   StaffAssignmentRow,
   StaffDirectoryRow,
@@ -292,6 +293,10 @@ export interface ApiRpcs {
     }
     result: void
   }
+  my_assignments: {
+    args?: Record<string, never>
+    result: MyAssignmentRow[]
+  }
   explain_authority: {
     args: {
       p_action_code: string
@@ -352,7 +357,6 @@ export interface ApiRpcs {
       p_port_of_registry?: string | null
       p_call_sign?: string | null
       p_mmsi_number?: string | null
-      p_responsible_mts_unit_id?: string | null
       p_parties?: Array<{
         org_id: string
         party_role: string

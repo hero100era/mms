@@ -47,16 +47,10 @@ assertDevAuthAllowed()
  * correlated to the request by the id the request-context middleware minted.
  */
 function logUnexpectedError(context: AppContext, err: unknown): void {
-  let name = err instanceof Error ? err.name : typeof err
-  let message = err instanceof Error ? err.message : String(err)
-  let stack = err instanceof Error ? err.stack : undefined
   logError('unhandled_request_error', err, {
     requestId: getRequestId(context) ?? 'unknown',
     method: context.request?.method,
     pathname: context.url?.pathname,
-    name,
-    message,
-    stack,
   })
 }
 

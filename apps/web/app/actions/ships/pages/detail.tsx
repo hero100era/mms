@@ -171,7 +171,9 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
   return () => {
     let {
       csrf,
-      canManageSchedule,
+      canSetResponsibleOffice,
+      canAddCertificate,
+      canAddSurveyAudit,
       canRequestSurvey,
       ship,
       parties,
@@ -331,7 +333,7 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
                 <dd mix={ddStyle}>{formatText(ship.administration_type)}</dd>
                 <dt mix={dtStyle}>Responsible Office</dt>
                 <dd mix={ddStyle}>
-                  {canManageSchedule && officeUnits && officeUnits.length > 0 ? (
+                  {canSetResponsibleOffice && officeUnits && officeUnits.length > 0 ? (
                     <ResponsibleOfficeEditor
                       dialogId={`ship-office-${ship.id}`}
                       action={routes.ships.setResponsibleOffice.href({ id: ship.id })}
@@ -530,7 +532,7 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
                 Certificates <span mix={countPillStyle}>{certificates.length}</span>
               </h2>
             </div>
-            {canManageSchedule && lookups ? (
+            {canAddCertificate && lookups ? (
               <details mix={formDetailsStyle}>
                 <summary mix={formSummaryStyle}>+ Add Certificate</summary>
                 <form method="post" action={routes.ships.addCertificate.href({ id: ship.id })}>
@@ -673,7 +675,7 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
                 Survey &amp; Audit Schedule <span mix={countPillStyle}>{surveyAudits.length}</span>
               </h2>
             </div>
-            {canManageSchedule && lookups ? (
+            {canAddSurveyAudit && lookups ? (
               <details mix={formDetailsStyle}>
                 <summary mix={formSummaryStyle}>+ Add Survey &amp; Audit Schedule</summary>
                 <form method="post" action={routes.ships.addSurveyAudit.href({ id: ship.id })}>

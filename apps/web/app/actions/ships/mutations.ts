@@ -20,7 +20,6 @@ export async function createShip(
     portOfRegistry: string
     callSign: string
     mmsiNumber: string
-    responsibleMtsUnitId: string | null
     parties: ShipPartyAffiliationInput[]
     responsibleOfficeUnitId: string | null
   },
@@ -42,7 +41,6 @@ export async function createShip(
     p_port_of_registry: input.portOfRegistry || null,
     p_call_sign: input.callSign || null,
     p_mmsi_number: input.mmsiNumber || null,
-    p_responsible_mts_unit_id: input.responsibleMtsUnitId,
     p_parties: input.parties,
     p_responsible_office_unit_id: input.responsibleOfficeUnitId,
   })

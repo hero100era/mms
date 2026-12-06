@@ -13,7 +13,7 @@ select
   s.gross_tonnage,
   s.build_year,
   s.status,
-  s.responsible_mts_unit_id,
+  private.mts_unit_for_office(s.responsible_office_unit_id) as responsible_mts_unit_id,
   s.responsible_office_unit_id,
   s.created_at,
   s.updated_at,
@@ -51,7 +51,7 @@ select
   s.design_draft,
   s.breakdown_template_id,
   s.is_active,
-  private.org_unit_name(s.responsible_mts_unit_id) as responsible_mts_unit_name,
+  private.org_unit_name(private.mts_unit_for_office(s.responsible_office_unit_id)) as responsible_mts_unit_name,
   private.org_unit_name(s.responsible_office_unit_id) as responsible_office_unit_name,
   f.fullname as flag_name,
   vt.name as type_iacs_name,
@@ -1553,8 +1553,6 @@ begin
   if v_role <> 'int_sysadmin' then
     if v_ship.responsible_office_unit_id is not null then
       perform private.assert_in_scope(v_ship.responsible_office_unit_id);
-    elsif v_ship.responsible_mts_unit_id is not null then
-      perform private.assert_in_scope(v_ship.responsible_mts_unit_id);
     elsif not exists (select 1 from private.my_scope() where is_global) then
       raise exception 'out_of_scope' using errcode = '42501';
     end if;
@@ -1672,8 +1670,6 @@ begin
   if v_role <> 'int_sysadmin' then
     if v_ship.responsible_office_unit_id is not null then
       perform private.assert_in_scope(v_ship.responsible_office_unit_id);
-    elsif v_ship.responsible_mts_unit_id is not null then
-      perform private.assert_in_scope(v_ship.responsible_mts_unit_id);
     elsif not exists (select 1 from private.my_scope() where is_global) then
       raise exception 'out_of_scope' using errcode = '42501';
     end if;
@@ -1871,7 +1867,6 @@ create function api.ship_create(
   p_port_of_registry text default null,
   p_call_sign text default null,
   p_mmsi_number text default null,
-  p_responsible_mts_unit_id uuid default null,
   p_parties jsonb default '[]'::jsonb,
   p_responsible_office_unit_id uuid default null
 )
@@ -1897,6 +1892,7 @@ declare
   v_call_sign text := left(nullif(upper(btrim(p_call_sign)), ''), 10);
   v_mmsi text := left(nullif(btrim(p_mmsi_number), ''), 10);
   v_parties jsonb := coalesce(p_parties, '[]'::jsonb);
+  v_responsible_office_unit_id uuid := p_responsible_office_unit_id;
   v_party jsonb;
   v_party_org_text text;
   v_party_org_id uuid;
@@ -1950,21 +1946,42 @@ begin
     raise exception 'invalid_build_year' using errcode = '22023';
   end if;
 
-  if p_responsible_mts_unit_id is not null
-     and not exists (select 1 from core.org_unit where id = p_responsible_mts_unit_id and active is true) then
-    raise exception 'org_unit_not_found' using errcode = 'P0002';
+  if jsonb_typeof(v_parties) <> 'array' then
+    raise exception 'invalid_parties_payload' using errcode = '22023';
   end if;
-  if p_responsible_office_unit_id is not null
+
+  if v_responsible_office_unit_id is null then
+    select o.responsible_office_unit_id
+      into v_responsible_office_unit_id
+      from jsonb_array_elements(v_parties) with ordinality as elem(val, idx)
+      join party.organization o
+        on o.id::text = lower(nullif(btrim(coalesce(elem.val ->> 'org_id', '')), ''))
+       and o.status = 'active'
+      join core.org_unit u
+        on u.id = o.responsible_office_unit_id
+       and u.unit_type in ('station', 'regional_office')
+       and u.active is true
+     where jsonb_typeof(elem.val) = 'object'
+     order by case coalesce(nullif(lower(btrim(elem.val ->> 'party_role')), ''), 'registered_owner')
+       when 'doc_company' then 1
+       when 'ism_manager' then 2
+       when 'registered_owner' then 3
+       else 4
+     end, elem.idx
+     limit 1;
+  end if;
+
+  if v_responsible_office_unit_id is not null
      and not exists (
        select 1 from core.org_unit
-        where id = p_responsible_office_unit_id
+        where id = v_responsible_office_unit_id
           and unit_type in ('station', 'regional_office')
           and active is true
      ) then
     raise exception 'responsible_office_must_be_station_or_regional_office' using errcode = '23514';
   end if;
   if v_role <> 'int_sysadmin' then
-    if p_responsible_office_unit_id is not null then
+    if v_responsible_office_unit_id is not null then
       if not exists (
         select 1
         from iam.role_assignment a
@@ -1974,8 +1991,8 @@ begin
           and a.valid @> now()
           and (
             a.scope_type = 'global'
-            or p_responsible_office_unit_id = a.scope_unit_id
-            or p_responsible_office_unit_id in (
+            or v_responsible_office_unit_id = a.scope_unit_id
+            or v_responsible_office_unit_id in (
               select d.id
               from core.org_unit_descendants(array[a.scope_unit_id]) d
             )
@@ -1984,7 +2001,7 @@ begin
               from core.org_unit_coverage c
               where c.unit_id = a.scope_unit_id
                 and c.valid @> now()
-                and p_responsible_office_unit_id in (
+                and v_responsible_office_unit_id in (
                   select d.id
                   from core.org_unit_descendants(array[c.covered_unit_id]) d
                 )
@@ -1993,19 +2010,9 @@ begin
       ) then
         raise exception 'out_of_scope' using errcode = '42501';
       end if;
-    end if;
-    if p_responsible_mts_unit_id is not null then
-      perform private.assert_in_scope(p_responsible_mts_unit_id);
-    end if;
-    if p_responsible_office_unit_id is null
-       and p_responsible_mts_unit_id is null
-       and not exists (select 1 from private.my_scope() where is_global) then
+    elsif not exists (select 1 from private.my_scope() where is_global) then
       raise exception 'out_of_scope' using errcode = '42501';
     end if;
-  end if;
-
-  if jsonb_typeof(v_parties) <> 'array' then
-    raise exception 'invalid_parties_payload' using errcode = '22023';
   end if;
 
   perform private.set_change_context('Registered vessel in fleet database');
@@ -2027,7 +2034,6 @@ begin
     port_of_registry,
     call_sign,
     mmsi_number,
-    responsible_mts_unit_id,
     responsible_office_unit_id,
     created_by,
     updated_by
@@ -2048,8 +2054,7 @@ begin
     v_port,
     v_call_sign,
     v_mmsi,
-    p_responsible_mts_unit_id,
-    p_responsible_office_unit_id,
+    v_responsible_office_unit_id,
     private.uid(),
     private.uid()
   ) returning id into v_id;
@@ -2114,14 +2119,14 @@ begin
     'success',
     'ship',
     v_id,
-    coalesce(p_responsible_office_unit_id, p_responsible_mts_unit_id),
+    v_responsible_office_unit_id,
     null,
     jsonb_build_object(
       'imo_number', v_imo,
       'name', v_name,
       'flag_code', v_flag,
       'type_iacs', v_type_iacs,
-      'responsible_office_unit_id', p_responsible_office_unit_id,
+      'responsible_office_unit_id', v_responsible_office_unit_id,
       'party_count', jsonb_array_length(v_parties)
     )
   );
@@ -2158,8 +2163,8 @@ begin
   if v_role <> 'int_sysadmin' then
     if v_ship.responsible_office_unit_id is not null then
       perform private.assert_in_scope(v_ship.responsible_office_unit_id);
-    elsif v_ship.responsible_mts_unit_id is not null then
-      perform private.assert_in_scope(v_ship.responsible_mts_unit_id);
+    elsif not exists (select 1 from private.my_scope() where is_global) then
+      raise exception 'out_of_scope' using errcode = '42501';
     end if;
   end if;
 
@@ -2202,8 +2207,6 @@ begin
       ) then
         raise exception 'out_of_scope' using errcode = '42501';
       end if;
-    elsif v_ship.responsible_mts_unit_id is not null then
-      perform private.assert_in_scope(v_ship.responsible_mts_unit_id);
     end if;
   end if;
 
@@ -2230,8 +2233,8 @@ begin
 end;
 $$;
 
-revoke all on function api.ship_create(text, text, text, text, text, text, text, text, text, text, numeric, integer, integer, text, text, text, uuid, jsonb, uuid) from public;
-grant execute on function api.ship_create(text, text, text, text, text, text, text, text, text, text, numeric, integer, integer, text, text, text, uuid, jsonb, uuid) to
+revoke all on function api.ship_create(text, text, text, text, text, text, text, text, text, text, numeric, integer, integer, text, text, text, jsonb, uuid) from public;
+grant execute on function api.ship_create(text, text, text, text, text, text, text, text, text, text, numeric, integer, integer, text, text, text, jsonb, uuid) to
   int_surveyor, int_auditor, int_coordinator, int_manager;
 revoke all on function api.ship_set_responsible_office(uuid, uuid, text) from public;
 grant execute on function api.ship_set_responsible_office(uuid, uuid, text) to

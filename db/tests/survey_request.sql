@@ -1,7 +1,7 @@
 begin;
 set search_path = extensions, public;
 
-select plan(143);
+select plan(147);
 
 \i db/fixtures/org.sql
 delete from survey.survey_request;
@@ -1509,6 +1509,11 @@ select lives_ok(
   'Coordinator can configure responsible office on DOC organization'
 );
 
+select lives_ok(
+  $$ select api.ship_set_responsible_office(_get_test_id('ship_reg_1'), null, 'Clear office to exercise DOC company fallback') $$,
+  'Global coordinator can clear ship responsible office'
+);
+
 -- When external user requests survey with unrecognized port, routes to vessel responsible office (SZX)
 reset role;
 select _set_context('c0000000-0000-0000-0000-000000000031', 'ext_user');
@@ -1642,41 +1647,47 @@ select is(
   'Regional office manager sees request assigned to their regional office'
 );
 
--- 26. Vessel MTS Fallback & Certificate/Survey Scope Regression (SEC-02)
+-- 26. Vessel Office Scope, Derived MTS Coverage & Auto-Assignment from Company (SEC-02)
 reset role;
 select _set_context('c0000000-0000-0000-0000-000000000047', 'int_coordinator');
 set local role int_coordinator;
 
 select lives_ok(
-  $$ select _set_test_id('ship_mts_only', api.ship_create(
+  $$ select _set_test_id('ship_office_only', api.ship_create(
        p_imo_number => '9788803',
-       p_name => 'MV Ningbo MTS Vessel',
-       p_responsible_mts_unit_id => _unit('NGB')
+       p_name => 'MV Ningbo Office Vessel',
+       p_responsible_office_unit_id => _unit('NGB')
      )) $$,
-  'Unit-scoped coordinator can register a vessel scoped via responsible_mts_unit_id'
+  'Unit-scoped coordinator can register a vessel scoped via responsible_office_unit_id'
 );
 
--- Out-of-scope coordinator (SZX) is denied certificate, survey/audit, and office reassignment via MTS fallback
+select is(
+  (select responsible_mts_unit_id from api.ships where id = _get_test_id('ship_office_only')),
+  _unit('MTS-ASIA'),
+  'api.ships derives responsible_mts_unit_id from responsible_office_unit_id coverage'
+);
+
+-- Out-of-scope coordinator (SZX) is denied certificate, survey/audit, and office reassignment
 reset role;
 select _set_context('c0000000-0000-0000-0000-000000000042', 'int_coordinator');
 set local role int_coordinator;
 
 select throws_ok(
-  $$ select api.ship_certificate_create(_get_test_id('ship_mts_only'), 'CL', current_date) $$,
+  $$ select api.ship_certificate_create(_get_test_id('ship_office_only'), 'CL', current_date) $$,
   '42501', 'out_of_scope',
-  'Out-of-scope coordinator denied ship_certificate_create via MTS fallback'
+  'Out-of-scope coordinator denied ship_certificate_create'
 );
 
 select throws_ok(
-  $$ select api.ship_survey_audit_create(_get_test_id('ship_mts_only'), current_date, 'Shenzhen') $$,
+  $$ select api.ship_survey_audit_create(_get_test_id('ship_office_only'), current_date, 'Shenzhen') $$,
   '42501', 'out_of_scope',
-  'Out-of-scope coordinator denied ship_survey_audit_create via MTS fallback'
+  'Out-of-scope coordinator denied ship_survey_audit_create'
 );
 
 select throws_ok(
-  $$ select api.ship_set_responsible_office(_get_test_id('ship_mts_only'), _unit('SZX'), 'Unauthorized takeover') $$,
+  $$ select api.ship_set_responsible_office(_get_test_id('ship_office_only'), _unit('SZX'), 'Unauthorized takeover') $$,
   '42501', 'out_of_scope',
-  'Out-of-scope coordinator denied ship_set_responsible_office via MTS fallback'
+  'Out-of-scope coordinator denied ship_set_responsible_office'
 );
 
 -- In-scope coordinator (NGB) succeeds on certificate, survey/audit, and office assignment
@@ -1685,21 +1696,45 @@ select _set_context('c0000000-0000-0000-0000-000000000047', 'int_coordinator');
 set local role int_coordinator;
 
 select lives_ok(
-  $$ select api.ship_certificate_create(_get_test_id('ship_mts_only'), 'CL', current_date) $$,
-  'In-scope coordinator can issue vessel certificate via MTS fallback'
+  $$ select api.ship_certificate_create(_get_test_id('ship_office_only'), 'CL', current_date) $$,
+  'In-scope coordinator can issue vessel certificate'
 );
 
 select lives_ok(
   $$ select api.ship_survey_audit_create(
-       _get_test_id('ship_mts_only'), current_date, 'Ningbo',
-       p_description => 'Survey recorded through MTS scope'
+       _get_test_id('ship_office_only'), current_date, 'Ningbo',
+       p_description => 'Survey recorded through office scope'
      ) $$,
-  'In-scope coordinator can record vessel survey/audit via MTS fallback'
+  'In-scope coordinator can record vessel survey/audit'
 );
 
 select lives_ok(
-  $$ select api.ship_set_responsible_office(_get_test_id('ship_mts_only'), _unit('NGB'), 'Assigned to Ningbo Station') $$,
-  'In-scope coordinator can assign vessel responsible office via MTS fallback'
+  $$ select api.ship_set_responsible_office(_get_test_id('ship_office_only'), _unit('NGB'), 'Confirmed Ningbo Station') $$,
+  'In-scope coordinator can confirm vessel responsible office'
+);
+
+-- Auto-assign ship.responsible_office_unit_id from linked managing company when omitted
+reset role;
+update party.organization
+   set responsible_office_unit_id = _unit('NGB')
+ where id = 'c0000000-0000-0000-0000-000000000002';
+
+select _set_context('c0000000-0000-0000-0000-000000000047', 'int_coordinator');
+set local role int_coordinator;
+
+select lives_ok(
+  $$ select _set_test_id('ship_auto_office', api.ship_create(
+       p_imo_number => '9788804',
+       p_name => 'MV Auto Office Vessel',
+       p_parties => '[{"org_id": "c0000000-0000-0000-0000-000000000002", "party_role": "doc_company"}]'::jsonb
+     )) $$,
+  'Unit-scoped coordinator can register a vessel with responsible_office_unit_id auto-assigned from company'
+);
+
+select is(
+  (select responsible_office_unit_id from api.ships where id = _get_test_id('ship_auto_office')),
+  _unit('NGB'),
+  'api.ship_create auto-assigns responsible_office_unit_id from linked doc_company organization'
 );
 
 -- 27. Upload Quota Enforcement Across Nonterminal States (F-03)

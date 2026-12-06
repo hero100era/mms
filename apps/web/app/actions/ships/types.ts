@@ -61,7 +61,9 @@ export type ShipScheduleLookups = {
 export type ShipDetailProps = {
   role: string
   csrf: string
-  canManageSchedule: boolean
+  canSetResponsibleOffice: boolean
+  canAddCertificate: boolean
+  canAddSurveyAudit: boolean
   canRequestSurvey: boolean
   ship: ShipRow
   parties: ShipPartyRow[]
@@ -87,7 +89,6 @@ export type ShipRegistrationLookups = {
   administrationTypes: AdministrationTypeRow[]
   classificationSocieties: ClassificationSocietyRow[]
   classStatuses: ClassStatusRow[]
-  mtsUnits: OrgUnitRow[]
   officeUnits: OrgUnitRow[]
   organizations: OrganizationRow[]
 }
@@ -114,7 +115,6 @@ export type ShipRegisterFormValues = {
   port_of_registry?: string
   call_sign?: string
   mmsi_number?: string
-  responsible_mts_unit_id?: string
   responsible_office_unit_id?: string
   parties?: ShipPartyAffiliationInput[]
 }

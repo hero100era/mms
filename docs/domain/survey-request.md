@@ -41,7 +41,7 @@ erDiagram
         int gross_tonnage
         int build_year
         text status
-        uuid responsible_mts_unit_id FK
+        uuid responsible_office_unit_id FK
     }
 
     SHIP_PARTY {
@@ -102,7 +102,7 @@ erDiagram
   - `gross_tonnage integer check (gross_tonnage > 0)`: Vessel gross tonnage.
   - `build_year integer check (build_year between 1900 and 2100)`: Year of delivery.
   - `status text not null default 'in_service' check (status in ('in_service', 'laid_up', 'under_construction', 'decommissioned'))`.
-  - `responsible_mts_unit_id uuid references core.org_unit(id)`: MTS technical support centre covering the vessel.
+  - `responsible_office_unit_id uuid references core.org_unit(id)`: Responsible station or regional office managing the vessel (MTS centre coverage is derived via `core.org_unit_coverage`).
 - **`fleet.ship_party`**: Effective-dated association between a ship and an external organization (`party.organization`).
   - `party_role text not null check (party_role in ('registered_owner', 'bareboat_charterer', 'doc_company', 'ism_manager', 'isps_operator', 'commercial_operator', 'builder', 'agent', 'mlc_owner'))`.
   - `valid tstzrange not null default tstzrange(now(), null)`.

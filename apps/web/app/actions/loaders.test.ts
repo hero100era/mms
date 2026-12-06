@@ -2,7 +2,7 @@ import * as assert from 'remix/assert'
 import { describe, it } from 'remix/test'
 import { PgrstClient } from '@mms/pgrst-client'
 
-import { loadShipDetail, loadShipsList } from './ships/loaders.ts'
+import { loadShipDetail, loadShipSchedulePermissions, loadShipsList } from './ships/loaders.ts'
 import { loadSurveyDetail } from './requests/loaders.ts'
 
 function failingClient(status = 503): PgrstClient {
@@ -63,5 +63,111 @@ describe('read model loader failure semantics', () => {
       loadSurveyDetail(failingClient(), '00000000-0000-4000-8000-000000000001'),
       /dependency unavailable/,
     )
+  })
+})
+
+describe('ship schedule permission gating', () => {
+  it('denies all schedule forms immediately for non-fleet-manager roles', async () => {
+    let called = false
+    let client = new PgrstClient({
+      baseUrl: 'http://postgrest.test',
+      token: 'test-token',
+      fetch: async () => {
+        called = true
+        return new Response('[]', { status: 200 })
+      },
+    })
+
+    let perms = await loadShipSchedulePermissions(
+      client,
+      { responsible_office_unit_id: null },
+      'ext_user',
+    )
+    assert.deepEqual(perms, {
+      canSetResponsibleOffice: false,
+      canAddCertificate: false,
+      canAddSurveyAudit: false,
+    })
+    assert.equal(called, false)
+  })
+
+  it('evaluates explain_authority against responsible_office_unit_id and hides out-of-scope forms', async () => {
+    let seenUnitIds: Array<string | null> = []
+    let client = new PgrstClient({
+      baseUrl: 'http://postgrest.test',
+      token: 'test-token',
+      fetch: async (_input, init) => {
+        let body = JSON.parse(String(init?.body ?? '{}')) as {
+          p_action_code?: string
+          p_unit_id?: string | null
+        }
+        seenUnitIds.push(body.p_unit_id ?? null)
+        return new Response(
+          JSON.stringify([{ allowed: false, reason_code: 'out_of_scope' }]),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        )
+      },
+    })
+
+    let perms = await loadShipSchedulePermissions(
+      client,
+      {
+        responsible_office_unit_id: '00000000-0000-4000-8000-000000000999',
+      },
+      'int_surveyor',
+    )
+    assert.deepEqual(perms, {
+      canSetResponsibleOffice: false,
+      canAddCertificate: false,
+      canAddSurveyAudit: false,
+    })
+    assert.deepEqual(seenUnitIds, [
+      '00000000-0000-4000-8000-000000000999',
+      '00000000-0000-4000-8000-000000000999',
+      '00000000-0000-4000-8000-000000000999',
+    ])
+  })
+
+  it('requires global scope when a ship has no responsible office assigned', async () => {
+    let makeClient = (scopeType: 'unit' | 'global') =>
+      new PgrstClient({
+        baseUrl: 'http://postgrest.test',
+        token: 'test-token',
+        fetch: async (input) => {
+          let url = String(input)
+          if (url.includes('/rpc/my_assignments')) {
+            return new Response(
+              JSON.stringify([{ id: '1', db_role: 'int_surveyor', scope_type: scopeType }]),
+              { status: 200, headers: { 'Content-Type': 'application/json' } },
+            )
+          }
+          return new Response(
+            JSON.stringify([{ allowed: true, reason_code: 'ok' }]),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          )
+        },
+      })
+
+    let unitScoped = await loadShipSchedulePermissions(
+      makeClient('unit'),
+      { responsible_office_unit_id: null },
+      'int_surveyor',
+    )
+    assert.deepEqual(unitScoped, {
+      canSetResponsibleOffice: false,
+      canAddCertificate: false,
+      canAddSurveyAudit: false,
+    })
+
+    let globalScoped = await loadShipSchedulePermissions(
+      makeClient('global'),
+      { responsible_office_unit_id: null },
+      'int_surveyor',
+    )
+    assert.deepEqual(globalScoped, {
+      canSetResponsibleOffice: true,
+      canAddCertificate: true,
+      canAddSurveyAudit: true,
+    })
   })
 })

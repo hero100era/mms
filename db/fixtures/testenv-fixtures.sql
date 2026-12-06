@@ -75,30 +75,35 @@ select m.id, r.id, '00000000-0000-4000-8000-000000000001', 'fixture'
    );
 
 -- 3. Synthetic Customer Companies
-insert into party.organization (id, name, org_type, status)
-values
-  ('00000000-0000-4000-8000-0000000000a1', 'TEST ABC SHIPPING LTD', 'company', 'active'),
-  ('00000000-0000-4000-8000-0000000000b1', 'TEST XYZ MARITIME LTD', 'company', 'active')
+insert into party.organization (id, name, org_type, status, responsible_office_unit_id)
+select v.id, v.name, 'company', 'active', u.id
+from (values
+  ('00000000-0000-4000-8000-0000000000a1'::uuid, 'TEST ABC SHIPPING LTD', 'SIN'),
+  ('00000000-0000-4000-8000-0000000000b1'::uuid, 'TEST XYZ MARITIME LTD', 'SIN')
+) as v(id, name, office_code)
+join core.org_unit u on u.code = v.office_code
 on conflict (id) do update set
   name = excluded.name,
   org_type = excluded.org_type,
-  status = excluded.status;
+  status = excluded.status,
+  responsible_office_unit_id = excluded.responsible_office_unit_id;
 
 -- 4. Synthetic Vessels
-insert into fleet.ship (id, imo_number, name, type_iacs, type_mms, flag_code, status, responsible_mts_unit_id)
-select v.id, v.imo_number, v.name, v.type_iacs, v.type_mms, v.flag_code, 'in_service', m.id
+insert into fleet.ship (id, imo_number, name, type_iacs, type_mms, flag_code, status, responsible_office_unit_id)
+select v.id, v.imo_number, v.name, v.type_iacs, v.type_mms, v.flag_code, 'in_service', u.id
 from (values
-  ('00000000-0000-4000-8000-000000000a01'::uuid, '9990001', 'MV TEST ALPHA', 'BC', 'BC', 'PA'),
-  ('00000000-0000-4000-8000-000000000a02'::uuid, '9990002', 'MV TEST BRAVO', 'BC', 'BC', 'LR'),
-  ('00000000-0000-4000-8000-000000000b01'::uuid, '9990003', 'MV TEST CHARLIE', 'BC', 'BC', 'SG')
-) as v(id, imo_number, name, type_iacs, type_mms, flag_code)
-cross join (select id from core.org_unit where code = 'MTS-ASIA') m
+  ('00000000-0000-4000-8000-000000000a01'::uuid, '9990001', 'MV TEST ALPHA', 'BC', 'BC', 'PA', 'SIN'),
+  ('00000000-0000-4000-8000-000000000a02'::uuid, '9990002', 'MV TEST BRAVO', 'BC', 'BC', 'LR', 'SHA'),
+  ('00000000-0000-4000-8000-000000000b01'::uuid, '9990003', 'MV TEST CHARLIE', 'BC', 'BC', 'SG', 'SIN')
+) as v(id, imo_number, name, type_iacs, type_mms, flag_code, office_code)
+join core.org_unit u on u.code = v.office_code
 on conflict (id) do update set
   imo_number = excluded.imo_number,
   name = excluded.name,
   type_iacs = excluded.type_iacs,
   type_mms = excluded.type_mms,
-  flag_code = excluded.flag_code;
+  flag_code = excluded.flag_code,
+  responsible_office_unit_id = excluded.responsible_office_unit_id;
 
 -- Link Ships to Organizations
 insert into fleet.ship_party (id, ship_id, org_id, party_role, valid)

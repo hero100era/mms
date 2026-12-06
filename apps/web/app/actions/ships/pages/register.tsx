@@ -354,28 +354,11 @@ export function ShipRegisterPage(handle: Handle<ShipRegisterProps>) {
                   />
                 </div>
                 <div>
-                  <label htmlFor="ship-mts-unit" mix={fieldLabelStyle}>
-                    Responsible MTS Unit
-                  </label>
-                  <select id="ship-mts-unit" name="responsible_mts_unit_id" mix={inputFieldStyle}>
-                    <option value="">-- Unassigned --</option>
-                    {lookups.mtsUnits.map((unit) => (
-                      <option
-                        key={unit.id}
-                        value={unit.id}
-                        selected={values?.responsible_mts_unit_id === unit.id}
-                      >
-                        {unit.name} ({unit.code})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
                   <label htmlFor="ship-office-unit" mix={fieldLabelStyle}>
                     Responsible Office (Station / Regional Office)
                   </label>
                   <select id="ship-office-unit" name="responsible_office_unit_id" mix={inputFieldStyle}>
-                    <option value="">-- Unassigned --</option>
+                    <option value="">-- Auto from Company / Unassigned --</option>
                     {lookups.officeUnits.map((unit) => (
                       <option
                         key={unit.id}

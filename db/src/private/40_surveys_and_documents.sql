@@ -78,6 +78,40 @@ grant execute on function private.org_unit_name(uuid) to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_finance, int_sysadmin;
 
+create function private.mts_unit_for_office(p_office_unit_id uuid)
+returns uuid
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  with recursive ancestors(id, parent_id, depth) as (
+    select u.id, u.parent_id, 0
+      from core.org_unit u
+     where u.id = p_office_unit_id
+       and u.active is true
+    union all
+    select p.id, p.parent_id, a.depth + 1
+      from core.org_unit p
+      join ancestors a on p.id = a.parent_id
+     where p.active is true
+  )
+  select m.id
+    from ancestors a
+    join core.org_unit_coverage c on c.covered_unit_id = a.id
+    join core.org_unit m on m.id = c.unit_id
+   where c.valid @> now()
+     and m.unit_type = 'mts_centre'
+     and m.active is true
+   order by a.depth asc, m.code asc
+   limit 1;
+$$;
+
+revoke all on function private.mts_unit_for_office(uuid) from public;
+grant execute on function private.mts_unit_for_office(uuid) to
+  ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_finance, int_sysadmin;
+
 create function private.next_certificate_no()
 returns bigint
 language sql

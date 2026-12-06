@@ -441,6 +441,15 @@ export interface StaffAssignmentRow {
   revoked_at: string | null
 }
 
+export interface MyAssignmentRow {
+  id: string
+  db_role: string
+  scope_type: string
+  scope_unit_id: string | null
+  source: string
+  valid: string
+}
+
 export interface AssignableRoleRow {
   role_name: string
   description: string

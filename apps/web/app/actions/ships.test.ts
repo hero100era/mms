@@ -59,20 +59,20 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
     await adminPool.query(`delete from fleet.finding_comment where ship_id in ($1, $2)`, [shipAId, shipBId])
     await adminPool.query(`delete from fleet.ship_breakdown where ship_id in ($1, $2)`, [shipAId, shipBId])
     await adminPool.query(
-      `delete from fleet.ship_party where ship_id in (select id from fleet.ship where imo_number in ('9777099', '9777098')) or ship_id in ($1, $2)`,
+      `delete from fleet.ship_party where ship_id in (select id from fleet.ship where imo_number in ('9777099', '9777098', '9777097')) or ship_id in ($1, $2)`,
       [shipAId, shipBId],
     )
     await adminPool.query(
-      `delete from fleet.ship where id in ($1, $2) or imo_number in ('9777099', '9777098')`,
+      `delete from fleet.ship where id in ($1, $2) or imo_number in ('9777099', '9777098', '9777097')`,
       [shipAId, shipBId],
     )
     await adminPool.query(`delete from iam.app_user where id = any($1::uuid[])`, [testUserIds])
     await adminPool.query(`delete from party.organization where id in ($1, $2)`, [orgAId, orgBId])
 
     await adminPool.query(`
-      insert into party.organization (id, name, org_type, status) values
-        ('${orgAId}', 'ShipTest Maritime Ltd', 'company', 'active'),
-        ('${orgBId}', 'ShipTest Rival Shipping', 'company', 'active');
+      insert into party.organization (id, name, org_type, status, responsible_office_unit_id) values
+        ('${orgAId}', 'ShipTest Maritime Ltd', 'company', 'active', (select id from core.org_unit where code = 'SHA')),
+        ('${orgBId}', 'ShipTest Rival Shipping', 'company', 'active', null);
 
       insert into fleet.ship (
         id, imo_number, name, type_iacs, type_mms, flag_code, gross_tonnage, build_year, status,
@@ -187,11 +187,11 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
     await adminPool.query(`delete from fleet.finding_comment where ship_id in ($1, $2)`, [shipAId, shipBId])
     await adminPool.query(`delete from fleet.ship_breakdown where ship_id in ($1, $2)`, [shipAId, shipBId])
     await adminPool.query(
-      `delete from fleet.ship_party where ship_id in (select id from fleet.ship where imo_number in ('9777099', '9777098')) or ship_id in ($1, $2)`,
+      `delete from fleet.ship_party where ship_id in (select id from fleet.ship where imo_number in ('9777099', '9777098', '9777097')) or ship_id in ($1, $2)`,
       [shipAId, shipBId],
     )
     await adminPool.query(
-      `delete from fleet.ship where id in ($1, $2) or imo_number in ('9777099', '9777098')`,
+      `delete from fleet.ship where id in ($1, $2) or imo_number in ('9777099', '9777098', '9777097')`,
       [shipAId, shipBId],
     )
     await adminPool.query(`delete from iam.app_user where id = any($1::uuid[])`, [testUserIds])
@@ -706,6 +706,34 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
     )
     let updatedHtml = await updatedDetail.text()
     assert.ok(updatedHtml.includes('Shenzhen Station'), 'Updated responsible office displays on ship detail page')
+    assert.ok(!updatedHtml.includes('+ Add Certificate'), 'Out-of-scope surveyor must not see Add Certificate form')
+    assert.ok(!updatedHtml.includes('+ Add Survey &amp; Audit Schedule'), 'Out-of-scope surveyor must not see Add Survey & Audit Schedule form')
+    assert.ok(!updatedHtml.includes('Update Responsible Office'), 'Out-of-scope surveyor must not see Update Responsible Office editor')
+
+    let outOfScopeCertRes = await router.fetch(
+      new URL(routes.ships.addCertificate.href({ id: createdShipId }), 'http://localhost'),
+      {
+        method: 'POST',
+        headers: {
+          cookie: surveyor.cookie,
+          'content-type': 'application/x-www-form-urlencoded',
+        },
+        body: new URLSearchParams({
+          _csrf: 'csrf-' + surveyorId,
+          cert_code: 'CLS',
+          issue_date: '2026-01-15',
+        }),
+      },
+    )
+    assert.equal(outOfScopeCertRes.status, 403)
+
+    let mgrDetail = await router.fetch(
+      new URL(routes.ships.detail.href({ id: createdShipId }), 'http://localhost'),
+      { headers: { cookie: fleetMgr.cookie } },
+    )
+    let mgrHtml = await mgrDetail.text()
+    assert.ok(mgrHtml.includes('+ Add Certificate'), 'In-scope global manager sees Add Certificate form')
+    assert.ok(mgrHtml.includes('+ Add Survey &amp; Audit Schedule'), 'In-scope global manager sees Add Survey & Audit Schedule form')
 
     let extCreatedDetail = await router.fetch(
       new URL(routes.ships.detail.href({ id: createdShipId }), 'http://localhost'),
@@ -738,5 +766,41 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
     assert.equal(dupRes.status, 409)
     let dupHtml = await dupRes.text()
     assert.ok(dupHtml.includes('already registered'))
+
+    // 8. Registering a vessel without selecting responsible_office_unit_id auto-assigns from the linked company and derives MTS coverage
+    let autoOfficeBody = new URLSearchParams({
+      _csrf: 'csrf-' + surveyorId,
+      name: 'MV Auto Office ShipTest',
+      imo_number: '9777097',
+      flag_code: 'SG',
+      type_iacs: 'BC',
+      type_mms: 'BC',
+      status: 'in_service',
+      administration_type: 'C',
+    })
+    autoOfficeBody.append('party_org_id', orgAId)
+    autoOfficeBody.append('party_role', 'doc_company')
+
+    let autoOfficeRes = await router.fetch(new URL(routes.ships.create.href(), 'http://localhost'), {
+      method: 'POST',
+      headers: {
+        cookie: surveyor.cookie,
+        'content-type': 'application/x-www-form-urlencoded',
+      },
+      body: autoOfficeBody,
+    })
+    assert.equal(autoOfficeRes.status, 302)
+    let autoLoc = autoOfficeRes.headers.get('location') ?? ''
+    let autoShipId = autoLoc.split('/ships/')[1]?.split('?')[0] ?? ''
+    assert.ok(autoShipId.length > 20)
+
+    let autoDetailRes = await router.fetch(
+      new URL(routes.ships.detail.href({ id: autoShipId }), 'http://localhost'),
+      { headers: { cookie: surveyor.cookie } },
+    )
+    assert.equal(autoDetailRes.status, 200)
+    let autoDetailHtml = await autoDetailRes.text()
+    assert.ok(autoDetailHtml.includes('Shanghai Station'), 'Auto-assigns responsible office from linked company')
+    assert.ok(autoDetailHtml.includes('Asia MTS Centre'), 'Derives covering MTS centre from responsible office')
   })
 })
