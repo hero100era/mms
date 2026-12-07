@@ -428,6 +428,7 @@ describe('Card H-01: Tier-2 Audit Horizon Sealing, WORM Export & Compliance Veri
       `SELECT id::text, row_to_json(c)::text AS row_data
        FROM audit_trail.change_log c
        WHERE table_name = 'organization' AND new_row->>'name' = 'Delete Test Org'
+       ORDER BY id DESC
        LIMIT 1`,
     )
     assert.ok(rowRes.rows.length > 0)
@@ -444,6 +445,7 @@ describe('Card H-01: Tier-2 Audit Horizon Sealing, WORM Export & Compliance Veri
         pool: sealerPool,
         wormStorage,
         verifyLiveDatabase: true,
+        fromSealId: deleteSeal.sealId,
       })
 
       assert.equal(deleteReport.status, 'FAIL', 'verifier must detect deleted DB row')
@@ -494,9 +496,10 @@ describe('Card H-01: Tier-2 Audit Horizon Sealing, WORM Export & Compliance Veri
   })
 
   it('Flow 10: Tamper Test 3 — detects tampering with WORM storage blob', async () => {
-    let latestRes = await adminPool.query<{ worm_uri: string }>(
-      'SELECT worm_uri FROM audit_trail.seal ORDER BY id DESC LIMIT 1',
+    let latestRes = await adminPool.query<{ id: string; worm_uri: string }>(
+      'SELECT id::text, worm_uri FROM audit_trail.seal ORDER BY id DESC LIMIT 1',
     )
+    let latestSealId = latestRes.rows[0].id
     let wormUri = latestRes.rows[0].worm_uri
     let originalWormBytes = await wormStorage.read(wormUri)
     assert.ok(originalWormBytes)
@@ -513,6 +516,7 @@ describe('Card H-01: Tier-2 Audit Horizon Sealing, WORM Export & Compliance Veri
         pool: sealerPool,
         wormStorage,
         verifyLiveDatabase: true,
+        fromSealId: latestSealId,
       })
 
       assert.equal(wormReport.status, 'FAIL', 'verifier must detect WORM storage payload tampering')
@@ -527,6 +531,7 @@ describe('Card H-01: Tier-2 Audit Horizon Sealing, WORM Export & Compliance Veri
       pool: sealerPool,
       wormStorage,
       verifyLiveDatabase: true,
+      fromSealId: latestSealId,
     })
     assert.equal(cleanReport.status, 'PASS')
   })
@@ -598,6 +603,7 @@ describe('Card H-01: Tier-2 Audit Horizon Sealing, WORM Export & Compliance Veri
       pool: sealerPool,
       wormStorage,
       verifyLiveDatabase: true,
+      fromSealId: residualSeal.sealId,
     })
 
     assert.equal(residualReport.status, 'PASS')

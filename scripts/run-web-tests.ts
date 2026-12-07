@@ -1,8 +1,14 @@
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
+import { Client } from 'pg'
 import { runRemixTest } from 'remix/test/cli'
-import { probePostgrest } from '../db/scripts/lib.ts'
+import { parseDatabaseUrl, probePostgrest } from '../db/scripts/lib.ts'
+import {
+  isAllowedHost,
+  isDisposableDatabaseName,
+  isSafeAppEnv,
+} from '../db/scripts/testenv-safety.ts'
 import { startAcceptanceEnvironment } from './testenv-start.ts'
 import { stopPostgrestDaemon } from './testenv-stop.ts'
 
@@ -56,28 +62,30 @@ const UNIT_FILES = [
   'app/version-pins.test.ts',
 ]
 
+// Ordered slowest-first (LPT scheduling) so long DB/HTTP suites start immediately
+// and fast unit suites backfill the tail of Phase 1.
 const DB_PARALLEL_FILES = [
   // Disjoint-entity DB/HTTP tests
-  'app/actions/controller.test.ts',
-  'app/actions/dev-login.test.ts',
-  'app/actions/health-route.test.ts',
-  'app/actions/jwks.test.ts',
-  'app/actions/proposals.test.ts',
-  'app/actions/r4-2-response.test.ts',
-  'app/actions/r4-3-body-limits.test.ts',
-  'app/actions/r5-3-admin-controls.test.ts',
-  'app/actions/r6-sod.test.ts',
-  'app/actions/ships.test.ts',
-  'app/actions/step-up-throttle.test.ts',
-  'app/actions/step-up.test.ts',
   'app/actions/survey.test.ts',
+  'app/actions/ships.test.ts',
   'app/actions/uploads.test.ts',
+  'app/db/freeze-lifecycle.test.ts',
+  'app/actions/r5-3-admin-controls.test.ts',
+  'app/actions/r4-2-response.test.ts',
+  'app/actions/controller.test.ts',
+  'app/actions/step-up.test.ts',
+  'app/actions/r6-sod.test.ts',
+  'app/actions/dev-login.test.ts',
+  'app/actions/proposals.test.ts',
+  'app/actions/r4-3-body-limits.test.ts',
   'app/actions/workflow-concurrency.test.ts',
   'app/auth/session-storage.test.ts',
-  'app/db/freeze-lifecycle.test.ts',
-  'app/jobs/break-glass-alerts.test.ts',
-  'app/middleware/require-break-glass.test.ts',
   'app/middleware/security-headers.test.ts',
+  'app/actions/jwks.test.ts',
+  'app/actions/health-route.test.ts',
+  'app/middleware/require-break-glass.test.ts',
+  'app/jobs/break-glass-alerts.test.ts',
+  'app/actions/step-up-throttle.test.ts',
 ]
 
 /**
@@ -115,7 +123,7 @@ const QUIESCENT_AUDIT_FILES = [
   'app/audit_trail/verifier.test.ts',
 ]
 
-const PARALLEL_SAFE_FILES = [...UNIT_FILES, ...DB_PARALLEL_FILES]
+const PARALLEL_SAFE_FILES = [...DB_PARALLEL_FILES, ...UNIT_FILES]
 const ALL_SERIAL_LANE_FILES = Object.values(SERIAL_LANES).flat()
 const CATEGORIZED_FILES = new Set([
   ...PARALLEL_SAFE_FILES,
@@ -198,6 +206,47 @@ async function ensurePostgrestForTests(): Promise<() => void> {
   }
 }
 
+/**
+ * Clears accumulated audit_trail rows in a disposable local test database before
+ * Phase 3 so genesis sealing and live-DB verification in retention/sealer tests
+ * operate on a bounded horizon rather than tens of thousands of stale rows from
+ * earlier phases and previous test runs.
+ */
+async function resetAuditTrailForPhase3(): Promise<void> {
+  let dbUrl = process.env.MMS_TEST_DATABASE_URL ?? process.env.DATABASE_URL
+  if (!dbUrl || !isSafeAppEnv(process.env.APP_ENV)) return
+
+  let parts = parseDatabaseUrl(dbUrl)
+  if (!isAllowedHost(parts.host) || !isDisposableDatabaseName(parts.database)) {
+    return
+  }
+
+  let client = new Client({ connectionString: dbUrl })
+  await client.connect()
+  try {
+    await client.query('BEGIN')
+    await client.query('ALTER TABLE audit_trail.reconciliation_discrepancy DISABLE TRIGGER reconciliation_discrepancy_no_truncate')
+    await client.query('ALTER TABLE audit_trail.seal_verification DISABLE TRIGGER seal_verification_no_truncate')
+    await client.query('ALTER TABLE audit_trail.seal DISABLE TRIGGER seal_no_truncate')
+    await client.query('ALTER TABLE audit_trail.change_log DISABLE TRIGGER change_log_no_truncate')
+    await client.query('ALTER TABLE audit_trail.event DISABLE TRIGGER event_no_truncate')
+    await client.query(
+      'TRUNCATE TABLE audit_trail.reconciliation_discrepancy, audit_trail.seal_verification, audit_trail.seal, audit_trail.change_log, audit_trail.event',
+    )
+    await client.query('ALTER TABLE audit_trail.event ENABLE TRIGGER event_no_truncate')
+    await client.query('ALTER TABLE audit_trail.change_log ENABLE TRIGGER change_log_no_truncate')
+    await client.query('ALTER TABLE audit_trail.seal ENABLE TRIGGER seal_no_truncate')
+    await client.query('ALTER TABLE audit_trail.seal_verification ENABLE TRIGGER seal_verification_no_truncate')
+    await client.query('ALTER TABLE audit_trail.reconciliation_discrepancy ENABLE TRIGGER reconciliation_discrepancy_no_truncate')
+    await client.query('COMMIT')
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {})
+    throw err
+  } finally {
+    await client.end().catch(() => {})
+  }
+}
+
 if (customFiles) {
   let needsDb = customFiles.some((file) => !UNIT_FILE_SET.has(file.replace(/^\.\//, '')))
   let cleanup = needsDb ? await ensurePostgrestForTests() : () => {}
@@ -247,6 +296,8 @@ try {
       }),
     ),
   )
+
+  await resetAuditTrailForPhase3()
 
   let uncategorized = findUncategorizedTestFiles(path.join(webDir, 'app'), 'app')
   let quiescentFiles = [...QUIESCENT_AUDIT_FILES, ...uncategorized]
