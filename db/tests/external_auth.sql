@@ -1,7 +1,7 @@
 begin;
 set search_path = extensions, public;
 
-select plan(33);
+select plan(36);
 \i db/fixtures/org.sql
 
 -- Users
@@ -298,6 +298,67 @@ select is(
 select is(
   auth.is_throttled('ext5@example.com', '203.0.113.209'::inet),
   false, 'an account with no failures is not locked from a fresh address'
+);
+
+
+-- 12. B1-1: external user cannot self-issue an invite token; regional coordinator can invite descendant-office org member
+do $$
+declare
+  v_ext_id uuid := 'a0000000-0000-4000-8000-000000000091';
+  v_coord_id uuid := 'a0000000-0000-4000-8000-000000000092';
+  v_org_id uuid := 'a0000000-0000-4000-8000-000000000093';
+  v_ext_sid uuid := 'a0000000-0000-4000-8000-000000000094';
+  v_coord_sid uuid := 'a0000000-0000-4000-8000-000000000095';
+  v_ro_id uuid;
+  v_sha_id uuid;
+begin
+  select id into v_ro_id from core.org_unit where code = 'CN-EAST-RO';
+  select id into v_sha_id from core.org_unit where code = 'SHA';
+
+  insert into party.organization (id, name, org_type, responsible_office_unit_id)
+  values (v_org_id, 'Descendant Scope Test Org', 'company', v_sha_id)
+  on conflict (id) do update set responsible_office_unit_id = excluded.responsible_office_unit_id;
+
+  insert into iam.app_user (id, kind, email, display_name, status, entra_tenant_id, entra_object_id)
+  values
+    (v_ext_id, 'external', 'b1_ext@example.com', 'B1 Ext', 'active', null, null),
+    (v_coord_id, 'internal', 'b1_coord@example.com', 'B1 Coord', 'active', 'a0000000-0000-4000-8000-000000000098', 'a0000000-0000-4000-8000-000000000099')
+  on conflict (id) do nothing;
+
+  insert into iam.org_membership (user_id, org_id, member_role, valid, granted_by)
+  values (v_ext_id, v_org_id, 'requester', tstzrange(now() - interval '1 day', null), v_coord_id)
+  on conflict do nothing;
+
+  insert into iam.role_assignment (user_id, db_role, scope_type, scope_unit_id, source, valid, granted_by, grant_reason)
+  values (v_coord_id, 'int_coordinator', 'unit', v_ro_id, 'manual', tstzrange(now() - interval '1 day', null), 'e0000000-0000-0000-0000-000000000005'::uuid, 'Regional scope test')
+  on conflict do nothing;
+
+  insert into iam.session (id, user_id, user_kind, active_role, auth_method, expires_at, idle_expires_at)
+  values
+    (v_ext_sid, v_ext_id, 'external', 'ext_user', 'pwd', now() + interval '1 hour', now() + interval '1 hour'),
+    (v_coord_sid, v_coord_id, 'internal', 'int_coordinator', 'entra', now() + interval '1 hour', now() + interval '1 hour')
+  on conflict (id) do nothing;
+end;
+$$;
+
+select throws_ok(
+  $$ select auth.token_issue(
+       'a0000000-0000-4000-8000-000000000091',
+       'invite',
+       'a0000000-0000-4000-8000-000000000094'
+     ) $$,
+  '42501',
+  'insufficient_authority',
+  'B1-1: external user cannot self-issue an invite token'
+);
+
+select lives_ok(
+  $$ select auth.token_issue(
+       'a0000000-0000-4000-8000-000000000091',
+       'invite',
+       'a0000000-0000-4000-8000-000000000095'
+     ) $$,
+  'Regional coordinator can issue invite for external user under descendant station office'
 );
 
 select * from finish();

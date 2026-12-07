@@ -1,7 +1,7 @@
 begin;
 set search_path = extensions, public;
 
-select plan(59);
+select plan(60);
 
 select has_table('audit_trail', 'change_log', 'audit_trail.change_log exists');
 select has_table('audit_trail', 'event', 'audit_trail.event exists');
@@ -380,6 +380,16 @@ select is(
   (select count(*) from audit_trail.event where event_type = 'audit_trail.retention.purged' and detail->>'run_id' = (select max(id)::text from audit_trail.retention_purge_run)),
   1::bigint,
   'audit_trail.retention.purged event was emitted for this purge run'
+);
+
+
+select is(
+  (select count(*) from pg_policies
+    where schemaname = 'audit_trail'
+      and tablename = 'crypto_shred_key'
+      and policyname = 'crypto_shred_key_update'),
+  0::bigint,
+  'crypto_shred_key_update RLS policy is absent so direct UPDATE is blocked for non-owner roles'
 );
 
 select * from finish();

@@ -11,7 +11,10 @@ values
   ('core', 'org_unit', 'unit_type', 'org.unit.*', 'Organisation unit structural type'),
   ('core', 'org_unit', 'parent_id', 'org.unit.*', 'Organisation unit hierarchy parent'),
   ('core', 'document_version', 'storage_path', 'core.document.*', 'Document version storage path and quarantine status'),
-  ('fleet', 'ship', 'status', 'fleet.ship.*', 'Commercial vessel service status')
+  ('fleet', 'ship', 'status', 'fleet.ship.*', 'Commercial vessel service status'),
+  ('fleet', 'ship', 'classed_by', 'fleet.ship.*', 'Vessel primary classification society'),
+  ('fleet', 'ship', 'previous_society', 'fleet.ship.*', 'Vessel previous classification society'),
+  ('fleet', 'ship', 'dual_class', 'fleet.ship.*', 'Vessel dual classification society')
 on conflict (schema_name, table_name, column_name) do update
   set regulated_event_type = excluded.regulated_event_type,
       description = excluded.description;

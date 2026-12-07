@@ -1,7 +1,7 @@
 begin;
 set search_path = extensions, public;
 
-select plan(164);
+select plan(165);
 
 \i db/fixtures/org.sql
 delete from survey.survey_request;
@@ -1985,6 +1985,44 @@ select throws_ok(
   null,
   'survey.survey_request CHECK constraint caps additional_emails at 20'
 );
+
+
+-- 29. api.document_create_version rejects finalizing upload with NULL sha256/byte_size/mime_type
+insert into core.upload (
+  id, entity_type, entity_id, doc_type, file_name,
+  quarantine_path, upload_state, expires_at, created_by
+) values (
+  'f9000000-0000-4000-8000-000000000099',
+  'survey_request',
+  _get_test_id('req_notify'),
+  'general_arrangement',
+  'null-meta.pdf',
+  'quarantine/f9000000-0000-4000-8000-000000000099/null-meta.pdf',
+  'finalizing',
+  clock_timestamp() + interval '1 hour',
+  'c0000000-0000-0000-0000-000000000031'
+);
+
+select _set_context('c0000000-0000-0000-0000-000000000031', 'ext_user');
+set local role ext_user;
+select throws_ok(
+  $$ select api.document_create_version(
+       'survey_request',
+       _get_test_id('req_notify'),
+       'general_arrangement',
+       'Null metadata upload test',
+       'null-meta.pdf',
+       'application/pdf',
+       1024,
+       decode(repeat('ab', 32), 'hex'),
+       'quarantine/f9000000-0000-4000-8000-000000000099/null-meta.pdf',
+       'f9000000-0000-4000-8000-000000000099'
+     ) $$,
+  '22023',
+  'upload_metadata_mismatch',
+  'api.document_create_version fails closed when finalizing upload metadata is NULL'
+);
+reset role;
 
 select * from finish();
 rollback;
