@@ -172,6 +172,108 @@ describe('Phase R7.4: Audit Reconciliation, Verification & WORM Protection', () 
     assert.match(alerts[0].message, /checked 0 changes and 0 events/)
   })
 
+  test('3b. reconcileAuditEvents paginates change_log via keyset cursor across multiple batches (B4-3)', async () => {
+    let changePagesRequested = 0
+    let eventBatchSizes: number[] = []
+    let page1 = Array.from({ length: 2000 }, (_, i) => ({
+      id: String(i + 1),
+      tx_id: '500',
+      occurred_at: new Date().toISOString(),
+      schema_name: 'iam',
+      table_name: 'role_assignment',
+      op: 'U',
+      row_id: null,
+      old_row: { revoked_at: null },
+      new_row: { revoked_at: '2026-01-01T00:00:00Z' },
+      changed_cols: ['revoked_at'],
+      actor_id: null,
+      db_role: 'int_sysadmin',
+      source: 'api',
+      reason: 'test',
+    }))
+    let page2 = [
+      {
+        id: '2001',
+        tx_id: '501',
+        occurred_at: new Date().toISOString(),
+        schema_name: 'iam',
+        table_name: 'role_assignment',
+        op: 'U',
+        row_id: null,
+        old_row: { revoked_at: null },
+        new_row: { revoked_at: '2026-01-01T00:00:00Z' },
+        changed_cols: ['revoked_at'],
+        actor_id: null,
+        db_role: 'int_sysadmin',
+        source: 'api',
+        reason: 'test',
+      },
+    ]
+
+    let mockPool: any = {
+      connect: async () => ({
+        query: async (sql: string, params?: unknown[]) => {
+          if (sql.includes('pg_try_advisory_lock')) return { rows: [{ locked: true }] }
+          if (sql.includes('pg_advisory_unlock')) return { rows: [{ unlocked: true }] }
+          if (sql.includes('FROM audit_trail.controlled_column')) {
+            return {
+              rows: [
+                {
+                  schema_name: 'iam',
+                  table_name: 'role_assignment',
+                  column_name: 'revoked_at',
+                  regulated_event_type: 'iam.role.revoked',
+                },
+              ],
+            }
+          }
+          if (sql.includes('FROM audit_trail.change_log')) {
+            changePagesRequested++
+            if (changePagesRequested === 1) return { rows: page1 }
+            // Second page must pass keyset cursor ('500', '2000')
+            assert.equal(params?.[2], '500')
+            assert.equal(params?.[3], '2000')
+            return { rows: page2 }
+          }
+          if (sql.includes('FROM audit_trail.event')) {
+            let txIds = (params?.[0] as string[]) ?? []
+            eventBatchSizes.push(txIds.length)
+            return {
+              rows: txIds.map((txId) => ({
+                id: `evt-${txId}`,
+                tx_id: txId,
+                event_type: 'iam.role.revoked',
+                outcome: 'success',
+                actor_id: null,
+                subject_type: 'role_assignment',
+                subject_id: null,
+                reason: 'test',
+              })),
+            }
+          }
+          if (sql.includes('INSERT INTO audit_trail.reconciliation_run')) {
+            return { rows: [{ id: 'mock-paginated-run' }] }
+          }
+          return { rows: [] }
+        },
+        release: () => {},
+      }),
+    }
+
+    let report = await reconcileAuditEvents({
+      pool: mockPool,
+      alerter,
+      windowStart: new Date(Date.now() - 3600 * 1000),
+      windowEnd: new Date(),
+    })
+
+    assert.equal(changePagesRequested, 2)
+    assert.deepEqual(eventBatchSizes, [1, 1])
+    assert.equal(report.status, 'clean')
+    assert.equal(report.checkedChangeCount, 2001)
+    assert.equal(report.checkedEventCount, 2)
+  })
+
   test('4. verifyAuditSeals detects hash mismatch and missing WORM blobs', async () => {
     let wormStorage = new MemoryWormStorage()
     let sealId = '2'

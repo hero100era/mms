@@ -2,6 +2,8 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { isIP } from 'node:net'
 import { createContextKey } from 'remix/router'
 
+import { isProductionEnv } from '../env.ts'
+
 export let RequestIdKey = createContextKey<string>()
 export let ClientIpKey = createContextKey<string>()
 export let TraceparentKey = createContextKey<string>()
@@ -120,7 +122,7 @@ export function requestContext() {
     // headers are mutable; we deliberately do NOT rebuild the Request, which
     // would consume/tee the body before the formData middleware reads it.
     for (let name of OWNED_HEADERS) context.request.headers.delete(name)
-    if (process.env.NODE_ENV !== 'test') {
+    if (isProductionEnv() || process.env.NODE_ENV !== 'test') {
       context.request.headers.delete('x-test-clock')
     }
     context.request.headers.set('X-Request-Id', requestId)

@@ -418,11 +418,6 @@ create policy crypto_shred_key_insert on audit_trail.crypto_shred_key
   for insert to audit_sealer, worker, int_sysadmin
   with check (true);
 
-create policy crypto_shred_key_update on audit_trail.crypto_shred_key
-  for update to audit_sealer, worker, int_sysadmin
-  using (true)
-  with check (true);
-
 create policy retention_purge_run_read on audit_trail.retention_purge_run
   for select to int_compliance, int_sysadmin, audit_sealer, worker
   using (true);

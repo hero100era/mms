@@ -45,8 +45,10 @@ export async function loadShipsList(
   // Filtering belongs in PostgREST: reading every vessel into the web tier to discard
   // most of them makes the page linearly more expensive as the fleet grows, and an
   // unbounded select can exceed the body limit before the browser sees a row.
+  // R-07: append unique `id.asc` tie-breaker so pagination is deterministic across
+  // ships sharing the same name.
   let params: Record<string, string> = {
-    order: 'name.asc',
+    order: 'name.asc,id.asc',
     limit: String(filters.limit),
     offset: String(filters.offset),
   }
@@ -205,6 +207,8 @@ export async function loadShipDetailViewData(
 }
 
 export async function loadShipRegistrationLookups(client: PgrstClient) {
+  // R-05: global immutable reference catalogs share the TTL single-flight cache;
+  // mutable / RLS-scoped datasets (org_units, organizations) are always fetched fresh.
   let [
     flags,
     vesselTypesIacs,
@@ -216,13 +220,13 @@ export async function loadShipRegistrationLookups(client: PgrstClient) {
     officeUnits,
     organizations,
   ] = await Promise.all([
-    client.select('flags', { order: 'fullname.asc,code.asc' }),
-    client.select('vessel_types_iacs', { order: 'code.asc' }),
-    client.select('vessel_types_mms', { order: 'code.asc' }),
-    client.select('ship_statuses', { order: 'code.asc' }),
-    client.select('administration_types', { order: 'code.asc' }),
-    client.select('classification_societies', { order: 'name.asc,code.asc' }),
-    client.select('class_statuses', { order: 'code.asc' }),
+    getCachedCatalog('flags', () => client.select('flags', { order: 'fullname.asc,code.asc' })),
+    getCachedCatalog('vessel_types_iacs', () => client.select('vessel_types_iacs', { order: 'code.asc' })),
+    getCachedCatalog('vessel_types_mms', () => client.select('vessel_types_mms', { order: 'code.asc' })),
+    getCachedCatalog('ship_statuses', () => client.select('ship_statuses', { order: 'code.asc' })),
+    getCachedCatalog('administration_types', () => client.select('administration_types', { order: 'code.asc' })),
+    getCachedCatalog('classification_societies', () => client.select('classification_societies', { order: 'name.asc,code.asc' })),
+    getCachedCatalog('class_statuses', () => client.select('class_statuses', { order: 'code.asc' })),
     loadShipOfficeUnits(client),
     client.select('organizations', { status: 'eq.active', order: 'name.asc' }),
   ])

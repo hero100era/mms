@@ -154,9 +154,12 @@ begin
     if not found then
       raise exception 'upload_not_found_or_invalid_state' using errcode = '42501';
     end if;
-    if (v_upload.sha256 is not null and v_upload.sha256 <> p_sha256)
-       or (v_upload.byte_size is not null and v_upload.byte_size <> p_byte_size)
-       or (v_upload.mime_type is not null and v_upload.mime_type <> p_mime_type) then
+    if v_upload.sha256 is null
+       or v_upload.byte_size is null
+       or v_upload.mime_type is null
+       or v_upload.sha256 <> p_sha256
+       or v_upload.byte_size <> p_byte_size
+       or v_upload.mime_type <> p_mime_type then
       raise exception 'upload_metadata_mismatch' using errcode = '22023';
     end if;
   elsif not private.is_worker() then

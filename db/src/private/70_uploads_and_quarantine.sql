@@ -52,7 +52,13 @@ begin
   -- state the current claimant is working from. The fencing token
   -- (p_expected_attempts) catches the case where another worker already
   -- reclaimed the row and extended the lease deadline.
-  if private.is_worker() and v_version.scan_status <> 'scanning' then
+  if private.is_worker()
+     and v_version.scan_status <> 'scanning'
+     and not (
+       p_status = 'error'
+       and v_version.scan_status = 'pending'
+       and not (v_version.storage_path like 'quarantine/%')
+     ) then
     raise exception 'scan_claim_required' using errcode = '22023';
   end if;
   if p_expected_attempts is not null and v_version.scan_attempts <> p_expected_attempts then

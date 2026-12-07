@@ -151,4 +151,24 @@ describe('requestContext', () => {
       process.env.NODE_ENV = originalEnv
     }
   })
+
+  it('strips x-test-clock when APP_ENV is production even if NODE_ENV is test', async () => {
+    let originalNodeEnv = process.env.NODE_ENV
+    let originalAppEnv = process.env.APP_ENV
+    try {
+      process.env.NODE_ENV = 'test'
+      process.env.APP_ENV = 'production'
+      let { context, request } = makeContext({
+        'x-test-clock': '2026-01-01T00:00:00Z',
+      })
+      await requestContext()(context, async () => new Response('ok'))
+      assert.equal(request.headers.get('x-test-clock'), null)
+      assert.equal(context.headers.get('x-test-clock'), null)
+    } finally {
+      if (originalNodeEnv === undefined) delete process.env.NODE_ENV
+      else process.env.NODE_ENV = originalNodeEnv
+      if (originalAppEnv === undefined) delete process.env.APP_ENV
+      else process.env.APP_ENV = originalAppEnv
+    }
+  })
 })

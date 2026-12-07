@@ -163,74 +163,81 @@ export async function reconcileAuditEvents(
       colMap.set(col.column_name, col.regulated_event_type)
     }
 
-    // 2. Fetch change_log rows within window or horizon (including DELETE operations)
-    let changeSql = `
-      SELECT c.id::text, c.tx_id::text, c.occurred_at::text, c.schema_name, c.table_name, c.op,
-             c.row_id::text, c.old_row, c.new_row, c.changed_cols, c.actor_id::text, c.db_role, c.source, c.reason
-      FROM audit_trail.change_log c
-      WHERE c.op IN ('I', 'U', 'D')
-    `
-    let queryParams: unknown[] = []
+    // 2. Fetch change_log rows within window or horizon using bounded keyset
+    // pagination inside a single REPEATABLE READ READ ONLY snapshot (B4-3).
+    const RECONCILE_BATCH_SIZE = 2000
+    let baseWhere = `WHERE c.op IN ('I', 'U', 'D')`
+    let baseParams: unknown[] = []
     if (fromXid && toXid) {
-      changeSql += ` AND c.tx_id >= $1::xid8 AND c.tx_id < $2::xid8`
-      queryParams.push(fromXid, toXid)
+      baseWhere += ` AND c.tx_id >= $1::xid8 AND c.tx_id < $2::xid8`
+      baseParams.push(fromXid, toXid)
     } else {
-      changeSql += ` AND c.occurred_at >= $1 AND c.occurred_at <= $2`
-      queryParams.push(windowStart.toISOString(), windowEnd.toISOString())
-    }
-    changeSql += ` ORDER BY c.tx_id, c.id`
-
-    await client.query('BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
-    let changes: ChangeLogRow[]
-    let eventRes: { rows: EventRow[] }
-    try {
-      let changeRes = await client.query<ChangeLogRow>(changeSql, queryParams)
-      changes = changeRes.rows
-      let txIds = Array.from(new Set(changes.map((c) => c.tx_id)))
-      eventRes = txIds.length > 0
-        ? await client.query<EventRow>(
-            `SELECT id::text, tx_id::text, event_type, outcome, actor_id::text,
-                    subject_type, subject_id::text, reason
-             FROM audit_trail.event
-             WHERE tx_id = ANY($1::xid8[])`,
-            [txIds],
-          )
-        : { rows: [] as EventRow[] }
-      await client.query('COMMIT')
-    } catch (readErr) {
-      await client.query('ROLLBACK').catch(() => {})
-      throw readErr
-    }
-
-    if (changes.length === 0 && (options.alertOnZeroRecords ?? false)) {
-      await alerter.emit(
-        'ZERO_RECORD_ANOMALY',
-        'WARNING',
-        'AuditReconciler',
-        `Audit reconciliation checked 0 changes and 0 events across window ${windowStart.toISOString()} .. ${windowEnd.toISOString()}.`,
-        { windowStart: windowStart.toISOString(), windowEnd: windowEnd.toISOString() },
-      )
-    }
-
-    // (eventRes fetched atomically inside the REPEATABLE READ READ ONLY snapshot above)
-
-    // Map: tx_id -> EventRow[]
-    let eventMap = new Map<string, EventRow[]>()
-    for (let evt of eventRes.rows) {
-      let list = eventMap.get(evt.tx_id)
-      if (!list) {
-        list = []
-        eventMap.set(evt.tx_id, list)
-      }
-      list.push(evt)
+      baseWhere += ` AND c.occurred_at >= $1 AND c.occurred_at <= $2`
+      baseParams.push(windowStart.toISOString(), windowEnd.toISOString())
     }
 
     let discrepancies: DiscrepancyRecord[] = []
     let seenDiscrepancyKeys = new Set<string>()
+    let seenEventIds = new Set<string>()
+    let totalChangeCount = 0
     let checkedChangeCount = 0
 
-    // 3. Cross-reference changes against controlled columns and events
-    for (let change of changes) {
+    await client.query('BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+    try {
+      let lastTxId: string | null = null
+      let lastChangeId: string | null = null
+
+      while (true) {
+        let cursorClause = ''
+        let pageParams: unknown[] = [...baseParams]
+        if (lastTxId !== null && lastChangeId !== null) {
+          cursorClause = ` AND (c.tx_id > $3::xid8 OR (c.tx_id = $3::xid8 AND c.id > $4::bigint))`
+          pageParams.push(lastTxId, lastChangeId)
+        }
+        let limitParamIndex = pageParams.length + 1
+        pageParams.push(RECONCILE_BATCH_SIZE)
+
+        let pageSql = `
+          SELECT c.id::text, c.tx_id::text, c.occurred_at::text, c.schema_name, c.table_name, c.op,
+                 c.row_id::text, c.old_row, c.new_row, c.changed_cols, c.actor_id::text, c.db_role, c.source, c.reason
+          FROM audit_trail.change_log c
+          ${baseWhere}${cursorClause}
+          ORDER BY c.tx_id, c.id
+          LIMIT $${limitParamIndex}
+        `
+        let changeRes = await client.query<ChangeLogRow>(pageSql, pageParams)
+        let batch = changeRes.rows
+        if (batch.length === 0) break
+
+        totalChangeCount += batch.length
+        let lastRow = batch[batch.length - 1]
+        lastTxId = lastRow.tx_id
+        lastChangeId = lastRow.id
+
+        let txIds = Array.from(new Set(batch.map((c) => c.tx_id)))
+        let batchEventRes = txIds.length > 0
+          ? await client.query<EventRow>(
+              `SELECT id::text, tx_id::text, event_type, outcome, actor_id::text,
+                      subject_type, subject_id::text, reason
+               FROM audit_trail.event
+               WHERE tx_id = ANY($1::xid8[])`,
+              [txIds],
+            )
+          : { rows: [] as EventRow[] }
+
+        let eventMap = new Map<string, EventRow[]>()
+        for (let evt of batchEventRes.rows) {
+          seenEventIds.add(evt.id)
+          let list = eventMap.get(evt.tx_id)
+          if (!list) {
+            list = []
+            eventMap.set(evt.tx_id, list)
+          }
+          list.push(evt)
+        }
+
+        // 3. Cross-reference batch changes against controlled columns and events
+        for (let change of batch) {
       let tableKey = `${change.schema_name}.${change.table_name}`
       let tableControlled = controlledMap.get(tableKey)
       if (!tableControlled) continue
@@ -370,8 +377,27 @@ export async function reconcileAuditEvents(
           }
         }
       }
+        }
+
+        if (batch.length < RECONCILE_BATCH_SIZE) break
+      }
+      await client.query('COMMIT')
+    } catch (readErr) {
+      await client.query('ROLLBACK').catch(() => {})
+      throw readErr
     }
 
+    if (totalChangeCount === 0 && (options.alertOnZeroRecords ?? false)) {
+      await alerter.emit(
+        'ZERO_RECORD_ANOMALY',
+        'WARNING',
+        'AuditReconciler',
+        `Audit reconciliation checked 0 changes and 0 events across window ${windowStart.toISOString()} .. ${windowEnd.toISOString()}.`,
+        { windowStart: windowStart.toISOString(), windowEnd: windowEnd.toISOString() },
+      )
+    }
+
+    let checkedEventCount = seenEventIds.size
     let status: 'clean' | 'discrepancies_found' =
       discrepancies.length === 0 ? 'clean' : 'discrepancies_found'
 
@@ -391,7 +417,7 @@ export async function reconcileAuditEvents(
           fromXid ?? null,
           toXid ?? null,
           checkedChangeCount,
-          eventRes.rows.length,
+          checkedEventCount,
           discrepancies.length,
           status,
           JSON.stringify({ controlled_column_count: controlledColumns.length }),
@@ -440,7 +466,7 @@ export async function reconcileAuditEvents(
     } else {
       log('info', 'audit_reconciliation_clean', {
         checkedChangeCount,
-        eventCount: eventRes.rows.length,
+        eventCount: checkedEventCount,
         runId,
       })
     }
@@ -453,7 +479,7 @@ export async function reconcileAuditEvents(
       fromXid,
       toXid,
       checkedChangeCount,
-      checkedEventCount: eventRes.rows.length,
+      checkedEventCount,
       discrepancyCount: discrepancies.length,
       status,
       discrepancies,

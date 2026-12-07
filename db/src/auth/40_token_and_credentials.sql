@@ -44,6 +44,10 @@ begin
   if not found or v_target.status = 'deactivated' then
     raise exception 'user_not_found' using errcode = '42501';
   end if;
+  -- B1-1: invite tokens may only be issued by coordinators or sysadmins (never self-issued).
+  if p_purpose = 'invite' and v_actor_role not in ('int_coordinator', 'int_sysadmin') then
+    raise exception 'insufficient_authority' using errcode = '42501';
+  end if;
   if v_actor <> p_target_user and v_actor_role not in ('int_coordinator', 'int_sysadmin') then
     raise exception 'insufficient_authority' using errcode = '42501';
   end if;
@@ -67,10 +71,27 @@ begin
            and a.db_role = 'int_coordinator'
            and a.revoked_at is null
            and a.valid @> now()
-           and a.scope_unit_id = o.responsible_office_unit_id
          where m.user_id = p_target_user
            and m.revoked_at is null
            and m.valid @> now()
+           and o.responsible_office_unit_id is not null
+           and (
+             a.scope_unit_id = o.responsible_office_unit_id
+             or o.responsible_office_unit_id in (
+               select d.id
+                 from core.org_unit_descendants(array[a.scope_unit_id]) d
+             )
+             or exists (
+               select 1
+                 from core.org_unit_coverage c
+                where c.unit_id = a.scope_unit_id
+                  and c.valid @> now()
+                  and o.responsible_office_unit_id in (
+                    select d.id
+                      from core.org_unit_descendants(array[c.covered_unit_id]) d
+                  )
+             )
+           )
       )
     ) then
       raise exception 'out_of_scope' using errcode = '42501';
