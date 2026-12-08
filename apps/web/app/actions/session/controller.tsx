@@ -2,7 +2,7 @@ import { createController } from 'remix/router'
 import { routes } from '../../routes.ts'
 import { getCsrfToken } from 'remix/middleware/csrf'
 import { redirect } from 'remix/response/redirect'
-import { getAuth, getSession, render, requireAuth, forbiddenResponse } from '../context.ts'
+import { getAuth, getPgrst, getSession, render, requireAuth, forbiddenResponse } from '../context.ts'
 import { entraConfigured, entraLogoutUrl, getAppBaseUrl } from '../../auth/entra.ts'
 import { googleConfigured } from '../../auth/google.ts'
 import { dummyVerifyPassword, hashPassword, validatePassword, verifyPassword, validateToken } from '../../auth/password.ts'
@@ -234,8 +234,18 @@ export default createController(routes.session, {
       let auth = requireAuth(context)
       let session = getSession(context)
       let identities: any[] = []
+      let contact: any = null
+      let flags: any[] = []
       if (auth.kind === 'external') {
-        identities = await userIdentities(session.id)
+        let client = getPgrst(context)
+        let [idRows, contactRows, flagRows] = await Promise.all([
+          userIdentities(session.id),
+          client.rpc('my_contact', {}),
+          client.select('flags', { order: 'fullname.asc' }),
+        ])
+        identities = idRows
+        contact = contactRows?.[0] ?? null
+        flags = flagRows ?? []
       }
       let sessions = await userSessions(session.id)
       let success = context.url.searchParams.get('success')
@@ -245,6 +255,8 @@ export default createController(routes.session, {
           ? 'Account linked successfully.'
           : success === 'unlinked'
           ? 'Account unlinked successfully.'
+          : success === 'contact_updated'
+          ? 'Contact information updated successfully.'
           : success === 'session_revoked'
           ? 'Session revoked successfully.'
           : success === 'all_sessions_revoked'
@@ -253,6 +265,8 @@ export default createController(routes.session, {
       let errMsg =
         errorParam === 'sessions_revoke_failed'
           ? 'Failed to revoke other sessions.'
+          : errorParam === 'contact_update_failed'
+          ? 'Failed to update contact information.'
           : undefined
       return render(
         context,
@@ -264,10 +278,58 @@ export default createController(routes.session, {
           kind={auth.kind}
           identities={identities}
           sessions={sessions}
+          contact={contact}
+          flags={flags}
           message={msg}
           error={errMsg}
         />,
       )
+    },
+    async profileContact(context) {
+      let auth = requireAuth(context)
+      if (auth.kind !== 'external') {
+        return forbiddenResponse(context, 'External account required')
+      }
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+      try {
+        let displayName = optionalText(form, 'display_name', 100)
+        let preferredLocale = optionalText(form, 'preferred_locale', 10) ?? 'en'
+        let salutation = optionalText(form, 'salutation', 30)
+        let mobilePhone = optionalText(form, 'mobile_phone', 40)
+        let alternatePhone = optionalText(form, 'alternate_phone', 40)
+        let timezone = optionalText(form, 'timezone', 64) ?? 'UTC'
+        let line1 = optionalText(form, 'mailing_address_line_1', 200)
+        let line2 = optionalText(form, 'mailing_address_line_2', 200)
+        let city = optionalText(form, 'mailing_city', 120)
+        let state = optionalText(form, 'mailing_state_province', 120)
+        let postal = optionalText(form, 'mailing_postal_code', 40)
+        let country = optionalText(form, 'mailing_country_code', 3)?.toUpperCase() ?? null
+
+        await client.rpc('my_contact_update', {
+          p_display_name: displayName,
+          p_preferred_locale: preferredLocale,
+          p_salutation: salutation,
+          p_mobile_phone: mobilePhone,
+          p_alternate_phone: alternatePhone,
+          p_timezone: timezone,
+          p_mailing_address_line_1: line1,
+          p_mailing_address_line_2: line2,
+          p_mailing_city: city,
+          p_mailing_state_province: state,
+          p_mailing_postal_code: postal,
+          p_mailing_country_code: country,
+        })
+        if (isJsonOrProblemRequest(context.request)) {
+          return Response.json({ ok: true }, { status: 200, headers: { 'Cache-Control': 'no-store' } })
+        }
+        return redirect(`${routes.session.profile.href()}?success=contact_updated`)
+      } catch (error) {
+        if (isJsonOrProblemRequest(context.request)) {
+          return actionProblemResponse(context, error)
+        }
+        return redirect(`${routes.session.profile.href()}?error=contact_update_failed`)
+      }
     },
     devMailbox(context) {
       if ((!devEnabled() && !isDevLoginAllowed()) || isProductionEnv()) {

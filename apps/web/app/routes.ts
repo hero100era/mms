@@ -50,7 +50,8 @@ export const routes = route({
     resetPassword: get('/reset-password/:token'),
     resetPasswordSubmit: post('/reset-password/:token'),
 
-    // Self-service sessions (I-09).
+    // Self-service sessions & contact profile (I-09, ADR-0036).
+    profileContact: post('/profile/contact'),
     profileSessionRevoke: post('/profile/sessions/revoke'),
     profileSessionRevokeAll: post('/profile/sessions/revoke-all'),
   },
@@ -110,8 +111,30 @@ export const routes = route({
     },
     organizations: {
       index: get('/admin/organizations'),
+      new: get('/admin/organizations/new'),
+      create: post('/admin/organizations/create'),
       setResponsibleOffice: post('/admin/organizations/responsible-office'),
+      detail: get('/admin/organizations/:id'),
+      update: post('/admin/organizations/:id/update'),
+      addressUpsert: post('/admin/organizations/:id/addresses'),
+      addressRemove: post('/admin/organizations/:id/addresses/remove'),
+      memberInvite: post('/admin/organizations/:id/members/invite'),
+      memberUpdate: post('/admin/organizations/:id/members/update'),
+      memberRevoke: post('/admin/organizations/:id/members/revoke'),
+      transferAdmin: post('/admin/organizations/:id/transfer-admin'),
     },
+  },
+
+  // External company portal (ADR-0036): company directory, contacts, and delegated org_admin management.
+  company: {
+    index: get('/company'),
+    update: post('/company/update'),
+    addressUpsert: post('/company/addresses'),
+    addressRemove: post('/company/addresses/remove'),
+    memberInvite: post('/company/members/invite'),
+    memberUpdate: post('/company/members/update'),
+    memberRevoke: post('/company/members/revoke'),
+    transferAdmin: post('/company/transfer-admin'),
   },
 
   // Uploads (S-03, H-05). `quarantine` is the one leaf served without a CSRF token: the

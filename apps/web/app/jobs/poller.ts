@@ -50,6 +50,18 @@ const outboxJobHandlers: Record<string, OutboxJobHandler> = {
       },
     })
   },
+  company_membership_notice: async (job) => {
+    if (isProductionEnv()) {
+      throw new Error('Production email transport is not configured; refusing to send company_membership_notice to devMailbox')
+    }
+    let email = String(job.payload.email ?? '')
+    let orgName = String(job.payload.org_name ?? 'a company')
+    devMailbox.send({
+      to: email,
+      subject: `MMS company access granted: ${orgName}`,
+      payload: job.payload,
+    })
+  },
   password_reset_email: async (job) => {
     if (isProductionEnv()) {
       throw new Error('Production email transport is not configured; refusing to send password_reset_email to devMailbox')

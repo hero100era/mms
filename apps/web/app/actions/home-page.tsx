@@ -62,10 +62,11 @@ const ROLE_LABELS: Record<string, string> = {
 // authorization decision — every target page is enforced server-side.
 const ROLE_NAV: Record<string, NavItem[]> = {
   ext_user: [
+    { href: routes.company.index.href(), label: 'My companies & contacts', description: 'Company profile, addresses, and maritime team contacts' },
     { href: routes.ships.index.href(), label: 'Fleet vessels', description: 'Vessels and particulars in your scope' },
     { href: routes.requests.index.href(), label: 'My survey requests', description: 'Track and submit survey requests' },
     { href: routes.requests.new.href(), label: 'New survey request', description: 'Raise a new request for a vessel' },
-    { href: routes.session.profile.href(), label: 'Profile', description: 'Sign-in methods and sessions' },
+    { href: routes.session.profile.href(), label: 'Profile', description: 'Personal contacts, sign-in methods and sessions' },
   ],
   int_viewer: [
     { href: routes.ships.index.href(), label: 'Fleet vessels', description: 'Read-only vessel register and particulars' },
@@ -81,6 +82,7 @@ const ROLE_NAV: Record<string, NavItem[]> = {
     { href: routes.triage.queue.href(), label: 'Triage queue', description: 'Station triage worklist' },
     { href: routes.admin.externalUsers.index.href(), label: 'External users', description: 'Create and invite external accounts' },
     { href: routes.admin.organizations.index.href(), label: 'Company responsible offices', description: 'Configure responsible offices for DOC companies' },
+    { href: routes.admin.organizations.new.href(), label: 'Register company', description: 'Register a new client or DOC company' },
     { href: routes.session.profile.href(), label: 'Profile', description: 'Sign-in methods and sessions' },
   ],
   int_manager: [
@@ -90,6 +92,7 @@ const ROLE_NAV: Record<string, NavItem[]> = {
     { href: routes.requests.new.href(), label: 'New survey request', description: 'Create a survey request in your scope' },
     { href: routes.triage.queue.href(), label: 'Triage queue', description: 'Station triage worklist' },
     { href: routes.admin.organizations.index.href(), label: 'Company responsible offices', description: 'Configure responsible offices for DOC companies' },
+    { href: routes.admin.organizations.new.href(), label: 'Register company', description: 'Register a new client or DOC company' },
     { href: routes.session.profile.href(), label: 'Profile', description: 'Sign-in methods and sessions' },
   ],
   int_surveyor: [
@@ -98,6 +101,7 @@ const ROLE_NAV: Record<string, NavItem[]> = {
     { href: routes.requests.index.href(), label: 'Survey requests', description: 'Requests in your scope' },
     { href: routes.triage.queue.href(), label: 'Triage queue', description: 'Station triage worklist' },
     { href: routes.admin.organizations.index.href(), label: 'Company responsible offices', description: 'Configure responsible offices for DOC companies' },
+    { href: routes.admin.organizations.new.href(), label: 'Register company', description: 'Register a new client or DOC company' },
     { href: routes.session.profile.href(), label: 'Profile', description: 'Sign-in methods and sessions' },
   ],
   int_auditor: [
@@ -106,6 +110,7 @@ const ROLE_NAV: Record<string, NavItem[]> = {
     { href: routes.requests.index.href(), label: 'Survey requests', description: 'Requests in your scope' },
     { href: routes.triage.queue.href(), label: 'Triage queue', description: 'Station triage worklist' },
     { href: routes.admin.organizations.index.href(), label: 'Company responsible offices', description: 'Configure responsible offices for DOC companies' },
+    { href: routes.admin.organizations.new.href(), label: 'Register company', description: 'Register a new client or DOC company' },
     { href: routes.session.profile.href(), label: 'Profile', description: 'Sign-in methods and sessions' },
   ],
   int_hr: [
@@ -121,6 +126,7 @@ const ROLE_NAV: Record<string, NavItem[]> = {
     { href: routes.admin.proposals.index.href(), label: 'Position proposals', description: 'View directory-proposed positions' },
     { href: routes.admin.externalUsers.index.href(), label: 'External users', description: 'Create and invite external accounts' },
     { href: routes.admin.organizations.index.href(), label: 'Company responsible offices', description: 'Configure responsible offices for DOC companies' },
+    { href: routes.admin.organizations.new.href(), label: 'Register company', description: 'Register a new client or DOC company' },
     { href: routes.ships.index.href(), label: 'Fleet vessels', description: 'Vessel register and particulars' },
     { href: routes.requests.index.href(), label: 'Survey requests', description: 'All survey requests' },
     { href: routes.requests.new.href(), label: 'New survey request', description: 'Raise a survey request' },

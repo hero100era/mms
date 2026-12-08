@@ -1,7 +1,7 @@
 begin;
 set search_path = extensions, public;
 
-select plan(165);
+select plan(174);
 
 \i db/fixtures/org.sql
 delete from survey.survey_request;
@@ -2023,6 +2023,71 @@ select throws_ok(
   'api.document_create_version fails closed when finalizing upload metadata is NULL'
 );
 reset role;
+
+-- 30. Company registration (api.organization_create)
+select _set_context('c0000000-0000-0000-0000-000000000031', 'ext_user');
+set local role ext_user;
+select throws_ok(
+  $$ select api.organization_create('Unauthorized Ext Org') $$,
+  '42501',
+  null,
+  'ext_user cannot execute api.organization_create'
+);
+reset role;
+
+select _set_context('c0000000-0000-0000-0000-000000000045', 'int_viewer');
+set local role int_viewer;
+select throws_ok(
+  $$ select api.organization_create('Unauthorized Viewer Org') $$,
+  '42501',
+  null,
+  'int_viewer cannot execute api.organization_create'
+);
+reset role;
+
+select _set_context('c0000000-0000-0000-0000-000000000041', 'int_coordinator');
+set local role int_coordinator;
+select throws_ok(
+  $$ select api.organization_create('Unassigned Unit Scoped Org', 'company', null) $$,
+  '42501',
+  'out_of_scope',
+  'unit-scoped coordinator cannot create an unassigned organization'
+);
+select throws_ok(
+  $$ select api.organization_create('Out Of Scope Station Org', 'company', _unit('NGB')) $$,
+  '42501',
+  'out_of_scope',
+  'unit-scoped coordinator cannot create an organization assigned to an out-of-scope station'
+);
+select throws_ok(
+  $$ select api.organization_create('   ', 'company', _unit('SHA')) $$,
+  '22023',
+  'organization_name_invalid',
+  'api.organization_create rejects blank company names'
+);
+select throws_ok(
+  $$ select api.organization_create('Invalid Type Corp', 'invalid_type', _unit('SHA')) $$,
+  '22023',
+  'invalid_org_type',
+  'api.organization_create rejects invalid org_type'
+);
+select lives_ok(
+  $$ select _set_test_id('created_org_1', api.organization_create('Yangtze Shipping Co', 'company', _unit('SHA'), 'Client onboarding')) $$,
+  'unit-scoped coordinator can register a company under their station'
+);
+select throws_ok(
+  $$ select api.organization_create('yangtze shipping co', 'company', _unit('SHA')) $$,
+  '23505',
+  'organization_already_exists',
+  'api.organization_create rejects duplicate active organization names case-insensitively'
+);
+reset role;
+
+select is(
+  (select count(*) from party.organization where id = _get_test_id('created_org_1') and name = 'Yangtze Shipping Co' and org_type = 'company' and status = 'active'),
+  1::bigint,
+  'registered company is stored as active in party.organization'
+);
 
 select * from finish();
 rollback;

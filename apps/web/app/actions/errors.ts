@@ -128,6 +128,7 @@ const SQLSTATE_TO_DOMAIN_CODE: Record<string, DomainErrorCode> = {
   '42P01': 'INTERNAL_ERROR',
   // Conflicts / constraints
   '23505': 'CONFLICT',
+  '23P01': 'CONFLICT',
   '55P03': 'CONFLICT',
   '55000': 'CONFLICT',
   '40001': 'CONFLICT',

@@ -12,7 +12,7 @@ The documentation is organized into modular categories:
 docs/
 ├── architecture/     # High-level architecture, BFF patterns, and refactoring analysis
 ├── plans/            # Canonical implementation plans, rectification records, and baselines
-├── adr/              # Architecture Decision Records (ADRs 0001–0035)
+├── adr/              # Architecture Decision Records (ADRs 0001–0036)
 ├── compliance/       # Statutory compliance control matrices and evidence requirements
 ├── domain/           # Maritime domain workflows and business model specifications
 ├── org/              # Organizational hierarchy, job titles, and role allocation rules
@@ -45,6 +45,7 @@ The [MMS Unified Implementation Plan](plans/README.md) integrates the system's f
 | Part 3: Native Local Acceptance Test Environment | [r8-6-implementation-plan.md](plans/r8-6-implementation-plan.md) | Canonical native acceptance test environment specification (PostgreSQL 18.6, PostgREST 16.5) |
 | Part 4: Execution Tracking & Decision Register | [rectification-decisions.md](plans/rectification-decisions.md) | Real-time task execution tracking, formal decision register (Q1–Q18), and stop conditions |
 | Part 5: Review Baseline & Evidence (R0) | [review-baseline.md](plans/review-baseline.md) | Phase R0 reviewed baseline snapshot evidence (484 files) and toolchain version pin verification |
+| Feature Plan: Company External Users & Contacts | [company-external-users-plan.md](plans/company-external-users-plan.md) | Phased plan for single `org_admin` governance, company external users, and maritime contact directory (ADR-0036) |
 
 ---
 
@@ -89,6 +90,7 @@ Formal architecture decisions documenting rationale, trade-offs, and consequence
 | [0033](adr/0033-upload-web-worker-boundary.md) | Web/worker boundary for uploads | Proposed | RPC-based privilege boundary separating web from worker |
 | [0034](adr/0034-use-identity-columns-instead-of-serial.md) | SQL-standard identity columns vs. serial | Accepted | Mandates `GENERATED ALWAYS AS IDENTITY` over legacy `serial` |
 | [0035](adr/0035-org-chart-reporting-visibility.md) | Org chart reporting visibility | Accepted | Reporting chain visibility and org chart scoping |
+| [0036](adr/0036-company-external-users-and-contacts.md) | Company external users & contacts | Accepted | Single `org_admin` governance, delegated provisioning, and maritime contact directory |
 
 ---
 

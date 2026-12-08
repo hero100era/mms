@@ -318,6 +318,108 @@ export interface OrganizationRow {
   status: string
   responsible_office_unit_id?: string | null
   responsible_office_unit_name?: string | null
+  imo_company_number?: string | null
+  primary_email?: string | null
+  billing_email?: string | null
+  primary_phone?: string | null
+  emergency_phone_24h?: string | null
+  website?: string | null
+  registration_no?: string | null
+  tax_id?: string | null
+  active_member_count?: number | null
+  org_admin_user_id?: string | null
+  org_admin_name?: string | null
+  org_admin_email?: string | null
+}
+
+export interface OrganizationAddressRow {
+  id: string
+  org_id: string
+  address_type: 'registered' | 'operations' | 'billing'
+  address_line_1: string
+  address_line_2: string | null
+  city: string
+  state_province: string | null
+  postal_code: string | null
+  country_code: string
+  country_name: string | null
+  is_primary: boolean
+  valid: string
+  is_current: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface OrgMemberRow {
+  membership_id: string
+  org_id: string
+  user_id: string
+  display_name: string
+  login_email: string
+  user_status: 'invited' | 'active' | 'suspended' | 'deactivated'
+  email_verified_at: string | null
+  member_role: 'org_admin' | 'requester' | 'viewer'
+  maritime_designation: string
+  job_title: string | null
+  department: string | null
+  work_email: string | null
+  work_phone: string | null
+  emergency_phone_24h: string | null
+  office_address_id: string | null
+  based_port_code: string | null
+  is_primary_contact: boolean
+  notify_survey_updates: boolean
+  notify_certificate_alerts: boolean
+  notify_billing: boolean
+  authorization_ref: string | null
+  salutation: string | null
+  mobile_phone: string | null
+  alternate_phone: string | null
+  timezone: string
+  granted_at: string
+  granted_by: string
+}
+
+export interface ExternalUserMembershipRow {
+  membership_id: string
+  user_id: string
+  org_id: string
+  org_name: string
+  member_role: 'org_admin' | 'requester' | 'viewer'
+  maritime_designation: string
+  is_primary_contact: boolean
+  granted_at: string
+}
+
+export interface MyContactRow {
+  user_id: string
+  email: string
+  display_name: string
+  kind: string
+  status: string
+  preferred_locale: string
+  salutation: string | null
+  mobile_phone: string | null
+  alternate_phone: string | null
+  timezone: string
+  mailing_address_line_1: string | null
+  mailing_address_line_2: string | null
+  mailing_city: string | null
+  mailing_state_province: string | null
+  mailing_postal_code: string | null
+  mailing_country_code: string | null
+}
+
+export interface MyOrganizationRow {
+  org_id: string
+  org_name: string
+  org_type: string
+  status: string
+  member_role: 'org_admin' | 'requester' | 'viewer'
+  maritime_designation: string
+  is_primary_contact: boolean
+  responsible_office_unit_id: string | null
+  responsible_office_unit_name: string | null
 }
 
 export interface DocumentRow {
@@ -660,6 +762,7 @@ export interface ApiViews {
   org_unit_hierarchy: OrgUnitHierarchyRow
   org_chart_nodes: OrgChartNodeRow
   organizations: OrganizationRow
+  organization_addresses: OrganizationAddressRow
   documents: DocumentRow
   document_versions: DocumentVersionRow
   staff_positions: StaffPositionRow

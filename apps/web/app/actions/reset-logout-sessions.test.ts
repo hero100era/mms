@@ -1,8 +1,8 @@
 import { getCsrfAndCookie, makeSignedSessionCookie } from './test-helpers.ts'
 import * as assert from 'remix/assert'
 import { after, before, describe, it } from 'remix/test'
-import { generateKeyPairSync } from 'node:crypto'
 import { Pool } from 'pg'
+import { ensureTestJwtKey } from '@mms/test-utils'
 
 import { sessionCookie } from '../auth/session-cookie.ts'
 import { devMailbox } from '../jobs/dev-mailbox.ts'
@@ -48,10 +48,7 @@ describe('Card I-09: Reset, logout, sessions', () => {
   const newPassword = 'NewSecurePassword456!'
 
   before(async () => {
-    if (!process.env.MMS_JWT_PRIVATE_KEY) {
-      let ecPair = generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
-      process.env.MMS_JWT_PRIVATE_KEY = ecPair.privateKey.export({ type: 'pkcs8', format: 'pem' }) as string
-    }
+    ensureTestJwtKey(import.meta.url)
 
     adminPool = new Pool({ connectionString: adminUrl })
     devMailbox.clear()

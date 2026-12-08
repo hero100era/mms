@@ -239,6 +239,154 @@ as $$
     and m.valid @> now();
 $$;
 
+create function private.my_admin_org_ids()
+returns uuid[]
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select coalesce(array_agg(m.org_id), '{}')
+    from iam.org_membership m
+   where m.user_id = private.uid()
+     and m.revoked_at is null
+     and m.valid @> now()
+     and m.member_role = 'org_admin';
+$$;
+
+create function private.shares_active_org(p_user_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+      from iam.org_membership m
+     where m.user_id = p_user_id
+       and m.revoked_at is null
+       and m.valid @> now()
+       and m.org_id = any (private.my_org_ids())
+  );
+$$;
+
+create function private.is_valid_imo_number(p_imo text)
+returns boolean
+language sql
+immutable
+as $$
+  select p_imo ~ '^[0-9]{7}$'
+     and (
+       (
+         substring(p_imo, 1, 1)::int * 7
+         + substring(p_imo, 2, 1)::int * 6
+         + substring(p_imo, 3, 1)::int * 5
+         + substring(p_imo, 4, 1)::int * 4
+         + substring(p_imo, 5, 1)::int * 3
+         + substring(p_imo, 6, 1)::int * 2
+       ) % 10
+     ) = substring(p_imo, 7, 1)::int;
+$$;
+
+create function private.org_active_member_count(p_org_id uuid)
+returns integer
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select case
+    when private.caller_role() = 'web_anon' then null::integer
+    when private.caller_role() = 'ext_user'
+     and not (p_org_id = any (private.my_org_ids())) then null::integer
+    else (
+      select count(*)::integer
+        from iam.org_membership m
+        join iam.app_user u on u.id = m.user_id
+       where m.org_id = p_org_id
+         and m.revoked_at is null
+         and m.valid @> now()
+         and u.status <> 'deactivated'
+    )
+  end;
+$$;
+
+create function private.org_admin_user_id(p_org_id uuid)
+returns uuid
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select case
+    when private.caller_role() = 'web_anon' then null::uuid
+    when private.caller_role() = 'ext_user'
+     and not (p_org_id = any (private.my_org_ids())) then null::uuid
+    else (
+      select m.user_id
+        from iam.org_membership m
+        join iam.app_user u on u.id = m.user_id
+       where m.org_id = p_org_id
+         and m.member_role = 'org_admin'
+         and m.revoked_at is null
+         and m.valid @> now()
+         and u.status <> 'deactivated'
+       limit 1
+    )
+  end;
+$$;
+
+create function private.org_admin_name(p_org_id uuid)
+returns text
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select case
+    when private.caller_role() = 'web_anon' then null::text
+    when private.caller_role() = 'ext_user'
+     and not (p_org_id = any (private.my_org_ids())) then null::text
+    else (
+      select u.display_name
+        from iam.org_membership m
+        join iam.app_user u on u.id = m.user_id
+       where m.org_id = p_org_id
+         and m.member_role = 'org_admin'
+         and m.revoked_at is null
+         and m.valid @> now()
+         and u.status <> 'deactivated'
+       limit 1
+    )
+  end;
+$$;
+
+create function private.org_admin_email(p_org_id uuid)
+returns text
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select case
+    when private.caller_role() = 'web_anon' then null::text
+    when private.caller_role() = 'ext_user'
+     and not (p_org_id = any (private.my_org_ids())) then null::text
+    else (
+      select coalesce(m.work_email, u.email)
+        from iam.org_membership m
+        join iam.app_user u on u.id = m.user_id
+       where m.org_id = p_org_id
+         and m.member_role = 'org_admin'
+         and m.revoked_at is null
+         and m.valid @> now()
+         and u.status <> 'deactivated'
+       limit 1
+    )
+  end;
+$$;
+
 create function private.my_position()
 returns table(job_title_code text, job_family text, grade int, unit_id uuid, unit_type text)
 language sql
@@ -284,6 +432,13 @@ revoke all on function private.my_offices() from public;
 revoke all on function private.my_handling_offices() from public;
 revoke all on function private.my_writable_org_ids() from public;
 revoke all on function private.my_org_ids() from public;
+revoke all on function private.my_admin_org_ids() from public;
+revoke all on function private.shares_active_org(uuid) from public;
+revoke all on function private.is_valid_imo_number(text) from public;
+revoke all on function private.org_active_member_count(uuid) from public;
+revoke all on function private.org_admin_user_id(uuid) from public;
+revoke all on function private.org_admin_name(uuid) from public;
+revoke all on function private.org_admin_email(uuid) from public;
 revoke all on function private.my_position() from public;
 revoke all on function private.my_reports() from public;
 revoke all on function private.claims() from public;
@@ -314,6 +469,27 @@ grant execute on function private.my_handling_offices() to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
   int_manager, int_compliance, int_hr, int_finance, int_sysadmin;
 grant execute on function private.my_org_ids() to
+  ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
+  int_manager, int_compliance, int_hr, int_finance, int_sysadmin;
+grant execute on function private.my_admin_org_ids() to
+  ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
+  int_manager, int_compliance, int_hr, int_finance, int_sysadmin;
+grant execute on function private.shares_active_org(uuid) to
+  ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
+  int_manager, int_compliance, int_hr, int_finance, int_sysadmin;
+grant execute on function private.is_valid_imo_number(text) to
+  ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
+  int_manager, int_compliance, int_hr, int_finance, int_sysadmin;
+grant execute on function private.org_active_member_count(uuid) to
+  ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
+  int_manager, int_compliance, int_hr, int_finance, int_sysadmin;
+grant execute on function private.org_admin_user_id(uuid) to
+  ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
+  int_manager, int_compliance, int_hr, int_finance, int_sysadmin;
+grant execute on function private.org_admin_name(uuid) to
+  ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
+  int_manager, int_compliance, int_hr, int_finance, int_sysadmin;
+grant execute on function private.org_admin_email(uuid) to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
   int_manager, int_compliance, int_hr, int_finance, int_sysadmin;
 grant execute on function private.my_position() to

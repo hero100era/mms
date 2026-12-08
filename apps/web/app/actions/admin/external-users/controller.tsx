@@ -18,10 +18,13 @@ export default createController(routes.admin.externalUsers, {
     async index(context) {
       requireRole(context, ['int_coordinator', 'int_sysadmin'])
       let client = getPgrst(context)
-      let users = await client.rpc('external_users', {})
+      let [users, memberships] = await Promise.all([
+        client.rpc('external_users', {}),
+        client.rpc('external_user_memberships', {}),
+      ])
       return render(
         context,
-        <ExternalUsersPage csrf={getCsrfToken(context)} users={users} />,
+        <ExternalUsersPage csrf={getCsrfToken(context)} users={users} memberships={memberships ?? []} />,
       )
     },
     async create(context) {
@@ -43,12 +46,16 @@ export default createController(routes.admin.externalUsers, {
         if (isJsonOrProblemRequest(context.request)) {
           return actionProblemResponse(context, error)
         }
-        let users = await client.rpc('external_users', {})
+        let [users, memberships] = await Promise.all([
+          client.rpc('external_users', {}),
+          client.rpc('external_user_memberships', {}),
+        ])
         return render(
           context,
           <ExternalUsersPage
             csrf={getCsrfToken(context)}
             users={users}
+            memberships={memberships ?? []}
             values={{
               email: safeFormText(form, 'email'),
               display_name: safeFormText(form, 'display_name'),
@@ -77,12 +84,16 @@ export default createController(routes.admin.externalUsers, {
         if (isJsonOrProblemRequest(context.request)) {
           return actionProblemResponse(context, error)
         }
-        let users = await client.rpc('external_users', {})
+        let [users, memberships] = await Promise.all([
+          client.rpc('external_users', {}),
+          client.rpc('external_user_memberships', {}),
+        ])
         return render(
           context,
           <ExternalUsersPage
             csrf={getCsrfToken(context)}
             users={users}
+            memberships={memberships ?? []}
             error={safeActionError(error, 'Could not re-invite external user')}
           />,
           { status: actionStatusFor(error) },

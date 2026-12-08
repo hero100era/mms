@@ -153,7 +153,15 @@ select v.action_code, v.db_role, v.job_family, v.unit_type, v.min_grade, v.max_a
     ('party.organization.responsible_office.set', 'int_surveyor', null, null, 2, null, null, false),
     ('party.organization.responsible_office.set', 'int_auditor', null, null, 2, null, null, false),
     ('party.organization.responsible_office.set', 'int_coordinator', null, null, 2, null, null, false),
-    ('party.organization.responsible_office.set', 'int_manager', null, null, 4, null, null, false)
+    ('party.organization.responsible_office.set', 'int_manager', null, null, 4, null, null, false),
+    ('party.organization.create', 'int_surveyor', null, null, 2, null, null, false),
+    ('party.organization.create', 'int_auditor', null, null, 2, null, null, false),
+    ('party.organization.create', 'int_coordinator', null, null, 2, null, null, false),
+    ('party.organization.create', 'int_manager', null, null, 4, null, null, false),
+    ('party.organization.update', 'int_surveyor', null, null, 2, null, null, false),
+    ('party.organization.update', 'int_auditor', null, null, 2, null, null, false),
+    ('party.organization.update', 'int_coordinator', null, null, 2, null, null, false),
+    ('party.organization.update', 'int_manager', null, null, 4, null, null, false)
   ) as v(action_code, db_role, job_family, unit_type, min_grade, max_amount, currency, requires_qualification)
  where not exists (
    select 1 from iam.authority_rule r
@@ -190,6 +198,8 @@ select v.action_code, v.description
     ('fleet.ship.responsible_office.set', 'Operational decision: assign vessel responsible office'),
     ('fleet.ship.classification_society.set', 'Operational decision: update vessel classification society attributes'),
     ('fleet.survey_audit.create', 'Operational decision: record vessel survey or audit schedule'),
+    ('party.organization.create', 'Operational decision: register a client or DOC company'),
+    ('party.organization.update', 'Operational decision: update company profile or addresses'),
     ('party.organization.responsible_office.set', 'Operational decision: assign company responsible office'),
     ('cert.issue', 'Certificate issuance'),
     ('cert.cancel', 'Certificate cancellation'),

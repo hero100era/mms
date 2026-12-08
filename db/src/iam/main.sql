@@ -334,12 +334,49 @@ create table iam.break_glass_forbidden_action (
 );
 alter table iam.break_glass_forbidden_action enable row level security;
 
+create table iam.user_contact (
+  user_id uuid primary key,
+  user_kind text not null default 'external',
+  salutation text,
+  mobile_phone text,
+  alternate_phone text,
+  timezone text not null default 'UTC',
+  mailing_address_line_1 text,
+  mailing_address_line_2 text,
+  mailing_city text,
+  mailing_state_province text,
+  mailing_postal_code text,
+  mailing_country_code varchar(3),
+  created_at timestamptz not null default now(),
+  created_by uuid,
+  updated_at timestamptz not null default now(),
+  updated_by uuid,
+  row_version int not null default 1,
+  constraint user_contact_user_kind_ck check (user_kind = 'external'),
+  constraint user_contact_user_fk foreign key (user_id, user_kind) references iam.app_user (id, kind),
+  constraint user_contact_timezone_ck check (btrim(timezone) <> ''),
+  constraint user_contact_country_fk foreign key (mailing_country_code) references core.flag (code)
+);
+
 create table iam.org_membership (
   id uuid primary key default uuidv7(),
   user_id uuid not null,
   user_kind text not null default 'external',
   org_id uuid not null,
   member_role text not null,
+  maritime_designation text not null default 'general',
+  job_title text,
+  department text,
+  work_email text,
+  work_phone text,
+  emergency_phone_24h text,
+  office_address_id uuid,
+  based_port_code text,
+  is_primary_contact boolean not null default false,
+  notify_survey_updates boolean not null default true,
+  notify_certificate_alerts boolean not null default true,
+  notify_billing boolean not null default false,
+  authorization_ref text,
   valid tstzrange not null default tstzrange(now(), null),
   granted_by uuid not null,
   revoked_at timestamptz,
@@ -347,16 +384,33 @@ create table iam.org_membership (
   constraint org_membership_user_kind_ck check (user_kind = 'external'),
   constraint org_membership_user_fk foreign key (user_id, user_kind) references iam.app_user (id, kind),
   constraint org_membership_org_fk foreign key (org_id) references party.organization (id),
+  constraint org_membership_office_address_fk foreign key (org_id, office_address_id) references party.organization_address (org_id, id),
   constraint org_membership_granted_by_fk foreign key (granted_by) references iam.app_user (id),
   constraint org_membership_revoked_by_fk foreign key (revoked_by) references iam.app_user (id),
   constraint org_membership_role_ck check (member_role in ('org_admin', 'requester', 'viewer')),
+  constraint org_membership_designation_ck check (
+    maritime_designation in (
+      'dpa', 'alternate_dpa', 'cso',
+      'technical_superintendent', 'marine_superintendent',
+      'fleet_manager', 'port_agent', 'crew_mlc_manager',
+      'finance_billing', 'authorized_signatory', 'general'
+    )
+  ),
+  constraint org_membership_work_email_lower_ck check (work_email is null or work_email = lower(work_email)),
   -- R2.5: explicit [) range convention (empty ranges allowed, see staff_position).
   constraint org_membership_valid_bounds_ck check (
     isempty(valid) or (lower_inc(valid) and not upper_inc(valid))
   ),
   constraint org_membership_ex exclude using gist (user_id with =, org_id with =, valid with &&)
-    where (revoked_at is null)
+    where (revoked_at is null),
+  -- ADR-0036: at most one active org_admin per organization at any instant.
+  constraint org_membership_single_admin_ex exclude using gist (org_id with =, valid with &&)
+    where (member_role = 'org_admin' and revoked_at is null)
 );
+create unique index org_membership_primary_contact_uk on iam.org_membership (org_id)
+  where is_primary_contact and revoked_at is null;
+create index org_membership_org_active_ix on iam.org_membership (org_id, member_role)
+  where revoked_at is null;
 
 create table iam.login_attempt (
   id bigint generated always as identity,
@@ -416,6 +470,15 @@ alter table iam.login_attempt enable row level security;
 alter table iam.pre_auth_session enable row level security;
 alter table iam.step_up_attempt enable row level security;
 alter table iam.break_glass_account enable row level security;
+alter table iam.user_contact enable row level security;
+
+create trigger user_contact_stamp
+before insert or update on iam.user_contact
+for each row execute function private.stamp();
+
+create trigger user_contact_audit_capture
+after insert or update or delete on iam.user_contact
+for each row execute function private.audit_capture();
 
 create trigger app_user_stamp
 before insert or update on iam.app_user
@@ -525,6 +588,22 @@ create policy org_membership_staff_read on iam.org_membership
 
 grant select on iam.org_membership to
   ext_user, int_coordinator, int_sysadmin, int_compliance, int_manager;
+
+create policy user_contact_ext_read on iam.user_contact
+  for select to ext_user
+  using (
+    user_id = private.uid()
+    or private.shares_active_org(user_id)
+  );
+
+create policy user_contact_staff_read on iam.user_contact
+  for select to int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_sysadmin
+  using (true);
+
+grant select on iam.user_contact to
+  ext_user, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_sysadmin;
 
 
 -- H-10: the break-glass registry is readable by HO Compliance (who reviews every

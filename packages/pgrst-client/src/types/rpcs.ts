@@ -1,9 +1,13 @@
 import type {
   AssignableRoleRow,
   ExplainAuthorityResult,
+  ExternalUserMembershipRow,
   ExternalUserRow,
   MyAssignmentRow,
+  MyContactRow,
+  MyOrganizationRow,
   MyQualificationRow,
+  OrgMemberRow,
   StaffAssignmentRow,
   StaffDirectoryRow,
 } from './views.ts'
@@ -415,6 +419,15 @@ export interface ApiRpcs {
     }
     result: void
   }
+  organization_create: {
+    args: {
+      p_name: string
+      p_org_type?: string
+      p_responsible_office_unit_id?: string | null
+      p_reason?: string
+    }
+    result: string
+  }
   organization_set_responsible_office: {
     args: {
       p_org_id: string
@@ -422,6 +435,146 @@ export interface ApiRpcs {
       p_reason?: string
     }
     result: void
+  }
+  organization_update: {
+    args: {
+      p_org_id: string
+      p_name?: string | null
+      p_imo_company_number?: string | null
+      p_primary_email?: string | null
+      p_billing_email?: string | null
+      p_primary_phone?: string | null
+      p_emergency_phone_24h?: string | null
+      p_website?: string | null
+      p_registration_no?: string | null
+      p_tax_id?: string | null
+      p_reason?: string
+    }
+    result: void
+  }
+  organization_address_upsert: {
+    args: {
+      p_org_id: string
+      p_address_type: 'registered' | 'operations' | 'billing'
+      p_address_line_1: string
+      p_city: string
+      p_country_code: string
+      p_address_line_2?: string | null
+      p_state_province?: string | null
+      p_postal_code?: string | null
+      p_is_primary?: boolean
+      p_address_id?: string | null
+      p_reason?: string
+    }
+    result: string
+  }
+  organization_address_remove: {
+    args: {
+      p_address_id: string
+      p_reason?: string
+    }
+    result: void
+  }
+  my_contact: {
+    args?: Record<string, never>
+    result: MyContactRow[]
+  }
+  my_contact_update: {
+    args: {
+      p_display_name?: string | null
+      p_preferred_locale?: string | null
+      p_salutation?: string | null
+      p_mobile_phone?: string | null
+      p_alternate_phone?: string | null
+      p_timezone?: string | null
+      p_mailing_address_line_1?: string | null
+      p_mailing_address_line_2?: string | null
+      p_mailing_city?: string | null
+      p_mailing_state_province?: string | null
+      p_mailing_postal_code?: string | null
+      p_mailing_country_code?: string | null
+    }
+    result: void
+  }
+  my_organizations: {
+    args?: Record<string, never>
+    result: MyOrganizationRow[]
+  }
+  org_members: {
+    args: {
+      p_org_id: string
+    }
+    result: OrgMemberRow[]
+  }
+  external_user_memberships: {
+    args?: {
+      p_user_id?: string | null
+    }
+    result: ExternalUserMembershipRow[]
+  }
+  org_member_invite: {
+    args: {
+      p_org_id: string
+      p_email: string
+      p_display_name: string
+      p_member_role: 'org_admin' | 'requester' | 'viewer'
+      p_maritime_designation?: string | null
+      p_job_title?: string | null
+      p_department?: string | null
+      p_work_email?: string | null
+      p_work_phone?: string | null
+      p_emergency_phone_24h?: string | null
+      p_mobile_phone?: string | null
+      p_salutation?: string | null
+      p_timezone?: string | null
+      p_office_address_id?: string | null
+      p_based_port_code?: string | null
+      p_is_primary_contact?: boolean
+      p_notify_survey_updates?: boolean
+      p_notify_certificate_alerts?: boolean
+      p_notify_billing?: boolean
+      p_authorization_ref?: string | null
+      p_reason?: string
+    }
+    result: string
+  }
+  org_member_update: {
+    args: {
+      p_membership_id: string
+      p_member_role?: 'org_admin' | 'requester' | 'viewer' | null
+      p_maritime_designation?: string | null
+      p_job_title?: string | null
+      p_department?: string | null
+      p_work_email?: string | null
+      p_work_phone?: string | null
+      p_emergency_phone_24h?: string | null
+      p_office_address_id?: string | null
+      p_based_port_code?: string | null
+      p_is_primary_contact?: boolean | null
+      p_notify_survey_updates?: boolean | null
+      p_notify_certificate_alerts?: boolean | null
+      p_notify_billing?: boolean | null
+      p_authorization_ref?: string | null
+      p_reason?: string
+    }
+    result: void
+  }
+  org_member_revoke: {
+    args: {
+      p_membership_id: string
+      p_reason: string
+    }
+    result: void
+  }
+  org_admin_transfer: {
+    args: {
+      p_org_id: string
+      p_new_admin_user_id: string
+      p_keep_previous_as_requester?: boolean
+      p_authorization_ref?: string | null
+      p_reason?: string
+    }
+    result: string
   }
   upload_prepare: {
     args: {

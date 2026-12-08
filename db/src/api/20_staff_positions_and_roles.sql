@@ -430,8 +430,356 @@ select
   o.org_type,
   o.status,
   o.responsible_office_unit_id,
-  private.org_unit_name(o.responsible_office_unit_id) as responsible_office_unit_name
+  private.org_unit_name(o.responsible_office_unit_id) as responsible_office_unit_name,
+  o.imo_company_number,
+  o.primary_email,
+  o.billing_email,
+  o.primary_phone,
+  o.emergency_phone_24h,
+  o.website,
+  o.registration_no,
+  o.tax_id,
+  private.org_active_member_count(o.id) as active_member_count,
+  private.org_admin_user_id(o.id) as org_admin_user_id,
+  private.org_admin_name(o.id) as org_admin_name,
+  private.org_admin_email(o.id) as org_admin_email
 from party.organization o;
+
+create view api.organization_addresses
+with (security_invoker = true)
+as
+select
+  a.id,
+  a.org_id,
+  a.address_type,
+  a.address_line_1,
+  a.address_line_2,
+  a.city,
+  a.state_province,
+  a.postal_code,
+  a.country_code,
+  f.fullname as country_name,
+  a.is_primary,
+  a.valid,
+  (a.valid @> now()) as is_current,
+  a.created_at,
+  a.updated_at
+from party.organization_address a
+left join core.flag f on f.code = a.country_code;
+
+create function api.organization_update(
+  p_org_id uuid,
+  p_name text default null,
+  p_imo_company_number text default null,
+  p_primary_email text default null,
+  p_billing_email text default null,
+  p_primary_phone text default null,
+  p_emergency_phone_24h text default null,
+  p_website text default null,
+  p_registration_no text default null,
+  p_tax_id text default null,
+  p_reason text default 'Updated organization contact profile'
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_role text := private.caller_role();
+  v_reason text := coalesce(nullif(btrim(p_reason), ''), 'Updated organization contact profile');
+  v_org party.organization;
+  v_name text;
+  v_imo text;
+  v_primary_email text;
+  v_billing_email text;
+  v_primary_phone text;
+  v_emergency_phone text;
+  v_website text;
+  v_registration_no text;
+  v_tax_id text;
+begin
+  select * into v_org from party.organization where id = p_org_id and status = 'active' for update;
+  if not found then
+    raise exception 'organization_not_found' using errcode = 'P0002';
+  end if;
+
+  if v_role = 'ext_user' then
+    if not (p_org_id = any (private.my_admin_org_ids())) then
+      raise exception 'insufficient_privilege' using errcode = '42501';
+    end if;
+    if p_name is not null and lower(btrim(p_name)) <> lower(btrim(v_org.name)) then
+      raise exception 'organization_name_change_requires_staff' using errcode = '42501';
+    end if;
+    if p_imo_company_number is not null
+       and nullif(btrim(p_imo_company_number), '') is distinct from v_org.imo_company_number then
+      raise exception 'imo_company_number_change_requires_staff' using errcode = '42501';
+    end if;
+    v_name := v_org.name;
+    v_imo := v_org.imo_company_number;
+  elsif v_role in ('int_surveyor', 'int_auditor', 'int_coordinator', 'int_manager', 'int_sysadmin') then
+    perform private.assert_not_break_glass('party.organization.update');
+    if not private.is_sysadmin() then
+      perform private.assert_authority('party.organization.update');
+      if v_org.responsible_office_unit_id is not null then
+        perform private.assert_in_scope(v_org.responsible_office_unit_id);
+      elsif not exists (select 1 from private.my_scope() where is_global) then
+        raise exception 'out_of_scope' using errcode = '42501';
+      end if;
+    end if;
+    v_name := coalesce(nullif(left(btrim(p_name), 200), ''), v_org.name);
+    v_imo := case
+      when p_imo_company_number is null then v_org.imo_company_number
+      else nullif(btrim(p_imo_company_number), '')
+    end;
+  else
+    raise exception 'insufficient_privilege' using errcode = '42501';
+  end if;
+
+  if v_imo is not null and not private.is_valid_imo_number(v_imo) then
+    raise exception 'invalid_imo_company_number' using errcode = '22023';
+  end if;
+
+  if v_name <> v_org.name and exists (
+    select 1 from party.organization o
+     where lower(btrim(o.name)) = lower(v_name)
+       and o.status = 'active'
+       and o.id <> p_org_id
+  ) then
+    raise exception 'organization_already_exists' using errcode = '23505';
+  end if;
+
+  v_primary_email := nullif(lower(btrim(p_primary_email)), '');
+  v_billing_email := nullif(lower(btrim(p_billing_email)), '');
+  if v_primary_email is not null and (v_primary_email not like '%@%' or v_primary_email like '% %') then
+    raise exception 'invalid_email' using errcode = '22023';
+  end if;
+  if v_billing_email is not null and (v_billing_email not like '%@%' or v_billing_email like '% %') then
+    raise exception 'invalid_email' using errcode = '22023';
+  end if;
+
+  v_primary_phone := left(nullif(btrim(p_primary_phone), ''), 40);
+  v_emergency_phone := left(nullif(btrim(p_emergency_phone_24h), ''), 40);
+  v_website := left(nullif(btrim(p_website), ''), 200);
+  v_registration_no := left(nullif(btrim(p_registration_no), ''), 80);
+  v_tax_id := left(nullif(btrim(p_tax_id), ''), 80);
+
+  perform private.set_change_context(v_reason, p_org_id);
+
+  update party.organization
+     set name = v_name,
+         imo_company_number = v_imo,
+         primary_email = v_primary_email,
+         billing_email = v_billing_email,
+         primary_phone = v_primary_phone,
+         emergency_phone_24h = v_emergency_phone,
+         website = v_website,
+         registration_no = v_registration_no,
+         tax_id = v_tax_id,
+         updated_by = private.uid()
+   where id = p_org_id;
+
+  perform private.emit_event(
+    'party.organization.updated',
+    'success',
+    'organization',
+    p_org_id,
+    v_org.responsible_office_unit_id,
+    v_reason,
+    jsonb_build_object(
+      'org_name', v_name,
+      'imo_company_number', v_imo
+    )
+  );
+end;
+$$;
+
+create function api.organization_address_upsert(
+  p_org_id uuid,
+  p_address_type text,
+  p_address_line_1 text,
+  p_city text,
+  p_country_code text,
+  p_address_line_2 text default null,
+  p_state_province text default null,
+  p_postal_code text default null,
+  p_is_primary boolean default false,
+  p_address_id uuid default null,
+  p_reason text default 'Updated company address'
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_role text := private.caller_role();
+  v_org party.organization;
+  v_type text := lower(btrim(coalesce(p_address_type, '')));
+  v_line1 text := left(btrim(coalesce(p_address_line_1, '')), 200);
+  v_line2 text := left(nullif(btrim(p_address_line_2), ''), 200);
+  v_city text := left(btrim(coalesce(p_city, '')), 120);
+  v_state text := left(nullif(btrim(p_state_province), ''), 120);
+  v_postal text := left(nullif(btrim(p_postal_code), ''), 40);
+  v_country text := upper(btrim(coalesce(p_country_code, '')));
+  v_reason text := coalesce(nullif(btrim(p_reason), ''), 'Updated company address');
+  v_id uuid;
+begin
+  select * into v_org from party.organization where id = p_org_id and status = 'active' for update;
+  if not found then
+    raise exception 'organization_not_found' using errcode = 'P0002';
+  end if;
+
+  if v_role = 'ext_user' then
+    if not (p_org_id = any (private.my_admin_org_ids())) then
+      raise exception 'insufficient_privilege' using errcode = '42501';
+    end if;
+  elsif v_role in ('int_surveyor', 'int_auditor', 'int_coordinator', 'int_manager', 'int_sysadmin') then
+    perform private.assert_not_break_glass('party.organization.update');
+    if not private.is_sysadmin() then
+      perform private.assert_authority('party.organization.update');
+      if v_org.responsible_office_unit_id is not null then
+        perform private.assert_in_scope(v_org.responsible_office_unit_id);
+      elsif not exists (select 1 from private.my_scope() where is_global) then
+        raise exception 'out_of_scope' using errcode = '42501';
+      end if;
+    end if;
+  else
+    raise exception 'insufficient_privilege' using errcode = '42501';
+  end if;
+
+  if v_type not in ('registered', 'operations', 'billing') then
+    raise exception 'invalid_address_type' using errcode = '22023';
+  end if;
+  if v_line1 = '' then
+    raise exception 'address_line_1_required' using errcode = '22023';
+  end if;
+  if v_city = '' then
+    raise exception 'city_required' using errcode = '22023';
+  end if;
+  if not exists (select 1 from core.flag where code = v_country and is_active is true) then
+    raise exception 'country_not_found' using errcode = 'P0002';
+  end if;
+
+  perform private.set_change_context(v_reason, p_org_id);
+
+  if coalesce(p_is_primary, false) then
+    update party.organization_address
+       set is_primary = false,
+           updated_by = private.uid()
+     where org_id = p_org_id
+       and address_type = v_type
+       and is_primary is true
+       and valid @> now()
+       and id is distinct from p_address_id;
+  end if;
+
+  if p_address_id is not null then
+    update party.organization_address
+       set address_type = v_type,
+           address_line_1 = v_line1,
+           address_line_2 = v_line2,
+           city = v_city,
+           state_province = v_state,
+           postal_code = v_postal,
+           country_code = v_country,
+           is_primary = coalesce(p_is_primary, false),
+           updated_by = private.uid()
+     where id = p_address_id
+       and org_id = p_org_id
+       and valid @> now()
+    returning id into v_id;
+    if not found then
+      raise exception 'organization_address_not_found' using errcode = 'P0002';
+    end if;
+  else
+    insert into party.organization_address (
+      org_id, address_type, address_line_1, address_line_2, city,
+      state_province, postal_code, country_code, is_primary,
+      created_by, updated_by
+    ) values (
+      p_org_id, v_type, v_line1, v_line2, v_city,
+      v_state, v_postal, v_country, coalesce(p_is_primary, false),
+      private.uid(), private.uid()
+    ) returning id into v_id;
+  end if;
+
+  perform private.emit_event(
+    'party.organization_address.upserted',
+    'success',
+    'organization_address',
+    v_id,
+    v_org.responsible_office_unit_id,
+    v_reason,
+    jsonb_build_object('org_id', p_org_id, 'address_type', v_type, 'country_code', v_country)
+  );
+
+  return v_id;
+end;
+$$;
+
+create function api.organization_address_remove(
+  p_address_id uuid,
+  p_reason text default 'Removed company address'
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_role text := private.caller_role();
+  v_addr party.organization_address;
+  v_org party.organization;
+  v_reason text := coalesce(nullif(btrim(p_reason), ''), 'Removed company address');
+begin
+  select * into v_addr from party.organization_address where id = p_address_id and valid @> now() for update;
+  if not found then
+    raise exception 'organization_address_not_found' using errcode = 'P0002';
+  end if;
+
+  select * into v_org from party.organization where id = v_addr.org_id for update;
+
+  if v_role = 'ext_user' then
+    if not (v_addr.org_id = any (private.my_admin_org_ids())) then
+      raise exception 'insufficient_privilege' using errcode = '42501';
+    end if;
+  elsif v_role in ('int_surveyor', 'int_auditor', 'int_coordinator', 'int_manager', 'int_sysadmin') then
+    perform private.assert_not_break_glass('party.organization.update');
+    if not private.is_sysadmin() then
+      perform private.assert_authority('party.organization.update');
+      if v_org.responsible_office_unit_id is not null then
+        perform private.assert_in_scope(v_org.responsible_office_unit_id);
+      elsif not exists (select 1 from private.my_scope() where is_global) then
+        raise exception 'out_of_scope' using errcode = '42501';
+      end if;
+    end if;
+  else
+    raise exception 'insufficient_privilege' using errcode = '42501';
+  end if;
+
+  perform private.set_change_context(v_reason, v_addr.org_id);
+
+  update party.organization_address
+     set is_primary = false,
+         valid = case
+           when isempty(valid) or lower(valid) >= now() then 'empty'::tstzrange
+           else tstzrange(lower(valid), now(), '[)')
+         end,
+         updated_by = private.uid()
+   where id = p_address_id;
+
+  perform private.emit_event(
+    'party.organization_address.removed',
+    'success',
+    'organization_address',
+    p_address_id,
+    v_org.responsible_office_unit_id,
+    v_reason,
+    jsonb_build_object('org_id', v_addr.org_id, 'address_type', v_addr.address_type)
+  );
+end;
+$$;
 
 create function api.organization_set_responsible_office(
   p_org_id uuid,
@@ -502,9 +850,115 @@ revoke all on function api.organization_set_responsible_office(uuid, uuid, text)
 grant execute on function api.organization_set_responsible_office(uuid, uuid, text) to
   int_surveyor, int_auditor, int_coordinator, int_manager, int_sysadmin;
 
-grant select on api.organizations to
+create function api.organization_create(
+  p_name text,
+  p_org_type text default 'company',
+  p_responsible_office_unit_id uuid default null,
+  p_reason text default 'Registered company'
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_role text := private.caller_role();
+  v_name text := left(btrim(coalesce(p_name, '')), 200);
+  v_org_type text := coalesce(nullif(lower(btrim(p_org_type)), ''), 'company');
+  v_reason text := coalesce(nullif(btrim(p_reason), ''), 'Registered company');
+  v_id uuid;
+begin
+  if v_role not in ('int_surveyor', 'int_auditor', 'int_coordinator', 'int_manager', 'int_sysadmin') then
+    raise exception 'insufficient_privilege' using errcode = '42501';
+  end if;
+  perform private.assert_not_break_glass('party.organization.create');
+  if not private.is_sysadmin() then
+    perform private.assert_authority('party.organization.create');
+  end if;
+
+  if v_name = '' or char_length(btrim(coalesce(p_name, ''))) > 200 then
+    raise exception 'organization_name_invalid' using errcode = '22023';
+  end if;
+  if v_org_type not in ('company', 'other') then
+    raise exception 'invalid_org_type' using errcode = '22023';
+  end if;
+
+  if p_responsible_office_unit_id is not null then
+    if not exists (
+      select 1 from core.org_unit u
+       where u.id = p_responsible_office_unit_id
+         and u.unit_type in ('station', 'regional_office')
+         and u.active is true
+    ) then
+      raise exception 'responsible_office_must_be_station_or_regional_office' using errcode = '23514';
+    end if;
+    if not private.is_sysadmin() then
+      perform private.assert_in_scope(p_responsible_office_unit_id);
+    end if;
+  elsif not private.is_sysadmin() and not exists (select 1 from private.my_scope() where is_global) then
+    raise exception 'out_of_scope' using errcode = '42501';
+  end if;
+
+  if exists (
+    select 1 from party.organization o
+     where lower(btrim(o.name)) = lower(v_name)
+       and o.status = 'active'
+  ) then
+    raise exception 'organization_already_exists' using errcode = '23505';
+  end if;
+
+  perform private.set_change_context(v_reason);
+
+  insert into party.organization (
+    name,
+    org_type,
+    status,
+    responsible_office_unit_id,
+    created_by,
+    updated_by
+  ) values (
+    v_name,
+    v_org_type,
+    'active',
+    p_responsible_office_unit_id,
+    private.uid(),
+    private.uid()
+  ) returning id into v_id;
+
+  perform private.emit_event(
+    'party.organization.created',
+    'success',
+    'organization',
+    v_id,
+    p_responsible_office_unit_id,
+    v_reason,
+    jsonb_build_object(
+      'org_name', v_name,
+      'org_type', v_org_type,
+      'responsible_office_unit_id', p_responsible_office_unit_id
+    )
+  );
+
+  return v_id;
+end;
+$$;
+
+revoke all on function api.organization_create(text, text, uuid, text) from public;
+grant execute on function api.organization_create(text, text, uuid, text) to
+  int_surveyor, int_auditor, int_coordinator, int_manager, int_sysadmin;
+
+grant select on api.organizations, api.organization_addresses to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_finance, int_sysadmin;
+revoke all on function api.organization_update(uuid, text, text, text, text, text, text, text, text, text, text) from public;
+grant execute on function api.organization_update(uuid, text, text, text, text, text, text, text, text, text, text) to
+  ext_user, int_surveyor, int_auditor, int_coordinator, int_manager, int_sysadmin;
+revoke all on function api.organization_address_upsert(uuid, text, text, text, text, text, text, text, boolean, uuid, text) from public;
+grant execute on function api.organization_address_upsert(uuid, text, text, text, text, text, text, text, boolean, uuid, text) to
+  ext_user, int_surveyor, int_auditor, int_coordinator, int_manager, int_sysadmin;
+revoke all on function api.organization_address_remove(uuid, text) from public;
+grant execute on function api.organization_address_remove(uuid, text) to
+  ext_user, int_surveyor, int_auditor, int_coordinator, int_manager, int_sysadmin;
 
 create view api.user_directory
 with (security_invoker = true)

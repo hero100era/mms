@@ -1,6 +1,7 @@
 import type { Handle } from 'remix/component'
 import { css } from 'remix/component'
 
+import type { FlagRow, MyContactRow } from '@mms/pgrst-client'
 import { Document } from '../../document.tsx'
 import {
   actionGroupStyle,
@@ -11,6 +12,7 @@ import {
   countPillStyle,
   fieldGroupStyle,
   fieldLabelStyle,
+  formGridStyle,
   heroHeaderStyle,
   heroSubtitleStyle,
   heroTitleStyle,
@@ -134,13 +136,15 @@ export type ProfileProps = {
   kind?: string
   identities?: ProfileIdentity[]
   sessions?: UserSession[]
+  contact?: MyContactRow | null
+  flags?: FlagRow[]
   message?: string
   error?: string
 }
 
 export function ProfilePage(handle: Handle<ProfileProps>) {
   return () => {
-    let { userId, role, roles, csrf, kind, identities, sessions, message, error } = handle.props
+    let { userId, role, roles, csrf, kind, identities, sessions, contact, flags = [], message, error } = handle.props
     return (
       <Document title="Profile | MMS">
         <main mix={pageShellStyle}>
@@ -230,6 +234,160 @@ export function ProfilePage(handle: Handle<ProfileProps>) {
                 </form>
               ) : null}
             </section>
+
+            {kind === 'external' ? (
+              <section mix={panelCardStyle}>
+                <div mix={sectionHeaderRowStyle}>
+                  <h2 mix={sectionTitleStyle}>My Contact Information</h2>
+                </div>
+                <form method="post" action={routes.session.profileContact.href()}>
+                  <input type="hidden" name="_csrf" value={csrf} />
+                  <div mix={formGridStyle}>
+                    <div mix={fieldGroupStyle}>
+                      <label htmlFor="profile-salutation" mix={fieldLabelStyle}>Salutation</label>
+                      <input
+                        id="profile-salutation"
+                        type="text"
+                        name="salutation"
+                        maxLength={30}
+                        placeholder="e.g. Capt. / Mr. / Ms."
+                        defaultValue={contact?.salutation ?? ''}
+                        mix={inputFieldStyle}
+                      />
+                    </div>
+                    <div mix={fieldGroupStyle}>
+                      <label htmlFor="profile-display-name" mix={fieldLabelStyle}>Full Name</label>
+                      <input
+                        id="profile-display-name"
+                        type="text"
+                        name="display_name"
+                        required
+                        maxLength={100}
+                        defaultValue={contact?.display_name ?? ''}
+                        mix={inputFieldStyle}
+                      />
+                    </div>
+                    <div mix={fieldGroupStyle}>
+                      <label htmlFor="profile-mobile" mix={fieldLabelStyle}>Mobile Phone</label>
+                      <input
+                        id="profile-mobile"
+                        type="tel"
+                        name="mobile_phone"
+                        maxLength={40}
+                        defaultValue={contact?.mobile_phone ?? ''}
+                        mix={inputFieldStyle}
+                      />
+                    </div>
+                    <div mix={fieldGroupStyle}>
+                      <label htmlFor="profile-alt-phone" mix={fieldLabelStyle}>Alternate Phone</label>
+                      <input
+                        id="profile-alt-phone"
+                        type="tel"
+                        name="alternate_phone"
+                        maxLength={40}
+                        defaultValue={contact?.alternate_phone ?? ''}
+                        mix={inputFieldStyle}
+                      />
+                    </div>
+                    <div mix={fieldGroupStyle}>
+                      <label htmlFor="profile-timezone" mix={fieldLabelStyle}>Timezone</label>
+                      <input
+                        id="profile-timezone"
+                        type="text"
+                        name="timezone"
+                        maxLength={64}
+                        defaultValue={contact?.timezone ?? 'UTC'}
+                        mix={inputFieldStyle}
+                      />
+                    </div>
+                    <div mix={fieldGroupStyle}>
+                      <label htmlFor="profile-locale" mix={fieldLabelStyle}>Preferred Language</label>
+                      <select
+                        id="profile-locale"
+                        name="preferred_locale"
+                        defaultValue={contact?.preferred_locale ?? 'en'}
+                        mix={inputFieldStyle}
+                      >
+                        <option value="en">English (en)</option>
+                        <option value="zh">Chinese (zh)</option>
+                      </select>
+                    </div>
+                    <div mix={fieldGroupStyle}>
+                      <label htmlFor="profile-addr-1" mix={fieldLabelStyle}>Mailing Address Line 1</label>
+                      <input
+                        id="profile-addr-1"
+                        type="text"
+                        name="mailing_address_line_1"
+                        maxLength={200}
+                        defaultValue={contact?.mailing_address_line_1 ?? ''}
+                        mix={inputFieldStyle}
+                      />
+                    </div>
+                    <div mix={fieldGroupStyle}>
+                      <label htmlFor="profile-addr-2" mix={fieldLabelStyle}>Mailing Address Line 2</label>
+                      <input
+                        id="profile-addr-2"
+                        type="text"
+                        name="mailing_address_line_2"
+                        maxLength={200}
+                        defaultValue={contact?.mailing_address_line_2 ?? ''}
+                        mix={inputFieldStyle}
+                      />
+                    </div>
+                    <div mix={fieldGroupStyle}>
+                      <label htmlFor="profile-city" mix={fieldLabelStyle}>City</label>
+                      <input
+                        id="profile-city"
+                        type="text"
+                        name="mailing_city"
+                        maxLength={120}
+                        defaultValue={contact?.mailing_city ?? ''}
+                        mix={inputFieldStyle}
+                      />
+                    </div>
+                    <div mix={fieldGroupStyle}>
+                      <label htmlFor="profile-state" mix={fieldLabelStyle}>State / Province</label>
+                      <input
+                        id="profile-state"
+                        type="text"
+                        name="mailing_state_province"
+                        maxLength={120}
+                        defaultValue={contact?.mailing_state_province ?? ''}
+                        mix={inputFieldStyle}
+                      />
+                    </div>
+                    <div mix={fieldGroupStyle}>
+                      <label htmlFor="profile-postal" mix={fieldLabelStyle}>Postal Code</label>
+                      <input
+                        id="profile-postal"
+                        type="text"
+                        name="mailing_postal_code"
+                        maxLength={40}
+                        defaultValue={contact?.mailing_postal_code ?? ''}
+                        mix={inputFieldStyle}
+                      />
+                    </div>
+                    <div mix={fieldGroupStyle}>
+                      <label htmlFor="profile-country" mix={fieldLabelStyle}>Country</label>
+                      <select
+                        id="profile-country"
+                        name="mailing_country_code"
+                        defaultValue={contact?.mailing_country_code ?? ''}
+                        mix={inputFieldStyle}
+                      >
+                        <option value="">Unspecified</option>
+                        {flags.map((f) => (
+                          <option key={f.code} value={f.code}>
+                            {f.fullname} ({f.code})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  <button type="submit" mix={primaryLinkButtonStyle}>Save Contact Info</button>
+                </form>
+              </section>
+            ) : null}
 
             {kind === 'external' ? (
               <section mix={panelCardStyle}>

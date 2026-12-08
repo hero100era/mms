@@ -1,6 +1,6 @@
 import type { Handle } from 'remix/component'
 import { css } from 'remix/component'
-import type { ExternalUserRow } from '@mms/pgrst-client'
+import type { ExternalUserMembershipRow, ExternalUserRow } from '@mms/pgrst-client'
 
 import { Document } from './document.tsx'
 import {
@@ -34,6 +34,7 @@ export type { ExternalUserRow }
 
 type ExternalUsersProps = {
   users: ExternalUserRow[]
+  memberships?: ExternalUserMembershipRow[]
   csrf: string
   error?: string
   values?: {
@@ -69,7 +70,7 @@ function statusBadgeTone(status: string): keyof typeof badgeToneStyles {
 
 export function ExternalUsersPage(handle: Handle<ExternalUsersProps>) {
   return () => {
-    let { users, csrf, error, values } = handle.props
+    let { users, memberships = [], csrf, error, values } = handle.props
     return (
       <Document title="External Users | MMS">
         <main mix={pageShellStyle}>
@@ -159,6 +160,7 @@ export function ExternalUsersPage(handle: Handle<ExternalUsersProps>) {
                   <tr>
                     <th scope="col" mix={tableThStyle}>Name</th>
                     <th scope="col" mix={tableThStyle}>Email</th>
+                    <th scope="col" mix={tableThStyle}>Companies</th>
                     <th scope="col" mix={tableThStyle}>Status</th>
                     <th scope="col" mix={tableThStyle}>Created</th>
                     <th scope="col" mix={tableThStyle}>Action</th>
@@ -167,15 +169,30 @@ export function ExternalUsersPage(handle: Handle<ExternalUsersProps>) {
                 <tbody>
                   {users.length === 0 ? (
                     <tr>
-                      <td colSpan={5} mix={tableTdStyle}>No external users found.</td>
+                      <td colSpan={6} mix={tableTdStyle}>No external users found.</td>
                     </tr>
                   ) : (
                     users.map((u) => {
                       let reinviteReasonId = `reinvite-reason-${u.id}`
+                      let userMems = memberships.filter((m) => m.user_id === u.id)
                       return (
                         <tr key={u.id} mix={tableTrStyle}>
                           <td mix={tableTdStyle}>{u.display_name}</td>
                           <td mix={tableTdStyle}>{u.email}</td>
+                          <td mix={tableTdStyle}>
+                            {userMems.length === 0 ? (
+                              <span>Unassigned</span>
+                            ) : (
+                              userMems.map((m) => (
+                                <div key={m.membership_id}>
+                                  <a href={routes.admin.organizations.detail.href({ id: m.org_id })}>
+                                    {m.org_name}
+                                  </a>{' '}
+                                  ({m.member_role})
+                                </div>
+                              ))
+                            )}
+                          </td>
                           <td mix={tableTdStyle}>
                             <span mix={badgeToneStyles[statusBadgeTone(u.status)]}>{u.status}</span>
                           </td>
