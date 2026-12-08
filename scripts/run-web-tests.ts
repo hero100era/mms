@@ -55,11 +55,9 @@ const UNIT_FILES = [
   'app/jobs/survey-scope-attachment.test.ts',
   'app/middleware/public-paths.test.ts',
   'app/middleware/request-context.test.ts',
-  'app/r7-5-r8-release-gate.test.ts',
   'app/storage/azure-blob.test.ts',
   'app/storage/scanner.test.ts',
   'app/storage/sniff.test.ts',
-  'app/version-pins.test.ts',
 ]
 
 // Ordered slowest-first (LPT scheduling) so long DB/HTTP suites start immediately
@@ -69,7 +67,6 @@ const DB_PARALLEL_FILES = [
   'app/actions/survey.test.ts',
   'app/actions/ships.test.ts',
   'app/actions/uploads.test.ts',
-  'app/db/freeze-lifecycle.test.ts',
   'app/actions/r5-3-admin-controls.test.ts',
   'app/actions/r4-2-response.test.ts',
   'app/actions/controller.test.ts',

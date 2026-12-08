@@ -76,7 +76,7 @@ async function main() {
 
   // Step 6: Full freeze lifecycle integration test in isolated worktree
   console.log('Step 6/7: Executing freeze-lifecycle integration test in isolated temporary worktree...')
-  run('node', ['--import', 'remix/node-tsx', '--test', 'apps/web/app/db/freeze-lifecycle.test.ts'])
+  run('node', ['--test', 'db/tests/freeze-lifecycle.test.ts'])
   console.log('✅ Freeze lifecycle integration test passed (all 11 test assertions verified).\n')
 
   // Step 7: Ephemeral scratch database replay drill

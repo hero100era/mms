@@ -3,11 +3,11 @@ import { createHash } from 'node:crypto'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { describe, it } from 'remix/test'
+import { describe, it } from 'node:test'
 
-import { run } from '../../../../db/scripts/lib.ts'
-import { executeBaselineFreeze } from '../../../../db/scripts/freeze-baseline.ts'
-import { verifyBaseline } from '../../../../db/scripts/verify-baseline.ts'
+import { run } from '../scripts/lib.ts'
+import { executeBaselineFreeze } from '../scripts/freeze-baseline.ts'
+import { verifyBaseline } from '../scripts/verify-baseline.ts'
 
 function createSampleMigration(dir: string, name: string, sqlContent: string) {
   let mPath = path.join(dir, name)
@@ -46,7 +46,7 @@ describe('FIRST_PRODUCTION_BASELINE Freeze Lifecycle Integration Test', () => {
       capturedLogs.push(args.map(String).join(' '))
     }
     let testFailed = false
-    let realRepoRoot = path.resolve(import.meta.dirname, '../../../../')
+    let realRepoRoot = path.resolve(import.meta.dirname, '../..')
     let tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mms-freeze-lifecycle-test-'))
 
     try {

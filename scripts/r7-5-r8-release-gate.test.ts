@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
-import { test, describe } from 'remix/test'
+import { test, describe } from 'node:test'
 import { spawnSync } from 'node:child_process'
 import * as path from 'node:path'
-import { runReleaseGateCheck } from '../../../scripts/check-release-gate.ts'
+import { runReleaseGateCheck } from './check-release-gate.ts'
 
 describe('Phase R7.5 & Phase R8: Backup/Restore Safety & Release Migration Gate', () => {
-  const repoRoot = path.resolve(import.meta.dirname, '../../..')
+  const repoRoot = path.resolve(import.meta.dirname, '..')
   const scriptPath = path.join(repoRoot, 'scripts', 'restore-drill.sh')
 
   test('1. runReleaseGateCheck verifies all migrations are locked and candidate reviews completed', () => {

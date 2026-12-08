@@ -282,7 +282,7 @@ Resolved and implemented in migration `20261106T035456Z_r2-temporal-bounds-allow
 - **Release migration gate check**: `scripts/check-release-gate.ts` and `npm run release:check` verify that all 83 historical migrations are locked in `db/migrations.lock.json`, review checklists are completed (no uncompleted checkboxes `- [ ]`), and rollback/forward-fix strategies exist.
 - **CI enforcement**: `.github/workflows/ci.yml` updated to execute `npm run release:check` in both `check` and `db` jobs, and `npm run db:verify` in the database pipeline.
 - **Supply chain & dependency policy**: Added `.github/dependabot.yml` configuring controlled weekly updates, grouping non-critical dependencies, and strictly preventing auto-merging or floating of critical infrastructure and pinned drivers (`remix`, `@remix-run/*`, `typescript`, `pg`).
-- **Tests**: 4 tests in `apps/web/app/r7-5-r8-release-gate.test.ts` and 6 tests in `apps/web/app/version-pins.test.ts`.
+- **Tests**: 4 tests in `scripts/r7-5-r8-release-gate.test.ts` and 6 tests in `scripts/version-pins.test.ts`.
 
 ### R9 — Maritime Domain Foundation (ADRs proposed; awaiting Gate A–E sign-off)
 

@@ -9,5 +9,5 @@
     "allowImportingTsExtensions": true,
     "types": ["node"]
   },
-  "include": ["scripts/**/*.ts", "db/scripts/**/*.ts"]
+  "include": ["scripts/**/*.ts", "db/scripts/**/*.ts", "db/tests/**/*.ts"]
 }

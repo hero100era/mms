@@ -19,7 +19,7 @@ Versions are pinned, not ranged:
 | pgschema | `1.14.1` (checksum-verified in CI) | `.tool-versions`, CI |
 
 R8.3 of the rectification plan required removing the floating `latest` ranges; a
-regression test (`apps/web/app/version-pins.test.ts`) fails if a toolchain
+regression test (`scripts/version-pins.test.ts`) fails if a toolchain
 dependency is declared as `latest`, `*` or a range again. Local development on a
 newer Node (for example 26.x) works, but CI and the pin describe the supported
 line.
