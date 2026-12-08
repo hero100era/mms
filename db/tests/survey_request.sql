@@ -1,7 +1,7 @@
 begin;
 set search_path = extensions, public;
 
-select plan(174);
+select plan(180);
 
 \i db/fixtures/org.sql
 delete from survey.survey_request;
@@ -2088,6 +2088,115 @@ select is(
   1::bigint,
   'registered company is stored as active in party.organization'
 );
+
+-- 28. Regional coordinator (ASIA-RO) sees and operates on both direct regional requests and subordinate/covered station requests
+reset role;
+select _set_context('c0000000-0000-0000-0000-000000000031', 'ext_user');
+set local role ext_user;
+
+select _set_test_id('req_asia_ro', api.survey_request_create(
+  null,
+  'c0000000-0000-0000-0000-000000000001',
+  _unit('ASIA-RO'),
+  'Asia Regional Office',
+  'SG',
+  null,
+  now() + interval '5 days',
+  now() + interval '6 days',
+  array['DOC-A'],
+  'Regional DOC request',
+  '{}'::jsonb,
+  'doc'
+));
+select api.survey_request_submit(_get_test_id('req_asia_ro'), 'Submit regional DOC');
+
+select _set_test_id('req_pus_sub', api.survey_request_create(
+  'c0000000-0000-0000-0000-000000000010',
+  'c0000000-0000-0000-0000-000000000001',
+  _unit('PUS'),
+  'Busan Port',
+  'KR',
+  'KRPUS',
+  now() + interval '5 days',
+  now() + interval '6 days',
+  array['SC-A'],
+  'Busan subordinate request',
+  '{}'::jsonb,
+  'ship'
+));
+select api.survey_request_submit(_get_test_id('req_pus_sub'), 'Submit Busan');
+
+select _set_test_id('req_sha_sub', api.survey_request_create(
+  'c0000000-0000-0000-0000-000000000010',
+  'c0000000-0000-0000-0000-000000000001',
+  _unit('SHA'),
+  'Shanghai Port',
+  'CN',
+  'CNSHA',
+  now() + interval '5 days',
+  now() + interval '6 days',
+  array['SC-A'],
+  'Shanghai covered request',
+  '{}'::jsonb,
+  'ship'
+));
+select api.survey_request_submit(_get_test_id('req_sha_sub'), 'Submit Shanghai');
+
+select _set_test_id('req_goa_eur', api.survey_request_create(
+  'c0000000-0000-0000-0000-000000000010',
+  'c0000000-0000-0000-0000-000000000001',
+  _unit('GOA'),
+  'Genoa Port',
+  'IT',
+  'ITGOA',
+  now() + interval '5 days',
+  now() + interval '6 days',
+  array['SC-A'],
+  'Out of region Genoa request',
+  '{}'::jsonb,
+  'ship'
+));
+select api.survey_request_submit(_get_test_id('req_goa_eur'), 'Submit Genoa');
+
+reset role;
+select _set_context('00000000-0000-4000-8000-000000000107', 'int_coordinator');
+set local role int_coordinator;
+
+select is(
+  (select count(*) from api.survey_requests where id in (_get_test_id('req_asia_ro'), _get_test_id('req_pus_sub'), _get_test_id('req_sha_sub'))),
+  3::bigint,
+  'Asia regional coordinator sees direct regional, subordinate PUS, and covered SHA requests'
+);
+
+select is(
+  (select count(*) from api.survey_requests where id = _get_test_id('req_goa_eur')),
+  0::bigint,
+  'Asia regional coordinator does not see out-of-region EUR-RO/GOA request'
+);
+
+select lives_ok(
+  $$ select api.survey_request_accept(_get_test_id('req_asia_ro'), 'Accepted regional DOC request') $$,
+  'Asia regional coordinator can accept request directly belonging to ASIA-RO'
+);
+
+select lives_ok(
+  $$ select api.survey_request_accept(_get_test_id('req_pus_sub'), 'Accepted subordinate PUS request') $$,
+  'Asia regional coordinator can accept request belonging to subordinate station PUS'
+);
+
+select lives_ok(
+  $$ select api.survey_request_transfer(_get_test_id('req_sha_sub'), _unit('NGB'), 'Regional coordinator transfers SHA -> NGB') $$,
+  'Asia regional coordinator can transfer request belonging to covered station SHA'
+);
+
+select throws_ok(
+  $$ select api.survey_request_accept(_get_test_id('req_goa_eur'), 'Unauthorized cross-region triage') $$,
+  '42501',
+  'out_of_scope',
+  'Asia regional coordinator cannot triage out-of-region GOA request'
+);
+
+reset role;
 
 select * from finish();
 rollback;

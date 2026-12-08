@@ -74,6 +74,16 @@ select m.id, r.id, '00000000-0000-4000-8000-000000000001', 'fixture'
       where c.unit_id = m.id and c.covered_unit_id = r.id and upper_inf(c.valid)
    );
 
+insert into core.org_unit_coverage (unit_id, covered_unit_id, set_by, reason)
+select m.id, r.id, '00000000-0000-4000-8000-000000000001', 'fixture'
+  from core.org_unit m
+  join core.org_unit r on r.code in ('CN-EAST-RO', 'CN-SOUTH-RO')
+ where m.code = 'ASIA-RO'
+   and not exists (
+     select 1 from core.org_unit_coverage c
+      where c.unit_id = m.id and c.covered_unit_id = r.id and upper_inf(c.valid)
+   );
+
 -- 3. Synthetic Customer Companies
 insert into party.organization (id, name, org_type, status, responsible_office_unit_id)
 select v.id, v.name, 'company', 'active', u.id
@@ -347,25 +357,29 @@ on conflict (user_id) do update set enabled = true, last_drill_at = now();
 
 -- 10. Workflow Fixtures: survey.survey_request
 insert into survey.survey_request (
-  id, request_no, ship_id, org_id, office_unit_id, status,
+  id, request_no, request_kind, ship_id, org_id, office_unit_id, status,
   survey_types, port_name, port_country, port_code,
   estimated_arrival, estimated_departure, agent_contact, scope_description, triage_notes,
   created_by
 )
 select
-  v.id, v.request_no, v.ship_id, v.org_id, u.id, v.status,
-  v.survey_types, v.port_name, 'CN', v.port_code,
+  v.id, v.request_no, v.request_kind, v.ship_id, v.org_id, u.id, v.status,
+  v.survey_types, v.port_name, v.port_country, v.port_code,
   now() + interval '3 days', now() + interval '7 days', '{"name":"Local Agent"}'::jsonb, v.scope_desc, v.triage_notes,
   '00000000-0000-4000-8000-000000000101'
 from (values
-  ('00000000-0000-4000-8000-000000000201'::uuid, 'SR-TEST-001', '00000000-0000-4000-8000-000000000a01'::uuid, '00000000-0000-4000-8000-0000000000a1'::uuid, 'draft', array['annual_hull'], 'Shanghai Port', 'CNSHA', 'Draft survey request', null),
-  ('00000000-0000-4000-8000-000000000202'::uuid, 'SR-TEST-002', '00000000-0000-4000-8000-000000000a01'::uuid, '00000000-0000-4000-8000-0000000000a1'::uuid, 'submitted', array['annual_machinery'], 'Shanghai Port', 'CNSHA', 'Submitted survey request for triage', null),
-  ('00000000-0000-4000-8000-000000000203'::uuid, 'SR-TEST-003', '00000000-0000-4000-8000-000000000a02'::uuid, '00000000-0000-4000-8000-0000000000a1'::uuid, 'clarification_requested', array['special_survey'], 'Shanghai Port', 'CNSHA', 'Under triage: clarification needed', 'Please provide latest drydock report'),
-  ('00000000-0000-4000-8000-000000000204'::uuid, 'SR-TEST-004', '00000000-0000-4000-8000-000000000a02'::uuid, '00000000-0000-4000-8000-0000000000a1'::uuid, 'accepted', array['intermediate_hull'], 'Shanghai Port', 'CNSHA', 'Accepted survey request', 'Assigned team confirmed'),
-  ('00000000-0000-4000-8000-000000000205'::uuid, 'SR-TEST-005', '00000000-0000-4000-8000-000000000a02'::uuid, '00000000-0000-4000-8000-0000000000a1'::uuid, 'rejected', array['special_survey'], 'Shanghai Port', 'CNSHA', 'Rejected survey request', 'Port not within service perimeter')
-) as v(id, request_no, ship_id, org_id, status, survey_types, port_name, port_code, scope_desc, triage_notes)
-cross join (select id from core.org_unit where code = 'SHA') u
+  ('00000000-0000-4000-8000-000000000201'::uuid, 'SR-TEST-001', 'ship', '00000000-0000-4000-8000-000000000a01'::uuid, '00000000-0000-4000-8000-0000000000a1'::uuid, 'SHA', 'draft', array['annual_hull'], 'Shanghai Port', 'CN', 'CNSHA', 'Draft survey request', null),
+  ('00000000-0000-4000-8000-000000000202'::uuid, 'SR-TEST-002', 'ship', '00000000-0000-4000-8000-000000000a01'::uuid, '00000000-0000-4000-8000-0000000000a1'::uuid, 'SHA', 'submitted', array['annual_machinery'], 'Shanghai Port', 'CN', 'CNSHA', 'Submitted survey request for triage', null),
+  ('00000000-0000-4000-8000-000000000203'::uuid, 'SR-TEST-003', 'ship', '00000000-0000-4000-8000-000000000a02'::uuid, '00000000-0000-4000-8000-0000000000a1'::uuid, 'SHA', 'clarification_requested', array['special_survey'], 'Shanghai Port', 'CN', 'CNSHA', 'Under triage: clarification needed', 'Please provide latest drydock report'),
+  ('00000000-0000-4000-8000-000000000204'::uuid, 'SR-TEST-004', 'ship', '00000000-0000-4000-8000-000000000a02'::uuid, '00000000-0000-4000-8000-0000000000a1'::uuid, 'SHA', 'accepted', array['intermediate_hull'], 'Shanghai Port', 'CN', 'CNSHA', 'Accepted survey request', 'Assigned team confirmed'),
+  ('00000000-0000-4000-8000-000000000205'::uuid, 'SR-TEST-005', 'ship', '00000000-0000-4000-8000-000000000a02'::uuid, '00000000-0000-4000-8000-0000000000a1'::uuid, 'SHA', 'rejected', array['special_survey'], 'Shanghai Port', 'CN', 'CNSHA', 'Rejected survey request', 'Port not within service perimeter'),
+  ('00000000-0000-4000-8000-000000000206'::uuid, 'SR-TEST-006', 'ship', '00000000-0000-4000-8000-000000000a01'::uuid, '00000000-0000-4000-8000-0000000000a1'::uuid, 'PUS', 'submitted', array['SC-A'], 'Busan Port', 'KR', 'KRPUS', 'Submitted survey request for Busan subordinate station', null),
+  ('00000000-0000-4000-8000-000000000207'::uuid, 'SR-TEST-007', 'doc', null::uuid, '00000000-0000-4000-8000-0000000000a1'::uuid, 'ASIA-RO', 'submitted', array['DOC-A'], 'Company Office (DOC)', 'SG', null, 'Submitted regional DOC audit request for Asia Regional Office', null)
+) as v(id, request_no, request_kind, ship_id, org_id, office_code, status, survey_types, port_name, port_country, port_code, scope_desc, triage_notes)
+join core.org_unit u on u.code = v.office_code
 on conflict (id) do update set
+  request_kind = excluded.request_kind,
+  office_unit_id = excluded.office_unit_id,
   status = excluded.status,
   triage_notes = excluded.triage_notes;
 

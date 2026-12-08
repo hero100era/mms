@@ -41,6 +41,7 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
   const mgrSzxId = 'd0000000-0000-0000-0000-000000000048' // Simon Mgr (SZX Station)
   const sysadminId = 'd0000000-0000-0000-0000-000000000049' // Global Sysadmin
   const globalMgrId = 'd0000000-0000-0000-0000-000000000050' // Global Fleet Manager
+  const coordEastAreaId = 'd0000000-0000-0000-0000-000000000051' // Regional Coord (CN-EAST-RO)
 
   let shaStationId: string
   let ngbStationId: string
@@ -59,6 +60,7 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
   let mgrSzx: TestUserSession
   let sysadmin: TestUserSession
   let globalMgr: TestUserSession
+  let coordEastArea: TestUserSession
 
   let createdRequestId: string
 
@@ -93,6 +95,7 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
       mgrSzxId,
       sysadminId,
       globalMgrId,
+      coordEastAreaId,
     ]
     await adminPool.query(`delete from iam.session where user_id = any($1::uuid[])`, [testUserIds])
     await adminPool.query(
@@ -173,7 +176,8 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
         ('${coordNgbId}', 'internal', 'Ned Coord Ningbo', 'ned.coord.s04@mms.example.com', 'active', now(), '11111111-1111-1111-1111-111111111111', '${coordNgbId}'),
         ('${mgrSzxId}', 'internal', 'Simon Mgr Shenzhen', 'simon.mgr.s04@mms.example.com', 'active', now(), '11111111-1111-1111-1111-111111111111', '${mgrSzxId}'),
         ('${sysadminId}', 'internal', 'Global Sysadmin', 'sysadmin.s04@mms.example.com', 'active', now(), '11111111-1111-1111-1111-111111111111', '${sysadminId}'),
-        ('${globalMgrId}', 'internal', 'Global Fleet Manager', 'global.mgr.s04@mms.example.com', 'active', now(), '11111111-1111-1111-1111-111111111111', '${globalMgrId}')
+        ('${globalMgrId}', 'internal', 'Global Fleet Manager', 'global.mgr.s04@mms.example.com', 'active', now(), '11111111-1111-1111-1111-111111111111', '${globalMgrId}'),
+        ('${coordEastAreaId}', 'internal', 'East Area Coord', 'coord.area.s04@mms.example.com', 'active', now(), '11111111-1111-1111-1111-111111111111', '${coordEastAreaId}')
       on conflict (id) do update set status = 'active';
 
       insert into iam.org_membership (user_id, user_kind, org_id, member_role, granted_by) values
@@ -222,6 +226,14 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
         from core.org_unit u where u.code = 'CN-EAST-RO';
       insert into iam.role_assignment (user_id, user_kind, db_role, scope_type, scope_unit_id, source, granted_by, grant_reason)
       select '${mgrEastAreaId}', 'internal', 'int_manager', 'unit', u.id, 'manual', '00000000-0000-0000-0000-000000000001', 'fixture'
+        from core.org_unit u where u.code = 'CN-EAST-RO';
+
+      -- Regional Coordinator @ East China Regional Office (CN-EAST-RO)
+      insert into iam.staff_position (user_id, user_kind, job_title_code, job_family, unit_id, valid, set_by, reason)
+      select '${coordEastAreaId}', 'internal', 'senior_admins', 'office_admin', u.id, tstzrange(now() - interval '1 day', null), '00000000-0000-0000-0000-000000000001', 'fixture'
+        from core.org_unit u where u.code = 'CN-EAST-RO';
+      insert into iam.role_assignment (user_id, user_kind, db_role, scope_type, scope_unit_id, source, granted_by, grant_reason)
+      select '${coordEastAreaId}', 'internal', 'int_coordinator', 'unit', u.id, 'manual', '00000000-0000-0000-0000-000000000001', 'fixture'
         from core.org_unit u where u.code = 'CN-EAST-RO';
 
       -- Simon: Manager @ SZX Station
@@ -298,6 +310,7 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
     mgrSzx = await createTestSession(mgrSzxId, 'int_manager', 'internal')
     sysadmin = await createTestSession(sysadminId, 'int_sysadmin', 'internal')
     globalMgr = await createTestSession(globalMgrId, 'int_manager', 'internal')
+    coordEastArea = await createTestSession(coordEastAreaId, 'int_coordinator', 'internal')
   })
 
   after(async () => {
@@ -315,6 +328,7 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
         mgrSzxId,
         sysadminId,
         globalMgrId,
+        coordEastAreaId,
       ]
       await adminPool.query(`delete from iam.session where user_id = any($1::uuid[])`, [testUserIds])
       await adminPool.query(
@@ -1611,5 +1625,100 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
     assert.equal(oneStepOutbox.rows.length, 1, 'single-step Save & Submit enqueues email outbox job')
     assert.equal(oneStepOutbox.rows[0]!.payload.recipient, 'onestep@acme.example.com')
     assert.equal(oneStepOutbox.rows[0]!.payload.is_resubmission, false)
+  })
+
+  it('Regional coordinator sees and triages both direct regional requests and subordinate station requests via /triage', async () => {
+    let client = await adminPool.connect()
+    let directRoReqId: string
+    let subStationReqId: string
+    let outOfRegionReqId: string
+    try {
+      await client.query('begin')
+      await client.query('set local role ext_user')
+      await client.query(
+        `select set_config('request.jwt.claims', json_build_object('role', 'ext_user', 'sub', $1::text)::text, true)`,
+        [userAId],
+      )
+      let roRes = await client.query<{ id: string }>(
+        `select api.survey_request_create(null, $1::uuid, $2::uuid, 'East China Regional Office', 'CN', null, now() + interval '5 days', now() + interval '6 days', array['DOC-A'], 'Direct RO DOC request', '{}'::jsonb, 'doc') as id`,
+        [orgAId, cnEastRoId],
+      )
+      directRoReqId = roRes.rows[0]!.id
+      await client.query(`select api.survey_request_submit($1::uuid, 'Submit direct RO')`, [directRoReqId])
+
+      let subRes = await client.query<{ id: string }>(
+        `select api.survey_request_create($1::uuid, $2::uuid, $3::uuid, 'Ningbo Port', 'CN', 'CNNGB', now() + interval '5 days', now() + interval '6 days', array['CL-A'], 'Subordinate NGB request', '{}'::jsonb, 'ship') as id`,
+        [shipAId, orgAId, ngbStationId],
+      )
+      subStationReqId = subRes.rows[0]!.id
+      await client.query(`select api.survey_request_submit($1::uuid, 'Submit NGB')`, [subStationReqId])
+
+      let outRes = await client.query<{ id: string }>(
+        `select api.survey_request_create($1::uuid, $2::uuid, $3::uuid, 'Shenzhen Port', 'CN', 'CNSZX', now() + interval '5 days', now() + interval '6 days', array['CL-A'], 'Out of region SZX request', '{}'::jsonb, 'ship') as id`,
+        [shipAId, orgAId, szxStationId],
+      )
+      outOfRegionReqId = outRes.rows[0]!.id
+      await client.query(`select api.survey_request_submit($1::uuid, 'Submit SZX')`, [outOfRegionReqId])
+      await client.query('commit')
+    } finally {
+      client.release()
+    }
+
+    // 1. /triage queue shows direct regional and subordinate station requests, excludes out-of-region
+    let queueRes = await router.fetch(new URL(routes.triage.queue.href(), 'http://localhost'), {
+      headers: { cookie: coordEastArea.cookie },
+    })
+    assert.equal(queueRes.status, 200)
+    let queueHtml = await queueRes.text()
+    assert.ok(queueHtml.includes(directRoReqId), 'regional coordinator sees direct regional request in /triage')
+    assert.ok(queueHtml.includes(subStationReqId), 'regional coordinator sees subordinate NGB request in /triage')
+    assert.ok(!queueHtml.includes(outOfRegionReqId), 'regional coordinator must not see out-of-region SZX request in /triage')
+
+    // 2. /triage/:id accessible for both direct regional and subordinate station, 404 for out-of-region
+    let directDetailRes = await router.fetch(
+      new URL(routes.triage.detail.href({ id: directRoReqId }), 'http://localhost'),
+      { headers: { cookie: coordEastArea.cookie } },
+    )
+    assert.equal(directDetailRes.status, 200)
+
+    let subDetailRes = await router.fetch(
+      new URL(routes.triage.detail.href({ id: subStationReqId }), 'http://localhost'),
+      { headers: { cookie: coordEastArea.cookie } },
+    )
+    assert.equal(subDetailRes.status, 200)
+
+    let outDetailRes = await router.fetch(
+      new URL(routes.triage.detail.href({ id: outOfRegionReqId }), 'http://localhost'),
+      { headers: { cookie: coordEastArea.cookie } },
+    )
+    assert.equal(outDetailRes.status, 404)
+
+    // 3. Regional coordinator can operate on both direct regional and subordinate station requests
+    let acceptDirectForm = new FormData()
+    acceptDirectForm.set('_csrf', coordEastArea.csrf)
+    acceptDirectForm.set('reason', 'Accepted direct regional DOC audit')
+    let acceptDirectRes = await router.fetch(
+      new URL(routes.triage.accept.href({ id: directRoReqId }), 'http://localhost'),
+      { method: 'POST', headers: { cookie: coordEastArea.cookie }, body: acceptDirectForm },
+    )
+    assert.equal(acceptDirectRes.status, 302)
+
+    let acceptSubForm = new FormData()
+    acceptSubForm.set('_csrf', coordEastArea.csrf)
+    acceptSubForm.set('reason', 'Accepted subordinate Ningbo request')
+    let acceptSubRes = await router.fetch(
+      new URL(routes.triage.accept.href({ id: subStationReqId }), 'http://localhost'),
+      { method: 'POST', headers: { cookie: coordEastArea.cookie }, body: acceptSubForm },
+    )
+    assert.equal(acceptSubRes.status, 302)
+
+    let acceptOutForm = new FormData()
+    acceptOutForm.set('_csrf', coordEastArea.csrf)
+    acceptOutForm.set('reason', 'Unauthorized out-of-region triage')
+    let acceptOutRes = await router.fetch(
+      new URL(routes.triage.accept.href({ id: outOfRegionReqId }), 'http://localhost'),
+      { method: 'POST', headers: { cookie: coordEastArea.cookie }, body: acceptOutForm },
+    )
+    assert.equal(acceptOutRes.status, 403)
   })
 })
