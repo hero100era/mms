@@ -12,7 +12,7 @@ The documentation is organized into modular categories:
 docs/
 ├── architecture/     # High-level architecture, BFF patterns, and refactoring analysis
 ├── plans/            # Canonical implementation plans, rectification records, and baselines
-├── adr/              # Architecture Decision Records (ADRs 0001–0036)
+├── adr/              # Architecture Decision Records (by architectural domain)
 ├── compliance/       # Statutory compliance control matrices and evidence requirements
 ├── domain/           # Maritime domain workflows and business model specifications
 ├── org/              # Organizational hierarchy, job titles, and role allocation rules
@@ -39,58 +39,72 @@ The [MMS Unified Implementation Plan](plans/README.md) integrates the system's f
 
 | Unified Plan Component | Document | Description |
 | :--- | :--- | :--- |
-| **Master Roadmap & Traceability Matrix** | [**README.md**](plans/README.md) | **Master entry point**: End-to-end delivery lifecycle, Release Gates A–F, and full requirements-to-tests traceability matrix |
-| Part 1: Target Architecture & Auth Foundation | [auth-implementation-plan.md](plans/auth-implementation-plan.md) | Target architecture (§1–§11) and foundational delivery stream (§12 Cards F-, O-, A-, I-, S-, H-) |
-| Part 2: Rectification Plan & Release Gates | [rectification-implementation-plan.md](plans/rectification-implementation-plan.md) | Authoritative rectification plan covering Phases R0 through R10 and release gates A–F |
-| Part 3: Native Local Acceptance Test Environment | [r8-6-implementation-plan.md](plans/r8-6-implementation-plan.md) | Canonical native acceptance test environment specification (PostgreSQL 18.6, PostgREST 16.5) |
-| Part 4: Execution Tracking & Decision Register | [rectification-decisions.md](plans/rectification-decisions.md) | Real-time task execution tracking, formal decision register (Q1–Q18), and stop conditions |
-| Part 5: Review Baseline & Evidence (R0) | [review-baseline.md](plans/review-baseline.md) | Phase R0 reviewed baseline snapshot evidence (484 files) and toolchain version pin verification |
-| Feature Plan: Company External Users & Contacts | [company-external-users-plan.md](plans/company-external-users-plan.md) | Phased plan for single `org_admin` governance, company external users, and maritime contact directory (ADR-0036) |
+| **Unified Development Record & Roadmap** | [**README.md**](plans/README.md) | **Single source of truth:** Chronological history (`Stage 0`–`Stage 4`), invariants (`D1`–`D17`, `T1`–`T9`, `I1`–`I15`), decision register (`Q1`–`Q27`), `OPEN_PRODUCTION_GATE`, remaining backlog (`P8`, `R9`–`R10`), and traceability matrix |
+| Active Feature Plan: Survey Request & Job Lifecycle | [adr-0029-survey-lifecycle-plan.md](plans/adr-0029-survey-lifecycle-plan.md) | Phased execution plan for request amendment/recall/cancel, 6 job streams, triage reviewer SoD, `manual_support`, and deficiency lifecycle ([ADR-0029](adr/0029-survey-job-separation-and-deficiency-lifecycle.md)) |
 
 ---
 
 ## 3. Architecture Decision Records (ADRs)
 
-Formal architecture decisions documenting rationale, trade-offs, and consequences.
+Formal architecture decisions organized by domain (existing numeric IDs remain stable for source-code citations; abandoned/duplicate records `0003`, `0031`, and `0033` were retired and consolidated into [ADR-0010](adr/0010-pgschema.md) and [ADR-0023](adr/0023-upload-state-machine-and-scan-authority.md)).
+
+### 3.1 Foundation, Schema & Migrations
 
 | ADR | Title | Status | Scope / Topic |
 | :--- | :--- | :--- | :--- |
 | [0001](adr/0001-monorepo.md) | npm workspaces monorepo | Accepted | Repository structure and workspace layout |
 | [0002](adr/0002-remix-version.md) | Remix version 3.3.0 | Accepted | Pinned framework version and update policy |
-| [0003](adr/0003-psqldef-spike.md) | psqldef spike | Superseded | Evaluated psqldef; superseded by pgschema (ADR-0010) |
-| [0004](adr/0004-bff-jwt.md) | BFF-issued JWT | Accepted | Short-lived ES256 session token issued by BFF |
-| [0005](adr/0005-principal-id.md) | Principal identity | Accepted | Principal identification across identity providers |
-| [0006](adr/0006-schema-boundaries.md) | Schema boundaries | Accepted | PostgreSQL schema decoupling (`core`, `iam`, `audit`, etc.) |
-| [0007](adr/0007-tiered-audit.md) | Tiered audit | Accepted | Dual-tier audit: transactional log + WORM archive |
-| [0008](adr/0008-four-dimension-auth.md) | Four authorization dimensions | Accepted | Role, authority, scope type, and unit relationship |
-| [0009](adr/0009-scoping-patterns.md) | Two scoping patterns | Accepted | Hierarchical and direct unit resource scoping |
+| [0006](adr/0006-schema-boundaries.md) | Schema boundaries | Accepted | PostgreSQL schema decoupling (`core`, `iam`, `audit_trail`, etc.) |
 | [0010](adr/0010-pgschema.md) | pgschema for declarative schema | Accepted | Declarative schema diffing and forward-only migrations |
 | [0011](adr/0011-privilege-model-poc.md) | Privilege-model PoC & API template | Accepted | Least privilege role template and definer security |
-| [0012](adr/0012-audit-sealing-protocol.md) | Tier-2 audit sealing protocol | Proposed | Cryptographic Merkle tree batch sealing & WORM export |
-| [0013](adr/0013-pgaudit-forwarding-reconciliation.md) | pgaudit, forwarding & reconciliation | Proposed | Off-DB log forwarding and daily event reconciliation |
-| [0014](adr/0014-audit-retention-crypto-shredding-partitioning.md) | Audit retention classes & crypto-shredding | Accepted | Statutory retention classes (`RC-1`–`RC-7`) and GDPR erasure |
-| [0015](adr/0015-entra-deprovisioning-sync-worker.md) | Entra deprovisioning sync worker | Accepted | Background sync and immediate session revocation SLA |
-| [0016](adr/0016-malware-scanning-quarantine-pipeline.md) | Malware scanning of uploads | Accepted | Quarantine bucket isolation and fail-closed scan pipeline |
-| [0017](adr/0017-caller-identity-in-definer-functions.md) | Caller identity in definer functions | Proposed | `private.caller_role()` vs definer inspection |
-| [0018](adr/0018-delegated-org-administration.md) | Delegated organisation administration | Proposed | Scoped unit-level administration and boundary checks |
-| [0019](adr/0019-totp-secret-encoding-and-verifier-location.md) | TOTP secret encoding & verifier location | Proposed | Base32 secret storage and in-database TOTP verification |
-| [0020](adr/0020-break-glass-access.md) | Break-glass access | Proposed | Dormant emergency access accounts capped at 4 hours |
-| [0021](adr/0021-separate-worker-and-sealer-deployments.md) | Separate worker and sealer deployments | Proposed | Isolated execution processes for worker and audit sealer |
-| [0022](adr/0022-break-glass-forbidden-operations.md) | Break-glass forbidden operations matrix | Proposed | Explicit prohibitions on emergency administrative accounts |
-| [0023](adr/0023-upload-state-machine-and-scan-authority.md) | Upload state machine & scan authority | Proposed | Strict upload states, HMAC token binding, and streaming |
-| [0024](adr/0024-idempotency-and-domain-error-codes.md) | Idempotency keys & domain error codes | Proposed | Concurrency locking, idempotency, and SQLSTATE conventions |
-| [0025](adr/0025-mms-shell-design-system-and-csp.md) | MMS shell design system & strict CSP | Proposed | Strict nonce-only CSP, WCAG 2.2 AA design system shell |
-| [0026](adr/0026-authorization-matrix-and-segregation-of-duties.md) | Authorization matrix & segregation of duties | Proposed | 10 authorization dimensions and database SoD enforcement |
-| [0027](adr/0027-durable-outbox-leasing-and-dead-letter.md) | Durable outbox leasing & dead-letter | Proposed | Resilient outbox polling, lease timeouts, and dead-letter queue |
-| [0028](adr/0028-canonical-party-and-vessel-identity.md) | Canonical party & vessel identity | Proposed | IMO check-digit validation, registry history, and entity merge |
-| [0029](adr/0029-survey-job-separation-and-deficiency-lifecycle.md) | Survey job separation & deficiency lifecycle | Proposed | Decoupling service requests from physical survey attendance jobs |
-| [0030](adr/0030-maritime-qualifications-authorizations-and-controlled-certificates.md) | Maritime qualifications & certificates | Proposed | Surveyor competence catalog and controlled certificate records |
-| [0031](adr/0031-storage-path-terminology.md) | Storage path terminology | Accepted | Standardized storage bucket and key naming conventions |
-| [0032](adr/0032-production-baseline-and-migration-immutability.md) | Baseline freeze & migration immutability | Accepted | Permanent immutability lock for baseline migrations |
-| [0033](adr/0033-upload-web-worker-boundary.md) | Web/worker boundary for uploads | Proposed | RPC-based privilege boundary separating web from worker |
+| [0032](adr/0032-production-baseline-and-migration-immutability.md) | Baseline freeze & migration immutability | Accepted | Permanent immutability lock for baseline migrations (`FIRST_PRODUCTION_BASELINE`) |
 | [0034](adr/0034-use-identity-columns-instead-of-serial.md) | SQL-standard identity columns vs. serial | Accepted | Mandates `GENERATED ALWAYS AS IDENTITY` over legacy `serial` |
-| [0035](adr/0035-org-chart-reporting-visibility.md) | Org chart reporting visibility | Accepted | Reporting chain visibility and org chart scoping |
+
+### 3.2 Authentication, Sessions & Access Control
+
+| ADR | Title | Status | Scope / Topic |
+| :--- | :--- | :--- | :--- |
+| [0004](adr/0004-bff-jwt.md) | BFF-issued JWT | Accepted | Short-lived ES256 session token issued by BFF |
+| [0005](adr/0005-principal-id.md) | Principal identity | Accepted | Principal identification across identity providers |
+| [0008](adr/0008-four-dimension-auth.md) | Four authorization dimensions | Accepted | Role, authority, scope, qualification (expanded by ADR-0026) |
+| [0009](adr/0009-scoping-patterns.md) | Scoping patterns | Accepted | Office ownership (`office_unit_id`, `responsible_office_unit_id`) & `handling_unit_id` routing |
+| [0015](adr/0015-entra-deprovisioning-sync-worker.md) | Entra deprovisioning sync worker | Accepted | Background sync, revocation SLA, and terminal deactivation (`F-H01`) |
+| [0017](adr/0017-caller-identity-in-definer-functions.md) | Caller identity in definer functions | Proposed *(Implemented)* | `private.caller_role()` / `private.is_worker()` + schema lint |
+| [0018](adr/0018-delegated-org-administration.md) | Delegated organisation administration | Proposed *(Implemented)* | Scoped unit-level administration and parent/code guards |
+| [0019](adr/0019-totp-secret-encoding-and-verifier-location.md) | TOTP secret encoding & verifier location | Proposed *(Implemented)* | Base32 secret storage and in-database TOTP verification |
+| [0020](adr/0020-break-glass-access.md) | Break-glass access | Proposed *(Implemented)* | Dormant emergency access accounts capped at 4 hours |
+| [0022](adr/0022-break-glass-forbidden-operations.md) | Break-glass forbidden operations matrix | Proposed *(Implemented)* | Explicit prohibitions on emergency administrative accounts |
+| [0026](adr/0026-authorization-matrix-and-segregation-of-duties.md) | Authorization matrix & segregation of duties | Proposed *(Implemented)* | 10 authorization dimensions and database SoD enforcement |
+| [0035](adr/0035-org-chart-reporting-visibility.md) | Org chart reporting visibility | Accepted | Reporting chain visibility and `ltree` org-unit hierarchy |
 | [0036](adr/0036-company-external-users-and-contacts.md) | Company external users & contacts | Accepted | Single `org_admin` governance, delegated provisioning, and maritime contact directory |
+
+### 3.3 Audit Trail, Retention, Workers & Resilience
+
+| ADR | Title | Status | Scope / Topic |
+| :--- | :--- | :--- | :--- |
+| [0007](adr/0007-tiered-audit.md) | Tiered audit | Accepted | Tier-1 transactional audit + Tier-2 sealing & reconciliation |
+| [0012](adr/0012-audit-sealing-protocol.md) | Tier-2 audit sealing protocol | Proposed *(Implemented)* | Cryptographic Merkle/chain horizon sealing & WORM export |
+| [0013](adr/0013-pgaudit-forwarding-reconciliation.md) | pgaudit, forwarding & reconciliation | Proposed *(Partial)* | pgaudit DDL settings & reconciliation; off-DB sink undeployed |
+| [0014](adr/0014-audit-retention-crypto-shredding-partitioning.md) | Audit retention classes & crypto-shredding | Accepted | Statutory retention classes (`RC-1`–`RC-7`) and GDPR erasure |
+| [0021](adr/0021-separate-worker-and-sealer-deployments.md) | Separate worker and sealer deployments | Proposed *(Implemented)* | Isolated execution processes for web, worker, and audit sealer |
+| [0024](adr/0024-idempotency-and-domain-error-codes.md) | Idempotency keys & domain error codes | Proposed *(Partial)* | Domain error codes (`R3.4`) & `40001` locking; idempotency keys deferred |
+| [0027](adr/0027-durable-outbox-leasing-and-dead-letter.md) | Durable outbox leasing & dead-letter | Proposed *(Implemented)* | Resilient outbox polling, lease timeouts, and dead-letter queue |
+
+### 3.4 Uploads, Quarantine & UI Boundaries
+
+| ADR | Title | Status | Scope / Topic |
+| :--- | :--- | :--- | :--- |
+| [0016](adr/0016-malware-scanning-quarantine-pipeline.md) | Malware scanning of uploads | Accepted | Quarantine isolation, ClamAV TCP `zINSTREAM`, and fail-closed scan pipeline |
+| [0023](adr/0023-upload-state-machine-and-scan-authority.md) | Upload state machine, boundaries & paths | Proposed *(Implemented)* | `core.upload` lifecycle, web/worker boundary, path terms, HMAC tokens & limits |
+| [0025](adr/0025-mms-shell-design-system-and-csp.md) | MMS shell design system & strict CSP | Proposed *(Implemented)* | Strict nonce-only CSP, WCAG 2.2 AA design system shell |
+
+### 3.5 Maritime Domain Roadmap (R9+)
+
+| ADR | Title | Status | Scope / Topic |
+| :--- | :--- | :--- | :--- |
+| [0028](adr/0028-canonical-party-and-vessel-identity.md) | Canonical party & vessel identity | Proposed *(Partial)* | IMO check-digit validation (`organization` done), registry history, and entity merge |
+| [0029](adr/0029-survey-job-separation-and-deficiency-lifecycle.md) | Unified survey request, multi-stream jobs & deficiencies | Accepted | Request update/recall/cancel, 6 job streams (`survey`, `audit`, `mc_testing`, `newbuilding`, `pac`, `manual_support`), triage reviewer SoD, and findings lifecycle |
+| [0030](adr/0030-maritime-qualifications-authorizations-and-controlled-certificates.md) | Maritime qualifications & certificates | Proposed | Surveyor competence catalog, controlled certificates, and class notations |
 
 ---
 

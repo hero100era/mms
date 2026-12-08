@@ -5,7 +5,7 @@
 
 ## Context
 
-ADR-0003 abandoned the psqldef spike. The plan needs a declarative desired schema, reviewed migrations, drift detection and a repeatable local/CI pipeline.
+An earlier spike evaluated and abandoned `psqldef` as the schema diff tool because it did not cover all required object types and review controls. The plan needs a declarative desired schema, reviewed migrations, drift detection and a repeatable local/CI pipeline.
 
 ## Decision
 
@@ -47,4 +47,4 @@ Run with PostgreSQL 18.7 and pgschema 1.14.1 via `npm run db:spike` (`db/tests/p
 - Schema `USAGE` grants are bootstrap-owned; they must be reviewed with role changes, not with table changes.
 - `pgschema:wait` polling is not a migration statement; the generator removes it so `nontx.sql` contains only executable DDL.
 - A pgschema upgrade is a reviewed change with its own spike run.
-- Remaining F-03 work before I-01: add the C4 previous-release fixture test; a view-column type change is a known manual-edit case and has no automated fixture.
+- C1/C3/C5 and schema lint gates are active in `db/scripts/check.ts` and `db/scripts/lint-schema.ts`; a view-column type change remains a known manual-edit case in generated migrations.

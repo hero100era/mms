@@ -6,7 +6,7 @@ import { csp } from 'remix/middleware/csp'
 // preloads and CSS mixin <style> tags, so inline first-party resources remain
 // executable without any 'unsafe-inline' allowance for scripts.
 //
-// R1.3 of docs/plans/rectification-implementation-plan.md. See also docs/plans/review-baseline.md.
+// Stage 2 (R1.3) & Stage 0 (R0) of docs/plans/README.md.
 function getFormActionOrigins(): string[] {
   let origins = new Set<string>([
     "'self'",

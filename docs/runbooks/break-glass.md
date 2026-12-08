@@ -6,8 +6,7 @@ can reach exactly one page, and that page asks why. Activating it grants one glo
 `int_sysadmin` assignment for at most four hours, alerts IT security and HO
 Compliance immediately, and records the reason on the assignment itself.
 
-The design is in ADR-0020. The specification is
-`docs/plans/auth-implementation-plan.md` section 12.6. This runbook is the part a human
+The design is in ADR-0020 (and `docs/plans/README.md` Card `H-10`). This runbook is the part a human
 needs at 03:00.
 
 ## What these accounts can and cannot do

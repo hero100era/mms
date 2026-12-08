@@ -5,19 +5,14 @@
 
 ## Context
 
-`docs/plans/rectification-implementation-plan.md` R2.4 asks for idempotency keys where external
+`docs/plans/README.md` (`R2.4`) asks for idempotency keys where external
 retries are expected and stable domain error codes rather than human message
 parsing. R3.4 asks for SQLSTATE conventions and controller mappings for
 400/401/403/404/409/500.
 
-Current state: the five survey transition RPCs already lock the workflow row
-`FOR UPDATE`, validate the state after locking and emit the audit event in the
-same transaction. They do **not** use a state predicate on `UPDATE`, do not
-verify exactly one row changed, and there is no idempotency key anywhere in
-`db/src`. `packages/pgrst-client` has an `idempotencyKey` option that `rpc()`
-never forwards, and `requestContext()` strips inbound `Idempotency-Key` headers.
-Controllers make authorization decisions from error message substrings
-(`err.message?.includes('step_up_required')` etc.).
+Current state: the survey transition RPCs lock the workflow row
+`FOR UPDATE`, enforce a state predicate (`where id = p_id and status = ...`), and verify `row_count = 1` (`workflow_conflict` / `40001`), while idempotency keys remain unimplemented in `db/src`. `packages/pgrst-client` (`src/client.ts`) supports forwarding `options.idempotencyKey` via the `Idempotency-Key` header, while `requestContext()` strips inbound `Idempotency-Key` headers.
+For domain error codes, `apps/web/app/actions/errors.ts` implements `DomainErrorCode`, `SQLSTATE_TO_DOMAIN_CODE`, `classifyActionError`, and `toProblemDetails`, though a few residual `err.message?.includes(...)` checks remain in `actions/helpers.tsx`, `actions/identity/controller.tsx`, and `actions/uploads/shared.ts`.
 
 ## Decisions still required
 

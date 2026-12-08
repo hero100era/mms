@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Date: 2026-12-08
-- Related: ADR-0006 (schema boundaries), ADR-0008 (four-dimension auth), ADR-0014 (audit retention and crypto-shredding), ADR-0017 (caller identity in definer functions), ADR-0018 (delegated organisation administration), ADR-0026 (authorization matrix and segregation of duties), ADR-0028 (canonical party and vessel identity), `docs/plans/auth-implementation-plan.md` (§7.8, Card H-08), `docs/plans/company-external-users-plan.md`
+- Related: ADR-0006 (schema boundaries), ADR-0008 (four-dimension auth), ADR-0014 (audit retention and crypto-shredding), ADR-0017 (caller identity in definer functions), ADR-0018 (delegated organisation administration), ADR-0026 (authorization matrix and segregation of duties), ADR-0028 (canonical party and vessel identity), `docs/plans/README.md` (Card H-08, Stage 4).
 
 ---
 
@@ -71,8 +71,8 @@ Separate personal, company-scoped, and company-entity data to respect multi-comp
 2. **External User Personal Contact (`iam.user_contact`):**
    - 1:1 with `iam.app_user` (`kind = 'external'`), user-owned (`api.my_contact_update`): `salutation`, `mobile_phone`, `alternate_phone`, `timezone` (IANA), and optional personal mailing address (`mailing_address_line_1..2`, `mailing_city`, `mailing_state_province`, `mailing_postal_code`, `mailing_country_code`).
    - Individual named accounts only: shared functional mailboxes must not be provisioned as `iam.app_user` login accounts.
-3. **Company-Scoped Membership Contact & Maritime Designation (`iam.org_membership` / `iam.org_membership_profile`):**
-   - Bound to the membership (`user_id` within `org_id`):
+3. **Company-Scoped Membership Contact & Maritime Designation (`iam.org_membership`):**
+   - Stored directly on `iam.org_membership` bound to `(user_id, org_id)`:
      - `maritime_designation`: `'dpa' | 'alternate_dpa' | 'cso' | 'technical_superintendent' | 'marine_superintendent' | 'fleet_manager' | 'port_agent' | 'crew_mlc_manager' | 'finance_billing' | 'authorized_signatory' | 'general'`
      - `job_title`, `department`
      - `work_email` *(optional company alias; falls back to `iam.app_user.email`)*
@@ -100,4 +100,4 @@ Separate personal, company-scoped, and company-entity data to respect multi-comp
 - **Clear accountability without operational lockouts:** Strictly 1 active `org_admin` per company is guaranteed by PostgreSQL while atomic transfer and staff recovery prevent deadlocks during crew/staff turnover.
 - **Multi-company clean separation:** A superintendent serving five SPV shipowners keeps one login (`iam.app_user`) and one personal contact record (`iam.user_contact`), with distinct titles, designations, work phones, and roles per company.
 - **Unblocks downstream maritime workflows:** Enables structured contact selection in `survey.survey_request` (replacing manual `agent_contact` / `additional_emails` entry) and prepares `party.organization` for R9 canonical party identity (`ADR-0028`).
-- **Phased delivery:** Implemented in three layers per `docs/plans/company-external-users-plan.md` (Phase 1: core schema + staff UI; Phase 2: delegated `org_admin` self-service portal; Phase 3: survey notification integration and optional vessel-scoped port agent access).
+- **Phased delivery:** Phases 1 & 2 implemented (`docs/plans/README.md` Stage 4); Phase 3 survey contact/notification integration tracked alongside [ADR-0029](../plans/adr-0029-survey-lifecycle-plan.md).

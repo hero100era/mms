@@ -152,7 +152,7 @@ The irreversible freeze to FIRST_PRODUCTION_BASELINE must be executed only throu
 an approved release workflow (e.g. GitHub Actions environment 'production-release')
 with verified environment reviewers and provenance.
 
-See ADR-0032 and docs/plans/implementation_plan_v4.2.md.`,
+See ADR-0032 and docs/plans/README.md.`,
     )
   }
 

@@ -4,7 +4,7 @@ This runbook defines the operational procedures, Recovery Point Objective (RPO),
 
 ## 1. Objectives (RPO and RTO)
 
-Baseline agreed objectives from project governance (see `docs/plans/auth-implementation-plan.md` Decision Q18, Gate G3):
+Baseline agreed objectives from project governance (see `docs/plans/README.md` Decision `Q18`):
 - **Baseline Target:** **RPO = 15 minutes**, **RTO = 4 hours** (subject to formal product owner sign-off at release gate).
 - **Aspirational / Operational Target (Proposed):**
 

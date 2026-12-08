@@ -1,6 +1,6 @@
 # ADR-0013: pgaudit, off-DB log forwarding, alerting and daily event reconciliation
 
-- Status: proposed (Card H-02)
+- Status: proposed (Card H-02 — reconciliation & pgaudit DDL implemented; off-DB forwarding sink undeployed; pending security-review)
 - Date: 2026-10-31
 
 ## Context
@@ -26,23 +26,23 @@ Implement the Tier-2 Integrity Hardening framework across four integrated pillar
 1. **Extension Bootstrap**:
    - Register `pgaudit` in `db/bootstrap/02_schemas.sql` with safe fallback handling when `pgaudit` shared library is absent from local or container environments.
 2. **Role Settings for DDL**:
-   - Configure login role `migrator` with `pgaudit_trail.log = 'ddl'` in `db/bootstrap/04_role_settings.sql`. All migration DDL statements (`CREATE`, `ALTER`, `DROP`, `GRANT`, `REVOKE`) are logged to the PostgreSQL cluster audit stream with timestamp, session user, and statement text.
+   - Configure login role `migrator` with `pgaudit.log = 'ddl, role'` (and `mms_emergency` with `pgaudit.log = 'all'`) in `db/bootstrap/04_role_settings.sql`. Migration DDL statements (`CREATE`, `ALTER`, `DROP`, `GRANT`, `REVOKE`) and role changes are logged to the PostgreSQL audit stream when `pgaudit` is loaded.
 3. **Migration Ledger Cross-Check**:
-   - `public.schema_migrations` runtime ledger (`file`, `sha256`, `applied_by`, `applied_at`, `result`) provides deterministic correlation against DDL audit logs.
+   - `public.schema_migrations` (`directory`, `sha256`, `applied_at`, `applied_by`, `pgschema_version`, `result`) and `public.schema_migration_statements` in `db/scripts/migrate.ts` provide deterministic correlation against DDL audit logs.
 
 ### 2. Controlled Column Catalog & Daily Event Reconciliation
 
-1. **Declarative Catalog (`audit_trail.controlled_column`)**:
-   - Registers all table columns whose state transitions are legally or operationally controlled:
+1. **Declarative Catalog (`audit_trail.controlled_column` via `db/seed/050_controlled_columns.sql`)**:
+   - Registers table columns whose state transitions are legally or operationally controlled:
      - `survey.survey_request`: `status`, `office_unit_id`
-     - `core.document_version`: `quarantined`
-     - `iam.staff_position`: `job_title_id`, `compensation_grade`, `direct_report`, `reports_to_position_id`, `reason`
+     - `core.document_version`: `storage_path`
+     - `iam.staff_position`: `job_title_code`, `reason`
      - `iam.app_user`: `status`
      - `core.org_unit`: `active`, `unit_type`, `parent_id`
-     - `fleet.ship`: `status`, `active`
+     - `fleet.ship`: `status`, `classed_by`, `previous_society`, `dual_class`
 2. **Reconciliation Ledger (`audit_trail.reconciliation_run` & `audit_trail.reconciliation_discrepancy`)**:
    - Records every reconciliation execution: time window `[window_start, window_end]`, transaction horizon `[from_xid, to_xid]`, checked records, discrepancy counts, and status (`clean`, `discrepancies_found`, `failed`).
-   - Discrepancy items record the change log ID, `tx_id`, schema, table, modified column, affected row ID, discrepancy type (`missing_event`, `mismatched_event_type`, `event_failure_outcome`), and contextual metadata.
+   - Discrepancy items record the change log ID, `tx_id`, schema, table, modified column, affected row ID, discrepancy type (`missing_event`, `mismatched_event_type`, `event_failure_outcome`, `unauthorized_mutation`), and contextual metadata.
 3. **Reconciliation Engine (`EventReconciler`)**:
    - Operates across audit horizons or time ranges.
    - For every row in `audit_trail.change_log` touching a controlled column:
@@ -54,9 +54,8 @@ Implement the Tier-2 Integrity Hardening framework across four integrated pillar
 
 ### 3. Off-DB Log Forwarding
 
-1. **Independent Evidence Forwarding (`LogForwarder`)**:
-   - Streams database audit log records (`audit_trail.change_log`, `audit_trail.event`, and raw pgaudit entries) to an external, independently administered log workspace / SIEM / WORM sink.
-   - Guarantees at-least-once delivery with monotonic sequence numbering, batch checksums, and persistent watermarking.
+1. **Independent Evidence Forwarding (`LogForwarder` — currently library-only in `apps/web/app/audit_trail/log-forwarder.ts`)**:
+   - Streams `audit_trail.change_log` and `audit_trail.event` records with monotonic sequence numbering, batch checksums, and persistent watermarking (`audit_trail.forwarder_watermark`). Note: raw `pgaudit` cluster log streaming and a production external sink deployment are not yet wired (as explicitly flagged by `verifier.ts` residual-risk output).
 2. **Forwarder Health & Lag Tracking**:
    - Tracks forwarder checkpoint (`last_forwarded_id`, `last_forwarded_tx_id`, `last_forwarded_at`).
    - Monitors unforwarded backlog count and lag time.
@@ -69,10 +68,10 @@ Implement the Tier-2 Integrity Hardening framework across four integrated pillar
      - `CRITICAL`: Reconciliation discrepancies (bypassed business event / tampering), WORM digest mismatch, verifier tamper detection, forwarder delivery failure.
      - `WARNING`: Transaction horizon lag exceeding threshold, log forwarder backlog lag.
      - `INFO`: Clean reconciliation completed, sealing horizon advancement, forwarder checkpoint saved.
-2. **Pluggable Alert Sinks**:
+2. **Pluggable Alert Sinks (`apps/web/app/audit_trail/alerter.ts`)**:
    - `MemoryAlertSink` for automated testing and assertions.
    - `ConsoleAlertSink` for operational logging.
-   - `WebhookAlertSink` / SIEM sink for production security operations center (SOC) delivery.
+   - `OutboxAlertSink` persisting security alerts to `core.outbox` (`private.enqueue_security_alert`) for worker delivery (no `WebhookAlertSink` is implemented yet).
 
 ## Consequences
 

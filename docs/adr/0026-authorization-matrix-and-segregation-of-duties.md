@@ -1,11 +1,11 @@
 # ADR-0026: Consolidated Authorization Matrix and Segregation-of-Duties Controls
 
-- Status: proposed
+- Status: proposed (implemented; pending security-review sign-off)
 - Date: 2026-11-08
 
 ## Context
 
-Phase R6 of the Rectification Plan (`docs/plans/rectification-implementation-plan.md`) requires consolidating the MMS authorization model into a comprehensive matrix across ten operational dimensions, providing safe diagnostic decision explanation, and establishing database-enforced segregation of duties (SoD) to prevent conflicts of interest and unauthorized regulated actions.
+Phase R6 (`docs/plans/README.md`) requires consolidating the MMS authorization model into a comprehensive matrix across ten operational dimensions, providing safe diagnostic decision explanation, and establishing database-enforced segregation of duties (SoD) to prevent conflicts of interest and unauthorized regulated actions.
 
 Key risks addressed:
 1. Four-eyes review bypass: A user who creates or submits a controlled record (such as a survey request or position proposal) must not be permitted to accept or approve it.
@@ -18,8 +18,8 @@ Key risks addressed:
 1. **Publish Consolidated Matrix:** Document the 10 dimensions (Role, Authority, Scope Type, Unit Relationship, Staff Position Validity, Qualification Validity, Workflow State, Ownership/Assignment, Step-Up, Segregation of Duties) in `docs/security/authorization-matrix.md`.
 2. **Authority-Decision Explanation:**
    - Introduce `private.explain_authority` and `api.explain_authority` returning `(allowed boolean, reason_code text, action_code text, rule_id uuid, details jsonb)`.
-   - Use stable, non-sensitive reason codes (`ok`, `creator_cannot_approve`, `sysadmin_cannot_approve`, `break_glass_forbidden`, `no_position`, `out_of_scope`, `rule_not_found`, `min_grade_insufficient`, `amount_exceeded`, `qualification_required`).
-   - Restrict invocation to authenticated internal support and compliance roles.
+   - Use stable, non-sensitive reason codes (`ok`, `creator_cannot_approve`, `cannot_approve_own`, `cannot_confirm_own_proposal`, `cannot_grant_self`, `cannot_revoke_self`, `sysadmin_cannot_approve`, `break_glass_forbidden`, `no_position`, `position_ineligible`, `out_of_scope`, `rule_not_found`, `min_grade_insufficient`, `amount_exceeded`, `qualification_required`).
+   - Grant execution on `api.explain_authority` to the eight operational internal capability roles (`int_compliance`, `int_manager`, `int_sysadmin`, `int_hr`, `int_coordinator`, `int_surveyor`, `int_auditor`, `int_finance`; excluding `int_viewer`, `ext_user`, and `web_anon`).
 3. **Database-Enforced Segregation of Duties:**
    - In `api.survey_request_accept`: reject triage acceptance when `created_by = private.uid()` with `creator_cannot_approve` (`42501`).
    - In `api.position_proposal_confirm`: reject confirmation when `proposed_by = private.uid()` or `user_id = private.uid()` with `cannot_confirm_own_proposal` (`42501`).

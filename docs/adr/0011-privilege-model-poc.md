@@ -20,7 +20,7 @@ F-04 needed to prove the privilege model against a real PostgREST before IAM tab
 
 ## Verification
 
-Local PostgreSQL 18.6, PostgREST 16.4, HS256 JWT for the PoC (production uses ES256).
+Local PoC verified against PostgreSQL 18.6, PostgREST 16.4 (toolchain subsequently updated to PostgreSQL 18.7 / PostgREST 16.5 in `.tool-versions`), HS256 JWT for the PoC (production uses ES256).
 
 | Check | Result |
 |---|---|
@@ -50,6 +50,6 @@ Local PostgreSQL 18.6, PostgREST 16.4, HS256 JWT for the PoC (production uses ES
 
 ## Consequences
 
-- The pattern is proven but the toy objects are not production schema. Remove them with a reviewed destructive migration (C2 annotation) before I-01.
+- The pattern is proven and the toy `demo_*` objects are removed (none remain in the current `db/src/` or consolidated `db/migrations/` baseline).
 - `internal_note` stays out of `api` and out of the capability-role column grants.
 - The real `core` org tables and IAM scope helpers replace `demo_*` names in O-01/I-01.

@@ -1,6 +1,6 @@
 # ADR-0017: Caller identity inside `SECURITY DEFINER` functions
 
-- Status: proposed
+- Status: proposed (implemented & enforced by schema lint; pending security-review sign-off)
 - Date: 2026-11-01
 - Applies to: every function in `db/src`, the schema lint (`db/scripts/lint-schema.ts`), the worker
   process and the PostgREST request path.
@@ -45,7 +45,7 @@ mechanisms in play.
 ## Decision
 
 1. **Never compare `session_user` or `current_user` inside a function body.** The schema lint
-   rejects both tokens in any `$$…$$` body under `db/src` except `db/src/private/main.sql`
+   rejects both tokens in any `$$…$$` body under `db/src` except `db/src/private/20_caller_and_scope.sql`
    (where the helper below has to inspect them). `current_user` in a column default is still
    allowed, because a default is evaluated in the inserting session, not in the definer.
 

@@ -5,7 +5,7 @@
 
 ## Context
 
-Phases R9.3, R9.5, and R9.6 of the Rectification Plan (`docs/plans/rectification-implementation-plan.md`) require modeling surveyor competence and statutory authorizations distinct from generic application roles, establishing certificates as controlled immutable records, and modeling class notation lifecycle history.
+Phases R9.3, R9.5, and R9.6 (`docs/plans/README.md`) require modeling surveyor competence and statutory authorizations distinct from generic application roles, establishing certificates as controlled immutable records, and modeling class notation lifecycle history.
 
 In the current schema:
 1. Application role `int_surveyor` allows a user to invoke surveyor endpoints, but does not verify whether the individual holds competence or statutory flag authorization for a specific vessel type (e.g., Oil Tanker vs Passenger Ship), flag administration (e.g., Panama vs Liberia vs Marshall Islands), or statutory convention (SOLAS, MARPOL, Load Line, ISM, ISPS).
@@ -70,3 +70,5 @@ Introduce `fleet.class_notation_catalog` and `fleet.ship_notation_history`:
 - Guarantees that generic IT application roles cannot authorize uncertified personnel to execute specialized maritime statutory surveys.
 - Guarantees that certificates are immutable, verifiable, and protected by four-eyes signatory verification at signing time.
 - Establishes full temporal transparency for class notations and vessel statutory status.
+
+> **Current Schema Alignment Note:** `qual` (`db/src/qual/main.sql`: `qual.qualification`, `qual.staff_qualification`), certificate tables in `core.certificate_*` and `fleet.certificate` (`api.ship_certificates`), and class notation tables in `core.class_notation` and `fleet.ship_class_notation` (`api.ship_class_notations`) already exist without a separate `cert` schema in `db/schemas.txt`. R9.3/R9.5/R9.6 should extend these existing schemas/tables rather than creating duplicate registries.

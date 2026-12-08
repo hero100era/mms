@@ -3,7 +3,7 @@
  * Executable Verification of Audit Trail Architecture:
  *
  * Verifies objective security, ownership, ACL, RLS, and PostgREST isolation
- * properties for schema audit_trail as defined in MMS architecture (ADR-0031 / Card H-02).
+ * properties for schema audit_trail as defined in MMS architecture (ADR-0013 / Card H-02).
  */
 import { psql, requireDatabaseUrl } from '../db/scripts/lib.ts'
 

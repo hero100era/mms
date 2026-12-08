@@ -40,7 +40,7 @@ While MMS uses UUIDv7 (`id uuid default uuidv7() primary key`) for primary domai
    `db/scripts/lint-schema.ts` includes an automated check rejecting any occurrence of `serial`, `bigserial`, or `smallserial` in `db/src/`. Schema checks run during `npm run db:check` and as part of the release gate (`npm run release:check`).
 
 4. **Agent Guidelines:**
-   Repository guidelines in `AGENTS.md` explicitly instruct all current and future autonomous agents to adhere to this convention under the section *"Identity Columns vs. Serial ('Where to use identity instead')"*.
+   Repository guidelines in `AGENTS.md` explicitly instruct all current and future autonomous agents to adhere to this convention under `## Database Changes`.
 
 ## Consequences
 

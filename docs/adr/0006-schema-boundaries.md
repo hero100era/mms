@@ -11,9 +11,10 @@ A single shared schema would let unrelated modules couple through tables, grants
 
 Create one schema per **domain, access boundary or lifecycle**, not one schema for the whole application. Each schema has an owning module and an explicit public surface:
 
-- Tables stay private to the schema.
-- Cross-module access goes through `api` views or documented `private` functions, never by granting on another module's tables.
+- Tables stay private to the schema for mutations; writes go through `SECURITY DEFINER` `api` (or `auth`) functions rather than direct DML.
+- Because `api` views are `security_invoker = true`, read access grants `USAGE` on domain schemas (`core`, `party`, `fleet`, `survey`, `qual`, `iam`) and RLS-protected `SELECT` privileges on the underlying tables to capability roles, while `api` views remain the external PostgREST contract.
 - The `auth` schema is reserved for the gateway session and credential functions.
+- Technical audit tables (`change_log`, `event`, `seal`, reconciliation, retention) live in `audit_trail`; `audit` is reserved for future Maritime Company Audit domain tables.
 - A schema change that adds a cross-schema dependency needs an ADR or an explicit note in the migration.
 
 ## Consequences

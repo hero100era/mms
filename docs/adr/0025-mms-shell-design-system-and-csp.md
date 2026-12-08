@@ -1,11 +1,11 @@
 # ADR-0025: MMS application shell, design system and CSP nonce-only styles (R1.3, R5.1, R5.2)
 
-- Status: proposed
+- Status: proposed (implemented; pending security-review sign-off)
 - Date: 2026-11-06
 
 ## Context
 
-`docs/plans/rectification-implementation-plan.md` R5.1 removes the Remix starter surface and replaces
+`docs/plans/README.md` (`R5.1`) removes the Remix starter surface and replaces
 it with an MMS dashboard shell; R5.2 defines a design system with WCAG 2.2 AA,
 keyboard access, visible focus, correct label/error association and responsive
 layout down to 320 CSS px. R1.3 requires `unsafe-inline` to be absent unless a

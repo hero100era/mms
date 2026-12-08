@@ -1,13 +1,13 @@
 # ADR-0035: Org Chart Reporting Visibility and Org-Unit Hierarchy
 
-- Status: proposed
+- Status: accepted (DB/API/pgTAP implemented; Web UI pending)
 - Date: 2026-11-25
 - Context: Supporting a Microsoft Teams-style organization chart across MMS internal staff, incorporating structural patterns from `002_iclass_organization.sql`.
-- Related: ADR-0006 (schema boundaries), ADR-0008 (four-dimension auth), ADR-0010 (pgschema), ADR-0017 (caller identity in definer functions), `docs/plans/auth-implementation-plan.md` (Card I-06, Card I-10).
+- Related: ADR-0006 (schema boundaries), ADR-0008 (four-dimension auth), ADR-0010 (pgschema), ADR-0017 (caller identity in definer functions), `docs/plans/README.md` (Card I-06, Card I-10).
 
 ## Context
 
-In Card I-10 (`docs/plans/auth-implementation-plan.md` and `db/tests/rls_matrix.csv`), `api.user_directory` hid both compensation `grade` and `line_manager_id` from all internal roles except `int_hr`, self, and a user's line manager (`private.my_reports()`).
+In Card I-10 (`docs/plans/README.md` and `db/tests/rls_matrix.csv`), `api.user_directory` hid both compensation `grade` and `line_manager_id` from all internal roles except `int_hr`, self, and a user's line manager (`private.my_reports()`).
 
 To render a Microsoft Teams-style organization chart for internal staff—showing upward management chains, peers sharing a manager, direct/indirect reports, and the organizational unit tree—all internal staff need read access to reporting lines (`line_manager_id` and org-chart traversal views/functions). At the same time, compensation `grade`, position change reasons, and direct base-table access to `iam.staff_position` and `iam.job_title.grade` must remain strictly restricted.
 

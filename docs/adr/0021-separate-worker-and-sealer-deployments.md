@@ -1,6 +1,6 @@
 # ADR-0021: Separate deployments for the web tier, the worker and the audit sealer
 
-- Status: proposed
+- Status: proposed (implemented; pending security-review sign-off)
 - Date: 2026-11-03
 - Card: H-11 (separate worker/sealer deployments)
 - Related: ADR-0014 (Tier-2 retention and crypto-shredding), ADR-0017 (caller identity in definer functions)

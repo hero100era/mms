@@ -531,8 +531,8 @@ export async function runSuite(options: SuiteOptions): Promise<{ total: number; 
   // ==========================================================================
 
   await step('P6.2', 'T1_P6_2_01', 'Implementation plan documents all 7 required open production assurance gates', async () => {
-    const planPath = path.join(projectRoot, 'docs/plans/implementation_plan_v4.2.md')
-    assert.ok(fs.existsSync(planPath), 'implementation_plan_v4.2.md must exist')
+    const planPath = path.join(projectRoot, 'docs/plans/README.md')
+    assert.ok(fs.existsSync(planPath), 'docs/plans/README.md must exist')
     const content = fs.readFileSync(planPath, 'utf8')
     assert.ok(content.includes('Two-Human Security Review') || content.includes('two-human security review'))
     assert.ok(content.includes('External Penetration Testing') || content.includes('penetration testing'))
@@ -551,7 +551,7 @@ export async function runSuite(options: SuiteOptions): Promise<{ total: number; 
   })
 
   await step('P6.2', 'T1_P6_2_03', 'Open production gates explicitly state that coding agents cannot self-certify them', async () => {
-    const planPath = path.join(projectRoot, 'docs/plans/implementation_plan_v4.2.md')
+    const planPath = path.join(projectRoot, 'docs/plans/README.md')
     const content = fs.readFileSync(planPath, 'utf8')
     assert.ok(
       content.includes('agents must not self-certify') || content.includes('Coding agents cannot self-approve'),
@@ -560,7 +560,7 @@ export async function runSuite(options: SuiteOptions): Promise<{ total: number; 
   })
 
   await step('P6.2', 'T1_P6_2_04', 'Cloud infrastructure gates specify staging and production prerequisites', async () => {
-    const planPath = path.join(projectRoot, 'docs/plans/implementation_plan_v4.2.md')
+    const planPath = path.join(projectRoot, 'docs/plans/README.md')
     const content = fs.readFileSync(planPath, 'utf8')
     assert.ok(content.includes('Azure') || content.includes('staging') || content.includes('cloud'))
   })
@@ -578,11 +578,11 @@ export async function runSuite(options: SuiteOptions): Promise<{ total: number; 
   // ==========================================================================
 
   await step('P6.3', 'T1_P6_3_01', 'Active implementation plan focuses on normative requirements and milestones', async () => {
-    const planPath = path.join(projectRoot, 'docs/plans/implementation_plan_v4.2.md')
+    const planPath = path.join(projectRoot, 'docs/plans/README.md')
     const content = fs.readFileSync(planPath, 'utf8')
     assert.ok(content.includes('Implementation Plan') || content.includes('MMS'))
-    assert.ok(content.includes('Phase P0') || content.includes('P0.1'))
-    assert.ok(content.includes('Phase P7') || content.includes('P7.1'))
+    assert.ok(content.includes('Stage 4') || content.includes('P0'))
+    assert.ok(content.includes('P7') || content.includes('P8'))
   })
 
   await step('P6.3', 'T1_P6_3_02', 'Directory docs/review-history or archived documents exist or are configured', async () => {
@@ -607,11 +607,12 @@ export async function runSuite(options: SuiteOptions): Promise<{ total: number; 
     assert.ok(content.includes('runbooks') || content.includes('adr') || content.includes('plans'))
   })
 
-  await step('P6.3', 'T1_P6_3_05', 'Historical plan versions are clearly identified and separated from v4.2', async () => {
+  await step('P6.3', 'T1_P6_3_05', 'Unified plans directory keeps only the consolidated master plan and active forward plan', async () => {
     const plansDir = path.join(projectRoot, 'docs/plans')
     assert.ok(fs.existsSync(plansDir), 'docs/plans directory must exist')
     const planFiles = fs.readdirSync(plansDir)
-    assert.ok(planFiles.includes('implementation_plan_v4.2.md'), 'implementation_plan_v4.2.md must exist in docs/plans')
+    assert.ok(planFiles.includes('README.md'), 'README.md unified plan must exist in docs/plans')
+    assert.ok(planFiles.includes('adr-0029-survey-lifecycle-plan.md'), 'active ADR-0029 plan must exist in docs/plans')
   })
 
   // ==========================================================================

@@ -1,11 +1,11 @@
 # ADR-0022: An explicit break-glass forbidden-operations matrix (R1.6)
 
-- Status: proposed
+- Status: proposed (implemented; pending security-review sign-off)
 - Date: 2026-11-06
 
 ## Context
 
-`docs/plans/rectification-implementation-plan.md` R1.6 requires an explicit matrix of operations
+`docs/plans/README.md` (`R1.6`) requires an explicit matrix of operations
 forbidden to break-glass authority, enforced in database authority functions
 rather than only in UI/controllers. Today the prohibition is **implicit**: a
 break-glass account may not hold a staff position (`api.break_glass_register`),

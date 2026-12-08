@@ -2,7 +2,7 @@
 
 This describes how the BFF decides which IP address it records in
 `iam.session` / `iam.login_attempt` and copies into `X-Client-Ip` for the
-database. R1.4 of `docs/plans/rectification-implementation-plan.md`.
+database. Stage 2 (`R1.4`) of `docs/plans/README.md`.
 
 ## Which header is trusted
 

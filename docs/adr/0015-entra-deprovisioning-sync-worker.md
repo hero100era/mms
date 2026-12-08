@@ -6,7 +6,7 @@
 ## Context
 
 MMS staff authenticate exclusively through Microsoft Entra ID (OIDC with tenant pinning, PKCE, and RS256 signature verification).
-In accordance with Decision Q1b and §7.7 of `docs/plans/auth-implementation-plan.md`:
+In accordance with Decision Q1b and `docs/plans/README.md` (Card H-04):
 1. MMS HR and sysadmin manage internal positions, roles, and org units, while Microsoft Entra gates access through the IT-managed app role `MMS.User`.
 2. Section 14 (Security checklist and Revocation SLA) mandates:
    `MMS.User removed | Within 24 h (H-04)`
@@ -34,8 +34,8 @@ Implement the Entra Deprovisioning Sync Worker (Card H-04) with an auditable syn
 
 ### 2. Atomic Database Deprovisioning Lifecycle (`private.deprovision_staff_user`)
 
-- Execute deprovisioning through security definer function `private.deprovision_staff_user(user_id, reason, details)`:
-  - Caller authority check: restricts execution strictly to `session_user in ('worker', 'int_sysadmin')`.
+- Execute deprovisioning through security definer function `private.deprovision_staff_user(user_id, reason, details)` (`db/src/private/60_entra_and_proposals.sql`):
+  - Caller authority check: restricts execution via `private.is_worker_or_admin()` (per ADR-0017; direct `session_user` checks are prohibited).
   - Comprehensive position closure: updates `iam.staff_position` to close active valid range (`valid = tstzrange(lower(valid), now())`) and invalidate scheduled future positions (`lower(valid) >= now()` -> `'empty'::tstzrange`), preventing post-termination privilege accrual.
   - Active assignment revocation: updates `iam.role_assignment` to set `revoked_at = now()`, `revoked_by = v_worker_id`, `revoke_reason = reason` for all unrevoked assignments.
   - Accurate session revocation count: counts active sessions prior to user deactivation.
@@ -53,14 +53,14 @@ Implement the Entra Deprovisioning Sync Worker (Card H-04) with an auditable syn
   - `INSERT` granted to `worker` and `int_sysadmin`.
   - Trigger `entra_sync_run_append_only` blocks all `UPDATE` and `DELETE` operations, ensuring an untamperable audit record for SOC 2 and ISO 27001 compliance reviews.
 
-### 4. Re-Provisioning Safeguard
+### 4. Terminal Deactivation Safeguard (`F-H01`)
 
-- If a previously deprovisioned staff user is legitimately re-hired and assigned `MMS.User` in Microsoft Entra, their successful OIDC login through `auth.resolve_entra` restores `status = 'active'`.
-- In accordance with Decision Q1b, restored staff hold NO role assignments until MMS HR explicitly assigns a position; they are directed to the `/no-access` informational page until provisioned.
+- In `db/src/auth/10_identity.sql`, `auth.resolve_entra` treats `status = 'deactivated'` as **terminal**: if a previously deprovisioned staff user signs in via Entra ID, `ON CONFLICT` updates only `display_name` and `email` while leaving `status = 'deactivated'` intact (verified by `entra-sync.test.ts` Flow 9 and `db/tests/auth.sql`), preventing automatic reactivation without explicit HR/sysadmin review.
+- Newly provisioned or reactivated staff with no active position remain directed to `/no-access` until MMS HR stages/confirms a position (`iam.position_proposal` via `private.position_proposal_record`).
 
 ### 5. Multi-Mode Execution Architecture
 
-- **Periodic Scheduler**: `startEntraSyncScheduler(intervalMs)` runs in `server.ts` to guarantee compliance with the 24-hour Revocation SLA.
+- **Periodic Scheduler**: `startEntraSyncScheduler(intervalMs)` starts via `startBackgroundJobs()` in `apps/web/app/jobs/lifecycle.ts` (invoked by `apps/web/worker.ts` in `worker` mode or `apps/web/server.ts` in `all` mode) to guarantee compliance with the 24-hour Revocation SLA.
 - **Outbox Job**: Poller handles `kind = 'entra_deprovision_sync'` in `apps/web/app/jobs/poller.ts`.
 - **Programmatic API**: `runEntraDeprovisionSync()` allows manual or scripted execution by operators and test suites.
 

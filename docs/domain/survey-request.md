@@ -4,7 +4,7 @@
 > **Milestone:** M5 SLICE-01 — Survey Request Walking Skeleton  
 > **Status:** Approved for Implementation (S-02)  
 > **Audience:** Domain Owners, Survey Operations, Lead Surveyors, Coordinators, Systems Engineering  
-> **Cross-References:** `docs/plans/auth-implementation-plan.md` (§6, §7.4, §7.6, §8.4, §12.4), `docs/compliance/evidence-requirements.md`
+> **Cross-References:** `docs/plans/README.md` (`S-01`–`S-04`), `docs/plans/adr-0029-survey-lifecycle-plan.md`, `docs/compliance/evidence-requirements.md`
 
 ---
 

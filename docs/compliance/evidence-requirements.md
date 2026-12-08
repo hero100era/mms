@@ -4,7 +4,7 @@
 > **Milestone:** M4 / G2 Gate Input  
 > **Status:** Agreed & Signed for Gate G2  
 > **Audience:** HO Compliance Department, Quality Managers, Flag State Auditors, IACS Auditors, Engineering Team  
-> **Cross-References:** `docs/plans/auth-implementation-plan.md` (§8, §12.4, §15 Q6/Q15), `docs/compliance/control-matrix.md`, `docs/security/threat-model.md`
+> **Cross-References:** `docs/plans/README.md` (Decision Register `Q6`/`Q15`, Tiered Audit), `docs/compliance/control-matrix.md`, `docs/security/threat-model.md`
 
 ---
 

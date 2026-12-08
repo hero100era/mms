@@ -609,7 +609,7 @@ export async function runSuite(options: SuiteOptions): Promise<{ total: number; 
   // ==========================================================================
 
   await step('P6.2', 'T2_P6_2_01', 'Invariant: Open production gates cannot be marked as self-certified or COMPLETE by code agents', async () => {
-    const planPath = path.join(projectRoot, 'docs/plans/implementation_plan_v4.2.md')
+    const planPath = path.join(projectRoot, 'docs/plans/README.md')
     const content = fs.readFileSync(planPath, 'utf8')
     assert.ok(
       content.includes('OPEN_PRODUCTION_GATE') || content.includes('explicitly OPEN') || content.includes('cannot self-approve'),
@@ -618,7 +618,7 @@ export async function runSuite(options: SuiteOptions): Promise<{ total: number; 
   })
 
   await step('P6.2', 'T2_P6_2_02', 'Two-human security review gate must remain open until two distinct humans sign off', async () => {
-    const planPath = path.join(projectRoot, 'docs/plans/implementation_plan_v4.2.md')
+    const planPath = path.join(projectRoot, 'docs/plans/README.md')
     const content = fs.readFileSync(planPath, 'utf8')
     assert.ok(
       content.includes('Two-Human Security Review') || content.includes('two-human security review'),
@@ -627,7 +627,7 @@ export async function runSuite(options: SuiteOptions): Promise<{ total: number; 
   })
 
   await step('P6.2', 'T2_P6_2_03', 'External penetration testing gate must remain open until external accredited firm tests MMS', async () => {
-    const planPath = path.join(projectRoot, 'docs/plans/implementation_plan_v4.2.md')
+    const planPath = path.join(projectRoot, 'docs/plans/README.md')
     const content = fs.readFileSync(planPath, 'utf8')
     assert.ok(
       content.includes('External Penetration Testing') || content.includes('penetration testing'),
@@ -636,7 +636,7 @@ export async function runSuite(options: SuiteOptions): Promise<{ total: number; 
   })
 
   await step('P6.2', 'T2_P6_2_04', 'Real immutable WORM storage gate must require verified Azure Blob WORM storage', async () => {
-    const planPath = path.join(projectRoot, 'docs/plans/implementation_plan_v4.2.md')
+    const planPath = path.join(projectRoot, 'docs/plans/README.md')
     const content = fs.readFileSync(planPath, 'utf8')
     assert.ok(
       content.includes('WORM') || content.includes('Immutable'),
@@ -645,7 +645,7 @@ export async function runSuite(options: SuiteOptions): Promise<{ total: number; 
   })
 
   await step('P6.2', 'T2_P6_2_05', 'System readiness assessment does not conflate completed milestones with open production gates', async () => {
-    const planPath = path.join(projectRoot, 'docs/plans/implementation_plan_v4.2.md')
+    const planPath = path.join(projectRoot, 'docs/plans/README.md')
     const content = fs.readFileSync(planPath, 'utf8')
     assert.ok(content.length > 1000)
   })
@@ -655,7 +655,7 @@ export async function runSuite(options: SuiteOptions): Promise<{ total: number; 
   // ==========================================================================
 
   await step('P6.3', 'T2_P6_3_01', 'Active implementation plan contains no contradictory superseded directives regarding milestone targets', async () => {
-    const planPath = path.join(projectRoot, 'docs/plans/implementation_plan_v4.2.md')
+    const planPath = path.join(projectRoot, 'docs/plans/README.md')
     const content = fs.readFileSync(planPath, 'utf8')
     assert.ok(!content.includes('DO NOT IMPLEMENT PHASE P7'), 'Active plan must not contain contradictory stop directives for assigned phases')
   })
@@ -675,9 +675,9 @@ export async function runSuite(options: SuiteOptions): Promise<{ total: number; 
   })
 
   await step('P6.3', 'T2_P6_3_04', 'Active specifications do not cite superseded historical review versions as authoritative constraints', async () => {
-    const planPath = path.join(projectRoot, 'docs/plans/implementation_plan_v4.2.md')
+    const planPath = path.join(projectRoot, 'docs/plans/README.md')
     const content = fs.readFileSync(planPath, 'utf8')
-    assert.ok(content.includes('v4.2'), 'Active plan must identify itself as v4.2')
+    assert.ok(content.includes('FIRST_PRODUCTION_BASELINE') && content.includes('Unified Development Record'), 'Active plan must identify unified baseline')
   })
 
   await step('P6.3', 'T2_P6_3_05', 'Documentation files are excluded from deployable web bundle assets in apps/web/public', async () => {

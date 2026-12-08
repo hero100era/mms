@@ -1,6 +1,6 @@
 # ADR-0020: Break-glass access is a dormant account, not a standing administrator (Card H-10)
 
-- Status: proposed
+- Status: proposed (implemented; pending security-review sign-off)
 - Date: 2026-11-03
 
 ## Context
@@ -13,7 +13,7 @@ protection is a password is an ordinary account with an alarming name: it is
 reachable every day of the year, it never generates an event, and nobody notices
 when it is used because it is always "on".
 
-The specification in `docs/plans/auth-implementation-plan.md` section 12.6 asks for the
+The specification in `docs/plans/README.md` (Card H-10) asks for the
 opposite shape: the account exists all the time, the **authority** exists for at most
 four hours, and opening it is an event with a reason attached and two audiences
 alerted. This ADR records the four decisions that make that shape work, because each
@@ -42,8 +42,7 @@ BFF puts `src` and `bg` into the access token, and `private.pre_request()` refus
 token whose `bg` has passed with `PT401 break_glass_expired` **before** it checks the
 session or the assignment. Two consequences follow, and both are the point:
 
-- Expiry needs no sweeper. There is no window between "the job should have run" and
-  "the authority is gone".
+- Synchronous expiry holds without relying on a background job; in addition, `auth.break_glass_sweep_expired()` (`db/src/auth/60_break_glass.sql`, invoked on poller ticks in `apps/web/app/jobs/poller.ts`) cleans up lingering expired assignments/sessions asynchronously.
 - `private.audit_source()` attributes writes to `break_glass` only while a claim
   names an end in the future. A captured token degrades to its unprivileged default
   instead of claiming break-glass authority after the fact. The audit trail cannot
@@ -57,7 +56,7 @@ The row is still the source of truth for "is there an assignment": the token say
 ### 3. Break-glass authority stops at administration
 
 A break-glass session runs as `int_sysadmin` and nothing else. It has no staff
-position, so `private.assert_authority` refuses every regulated act with
+position, so `private.assert_authority` both enforces `private.assert_not_break_glass` (ADR-0022 forbidden-operations matrix) and refuses every regulated act with
 `insufficient_authority`: staffing decisions, survey triage, document release,
 finance approval. The emergency account can repair access; it cannot decide a
 business question.

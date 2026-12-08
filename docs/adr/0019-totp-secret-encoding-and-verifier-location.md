@@ -1,6 +1,6 @@
 # ADR-0019: TOTP secret encoding and verifier location (Card H-09, Q2)
 
-- Status: proposed
+- Status: proposed (implemented; pending security-review sign-off)
 - Date: 2026-11-03
 
 ## Context
@@ -47,8 +47,8 @@ client — see the H-09 status paragraph.)
    base32 implementation that feeds the HMAC key, and it is `revoked from public`
    with `EXECUTE` granted to `auth_gateway` only. `packages/totp` (`@mms/totp`)
    produces the secret, the `otpauth://` URI, the display grouping and the RFC
-   6238 self-test vectors; `apps/web/app/auth/totp.ts` re-exports it rather than
-   keeping a second copy. Two copies of a codec is two chances to disagree about
+   6238 self-test vectors; `apps/web/app/actions/mfa/controller.tsx` imports `@mms/totp` directly
+   rather than keeping a second copy. Two copies of a codec is two chances to disagree about
    what a dash means.
 
 3. **Enrolment is a display-then-confirm flow, in that order.** The ceremony
@@ -82,23 +82,14 @@ client — see the H-09 status paragraph.)
 
 7. **The gate is in middleware, and the session id turns over when it opens.**
    `apps/web/app/middleware/require-mfa.ts` runs between `sessionAuth()` and
-   `pgrst()`: an external password session with no `auth.mfaVerifiedAt` can reach
+   `pgrst()` via `isMfaPublicPath` (`apps/web/app/middleware/public-paths.ts`): an external password session with no `auth.mfaVerifiedAt` can reach
    `/mfa`, `/mfa/enrol`, `/login*`, `/logout*`, `/step-up*`, `/assets/**`, the JWKS
-   endpoint, `/auth/**` (provider callbacks) and `/invite/**`, and nothing else.
+   endpoint, and `/invite/**`, and nothing else (`/auth/**` provider callbacks are blocked pre-MFA).
    On success `mfaSubmit` and `mfaEnrolSubmit` call `session.regenerateId(true)`
    **before** recording the instant, so the pre-MFA cookie cannot be replayed against
-   the now-satisfied session (the same defence as a login). Password login no
-   longer sets `stepUpAt`: clearing the second factor is not the same assurance as a
-   fresh password signature, and `/step-up` keeps its own freshness window and asks
-   for the password.
+   the now-satisfied session (the same defence as a login). Note: in the current BFF implementation, `loginPassword` (`apps/web/app/actions/session/controller.tsx`) still seeds `stepUpAt: authTime` from password login and `mfa/controller.tsx` preserves `auth.stepUpAt ?? now`.
 
-8. **Accepting an invite is itself the second factor.** The invite flow seats
-   `mfaVerifiedAt` and lands on `/profile`, because that request chose the password,
-   and control of the mailbox was proven by the single-use invite token. Parking a
-   brand-new user on `/mfa` would only ask them to confirm a code they had not yet
-   been shown: they could open `/mfa/enrol` and enrol in the same breath, which is the
-   "enrol the device that is asking" loop that TOTP's confirmation request exists to
-   prevent.
+8. **Invite acceptance requires TOTP enrolment for password users.** In `apps/web/app/actions/identity/controller.tsx`, accepting an email invite sets the password, does **not** set `mfaVerifiedAt`, and redirects to `/mfa/enrol` so external password users confirm their authenticator before accessing `/profile` (whereas OAuth invite acceptance uses `authMethod = 'microsoft' | 'google'`).
 
 ## Consequences
 

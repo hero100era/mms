@@ -216,9 +216,7 @@ Severity: **S1** security/correctness, **S2** structural, **S3** duplication,
   `db/scripts/*.ts`, `scripts/*.ts` and `spike.ts` are never typechecked.
 * **`@mms/pgrst-client` is imported but undeclared** in `apps/web/package.json`;
   it resolves only through workspace hoisting.
-* **Doc ↔ code drift**: `docs/plans/auth-implementation-plan.md` describes `\i` includes
-  that do not exist, a `db:verify --target` flag that was never implemented, and
-  `pgschema dump` where `pg_dump` runs.
+* **Resolved doc ↔ code drift**: The unified plan in `docs/plans/README.md` replaces the earlier `auth-implementation-plan.md` notes (such as `\i` includes and `pgschema dump`) with actual repo conventions.
 * **Resolved scaffold**: `home-page.tsx` is now a 293-line MMS shell; the starter
   welcome page and its Shopify/Discord links are gone.
 

@@ -11,8 +11,8 @@ Auditing every read would produce a large, low-value log and a privacy burden. A
 
 Use two audit tiers:
 
-- **Tier 1 (required before production):** authentication events, role and authority changes, regulated state transitions, access to sensitive records, and administrative actions. Tier 1 writes are transactional with the change and record the actor as `iam.app_user.id`.
-- **Tier 2 (before production where the data model supports it):** read access to sensitive records and other high-volume events. Tier 2 may be asynchronous but must preserve actor, subject, timestamp and request correlation.
+- **Tier 1 (required before production):** authentication events, role and authority changes, regulated state transitions, and administrative actions (`audit_trail.change_log` + `audit_trail.event`). Tier 1 writes are transactional with the change (`tx_id xid8`) and record the actor as `iam.app_user.id`.
+- **Tier 2 (cryptographic sealing, off-DB evidence, and reconciliation):** horizon sealing (`audit_trail.seal`), WORM export, off-DB log forwarding, and daily event reconciliation (detailed in ADR-0012 and ADR-0013). Read-access auditing was deferred/dropped rather than implemented.
 
 Every audited write carries a transaction identifier from day one so Tier 2 can be correlated later without a schema change.
 

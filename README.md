@@ -2,7 +2,7 @@
 
 The MMS application: a Remix web app, a PostgreSQL/PostgREST data plane, and the architecture and delivery roadmap defined in the [MMS Unified Implementation Plan](docs/plans/README.md).
 
-The implementation roadmap is structured into modular parts: target architecture & auth foundation ([docs/plans/auth-implementation-plan.md](docs/plans/auth-implementation-plan.md)), rectification phases R0–R10 ([docs/plans/rectification-implementation-plan.md](docs/plans/rectification-implementation-plan.md)), native acceptance environment ([docs/plans/r8-6-implementation-plan.md](docs/plans/r8-6-implementation-plan.md)), review baseline evidence ([docs/plans/review-baseline.md](docs/plans/review-baseline.md)), and execution status & decisions ([docs/plans/rectification-decisions.md](docs/plans/rectification-decisions.md)). Trusted-proxy rules are in [docs/runbooks/request-context.md](docs/runbooks/request-context.md). For a full index of system documentation, see [docs/README.md](docs/README.md).
+The architecture, development history (`Stage 0`–`Stage 4`), open production assurance gates, and remaining roadmap (`P8`, `R9`–`R10`, `Gate F`) are recorded in the [Unified Development Plan](docs/plans/README.md) alongside the active [ADR-0029 Survey Lifecycle Plan](docs/plans/adr-0029-survey-lifecycle-plan.md). Trusted-proxy rules are in [docs/runbooks/request-context.md](docs/runbooks/request-context.md). For a full index of system documentation, see [docs/README.md](docs/README.md).
 
 ## Toolchain
 

@@ -1,34 +1,19 @@
 # ADR-0023: Upload state machine and scan-verdict authority (R2.3, R4.3)
 
-- Status: proposed (decisions taken 2026-11-06, pending security review)
+- Status: proposed (decisions implemented 2026-11-06..2026-12-08 with documented gaps; pending security review)
 - Date: 2026-11-06
 
 ## Context
 
-`docs/plans/rectification-implementation-plan.md` R2.3 requires explicit upload states, idempotent
+`docs/plans/README.md` (`R2.3`) requires explicit upload states, idempotent
 finalization, a server-persisted quarantine path, a token bound to
 upload id / filename / entity / document type / expiry / maximum size, cleanup of
 expired objects and a storage/database reconciliation job. R4.3 requires request
 and upload size limits and stops if the Remix/storage adapter cannot stream
 safely.
 
-Current state (verified): there are **no upload tables and no upload RPCs** in
-`db/src`. The lifecycle lives entirely in TypeScript
-(`apps/web/app/storage/service.ts`, `apps/web/app/actions/uploads/controller.tsx`).
-`finalizeUpload` is not idempotent, the upload token HMACs only
-`uploadId:expiresAtMs`, `arrayBuffer()` buffers the whole body, and a caller can
-pass a non-quarantine `p_storage_path` to `api.document_create_version` to obtain
-`scan_status = 'clean'` without any recorded scan. `api.document_version_promote`
-also promotes a `pending` version without checking a scan verdict, and
-`db/tests/survey_request.sql` currently asserts that behaviour.
-
-Worse, `createMalwareScanner()` **falls through to `MockMalwareScannerClient`**
-when `MALWARE_SCANNER_TYPE` is unset or unrecognised (`storage/scanner.ts:394-402`).
-The mock's verdict comes from rules installed by tests, so in a misconfigured
-deployment "scan" returns `clean` and the file is promoted. The failure mode is
-not "no scan"; it is "a scan that is always green". `finalizeUpload` also accepts
-`skipScan`, and `isDevEnvironment()` promotes and deletes the quarantine copy by
-default outside production.
+Historical baseline (2026-11-06, prior to R2.3/R4.3 implementation): there were **no upload tables and no upload RPCs** in `db/src`...
+*(Most controls below are now implemented in `db/src/core/main.sql`, `db/src/api/43_documents_and_uploads.sql`, `db/src/private/70_uploads_and_quarantine.sql`, and `apps/web/app/storage/` + `apps/web/app/actions/uploads/`; remaining open gaps vs. this ADR are noted inline.)*
 
 ## Decisions
 
@@ -40,23 +25,23 @@ with the refusal path spelled out in §3.
 A durable `core.upload` row with an explicit state. Promotion reads the row, never
 a path string.
 
-States: `prepared`, `uploaded`, `pending_scan`, `clean`, `infected`, `error`,
+States: `prepared`, `uploaded`, `finalizing`, `pending_scan`, `clean`, `infected`, `error`,
 `abandoned`.
 
 - `prepared` — a destination was issued and an upload row exists (no bytes yet).
-- `uploaded` — bytes are in quarantine and the server-computed digest is recorded.
-- `pending_scan` — enqueued for the malware scanner.
+- `uploaded` — bytes are in quarantine and the server-computed digest is recorded (`auth.upload_mark_uploaded`).
+- `finalizing` — in-flight lease claimed via `api.upload_claim_for_finalize` before `core.document_version` creation.
+- `pending_scan` — document version created (`scan_status = 'pending'`) and queued for the malware scanner.
 - `clean` / `infected` / `error` — terminal verdicts from an approved scanner
-  engine.
+  engine (`private.document_version_record_scan`).
 - `abandoned` — expired before a verdict; the object was swept.
 
-`uploadId` is the primary key and therefore the idempotency key. `finalizeUpload`
-is `update ... where upload_id = $1 and upload_state = 'pending_scan'`; the
-client-supplied `quarantinePath` is ignored except as a consistency assertion.
-Replaying a finalize returns the existing result instead of creating a second
-version. This is the specific fix for the S-03 retry path, which today fails with
-`quarantine_file_not_found` after a successful promotion, and can create a
-duplicate version if it is retried before promotion.
+> **Open gap (idempotent finalize replay):** `uploadId` is the primary key, but `apps/web/app/actions/uploads/handlers-finalize.ts` currently rejects replays in `finalizing` (`409 upload_finalize_in_progress`) or post-finalize states (`403 upload_binding_mismatch`) rather than returning the pre-existing `core.document_version` result.
+
+**Storage path terminology (consolidated from former ADR-0031):**
+- `quarantinePath` (`core.upload.quarantine_path`, `audit_trail.malware_scan_run.quarantine_path`): objects under `quarantine/...` before scan clearance.
+- `promotedPath` (`audit_trail.malware_scan_run.promoted_path`): scanned clean objects moved under `documents/...`.
+- `storagePath` (`core.document_version.storage_path`): general storage path field covering either location depending on lifecycle stage.
 
 ### 2. Server-computed SHA-256 only
 
@@ -136,10 +121,7 @@ replayed for a different filename consequence or entity.
 
 - Expired or abandoned uploads (`prepared`/`uploaded` past `expiresAt`, no verdict)
   are swept to `abandoned` and their quarantine object is removed.
-- The reconciliation job reports objects under `quarantine/` with no matching
-  non-terminal upload row, and upload rows in a terminal state whose object
-  still exists (it does not silently delete either: it reports, and a human
-  or automatic retry acts on it).
+- The reconciliation job described below is **not yet implemented** (`apps/web/app/audit_trail/reconciler.ts` reconciles only audit records): it should report objects under `quarantine/` with no matching non-terminal upload row, and upload rows in a terminal state whose object still exists (without silently deleting either).
 - Quarantine retention policy and storage lifecycle rules are an operations
   decision recorded in the runbook; the database is authoritative for state,
   storage lifecycle rules are defence in depth.
@@ -148,11 +130,17 @@ replayed for a different filename consequence or entity.
 
 `private.document_version_record_scan` remains the only writer of a scan
 verdict. `api.document_create_version` stops inferring `clean` from
-`p_storage_path`: it requires the referenced upload to be in state `clean`, and
-copies the server-computed hash from the upload row. `api.document_version_promote`
+`p_storage_path`: for `quarantine/` paths it requires the referenced upload to be in state `'finalizing'` (when `api.upload_claim_for_finalize` has claimed the row) and
+copies the server-computed hash from the upload row; non-quarantine paths require caller role `'worker'`. `api.document_version_promote`
 refuses a version whose `scan_status` is not `clean`.
 `p_scanner_engine` becomes an allowlist lookup against
 `private.approved_scanner_engine`, not free text.
+
+### 9. Web/Worker Upload Privilege Boundary (consolidated from former ADR-0033)
+
+To preserve ADR-0021 process separation where `MMS_RUNTIME_ROLE=web` holds zero `worker` database credentials:
+- Client-facing upload state transitions go through `api.upload_prepare`, `api.upload_get_for_finalize`, `api.upload_claim_for_finalize`, `api.upload_release_finalize_claim`, `api.upload_mark_pending_scan`, and `api.upload_enqueue_scan` (`db/src/api/43_documents_and_uploads.sql`), plus `auth.upload_mark_uploaded` (`db/src/auth/40_token_and_credentials.sql`).
+- `apps/web/app/actions/uploads/` (`handlers-lifecycle.ts`, `handlers-finalize.ts`, `shared.ts`) dynamically imports `upload-repository.ts` or `jobs/malware-scanner.ts` **only** inside `runtimePlan().jobs` branches (unified/dev mode); `scripts/check-gateway-boundary.mjs` enforces that unguarded imports fail the boundary check.
 
 ## Consequences
 

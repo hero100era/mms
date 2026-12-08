@@ -1,6 +1,6 @@
 # ADR-0012: Tier-2 audit sealing protocol, WORM export and verification
 
-- Status: proposed (Card H-01)
+- Status: proposed (Card H-01 — implemented; pending security-review sign-off)
 - Date: 2026-10-31
 
 ## Context
@@ -59,11 +59,11 @@ Adopt the **Tier-2 Horizon Sealing Protocol (version `mms-audit-seal-v1`)** exec
 ### 3. Idempotent, Resumable Export & WORM Boundary
 
 1. **Write-Once-Read-Many Storage**: Sealed batches are exported to WORM object storage (Azure Immutable Blob with time-based retention policy / AWS S3 Object Lock / dedicated WORM container).
-2. **Pre-Commit Export Order**:
-   - The sealer constructs the canonical export artifact and computes `worm_sha256`.
+2. **Pre-Commit Export Order (Two-Phase Transaction Flow in `apps/web/app/audit_trail/sealer.ts`)**:
+   - The sealer acquires an advisory lock, reads unsealed records in a `REPEATABLE READ READ ONLY` transaction snapshot (`horizon_xid`), closes the read transaction before external I/O, constructs the canonical export artifact, and computes `worm_sha256`.
    - The sealer writes the artifact to WORM storage at path:
-     `worm/audit/seals/seal_{from_xid}_{to_xid}.jsonl`
-   - Only after WORM storage confirms persistence does the sealer execute the database transaction inserting the row into `audit_trail.seal`.
+     `worm/audit/seals/seal_{fromXid}_{horizonXid}.jsonl`
+   - Only after WORM storage confirms persistence does the sealer open a short write transaction to insert the row into `audit_trail.seal` (guarded by `private.seal_chain_guard()`).
 3. **Resumable Recovery**:
    - If a crash occurs between WORM write and database commit, re-running the sealer detects that the WORM object already exists.
    - If the pre-existing WORM object's SHA-256 matches the recomputed batch, the export is reused and the database commit succeeds.

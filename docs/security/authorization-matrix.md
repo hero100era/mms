@@ -1,6 +1,6 @@
 # MMS Consolidated Authorization Matrix
 
-This document is the authoritative consolidation of the authorization model in the Maritime Management System (MMS) per Phase R6 of the Rectification Plan (`docs/plans/rectification-implementation-plan.md` §R6.1) and ADR-0008 / ADR-0018 / ADR-0022 / ADR-0026.
+This document is the authoritative consolidation of the authorization model in the Maritime Management System (MMS) per Stage 2 (`R6.1`) of `docs/plans/README.md` and ADR-0008 / ADR-0018 / ADR-0022 / ADR-0026.
 
 Every authorization decision in MMS is evaluated across ten explicit dimensions. Database-level constraints, row-level security (RLS), and security-definer API functions enforce these rules; presentation layers reflect them for UX but never serve as the trust boundary.
 

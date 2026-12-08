@@ -1,6 +1,6 @@
 # ADR-0018: Delegated organisation administration (Card H-08, Q4)
 
-- Status: proposed
+- Status: proposed (implemented; pending security-review sign-off)
 - Date: 2026-11-01
 
 ## Context
@@ -53,10 +53,10 @@ mechanism the plan already uses everywhere else, not with a new role.
    administrator whose assignment is scoped to one regional office can only reach
    that office and its stations.
 
-4. **Re-parenting is not delegated.** `api.org_unit_update` keeps accepting a new
-   `parent_id` only from `int_sysadmin`. A delegated caller may rename a unit and
-   change its function code, but the parent must equal the current parent, or the
-   call fails with `parent_change_requires_sysadmin`. Moving a subtree across
+4. **Re-parenting and structural changes are not delegated.** `api.org_unit_update` accepts a new
+   `parent_id`, `region_code`, or `function_code` only from `int_sysadmin`. A delegated caller may rename a unit (`p_name`),
+   while changes to `parent_id`, `region_code`, or `function_code` fail with `parent_change_requires_sysadmin`,
+   `region_change_requires_sysadmin`, or `function_change_requires_sysadmin`. Moving a subtree or altering unit types across
    administrative boundaries is an org-design decision, not an administrative one.
 
 5. **Coverage and routing stay sysadmin-only.** `api.org_coverage_*` and

@@ -5,7 +5,7 @@
 
 ## Context
 
-Phase R9.1 of the Rectification Plan (`docs/plans/rectification-implementation-plan.md`) requires establishing canonical party and vessel identity with immutable provenance, temporal history, IMO check-digit validation, and audit-backed merge capabilities.
+Phase R9.1 (`docs/plans/README.md`) requires establishing canonical party and vessel identity with immutable provenance, temporal history, IMO check-digit validation, and audit-backed merge capabilities.
 
 In the current schema:
 1. `fleet.ship` contains `name` and `flag_state` as static mutable attributes on the root entity. When a vessel renames or changes registry flag, in-place updates destroy the historical audit trail required by IACS PR 1A (Transfer of Class) and IMO RO Code (Resolution MSC.349(92)).
@@ -62,3 +62,5 @@ Each relationship enforces `valid tstzrange` with temporal exclusion constraints
 - Eliminates destructive updates when vessels reflag, change managers, or rename.
 - Prevents invalid IMO numbers from entering the database.
 - Provides a mathematically sound foundation for operational surveys, deficiencies, and certificate issuance.
+
+> **Current Schema Alignment Note:** `private.is_valid_imo_number()` (`party.organization.imo_company_number` via ADR-0036) and the expanded `fleet.ship_party.party_role` enum are already implemented in `db/src/`. `fleet.ship` still validates `imo_number ~ '^[0-9]{7}$'` with mutable `name`/`flag_code`, and `ship_name_history` / `ship_flag_history` / `organization_identifier` / merge logs remain deferred to Phase R9.1.

@@ -9,12 +9,11 @@ Some records belong to the office or location that owns them. Others are routed 
 
 ## Decision
 
-Use two explicit scoping columns:
+Use explicit scoping columns according to the domain record's ownership vs. routing semantics:
 
-- `office_unit_id` — the location or office that **owns** the record. This is the scope used for location-based access.
-- `handling_unit_id` — the unit currently **responsible** for routed work. This changes as work moves.
-
-A record may have both. Policies must state which column they use, and transition functions update `handling_unit_id` without rewriting `office_unit_id`.
+- `office_unit_id` — the owning/servicing office (`survey.survey_request`, `survey.job`). Note: in the current implementation, `api.survey_request_transfer` updates `office_unit_id` directly on `survey.survey_request` when re-routing a submitted request to a new station.
+- `responsible_office_unit_id` — the default managing station/regional office on master entities (`party.organization`, `fleet.ship`).
+- `handling_unit_id` — used on `core.routing_rule` to route work types to target handling units, resolved alongside org coverage by `private.my_handling_offices()`.
 
 ## Consequences
 

@@ -172,7 +172,7 @@ const client = createOidcClient<EntraClaims, 'microsoft'>({
       // issuer validation here: the issuer must be either the configured
       // authority or the v2.0 issuer for the tenant named in the token. A
       // token may not assert an arbitrary issuer while carrying a different
-      // tid (tenant-confusion). See R1.5 of docs/plans/rectification-implementation-plan.md.
+      // tid (tenant-confusion). See Stage 2 (R1.5) of docs/plans/README.md.
       let baseAuthority = baseEntraAuthority(c.authority)
       let isHomeTenant = typeof c.tenantId === 'string' && c.tenantId.length > 0 && claims.tid.toLowerCase() === c.tenantId.toLowerCase()
       let issuerOk = isHomeTenant && (claims.iss === `${baseAuthority}/v2.0` || claims.iss === c.authority)

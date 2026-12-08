@@ -3,7 +3,7 @@
 > **Card ID:** A-03  
 > **Milestone:** M4 / G2 Compliance Verification  
 > **Audience:** HO Compliance, Internal & External Auditors, Systems Engineering  
-> **Cross-References:** `docs/compliance/evidence-requirements.md`, `docs/plans/auth-implementation-plan.md` (§5, §7, §8), `docs/security/threat-model.md`
+> **Cross-References:** `docs/compliance/evidence-requirements.md`, `docs/plans/README.md`, `docs/security/threat-model.md`
 
 ---
 
