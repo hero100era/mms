@@ -463,6 +463,13 @@ create table fleet.finding_comment (
   mms_reference varchar(20),
   subject varchar(500) not null,
   body text not null,
+  regulatory_reference text,
+  severity text,
+  raised_by uuid,
+  closed_by uuid,
+  closed_at timestamptz,
+  closing_job_id uuid,
+  flag_concurrence_doc_id uuid,
   is_active boolean not null default true,
   created_at timestamptz not null default now(),
   created_by uuid,
@@ -471,10 +478,19 @@ create table fleet.finding_comment (
   row_version int not null default 1,
   constraint finding_comment_pk primary key (id),
   constraint finding_comment_target_ck check (ship_id is not null or org_id is not null),
+  constraint finding_comment_severity_ck check (
+    severity is null or severity in (
+      'detainable', 'major_non_conformity', 'action_required_prior_to_departure',
+      'rectify_within_14_days', 'rectify_within_30_days', 'next_scheduled_survey'
+    )
+  ),
   constraint finding_comment_ship_fk foreign key (ship_id) references fleet.ship (id) on delete cascade,
   constraint finding_comment_org_fk foreign key (org_id) references party.organization (id) on delete cascade,
   constraint finding_comment_type_fk foreign key (finding_type) references core.finding_type (code),
-  constraint finding_comment_status_fk foreign key (status) references core.finding_status (code)
+  constraint finding_comment_status_fk foreign key (status) references core.finding_status (code),
+  constraint finding_comment_raised_by_fk foreign key (raised_by) references iam.app_user (id),
+  constraint finding_comment_closed_by_fk foreign key (closed_by) references iam.app_user (id),
+  constraint finding_comment_flag_doc_fk foreign key (flag_concurrence_doc_id) references core.document (id) on delete set null
 );
 create index finding_comment_ship_ix on fleet.finding_comment (ship_id);
 create index finding_comment_org_ix on fleet.finding_comment (org_id);

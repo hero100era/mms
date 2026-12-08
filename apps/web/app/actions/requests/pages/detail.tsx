@@ -89,7 +89,21 @@ const auditReasonStyle = css({ marginTop: '0.35rem', fontSize: '0.9rem' })
 
 export function SurveyDetailPage(handle: Handle<SurveyDetailProps>) {
   return () => {
-    let { csrf, role, request, versions = [], auditEvents, message, error } = handle.props
+    let { csrf, role, request, versions = [], auditEvents, jobs = [], message, error } = handle.props
+    let canEdit =
+      SURVEY_REQUEST_ROLE_SET.has(role) &&
+      (request.status === 'draft' ||
+        request.status === 'clarification_requested' ||
+        (request.status === 'submitted' && role === 'ext_user'))
+    let canRecall = request.status === 'submitted' && SURVEY_REQUEST_ROLE_SET.has(role)
+    let canCancel =
+      (request.status === 'draft' ||
+        request.status === 'clarification_requested' ||
+        request.status === 'submitted') &&
+      SURVEY_REQUEST_ROLE_SET.has(role)
+    let canDuplicate =
+      (request.status === 'rejected' || request.status === 'cancelled') &&
+      SURVEY_REQUEST_ROLE_SET.has(role)
     let canSubmit =
       (request.status === 'draft' || request.status === 'clarification_requested') &&
       SURVEY_REQUEST_ROLE_SET.has(role)
@@ -129,6 +143,22 @@ export function SurveyDetailPage(handle: Handle<SurveyDetailProps>) {
               </p>
             </div>
             <div mix={actionGroupStyle}>
+              {canEdit ? (
+                <a
+                  href={routes.requests.edit.href({ id: request.id })}
+                  mix={secondaryLinkButtonStyle}
+                >
+                  {request.status === 'submitted' ? 'Update Logistics' : 'Edit Request'}
+                </a>
+              ) : null}
+              {canDuplicate ? (
+                <a
+                  href={`${routes.requests.new.href()}?request_kind=${encodeURIComponent(request.request_kind)}${request.ship_id ? `&ship_id=${encodeURIComponent(request.ship_id)}` : ''}`}
+                  mix={secondaryLinkButtonStyle}
+                >
+                  Duplicate as New Draft
+                </a>
+              ) : null}
               {role.startsWith('int_') ? (
                 <a
                   href={routes.triage.detail.href({ id: request.id })}
@@ -209,6 +239,69 @@ export function SurveyDetailPage(handle: Handle<SurveyDetailProps>) {
           ) : null}
 
           <RequestDocumentsPanel versions={versions} />
+
+          {canRecall || canCancel ? (
+            <section mix={panelCardStyle}>
+              <div mix={sectionHeaderRowStyle}>
+                <h3 mix={sectionTitleStyle}>Request Lifecycle Actions</h3>
+              </div>
+              {canRecall ? (
+                <form method="post" action={routes.requests.recall.href({ id: request.id })} mix={submitFormRowStyle}>
+                  <input type="hidden" name="_csrf" value={csrf} />
+                  <input type="hidden" name="row_version" value={String(request.row_version ?? 1)} />
+                  <input
+                    name="reason"
+                    type="text"
+                    required
+                    placeholder="Reason to recall submitted request back to draft"
+                    mix={submitInputStyle}
+                  />
+                  <button type="submit" mix={secondaryLinkButtonStyle}>
+                    Recall to Draft
+                  </button>
+                </form>
+              ) : null}
+              {canCancel ? (
+                <form method="post" action={routes.requests.cancel.href({ id: request.id })} mix={submitFormRowStyle}>
+                  <input type="hidden" name="_csrf" value={csrf} />
+                  <input type="hidden" name="row_version" value={String(request.row_version ?? 1)} />
+                  <input
+                    name="reason"
+                    type="text"
+                    required
+                    placeholder="Reason to cancel this request"
+                    mix={submitInputStyle}
+                  />
+                  <button type="submit" mix={secondaryLinkButtonStyle}>
+                    Cancel Request
+                  </button>
+                </form>
+              ) : null}
+            </section>
+          ) : null}
+
+          {jobs.length > 0 ? (
+            <section mix={panelCardStyle}>
+              <div mix={sectionHeaderRowStyle}>
+                <h3 mix={sectionTitleStyle}>Linked Operational Jobs</h3>
+                <span mix={countPillStyle}>{jobs.length}</span>
+              </div>
+              <ul mix={auditListStyle}>
+                {jobs.map((job) => (
+                  <li key={job.id} mix={auditItemStyle}>
+                    <div mix={auditHeaderStyle}>
+                      <strong>
+                        <a href={routes.jobs.detail.href({ id: job.id })}>
+                          {job.job_type.toUpperCase()} — {job.description || job.id.slice(0, 8)}
+                        </a>
+                      </strong>
+                      <span>{job.job_status}</span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
 
           {auditEvents && auditEvents.length > 0 ? (
             <section mix={panelCardStyle}>

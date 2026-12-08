@@ -18,6 +18,360 @@ $$;
 
 revoke all on function private.survey_request_office_check() from public;
 
+-- ADR-0029 §1.2: Shared email-list normalizer and validator used by create & update.
+create function private.normalize_additional_emails(p_emails text[])
+returns text[]
+language plpgsql
+immutable
+security definer
+set search_path = ''
+as $$
+declare
+  v_emails text[] := '{}'::text[];
+begin
+  if coalesce(cardinality(p_emails), 0) > 20 then
+    raise exception 'too_many_additional_emails' using errcode = '22023';
+  end if;
+
+  select coalesce(array_agg(email order by first_ord), '{}'::text[])
+    into v_emails
+    from (
+      select lower(btrim(e)) as email, min(ord) as first_ord
+        from unnest(coalesce(p_emails, '{}'::text[])) with ordinality as t(e, ord)
+       where nullif(btrim(e), '') is not null
+       group by lower(btrim(e))
+    ) s;
+
+  if cardinality(v_emails) > 20 then
+    raise exception 'too_many_additional_emails' using errcode = '22023';
+  end if;
+
+  if exists (
+    select 1
+      from unnest(v_emails) as e
+     where length(e) < 3
+        or length(e) > 254
+        or e !~ '^[^\s@]+@[^\s@]+\.[^\s@]+$'
+  ) then
+    raise exception 'invalid_additional_email' using errcode = '22023';
+  end if;
+
+  return v_emails;
+end;
+$$;
+
+revoke all on function private.normalize_additional_emails(text[]) from public;
+
+-- ADR-0029 §1.2: Shared station auto-routing helper used by create & update.
+create function private.resolve_survey_request_office(
+  p_request_kind text,
+  p_ship_id uuid,
+  p_org_id uuid,
+  p_office_unit_id uuid,
+  p_port_code text,
+  p_port_name text,
+  p_role text
+)
+returns uuid
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_office_unit_id uuid := p_office_unit_id;
+  v_port_code_upper text := nullif(upper(btrim(p_port_code)), '');
+  v_port_name_lower text := nullif(lower(btrim(p_port_name)), '');
+  v_station_type text;
+begin
+  if v_office_unit_id is null then
+    -- Company-level DOC requests route directly to the company's responsible office when set.
+    if p_request_kind = 'doc' then
+      select o.responsible_office_unit_id
+        into v_office_unit_id
+        from party.organization o
+        join core.org_unit u on u.id = o.responsible_office_unit_id
+       where o.id = p_org_id
+         and o.status = 'active'
+         and u.active
+         and u.unit_type in ('station', 'regional_office')
+         and (
+           p_role not in ('int_coordinator', 'int_manager')
+           or u.id = any (private.my_handling_offices())
+         );
+    end if;
+
+    -- 1. Try matching port information against active stations.
+    if v_office_unit_id is null then
+      select u.id into v_office_unit_id
+        from core.org_unit u
+       where u.unit_type = 'station'
+         and u.active
+         and (
+           p_role not in ('int_coordinator', 'int_manager')
+           or u.id = any (private.my_handling_offices())
+         )
+         and (
+           (v_port_code_upper is not null and (v_port_code_upper = upper(u.code) or right(v_port_code_upper, 3) = upper(u.code)))
+           or (
+             v_port_name_lower is not null
+             and (
+               v_port_name_lower = lower(u.code)
+               or (
+                 length(regexp_replace(lower(u.name), '\s+station$', '')) >= 3
+                 and v_port_name_lower like '%' || regexp_replace(lower(u.name), '\s+station$', '') || '%'
+               )
+             )
+           )
+         )
+       order by
+         case
+           when v_port_code_upper is not null and (v_port_code_upper = upper(u.code) or right(v_port_code_upper, 3) = upper(u.code)) then 0
+           else 1
+         end,
+         u.code asc
+       limit 1;
+    end if;
+
+    -- 2. If port cannot be auto-assigned, route to vessel responsible office -> DOC company -> requesting org.
+    if v_office_unit_id is null and p_request_kind = 'ship' then
+      select u.id
+        into v_office_unit_id
+        from fleet.ship s
+        join core.org_unit u on u.id = s.responsible_office_unit_id
+       where s.id = p_ship_id
+         and u.active
+         and u.unit_type in ('station', 'regional_office')
+         and (
+           p_role not in ('int_coordinator', 'int_manager')
+           or u.id = any (private.my_handling_offices())
+         );
+
+      if v_office_unit_id is null then
+        select u.id
+          into v_office_unit_id
+          from fleet.ship_party sp
+          join party.organization o on o.id = sp.org_id
+          join core.org_unit u on u.id = o.responsible_office_unit_id
+         where sp.ship_id = p_ship_id
+           and sp.party_role = 'doc_company'
+           and sp.valid @> now()
+           and o.status = 'active'
+           and u.active
+           and u.unit_type in ('station', 'regional_office')
+           and (
+             p_role not in ('int_coordinator', 'int_manager')
+             or u.id = any (private.my_handling_offices())
+           )
+         order by lower(sp.valid) desc
+         limit 1;
+      end if;
+
+      if v_office_unit_id is null then
+        select u.id
+          into v_office_unit_id
+          from party.organization o
+          join core.org_unit u on u.id = o.responsible_office_unit_id
+         where o.id = p_org_id
+           and o.status = 'active'
+           and u.active
+           and u.unit_type in ('station', 'regional_office')
+           and (
+             p_role not in ('int_coordinator', 'int_manager')
+             or u.id = any (private.my_handling_offices())
+           );
+      end if;
+    end if;
+
+    -- 3. Final fallback when neither port nor responsible office resolves an office.
+    if v_office_unit_id is null and p_role in ('int_coordinator', 'int_manager') then
+      select u.id into v_office_unit_id
+        from core.org_unit u
+       where u.active
+         and u.unit_type in ('station', 'regional_office')
+         and u.id = any (private.my_handling_offices())
+       order by
+         case when u.unit_type = 'station' then 0 else 1 end,
+         u.code asc
+       limit 1;
+    end if;
+
+    if v_office_unit_id is null then
+      select u.id into v_office_unit_id
+        from core.org_unit u
+       where u.unit_type = 'station'
+         and u.active
+       order by
+         case
+           when exists (
+             select 1 from core.routing_rule rr
+              where rr.work_type = 'survey.request'
+                and rr.handling_unit_id = u.id
+                and rr.valid @> now()
+           ) then 0
+           when u.code = 'SHA' then 1
+           else 2
+         end,
+         u.code asc
+       limit 1;
+    end if;
+  end if;
+
+  select unit_type into v_station_type from core.org_unit where id = v_office_unit_id and active;
+  if v_station_type is null or v_station_type not in ('station', 'regional_office') then
+    raise exception 'office_unit_id must reference an active station or regional office' using errcode = '23514';
+  end if;
+
+  return v_office_unit_id;
+end;
+$$;
+
+revoke all on function private.resolve_survey_request_office(text, uuid, uuid, uuid, text, text, text) from public;
+
+-- ADR-0029 §3.3: Prevent reviewer from appearing in survey.job_participant on the same job.
+create function private.job_participant_sod_check()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_lead uuid;
+  v_reviewer uuid;
+begin
+  select j.lead_user_id, j.reviewer_user_id
+    into v_lead, v_reviewer
+    from survey.job j
+   where j.id = new.job_id;
+
+  if v_reviewer is not null and new.user_id = v_reviewer then
+    raise exception 'reviewer_cannot_be_participant' using errcode = '42501';
+  end if;
+  if v_lead is not null and new.user_id = v_lead then
+    raise exception 'lead_cannot_be_participant' using errcode = '22023';
+  end if;
+  return new;
+end;
+$$;
+
+revoke all on function private.job_participant_sod_check() from public;
+
+create function private.job_reviewer_sod_check()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if new.reviewer_user_id is not null and exists (
+    select 1
+      from survey.job_participant jp
+     where jp.job_id = new.id
+       and jp.user_id = new.reviewer_user_id
+  ) then
+    raise exception 'reviewer_cannot_be_participant' using errcode = '42501';
+  end if;
+  return new;
+end;
+$$;
+
+revoke all on function private.job_reviewer_sod_check() from public;
+
+-- ADR-0029 Phase 5: Resolve handling_unit_id for routed streams (pac, routed manual_support).
+create function private.resolve_job_handling_unit(
+  p_job_type text,
+  p_office_unit_id uuid
+)
+returns uuid
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_unit_id uuid;
+begin
+  if p_job_type = 'pac' then
+    select rr.handling_unit_id
+      into v_unit_id
+      from core.routing_rule rr
+      join core.org_unit u on u.id = rr.handling_unit_id
+     where rr.work_type in ('pac.job', 'plan.submission')
+       and rr.valid @> now()
+       and u.active is true
+     order by u.code asc
+     limit 1;
+
+    if v_unit_id is null then
+      select u.id
+        into v_unit_id
+        from core.org_unit u
+       where u.unit_type = 'plan_approval_centre'
+         and u.active is true
+       order by u.code asc
+       limit 1;
+    end if;
+    return v_unit_id;
+  elsif p_job_type = 'manual_support' then
+    select rr.handling_unit_id
+      into v_unit_id
+      from core.routing_rule rr
+      join core.org_unit u on u.id = rr.handling_unit_id
+     where rr.work_type = 'manual_support.job'
+       and rr.valid @> now()
+       and u.active is true
+     order by u.code asc
+     limit 1;
+    return v_unit_id;
+  end if;
+
+  return null;
+end;
+$$;
+
+revoke all on function private.resolve_job_handling_unit(text, uuid) from public;
+
+create function private.user_active_grade(p_user_id uuid)
+returns integer
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select jt.grade
+    from iam.staff_position sp
+    join iam.job_title jt on jt.code = sp.job_title_code
+   where sp.user_id = p_user_id
+     and sp.valid @> now()
+   order by jt.grade desc
+   limit 1;
+$$;
+
+revoke all on function private.user_active_grade(uuid) from public;
+
+create function private.user_has_active_qualification(
+  p_user_id uuid,
+  p_action_code text
+)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+      from qual.staff_qualification sq
+      join qual.qualification_action qa on qa.qualification_code = sq.qualification_code
+     where sq.user_id = p_user_id
+       and qa.action_code = p_action_code
+       and sq.revoked_at is null
+       and sq.valid @> now()
+  );
+$$;
+
+revoke all on function private.user_has_active_qualification(uuid, text) from public;
+
 create function private.can_read_document(p_document_id uuid)
 returns boolean
 language sql
@@ -44,6 +398,32 @@ as $$
                   select 1 from survey.survey_request r
                   where r.id = d.entity_id
                     and r.office_unit_id = any (private.my_handling_offices())
+                )
+            end
+          when d.entity_type = 'survey_job' then
+            case
+              when private.active_role() = 'ext_user' then
+                exists (
+                  select 1 from survey.job j
+                  where j.id = d.entity_id
+                    and (
+                      j.org_id = any (private.my_org_ids())
+                      or exists (
+                        select 1 from fleet.ship_party sp
+                        where sp.ship_id = j.ship_id
+                          and sp.org_id = any (private.my_org_ids())
+                          and sp.valid @> now()
+                      )
+                    )
+                )
+              else
+                exists (
+                  select 1 from survey.job j
+                  where j.id = d.entity_id
+                    and (
+                      j.office_unit_id = any (private.my_handling_offices())
+                      or (j.handling_unit_id is not null and j.handling_unit_id = any (private.my_handling_offices()))
+                    )
                 )
             end
           else false

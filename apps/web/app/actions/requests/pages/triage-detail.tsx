@@ -12,7 +12,9 @@ import {
   heroTitleStyle,
   mutedNoteStyle,
   pageShellStyle,
+  countPillStyle,
   panelCardStyle,
+  sectionHeaderRowStyle,
   sectionTitleStyle,
   successBannerStyle,
   tableHeadStyle,
@@ -103,7 +105,7 @@ const auditDetailCellStyle = css({ padding: '0.6rem 0.75rem', fontSize: '0.8rem'
 
 export function TriageDetailPage(handle: Handle<TriageDetailProps>) {
   return () => {
-    let { csrf, role, request, versions = [], stations, auditEvents, message, error } = handle.props
+    let { csrf, role, request, versions = [], stations, auditEvents, jobs = [], staffOptions = [], message, error } = handle.props
     let canTriage = (TRIAGE_ROLES as readonly string[]).includes(role)
     let isPending = request.status === 'submitted'
     let isReadOnly = !canTriage
@@ -348,7 +350,52 @@ export function TriageDetailPage(handle: Handle<TriageDetailProps>) {
               Statutory audit trail capturing all lifecycle transitions with actor authority snapshots (job title, grade, unit).
             </p>
 
-            {auditEvents && auditEvents.length > 0 ? (
+            {jobs.length > 0 ? (
+            <section mix={panelCardStyle}>
+              <div mix={sectionHeaderRowStyle}>
+                <h3 mix={sectionTitleStyle}>Spawned Operational Jobs &amp; Dual Assignment</h3>
+                <span mix={countPillStyle}>{jobs.length}</span>
+              </div>
+              {jobs.map((job) => (
+                <div key={job.id}>
+                  <p>
+                    <a href={routes.jobs.detail.href({ id: job.id })}>
+                      <strong>{job.job_type.toUpperCase()}</strong> — {job.description || job.id.slice(0, 8)}
+                    </a>{' '}
+                    ({job.job_status})
+                  </p>
+                  {(role === 'int_coordinator' || role === 'int_manager') &&
+                  (job.job_status === 'draft' || job.job_status === 'assigned') &&
+                  staffOptions.length > 0 ? (
+                    <form method="post" action={routes.jobs.assign.href({ id: job.id })}>
+                      <input type="hidden" name="_csrf" value={csrf} />
+                      <input type="hidden" name="row_version" value={String(job.row_version)} />
+                      <input type="hidden" name="reason" value="Triage dual assignment" />
+                      <select name="lead_user_id" required>
+                        <option value="">— Select Lead —</option>
+                        {staffOptions.map((u) => (
+                          <option key={u.id} value={u.id} selected={job.lead_user_id === u.id}>
+                            {u.display_name}
+                          </option>
+                        ))}
+                      </select>{' '}
+                      <select name="reviewer_user_id" required>
+                        <option value="">— Select Reviewer —</option>
+                        {staffOptions.map((u) => (
+                          <option key={u.id} value={u.id} selected={job.reviewer_user_id === u.id}>
+                            {u.display_name}
+                          </option>
+                        ))}
+                      </select>{' '}
+                      <button type="submit">Assign Lead &amp; Reviewer</button>
+                    </form>
+                  ) : null}
+                </div>
+              ))}
+            </section>
+          ) : null}
+
+          {auditEvents && auditEvents.length > 0 ? (
               <div mix={tableRegionStyle}>
                 <table mix={dataTableStyle}>
                   <thead mix={tableHeadStyle}>

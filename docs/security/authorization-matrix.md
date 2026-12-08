@@ -30,6 +30,7 @@ Every authorization decision in MMS is evaluated across ten explicit dimensions.
 - **Scope:** Direct station and all reporting station staff (`my_offices()` / direct station scope).
 - **Authorities:**
   - Manages, assigns, and supervises local surveyors (`int_surveyor`) and auditors (`int_auditor`).
+  - Triages and accepts survey requests (`survey.request.triage`, min grade 4).
   - Assigns survey jobs (`survey.job.assign`, min grade 4).
   - Can read audit logs and operational history for the station (`audit_trail.trail.read`, min grade 4).
   - Cannot approve records outside station scope.
@@ -115,7 +116,7 @@ Every authorization decision in MMS is evaluated across ten explicit dimensions.
 | :--- | :--- | :--- | :--- | :---: | :---: | :--- | :--- |
 | `survey.request.create` | `ext_user`, `int_coordinator`, `int_manager` | *any* / `office_admin` | `station` | 1 | No | `unit` / `org` | Valid ship party binding required |
 | `survey.request.submit` | `ext_user`, `int_coordinator`, `int_manager` | *any* / `office_admin` | `station` | 1 | No | `unit` / `org` | Valid survey types required; idempotent |
-| `survey.request.triage` | `int_coordinator` | `office_admin` | `station` | 2 | No | `unit` | **Creator cannot approve**; break-glass forbidden; sysadmin forbidden |
+| `survey.request.triage` | `int_coordinator`, `int_manager` | `office_admin` / *any* | `station`, `regional_office` | 2 / 4 | No | `unit`, `descendants` | **Creator cannot approve**; break-glass forbidden; sysadmin forbidden |
 | `survey.job.assign` | `int_manager` | `management` | `station`, `regional_office` | 4 | No | `unit`, `descendants` | Break-glass forbidden; sysadmin forbidden |
 | `survey.report.release` | `int_surveyor` | `survey` | `station` | 2 | **Yes** | `unit` | Regulated approval; break-glass forbidden; sysadmin forbidden |
 | `survey.report.countersign` | `int_surveyor` | `survey` | `station` | 3 | **Yes** | `unit` | Four-eyes countersignature; break-glass forbidden |

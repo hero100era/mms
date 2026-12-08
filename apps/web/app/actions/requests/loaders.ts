@@ -9,7 +9,12 @@ import type {
   SurveyRequestRow,
 } from '@mms/pgrst-client'
 import { evaluateSurveyScheduleWindow, formatDate } from '../ships/presenters.ts'
-import type { NonPeriodicalCatalogOption, PeriodicalScheduleOption } from './types.ts'
+import type {
+  LinkedJobSummary,
+  NonPeriodicalCatalogOption,
+  OrgContactPrefill,
+  PeriodicalScheduleOption,
+} from './types.ts'
 
 export interface SurveyDetailResult {
   request: SurveyRequestRow
@@ -17,6 +22,7 @@ export interface SurveyDetailResult {
   versions: DocumentVersionRow[]
   auditEvents: AuditEventRow[]
   stations: OrgUnitRow[]
+  jobs?: LinkedJobSummary[]
 }
 
 export async function loadSurveyDetail(
@@ -29,6 +35,35 @@ export async function loadSurveyDetail(
     p_include_stations: Boolean(options?.includeStations),
     p_include_audit: options?.includeAudit !== false,
   }) as Promise<SurveyDetailResult | null>
+}
+
+export async function loadOrgContactPrefills(
+  client: PgrstClient,
+  orgId: string | null | undefined,
+): Promise<OrgContactPrefill[]> {
+  if (!orgId) return []
+  try {
+    let members = await client.rpc('org_members', { p_org_id: orgId })
+    if (!Array.isArray(members)) return []
+    return members
+      .filter(
+        (m) =>
+          m.notify_survey_updates ||
+          m.maritime_designation === 'port_agent' ||
+          m.maritime_designation === 'technical_superintendent' ||
+          m.maritime_designation === 'dpa',
+      )
+      .map((m) => ({
+        displayName: m.display_name || '',
+        email: m.work_email || m.login_email || '',
+        phone: m.work_phone || m.emergency_phone_24h || '',
+        designation: m.maritime_designation || 'general',
+        notifySurveyUpdates: Boolean(m.notify_survey_updates),
+      }))
+      .filter((c) => c.displayName.length > 0 || c.email.length > 0)
+  } catch {
+    return []
+  }
 }
 
 export function buildSurveyTypeOptions(
@@ -78,7 +113,10 @@ export function buildSurveyTypeOptions(
   }
 
   let nonPeriodicalSurveys: NonPeriodicalCatalogOption[] = catalogSurveys
-    .filter((item) => item.item_kind === 'survey' && item.is_periodical === false)
+    .filter(
+      (item) =>
+        (item.item_kind === 'survey' && item.is_periodical === false) || item.item_kind === 'audit',
+    )
     .map((item) => ({
       id: item.id,
       code: item.code,
@@ -90,12 +128,16 @@ export function buildSurveyTypeOptions(
 }
 
 export async function loadSurveyFormLookups(client: PgrstClient) {
-  let [ships, orgs, catalogSurveys, docCatalog, shipSurveyAudits] = await Promise.all([
+  let [ships, orgs, catalogSurveys, shipAuditCatalog, docCatalog, shipSurveyAudits] = await Promise.all([
     client.select('ships', { order: 'name.asc' }),
     client.select('organizations', { order: 'name.asc' }),
     client.select('survey_audit_catalog', {
       item_kind: 'eq.survey',
       is_periodical: 'eq.false',
+      order: 'name.asc,code.asc',
+    }),
+    client.select('survey_audit_catalog', {
+      item_kind: 'eq.audit',
       order: 'name.asc,code.asc',
     }),
     client.select('survey_audit_catalog', {
@@ -110,7 +152,7 @@ export async function loadSurveyFormLookups(client: PgrstClient) {
 
   let { periodicalByShip, nonPeriodicalSurveys } = buildSurveyTypeOptions(
     shipSurveyAudits,
-    catalogSurveys,
+    [...catalogSurveys, ...shipAuditCatalog],
   )
 
   let docSurveys: NonPeriodicalCatalogOption[] = docCatalog.map((item) => ({

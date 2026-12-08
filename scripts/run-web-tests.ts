@@ -66,6 +66,7 @@ const DB_PARALLEL_FILES = [
   // Disjoint-entity DB/HTTP tests
   'app/actions/survey.test.ts',
   'app/actions/ships.test.ts',
+  'app/actions/jobs.test.ts',
   'app/actions/uploads.test.ts',
   'app/actions/r5-3-admin-controls.test.ts',
   'app/actions/r4-2-response.test.ts',

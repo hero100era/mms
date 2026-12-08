@@ -118,6 +118,7 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
         and payload ->> 'request_id' in (select id::text from survey.survey_request where org_id in ($1, $2))`,
       [orgAId, orgBId],
     )
+    await adminPool.query(`delete from survey.job where ship_id in ($1, $2) or org_id in ($3, $4)`, [shipAId, shipBId, orgAId, orgBId])
     await adminPool.query(`delete from survey.survey_request where org_id in ($1, $2)`, [orgAId, orgBId])
     await adminPool.query(`delete from fleet.survey_audit where ship_id in ($1, $2)`, [shipAId, shipBId])
     await adminPool.query(`delete from fleet.ship_party where ship_id in ($1, $2)`, [shipAId, shipBId])
@@ -339,6 +340,7 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
           and payload ->> 'request_id' in (select id::text from survey.survey_request where org_id in ($1, $2))`,
         [orgAId, orgBId],
       )
+    await adminPool.query(`delete from survey.job where ship_id in ($1, $2) or org_id in ($3, $4)`, [shipAId, shipBId, orgAId, orgBId])
       await adminPool.query(`delete from survey.survey_request where org_id in ($1, $2)`, [orgAId, orgBId])
       await adminPool.query(`delete from fleet.survey_audit where ship_id in ($1, $2)`, [shipAId, shipBId])
       await adminPool.query(`delete from fleet.ship_party where ship_id in ($1, $2)`, [shipAId, shipBId])

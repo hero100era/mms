@@ -38,7 +38,7 @@ create table survey.survey_request (
   constraint survey_request_ship_fk foreign key (ship_id) references fleet.ship (id),
   constraint survey_request_org_fk foreign key (org_id) references party.organization (id),
   constraint survey_request_office_fk foreign key (office_unit_id) references core.org_unit (id),
-  constraint survey_request_status_ck check (status in ('draft', 'submitted', 'accepted', 'clarification_requested', 'rejected')),
+  constraint survey_request_status_ck check (status in ('draft', 'submitted', 'accepted', 'clarification_requested', 'rejected', 'cancelled')),
   constraint survey_request_kind_ck check (request_kind in ('ship', 'doc')),
   constraint survey_request_target_ck check (
     (request_kind = 'ship' and ship_id is not null)
@@ -127,9 +127,15 @@ create table survey.job (
   ship_id uuid,
   org_id uuid,
   office_unit_id uuid not null,
+  handling_unit_id uuid,
   lead_user_id uuid,
   reviewer_user_id uuid,
   job_status core.task_status_enum not null default 'draft',
+  review_status text,
+  reviewed_by uuid,
+  reviewed_at timestamptz,
+  review_notes text,
+  staged_payload jsonb,
   description varchar(200),
   location varchar(100),
   fee decimal(9, 2),
@@ -145,7 +151,8 @@ create table survey.job (
   updated_by uuid,
   row_version int not null default 1,
   constraint job_pk primary key (id),
-  constraint job_type_ck check (job_type in ('survey', 'audit', 'doc')),
+  constraint job_type_ck check (job_type in ('survey', 'audit', 'mc_testing', 'newbuilding', 'pac', 'manual_support')),
+  constraint job_review_status_ck check (review_status is null or review_status in ('pending', 'approved', 'revision_requested')),
   constraint job_target_ck check (ship_id is not null or org_id is not null),
   constraint job_no_self_parent_ck check (parent_job_id is null or parent_job_id <> id),
   constraint job_sod_ck check (lead_user_id is null or reviewer_user_id is null or lead_user_id <> reviewer_user_id),
@@ -154,8 +161,10 @@ create table survey.job (
   constraint job_ship_fk foreign key (ship_id) references fleet.ship (id) on delete restrict,
   constraint job_org_fk foreign key (org_id) references party.organization (id) on delete restrict,
   constraint job_office_fk foreign key (office_unit_id) references core.org_unit (id),
+  constraint job_handling_unit_fk foreign key (handling_unit_id) references core.org_unit (id),
   constraint job_lead_fk foreign key (lead_user_id) references iam.app_user (id),
   constraint job_reviewer_fk foreign key (reviewer_user_id) references iam.app_user (id),
+  constraint job_reviewed_by_fk foreign key (reviewed_by) references iam.app_user (id),
   constraint job_report_doc_fk foreign key (report_document_id) references core.document (id) on delete set null,
   constraint job_draft_doc_fk foreign key (draft_document_id) references core.document (id) on delete set null
 );
@@ -164,6 +173,7 @@ create index job_request_ix on survey.job (survey_request_id);
 create index job_ship_ix on survey.job (ship_id);
 create index job_org_ix on survey.job (org_id);
 create index job_office_ix on survey.job (office_unit_id);
+create index job_handling_unit_ix on survey.job (handling_unit_id);
 create index job_status_ix on survey.job (job_status);
 
 create table survey.job_participant (
@@ -317,17 +327,114 @@ create table survey.finding_line (
   mms_reference varchar(20),
   subject varchar(500),
   body text,
+  regulatory_reference text,
+  severity text,
+  raised_by uuid,
+  closed_by uuid,
+  flag_concurrence_doc_id uuid,
   created_at timestamptz not null default now(),
   created_by uuid,
   updated_at timestamptz not null default now(),
   updated_by uuid,
   row_version int not null default 1,
   constraint finding_line_pk primary key (id),
+  constraint finding_line_severity_ck check (
+    severity is null or severity in (
+      'detainable', 'major_non_conformity', 'action_required_prior_to_departure',
+      'rectify_within_14_days', 'rectify_within_30_days', 'next_scheduled_survey'
+    )
+  ),
   constraint finding_line_job_fk foreign key (job_id) references survey.job (id) on delete cascade,
   constraint finding_line_fc_fk foreign key (finding_comment_id) references fleet.finding_comment (id) on delete set null,
   constraint finding_line_type_fk foreign key (finding_type) references core.finding_type (code),
-  constraint finding_line_status_fk foreign key (status) references core.finding_status (code)
+  constraint finding_line_status_fk foreign key (status) references core.finding_status (code),
+  constraint finding_line_raised_by_fk foreign key (raised_by) references iam.app_user (id),
+  constraint finding_line_closed_by_fk foreign key (closed_by) references iam.app_user (id),
+  constraint finding_line_flag_doc_fk foreign key (flag_concurrence_doc_id) references core.document (id) on delete set null
 );
+
+-- Append-only technical review round log (ADR-0029 §3.5)
+create table survey.job_review (
+  id uuid not null default uuidv7(),
+  job_id uuid not null,
+  round_no integer not null,
+  reviewer_user_id uuid not null,
+  decision text not null,
+  reason text not null,
+  notes text,
+  reviewed_at timestamptz not null default now(),
+  created_at timestamptz not null default now(),
+  created_by uuid,
+  updated_at timestamptz not null default now(),
+  updated_by uuid,
+  row_version int not null default 1,
+  constraint job_review_pk primary key (id),
+  constraint job_review_round_uk unique (job_id, round_no),
+  constraint job_review_round_ck check (round_no >= 1),
+  constraint job_review_decision_ck check (decision in ('approve', 'request_revision')),
+  constraint job_review_job_fk foreign key (job_id) references survey.job (id) on delete cascade,
+  constraint job_review_reviewer_fk foreign key (reviewer_user_id) references iam.app_user (id)
+);
+create index job_review_job_ix on survey.job_review (job_id);
+create index job_review_reviewer_ix on survey.job_review (reviewer_user_id);
+
+-- Physical and remote attendance log for field streams (ADR-0029 §4.1)
+create table survey.attendance_record (
+  id uuid not null default uuidv7(),
+  job_id uuid not null,
+  user_id uuid not null,
+  attended_from timestamptz not null,
+  attended_to timestamptz not null,
+  attendance_mode text not null,
+  port_code text,
+  location_detail text,
+  boarding_evidence_doc_id uuid,
+  notes text,
+  created_at timestamptz not null default now(),
+  created_by uuid,
+  updated_at timestamptz not null default now(),
+  updated_by uuid,
+  row_version int not null default 1,
+  constraint attendance_record_pk primary key (id),
+  constraint attendance_record_dates_ck check (attended_to >= attended_from),
+  constraint attendance_record_mode_ck check (
+    attendance_mode in ('onboard_afloat', 'drydock', 'in_water', 'yard_site', 'factory', 'remote')
+  ),
+  constraint attendance_record_job_fk foreign key (job_id) references survey.job (id) on delete cascade,
+  constraint attendance_record_user_fk foreign key (user_id) references iam.app_user (id),
+  constraint attendance_record_doc_fk foreign key (boarding_evidence_doc_id) references core.document (id) on delete set null
+);
+create index attendance_record_job_ix on survey.attendance_record (job_id);
+create index attendance_record_user_ix on survey.attendance_record (user_id);
+
+-- Decoupled fee / milestone billing ledger (ADR-0029 §4.3)
+create table survey.billing_milestone (
+  id uuid not null default uuidv7(),
+  job_id uuid not null,
+  fee_type text not null,
+  description text,
+  amount numeric(12, 2) not null,
+  currency char(3) not null default 'USD',
+  billed_status text not null default 'unbilled',
+  invoiced_at timestamptz,
+  paid_at timestamptz,
+  created_at timestamptz not null default now(),
+  created_by uuid,
+  updated_at timestamptz not null default now(),
+  updated_by uuid,
+  row_version int not null default 1,
+  constraint billing_milestone_pk primary key (id),
+  constraint billing_milestone_amount_ck check (amount >= 0),
+  constraint billing_milestone_fee_type_ck check (
+    fee_type in (
+      'intake_fee', 'attendance_hourly', 'statutory_certificate_fee',
+      'plan_appraisal_fee', 'manual_support_fee', 'travel_disbursement'
+    )
+  ),
+  constraint billing_milestone_status_ck check (billed_status in ('unbilled', 'invoiced', 'paid', 'waived')),
+  constraint billing_milestone_job_fk foreign key (job_id) references survey.job (id) on delete cascade
+);
+create index billing_milestone_job_ix on survey.billing_milestone (job_id);
 create index finding_line_job_ix on survey.finding_line (job_id);
 create index finding_line_fc_ix on survey.finding_line (finding_comment_id);
 
@@ -343,6 +450,10 @@ create trigger job_stamp
   before insert or update on survey.job
   for each row execute function private.stamp();
 
+create trigger job_reviewer_sod_check
+  before insert or update of reviewer_user_id on survey.job
+  for each row execute function private.job_reviewer_sod_check();
+
 create trigger job_audit_capture
   after insert or update or delete on survey.job
   for each row execute function private.audit_capture();
@@ -350,6 +461,10 @@ create trigger job_audit_capture
 create trigger job_participant_stamp
   before insert or update on survey.job_participant
   for each row execute function private.stamp();
+
+create trigger job_participant_sod_check
+  before insert or update of user_id on survey.job_participant
+  for each row execute function private.job_participant_sod_check();
 
 create trigger job_participant_audit_capture
   after insert or update or delete on survey.job_participant
@@ -394,7 +509,34 @@ alter table survey.certificate_line enable row level security;
 alter table survey.survey_line enable row level security;
 alter table survey.checklist_entry enable row level security;
 alter table survey.checklist_entry_particular enable row level security;
+create trigger job_review_stamp
+  before insert or update on survey.job_review
+  for each row execute function private.stamp();
+
+create trigger job_review_audit_capture
+  after insert or update or delete on survey.job_review
+  for each row execute function private.audit_capture();
+
+create trigger attendance_record_stamp
+  before insert or update on survey.attendance_record
+  for each row execute function private.stamp();
+
+create trigger attendance_record_audit_capture
+  after insert or update or delete on survey.attendance_record
+  for each row execute function private.audit_capture();
+
+create trigger billing_milestone_stamp
+  before insert or update on survey.billing_milestone
+  for each row execute function private.stamp();
+
+create trigger billing_milestone_audit_capture
+  after insert or update or delete on survey.billing_milestone
+  for each row execute function private.audit_capture();
+
 alter table survey.finding_line enable row level security;
+alter table survey.job_review enable row level security;
+alter table survey.attendance_record enable row level security;
+alter table survey.billing_milestone enable row level security;
 
 create policy survey_request_item_staff_read on survey.survey_request_item
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
@@ -416,7 +558,10 @@ create policy survey_request_item_ext_read on survey.survey_request_item
 create policy job_staff_read on survey.job
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
                 int_compliance, int_hr, int_finance, int_sysadmin
-  using (office_unit_id = any (private.my_handling_offices()));
+  using (
+    office_unit_id = any (private.my_handling_offices())
+    or (handling_unit_id is not null and handling_unit_id = any (private.my_handling_offices()))
+  );
 
 create policy job_ext_read on survey.job
   for select to ext_user
@@ -527,4 +672,52 @@ grant select on survey.checklist_entry_particular to
 
 grant select on survey.finding_line to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_finance, int_sysadmin;
+
+create policy job_review_staff_read on survey.job_review
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_hr, int_finance, int_sysadmin
+  using (exists (
+    select 1 from survey.job j
+    where j.id = survey.job_review.job_id
+      and (
+        j.office_unit_id = any (private.my_handling_offices())
+        or (j.handling_unit_id is not null and j.handling_unit_id = any (private.my_handling_offices()))
+      )
+  ));
+
+create policy attendance_record_staff_read on survey.attendance_record
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_hr, int_finance, int_sysadmin
+  using (exists (
+    select 1 from survey.job j
+    where j.id = survey.attendance_record.job_id
+      and (
+        j.office_unit_id = any (private.my_handling_offices())
+        or (j.handling_unit_id is not null and j.handling_unit_id = any (private.my_handling_offices()))
+      )
+  ));
+
+create policy billing_milestone_staff_read on survey.billing_milestone
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_hr, int_finance, int_sysadmin
+  using (exists (
+    select 1 from survey.job j
+    where j.id = survey.billing_milestone.job_id
+      and (
+        j.office_unit_id = any (private.my_handling_offices())
+        or (j.handling_unit_id is not null and j.handling_unit_id = any (private.my_handling_offices()))
+      )
+  ));
+
+grant select on survey.job_review to
+  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_finance, int_sysadmin;
+
+grant select on survey.attendance_record to
+  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_finance, int_sysadmin;
+
+grant select on survey.billing_milestone to
+  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_finance, int_sysadmin;

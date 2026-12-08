@@ -46,6 +46,7 @@ describe('Phase R6: Consolidated Authorization Matrix & Segregation of Duties (S
     adminPool = new Pool({ connectionString: adminUrl })
 
     // Clean up any stale data
+    await adminPool.query(`delete from survey.job where ship_id = $1 or org_id = $2`, [shipId, orgId])
     await adminPool.query(`delete from survey.survey_request where ship_id = $1`, [shipId])
     await adminPool.query(`delete from iam.position_proposal where user_id in ($1, $2, $3, $4, $5) or proposed_by in ($1, $2, $3, $4, $5)`, [
       coord1Id, coord2Id, sysadminId, hrAdminId, candidateId,
@@ -177,6 +178,7 @@ describe('Phase R6: Consolidated Authorization Matrix & Segregation of Duties (S
   })
 
   after(async () => {
+    await adminPool.query(`delete from survey.job where ship_id = $1 or org_id = $2`, [shipId, orgId])
     await adminPool.query(`delete from survey.survey_request where ship_id = $1`, [shipId])
     await adminPool.query(`delete from iam.position_proposal where user_id in ($1, $2, $3, $4, $5) or proposed_by in ($1, $2, $3, $4, $5)`, [
       coord1Id, coord2Id, sysadminId, hrAdminId, candidateId,

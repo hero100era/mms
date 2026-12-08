@@ -318,7 +318,7 @@ create table core.upload (
   constraint upload_pk primary key (id),
   constraint upload_document_version_fk foreign key (document_version_id)
     references core.document_version (id),
-  constraint upload_entity_type_ck check (entity_type in ('survey_request')),
+  constraint upload_entity_type_ck check (entity_type in ('survey_request', 'survey_job')),
   constraint upload_state_ck check (
     upload_state in ('prepared', 'uploaded', 'finalizing', 'pending_scan', 'clean', 'infected', 'error', 'abandoned')
   ),

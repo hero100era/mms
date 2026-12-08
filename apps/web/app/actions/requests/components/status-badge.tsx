@@ -8,6 +8,7 @@ const STATUS_TONE: Record<string, { tone: keyof typeof badgeToneStyles; symbol: 
   accepted: { tone: 'success', symbol: '●' },
   clarification_requested: { tone: 'warn', symbol: '▲' },
   rejected: { tone: 'danger', symbol: '✕' },
+  cancelled: { tone: 'neutral', symbol: '⊘' },
 }
 
 export function StatusBadge(handle: Handle<{ status: string }>) {

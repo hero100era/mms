@@ -102,6 +102,7 @@ declare
   v_rev int;
   v_version_id uuid;
   v_req survey.survey_request;
+  v_job survey.job;
   v_upload core.upload;
   v_role text := private.active_role();
 begin
@@ -119,8 +120,26 @@ begin
     else
       perform private.assert_in_scope(v_req.office_unit_id);
     end if;
-    if v_req.status = 'rejected' then
-      raise exception 'invalid_state: cannot attach document to rejected request' using errcode = '22023';
+    if v_req.status in ('rejected', 'cancelled') then
+      raise exception 'invalid_state: cannot attach document to % request', v_req.status using errcode = '22023';
+    end if;
+  elsif p_entity_type = 'survey_job' then
+    select * into v_job from survey.job where id = p_entity_id;
+    if not found then
+      raise exception 'job_not_found' using errcode = 'P0002';
+    end if;
+    if v_role in ('ext_user', 'int_viewer', 'int_compliance') then
+      raise exception 'insufficient_privilege' using errcode = '42501';
+    elsif v_role <> 'int_sysadmin' then
+      if not (
+        v_job.office_unit_id = any (private.my_handling_offices())
+        or (v_job.handling_unit_id is not null and v_job.handling_unit_id = any (private.my_handling_offices()))
+      ) then
+        perform private.assert_in_scope(coalesce(v_job.handling_unit_id, v_job.office_unit_id));
+      end if;
+    end if;
+    if v_job.job_status in ('completed', 'cancelled', 'rejected') then
+      raise exception 'invalid_state: cannot attach document to % job', v_job.job_status using errcode = '22023';
     end if;
   else
     raise exception 'unsupported_entity_type: %', p_entity_type using errcode = '22023';
@@ -239,6 +258,7 @@ declare
   v_version core.document_version;
   v_doc core.document;
   v_req survey.survey_request;
+  v_job survey.job;
   v_role text := coalesce(private.active_role(), '');
   v_expected_prefix text;
   v_quarantine_upload_id text;
@@ -278,6 +298,19 @@ begin
     if v_role <> 'int_sysadmin' and not private.is_worker() then
       perform private.assert_in_scope(v_req.office_unit_id);
     end if;
+  elsif v_doc.entity_type = 'survey_job' then
+    select * into v_job from survey.job where id = v_doc.entity_id;
+    if not found then
+      raise exception 'job_not_found' using errcode = 'P0002';
+    end if;
+    if v_role <> 'int_sysadmin' and not private.is_worker() then
+      if not (
+        v_job.office_unit_id = any (private.my_handling_offices())
+        or (v_job.handling_unit_id is not null and v_job.handling_unit_id = any (private.my_handling_offices()))
+      ) then
+        perform private.assert_in_scope(coalesce(v_job.handling_unit_id, v_job.office_unit_id));
+      end if;
+    end if;
   else
     raise exception 'unsupported_entity_type: %', v_doc.entity_type using errcode = '22023';
   end if;
@@ -315,7 +348,7 @@ begin
     'success',
     'document_version',
     p_version_id,
-    case when v_doc.entity_type = 'survey_request' then v_req.office_unit_id else null end,
+    case when v_doc.entity_type = 'survey_request' then v_req.office_unit_id when v_doc.entity_type = 'survey_job' then coalesce(v_job.handling_unit_id, v_job.office_unit_id) else null end,
     null,
     jsonb_build_object(
       'document_id', v_version.document_id,
@@ -541,6 +574,7 @@ declare
   v_version core.document_version;
   v_doc core.document;
   v_req survey.survey_request;
+  v_job survey.job;
   v_role text := coalesce(private.active_role(), '');
   v_job_id uuid;
 begin
@@ -579,6 +613,21 @@ begin
       end if;
     elsif v_role <> 'int_sysadmin' then
       perform private.assert_in_scope(v_req.office_unit_id);
+    end if;
+  elsif v_doc.entity_type = 'survey_job' then
+    select * into v_job from survey.job where id = v_doc.entity_id;
+    if not found then
+      raise exception 'job_not_found' using errcode = 'P0002';
+    end if;
+    if v_role = 'ext_user' then
+      raise exception 'unauthorized' using errcode = '42501';
+    elsif v_role <> 'int_sysadmin' then
+      if not (
+        v_job.office_unit_id = any (private.my_handling_offices())
+        or (v_job.handling_unit_id is not null and v_job.handling_unit_id = any (private.my_handling_offices()))
+      ) then
+        perform private.assert_in_scope(coalesce(v_job.handling_unit_id, v_job.office_unit_id));
+      end if;
     end if;
   else
     raise exception 'unsupported_entity_type: %', v_doc.entity_type using errcode = '22023';

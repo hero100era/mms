@@ -1,6 +1,7 @@
 import type {
   AuditEventRow,
   DocumentVersionRow,
+  JobType,
   OrganizationRow,
   OrgUnitRow,
   ShipRow,
@@ -13,6 +14,28 @@ export type StationItem = OrgUnitRow
 export type OrgItem = OrganizationRow
 export type DocumentVersionItem = DocumentVersionRow
 export type AuditEventItem = AuditEventRow
+
+export interface LinkedJobSummary {
+  id: string
+  job_type: JobType
+  job_status: string
+  review_status: string | null
+  office_unit_id: string
+  handling_unit_id: string | null
+  lead_user_id: string | null
+  reviewer_user_id: string | null
+  description: string | null
+  row_version: number
+  created_at: string
+}
+
+export interface OrgContactPrefill {
+  displayName: string
+  email: string
+  phone: string
+  designation: string
+  notifySurveyUpdates: boolean
+}
 
 export type SurveyListProps = {
   csrf: string
@@ -44,8 +67,14 @@ export interface NonPeriodicalCatalogOption {
 
 export type NewSurveyProps = {
   csrf: string
+  mode?: 'create' | 'edit'
+  requestId?: string
+  requestNo?: string
+  requestStatus?: SurveyRequestRow['status']
+  rowVersion?: number
   ships: ShipItem[]
   orgs: OrgItem[]
+  orgContacts?: OrgContactPrefill[]
   periodicalByShip: Record<string, PeriodicalScheduleOption[]>
   nonPeriodicalSurveys: NonPeriodicalCatalogOption[]
   docSurveys: NonPeriodicalCatalogOption[]
@@ -65,6 +94,7 @@ export type NewSurveyProps = {
     agent_email?: string
     agent_phone?: string
     additional_emails?: string
+    reason?: string
   }
 }
 
@@ -74,6 +104,7 @@ export type SurveyDetailProps = {
   request: SurveyRequestItem
   versions?: DocumentVersionItem[]
   auditEvents?: AuditEventItem[]
+  jobs?: LinkedJobSummary[]
   message?: string
   error?: string
 }
@@ -94,6 +125,8 @@ export type TriageDetailProps = {
   versions?: DocumentVersionItem[]
   stations: StationItem[]
   auditEvents?: AuditEventItem[]
+  jobs?: LinkedJobSummary[]
+  staffOptions?: Array<{ id: string; display_name: string; job_title_code?: string | null }>
   message?: string
   error?: string
 }

@@ -1,0 +1,1256 @@
+-- ADR-0029 Phases 2–5: Multi-stream survey.job, dual assignment, technical review,
+-- manual_support staged mutations, attendance, billing milestones, and deficiency lifecycle.
+
+create view api.jobs
+with (security_invoker = true)
+as
+select
+  j.id,
+  j.job_type,
+  j.parent_job_id,
+  j.survey_request_id,
+  sr.request_no as survey_request_no,
+  j.ship_id,
+  s.name as ship_name,
+  s.imo_number as ship_imo_number,
+  j.org_id,
+  o.name as org_name,
+  j.office_unit_id,
+  private.org_unit_name(j.office_unit_id) as office_unit_name,
+  j.handling_unit_id,
+  case when j.handling_unit_id is not null then private.org_unit_name(j.handling_unit_id) else null end as handling_unit_name,
+  j.lead_user_id,
+  lu.display_name as lead_user_name,
+  j.reviewer_user_id,
+  ru.display_name as reviewer_user_name,
+  j.job_status,
+  j.review_status,
+  j.reviewed_by,
+  j.reviewed_at,
+  j.review_notes,
+  j.staged_payload,
+  j.description,
+  j.location,
+  j.fee,
+  j.comments,
+  j.additional,
+  j.is_active,
+  j.created_at,
+  j.created_by,
+  j.updated_at,
+  j.updated_by,
+  j.row_version
+from survey.job j
+left join survey.survey_request sr on sr.id = j.survey_request_id
+left join fleet.ship s on s.id = j.ship_id
+left join party.organization o on o.id = j.org_id
+left join iam.app_user lu on lu.id = j.lead_user_id
+left join iam.app_user ru on ru.id = j.reviewer_user_id;
+
+grant select on api.jobs to
+  ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_finance, int_sysadmin;
+
+create function api.job_detail(p_job_id uuid)
+returns jsonb
+language plpgsql
+stable
+security invoker
+set search_path = ''
+as $$
+declare
+  v_job jsonb;
+  v_participants jsonb;
+  v_survey_lines jsonb;
+  v_finding_lines jsonb;
+  v_reviews jsonb;
+  v_attendance jsonb;
+  v_billing jsonb;
+  v_children jsonb;
+  v_docs jsonb;
+  v_versions jsonb;
+  v_audit jsonb;
+begin
+  select to_jsonb(j) into v_job
+    from api.jobs j
+   where j.id = p_job_id;
+
+  if v_job is null then
+    return null;
+  end if;
+
+  select coalesce(
+    jsonb_agg(
+      jsonb_build_object(
+        'id', jp.id,
+        'user_id', jp.user_id,
+        'display_name', u.display_name,
+        'is_monitor', jp.is_monitor,
+        'is_trainee', jp.is_trainee
+      )
+      order by jp.created_at asc
+    ),
+    '[]'::jsonb
+  ) into v_participants
+    from survey.job_participant jp
+    left join iam.app_user u on u.id = jp.user_id
+   where jp.job_id = p_job_id;
+
+  select coalesce(jsonb_agg(to_jsonb(sl) order by sl.created_at asc), '[]'::jsonb) into v_survey_lines
+    from survey.survey_line sl
+   where sl.job_id = p_job_id;
+
+  select coalesce(jsonb_agg(to_jsonb(fl) order by fl.created_at asc), '[]'::jsonb) into v_finding_lines
+    from survey.finding_line fl
+   where fl.job_id = p_job_id;
+
+  select coalesce(
+    jsonb_agg(
+      jsonb_build_object(
+        'id', jr.id,
+        'round_no', jr.round_no,
+        'reviewer_user_id', jr.reviewer_user_id,
+        'reviewer_name', u.display_name,
+        'decision', jr.decision,
+        'reason', jr.reason,
+        'notes', jr.notes,
+        'reviewed_at', jr.reviewed_at
+      )
+      order by jr.round_no desc
+    ),
+    '[]'::jsonb
+  ) into v_reviews
+    from survey.job_review jr
+    left join iam.app_user u on u.id = jr.reviewer_user_id
+   where jr.job_id = p_job_id;
+
+  select coalesce(jsonb_agg(to_jsonb(ar) order by ar.attended_from desc), '[]'::jsonb) into v_attendance
+    from survey.attendance_record ar
+   where ar.job_id = p_job_id;
+
+  select coalesce(jsonb_agg(to_jsonb(bm) order by bm.created_at asc), '[]'::jsonb) into v_billing
+    from survey.billing_milestone bm
+   where bm.job_id = p_job_id;
+
+  select coalesce(jsonb_agg(to_jsonb(cj) order by cj.created_at asc), '[]'::jsonb) into v_children
+    from api.jobs cj
+   where cj.parent_job_id = p_job_id;
+
+  select coalesce(jsonb_agg(to_jsonb(d)), '[]'::jsonb) into v_docs
+    from api.documents d
+   where d.entity_type = 'survey_job'
+     and d.entity_id = p_job_id;
+
+  select coalesce(jsonb_agg(to_jsonb(v) order by v.revision_no desc), '[]'::jsonb) into v_versions
+    from api.document_versions v
+   where v.document_id in (
+     select d.id
+       from api.documents d
+      where d.entity_type = 'survey_job'
+        and d.entity_id = p_job_id
+   );
+
+  select coalesce(jsonb_agg(to_jsonb(e) order by e.occurred_at desc), '[]'::jsonb) into v_audit
+    from api.audit_events e
+   where e.subject_id = p_job_id;
+
+  return jsonb_build_object(
+    'job', v_job,
+    'participants', v_participants,
+    'surveyLines', v_survey_lines,
+    'findingLines', v_finding_lines,
+    'reviews', v_reviews,
+    'attendanceRecords', v_attendance,
+    'billingMilestones', v_billing,
+    'childJobs', v_children,
+    'documents', v_docs,
+    'versions', v_versions,
+    'auditEvents', v_audit
+  );
+end;
+$$;
+
+-- ADR-0029 §§2, 3, 5: Direct internal job creation across all 6 streams.
+create function api.job_create(
+  p_job_type text,
+  p_office_unit_id uuid,
+  p_ship_id uuid default null,
+  p_org_id uuid default null,
+  p_parent_job_id uuid default null,
+  p_handling_unit_id uuid default null,
+  p_description text default null,
+  p_location text default null,
+  p_staged_payload jsonb default null,
+  p_reason text default 'Job created'
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_role text := private.active_role();
+  v_job_id uuid;
+  v_handling_unit_id uuid := p_handling_unit_id;
+  v_parent survey.job;
+  v_action_kind text;
+  v_ship_id uuid := p_ship_id;
+  v_org_id uuid := p_org_id;
+begin
+  if p_job_type not in ('survey', 'audit', 'mc_testing', 'newbuilding', 'pac', 'manual_support') then
+    raise exception 'invalid_job_type' using errcode = '22023';
+  end if;
+
+  if v_role in ('ext_user', 'int_viewer', 'int_compliance', 'int_hr', 'int_finance') then
+    raise exception 'insufficient_privilege' using errcode = '42501';
+  end if;
+
+  if p_job_type = 'manual_support' then
+    perform private.assert_not_break_glass('manual_support.execute');
+    if v_role = 'int_sysadmin' then
+      raise exception 'insufficient_privilege: sysadmin cannot execute manual_support mutations' using errcode = '42501';
+    end if;
+    perform private.assert_authority('manual_support.execute');
+    if p_staged_payload is not null then
+      v_action_kind := p_staged_payload ->> 'action_kind';
+      if v_action_kind is null or v_action_kind not in (
+        'ship_status_change', 'finding_issue', 'finding_update', 'finding_close', 'finding_delete'
+      ) then
+        raise exception 'invalid_manual_support_action_kind' using errcode = '22023';
+      end if;
+    end if;
+  end if;
+
+  if p_parent_job_id is not null then
+    select * into v_parent from survey.job where id = p_parent_job_id;
+    if not found then
+      raise exception 'parent_job_not_found' using errcode = 'P0002';
+    end if;
+    v_ship_id := coalesce(v_ship_id, v_parent.ship_id);
+    v_org_id := coalesce(v_org_id, v_parent.org_id);
+  end if;
+
+  if v_ship_id is null and v_org_id is null then
+    raise exception 'job_target_required: ship_id or org_id must be provided' using errcode = '22023';
+  end if;
+
+  if p_job_type = 'mc_testing' and v_org_id is null then
+    raise exception 'mc_testing_requires_org_id' using errcode = '22023';
+  end if;
+
+  if v_handling_unit_id is null then
+    v_handling_unit_id := private.resolve_job_handling_unit(p_job_type, p_office_unit_id);
+  end if;
+
+  if v_role <> 'int_sysadmin' then
+    if not (
+      p_office_unit_id = any (private.my_handling_offices())
+      or (v_handling_unit_id is not null and v_handling_unit_id = any (private.my_handling_offices()))
+    ) then
+      perform private.assert_in_scope(p_office_unit_id);
+    end if;
+  end if;
+
+  perform private.set_change_context(coalesce(nullif(btrim(p_reason), ''), 'Job created'), v_org_id);
+
+  insert into survey.job (
+    job_type, parent_job_id, ship_id, org_id, office_unit_id, handling_unit_id,
+    job_status, description, location, staged_payload, created_by
+  ) values (
+    p_job_type, p_parent_job_id, v_ship_id, v_org_id, p_office_unit_id, v_handling_unit_id,
+    'draft', left(p_description, 200), left(p_location, 100), p_staged_payload, private.uid()
+  ) returning id into v_job_id;
+
+  perform private.emit_event(
+    'survey.job.created', 'success', 'survey_job', v_job_id, coalesce(v_handling_unit_id, p_office_unit_id),
+    coalesce(nullif(btrim(p_reason), ''), 'Job created'),
+    jsonb_build_object(
+      'job_type', p_job_type,
+      'parent_job_id', p_parent_job_id,
+      'ship_id', v_ship_id,
+      'org_id', v_org_id,
+      'office_unit_id', p_office_unit_id,
+      'handling_unit_id', v_handling_unit_id
+    )
+  );
+
+  return v_job_id;
+end;
+$$;
+
+-- ADR-0029 §3.2: Triage-time dual assignment binding BOTH lead_user_id and reviewer_user_id.
+create function api.job_assign(
+  p_job_id uuid,
+  p_expected_row_version int,
+  p_lead_user_id uuid,
+  p_reviewer_user_id uuid,
+  p_participant_ids uuid[] default '{}'::uuid[],
+  p_reason text default 'Assigned lead and reviewer'
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_job survey.job;
+  v_req_created_by uuid;
+  v_lead_grade int;
+  v_reviewer_grade int;
+  v_changed int;
+  v_pid uuid;
+begin
+  if p_lead_user_id is null or p_reviewer_user_id is null then
+    raise exception 'lead_and_reviewer_required' using errcode = '22023';
+  end if;
+  if p_lead_user_id = p_reviewer_user_id then
+    raise exception 'lead_cannot_be_reviewer' using errcode = '42501';
+  end if;
+  if p_reason is null or btrim(p_reason) = '' then
+    raise exception 'reason_required' using errcode = '22023';
+  end if;
+
+  select * into v_job from survey.job where id = p_job_id for update;
+  if not found then
+    raise exception 'job_not_found' using errcode = 'P0002';
+  end if;
+
+  if v_job.row_version <> p_expected_row_version then
+    raise exception 'workflow_conflict' using errcode = '40001';
+  end if;
+
+  if v_job.job_status not in ('draft', 'assigned') then
+    raise exception 'invalid_state_transition: cannot assign job in % status', v_job.job_status using errcode = '22023';
+  end if;
+
+  perform private.assert_not_break_glass('survey.job.assign');
+  if not (
+    v_job.office_unit_id = any (private.my_handling_offices())
+    or (v_job.handling_unit_id is not null and v_job.handling_unit_id = any (private.my_handling_offices()))
+  ) then
+    perform private.assert_in_scope(coalesce(v_job.handling_unit_id, v_job.office_unit_id));
+  end if;
+
+  if v_job.job_type = 'pac' then
+    perform private.assert_authority('pac.job.assign');
+  else
+    perform private.assert_authority('survey.job.assign');
+  end if;
+
+  -- Verify lead and reviewer are active internal users
+  if not exists (select 1 from iam.app_user where id = p_lead_user_id and kind = 'internal' and status = 'active') then
+    raise exception 'invalid_lead_user' using errcode = '22023';
+  end if;
+  if not exists (select 1 from iam.app_user where id = p_reviewer_user_id and kind = 'internal' and status = 'active') then
+    raise exception 'invalid_reviewer_user' using errcode = '22023';
+  end if;
+
+  -- Check participant list does not overlap lead or reviewer
+  if p_participant_ids is not null then
+    if p_reviewer_user_id = any (p_participant_ids) then
+      raise exception 'reviewer_cannot_be_participant' using errcode = '42501';
+    end if;
+    if p_lead_user_id = any (p_participant_ids) then
+      raise exception 'lead_cannot_be_participant' using errcode = '22023';
+    end if;
+  end if;
+
+  -- Internally initiated request/job: creator cannot be designated reviewer
+  if v_job.survey_request_id is not null then
+    select sr.created_by into v_req_created_by
+      from survey.survey_request sr
+      join iam.app_user u on u.id = sr.created_by and u.kind = 'internal'
+     where sr.id = v_job.survey_request_id;
+    if v_req_created_by is not null and v_req_created_by = p_reviewer_user_id then
+      raise exception 'creator_cannot_review' using errcode = '42501';
+    end if;
+  elsif v_job.created_by is not null and v_job.created_by = p_reviewer_user_id and v_job.job_type = 'manual_support' then
+    raise exception 'creator_cannot_review' using errcode = '42501';
+  end if;
+
+  -- Grade >= 3 reviewer required for Grade-1 junior leads
+  v_lead_grade := private.user_active_grade(p_lead_user_id);
+  v_reviewer_grade := private.user_active_grade(p_reviewer_user_id);
+  if v_lead_grade is not null and v_lead_grade <= 1 and coalesce(v_reviewer_grade, 0) < 3 then
+    raise exception 'junior_lead_requires_senior_reviewer' using errcode = '42501';
+  end if;
+
+  perform private.set_change_context(p_reason, v_job.org_id);
+
+  -- Clear participants first so reviewer trigger never collides with stale participants
+  delete from survey.job_participant where job_id = p_job_id;
+
+  update survey.job
+     set lead_user_id = p_lead_user_id,
+         reviewer_user_id = p_reviewer_user_id,
+         job_status = 'assigned',
+         updated_by = private.uid()
+   where id = p_job_id
+     and row_version = p_expected_row_version;
+  get diagnostics v_changed = row_count;
+  if v_changed <> 1 then
+    raise exception 'workflow_conflict' using errcode = '40001';
+  end if;
+
+  if p_participant_ids is not null then
+    foreach v_pid in array p_participant_ids loop
+      if v_pid is not null then
+        insert into survey.job_participant (job_id, user_id, created_by)
+        values (p_job_id, v_pid, private.uid())
+        on conflict (job_id, user_id) do nothing;
+      end if;
+    end loop;
+  end if;
+
+  perform private.emit_event(
+    'survey.job.assigned', 'success', 'survey_job', p_job_id, coalesce(v_job.handling_unit_id, v_job.office_unit_id), p_reason,
+    jsonb_build_object(
+      'job_type', v_job.job_type,
+      'lead_user_id', p_lead_user_id,
+      'reviewer_user_id', p_reviewer_user_id,
+      'participant_ids', to_jsonb(coalesce(p_participant_ids, '{}'::uuid[]))
+    )
+  );
+
+  return p_job_id;
+end;
+$$;
+
+create function api.job_reassign_lead(
+  p_job_id uuid,
+  p_expected_row_version int,
+  p_new_lead_user_id uuid,
+  p_reason text
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_job survey.job;
+  v_lead_grade int;
+  v_reviewer_grade int;
+  v_changed int;
+begin
+  if p_reason is null or btrim(p_reason) = '' then
+    raise exception 'reason_required' using errcode = '22023';
+  end if;
+
+  select * into v_job from survey.job where id = p_job_id for update;
+  if not found then
+    raise exception 'job_not_found' using errcode = 'P0002';
+  end if;
+  if v_job.row_version <> p_expected_row_version then
+    raise exception 'workflow_conflict' using errcode = '40001';
+  end if;
+  if v_job.job_status in ('approved', 'completed', 'cancelled', 'rejected') then
+    raise exception 'invalid_state_transition' using errcode = '22023';
+  end if;
+
+  perform private.assert_not_break_glass('survey.job.assign');
+  perform private.assert_authority('survey.job.assign');
+
+  if v_job.reviewer_user_id is not null and p_new_lead_user_id = v_job.reviewer_user_id then
+    raise exception 'lead_cannot_be_reviewer' using errcode = '42501';
+  end if;
+
+  v_lead_grade := private.user_active_grade(p_new_lead_user_id);
+  v_reviewer_grade := case when v_job.reviewer_user_id is not null then private.user_active_grade(v_job.reviewer_user_id) else null end;
+  if v_lead_grade is not null and v_lead_grade <= 1 and coalesce(v_reviewer_grade, 0) < 3 then
+    raise exception 'junior_lead_requires_senior_reviewer' using errcode = '42501';
+  end if;
+
+  perform private.set_change_context(p_reason, v_job.org_id);
+  delete from survey.job_participant where job_id = p_job_id and user_id = p_new_lead_user_id;
+
+  update survey.job
+     set lead_user_id = p_new_lead_user_id,
+         updated_by = private.uid()
+   where id = p_job_id
+     and row_version = p_expected_row_version;
+  get diagnostics v_changed = row_count;
+  if v_changed <> 1 then
+    raise exception 'workflow_conflict' using errcode = '40001';
+  end if;
+
+  perform private.emit_event(
+    'survey.job.lead_reassigned', 'success', 'survey_job', p_job_id, coalesce(v_job.handling_unit_id, v_job.office_unit_id), p_reason,
+    jsonb_build_object('previous_lead_user_id', v_job.lead_user_id, 'new_lead_user_id', p_new_lead_user_id)
+  );
+  return p_job_id;
+end;
+$$;
+
+create function api.job_reassign_reviewer(
+  p_job_id uuid,
+  p_expected_row_version int,
+  p_new_reviewer_user_id uuid,
+  p_reason text
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_job survey.job;
+  v_lead_grade int;
+  v_reviewer_grade int;
+  v_changed int;
+begin
+  if p_reason is null or btrim(p_reason) = '' then
+    raise exception 'reason_required' using errcode = '22023';
+  end if;
+
+  select * into v_job from survey.job where id = p_job_id for update;
+  if not found then
+    raise exception 'job_not_found' using errcode = 'P0002';
+  end if;
+  if v_job.row_version <> p_expected_row_version then
+    raise exception 'workflow_conflict' using errcode = '40001';
+  end if;
+  if v_job.job_status in ('approved', 'completed', 'cancelled', 'rejected') then
+    raise exception 'invalid_state_transition' using errcode = '22023';
+  end if;
+
+  perform private.assert_not_break_glass('survey.job.assign');
+  perform private.assert_authority('survey.job.assign');
+
+  if v_job.lead_user_id is not null and p_new_reviewer_user_id = v_job.lead_user_id then
+    raise exception 'lead_cannot_be_reviewer' using errcode = '42501';
+  end if;
+
+  v_lead_grade := case when v_job.lead_user_id is not null then private.user_active_grade(v_job.lead_user_id) else null end;
+  v_reviewer_grade := private.user_active_grade(p_new_reviewer_user_id);
+  if v_lead_grade is not null and v_lead_grade <= 1 and coalesce(v_reviewer_grade, 0) < 3 then
+    raise exception 'junior_lead_requires_senior_reviewer' using errcode = '42501';
+  end if;
+
+  perform private.set_change_context(p_reason, v_job.org_id);
+
+  update survey.job
+     set reviewer_user_id = p_new_reviewer_user_id,
+         updated_by = private.uid()
+   where id = p_job_id
+     and row_version = p_expected_row_version;
+  get diagnostics v_changed = row_count;
+  if v_changed <> 1 then
+    raise exception 'workflow_conflict' using errcode = '40001';
+  end if;
+
+  perform private.emit_event(
+    'survey.job.reviewer_reassigned', 'success', 'survey_job', p_job_id, coalesce(v_job.handling_unit_id, v_job.office_unit_id), p_reason,
+    jsonb_build_object('previous_reviewer_user_id', v_job.reviewer_user_id, 'new_reviewer_user_id', p_new_reviewer_user_id)
+  );
+  return p_job_id;
+end;
+$$;
+
+create function api.job_start(
+  p_job_id uuid,
+  p_expected_row_version int,
+  p_reason text default 'Job execution started'
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_job survey.job;
+  v_changed int;
+begin
+  select * into v_job from survey.job where id = p_job_id for update;
+  if not found then
+    raise exception 'job_not_found' using errcode = 'P0002';
+  end if;
+  if v_job.row_version <> p_expected_row_version then
+    raise exception 'workflow_conflict' using errcode = '40001';
+  end if;
+  if v_job.job_status <> 'assigned' then
+    raise exception 'invalid_state_transition: job must be assigned to start' using errcode = '22023';
+  end if;
+  if v_job.lead_user_id is null or v_job.reviewer_user_id is null then
+    raise exception 'lead_and_reviewer_required' using errcode = '22023';
+  end if;
+  if private.uid() <> v_job.lead_user_id and private.active_role() not in ('int_manager', 'int_coordinator') then
+    raise exception 'insufficient_privilege' using errcode = '42501';
+  end if;
+
+  perform private.set_change_context(coalesce(nullif(btrim(p_reason), ''), 'Job execution started'), v_job.org_id);
+  update survey.job
+     set job_status = 'executing',
+         updated_by = private.uid()
+   where id = p_job_id
+     and row_version = p_expected_row_version;
+  get diagnostics v_changed = row_count;
+  if v_changed <> 1 then
+    raise exception 'workflow_conflict' using errcode = '40001';
+  end if;
+  return p_job_id;
+end;
+$$;
+
+-- ADR-0029 §2 & §3: Submit job to pending_review (enforces clean supporting doc for manual_support).
+create function api.job_submit_for_review(
+  p_job_id uuid,
+  p_expected_row_version int,
+  p_reason text,
+  p_staged_payload jsonb default null
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_job survey.job;
+  v_payload jsonb;
+  v_action_kind text;
+  v_changed int;
+begin
+  if p_reason is null or btrim(p_reason) = '' then
+    raise exception 'reason_required' using errcode = '22023';
+  end if;
+
+  select * into v_job from survey.job where id = p_job_id for update;
+  if not found then
+    raise exception 'job_not_found' using errcode = 'P0002';
+  end if;
+  if v_job.row_version <> p_expected_row_version then
+    raise exception 'workflow_conflict' using errcode = '40001';
+  end if;
+  if v_job.job_status not in ('assigned', 'executing') then
+    raise exception 'invalid_state_transition: job must be assigned or executing' using errcode = '22023';
+  end if;
+  if v_job.reviewer_user_id is null or v_job.lead_user_id is null then
+    raise exception 'lead_and_reviewer_required' using errcode = '22023';
+  end if;
+  if private.uid() <> v_job.lead_user_id and private.active_role() <> 'int_manager' then
+    raise exception 'insufficient_privilege: only lead or manager can submit for review' using errcode = '42501';
+  end if;
+
+  v_payload := coalesce(p_staged_payload, v_job.staged_payload);
+
+  if v_job.job_type = 'manual_support' then
+    perform private.assert_not_break_glass('manual_support.execute');
+    if private.active_role() = 'int_sysadmin' then
+      raise exception 'insufficient_privilege: sysadmin cannot execute manual_support' using errcode = '42501';
+    end if;
+    if v_payload is null then
+      raise exception 'staged_payload_required' using errcode = '22023';
+    end if;
+    v_action_kind := v_payload ->> 'action_kind';
+    if v_action_kind is null or v_action_kind not in (
+      'ship_status_change', 'finding_issue', 'finding_update', 'finding_close', 'finding_delete'
+    ) then
+      raise exception 'invalid_manual_support_action_kind' using errcode = '22023';
+    end if;
+    -- Clean supporting document gate (ADR-0029 §2)
+    if not exists (
+      select 1
+        from core.document d
+        join core.document_version dv on dv.document_id = d.id
+       where d.entity_type = 'survey_job'
+         and d.entity_id = p_job_id
+         and dv.scan_status = 'clean'
+    ) then
+      raise exception 'clean_supporting_document_required' using errcode = '22023';
+    end if;
+  end if;
+
+  perform private.set_change_context(p_reason, v_job.org_id);
+
+  update survey.job
+     set job_status = 'pending_review',
+         review_status = 'pending',
+         staged_payload = v_payload,
+         updated_by = private.uid()
+   where id = p_job_id
+     and row_version = p_expected_row_version;
+  get diagnostics v_changed = row_count;
+  if v_changed <> 1 then
+    raise exception 'workflow_conflict' using errcode = '40001';
+  end if;
+
+  perform private.emit_event(
+    'survey.job.submitted_for_review', 'success', 'survey_job', p_job_id, coalesce(v_job.handling_unit_id, v_job.office_unit_id), p_reason,
+    jsonb_build_object('job_type', v_job.job_type, 'reviewer_user_id', v_job.reviewer_user_id)
+  );
+  return p_job_id;
+end;
+$$;
+
+-- ADR-0029 §§2, 3.5: Structured technical review ('approve' | 'request_revision') + atomic manual_support commit.
+create function api.job_review_submit(
+  p_job_id uuid,
+  p_expected_row_version int,
+  p_decision text,
+  p_reason text,
+  p_notes text default null
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_job survey.job;
+  v_round_no int;
+  v_changed int;
+  v_lead_grade int;
+  v_reviewer_grade int;
+  v_action_kind text;
+  v_target_id uuid;
+  v_new_status text;
+  v_old_ship_status text;
+  v_created_finding_id uuid;
+begin
+  if p_decision not in ('approve', 'request_revision') then
+    raise exception 'invalid_review_decision' using errcode = '22023';
+  end if;
+  if p_reason is null or btrim(p_reason) = '' then
+    raise exception 'reason_required' using errcode = '22023';
+  end if;
+  if p_decision = 'request_revision' and (p_notes is null or btrim(p_notes) = '') then
+    raise exception 'review_notes_required' using errcode = '22023';
+  end if;
+
+  select * into v_job from survey.job where id = p_job_id for update;
+  if not found then
+    raise exception 'job_not_found' using errcode = 'P0002';
+  end if;
+  if v_job.row_version <> p_expected_row_version then
+    raise exception 'workflow_conflict' using errcode = '40001';
+  end if;
+  if v_job.job_status <> 'pending_review' then
+    raise exception 'invalid_state_transition: job must be in pending_review' using errcode = '22023';
+  end if;
+
+  -- Four-eyes & co-participant SoD checks
+  if v_job.reviewer_user_id is null or private.uid() <> v_job.reviewer_user_id then
+    raise exception 'only_designated_reviewer_can_review' using errcode = '42501';
+  end if;
+  if v_job.lead_user_id = private.uid() then
+    raise exception 'lead_cannot_review_own_job' using errcode = '42501';
+  end if;
+  if exists (
+    select 1 from survey.job_participant jp
+     where jp.job_id = p_job_id
+       and jp.user_id = private.uid()
+  ) then
+    raise exception 'reviewer_cannot_be_participant' using errcode = '42501';
+  end if;
+
+  if v_job.job_type = 'manual_support' then
+    perform private.assert_not_break_glass('manual_support.approve');
+    if private.active_role() = 'int_sysadmin' then
+      raise exception 'insufficient_privilege: sysadmin cannot approve manual_support' using errcode = '42501';
+    end if;
+    perform private.assert_authority('manual_support.approve');
+  elsif v_job.job_type = 'pac' then
+    perform private.assert_not_break_glass('pac.job.review');
+    perform private.assert_authority('pac.job.review');
+  else
+    perform private.assert_not_break_glass('survey.job.review');
+    perform private.assert_authority('survey.job.review');
+  end if;
+
+  -- Re-verify reviewer grade at sign-off for Grade-1 junior leads
+  v_lead_grade := private.user_active_grade(v_job.lead_user_id);
+  v_reviewer_grade := private.user_active_grade(private.uid());
+  if v_lead_grade is not null and v_lead_grade <= 1 and coalesce(v_reviewer_grade, 0) < 3 then
+    raise exception 'junior_lead_requires_senior_reviewer' using errcode = '42501';
+  end if;
+
+  perform private.set_change_context(p_reason, v_job.org_id);
+
+  select coalesce(max(round_no), 0) + 1 into v_round_no
+    from survey.job_review
+   where job_id = p_job_id;
+
+  insert into survey.job_review (
+    job_id, round_no, reviewer_user_id, decision, reason, notes, created_by
+  ) values (
+    p_job_id, v_round_no, private.uid(), p_decision, p_reason, p_notes, private.uid()
+  );
+
+  if p_decision = 'request_revision' then
+    update survey.job
+       set job_status = 'executing',
+           review_status = 'revision_requested',
+           reviewed_by = private.uid(),
+           reviewed_at = now(),
+           review_notes = p_notes,
+           updated_by = private.uid()
+     where id = p_job_id
+       and row_version = p_expected_row_version;
+    get diagnostics v_changed = row_count;
+    if v_changed <> 1 then
+      raise exception 'workflow_conflict' using errcode = '40001';
+    end if;
+
+    perform private.emit_event(
+      'survey.job.revision_requested', 'success', 'survey_job', p_job_id, coalesce(v_job.handling_unit_id, v_job.office_unit_id), p_reason,
+      jsonb_build_object('round_no', v_round_no, 'notes', p_notes)
+    );
+    return p_job_id;
+  end if;
+
+  -- Decision = 'approve'
+  if v_job.job_type = 'manual_support' then
+    if not exists (
+      select 1
+        from core.document d
+        join core.document_version dv on dv.document_id = d.id
+       where d.entity_type = 'survey_job'
+         and d.entity_id = p_job_id
+         and dv.scan_status = 'clean'
+    ) then
+      raise exception 'clean_supporting_document_required' using errcode = '22023';
+    end if;
+
+    v_action_kind := coalesce(v_job.staged_payload ->> 'action_kind', '');
+    if v_action_kind = 'ship_status_change' then
+      v_target_id := coalesce((v_job.staged_payload ->> 'ship_id')::uuid, v_job.ship_id);
+      v_new_status := v_job.staged_payload ->> 'new_status';
+      if v_target_id is null or v_new_status is null then
+        raise exception 'invalid_staged_payload: ship_id and new_status required' using errcode = '22023';
+      end if;
+      select status into v_old_ship_status from fleet.ship where id = v_target_id for update;
+      if not found then
+        raise exception 'ship_not_found' using errcode = 'P0002';
+      end if;
+      update fleet.ship
+         set status = v_new_status,
+             updated_by = private.uid()
+       where id = v_target_id;
+      perform private.emit_event(
+        'fleet.ship.status_changed', 'success', 'ship', v_target_id, coalesce(v_job.handling_unit_id, v_job.office_unit_id), p_reason,
+        jsonb_build_object('previous_status', v_old_ship_status, 'new_status', v_new_status, 'manual_support_job_id', p_job_id)
+      );
+    elsif v_action_kind = 'finding_issue' then
+      insert into fleet.finding_comment (
+        ship_id, org_id, finding_type, is_private, date_issued, place_issued,
+        due_date, status, subject, body, regulatory_reference, severity,
+        raised_by, created_by
+      ) values (
+        coalesce((v_job.staged_payload ->> 'ship_id')::uuid, v_job.ship_id),
+        coalesce((v_job.staged_payload ->> 'org_id')::uuid, v_job.org_id),
+        coalesce(v_job.staged_payload ->> 'finding_type', 'CO'),
+        coalesce((v_job.staged_payload ->> 'is_private')::boolean, false),
+        coalesce((v_job.staged_payload ->> 'date_issued')::date, current_date),
+        v_job.staged_payload ->> 'place_issued',
+        (v_job.staged_payload ->> 'due_date')::date,
+        coalesce(v_job.staged_payload ->> 'status', 'A'),
+        coalesce(v_job.staged_payload ->> 'subject', 'Manual-support finding'),
+        coalesce(v_job.staged_payload ->> 'body', p_reason),
+        v_job.staged_payload ->> 'regulatory_reference',
+        v_job.staged_payload ->> 'severity',
+        v_job.lead_user_id,
+        private.uid()
+      ) returning id into v_created_finding_id;
+      perform private.emit_event(
+        'fleet.finding.created', 'success', 'finding_comment', v_created_finding_id, coalesce(v_job.handling_unit_id, v_job.office_unit_id), p_reason,
+        jsonb_build_object('manual_support_job_id', p_job_id)
+      );
+    elsif v_action_kind = 'finding_update' then
+      v_target_id := (v_job.staged_payload ->> 'finding_id')::uuid;
+      update fleet.finding_comment
+         set subject = coalesce(v_job.staged_payload ->> 'subject', subject),
+             body = coalesce(v_job.staged_payload ->> 'body', body),
+             due_date = coalesce((v_job.staged_payload ->> 'due_date')::date, due_date),
+             postponed_due_date = coalesce((v_job.staged_payload ->> 'postponed_due_date')::date, postponed_due_date),
+             status = coalesce(v_job.staged_payload ->> 'status', status),
+             regulatory_reference = coalesce(v_job.staged_payload ->> 'regulatory_reference', regulatory_reference),
+             severity = coalesce(v_job.staged_payload ->> 'severity', severity),
+             updated_by = private.uid()
+       where id = v_target_id;
+      if not found then
+        raise exception 'finding_comment_not_found' using errcode = 'P0002';
+      end if;
+      perform private.emit_event(
+        'fleet.finding.updated', 'success', 'finding_comment', v_target_id, coalesce(v_job.handling_unit_id, v_job.office_unit_id), p_reason,
+        jsonb_build_object('manual_support_job_id', p_job_id)
+      );
+    elsif v_action_kind = 'finding_close' then
+      v_target_id := (v_job.staged_payload ->> 'finding_id')::uuid;
+      update fleet.finding_comment
+         set status = 'C',
+             closed_by = private.uid(),
+             closed_at = now(),
+             closing_job_id = p_job_id,
+             is_active = false,
+             updated_by = private.uid()
+       where id = v_target_id;
+      if not found then
+        raise exception 'finding_comment_not_found' using errcode = 'P0002';
+      end if;
+      perform private.emit_event(
+        'fleet.finding.closed', 'success', 'finding_comment', v_target_id, coalesce(v_job.handling_unit_id, v_job.office_unit_id), p_reason,
+        jsonb_build_object('manual_support_job_id', p_job_id)
+      );
+    elsif v_action_kind = 'finding_delete' then
+      v_target_id := (v_job.staged_payload ->> 'finding_id')::uuid;
+      update fleet.finding_comment
+         set status = 'X',
+             closed_by = private.uid(),
+             closed_at = now(),
+             closing_job_id = p_job_id,
+             is_active = false,
+             updated_by = private.uid()
+       where id = v_target_id;
+      if not found then
+        raise exception 'finding_comment_not_found' using errcode = 'P0002';
+      end if;
+      perform private.emit_event(
+        'fleet.finding.deleted', 'success', 'finding_comment', v_target_id, coalesce(v_job.handling_unit_id, v_job.office_unit_id), p_reason,
+        jsonb_build_object('manual_support_job_id', p_job_id)
+      );
+    else
+      raise exception 'invalid_manual_support_action_kind' using errcode = '22023';
+    end if;
+
+    update survey.job
+       set job_status = 'completed',
+           review_status = 'approved',
+           reviewed_by = private.uid(),
+           reviewed_at = now(),
+           review_notes = p_notes,
+           updated_by = private.uid()
+     where id = p_job_id
+       and row_version = p_expected_row_version;
+    get diagnostics v_changed = row_count;
+    if v_changed <> 1 then
+      raise exception 'workflow_conflict' using errcode = '40001';
+    end if;
+
+    perform private.emit_event(
+      'survey.job.review_approved', 'success', 'survey_job', p_job_id, coalesce(v_job.handling_unit_id, v_job.office_unit_id), p_reason,
+      jsonb_build_object('round_no', v_round_no, 'action_kind', v_action_kind, 'notes', p_notes)
+    );
+    perform private.emit_event(
+      'survey.job.completed', 'success', 'survey_job', p_job_id, coalesce(v_job.handling_unit_id, v_job.office_unit_id), p_reason,
+      jsonb_build_object('job_type', 'manual_support', 'action_kind', v_action_kind)
+    );
+  else
+    update survey.job
+       set job_status = 'approved',
+           review_status = 'approved',
+           reviewed_by = private.uid(),
+           reviewed_at = now(),
+           review_notes = p_notes,
+           updated_by = private.uid()
+     where id = p_job_id
+       and row_version = p_expected_row_version;
+    get diagnostics v_changed = row_count;
+    if v_changed <> 1 then
+      raise exception 'workflow_conflict' using errcode = '40001';
+    end if;
+
+    perform private.emit_event(
+      'survey.job.review_approved', 'success', 'survey_job', p_job_id, coalesce(v_job.handling_unit_id, v_job.office_unit_id), p_reason,
+      jsonb_build_object('round_no', v_round_no, 'notes', p_notes)
+    );
+  end if;
+
+  return p_job_id;
+end;
+$$;
+
+-- ADR-0029 §4.1: Field attendance record logging.
+create function api.job_attendance_add(
+  p_job_id uuid,
+  p_attended_from timestamptz,
+  p_attended_to timestamptz,
+  p_attendance_mode text,
+  p_port_code text default null,
+  p_location_detail text default null,
+  p_boarding_evidence_doc_id uuid default null,
+  p_notes text default null
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_job survey.job;
+  v_id uuid;
+begin
+  select * into v_job from survey.job where id = p_job_id;
+  if not found then
+    raise exception 'job_not_found' using errcode = 'P0002';
+  end if;
+  if v_job.job_type not in ('survey', 'audit', 'mc_testing', 'newbuilding') then
+    raise exception 'attendance_not_applicable_for_job_type' using errcode = '22023';
+  end if;
+  if p_attended_to < p_attended_from then
+    raise exception 'invalid_dates: attended_to must be >= attended_from' using errcode = '22023';
+  end if;
+  if private.active_role() in ('ext_user', 'int_viewer', 'int_compliance') then
+    raise exception 'insufficient_privilege' using errcode = '42501';
+  end if;
+  perform private.assert_in_scope(v_job.office_unit_id);
+
+  insert into survey.attendance_record (
+    job_id, user_id, attended_from, attended_to, attendance_mode,
+    port_code, location_detail, boarding_evidence_doc_id, notes, created_by
+  ) values (
+    p_job_id, private.uid(), p_attended_from, p_attended_to, p_attendance_mode,
+    p_port_code, p_location_detail, p_boarding_evidence_doc_id, p_notes, private.uid()
+  ) returning id into v_id;
+
+  perform private.emit_event(
+    'survey.attendance.recorded', 'success', 'survey_job', p_job_id, v_job.office_unit_id, p_notes,
+    jsonb_build_object('attendance_id', v_id, 'attendance_mode', p_attendance_mode, 'port_code', p_port_code)
+  );
+  return v_id;
+end;
+$$;
+
+-- ADR-0029 §4.3: Billing milestone tracking reconciled with survey.job.fee.
+create function api.job_billing_milestone_add(
+  p_job_id uuid,
+  p_fee_type text,
+  p_amount numeric,
+  p_currency char(3) default 'USD',
+  p_description text default null
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_job survey.job;
+  v_id uuid;
+  v_total numeric(12, 2);
+begin
+  select * into v_job from survey.job where id = p_job_id for update;
+  if not found then
+    raise exception 'job_not_found' using errcode = 'P0002';
+  end if;
+  if private.active_role() not in ('int_coordinator', 'int_manager', 'int_finance', 'int_surveyor', 'int_auditor') then
+    raise exception 'insufficient_privilege' using errcode = '42501';
+  end if;
+  if private.active_role() <> 'int_finance' then
+    perform private.assert_in_scope(coalesce(v_job.handling_unit_id, v_job.office_unit_id));
+  end if;
+
+  insert into survey.billing_milestone (
+    job_id, fee_type, description, amount, currency, billed_status, created_by
+  ) values (
+    p_job_id, p_fee_type, p_description, p_amount, upper(p_currency), 'unbilled', private.uid()
+  ) returning id into v_id;
+
+  select coalesce(sum(amount), 0) into v_total
+    from survey.billing_milestone
+   where job_id = p_job_id
+     and billed_status <> 'waived';
+
+  update survey.job
+     set fee = least(v_total, 9999999.99),
+         updated_by = private.uid()
+   where id = p_job_id;
+
+  perform private.emit_event(
+    'survey.billing_milestone.created', 'success', 'survey_job', p_job_id, coalesce(v_job.handling_unit_id, v_job.office_unit_id), p_description,
+    jsonb_build_object('milestone_id', v_id, 'fee_type', p_fee_type, 'amount', p_amount, 'currency', upper(p_currency))
+  );
+  return v_id;
+end;
+$$;
+
+-- ADR-0029 §4.2: Deficiency / Condition of Class postponement with Flag concurrence gate.
+create function api.finding_comment_postpone(
+  p_finding_id uuid,
+  p_new_due_date date,
+  p_reason text,
+  p_risk_mitigation text,
+  p_flag_concurrence_doc_id uuid default null
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_fc fleet.finding_comment;
+  v_is_statutory boolean;
+begin
+  if p_reason is null or btrim(p_reason) = '' then
+    raise exception 'reason_required' using errcode = '22023';
+  end if;
+  if p_risk_mitigation is null or btrim(p_risk_mitigation) = '' then
+    raise exception 'risk_mitigation_required' using errcode = '22023';
+  end if;
+
+  perform private.assert_not_break_glass('survey.deficiency.postpone');
+  perform private.assert_authority('survey.deficiency.postpone');
+
+  select * into v_fc from fleet.finding_comment where id = p_finding_id for update;
+  if not found then
+    raise exception 'finding_comment_not_found' using errcode = 'P0002';
+  end if;
+  if v_fc.status in ('C', 'X') then
+    raise exception 'invalid_state_transition: cannot postpone closed or voided finding' using errcode = '22023';
+  end if;
+
+  v_is_statutory := (
+    v_fc.finding_type in ('S', 'SD', 'ST', 'MN')
+    or v_fc.severity in ('detainable', 'major_non_conformity')
+  );
+  if v_is_statutory and p_flag_concurrence_doc_id is null then
+    raise exception 'flag_concurrence_document_required' using errcode = '22023';
+  end if;
+
+  perform private.set_change_context(p_reason, v_fc.org_id);
+
+  update fleet.finding_comment
+     set status = 'P',
+         postponed_due_date = p_new_due_date,
+         flag_concurrence_doc_id = coalesce(p_flag_concurrence_doc_id, flag_concurrence_doc_id),
+         updated_by = private.uid()
+   where id = p_finding_id;
+
+  perform private.emit_event(
+    'fleet.finding.postponed', 'success', 'finding_comment', p_finding_id, null, p_reason,
+    jsonb_build_object(
+      'previous_due_date', v_fc.due_date,
+      'postponed_due_date', p_new_due_date,
+      'risk_mitigation', p_risk_mitigation,
+      'flag_concurrence_doc_id', p_flag_concurrence_doc_id
+    )
+  );
+  return p_finding_id;
+end;
+$$;
+
+-- ADR-0029 §4.2: Deficiency / Condition of Class closure via field job or approved manual_support job.
+create function api.finding_comment_close(
+  p_finding_id uuid,
+  p_closing_job_id uuid,
+  p_reason text,
+  p_evidence_doc_id uuid default null
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_fc fleet.finding_comment;
+  v_job survey.job;
+begin
+  if p_reason is null or btrim(p_reason) = '' then
+    raise exception 'reason_required' using errcode = '22023';
+  end if;
+  if p_closing_job_id is null then
+    raise exception 'closing_job_required' using errcode = '22023';
+  end if;
+
+  perform private.assert_not_break_glass('survey.deficiency.close');
+  perform private.assert_authority('survey.deficiency.close');
+
+  select * into v_fc from fleet.finding_comment where id = p_finding_id for update;
+  if not found then
+    raise exception 'finding_comment_not_found' using errcode = 'P0002';
+  end if;
+  if v_fc.status in ('C', 'X') then
+    raise exception 'invalid_state_transition: finding already closed or voided' using errcode = '22023';
+  end if;
+
+  select * into v_job from survey.job where id = p_closing_job_id;
+  if not found then
+    raise exception 'job_not_found' using errcode = 'P0002';
+  end if;
+
+  if v_job.job_type = 'manual_support' then
+    if v_job.job_status not in ('approved', 'completed')
+       or v_job.reviewer_user_id is null
+       or v_job.reviewer_user_id = v_job.lead_user_id then
+      raise exception 'approved_manual_support_job_required' using errcode = '42501';
+    end if;
+    if not exists (
+      select 1
+        from core.document d
+        join core.document_version dv on dv.document_id = d.id
+       where d.entity_type = 'survey_job'
+         and d.entity_id = p_closing_job_id
+         and dv.scan_status = 'clean'
+    ) then
+      raise exception 'clean_supporting_document_required' using errcode = '22023';
+    end if;
+  elsif v_job.job_type not in ('survey', 'audit', 'mc_testing', 'newbuilding') then
+    raise exception 'invalid_closing_job_type' using errcode = '22023';
+  end if;
+
+  perform private.set_change_context(p_reason, v_fc.org_id);
+
+  update fleet.finding_comment
+     set status = 'C',
+         closed_by = private.uid(),
+         closed_at = now(),
+         closing_job_id = p_closing_job_id,
+         is_active = false,
+         updated_by = private.uid()
+   where id = p_finding_id;
+
+  perform private.emit_event(
+    'fleet.finding.closed', 'success', 'finding_comment', p_finding_id, coalesce(v_job.handling_unit_id, v_job.office_unit_id), p_reason,
+    jsonb_build_object('closing_job_id', p_closing_job_id, 'evidence_doc_id', p_evidence_doc_id)
+  );
+  return p_finding_id;
+end;
+$$;
+
+revoke all on function api.job_detail(uuid) from public;
+grant execute on function api.job_detail(uuid) to
+  ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_finance, int_sysadmin;
+
+revoke all on function api.job_create(text, uuid, uuid, uuid, uuid, uuid, text, text, jsonb, text) from public;
+grant execute on function api.job_create(text, uuid, uuid, uuid, uuid, uuid, text, text, jsonb, text) to
+  int_surveyor, int_auditor, int_coordinator, int_manager, int_sysadmin;
+
+revoke all on function api.job_assign(uuid, int, uuid, uuid, uuid[], text) from public;
+grant execute on function api.job_assign(uuid, int, uuid, uuid, uuid[], text) to
+  int_coordinator, int_manager;
+
+revoke all on function api.job_reassign_lead(uuid, int, uuid, text) from public;
+grant execute on function api.job_reassign_lead(uuid, int, uuid, text) to
+  int_coordinator, int_manager;
+
+revoke all on function api.job_reassign_reviewer(uuid, int, uuid, text) from public;
+grant execute on function api.job_reassign_reviewer(uuid, int, uuid, text) to
+  int_coordinator, int_manager;
+
+revoke all on function api.job_start(uuid, int, text) from public;
+grant execute on function api.job_start(uuid, int, text) to
+  int_surveyor, int_auditor, int_coordinator, int_manager;
+
+revoke all on function api.job_submit_for_review(uuid, int, text, jsonb) from public;
+grant execute on function api.job_submit_for_review(uuid, int, text, jsonb) to
+  int_surveyor, int_auditor, int_coordinator, int_manager;
+
+revoke all on function api.job_review_submit(uuid, int, text, text, text) from public;
+grant execute on function api.job_review_submit(uuid, int, text, text, text) to
+  int_surveyor, int_auditor, int_coordinator, int_manager;
+
+revoke all on function api.job_attendance_add(uuid, timestamptz, timestamptz, text, text, text, uuid, text) from public;
+grant execute on function api.job_attendance_add(uuid, timestamptz, timestamptz, text, text, text, uuid, text) to
+  int_surveyor, int_auditor, int_coordinator, int_manager;
+
+revoke all on function api.job_billing_milestone_add(uuid, text, numeric, char, text) from public;
+grant execute on function api.job_billing_milestone_add(uuid, text, numeric, char, text) to
+  int_surveyor, int_auditor, int_coordinator, int_manager, int_finance;
+
+revoke all on function api.finding_comment_postpone(uuid, date, text, text, uuid) from public;
+grant execute on function api.finding_comment_postpone(uuid, date, text, text, uuid) to
+  int_surveyor, int_auditor, int_manager;
+
+revoke all on function api.finding_comment_close(uuid, uuid, text, uuid) from public;
+grant execute on function api.finding_comment_close(uuid, uuid, text, uuid) to
+  int_surveyor, int_auditor, int_manager;

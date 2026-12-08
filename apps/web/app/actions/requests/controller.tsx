@@ -18,9 +18,9 @@ import {
   validateUuid,
   ValidationError,
 } from '../validation.ts'
-import { loadSurveyDetail, loadSurveyFormLookups } from './loaders.ts'
+import { loadOrgContactPrefills, loadSurveyDetail, loadSurveyFormLookups } from './loaders.ts'
 import { SURVEY_REQUEST_ROLES } from '../roles.ts'
-import { createSurveyRequest, submitSurveyRequest } from './mutations.ts'
+import { cancelSurveyRequest, createSurveyRequest, recallSurveyRequest, submitSurveyRequest, updateSurveyRequest } from './mutations.ts'
 
 function parseScheduleDateTime(raw: string): Date {
   // Bare datetime-local strings (YYYY-MM-DDTHH:MM[:SS]) carry no timezone; interpret
@@ -92,12 +92,15 @@ export default createController(routes.requests, {
             }
           : undefined
 
+      let orgContacts = await loadOrgContactPrefills(client, orgs[0]?.id)
+
       return render(
         context,
         <NewSurveyRequestPage
           csrf={getCsrfToken(context)}
           ships={ships || []}
           orgs={orgs || []}
+          orgContacts={orgContacts}
           periodicalByShip={periodicalByShip}
           nonPeriodicalSurveys={nonPeriodicalSurveys}
           docSurveys={docSurveys}
@@ -347,6 +350,7 @@ export default createController(routes.requests, {
           request={detail.request}
           versions={detail.versions}
           auditEvents={detail.auditEvents}
+          jobs={detail.jobs ?? []}
           error={submitError}
         />,
       )
@@ -383,7 +387,285 @@ export default createController(routes.requests, {
             role={auth.activeRole}
             request={detail.request}
             versions={detail.versions}
+            jobs={detail.jobs ?? []}
             error={safeActionError(error, 'Could not submit survey request')}
+          />,
+          { status: actionStatusFor(error) },
+        )
+      }
+    },
+    async edit(context) {
+      let auth = requireRole(context, SURVEY_REQUEST_ROLES)
+      let id = parseUuidOrNull(context.params.id)
+      if (!id) throw notFoundResponse(context)
+
+      let client = getPgrst(context)
+      let [detail, lookups] = await Promise.all([
+        loadSurveyDetail(client, id, { includeAudit: false }),
+        loadSurveyFormLookups(client),
+      ])
+      if (!detail) return notFoundResponse(context, 'Survey request not found')
+      let req = detail.request
+      if (
+        req.status !== 'draft' &&
+        req.status !== 'clarification_requested' &&
+        !(req.status === 'submitted' && auth.activeRole === 'ext_user')
+      ) {
+        return forbiddenResponse(context, 'This survey request cannot be edited in its current state')
+      }
+
+      let orgContacts = await loadOrgContactPrefills(client, req.org_id)
+      let toLocalIso = (iso: string) => (iso ? iso.slice(0, 16) : '')
+
+      return render(
+        context,
+        <NewSurveyRequestPage
+          csrf={getCsrfToken(context)}
+          mode="edit"
+          requestId={req.id}
+          requestNo={req.request_no}
+          requestStatus={req.status}
+          rowVersion={req.row_version}
+          ships={lookups.ships || []}
+          orgs={lookups.orgs || []}
+          orgContacts={orgContacts}
+          periodicalByShip={lookups.periodicalByShip}
+          nonPeriodicalSurveys={lookups.nonPeriodicalSurveys}
+          docSurveys={lookups.docSurveys}
+          values={{
+            request_kind: req.request_kind,
+            ship_id: req.ship_id ?? undefined,
+            org_id: req.org_id,
+            port_name: req.port_name,
+            port_country: req.port_country,
+            port_code: req.port_code ?? undefined,
+            estimated_arrival: toLocalIso(req.estimated_arrival),
+            estimated_departure: toLocalIso(req.estimated_departure),
+            scope_description: req.scope_description ?? undefined,
+            survey_types: req.survey_types ?? [],
+            agent_name: req.agent_contact?.name ?? undefined,
+            agent_email: req.agent_contact?.email ?? undefined,
+            agent_phone: req.agent_contact?.phone ?? undefined,
+            additional_emails: (req.additional_emails ?? []).join('; '),
+          }}
+        />,
+      )
+    },
+    async update(context) {
+      let auth = requireRole(context, SURVEY_REQUEST_ROLES)
+      let id = parseUuidOrNull(context.params.id)
+      if (!id) throw notFoundResponse(context)
+
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+      let detail = await loadSurveyDetail(client, id, { includeAudit: false })
+      if (!detail) return notFoundResponse(context, 'Survey request not found')
+      let req = detail.request
+
+      let rawRowVersion = optionalText(form, 'row_version')
+      let expectedRowVersion = rawRowVersion ? Number.parseInt(rawRowVersion, 10) : req.row_version
+      if (!Number.isInteger(expectedRowVersion) || expectedRowVersion < 1) {
+        expectedRowVersion = req.row_version
+      }
+
+      let rawPortName = optionalText(form, 'port_name')
+      let rawPortCountry = optionalText(form, 'port_country')
+      let rawPortCode = optionalText(form, 'port_code')
+      let rawEstimatedArrival = optionalText(form, 'estimated_arrival')
+      let rawEstimatedDeparture = optionalText(form, 'estimated_departure')
+      let rawScopeDescription = optionalText(form, 'scope_description')
+      let rawSubmitAction = optionalText(form, 'submit_action')
+      let rawSurveyTypes = form
+        .getAll('survey_types')
+        .map((entry) => ensureText(entry, 'survey_types', { allowEmpty: true }))
+        .filter(Boolean)
+      let rawAgentName = optionalText(form, 'agent_name')
+      let rawAgentEmail = optionalText(form, 'agent_email')
+      let rawAgentPhone = optionalText(form, 'agent_phone')
+      let rawAdditionalEmails = optionalText(form, 'additional_emails', 2000)
+      let rawReason = optionalText(form, 'reason')
+
+      try {
+        let additionalEmails =
+          rawAdditionalEmails !== null
+            ? validateEmailList(rawAdditionalEmails, 'additional_emails')
+            : undefined
+        let arrivalIso = rawEstimatedArrival
+          ? parseScheduleDateTime(rawEstimatedArrival).toISOString()
+          : undefined
+        let departureIso = rawEstimatedDeparture
+          ? parseScheduleDateTime(rawEstimatedDeparture).toISOString()
+          : undefined
+        if (arrivalIso && Number.isNaN(Date.parse(arrivalIso))) {
+          throw new ValidationError({ estimated_arrival: 'Invalid arrival date' })
+        }
+        if (departureIso && Number.isNaN(Date.parse(departureIso))) {
+          throw new ValidationError({ estimated_departure: 'Invalid departure date' })
+        }
+        let agentContact =
+          rawAgentName !== null || rawAgentEmail !== null || rawAgentPhone !== null
+            ? {
+                ...(rawAgentName ? { name: rawAgentName } : {}),
+                ...(rawAgentEmail ? { email: rawAgentEmail } : {}),
+                ...(rawAgentPhone ? { phone: rawAgentPhone } : {}),
+              }
+            : undefined
+
+        let isSubmitted = req.status === 'submitted'
+        await updateSurveyRequest(client, {
+          requestId: id,
+          expectedRowVersion,
+          portName: isSubmitted ? undefined : rawPortName ?? undefined,
+          portCountry: isSubmitted ? undefined : rawPortCountry ?? undefined,
+          portCode: isSubmitted ? undefined : rawPortCode,
+          estimatedArrival: arrivalIso,
+          estimatedDeparture: departureIso,
+          surveyTypes: isSubmitted ? undefined : rawSurveyTypes.length > 0 ? [...new Set(rawSurveyTypes)] : undefined,
+          scopeDescription: isSubmitted ? undefined : rawScopeDescription,
+          agentContact,
+          additionalEmails,
+          reason: rawReason,
+        })
+
+        if (rawSubmitAction === 'submit' && !isSubmitted) {
+          await submitSurveyRequest(
+            client,
+            id,
+            rawReason || 'Resubmitted after amendment',
+          )
+        }
+
+        return redirect(routes.requests.detail.href({ id }))
+      } catch (error: unknown) {
+        let protocolResponse = mutationProtocolResponse(context, error, {
+          privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
+          notFoundResponse: () => notFoundResponse(context, 'Survey request not found'),
+        })
+        if (protocolResponse) return protocolResponse
+
+        let lookups = await loadSurveyFormLookups(client)
+        let orgContacts = await loadOrgContactPrefills(client, req.org_id)
+        return render(
+          context,
+          <NewSurveyRequestPage
+            csrf={getCsrfToken(context)}
+            mode="edit"
+            requestId={req.id}
+            requestNo={req.request_no}
+            requestStatus={req.status}
+            rowVersion={req.row_version}
+            ships={lookups.ships || []}
+            orgs={lookups.orgs || []}
+            orgContacts={orgContacts}
+            periodicalByShip={lookups.periodicalByShip}
+            nonPeriodicalSurveys={lookups.nonPeriodicalSurveys}
+            docSurveys={lookups.docSurveys}
+            values={{
+              request_kind: req.request_kind,
+              ship_id: req.ship_id ?? undefined,
+              org_id: req.org_id,
+              port_name: rawPortName ?? req.port_name,
+              port_country: rawPortCountry ?? req.port_country,
+              port_code: rawPortCode ?? req.port_code ?? undefined,
+              estimated_arrival: rawEstimatedArrival ?? req.estimated_arrival.slice(0, 16),
+              estimated_departure: rawEstimatedDeparture ?? req.estimated_departure.slice(0, 16),
+              survey_types: rawSurveyTypes.length > 0 ? rawSurveyTypes : req.survey_types,
+              scope_description: rawScopeDescription ?? req.scope_description ?? undefined,
+              agent_name: rawAgentName ?? req.agent_contact?.name ?? undefined,
+              agent_email: rawAgentEmail ?? req.agent_contact?.email ?? undefined,
+              agent_phone: rawAgentPhone ?? req.agent_contact?.phone ?? undefined,
+              additional_emails: rawAdditionalEmails ?? (req.additional_emails ?? []).join('; '),
+              reason: rawReason ?? undefined,
+            }}
+            error={
+              error instanceof ValidationError
+                ? Object.values(error.fields)[0] ?? error.message
+                : safeActionError(error, 'Failed to update survey request')
+            }
+          />,
+          { status: actionStatusFor(error) },
+        )
+      }
+    },
+    async recall(context) {
+      let auth = requireRole(context, SURVEY_REQUEST_ROLES)
+      let id = parseUuidOrNull(context.params.id)
+      if (!id) throw notFoundResponse(context)
+
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let reason = validateReason(optionalText(form, 'reason') ?? '')
+        let rawVersion = optionalText(form, 'row_version')
+        let expectedVersion = rawVersion ? Number.parseInt(rawVersion, 10) : NaN
+        if (!Number.isInteger(expectedVersion) || expectedVersion < 1) {
+          let detail = await loadSurveyDetail(client, id, { includeAudit: false })
+          if (!detail) return notFoundResponse(context, 'Survey request not found')
+          expectedVersion = detail.request.row_version
+        }
+        await recallSurveyRequest(client, id, expectedVersion, reason)
+        return redirect(routes.requests.detail.href({ id }))
+      } catch (error: unknown) {
+        let protocolResponse = mutationProtocolResponse(context, error, {
+          privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
+          notFoundResponse: () => notFoundResponse(context, 'Survey request not found'),
+        })
+        if (protocolResponse) return protocolResponse
+
+        let detail = await loadSurveyDetail(client, id, { includeAudit: false })
+        if (!detail) return notFoundResponse(context, 'Survey request not found')
+        return render(
+          context,
+          <SurveyDetailPage
+            csrf={getCsrfToken(context)}
+            role={auth.activeRole}
+            request={detail.request}
+            versions={detail.versions}
+            jobs={detail.jobs ?? []}
+            error={safeActionError(error, 'Could not recall survey request')}
+          />,
+          { status: actionStatusFor(error) },
+        )
+      }
+    },
+    async cancel(context) {
+      let auth = requireRole(context, SURVEY_REQUEST_ROLES)
+      let id = parseUuidOrNull(context.params.id)
+      if (!id) throw notFoundResponse(context)
+
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let reason = validateReason(optionalText(form, 'reason') ?? '')
+        let rawVersion = optionalText(form, 'row_version')
+        let expectedVersion = rawVersion ? Number.parseInt(rawVersion, 10) : NaN
+        if (!Number.isInteger(expectedVersion) || expectedVersion < 1) {
+          let detail = await loadSurveyDetail(client, id, { includeAudit: false })
+          if (!detail) return notFoundResponse(context, 'Survey request not found')
+          expectedVersion = detail.request.row_version
+        }
+        await cancelSurveyRequest(client, id, expectedVersion, reason)
+        return redirect(routes.requests.detail.href({ id }))
+      } catch (error: unknown) {
+        let protocolResponse = mutationProtocolResponse(context, error, {
+          privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
+          notFoundResponse: () => notFoundResponse(context, 'Survey request not found'),
+        })
+        if (protocolResponse) return protocolResponse
+
+        let detail = await loadSurveyDetail(client, id, { includeAudit: false })
+        if (!detail) return notFoundResponse(context, 'Survey request not found')
+        return render(
+          context,
+          <SurveyDetailPage
+            csrf={getCsrfToken(context)}
+            role={auth.activeRole}
+            request={detail.request}
+            versions={detail.versions}
+            jobs={detail.jobs ?? []}
+            error={safeActionError(error, 'Could not cancel survey request')}
           />,
           { status: actionStatusFor(error) },
         )

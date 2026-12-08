@@ -1,4 +1,15 @@
 import type {
+  AttendanceRecordRow,
+  AuditEventRow,
+  BillingMilestoneRow,
+  DocumentRow,
+  DocumentVersionRow,
+  JobParticipantRow,
+  JobReviewRow,
+  JobRow,
+  JobType,
+} from './views.ts'
+import type {
   AssignableRoleRow,
   ExplainAuthorityResult,
   ExternalUserMembershipRow,
@@ -639,6 +650,177 @@ export interface ApiRpcs {
   upload_enqueue_scan: {
     args: {
       p_version_id: string
+    }
+    result: string
+  }
+  survey_request_update: {
+    args: {
+      p_id: string
+      p_expected_row_version: number
+      p_port_name?: string | null
+      p_port_country?: string | null
+      p_port_code?: string | null
+      p_estimated_arrival?: string | null
+      p_estimated_departure?: string | null
+      p_survey_types?: string[] | null
+      p_scope_description?: string | null
+      p_agent_contact?: Record<string, unknown> | null
+      p_additional_emails?: string[] | null
+      p_office_unit_id?: string | null
+      p_reason?: string | null
+    }
+    result: string
+  }
+  survey_request_recall: {
+    args: {
+      p_id: string
+      p_expected_row_version: number
+      p_reason: string
+    }
+    result: string
+  }
+  survey_request_cancel: {
+    args: {
+      p_id: string
+      p_expected_row_version: number
+      p_reason: string
+    }
+    result: string
+  }
+  job_detail: {
+    args: {
+      p_job_id: string
+    }
+    result: {
+      job: JobRow
+      participants: JobParticipantRow[]
+      surveyLines: Array<Record<string, unknown>>
+      findingLines: Array<Record<string, unknown>>
+      reviews: JobReviewRow[]
+      attendanceRecords: AttendanceRecordRow[]
+      billingMilestones: BillingMilestoneRow[]
+      childJobs: JobRow[]
+      documents: DocumentRow[]
+      versions: DocumentVersionRow[]
+      auditEvents: AuditEventRow[]
+    } | null
+  }
+  job_create: {
+    args: {
+      p_job_type: JobType
+      p_office_unit_id: string
+      p_ship_id?: string | null
+      p_org_id?: string | null
+      p_parent_job_id?: string | null
+      p_handling_unit_id?: string | null
+      p_description?: string | null
+      p_location?: string | null
+      p_staged_payload?: Record<string, unknown> | null
+      p_reason?: string
+    }
+    result: string
+  }
+  job_assign: {
+    args: {
+      p_job_id: string
+      p_expected_row_version: number
+      p_lead_user_id: string
+      p_reviewer_user_id: string
+      p_participant_ids?: string[]
+      p_reason?: string
+    }
+    result: string
+  }
+  job_reassign_lead: {
+    args: {
+      p_job_id: string
+      p_expected_row_version: number
+      p_new_lead_user_id: string
+      p_reason: string
+    }
+    result: string
+  }
+  job_reassign_reviewer: {
+    args: {
+      p_job_id: string
+      p_expected_row_version: number
+      p_new_reviewer_user_id: string
+      p_reason: string
+    }
+    result: string
+  }
+  job_start: {
+    args: {
+      p_job_id: string
+      p_expected_row_version: number
+      p_reason?: string
+    }
+    result: string
+  }
+  job_submit_for_review: {
+    args: {
+      p_job_id: string
+      p_expected_row_version: number
+      p_reason: string
+      p_staged_payload?: Record<string, unknown> | null
+    }
+    result: string
+  }
+  job_review_submit: {
+    args: {
+      p_job_id: string
+      p_expected_row_version: number
+      p_decision: 'approve' | 'request_revision'
+      p_reason: string
+      p_notes?: string | null
+    }
+    result: string
+  }
+  job_attendance_add: {
+    args: {
+      p_job_id: string
+      p_attended_from: string
+      p_attended_to: string
+      p_attendance_mode: 'onboard_afloat' | 'drydock' | 'in_water' | 'yard_site' | 'factory' | 'remote'
+      p_port_code?: string | null
+      p_location_detail?: string | null
+      p_boarding_evidence_doc_id?: string | null
+      p_notes?: string | null
+    }
+    result: string
+  }
+  job_billing_milestone_add: {
+    args: {
+      p_job_id: string
+      p_fee_type:
+        | 'intake_fee'
+        | 'attendance_hourly'
+        | 'statutory_certificate_fee'
+        | 'plan_appraisal_fee'
+        | 'manual_support_fee'
+        | 'travel_disbursement'
+      p_amount: number
+      p_currency?: string
+      p_description?: string | null
+    }
+    result: string
+  }
+  finding_comment_postpone: {
+    args: {
+      p_finding_id: string
+      p_new_due_date: string
+      p_reason: string
+      p_risk_mitigation: string
+      p_flag_concurrence_doc_id?: string | null
+    }
+    result: string
+  }
+  finding_comment_close: {
+    args: {
+      p_finding_id: string
+      p_closing_job_id: string
+      p_reason: string
+      p_evidence_doc_id?: string | null
     }
     result: string
   }

@@ -77,6 +77,37 @@ const outboxJobHandlers: Record<string, OutboxJobHandler> = {
       },
     })
   },
+  survey_request_updated_email: async (job) => {
+    if (isProductionEnv()) {
+      throw new Error(
+        'Production email transport is not configured; refusing to send survey_request_updated_email to devMailbox',
+      )
+    }
+    let singleRecipient = sanitizeSingleLine(job.payload.recipient).toLowerCase()
+    let rawEmails = singleRecipient
+      ? [singleRecipient]
+      : Array.isArray(job.payload.additional_emails)
+        ? job.payload.additional_emails
+        : []
+    let recipients = [
+      ...new Set(
+        rawEmails
+          .map((e) => sanitizeSingleLine(e).toLowerCase())
+          .filter((e) => e.length > 0),
+      ),
+    ]
+    if (recipients.length === 0) return
+
+    let requestNo = sanitizeSingleLine(job.payload.request_no) || 'Survey Request'
+    let subject = `MMS Survey Request Updated: ${requestNo}`
+    for (let recipient of recipients) {
+      devMailbox.send({
+        to: recipient,
+        subject,
+        payload: job.payload,
+      })
+    }
+  },
   survey_request_submitted_email: async (job) => {
     if (isProductionEnv()) {
       throw new Error(

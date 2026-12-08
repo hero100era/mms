@@ -4,6 +4,7 @@ const STATUS_LABELS: Record<string, string> = {
   accepted: 'Accepted',
   clarification_requested: 'Clarification Requested',
   rejected: 'Rejected',
+  cancelled: 'Cancelled',
 }
 
 export function getStatusLabel(status: string): string {

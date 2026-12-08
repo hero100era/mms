@@ -26,7 +26,8 @@ select
   r.created_by,
   r.updated_at,
   r.updated_by,
-  r.additional_emails
+  r.additional_emails,
+  r.row_version
 from survey.survey_request r
 left join fleet.ship s on s.id = r.ship_id
 join party.organization o on o.id = r.org_id;
@@ -60,10 +61,7 @@ declare
     case when p_ship_id is null then 'doc' else 'ship' end
   );
   v_port_name text := nullif(btrim(p_port_name), '');
-  v_station_type text;
-  v_office_unit_id uuid := p_office_unit_id;
-  v_port_code_upper text := nullif(upper(btrim(p_port_code)), '');
-  v_port_name_lower text := nullif(lower(btrim(v_port_name)), '');
+  v_office_unit_id uuid;
   v_additional_emails text[] := '{}'::text[];
 begin
   if v_request_kind not in ('ship', 'doc') then
@@ -79,149 +77,14 @@ begin
   if v_port_name is null then
     if v_request_kind = 'doc' then
       v_port_name := 'Company Office (DOC)';
-      v_port_name_lower := lower(v_port_name);
     else
       raise exception 'port_name_required' using errcode = '22023';
     end if;
   end if;
 
-  if v_office_unit_id is null then
-    -- Company-level DOC requests route directly to the company's responsible office when set.
-    if v_request_kind = 'doc' then
-      select o.responsible_office_unit_id
-        into v_office_unit_id
-        from party.organization o
-        join core.org_unit u on u.id = o.responsible_office_unit_id
-       where o.id = p_org_id
-         and o.status = 'active'
-         and u.active
-         and u.unit_type in ('station', 'regional_office')
-         and (
-           v_role not in ('int_coordinator', 'int_manager')
-           or u.id = any (private.my_handling_offices())
-         );
-    end if;
-
-    -- 1. Try matching port information against active stations.
-    if v_office_unit_id is null then
-      select u.id into v_office_unit_id
-        from core.org_unit u
-       where u.unit_type = 'station'
-         and u.active
-         and (
-           v_role not in ('int_coordinator', 'int_manager')
-           or u.id = any (private.my_handling_offices())
-         )
-         and (
-           (v_port_code_upper is not null and (v_port_code_upper = upper(u.code) or right(v_port_code_upper, 3) = upper(u.code)))
-           or (
-             v_port_name_lower is not null
-             and (
-               v_port_name_lower = lower(u.code)
-               or (
-                 length(regexp_replace(lower(u.name), '\s+station$', '')) >= 3
-                 and v_port_name_lower like '%' || regexp_replace(lower(u.name), '\s+station$', '') || '%'
-               )
-             )
-           )
-         )
-       order by
-         case
-           when v_port_code_upper is not null and (v_port_code_upper = upper(u.code) or right(v_port_code_upper, 3) = upper(u.code)) then 0
-           else 1
-         end,
-         u.code asc
-       limit 1;
-    end if;
-
-    -- 2. If port cannot be auto-assigned, route to vessel responsible office -> DOC company -> requesting org.
-    if v_office_unit_id is null and v_request_kind = 'ship' then
-      select u.id
-        into v_office_unit_id
-        from fleet.ship s
-        join core.org_unit u on u.id = s.responsible_office_unit_id
-       where s.id = p_ship_id
-         and u.active
-         and u.unit_type in ('station', 'regional_office')
-         and (
-           v_role not in ('int_coordinator', 'int_manager')
-           or u.id = any (private.my_handling_offices())
-         );
-
-      if v_office_unit_id is null then
-        select u.id
-          into v_office_unit_id
-          from fleet.ship_party sp
-          join party.organization o on o.id = sp.org_id
-          join core.org_unit u on u.id = o.responsible_office_unit_id
-         where sp.ship_id = p_ship_id
-           and sp.party_role = 'doc_company'
-           and sp.valid @> now()
-           and o.status = 'active'
-           and u.active
-           and u.unit_type in ('station', 'regional_office')
-           and (
-             v_role not in ('int_coordinator', 'int_manager')
-             or u.id = any (private.my_handling_offices())
-           )
-         order by lower(sp.valid) desc
-         limit 1;
-      end if;
-
-      if v_office_unit_id is null then
-        select u.id
-          into v_office_unit_id
-          from party.organization o
-          join core.org_unit u on u.id = o.responsible_office_unit_id
-         where o.id = p_org_id
-           and o.status = 'active'
-           and u.active
-           and u.unit_type in ('station', 'regional_office')
-           and (
-             v_role not in ('int_coordinator', 'int_manager')
-             or u.id = any (private.my_handling_offices())
-           );
-      end if;
-    end if;
-
-    -- 3. Final fallback when neither port nor responsible office resolves an office.
-    if v_office_unit_id is null and v_role in ('int_coordinator', 'int_manager') then
-      select u.id into v_office_unit_id
-        from core.org_unit u
-       where u.active
-         and u.unit_type in ('station', 'regional_office')
-         and u.id = any (private.my_handling_offices())
-       order by
-         case when u.unit_type = 'station' then 0 else 1 end,
-         u.code asc
-       limit 1;
-    end if;
-
-    if v_office_unit_id is null then
-      select u.id into v_office_unit_id
-        from core.org_unit u
-       where u.unit_type = 'station'
-         and u.active
-       order by
-         case
-           when exists (
-             select 1 from core.routing_rule rr
-              where rr.work_type = 'survey.request'
-                and rr.handling_unit_id = u.id
-                and rr.valid @> now()
-           ) then 0
-           when u.code = 'SHA' then 1
-           else 2
-         end,
-         u.code asc
-       limit 1;
-    end if;
-  end if;
-
-  select unit_type into v_station_type from core.org_unit where id = v_office_unit_id and active;
-  if v_station_type is null or v_station_type not in ('station', 'regional_office') then
-    raise exception 'office_unit_id must reference an active station or regional office' using errcode = '23514';
-  end if;
+  v_office_unit_id := private.resolve_survey_request_office(
+    v_request_kind, p_ship_id, p_org_id, p_office_unit_id, p_port_code, v_port_name, v_role
+  );
 
   if v_role = 'ext_user' then
     if not (p_org_id = any (private.my_writable_org_ids())) then
@@ -258,31 +121,7 @@ begin
     raise exception 'invalid_dates: departure must be >= arrival' using errcode = '22023';
   end if;
 
-  if coalesce(cardinality(p_additional_emails), 0) > 20 then
-    raise exception 'too_many_additional_emails' using errcode = '22023';
-  end if;
-
-  select coalesce(array_agg(email order by first_ord), '{}'::text[])
-    into v_additional_emails
-    from (
-      select lower(btrim(e)) as email, min(ord) as first_ord
-        from unnest(coalesce(p_additional_emails, '{}'::text[])) with ordinality as t(e, ord)
-       where nullif(btrim(e), '') is not null
-       group by lower(btrim(e))
-    ) s;
-
-  if cardinality(v_additional_emails) > 20 then
-    raise exception 'too_many_additional_emails' using errcode = '22023';
-  end if;
-  if exists (
-    select 1
-      from unnest(v_additional_emails) as e
-     where length(e) < 3
-        or length(e) > 254
-        or e !~ '^[^\s@]+@[^\s@]+\.[^\s@]+$'
-  ) then
-    raise exception 'invalid_additional_email' using errcode = '22023';
-  end if;
+  v_additional_emails := private.normalize_additional_emails(p_additional_emails);
 
   v_request_no := 'SR-' || to_char(clock_timestamp(), 'YYYYMM') || '-' || lpad((nextval('survey.request_no_seq'))::text, 5, '0');
 
@@ -310,6 +149,387 @@ begin
   );
 
   return v_id;
+end;
+$$;
+
+-- ADR-0029 §1.1: Amend a draft, clarification_requested, or submitted (logistics-only) request.
+create function api.survey_request_update(
+  p_id uuid,
+  p_expected_row_version int,
+  p_port_name text default null,
+  p_port_country text default null,
+  p_port_code text default null,
+  p_estimated_arrival timestamptz default null,
+  p_estimated_departure timestamptz default null,
+  p_survey_types text[] default null,
+  p_scope_description text default null,
+  p_agent_contact jsonb default null,
+  p_additional_emails text[] default null,
+  p_office_unit_id uuid default null,
+  p_reason text default null
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_req survey.survey_request;
+  v_role text := private.active_role();
+  v_port_name text;
+  v_port_country text;
+  v_port_code text;
+  v_estimated_arrival timestamptz;
+  v_estimated_departure timestamptz;
+  v_survey_types text[];
+  v_scope_description text;
+  v_agent_contact jsonb;
+  v_additional_emails text[];
+  v_office_unit_id uuid;
+  v_changed_fields text[] := '{}'::text[];
+  v_changed int;
+  v_ship_name text;
+  v_ship_imo text;
+  v_org_name text;
+  v_station_name text;
+begin
+  select * into v_req from survey.survey_request where id = p_id for update;
+  if not found then
+    raise exception 'survey_request_not_found' using errcode = 'P0002';
+  end if;
+
+  if v_req.row_version <> p_expected_row_version then
+    raise exception 'workflow_conflict' using errcode = '40001';
+  end if;
+
+  if v_req.status not in ('draft', 'clarification_requested', 'submitted') then
+    raise exception 'invalid_state_transition: cannot update request in % status', v_req.status using errcode = '22023';
+  end if;
+
+  if v_role = 'ext_user' then
+    if not (v_req.org_id = any (private.my_writable_org_ids())) then
+      raise exception 'unauthorized_org' using errcode = '42501';
+    end if;
+    if v_req.request_kind = 'ship' and not exists (
+      select 1 from fleet.ship_party
+       where ship_id = v_req.ship_id
+         and org_id = v_req.org_id
+         and valid @> now()
+    ) then
+      raise exception 'unauthorized_ship_party' using errcode = '42501';
+    end if;
+    if p_office_unit_id is not null and p_office_unit_id <> v_req.office_unit_id then
+      raise exception 'insufficient_privilege: external users cannot override office_unit_id' using errcode = '42501';
+    end if;
+  elsif v_role in ('int_coordinator', 'int_manager', 'int_sysadmin') then
+    if v_req.status = 'submitted' then
+      raise exception 'invalid_state_transition: staff must use clarify or transfer on submitted requests' using errcode = '22023';
+    end if;
+    if v_role <> 'int_sysadmin' then
+      perform private.assert_in_scope(v_req.office_unit_id);
+    end if;
+  else
+    raise exception 'insufficient_privilege' using errcode = '42501';
+  end if;
+
+  if v_req.status in ('clarification_requested', 'submitted') and (p_reason is null or btrim(p_reason) = '') then
+    raise exception 'reason_required' using errcode = '22023';
+  end if;
+
+  v_port_name := coalesce(nullif(btrim(p_port_name), ''), v_req.port_name);
+  v_port_country := coalesce(nullif(btrim(p_port_country), ''), v_req.port_country);
+  v_port_code := case when p_port_code is not null then nullif(btrim(p_port_code), '') else v_req.port_code end;
+  v_estimated_arrival := coalesce(p_estimated_arrival, v_req.estimated_arrival);
+  v_estimated_departure := coalesce(p_estimated_departure, v_req.estimated_departure);
+  v_survey_types := coalesce(p_survey_types, v_req.survey_types);
+  v_scope_description := case when p_scope_description is not null then p_scope_description else v_req.scope_description end;
+  v_agent_contact := coalesce(p_agent_contact, v_req.agent_contact);
+  v_additional_emails := case
+    when p_additional_emails is not null then private.normalize_additional_emails(p_additional_emails)
+    else v_req.additional_emails
+  end;
+
+  if v_req.status = 'submitted' then
+    if v_port_name is distinct from v_req.port_name
+       or v_port_country is distinct from v_req.port_country
+       or v_port_code is distinct from v_req.port_code
+       or v_survey_types is distinct from v_req.survey_types
+       or v_scope_description is distinct from v_req.scope_description
+       or (p_office_unit_id is not null and p_office_unit_id is distinct from v_req.office_unit_id) then
+      raise exception 'material_edit_requires_recall' using errcode = '22023';
+    end if;
+    v_office_unit_id := v_req.office_unit_id;
+  else
+    if p_office_unit_id is not null then
+      v_office_unit_id := private.resolve_survey_request_office(
+        v_req.request_kind, v_req.ship_id, v_req.org_id, p_office_unit_id, v_port_code, v_port_name, v_role
+      );
+    elsif v_port_name is distinct from v_req.port_name or v_port_code is distinct from v_req.port_code then
+      v_office_unit_id := private.resolve_survey_request_office(
+        v_req.request_kind, v_req.ship_id, v_req.org_id, null, v_port_code, v_port_name, v_role
+      );
+    else
+      v_office_unit_id := v_req.office_unit_id;
+    end if;
+    if v_role in ('int_coordinator', 'int_manager') then
+      perform private.assert_in_scope(v_office_unit_id);
+    end if;
+  end if;
+
+  if v_estimated_departure < v_estimated_arrival then
+    raise exception 'invalid_dates: departure must be >= arrival' using errcode = '22023';
+  end if;
+
+  if v_port_name is distinct from v_req.port_name then v_changed_fields := array_append(v_changed_fields, 'port_name'); end if;
+  if v_port_country is distinct from v_req.port_country then v_changed_fields := array_append(v_changed_fields, 'port_country'); end if;
+  if v_port_code is distinct from v_req.port_code then v_changed_fields := array_append(v_changed_fields, 'port_code'); end if;
+  if v_estimated_arrival is distinct from v_req.estimated_arrival then v_changed_fields := array_append(v_changed_fields, 'estimated_arrival'); end if;
+  if v_estimated_departure is distinct from v_req.estimated_departure then v_changed_fields := array_append(v_changed_fields, 'estimated_departure'); end if;
+  if v_survey_types is distinct from v_req.survey_types then v_changed_fields := array_append(v_changed_fields, 'survey_types'); end if;
+  if v_scope_description is distinct from v_req.scope_description then v_changed_fields := array_append(v_changed_fields, 'scope_description'); end if;
+  if v_agent_contact is distinct from v_req.agent_contact then v_changed_fields := array_append(v_changed_fields, 'agent_contact'); end if;
+  if v_additional_emails is distinct from v_req.additional_emails then v_changed_fields := array_append(v_changed_fields, 'additional_emails'); end if;
+  if v_office_unit_id is distinct from v_req.office_unit_id then v_changed_fields := array_append(v_changed_fields, 'office_unit_id'); end if;
+
+  perform private.set_change_context(coalesce(nullif(btrim(p_reason), ''), 'Survey request updated'), v_req.org_id);
+
+  update survey.survey_request
+     set port_name = v_port_name,
+         port_country = v_port_country,
+         port_code = v_port_code,
+         estimated_arrival = v_estimated_arrival,
+         estimated_departure = v_estimated_departure,
+         survey_types = v_survey_types,
+         scope_description = v_scope_description,
+         agent_contact = v_agent_contact,
+         additional_emails = v_additional_emails,
+         office_unit_id = v_office_unit_id,
+         updated_by = private.uid()
+   where id = p_id
+     and row_version = p_expected_row_version;
+  get diagnostics v_changed = row_count;
+  if v_changed <> 1 then
+    raise exception 'workflow_conflict' using errcode = '40001';
+  end if;
+
+  perform private.emit_event(
+    'survey.request.updated', 'success', 'survey_request', p_id, v_office_unit_id,
+    coalesce(nullif(btrim(p_reason), ''), 'Survey request updated'),
+    jsonb_build_object(
+      'request_no', v_req.request_no,
+      'status', v_req.status,
+      'changed_fields', to_jsonb(v_changed_fields),
+      'previous_office_unit_id', case when v_office_unit_id is distinct from v_req.office_unit_id then v_req.office_unit_id else null end,
+      'new_office_unit_id', case when v_office_unit_id is distinct from v_req.office_unit_id then v_office_unit_id else null end
+    )
+  );
+
+  if v_req.status = 'submitted' and coalesce(cardinality(v_additional_emails), 0) > 0 then
+    if v_req.ship_id is not null then
+      select s.name, s.imo_number into v_ship_name, v_ship_imo from fleet.ship s where s.id = v_req.ship_id;
+    end if;
+    select o.name into v_org_name from party.organization o where o.id = v_req.org_id;
+    v_station_name := private.org_unit_name(v_office_unit_id);
+
+    insert into core.outbox (kind, payload, status, enqueued_by)
+    select
+      'survey_request_updated_email',
+      jsonb_build_object(
+        'request_id', p_id,
+        'request_no', v_req.request_no,
+        'request_kind', v_req.request_kind,
+        'recipient', rec.email,
+        'ship_name', v_ship_name,
+        'ship_imo_number', v_ship_imo,
+        'org_name', v_org_name,
+        'station_name', v_station_name,
+        'port_name', v_port_name,
+        'port_country', v_port_country,
+        'port_code', v_port_code,
+        'estimated_arrival', v_estimated_arrival,
+        'estimated_departure', v_estimated_departure,
+        'agent_contact', v_agent_contact,
+        'changed_fields', to_jsonb(v_changed_fields),
+        'reason', p_reason
+      ),
+      'pending',
+      private.uid()
+    from unnest(v_additional_emails) with ordinality as rec(email, ord)
+    order by rec.ord;
+  end if;
+
+  return p_id;
+end;
+$$;
+
+-- ADR-0029 §1.2: Recall a submitted request back to draft for material scope changes.
+create function api.survey_request_recall(
+  p_id uuid,
+  p_expected_row_version int,
+  p_reason text
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_req survey.survey_request;
+  v_role text := private.active_role();
+  v_changed int;
+begin
+  if p_reason is null or btrim(p_reason) = '' then
+    raise exception 'reason_required' using errcode = '22023';
+  end if;
+
+  select * into v_req from survey.survey_request where id = p_id for update;
+  if not found then
+    raise exception 'survey_request_not_found' using errcode = 'P0002';
+  end if;
+
+  if v_req.row_version <> p_expected_row_version then
+    raise exception 'workflow_conflict' using errcode = '40001';
+  end if;
+
+  if v_req.status <> 'submitted' then
+    raise exception 'invalid_state_transition: only submitted requests can be recalled' using errcode = '22023';
+  end if;
+
+  if v_role = 'ext_user' then
+    if not (v_req.org_id = any (private.my_writable_org_ids())) then
+      raise exception 'unauthorized_org' using errcode = '42501';
+    end if;
+    if v_req.request_kind = 'ship' and not exists (
+      select 1 from fleet.ship_party
+       where ship_id = v_req.ship_id
+         and org_id = v_req.org_id
+         and valid @> now()
+    ) then
+      raise exception 'unauthorized_ship_party' using errcode = '42501';
+    end if;
+  elsif v_role in ('int_coordinator', 'int_manager', 'int_sysadmin') then
+    if v_role <> 'int_sysadmin' then
+      perform private.assert_in_scope(v_req.office_unit_id);
+    end if;
+  else
+    raise exception 'insufficient_privilege' using errcode = '42501';
+  end if;
+
+  perform private.set_change_context(p_reason, v_req.org_id);
+
+  update survey.survey_request
+     set status = 'draft',
+         updated_by = private.uid()
+   where id = p_id
+     and status = 'submitted'
+     and row_version = p_expected_row_version;
+  get diagnostics v_changed = row_count;
+  if v_changed <> 1 then
+    raise exception 'workflow_conflict' using errcode = '40001';
+  end if;
+
+  perform private.emit_event(
+    'survey.request.recalled', 'success', 'survey_request', p_id, v_req.office_unit_id, p_reason,
+    jsonb_build_object('request_no', v_req.request_no, 'from_status', 'submitted', 'status', 'draft')
+  );
+
+  return p_id;
+end;
+$$;
+
+-- ADR-0029 §1.2 & Phase 4: Cancel a request (blocked on accepted once linked jobs move past draft).
+create function api.survey_request_cancel(
+  p_id uuid,
+  p_expected_row_version int,
+  p_reason text
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_req survey.survey_request;
+  v_role text := private.active_role();
+  v_changed int;
+begin
+  if p_reason is null or btrim(p_reason) = '' then
+    raise exception 'reason_required' using errcode = '22023';
+  end if;
+
+  select * into v_req from survey.survey_request where id = p_id for update;
+  if not found then
+    raise exception 'survey_request_not_found' using errcode = 'P0002';
+  end if;
+
+  if v_req.row_version <> p_expected_row_version then
+    raise exception 'workflow_conflict' using errcode = '40001';
+  end if;
+
+  if v_req.status in ('rejected', 'cancelled') then
+    raise exception 'invalid_state_transition: request is already %', v_req.status using errcode = '22023';
+  end if;
+
+  if v_req.status = 'accepted' then
+    if exists (
+      select 1 from survey.job j
+       where j.survey_request_id = p_id
+         and j.job_status not in ('draft', 'cancelled')
+    ) then
+      raise exception 'invalid_state_transition: cannot cancel accepted request with active jobs' using errcode = '22023';
+    end if;
+    if v_role = 'ext_user' then
+      raise exception 'insufficient_privilege: accepted requests cannot be cancelled by external users' using errcode = '42501';
+    end if;
+    perform private.assert_in_scope(v_req.office_unit_id);
+    perform private.assert_authority('survey.request.triage');
+  else
+    if v_role = 'ext_user' then
+      if not (v_req.org_id = any (private.my_writable_org_ids())) then
+        raise exception 'unauthorized_org' using errcode = '42501';
+      end if;
+      if v_req.request_kind = 'ship' and not exists (
+        select 1 from fleet.ship_party
+         where ship_id = v_req.ship_id
+           and org_id = v_req.org_id
+           and valid @> now()
+      ) then
+        raise exception 'unauthorized_ship_party' using errcode = '42501';
+      end if;
+    elsif v_role in ('int_coordinator', 'int_manager', 'int_sysadmin') then
+      if v_role <> 'int_sysadmin' then
+        perform private.assert_in_scope(v_req.office_unit_id);
+      end if;
+    else
+      raise exception 'insufficient_privilege' using errcode = '42501';
+    end if;
+  end if;
+
+  perform private.set_change_context(p_reason, v_req.org_id);
+
+  update survey.survey_request
+     set status = 'cancelled',
+         updated_by = private.uid()
+   where id = p_id
+     and row_version = p_expected_row_version;
+  get diagnostics v_changed = row_count;
+  if v_changed <> 1 then
+    raise exception 'workflow_conflict' using errcode = '40001';
+  end if;
+
+  -- Cancel any still-draft linked jobs cleanly when pre-dispatch cancellation succeeds
+  update survey.job
+     set job_status = 'cancelled',
+         updated_by = private.uid()
+   where survey_request_id = p_id
+     and job_status = 'draft';
+
+  perform private.emit_event(
+    'survey.request.cancelled', 'success', 'survey_request', p_id, v_req.office_unit_id, p_reason,
+    jsonb_build_object('request_no', v_req.request_no, 'from_status', v_req.status, 'status', 'cancelled')
+  );
+
+  return p_id;
 end;
 $$;
 
@@ -369,9 +589,6 @@ begin
          updated_by = private.uid()
    where id = p_id
      and status in ('draft', 'clarification_requested');
-  -- R2.4: the state predicate and the row count make the transition atomic
-  -- even if the row changed between the lock and the UPDATE. `id` is the PK,
-  -- so anything other than exactly one row is a conflict, not a silent no-op.
   get diagnostics v_changed = row_count;
   if v_changed <> 1 then
     raise exception 'workflow_conflict' using errcode = '40001';
@@ -446,19 +663,116 @@ begin
 end;
 $$;
 
+-- ADR-0029 §2.1: Accepting a survey request transitions it and spawns 1..N operational survey.job rows.
 create function api.survey_request_accept(
   p_id uuid,
   p_reason text,
   p_triage_notes text default null
 )
 returns void
-language sql
+language plpgsql
 security definer
 set search_path = ''
 as $$
-  select private.survey_request_triage_transition(
+declare
+  v_req survey.survey_request;
+  v_job_id uuid;
+  v_has_survey boolean := false;
+  v_has_audit boolean := false;
+begin
+  perform private.survey_request_triage_transition(
     p_id, 'accepted', 'survey.request.accepted', p_reason, p_triage_notes
   );
+
+  select * into v_req from survey.survey_request where id = p_id;
+  if not found then
+    return;
+  end if;
+
+  -- Idempotency guard: do not duplicate spawned jobs if already created
+  if exists (select 1 from survey.job j where j.survey_request_id = p_id) then
+    return;
+  end if;
+
+  if v_req.request_kind = 'doc' then
+    insert into survey.job (
+      job_type, survey_request_id, ship_id, org_id, office_unit_id,
+      job_status, description, location, created_by
+    ) values (
+      'audit', p_id, null, v_req.org_id, v_req.office_unit_id,
+      'draft', left(coalesce(v_req.scope_description, 'Company DOC Audit (' || v_req.request_no || ')'), 200),
+      left(v_req.port_name, 100), private.uid()
+    ) returning id into v_job_id;
+
+    insert into survey.survey_line (job_id, survey_catalog_id, description, created_by)
+    select v_job_id, cat.id, left(coalesce(cat.name, st.code), 120), private.uid()
+      from unnest(v_req.survey_types) with ordinality as st(code, ord)
+      left join core.survey_audit_catalog cat on cat.code = st.code
+     order by st.ord;
+
+    perform private.emit_event(
+      'survey.job.created', 'success', 'survey_job', v_job_id, v_req.office_unit_id, p_reason,
+      jsonb_build_object('job_type', 'audit', 'survey_request_id', p_id, 'request_no', v_req.request_no)
+    );
+  else
+    select
+      coalesce(bool_or(coalesce(cat.item_kind, 'survey') = 'survey'), false),
+      coalesce(bool_or(cat.item_kind in ('audit', 'doc')), false)
+      into v_has_survey, v_has_audit
+      from unnest(v_req.survey_types) as st(code)
+      left join core.survey_audit_catalog cat on cat.code = st.code;
+
+    if not v_has_survey and not v_has_audit then
+      v_has_survey := true;
+    end if;
+
+    if v_has_survey then
+      insert into survey.job (
+        job_type, survey_request_id, ship_id, org_id, office_unit_id,
+        job_status, description, location, created_by
+      ) values (
+        'survey', p_id, v_req.ship_id, v_req.org_id, v_req.office_unit_id,
+        'draft', left(coalesce(v_req.scope_description, 'Ship Survey (' || v_req.request_no || ')'), 200),
+        left(v_req.port_name, 100), private.uid()
+      ) returning id into v_job_id;
+
+      insert into survey.survey_line (job_id, survey_catalog_id, description, created_by)
+      select v_job_id, cat.id, left(coalesce(cat.name, st.code), 120), private.uid()
+        from unnest(v_req.survey_types) with ordinality as st(code, ord)
+        left join core.survey_audit_catalog cat on cat.code = st.code
+       where coalesce(cat.item_kind, 'survey') = 'survey'
+       order by st.ord;
+
+      perform private.emit_event(
+        'survey.job.created', 'success', 'survey_job', v_job_id, v_req.office_unit_id, p_reason,
+        jsonb_build_object('job_type', 'survey', 'survey_request_id', p_id, 'request_no', v_req.request_no)
+      );
+    end if;
+
+    if v_has_audit then
+      insert into survey.job (
+        job_type, survey_request_id, ship_id, org_id, office_unit_id,
+        job_status, description, location, created_by
+      ) values (
+        'audit', p_id, v_req.ship_id, v_req.org_id, v_req.office_unit_id,
+        'draft', left(coalesce(v_req.scope_description, 'Shipboard Audit (' || v_req.request_no || ')'), 200),
+        left(v_req.port_name, 100), private.uid()
+      ) returning id into v_job_id;
+
+      insert into survey.survey_line (job_id, survey_catalog_id, description, created_by)
+      select v_job_id, cat.id, left(coalesce(cat.name, st.code), 120), private.uid()
+        from unnest(v_req.survey_types) with ordinality as st(code, ord)
+        left join core.survey_audit_catalog cat on cat.code = st.code
+       where cat.item_kind in ('audit', 'doc')
+       order by st.ord;
+
+      perform private.emit_event(
+        'survey.job.created', 'success', 'survey_job', v_job_id, v_req.office_unit_id, p_reason,
+        jsonb_build_object('job_type', 'audit', 'survey_request_id', p_id, 'request_no', v_req.request_no)
+      );
+    end if;
+  end if;
+end;
 $$;
 
 create function api.survey_request_request_clarification(
@@ -556,7 +870,6 @@ begin
 end;
 $$;
 
-
 -- Consolidated survey-request detail read model (PERF-05, mirrors api.ship_detail).
 create function api.survey_request_detail(
   p_request_id uuid,
@@ -575,6 +888,7 @@ declare
   v_versions jsonb;
   v_audit jsonb;
   v_stations jsonb;
+  v_jobs jsonb;
 begin
   select to_jsonb(r) into v_request
     from api.survey_requests r
@@ -615,15 +929,50 @@ begin
     v_stations := '[]'::jsonb;
   end if;
 
+  select coalesce(
+    jsonb_agg(
+      jsonb_build_object(
+        'id', j.id,
+        'job_type', j.job_type,
+        'job_status', j.job_status,
+        'review_status', j.review_status,
+        'office_unit_id', j.office_unit_id,
+        'handling_unit_id', j.handling_unit_id,
+        'lead_user_id', j.lead_user_id,
+        'reviewer_user_id', j.reviewer_user_id,
+        'description', j.description,
+        'row_version', j.row_version,
+        'created_at', j.created_at
+      )
+      order by j.created_at asc
+    ),
+    '[]'::jsonb
+  ) into v_jobs
+    from survey.job j
+   where j.survey_request_id = p_request_id;
+
   return jsonb_build_object(
     'request', v_request,
     'documents', v_docs,
     'versions', v_versions,
     'auditEvents', v_audit,
-    'stations', v_stations
+    'stations', v_stations,
+    'jobs', v_jobs
   );
 end;
 $$;
+
+revoke all on function api.survey_request_update(uuid, int, text, text, text, timestamptz, timestamptz, text[], text, jsonb, text[], uuid, text) from public;
+grant execute on function api.survey_request_update(uuid, int, text, text, text, timestamptz, timestamptz, text[], text, jsonb, text[], uuid, text) to
+  ext_user, int_coordinator, int_manager, int_sysadmin;
+
+revoke all on function api.survey_request_recall(uuid, int, text) from public;
+grant execute on function api.survey_request_recall(uuid, int, text) to
+  ext_user, int_coordinator, int_manager, int_sysadmin;
+
+revoke all on function api.survey_request_cancel(uuid, int, text) from public;
+grant execute on function api.survey_request_cancel(uuid, int, text) to
+  ext_user, int_coordinator, int_manager, int_sysadmin;
 
 revoke all on function api.survey_request_detail(uuid, boolean, boolean) from public;
 grant execute on function api.survey_request_detail(uuid, boolean, boolean) to

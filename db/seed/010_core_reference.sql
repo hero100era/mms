@@ -127,6 +127,25 @@ insert into audit_trail.event_type (code, description, regulated, reason_require
   ('survey.request.clarification_requested', 'Survey request clarification requested', true, true, 'RC-2'),
   ('survey.request.rejected', 'Survey request rejected', true, true, 'RC-2'),
   ('survey.request.transferred', 'Survey request transferred', true, true, 'RC-2'),
+  ('survey.request.updated', 'Survey request updated', true, true, 'RC-2'),
+  ('survey.request.recalled', 'Survey request recalled to draft', true, true, 'RC-2'),
+  ('survey.request.cancelled', 'Survey request cancelled', true, true, 'RC-2'),
+  ('survey.job.created', 'Survey or operational job created', true, false, 'RC-2'),
+  ('survey.job.assigned', 'Survey job lead and reviewer assigned', true, true, 'RC-2'),
+  ('survey.job.lead_reassigned', 'Survey job lead reassigned', true, true, 'RC-2'),
+  ('survey.job.reviewer_reassigned', 'Survey job reviewer reassigned', true, true, 'RC-2'),
+  ('survey.job.submitted_for_review', 'Survey job submitted for technical review', true, true, 'RC-2'),
+  ('survey.job.review_approved', 'Survey job technical review approved', true, true, 'RC-2'),
+  ('survey.job.revision_requested', 'Survey job revision requested by reviewer', true, true, 'RC-2'),
+  ('survey.job.completed', 'Survey job completed', true, true, 'RC-2'),
+  ('survey.job.cancelled', 'Survey job cancelled', true, true, 'RC-2'),
+  ('survey.attendance.recorded', 'Field attendance session recorded', true, false, 'RC-2'),
+  ('survey.billing_milestone.created', 'Job billing milestone recorded', true, false, 'RC-2'),
+  ('fleet.finding.created', 'Finding or condition of class issued', true, true, 'RC-2'),
+  ('fleet.finding.updated', 'Finding or condition of class updated', true, true, 'RC-2'),
+  ('fleet.finding.postponed', 'Finding or condition of class postponed', true, true, 'RC-2'),
+  ('fleet.finding.closed', 'Finding or condition of class closed', true, true, 'RC-2'),
+  ('fleet.finding.deleted', 'Finding or condition of class voided/deleted', true, true, 'RC-2'),
   ('core.document.created', 'Document version attached', true, false, 'RC-4'),
   ('core.document.scan_passed', 'Malware scan passed clean for document version', true, false, 'RC-4'),
   ('core.document.malware_detected', 'Malware threat detected in uploaded document', true, false, 'RC-1'),
@@ -248,7 +267,9 @@ on conflict (code) do update set name = excluded.name;
 insert into core.finding_status (code, name) values
   ('A', 'Active'),
   ('P', 'Postponed'),
-  ('O', 'Overdue')
+  ('O', 'Overdue'),
+  ('C', 'Closed'),
+  ('X', 'Voided/Deleted')
 on conflict (code) do update set name = excluded.name;
 
 insert into core.classification_society (code, name) values
@@ -550,7 +571,18 @@ insert into core.survey_audit_catalog (
   ('DOC-I', 'Document of Compliance (DOC) - Initial Audit', 'ISM Code Part B Sec. 13.2 initial company DOC verification audit', 'doc', 'DOC', 'I', null, null, null, true, false, false),
   ('DOC-A', 'Document of Compliance (DOC) - Annual Audit', 'ISM Code Part B Sec. 13.4 annual company DOC verification audit', 'doc', 'DOC', 'A', interval '1 year', interval '3 months', interval '3 months', true, false, true),
   ('DOC-R', 'Document of Compliance (DOC) - Renewal Audit', 'ISM Code Part B Sec. 13.10 5-year renewal company DOC audit', 'doc', 'DOC', 'R', interval '5 years', interval '3 months', interval '0 days', true, false, true),
-  ('DOC-Ad', 'Document of Compliance (DOC) - Additional Audit', 'ISM Code additional company DOC verification audit', 'doc', 'DOC', 'Ad', null, null, null, true, false, false)
+  ('DOC-Ad', 'Document of Compliance (DOC) - Additional Audit', 'ISM Code additional company DOC verification audit', 'doc', 'DOC', 'Ad', null, null, null, true, false, false),
+  -- Shipboard statutory audits (ADR-0029 Phase 2, item_kind = 'audit')
+  ('SMC-It', 'Safety Management Certificate (SMC) - Interim Audit', 'ISM Code Part B Sec. 14.2 interim shipboard SMC audit', 'audit', 'SMC', 'It', null, null, null, true, false, false),
+  ('SMC-I', 'Safety Management Certificate (SMC) - Initial Audit', 'ISM Code Part B Sec. 13.7 initial shipboard SMC audit', 'audit', 'SMC', 'I', null, null, null, true, false, false),
+  ('SMC-In', 'Safety Management Certificate (SMC) - Intermediate Audit', 'ISM Code Part B Sec. 13.8 intermediate shipboard SMC audit', 'audit', 'SMC', 'In', interval '5 years', interval '6 months', interval '6 months', true, false, true),
+  ('SMC-R', 'Safety Management Certificate (SMC) - Renewal Audit', 'ISM Code Part B Sec. 13.10 5-year renewal shipboard SMC audit', 'audit', 'SMC', 'R', interval '5 years', interval '3 months', interval '0 days', true, false, true),
+  ('ISPS-I', 'International Ship Security Certificate (ISSC) - Initial Audit', 'ISPS Code Part A Sec. 19.1.1.1 initial ship security verification', 'audit', 'ISPS', 'I', null, null, null, true, false, false),
+  ('ISPS-In', 'International Ship Security Certificate (ISSC) - Intermediate Audit', 'ISPS Code Part A Sec. 19.1.1.3 intermediate ship security verification', 'audit', 'ISPS', 'In', interval '5 years', interval '6 months', interval '6 months', true, false, true),
+  ('ISPS-R', 'International Ship Security Certificate (ISSC) - Renewal Audit', 'ISPS Code Part A Sec. 19.1.1.2 5-year renewal ship security verification', 'audit', 'ISPS', 'R', interval '5 years', interval '3 months', interval '0 days', true, false, true),
+  ('MLC-I', 'Maritime Labour Certificate (MLC) - Initial Inspection', 'MLC 2006 Standard A5.1.3 initial maritime labour inspection', 'audit', 'MLC', 'I', null, null, null, true, false, false),
+  ('MLC-In', 'Maritime Labour Certificate (MLC) - Intermediate Inspection', 'MLC 2006 Standard A5.1.3 intermediate maritime labour inspection', 'audit', 'MLC', 'In', interval '5 years', interval '6 months', interval '6 months', true, false, true),
+  ('MLC-R', 'Maritime Labour Certificate (MLC) - Renewal Inspection', 'MLC 2006 Standard A5.1.3 5-year renewal maritime labour inspection', 'audit', 'MLC', 'R', interval '5 years', interval '3 months', interval '0 days', true, false, true)
 on conflict (code) do update set
   name = excluded.name,
   description = excluded.description,

@@ -1,6 +1,6 @@
 begin;
 set search_path = extensions, public;
-select plan(42);
+select plan(43);
 \i db/fixtures/org.sql
 
 insert into iam.app_user (id, kind, display_name, email, entra_tenant_id, entra_object_id, status) values
@@ -64,6 +64,7 @@ values ('b0000000-0000-0000-0000-00000000000a', 'external', 'b0000000-0000-0000-
 select set_config('request.jwt.claims', json_build_object('sub','b0000000-0000-0000-0000-000000000003','role','int_manager')::text, true);
 select lives_ok($$select private.assert_in_scope((select id from core.org_unit where code='SHA'))$$, 'Case 1: Station manager can act in own station');
 select throws_ok($$select private.assert_in_scope((select id from core.org_unit where code='NGB'))$$, '42501', 'out_of_scope', 'Case 1: Station manager cannot act in another station');
+select lives_ok($$select private.assert_authority('survey.request.triage')$$, 'Case 1: Station manager has survey.request.triage authority');
 select lives_ok($$select private.assert_authority('survey.job.assign')$$, 'Case 1: Station manager has survey.job.assign authority');
 select throws_ok($$select private.assert_authority('survey.report.release')$$, '42501', 'insufficient_authority', 'Case 1: Station manager cannot release survey report');
 

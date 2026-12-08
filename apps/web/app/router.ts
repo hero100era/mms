@@ -21,6 +21,7 @@ import companyController from './actions/company/controller.tsx'
 import uploadsController from './actions/uploads/controller.tsx'
 import requestsController from './actions/requests/controller.tsx'
 import triageController from './actions/triage/controller.tsx'
+import jobsController from './actions/jobs/controller.tsx'
 import shipsController from './actions/ships/controller.tsx'
 import { assets } from './assets.ts'
 import { assertDevAuthAllowed } from './auth/dev-stub.ts'
@@ -166,4 +167,5 @@ router.map(routes.company, companyController)
 router.map(routes.uploads, uploadsController)
 router.map(routes.requests, requestsController)
 router.map(routes.triage, triageController)
+router.map(routes.jobs, jobsController)
 router.map(routes.ships, shipsController)

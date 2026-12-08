@@ -9,7 +9,7 @@ export interface SurveyRequestRow {
   org_name: string
   office_unit_id: string
   station_name: string
-  status: 'draft' | 'submitted' | 'accepted' | 'clarification_requested' | 'rejected'
+  status: 'draft' | 'submitted' | 'accepted' | 'clarification_requested' | 'rejected' | 'cancelled'
   survey_types: string[]
   port_name: string
   port_country: string
@@ -29,6 +29,108 @@ export interface SurveyRequestRow {
   created_by: string | null
   updated_at: string
   updated_by: string | null
+  row_version: number
+}
+
+export type JobType = 'survey' | 'audit' | 'mc_testing' | 'newbuilding' | 'pac' | 'manual_support'
+export type JobStatus =
+  | 'draft'
+  | 'assigned'
+  | 'executing'
+  | 'pending_review'
+  | 'approved'
+  | 'completed'
+  | 'cancelled'
+  | 'rejected'
+
+export interface JobRow {
+  id: string
+  job_type: JobType
+  parent_job_id: string | null
+  survey_request_id: string | null
+  survey_request_no: string | null
+  ship_id: string | null
+  ship_name: string | null
+  ship_imo_number: string | null
+  org_id: string | null
+  org_name: string | null
+  office_unit_id: string
+  office_unit_name: string | null
+  handling_unit_id: string | null
+  handling_unit_name: string | null
+  lead_user_id: string | null
+  lead_user_name: string | null
+  reviewer_user_id: string | null
+  reviewer_user_name: string | null
+  job_status: JobStatus
+  review_status: 'pending' | 'approved' | 'revision_requested' | null
+  reviewed_by: string | null
+  reviewed_at: string | null
+  review_notes: string | null
+  staged_payload: Record<string, unknown> | null
+  description: string | null
+  location: string | null
+  fee: number | null
+  comments: string | null
+  additional: string | null
+  is_active: boolean
+  created_at: string
+  created_by: string | null
+  updated_at: string
+  updated_by: string | null
+  row_version: number
+}
+
+export interface JobParticipantRow {
+  id: string
+  user_id: string
+  display_name: string | null
+  is_monitor: boolean
+  is_trainee: boolean
+}
+
+export interface JobReviewRow {
+  id: string
+  round_no: number
+  reviewer_user_id: string
+  reviewer_name: string | null
+  decision: 'approve' | 'request_revision'
+  reason: string
+  notes: string | null
+  reviewed_at: string
+}
+
+export interface AttendanceRecordRow {
+  id: string
+  job_id: string
+  user_id: string
+  attended_from: string
+  attended_to: string
+  attendance_mode: 'onboard_afloat' | 'drydock' | 'in_water' | 'yard_site' | 'factory' | 'remote'
+  port_code: string | null
+  location_detail: string | null
+  boarding_evidence_doc_id: string | null
+  notes: string | null
+  created_at: string
+}
+
+export interface BillingMilestoneRow {
+  id: string
+  job_id: string
+  fee_type:
+    | 'intake_fee'
+    | 'attendance_hourly'
+    | 'statutory_certificate_fee'
+    | 'plan_appraisal_fee'
+    | 'manual_support_fee'
+    | 'travel_disbursement'
+  description: string | null
+  amount: number
+  currency: string
+  billed_status: 'unbilled' | 'invoiced' | 'paid' | 'waived'
+  invoiced_at: string | null
+  paid_at: string | null
+  created_at: string
 }
 
 export interface ShipRow {
@@ -775,4 +877,5 @@ export interface ApiViews {
   audit_changes: AuditChangeRow
   my_activity: MyActivityRow
   qualifications: QualificationRow
+  jobs: JobRow
 }

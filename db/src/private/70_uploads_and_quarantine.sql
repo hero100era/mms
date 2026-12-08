@@ -17,6 +17,7 @@ declare
   v_version core.document_version;
   v_doc core.document;
   v_req survey.survey_request;
+  v_job survey.job;
   v_unit_id uuid;
 begin
   if not private.is_worker_or_admin() then
@@ -72,6 +73,9 @@ begin
   if v_doc.entity_type = 'survey_request' then
     select * into v_req from survey.survey_request where id = v_doc.entity_id;
     v_unit_id := v_req.office_unit_id;
+  elsif v_doc.entity_type = 'survey_job' then
+    select * into v_job from survey.job where id = v_doc.entity_id;
+    v_unit_id := coalesce(v_job.handling_unit_id, v_job.office_unit_id);
   end if;
 
   if p_status = 'clean' then
@@ -514,6 +518,7 @@ declare
   v_actor uuid;
   v_role text;
   v_req survey.survey_request;
+  v_job survey.job;
 begin
   if p_quarantine_path is null
      or p_quarantine_path !~ '^quarantine/[A-Za-z0-9._/-]+$'
@@ -541,8 +546,26 @@ begin
       else
         perform private.assert_in_scope(v_req.office_unit_id);
       end if;
-      if v_req.status = 'rejected' then
-        raise exception 'invalid_state: cannot attach document to rejected request' using errcode = '22023';
+      if v_req.status in ('rejected', 'cancelled') then
+        raise exception 'invalid_state: cannot attach document to % request', v_req.status using errcode = '22023';
+      end if;
+    elsif p_entity_type = 'survey_job' then
+      select * into v_job from survey.job where id = p_entity_id;
+      if not found then
+        raise exception 'job_not_found' using errcode = 'P0002';
+      end if;
+      if v_role in ('ext_user', 'int_viewer', 'int_compliance') then
+        raise exception 'insufficient_privilege' using errcode = '42501';
+      elsif v_role <> 'int_sysadmin' then
+        if not (
+          v_job.office_unit_id = any (private.my_handling_offices())
+          or (v_job.handling_unit_id is not null and v_job.handling_unit_id = any (private.my_handling_offices()))
+        ) then
+          perform private.assert_in_scope(coalesce(v_job.handling_unit_id, v_job.office_unit_id));
+        end if;
+      end if;
+      if v_job.job_status in ('completed', 'cancelled', 'rejected') then
+        raise exception 'invalid_state: cannot attach document to % job', v_job.job_status using errcode = '22023';
       end if;
     else
       raise exception 'unsupported_entity_type: %', p_entity_type using errcode = '22023';

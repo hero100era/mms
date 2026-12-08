@@ -59,8 +59,14 @@ export function NewSurveyRequestPage(handle: Handle<NewSurveyProps>) {
   return () => {
     let {
       csrf,
+      mode = 'create',
+      requestId,
+      requestNo,
+      requestStatus,
+      rowVersion,
       ships,
       orgs,
+      orgContacts = [],
       periodicalByShip,
       nonPeriodicalSurveys,
       docSurveys,
@@ -68,22 +74,41 @@ export function NewSurveyRequestPage(handle: Handle<NewSurveyProps>) {
       values,
     } = handle.props
 
+    let isEdit = mode === 'edit' && Boolean(requestId)
+    let isSubmittedLogisticsOnly = isEdit && requestStatus === 'submitted'
+    let formAction = isEdit
+      ? routes.requests.update.href({ id: requestId! })
+      : routes.requests.create.href()
+    let pageTitle = isEdit ? `Edit Survey Request ${requestNo ?? ''}`.trim() : 'Create Survey Request'
+
     return (
-      <Document title="Create Survey Request">
+      <Document title={pageTitle}>
         <main mix={pageShellStyle}>
           <nav aria-label="Breadcrumb" mix={breadcrumbNavStyle}>
             <a href={routes.session.home.href()}>Home</a>
             <span aria-hidden="true">/</span>
             <a href={routes.requests.index.href()}>Survey Requests</a>
             <span aria-hidden="true">/</span>
-            <span aria-current="page">New Request</span>
+            {isEdit ? (
+              <>
+                <a href={routes.requests.detail.href({ id: requestId! })}>{requestNo ?? 'Request'}</a>
+                <span aria-hidden="true">/</span>
+                <span aria-current="page">Edit</span>
+              </>
+            ) : (
+              <span aria-current="page">New Request</span>
+            )}
           </nav>
 
           <header mix={heroHeaderStyle}>
             <div>
-              <h1 mix={heroTitleStyle}>Create Survey Request</h1>
+              <h1 mix={heroTitleStyle}>{pageTitle}</h1>
               <p mix={heroSubtitleStyle}>
-                Submit notice of upcoming port call for classification attendance.
+                {isSubmittedLogisticsOnly
+                  ? 'Request is submitted for triage: only ETA/ETD, local agent, and notification emails may be updated in-place. Recall to draft for scope or port changes.'
+                  : isEdit
+                    ? 'Amend port call details, survey scope, or contacts before submitting for station triage.'
+                    : 'Submit notice of upcoming port call for classification attendance.'}
               </p>
             </div>
           </header>
@@ -97,8 +122,21 @@ export function NewSurveyRequestPage(handle: Handle<NewSurveyProps>) {
               <strong>No eligible vessels or organizations found:</strong> You must have an active affiliation with at least one classed vessel or company to submit a request.
             </div>
           ) : (
-            <form method="post" action={routes.requests.create.href()} mix={formContainerStyle}>
+            <form method="post" action={formAction} mix={formContainerStyle}>
               <input type="hidden" name="_csrf" value={csrf} />
+              {isEdit && rowVersion !== undefined ? (
+                <input type="hidden" name="row_version" value={String(rowVersion)} />
+              ) : null}
+              {orgContacts.length > 0 ? (
+                <div mix={agentSectionStyle}>
+                  <h4 mix={agentHeadingStyle}>Company Directory Contacts (ADR-0036)</h4>
+                  <small mix={hintTextStyle}>
+                    {orgContacts
+                      .map((c) => `${c.displayName} (${c.designation}${c.email ? `: ${c.email}` : ''}${c.phone ? `, ${c.phone}` : ''})`)
+                      .join(' · ')}
+                  </small>
+                </div>
+              ) : null}
 
               {/* Vessel / DOC request selection & dynamic Requested Survey Types */}
               <ShipSurveySelector
@@ -262,6 +300,22 @@ export function NewSurveyRequestPage(handle: Handle<NewSurveyProps>) {
               </div>
 
               {/* Submission buttons */}
+              {isEdit ? (
+                <div mix={formGroupStyle}>
+                  <label htmlFor="request-edit-reason" mix={fieldLabelStyle}>
+                    Amendment Reason {requestStatus === 'clarification_requested' || requestStatus === 'submitted' ? '*' : '(optional)'}
+                  </label>
+                  <input
+                    id="request-edit-reason"
+                    name="reason"
+                    type="text"
+                    required={requestStatus === 'clarification_requested' || requestStatus === 'submitted'}
+                    defaultValue={values?.reason ?? ''}
+                    placeholder="e.g., Updated ETA and local agent contact"
+                    mix={textInputStyle}
+                  />
+                </div>
+              ) : null}
               <div mix={buttonsContainerStyle}>
                 <button
                   type="submit"
@@ -269,16 +323,20 @@ export function NewSurveyRequestPage(handle: Handle<NewSurveyProps>) {
                   value="draft"
                   mix={draftButtonStyle}
                 >
-                  Save as Draft
+                  {isEdit ? 'Save Changes' : 'Save as Draft'}
                 </button>
-                <button
-                  type="submit"
-                  name="submit_action"
-                  value="submit"
-                  mix={submitButtonStyle}
-                >
-                  Save & Submit for Triage
-                </button>
+                {!isSubmittedLogisticsOnly ? (
+                  <button
+                    type="submit"
+                    name="submit_action"
+                    value="submit"
+                    mix={submitButtonStyle}
+                  >
+                    {isEdit && requestStatus === 'clarification_requested'
+                      ? 'Save & Resubmit for Triage'
+                      : 'Save & Submit for Triage'}
+                  </button>
+                ) : null}
               </div>
             </form>
           )}
@@ -288,3 +346,5 @@ export function NewSurveyRequestPage(handle: Handle<NewSurveyProps>) {
     )
   }
 }
+
+export const SurveyRequestForm = NewSurveyRequestPage
