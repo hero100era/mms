@@ -5,9 +5,11 @@ import type {
   AuditEventRow,
   BillingMilestoneRow,
   DocumentVersionRow,
+  JobAssignableStaffRow,
   JobParticipantRow,
   JobReviewRow,
   JobRow,
+  SurveyLineRow,
 } from '@mms/pgrst-client'
 
 import { Document } from '../../document.tsx'
@@ -30,6 +32,8 @@ import {
   successBannerStyle,
 } from '../../theme.ts'
 import { routes } from '../../../routes.ts'
+import { RequestDetailsGrid, RequestDocumentsPanel } from '../../requests/components/request-sections.tsx'
+import type { DocumentVersionItem, SurveyRequestItem } from '../../requests/types.ts'
 
 const gridStyle = css({ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(14rem, 1fr))', gap: '0.75rem', marginBottom: '1rem' })
 const formRowStyle = css({ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'end', marginBottom: '1rem' })
@@ -60,11 +64,32 @@ const listItemStyle = css({
   marginBottom: '0.6rem',
 })
 
+const triageNotesBoxStyle = css({
+  padding: '0.75rem 0.95rem',
+  borderRadius: '8px',
+  border: '1px solid var(--info-line)',
+  backgroundColor: 'var(--info-bg)',
+  color: 'var(--info-ink)',
+  marginBottom: '1rem',
+  fontSize: '0.9rem',
+})
+const surveyLineRowStyle = css({
+  display: 'flex',
+  justifyContent: 'space-between',
+  alignItems: 'center',
+  gap: '0.75rem',
+  flexWrap: 'wrap',
+})
+const surveyLineMetaStyle = css({ fontSize: '0.84rem', color: 'var(--muted)' })
+
 export interface JobDetailPageProps {
   csrf: string
   role: string
   userId: string
   job: JobRow
+  surveyLines?: SurveyLineRow[]
+  sourceRequest?: SurveyRequestItem | null
+  sourceRequestVersions?: DocumentVersionItem[]
   participants: JobParticipantRow[]
   reviews: JobReviewRow[]
   attendanceRecords: AttendanceRecordRow[]
@@ -72,9 +97,19 @@ export interface JobDetailPageProps {
   childJobs: JobRow[]
   versions: DocumentVersionRow[]
   auditEvents: AuditEventRow[]
-  staffOptions: Array<{ id: string; display_name: string }>
+  assignableStaff: JobAssignableStaffRow[]
   message?: string
   error?: string
+}
+
+function formatCandidateOption(c: JobAssignableStaffRow): string {
+  let parts: string[] = []
+  if (c.unit_code) parts.push(c.scope_tier === 'station' ? `${c.unit_code} (Station)` : c.scope_tier === 'region' ? `${c.unit_code} (Region)` : c.unit_code)
+  if (c.job_title_label) parts.push(c.job_title_label)
+  if (c.grade !== null) parts.push(`Grade ${c.grade}`)
+  if (c.has_countersign_qual) parts.push('Countersign')
+  else if (c.has_release_qual) parts.push('Qualified')
+  return parts.length > 0 ? `${c.display_name} — ${parts.join(' · ')}` : c.display_name
 }
 
 export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
@@ -84,6 +119,9 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
       role,
       userId,
       job,
+      surveyLines = [],
+      sourceRequest = null,
+      sourceRequestVersions = [],
       participants,
       reviews,
       attendanceRecords,
@@ -91,7 +129,7 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
       childJobs,
       versions,
       auditEvents,
-      staffOptions,
+      assignableStaff,
       message,
       error,
     } = handle.props
@@ -100,6 +138,9 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
     let canStart = job.job_status === 'assigned' && (userId === job.lead_user_id || role === 'int_manager' || role === 'int_coordinator')
     let canSubmitReview = (job.job_status === 'assigned' || job.job_status === 'executing') && (userId === job.lead_user_id || role === 'int_manager')
     let canReview = job.job_status === 'pending_review' && userId === job.reviewer_user_id
+    let sourceRequestHref = job.survey_request_id
+      ? (role === 'ext_user' ? routes.requests.detail.href({ id: job.survey_request_id }) : routes.triage.detail.href({ id: job.survey_request_id }))
+      : null
     let isFieldStream = job.job_type === 'survey' || job.job_type === 'audit' || job.job_type === 'mc_testing' || job.job_type === 'newbuilding'
 
     return (
@@ -126,6 +167,11 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
               </p>
             </div>
             <div mix={actionGroupStyle}>
+              {sourceRequestHref ? (
+                <a href={sourceRequestHref} mix={secondaryLinkButtonStyle}>
+                  Source Request: {job.survey_request_no ?? job.survey_request_id?.slice(0, 8)}
+                </a>
+              ) : null}
               {job.job_type === 'newbuilding' ? (
                 <a href={`${routes.jobs.new.href()}?job_type=newbuilding&parent_job_id=${job.id}`} mix={secondaryLinkButtonStyle}>
                   + Add Stage Sub-Job
@@ -138,6 +184,67 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
           {message ? <p role="status" mix={successBannerStyle}>{message}</p> : null}
           {error ? <p role="alert" mix={alertBannerStyle}>{error}</p> : null}
 
+          {(surveyLines.length > 0 || sourceRequest || job.survey_request_id) ? (
+            <section mix={panelCardStyle}>
+              <div mix={sectionHeaderRowStyle}>
+                <h2 mix={sectionTitleStyle}>
+                  Requested Scope &amp; Survey Items <span mix={countPillStyle}>{surveyLines.length}</span>
+                </h2>
+                {sourceRequestHref ? (
+                  <a href={sourceRequestHref} mix={secondaryLinkButtonStyle}>
+                    View Request {job.survey_request_no ?? job.survey_request_id?.slice(0, 8)} &rarr;
+                  </a>
+                ) : null}
+              </div>
+
+              {surveyLines.length > 0 ? (
+                <ul mix={listStyle}>
+                  {surveyLines.map((sl) => (
+                    <li key={sl.id} mix={listItemStyle}>
+                      <div mix={surveyLineRowStyle}>
+                        <strong>{sl.description || 'Unnamed survey/audit item'}</strong>
+                        <span mix={badgeToneStyles.info}>{sl.execution_status ?? 'pending'}</span>
+                      </div>
+                      {(sl.next_due_date || sl.range_from_date || sl.range_to_date) ? (
+                        <div mix={surveyLineMetaStyle}>
+                          {sl.next_due_date ? `Due: ${sl.next_due_date}` : ''}
+                          {(sl.range_from_date || sl.range_to_date)
+                            ? `${sl.next_due_date ? ' · ' : ''}Window: ${sl.range_from_date ?? '—'} to ${sl.range_to_date ?? '—'}`
+                            : ''}
+                        </div>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p mix={surveyLineMetaStyle}>No individual survey line items were transferred to this job.</p>
+              )}
+
+              {sourceRequest?.triage_notes ? (
+                <div mix={triageNotesBoxStyle}>
+                  <strong>Triage Notes:</strong> {sourceRequest.triage_notes}
+                </div>
+              ) : null}
+            </section>
+          ) : null}
+
+          {sourceRequest ? (
+            <RequestDetailsGrid
+              request={sourceRequest}
+              scheduleHeading="Originating Request — Port & Schedule"
+              scopeHeading="Originating Request — Scope & Contacts"
+              descriptionLabel="Client Scope:"
+            />
+          ) : null}
+
+          {sourceRequestVersions.length > 0 ? (
+            <RequestDocumentsPanel
+              versions={sourceRequestVersions}
+              headingId="source-request-docs-heading"
+              emptyMessage="No documents attached to originating request."
+            />
+          ) : null}
+
           <section mix={panelCardStyle}>
             <div mix={sectionHeaderRowStyle}>
               <h2 mix={sectionTitleStyle}>Assignment &amp; Scope</h2>
@@ -146,45 +253,68 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
             <div mix={gridStyle}>
               <div><strong>Lead Executor:</strong> {job.lead_user_name ?? 'Unassigned'}</div>
               <div><strong>Designated Reviewer:</strong> {job.reviewer_user_name ?? 'Unassigned'}</div>
-              <div><strong>Vessel:</strong> {job.ship_name ? `${job.ship_name} (${job.ship_imo_number ?? ''})` : '—'}</div>
+              <div>
+                <strong>Vessel:</strong>{' '}
+                {job.ship_id && job.ship_name ? (
+                  <a href={routes.ships.detail.href({ id: job.ship_id })}>
+                    {job.ship_name} {job.ship_imo_number ? `(${job.ship_imo_number})` : ''}
+                  </a>
+                ) : (
+                  '—'
+                )}
+              </div>
               <div><strong>Organization:</strong> {job.org_name ?? '—'}</div>
+              {job.location ? <div><strong>Location / Port:</strong> {job.location}</div> : null}
             </div>
             {participants.length > 0 ? (
               <p><strong>Participants:</strong> {participants.map((p) => p.display_name || p.user_id).join(', ')}</p>
             ) : null}
 
             {canAssign ? (
-              <form method="post" action={routes.jobs.assign.href({ id: job.id })} mix={formRowStyle}>
-                <input type="hidden" name="_csrf" value={csrf} />
-                <input type="hidden" name="row_version" value={String(job.row_version)} />
-                <div mix={fieldStyle}>
-                  <label htmlFor="assign-lead" mix={labelStyle}>Lead Executor *</label>
-                  <select id="assign-lead" name="lead_user_id" required mix={inputStyle}>
-                    <option value="">— Select Lead —</option>
-                    {staffOptions.map((u) => (
-                      <option key={u.id} value={u.id} selected={job.lead_user_id === u.id}>
-                        {u.display_name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div mix={fieldStyle}>
-                  <label htmlFor="assign-reviewer" mix={labelStyle}>Designated Reviewer *</label>
-                  <select id="assign-reviewer" name="reviewer_user_id" required mix={inputStyle}>
-                    <option value="">— Select Reviewer —</option>
-                    {staffOptions.map((u) => (
-                      <option key={u.id} value={u.id} selected={job.reviewer_user_id === u.id}>
-                        {u.display_name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div mix={fieldStyle}>
-                  <label htmlFor="assign-reason" mix={labelStyle}>Reason *</label>
-                  <input id="assign-reason" name="reason" type="text" required defaultValue="Triage dispatch assignment" mix={inputStyle} />
-                </div>
-                <button type="submit" mix={primaryLinkButtonStyle}>Assign Lead &amp; Reviewer</button>
-              </form>
+              (() => {
+                let leadCandidates = assignableStaff.filter((u) => u.can_lead)
+                let reviewerCandidates = assignableStaff.filter((u) => u.can_review)
+                if (leadCandidates.length === 0 || reviewerCandidates.length === 0) {
+                  return (
+                    <p>
+                      No qualified Lead and Reviewer candidates found for this <code>{job.job_type}</code> job stream.
+                    </p>
+                  )
+                }
+                return (
+                  <form method="post" action={routes.jobs.assign.href({ id: job.id })} mix={formRowStyle}>
+                    <input type="hidden" name="_csrf" value={csrf} />
+                    <input type="hidden" name="row_version" value={String(job.row_version)} />
+                    <div mix={fieldStyle}>
+                      <label htmlFor="assign-lead" mix={labelStyle}>Lead Executor *</label>
+                      <select id="assign-lead" name="lead_user_id" required mix={inputStyle}>
+                        <option value="">— Select Qualified Lead —</option>
+                        {leadCandidates.map((u) => (
+                          <option key={u.id} value={u.id} selected={job.lead_user_id === u.id}>
+                            {formatCandidateOption(u)}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div mix={fieldStyle}>
+                      <label htmlFor="assign-reviewer" mix={labelStyle}>Designated Reviewer *</label>
+                      <select id="assign-reviewer" name="reviewer_user_id" required mix={inputStyle}>
+                        <option value="">— Select Qualified Reviewer —</option>
+                        {reviewerCandidates.map((u) => (
+                          <option key={u.id} value={u.id} selected={job.reviewer_user_id === u.id}>
+                            {formatCandidateOption(u)}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div mix={fieldStyle}>
+                      <label htmlFor="assign-reason" mix={labelStyle}>Reason *</label>
+                      <input id="assign-reason" name="reason" type="text" required defaultValue="Triage dispatch assignment" mix={inputStyle} />
+                    </div>
+                    <button type="submit" mix={primaryLinkButtonStyle}>Assign Lead &amp; Reviewer</button>
+                  </form>
+                )
+              })()
             ) : null}
 
             {canStart ? (

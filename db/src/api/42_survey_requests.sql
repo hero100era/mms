@@ -939,7 +939,9 @@ begin
         'office_unit_id', j.office_unit_id,
         'handling_unit_id', j.handling_unit_id,
         'lead_user_id', j.lead_user_id,
+        'lead_user_name', private.user_display_name(j.lead_user_id),
         'reviewer_user_id', j.reviewer_user_id,
+        'reviewer_user_name', private.user_display_name(j.reviewer_user_id),
         'description', j.description,
         'row_version', j.row_version,
         'created_at', j.created_at

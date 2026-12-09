@@ -883,3 +883,39 @@ export interface ApiViews {
   qualifications: QualificationRow
   jobs: JobRow
 }
+
+export interface JobAssignableStaffRow {
+  id: string
+  display_name: string
+  unit_id: string | null
+  unit_code: string | null
+  unit_name: string | null
+  job_title_code: string | null
+  job_title_label: string | null
+  job_family: string | null
+  grade: number | null
+  scope_tier: 'station' | 'region' | 'other'
+  can_lead: boolean
+  can_review: boolean
+  has_countersign_qual: boolean
+  has_release_qual: boolean
+  qualifications: string[]
+}
+
+export interface SurveyLineRow {
+  id: string
+  job_id: string
+  survey_audit_id: string | null
+  survey_catalog_id: number | null
+  description: string | null
+  next_due_date: string | null
+  postponement_date: string | null
+  execution_status: string | null
+  range_from_date: string | null
+  range_to_date: string | null
+  initialized: boolean
+  credit_periodical: boolean
+  created_at: string
+  updated_at: string
+  row_version: number
+}

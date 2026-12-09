@@ -372,6 +372,154 @@ $$;
 
 revoke all on function private.user_has_active_qualification(uuid, text) from public;
 
+-- ADR-0029 §3.4 & ADR-0030: Enforce job-family and active qualification eligibility
+-- for both lead execution and independent technical review across all 6 job streams.
+create function private.assert_job_assignee_eligible(
+  p_job_type text,
+  p_user_id uuid,
+  p_role_slot text,
+  p_lead_grade integer default null
+)
+returns void
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_grade integer;
+  v_family text;
+  v_has_surveyor_role boolean := false;
+  v_has_auditor_role boolean := false;
+  v_has_ops_role boolean := false;
+  v_has_release_qual boolean := false;
+  v_has_countersign_qual boolean := false;
+begin
+  if p_role_slot not in ('lead', 'reviewer') then
+    raise exception 'invalid_role_slot' using errcode = '22023';
+  end if;
+
+  if not exists (
+    select 1 from iam.app_user u
+     where u.id = p_user_id
+       and u.kind = 'internal'
+       and u.status = 'active'
+  ) then
+    if p_role_slot = 'lead' then
+      raise exception 'invalid_lead_user' using errcode = '22023';
+    else
+      raise exception 'invalid_reviewer_user' using errcode = '22023';
+    end if;
+  end if;
+
+  select jt.grade, sp.job_family
+    into v_grade, v_family
+    from iam.staff_position sp
+    join iam.job_title jt on jt.code = sp.job_title_code
+   where sp.user_id = p_user_id
+     and sp.valid @> now()
+   order by jt.grade desc
+   limit 1;
+
+  select
+    coalesce(bool_or(ra.db_role = 'int_surveyor'), false),
+    coalesce(bool_or(ra.db_role = 'int_auditor'), false),
+    coalesce(bool_or(ra.db_role in ('int_coordinator', 'int_manager', 'int_surveyor', 'int_auditor')), false)
+    into v_has_surveyor_role, v_has_auditor_role, v_has_ops_role
+    from iam.role_assignment ra
+   where ra.user_id = p_user_id
+     and ra.valid @> now()
+     and ra.revoked_at is null;
+
+  if p_job_type in ('survey', 'newbuilding') then
+    if coalesce(v_family, '') <> 'survey' and not v_has_surveyor_role then
+      raise exception 'ineligible_job_family' using errcode = '42501';
+    end if;
+
+    v_has_release_qual := private.user_has_active_qualification(p_user_id, 'survey.report.release');
+    v_has_countersign_qual := private.user_has_active_qualification(p_user_id, 'survey.report.countersign');
+
+    if p_role_slot = 'lead' then
+      -- Grade-1 junior surveyors may lead under a qualified Grade >= 3 countersigning reviewer;
+      -- Grade >= 2 leads must hold active survey.report.release (or countersign) qualification.
+      if coalesce(v_grade, 2) >= 2 and not (v_has_release_qual or v_has_countersign_qual) then
+        raise exception 'unqualified_lead' using errcode = '42501';
+      end if;
+    else
+      if p_lead_grade is not null and p_lead_grade <= 1 then
+        if coalesce(v_grade, 0) < 3 then
+          raise exception 'junior_lead_requires_senior_reviewer' using errcode = '42501';
+        end if;
+        if not v_has_countersign_qual then
+          raise exception 'unqualified_reviewer' using errcode = '42501';
+        end if;
+      else
+        if not (v_has_countersign_qual or v_has_release_qual) then
+          raise exception 'unqualified_reviewer' using errcode = '42501';
+        end if;
+      end if;
+    end if;
+
+  elsif p_job_type = 'audit' then
+    if coalesce(v_family, '') <> 'audit' and not v_has_auditor_role then
+      raise exception 'ineligible_job_family' using errcode = '42501';
+    end if;
+    if not private.user_has_active_qualification(p_user_id, 'audit_trail.report.release') then
+      if p_role_slot = 'lead' then
+        raise exception 'unqualified_lead' using errcode = '42501';
+      else
+        raise exception 'unqualified_reviewer' using errcode = '42501';
+      end if;
+    end if;
+
+  elsif p_job_type = 'pac' then
+    if coalesce(v_family, '') not in ('plan', 'mts', 'survey') and not v_has_surveyor_role then
+      raise exception 'ineligible_job_family' using errcode = '42501';
+    end if;
+    if (p_role_slot = 'reviewer' or coalesce(v_grade, 2) >= 2)
+       and not private.user_has_active_qualification(p_user_id, 'plan.drawing.approve') then
+      if p_role_slot = 'lead' then
+        raise exception 'unqualified_lead' using errcode = '42501';
+      else
+        raise exception 'unqualified_reviewer' using errcode = '42501';
+      end if;
+    end if;
+
+  elsif p_job_type = 'mc_testing' then
+    if coalesce(v_family, '') not in ('survey', 'mts', 'plan') and not v_has_surveyor_role then
+      raise exception 'ineligible_job_family' using errcode = '42501';
+    end if;
+
+  elsif p_job_type = 'manual_support' then
+    -- ADR-0029 §2: no technical qualification required; internal operational staff only.
+    if coalesce(v_family, '') not in ('office_admin', 'survey', 'audit', 'management', 'mts', 'plan')
+       and not v_has_ops_role then
+      raise exception 'ineligible_job_family' using errcode = '42501';
+    end if;
+  end if;
+end;
+$$;
+
+revoke all on function private.assert_job_assignee_eligible(text, uuid, text, integer) from public;
+
+create function private.user_display_name(p_user_id uuid)
+returns text
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select case
+    when p_user_id is null or private.active_role() = 'ext_user' then null
+    else (select u.display_name from iam.app_user u where u.id = p_user_id)
+  end;
+$$;
+
+revoke all on function private.user_display_name(uuid) from public;
+grant execute on function private.user_display_name(uuid) to
+  ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_finance, int_sysadmin;
+
 create function private.can_read_document(p_document_id uuid)
 returns boolean
 language sql

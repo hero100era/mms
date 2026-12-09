@@ -6,10 +6,11 @@ import type { JobType } from '@mms/pgrst-client'
 import { routes } from '../../routes.ts'
 import { forbiddenResponse, getPgrst, notFoundResponse, render, requireAuth, requireRole } from '../context.ts'
 import { actionStatusFor, mutationProtocolResponse, safeActionError } from '../errors.ts'
-import { parseUuidOrNull } from '../utils.ts'
+import { parseUuidOrNull, safeReturnTo } from '../utils.ts'
 import { ensureText, optionalText, validateReason, validateUuid, ValidationError } from '../validation.ts'
 import { JobsListPage } from './pages/list.tsx'
 import { NewJobPage } from './pages/new.tsx'
+import { loadSurveyDetail } from '../requests/loaders.ts'
 import { JobDetailPage } from './pages/detail.tsx'
 
 const INTERNAL_JOB_ROLES = [
@@ -170,13 +171,20 @@ export default createController(routes.jobs, {
       if (!id) throw notFoundResponse(context)
 
       let client = getPgrst(context)
-      let [detail, staffDir] = await Promise.all([
+      let [detail, assignableStaff] = await Promise.all([
         client.rpc('job_detail', { p_job_id: id }),
         auth.kind === 'internal'
-          ? client.select('user_directory', { order: 'display_name.asc', limit: '200' }).catch(() => [])
+          ? client.rpc('job_assignable_staff', { p_job_id: id }).catch(() => [])
           : Promise.resolve([]),
       ])
       if (!detail) return notFoundResponse(context, 'Job not found')
+
+      let sourceRequestDetail = detail.job.survey_request_id
+        ? await loadSurveyDetail(client, detail.job.survey_request_id, {
+            includeStations: false,
+            includeAudit: false,
+          }).catch(() => null)
+        : null
 
       return render(
         context,
@@ -185,6 +193,9 @@ export default createController(routes.jobs, {
           role={auth.activeRole}
           userId={auth.userId}
           job={detail.job}
+          surveyLines={detail.surveyLines || []}
+          sourceRequest={sourceRequestDetail?.request ?? null}
+          sourceRequestVersions={sourceRequestDetail?.versions ?? []}
           participants={detail.participants || []}
           reviews={detail.reviews || []}
           attendanceRecords={detail.attendanceRecords || []}
@@ -192,7 +203,7 @@ export default createController(routes.jobs, {
           childJobs={detail.childJobs || []}
           versions={detail.versions || []}
           auditEvents={detail.auditEvents || []}
-          staffOptions={(staffDir || []).map((u) => ({ id: u.id, display_name: u.display_name }))}
+          assignableStaff={Array.isArray(assignableStaff) ? assignableStaff : []}
         />,
       )
     },
@@ -225,7 +236,8 @@ export default createController(routes.jobs, {
           p_participant_ids: participantIds,
           p_reason: reason,
         })
-        return redirect(routes.jobs.detail.href({ id }))
+        let returnTo = safeReturnTo(optionalText(form, 'return_to'), routes.jobs.detail.href({ id }))
+        return redirect(returnTo)
       } catch (error: unknown) {
         let protocolResponse = mutationProtocolResponse(context, error, {
           privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),

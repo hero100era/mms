@@ -15,7 +15,7 @@ set search_path = extensions, public;
 \i db/seed/040_regulated_functions.sql
 \i db/seed/050_controlled_columns.sql
 
-select plan(24);
+select plan(27);
 
 -- Setup isolated test org, ship, and staff personas
 do $$
@@ -69,6 +69,11 @@ begin
     (v_jr_surv, 'int_surveyor', 'unit', v_sha, tstzrange(now() - interval '1 day', null), 'manual', v_mgr, 'test seed'),
     (v_sr_surv, 'int_surveyor', 'unit', v_sha, tstzrange(now() - interval '1 day', null), 'manual', v_mgr, 'test seed'),
     (v_surv2, 'int_surveyor', 'unit', v_sha, tstzrange(now() - interval '1 day', null), 'manual', v_mgr, 'test seed');
+
+  insert into qual.staff_qualification (user_id, qualification_code, valid, granted_by, grant_reason) values
+    (v_sr_surv, 'survey.report.release', tstzrange(now() - interval '1 day', null), v_mgr, 'test seed'),
+    (v_sr_surv, 'survey.report.countersign', tstzrange(now() - interval '1 day', null), v_mgr, 'test seed'),
+    (v_surv2, 'survey.report.release', tstzrange(now() - interval '1 day', null), v_mgr, 'test seed');
 
   if v_pac is not null then
     insert into iam.role_assignment (user_id, db_role, scope_type, scope_unit_id, valid, source, granted_by, grant_reason)
@@ -234,6 +239,43 @@ select throws_ok(
   '42501',
   'reviewer_cannot_be_participant',
   'Phase 2: reviewer cannot appear in job_participant'
+);
+
+-- api.job_assignable_staff returns qualified surveyors and excludes office_admin coordinator
+select ok(
+  exists (
+    select 1 from api.job_assignable_staff((select v::uuid from _vars where k = 'survey_job'))
+     where id = 'f2900000-0000-0000-0000-000000000034'::uuid
+       and can_lead is true
+       and can_review is true
+       and scope_tier = 'station'
+  ) and not exists (
+    select 1 from api.job_assignable_staff((select v::uuid from _vars where k = 'survey_job'))
+     where id = 'f2900000-0000-0000-0000-000000000031'::uuid
+  ),
+  'Phase 2: job_assignable_staff filters to qualified survey staff and excludes office_admin'
+);
+
+-- Office admin coordinator cannot be assigned as survey lead (ineligible_job_family)
+select throws_ok(
+  format(
+    $$select api.job_assign(%L::uuid, 1, 'f2900000-0000-0000-0000-000000000031'::uuid, 'f2900000-0000-0000-0000-000000000034'::uuid, '{}'::uuid[], 'Test')$$,
+    (select v from _vars where k = 'survey_job')
+  ),
+  '42501',
+  'ineligible_job_family',
+  'Phase 2: non-survey family user rejected as survey lead'
+);
+
+-- Unqualified junior surveyor cannot be assigned as reviewer (unqualified_reviewer)
+select throws_ok(
+  format(
+    $$select api.job_assign(%L::uuid, 1, 'f2900000-0000-0000-0000-000000000035'::uuid, 'f2900000-0000-0000-0000-000000000033'::uuid, '{}'::uuid[], 'Test')$$,
+    (select v from _vars where k = 'survey_job')
+  ),
+  '42501',
+  'unqualified_reviewer',
+  'Phase 2: unqualified surveyor rejected as reviewer'
 );
 
 -- Valid dual assignment: junior lead + senior reviewer + surveyor2 participant

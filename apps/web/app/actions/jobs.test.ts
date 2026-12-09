@@ -102,6 +102,7 @@ describe('ADR-0029 Phases 1–5: Unified Survey Request, Multi-Stream Jobs, Manu
     await adminPool.query(`delete from survey.survey_request where ship_id = $1 or org_id = $2`, [shipId, orgId])
     await adminPool.query(`delete from fleet.finding_comment where ship_id = $1 or org_id = $2`, [shipId, orgId])
     await adminPool.query(`delete from iam.session where user_id = any($1::uuid[])`, [userIds])
+    await adminPool.query(`delete from qual.staff_qualification where user_id = any($1::uuid[]) or granted_by = any($1::uuid[])`, [userIds])
     await adminPool.query(`delete from iam.role_assignment where user_id = any($1::uuid[]) or granted_by = any($1::uuid[])`, [userIds])
     await adminPool.query(`delete from iam.staff_position where user_id = any($1::uuid[]) or set_by = any($1::uuid[])`, [userIds])
     await adminPool.query(`delete from iam.org_membership where user_id = any($1::uuid[])`, [userIds])
@@ -160,6 +161,13 @@ describe('ADR-0029 Phases 1–5: Unified Survey Request, Multi-Stream Jobs, Manu
       [coordId, mgrId, jrSurvId, srSurvId, shaUnitId],
     )
 
+    await adminPool.query(
+      `insert into qual.staff_qualification (user_id, qualification_code, valid, granted_by, grant_reason) values
+        ($1, 'survey.report.release', tstzrange(now() - interval '1 day', null), $2, 'test seed'),
+        ($1, 'survey.report.countersign', tstzrange(now() - interval '1 day', null), $2, 'test seed')`,
+      [srSurvId, mgrId],
+    )
+
     extSession = await createSession(extUserId, 'external', 'ext_user', 'ADR29 Web Ext')
     coordSession = await createSession(coordId, 'internal', 'int_coordinator', 'ADR29 Web Coord')
     mgrSession = await createSession(mgrId, 'internal', 'int_manager', 'ADR29 Web Mgr')
@@ -174,6 +182,7 @@ describe('ADR-0029 Phases 1–5: Unified Survey Request, Multi-Stream Jobs, Manu
     await adminPool.query(`delete from survey.survey_request where ship_id = $1 or org_id = $2`, [shipId, orgId]).catch(() => {})
     await adminPool.query(`delete from fleet.finding_comment where ship_id = $1 or org_id = $2`, [shipId, orgId]).catch(() => {})
     await adminPool.query(`delete from iam.session where user_id = any($1::uuid[])`, [userIds]).catch(() => {})
+    await adminPool.query(`delete from qual.staff_qualification where user_id = any($1::uuid[]) or granted_by = any($1::uuid[])`, [userIds]).catch(() => {})
     await adminPool.query(`delete from iam.role_assignment where user_id = any($1::uuid[]) or granted_by = any($1::uuid[])`, [userIds]).catch(() => {})
     await adminPool.query(`delete from iam.staff_position where user_id = any($1::uuid[]) or set_by = any($1::uuid[])`, [userIds]).catch(() => {})
     await adminPool.query(`delete from iam.org_membership where user_id = any($1::uuid[])`, [userIds]).catch(() => {})
@@ -285,16 +294,65 @@ describe('ADR-0029 Phases 1–5: Unified Survey Request, Multi-Stream Jobs, Manu
     )
     assert.equal(listRes.status, 200)
 
-    // Assign dual lead (junior) + reviewer (senior)
+    // GET / for coordinator includes Operational jobs navigation link
+    let homeRes = await router.fetch(
+      new Request(`http://localhost:3000${routes.session.home.href()}`, {
+        headers: { Cookie: coordSession.cookie },
+      }),
+    )
+    assert.equal(homeRes.status, 200)
+    let homeHtml = await homeRes.text()
+    assert.ok(homeHtml.includes(routes.jobs.index.href()), 'Home page links to /jobs')
+
+    // GET /triage/:id after Accept surfaces spawned jobs & qualification-filtered pickers
+    let triageDetailRes = await router.fetch(
+      new Request(`http://localhost:3000${routes.triage.detail.href({ id: requestId })}`, {
+        headers: { Cookie: mgrSession.cookie },
+      }),
+    )
+    assert.equal(triageDetailRes.status, 200)
+    let triageHtml = await triageDetailRes.text()
+    assert.ok(triageHtml.includes('Spawned Operational Jobs'), 'Triage page renders spawned jobs panel')
+    assert.ok(triageHtml.includes('ADR29 Web SrSurv'), 'Qualified senior surveyor appears in picker')
+    assert.ok(triageHtml.includes('ADR29 Web JrSurv'), 'Junior surveyor appears in lead picker')
+    assert.ok(!triageHtml.includes('ADR29 Web Coord'), 'Office admin coordinator is filtered out of survey pickers')
+
+    // Reject assigning office_admin coordinator as survey lead (403 ineligible_job_family)
+    let badAssignRes = await router.fetch(
+      postForm(routes.jobs.assign.href({ id: surveyJobId }), mgrSession, {
+        row_version: '1',
+        lead_user_id: coordId,
+        reviewer_user_id: srSurvId,
+        reason: 'Invalid non-surveyor assignment',
+      }),
+    )
+    assert.equal(badAssignRes.status, 403)
+
+    // Assign dual lead (junior) + reviewer (senior) with return_to back to /triage/:id
+    let triageHref = routes.triage.detail.href({ id: requestId })
     let assignRes = await router.fetch(
       postForm(routes.jobs.assign.href({ id: surveyJobId }), mgrSession, {
         row_version: '1',
         lead_user_id: jrSurvId,
         reviewer_user_id: srSurvId,
         reason: 'Dual assignment at triage',
+        return_to: triageHref,
       }),
     )
     assert.equal(assignRes.status, 302)
+    assert.equal(assignRes.headers.get('location'), triageHref)
+
+    // GET /jobs/:id renders transferred survey lines and originating request context
+    let jobDetailRes = await router.fetch(
+      new Request(`http://localhost:3000${routes.jobs.detail.href({ id: surveyJobId })}`, {
+        headers: { Cookie: mgrSession.cookie },
+      }),
+    )
+    assert.equal(jobDetailRes.status, 200)
+    let jobDetailHtml = await jobDetailRes.text()
+    assert.ok(jobDetailHtml.includes('Requested Scope &amp; Survey Items'), 'Job page renders Requested Scope & Survey Items section')
+    assert.ok(jobDetailHtml.includes(triageHref), 'Job page links back to originating triage request')
+    assert.ok(jobDetailHtml.includes('Originating Request — Port &amp; Schedule'), 'Job page displays originating request port & schedule')
 
     // Lead submits for review
     let subRes = await router.fetch(

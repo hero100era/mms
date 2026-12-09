@@ -278,6 +278,202 @@ begin
 end;
 $$;
 
+-- ADR-0029 §3.4 & ADR-0030: Qualification- and scope-filtered candidate picker for job dispatch.
+create function api.job_assignable_staff(p_job_id uuid)
+returns table (
+  id uuid,
+  display_name text,
+  unit_id uuid,
+  unit_code text,
+  unit_name text,
+  job_title_code text,
+  job_title_label text,
+  job_family text,
+  grade integer,
+  scope_tier text,
+  can_lead boolean,
+  can_review boolean,
+  has_countersign_qual boolean,
+  has_release_qual boolean,
+  qualifications text[]
+)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_job survey.job;
+  v_role text := private.active_role();
+  v_target_unit uuid;
+  v_parent_unit uuid;
+  v_req_created_by uuid;
+begin
+  if v_role not in ('int_coordinator', 'int_manager', 'int_surveyor', 'int_auditor', 'int_sysadmin') then
+    raise exception 'insufficient_privilege' using errcode = '42501';
+  end if;
+
+  select * into v_job from survey.job j where j.id = p_job_id;
+  if not found then
+    raise exception 'job_not_found' using errcode = 'P0002';
+  end if;
+
+  v_target_unit := coalesce(v_job.handling_unit_id, v_job.office_unit_id);
+  if v_role <> 'int_sysadmin' then
+    if not (
+      v_job.office_unit_id = any (private.my_handling_offices())
+      or (v_job.handling_unit_id is not null and v_job.handling_unit_id = any (private.my_handling_offices()))
+    ) then
+      perform private.assert_in_scope(v_target_unit);
+    end if;
+  end if;
+
+  select u.parent_id into v_parent_unit from core.org_unit u where u.id = v_target_unit;
+
+  if v_job.survey_request_id is not null then
+    select sr.created_by into v_req_created_by
+      from survey.survey_request sr
+      join iam.app_user u on u.id = sr.created_by and u.kind = 'internal'
+     where sr.id = v_job.survey_request_id;
+  elsif v_job.job_type = 'manual_support' then
+    v_req_created_by := v_job.created_by;
+  end if;
+
+  return query
+  with active_pos as (
+    select distinct on (sp.user_id)
+      sp.user_id,
+      sp.unit_id,
+      ou.code as unit_code,
+      ou.name as unit_name,
+      ou.parent_id as unit_parent_id,
+      sp.job_title_code,
+      jt.label_en as job_title_label,
+      sp.job_family,
+      jt.grade
+    from iam.staff_position sp
+    join iam.job_title jt on jt.code = sp.job_title_code
+    join core.org_unit ou on ou.id = sp.unit_id
+    where sp.valid @> now()
+    order by sp.user_id, jt.grade desc, sp.unit_id
+  ),
+  active_roles as (
+    select
+      ra.user_id,
+      coalesce(bool_or(ra.db_role = 'int_surveyor'), false) as has_surveyor_role,
+      coalesce(bool_or(ra.db_role = 'int_auditor'), false) as has_auditor_role,
+      coalesce(bool_or(ra.db_role in ('int_coordinator', 'int_manager', 'int_surveyor', 'int_auditor')), false) as has_ops_role
+    from iam.role_assignment ra
+    where ra.valid @> now()
+      and ra.revoked_at is null
+    group by ra.user_id
+  ),
+  active_quals as (
+    select
+      sq.user_id,
+      array_agg(distinct sq.qualification_code order by sq.qualification_code) as qual_codes,
+      coalesce(bool_or(qa.action_code = 'survey.report.release'), false) as has_survey_release,
+      coalesce(bool_or(qa.action_code = 'survey.report.countersign'), false) as has_survey_countersign,
+      coalesce(bool_or(qa.action_code = 'audit_trail.report.release'), false) as has_audit_release,
+      coalesce(bool_or(qa.action_code = 'plan.drawing.approve'), false) as has_plan_approve
+    from qual.staff_qualification sq
+    left join qual.qualification_action qa on qa.qualification_code = sq.qualification_code
+    where sq.revoked_at is null
+      and sq.valid @> now()
+    group by sq.user_id
+  ),
+  evaluated as (
+    select
+      u.id,
+      u.display_name,
+      ap.unit_id,
+      ap.unit_code,
+      ap.unit_name,
+      ap.job_title_code,
+      ap.job_title_label,
+      ap.job_family,
+      ap.grade,
+      case
+        when ap.unit_id = v_target_unit then 'station'
+        when v_parent_unit is not null and (ap.unit_parent_id = v_parent_unit or ap.unit_id = v_parent_unit) then 'region'
+        else 'other'
+      end as scope_tier,
+      case
+        when v_job.job_type in ('survey', 'newbuilding') then
+          (coalesce(ap.job_family, '') = 'survey' or coalesce(ar.has_surveyor_role, false))
+          and (
+            coalesce(ap.grade, 2) <= 1
+            or coalesce(aq.has_survey_release, false)
+            or coalesce(aq.has_survey_countersign, false)
+          )
+        when v_job.job_type = 'audit' then
+          (coalesce(ap.job_family, '') = 'audit' or coalesce(ar.has_auditor_role, false))
+          and coalesce(aq.has_audit_release, false)
+        when v_job.job_type = 'pac' then
+          (coalesce(ap.job_family, '') in ('plan', 'mts', 'survey') or coalesce(ar.has_surveyor_role, false))
+          and (coalesce(ap.grade, 2) <= 1 or coalesce(aq.has_plan_approve, false))
+        when v_job.job_type = 'mc_testing' then
+          (coalesce(ap.job_family, '') in ('survey', 'mts', 'plan') or coalesce(ar.has_surveyor_role, false))
+        when v_job.job_type = 'manual_support' then
+          (coalesce(ap.job_family, '') in ('office_admin', 'survey', 'audit', 'management', 'mts', 'plan') or coalesce(ar.has_ops_role, false))
+        else false
+      end as can_lead,
+      case
+        when v_req_created_by is not null and u.id = v_req_created_by then false
+        when v_job.job_type in ('survey', 'newbuilding') then
+          (coalesce(ap.job_family, '') = 'survey' or coalesce(ar.has_surveyor_role, false))
+          and (coalesce(aq.has_survey_countersign, false) or coalesce(aq.has_survey_release, false))
+        when v_job.job_type = 'audit' then
+          (coalesce(ap.job_family, '') = 'audit' or coalesce(ar.has_auditor_role, false))
+          and coalesce(aq.has_audit_release, false)
+        when v_job.job_type = 'pac' then
+          (coalesce(ap.job_family, '') in ('plan', 'mts', 'survey') or coalesce(ar.has_surveyor_role, false))
+          and coalesce(aq.has_plan_approve, false)
+        when v_job.job_type = 'mc_testing' then
+          (coalesce(ap.job_family, '') in ('survey', 'mts', 'plan') or coalesce(ar.has_surveyor_role, false))
+        when v_job.job_type = 'manual_support' then
+          (coalesce(ap.job_family, '') in ('office_admin', 'survey', 'audit', 'management', 'mts', 'plan') or coalesce(ar.has_ops_role, false))
+        else false
+      end as can_review,
+      coalesce(aq.has_survey_countersign, false) as has_countersign_qual,
+      case
+        when v_job.job_type = 'audit' then coalesce(aq.has_audit_release, false)
+        when v_job.job_type = 'pac' then coalesce(aq.has_plan_approve, false)
+        else coalesce(aq.has_survey_release, false)
+      end as has_release_qual,
+      coalesce(aq.qual_codes, '{}'::text[]) as qualifications
+    from iam.app_user u
+    left join active_pos ap on ap.user_id = u.id
+    left join active_roles ar on ar.user_id = u.id
+    left join active_quals aq on aq.user_id = u.id
+    where u.kind = 'internal'
+      and u.status = 'active'
+  )
+  select
+    e.id,
+    e.display_name,
+    e.unit_id,
+    e.unit_code,
+    e.unit_name,
+    e.job_title_code,
+    e.job_title_label,
+    e.job_family,
+    e.grade,
+    e.scope_tier,
+    e.can_lead,
+    e.can_review,
+    e.has_countersign_qual,
+    e.has_release_qual,
+    e.qualifications
+  from evaluated e
+  where e.can_lead or e.can_review
+  order by
+    case e.scope_tier when 'station' then 1 when 'region' then 2 else 3 end asc,
+    coalesce(e.grade, -1) desc,
+    e.display_name asc;
+end;
+$$;
+
 -- ADR-0029 §3.2: Triage-time dual assignment binding BOTH lead_user_id and reviewer_user_id.
 create function api.job_assign(
   p_job_id uuid,
@@ -368,12 +564,14 @@ begin
     raise exception 'creator_cannot_review' using errcode = '42501';
   end if;
 
-  -- Grade >= 3 reviewer required for Grade-1 junior leads
+  -- ADR-0029 §3.4 & ADR-0030: Enforce job-family, qualification, and senior-reviewer grade rules
   v_lead_grade := private.user_active_grade(p_lead_user_id);
   v_reviewer_grade := private.user_active_grade(p_reviewer_user_id);
   if v_lead_grade is not null and v_lead_grade <= 1 and coalesce(v_reviewer_grade, 0) < 3 then
     raise exception 'junior_lead_requires_senior_reviewer' using errcode = '42501';
   end if;
+  perform private.assert_job_assignee_eligible(v_job.job_type, p_lead_user_id, 'lead', v_lead_grade);
+  perform private.assert_job_assignee_eligible(v_job.job_type, p_reviewer_user_id, 'reviewer', v_lead_grade);
 
   perform private.set_change_context(p_reason, v_job.org_id);
 
@@ -460,6 +658,10 @@ begin
   if v_lead_grade is not null and v_lead_grade <= 1 and coalesce(v_reviewer_grade, 0) < 3 then
     raise exception 'junior_lead_requires_senior_reviewer' using errcode = '42501';
   end if;
+  perform private.assert_job_assignee_eligible(v_job.job_type, p_new_lead_user_id, 'lead', v_lead_grade);
+  if v_job.reviewer_user_id is not null then
+    perform private.assert_job_assignee_eligible(v_job.job_type, v_job.reviewer_user_id, 'reviewer', v_lead_grade);
+  end if;
 
   perform private.set_change_context(p_reason, v_job.org_id);
   delete from survey.job_participant where job_id = p_job_id and user_id = p_new_lead_user_id;
@@ -526,6 +728,7 @@ begin
   if v_lead_grade is not null and v_lead_grade <= 1 and coalesce(v_reviewer_grade, 0) < 3 then
     raise exception 'junior_lead_requires_senior_reviewer' using errcode = '42501';
   end if;
+  perform private.assert_job_assignee_eligible(v_job.job_type, p_new_reviewer_user_id, 'reviewer', v_lead_grade);
 
   perform private.set_change_context(p_reason, v_job.org_id);
 
@@ -757,12 +960,13 @@ begin
     perform private.assert_authority('survey.job.review');
   end if;
 
-  -- Re-verify reviewer grade at sign-off for Grade-1 junior leads
+  -- Re-verify reviewer grade and active qualification at sign-off (ADR-0029 §3.4)
   v_lead_grade := private.user_active_grade(v_job.lead_user_id);
   v_reviewer_grade := private.user_active_grade(private.uid());
   if v_lead_grade is not null and v_lead_grade <= 1 and coalesce(v_reviewer_grade, 0) < 3 then
     raise exception 'junior_lead_requires_senior_reviewer' using errcode = '42501';
   end if;
+  perform private.assert_job_assignee_eligible(v_job.job_type, private.uid(), 'reviewer', v_lead_grade);
 
   perform private.set_change_context(p_reason, v_job.org_id);
 
@@ -1214,6 +1418,10 @@ grant execute on function api.job_detail(uuid) to
 revoke all on function api.job_create(text, uuid, uuid, uuid, uuid, uuid, text, text, jsonb, text) from public;
 grant execute on function api.job_create(text, uuid, uuid, uuid, uuid, uuid, text, text, jsonb, text) to
   int_surveyor, int_auditor, int_coordinator, int_manager, int_sysadmin;
+
+revoke all on function api.job_assignable_staff(uuid) from public;
+grant execute on function api.job_assignable_staff(uuid) to
+  int_coordinator, int_manager, int_surveyor, int_auditor, int_sysadmin;
 
 revoke all on function api.job_assign(uuid, int, uuid, uuid, uuid[], text) from public;
 grant execute on function api.job_assign(uuid, int, uuid, uuid, uuid[], text) to

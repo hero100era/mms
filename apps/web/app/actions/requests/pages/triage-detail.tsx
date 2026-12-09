@@ -1,10 +1,12 @@
 import type { Handle } from 'remix/component'
 import { css } from 'remix/component'
+import type { JobAssignableStaffRow } from '@mms/pgrst-client'
 
 import { Document } from '../../document.tsx'
 import { TRIAGE_ROLES } from '../../roles.ts'
 import {
   alertBannerStyle,
+  badgeToneStyles,
   breadcrumbNavStyle,
   dataTableStyle,
   heroHeaderStyle,
@@ -102,10 +104,57 @@ const auditDescriptionStyle = css({ color: 'var(--muted)', fontSize: '0.9rem' })
 const actorIdSubStyle = css({ fontSize: '0.75rem', color: 'var(--muted)' })
 const dashMutedStyle = css({ color: 'var(--muted)' })
 const auditDetailCellStyle = css({ padding: '0.6rem 0.75rem', fontSize: '0.8rem', color: 'var(--muted)' })
+const jobCardStyle = css({
+  padding: '1rem 1.1rem',
+  borderRadius: '8px',
+  border: '1px solid var(--line)',
+  backgroundColor: 'var(--panel-subtle)',
+  marginBottom: '0.9rem',
+})
+const jobHeaderRowStyle = css({
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'space-between',
+  gap: '0.75rem',
+  flexWrap: 'wrap',
+  marginBottom: '0.5rem',
+})
+const jobMetaRowStyle = css({
+  display: 'flex',
+  flexWrap: 'wrap',
+  gap: '1rem',
+  fontSize: '0.88rem',
+  color: 'var(--muted)',
+  marginBottom: '0.75rem',
+})
+const assignFormGridStyle = css({
+  display: 'grid',
+  gridTemplateColumns: 'repeat(auto-fit, minmax(14rem, 1fr))',
+  gap: '0.75rem',
+  alignItems: 'end',
+  marginTop: '0.5rem',
+})
+
+function formatCandidateOption(c: JobAssignableStaffRow): string {
+  let parts: string[] = []
+  if (c.unit_code) parts.push(c.scope_tier === 'station' ? `${c.unit_code} (Station)` : c.scope_tier === 'region' ? `${c.unit_code} (Region)` : c.unit_code)
+  if (c.job_title_label) parts.push(c.job_title_label)
+  if (c.grade !== null) parts.push(`Grade ${c.grade}`)
+  if (c.has_countersign_qual) parts.push('Countersign')
+  else if (c.has_release_qual) parts.push('Qualified')
+  return parts.length > 0 ? `${c.display_name} — ${parts.join(' · ')}` : c.display_name
+}
+
+function requiredQualHint(jobType: string): string {
+  if (jobType === 'survey' || jobType === 'newbuilding') return 'survey.report.release / survey.report.countersign'
+  if (jobType === 'audit') return 'audit_trail.report.release'
+  if (jobType === 'pac') return 'plan.drawing.approve'
+  return 'active operational staff position'
+}
 
 export function TriageDetailPage(handle: Handle<TriageDetailProps>) {
   return () => {
-    let { csrf, role, request, versions = [], stations, auditEvents, jobs = [], staffOptions = [], message, error } = handle.props
+    let { csrf, role, request, versions = [], stations, auditEvents, jobs = [], assignableStaffByJob = {}, message, error } = handle.props
     let canTriage = (TRIAGE_ROLES as readonly string[]).includes(role)
     let isPending = request.status === 'submitted'
     let isReadOnly = !canTriage
@@ -343,57 +392,122 @@ export function TriageDetailPage(handle: Handle<TriageDetailProps>) {
             </div>
           ) : null}
 
+          {/* Spawned Operational Jobs & Dual Assignment (ADR-0029 / ADR-0030) */}
+          {jobs.length > 0 ? (
+            <section mix={panelCardStyle} aria-labelledby="spawned-jobs-heading">
+              <div mix={sectionHeaderRowStyle}>
+                <h2 id="spawned-jobs-heading" mix={sectionTitleStyle}>Spawned Operational Jobs &amp; Dual Assignment</h2>
+                <span mix={countPillStyle}>{jobs.length}</span>
+              </div>
+              <p mix={auditDescriptionStyle}>
+                Candidates are filtered by job stream, active staff qualifications (ADR-0030), and four-eyes reviewer eligibility (station staff listed first).
+              </p>
+              {jobs.map((job) => {
+                let candidates = assignableStaffByJob[job.id] ?? []
+                let leadCandidates = candidates.filter((c) => c.can_lead)
+                let reviewerCandidates = candidates.filter((c) => c.can_review)
+                let canDispatch = canTriage && (job.job_status === 'draft' || job.job_status === 'assigned')
+                let statusTone =
+                  job.job_status === 'draft'
+                    ? badgeToneStyles.warn
+                    : job.job_status === 'assigned' || job.job_status === 'executing'
+                      ? badgeToneStyles.info
+                      : badgeToneStyles.success
+
+                return (
+                  <div key={job.id} mix={jobCardStyle}>
+                    <div mix={jobHeaderRowStyle}>
+                      <div>
+                        <a href={routes.jobs.detail.href({ id: job.id })}>
+                          <strong>{job.job_type.toUpperCase()}</strong> — {job.description || job.id.slice(0, 8)}
+                        </a>
+                      </div>
+                      <div>
+                        <span mix={statusTone}>
+                          {job.job_status === 'draft' ? 'Awaiting Assignment' : job.job_status}
+                        </span>{' '}
+                        <a href={routes.jobs.detail.href({ id: job.id })}>Open Job &rarr;</a>
+                      </div>
+                    </div>
+
+                    <div mix={jobMetaRowStyle}>
+                      <span>
+                        <strong>Lead:</strong> {job.lead_user_name ?? 'Unassigned'}
+                      </span>
+                      <span>
+                        <strong>Designated Reviewer:</strong> {job.reviewer_user_name ?? 'Unassigned'}
+                      </span>
+                    </div>
+
+                    {canDispatch ? (
+                      leadCandidates.length > 0 && reviewerCandidates.length > 0 ? (
+                        <form method="post" action={routes.jobs.assign.href({ id: job.id })} mix={assignFormGridStyle}>
+                          <input type="hidden" name="_csrf" value={csrf} />
+                          <input type="hidden" name="row_version" value={String(job.row_version)} />
+                          <input type="hidden" name="return_to" value={routes.triage.detail.href({ id: request.id })} />
+                          <div>
+                            <label htmlFor={`lead-${job.id}`} mix={fieldLabelBoldStyle}>
+                              Lead Executor *
+                            </label>
+                            <select id={`lead-${job.id}`} name="lead_user_id" required mix={textInputStyle}>
+                              <option value="">— Select Qualified Lead —</option>
+                              {leadCandidates.map((u) => (
+                                <option key={u.id} value={u.id} selected={job.lead_user_id === u.id}>
+                                  {formatCandidateOption(u)}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div>
+                            <label htmlFor={`reviewer-${job.id}`} mix={fieldLabelBoldStyle}>
+                              Designated Reviewer *
+                            </label>
+                            <select id={`reviewer-${job.id}`} name="reviewer_user_id" required mix={textInputStyle}>
+                              <option value="">— Select Qualified Reviewer —</option>
+                              {reviewerCandidates.map((u) => (
+                                <option key={u.id} value={u.id} selected={job.reviewer_user_id === u.id}>
+                                  {formatCandidateOption(u)}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div>
+                            <label htmlFor={`reason-${job.id}`} mix={fieldLabelBoldStyle}>
+                              Dispatch Reason *
+                            </label>
+                            <input
+                              id={`reason-${job.id}`}
+                              type="text"
+                              name="reason"
+                              required
+                              defaultValue="Triage dual assignment"
+                              mix={textInputStyle}
+                            />
+                          </div>
+                          <div>
+                            <button type="submit" mix={acceptButtonStyle}>
+                              {job.job_status === 'assigned' ? 'Update Assignment' : 'Assign Lead & Reviewer'}
+                            </button>
+                          </div>
+                        </form>
+                      ) : (
+                        <p mix={mutedNoteStyle}>
+                          No qualified Lead and Reviewer pair available for this <code>{job.job_type}</code> job. Required qualification: <code>{requiredQualHint(job.job_type)}</code>.
+                        </p>
+                      )
+                    ) : null}
+                  </div>
+                )
+              })}
+            </section>
+          ) : null}
+
           {/* Reconstructable Operating History (Audit Trail) */}
           <section mix={panelCardStyle}>
             <h2 mix={sectionTitleStyle}>Reconstructable Operating History (audit_trail.*)</h2>
             <p mix={auditDescriptionStyle}>
               Statutory audit trail capturing all lifecycle transitions with actor authority snapshots (job title, grade, unit).
             </p>
-
-            {jobs.length > 0 ? (
-            <section mix={panelCardStyle}>
-              <div mix={sectionHeaderRowStyle}>
-                <h3 mix={sectionTitleStyle}>Spawned Operational Jobs &amp; Dual Assignment</h3>
-                <span mix={countPillStyle}>{jobs.length}</span>
-              </div>
-              {jobs.map((job) => (
-                <div key={job.id}>
-                  <p>
-                    <a href={routes.jobs.detail.href({ id: job.id })}>
-                      <strong>{job.job_type.toUpperCase()}</strong> — {job.description || job.id.slice(0, 8)}
-                    </a>{' '}
-                    ({job.job_status})
-                  </p>
-                  {(role === 'int_coordinator' || role === 'int_manager') &&
-                  (job.job_status === 'draft' || job.job_status === 'assigned') &&
-                  staffOptions.length > 0 ? (
-                    <form method="post" action={routes.jobs.assign.href({ id: job.id })}>
-                      <input type="hidden" name="_csrf" value={csrf} />
-                      <input type="hidden" name="row_version" value={String(job.row_version)} />
-                      <input type="hidden" name="reason" value="Triage dual assignment" />
-                      <select name="lead_user_id" required>
-                        <option value="">— Select Lead —</option>
-                        {staffOptions.map((u) => (
-                          <option key={u.id} value={u.id} selected={job.lead_user_id === u.id}>
-                            {u.display_name}
-                          </option>
-                        ))}
-                      </select>{' '}
-                      <select name="reviewer_user_id" required>
-                        <option value="">— Select Reviewer —</option>
-                        {staffOptions.map((u) => (
-                          <option key={u.id} value={u.id} selected={job.reviewer_user_id === u.id}>
-                            {u.display_name}
-                          </option>
-                        ))}
-                      </select>{' '}
-                      <button type="submit">Assign Lead &amp; Reviewer</button>
-                    </form>
-                  ) : null}
-                </div>
-              ))}
-            </section>
-          ) : null}
 
           {auditEvents && auditEvents.length > 0 ? (
               <div mix={tableRegionStyle}>

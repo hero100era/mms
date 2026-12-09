@@ -1,5 +1,5 @@
 import { createController } from 'remix/router'
-import type { PgrstClient } from '@mms/pgrst-client'
+import type { JobAssignableStaffRow, PgrstClient } from '@mms/pgrst-client'
 import type { AppContext } from '../../router.ts'
 import { routes } from '../../routes.ts'
 import { getCsrfToken } from 'remix/middleware/csrf'
@@ -17,6 +17,26 @@ import {
 } from '../validation.ts'
 import { loadSurveyDetail } from '../requests/loaders.ts'
 import { TRIAGE_ROLES } from '../roles.ts'
+
+async function loadAssignableStaffByJob(
+  client: PgrstClient,
+  role: string,
+  jobs: Array<{ id: string; job_status: string }> | undefined,
+): Promise<Record<string, JobAssignableStaffRow[]>> {
+  if (!jobs || jobs.length === 0 || !(TRIAGE_ROLES as readonly string[]).includes(role)) {
+    return {}
+  }
+  let entries = await Promise.all(
+    jobs.map(async (job) => {
+      if (job.job_status !== 'draft' && job.job_status !== 'assigned') {
+        return [job.id, [] as JobAssignableStaffRow[]] as const
+      }
+      let staff = await client.rpc('job_assignable_staff', { p_job_id: job.id }).catch(() => [])
+      return [job.id, Array.isArray(staff) ? staff : []] as const
+    }),
+  )
+  return Object.fromEntries(entries)
+}
 
 async function runTriageMutation(
   context: AppContext,
@@ -40,6 +60,7 @@ async function runTriageMutation(
     let errMsg = safeActionError(error, 'Triage action failed')
     let detail = await loadSurveyDetail(client, id, { includeStations: true, includeAudit: true })
     if (detail) {
+      let assignableStaffByJob = await loadAssignableStaffByJob(client, auth.activeRole, detail.jobs)
       return render(
         context,
         <TriageDetailPage
@@ -49,6 +70,8 @@ async function runTriageMutation(
           versions={detail.versions}
           stations={detail.stations}
           auditEvents={detail.auditEvents}
+          jobs={detail.jobs ?? []}
+          assignableStaffByJob={assignableStaffByJob}
           error={errMsg}
         />,
         { status: actionStatusFor(error) },
@@ -113,6 +136,7 @@ export default createController(routes.triage, {
       if (!detail) {
         return notFoundResponse(context, 'Survey request not found')
       }
+      let assignableStaffByJob = await loadAssignableStaffByJob(client, auth.activeRole, detail.jobs)
 
       return render(
         context,
@@ -123,6 +147,8 @@ export default createController(routes.triage, {
           versions={detail.versions}
           stations={detail.stations}
           auditEvents={detail.auditEvents}
+          jobs={detail.jobs ?? []}
+          assignableStaffByJob={assignableStaffByJob}
         />,
       )
     },

@@ -1,6 +1,7 @@
 import type {
   AuditEventRow,
   DocumentVersionRow,
+  JobAssignableStaffRow,
   JobType,
   OrganizationRow,
   OrgUnitRow,
@@ -23,7 +24,9 @@ export interface LinkedJobSummary {
   office_unit_id: string
   handling_unit_id: string | null
   lead_user_id: string | null
+  lead_user_name?: string | null
   reviewer_user_id: string | null
+  reviewer_user_name?: string | null
   description: string | null
   row_version: number
   created_at: string
@@ -127,6 +130,7 @@ export type TriageDetailProps = {
   auditEvents?: AuditEventItem[]
   jobs?: LinkedJobSummary[]
   staffOptions?: Array<{ id: string; display_name: string; job_title_code?: string | null }>
+  assignableStaffByJob?: Record<string, JobAssignableStaffRow[]>
   message?: string
   error?: string
 }

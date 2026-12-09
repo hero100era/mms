@@ -7,6 +7,8 @@ import type {
   JobParticipantRow,
   JobReviewRow,
   JobRow,
+  JobAssignableStaffRow,
+  SurveyLineRow,
   JobType,
 } from './views.ts'
 import type {
@@ -694,7 +696,7 @@ export interface ApiRpcs {
     result: {
       job: JobRow
       participants: JobParticipantRow[]
-      surveyLines: Array<Record<string, unknown>>
+      surveyLines: SurveyLineRow[]
       findingLines: Array<Record<string, unknown>>
       reviews: JobReviewRow[]
       attendanceRecords: AttendanceRecordRow[]
@@ -719,6 +721,12 @@ export interface ApiRpcs {
       p_reason?: string
     }
     result: string
+  }
+  job_assignable_staff: {
+    args: {
+      p_job_id: string
+    }
+    result: JobAssignableStaffRow[]
   }
   job_assign: {
     args: {

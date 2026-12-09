@@ -97,6 +97,9 @@ export function TriageQueuePage(handle: Handle<TriageQueueProps>) {
               </p>
             </div>
             <div mix={actionGroupStyle}>
+              <a href={routes.jobs.index.href()} mix={secondaryLinkButtonStyle}>
+                Operational Jobs
+              </a>
               <a href={routes.requests.index.href()} mix={secondaryLinkButtonStyle}>
                 Fleet View
               </a>
