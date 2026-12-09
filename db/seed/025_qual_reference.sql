@@ -72,3 +72,59 @@ select v.qual_code, c.id, v.is_refresher
   join qual.training_course c on c.code = v.course_code
 on conflict (qualification_code, course_id) do update
   set is_refresher = excluded.is_refresher;
+
+-- Phase 5: RO Code Appendix 2 Theoretical (T) and Practical (P) Training Modules
+insert into qual.training_module (
+  code, module_type, title, description, ro_code_ref, is_general, min_exam_score, min_practical_count
+) values
+  ('TM-GEN-RO', 'T', 'General RO Code, QMS & Impartiality', 'Mandatory onboarding module covering IMO RO Code Part 2, impartiality, ethics, survey procedures, and H&S', 'RO Code App. 2 §3.1', true, 80.00, 0),
+  ('TM-CLS-HULL', 'T', 'Classification Hull & Machinery Theory', 'Core hull structure, machinery, materials, and periodical class survey theory', 'RO Code App. 2 §3.2', false, 80.00, 0),
+  ('TM-CLS-ESP', 'T', 'Enhanced Survey Programme (ESP) Theory', 'Thickness measurement, close-up surveys, and structural evaluation for tankers and bulk carriers', 'RO Code App. 2 §3.2', false, 80.00, 0),
+  ('TM-STAT-SOLAS', 'T', 'SOLAS Statutory Survey Theory', 'SOLAS Safety Construction, Safety Equipment, Safety Radio, and Load Line statutory survey theory', 'RO Code App. 2 §3.2', false, 80.00, 0),
+  ('TM-STAT-MARPOL', 'T', 'MARPOL & Environmental Statutory Theory', 'MARPOL Annex I-VI, BWM, and AFS pollution prevention statutory survey theory', 'RO Code App. 2 §3.2', false, 80.00, 0),
+  ('PM-CLS-HULL', 'P', 'Classification Hull & Machinery Practical', 'Supervised on-board classification hull and machinery surveys witnessed by an L-level Tutor', 'RO Code App. 2 §3.3', false, 0.00, 2),
+  ('PM-CLS-ESP', 'P', 'Enhanced Survey Programme (ESP) Practical', 'Supervised ESP close-up and thickness measurement surveys on tankers/bulk carriers', 'RO Code App. 2 §3.3', false, 0.00, 2),
+  ('PM-STAT-SOLAS', 'P', 'SOLAS & Load Line Practical', 'Supervised statutory SOLAS (SC/SE/SR/PSS) and Load Line surveys witnessed by a Tutor', 'RO Code App. 2 §3.3', false, 0.00, 2),
+  ('PM-STAT-MARPOL', 'P', 'MARPOL & Environmental Practical', 'Supervised statutory MARPOL (IOPP/ISPP/IAPP/BWM/AFS) surveys witnessed by a Tutor', 'RO Code App. 2 §3.3', false, 0.00, 1)
+on conflict (code) do update set
+  module_type = excluded.module_type,
+  title = excluded.title,
+  description = excluded.description,
+  ro_code_ref = excluded.ro_code_ref,
+  is_general = excluded.is_general,
+  min_exam_score = excluded.min_exam_score,
+  min_practical_count = excluded.min_practical_count;
+
+insert into qual.module_course_map (module_code, course_code, is_mandatory) values
+  ('TM-GEN-RO', 'TRN-RO-CORE', true),
+  ('TM-CLS-HULL', 'TRN-RO-CORE', true),
+  ('TM-CLS-ESP', 'TRN-ESP-THEORY', true),
+  ('TM-STAT-SOLAS', 'TRN-SOLAS-THEORY', true),
+  ('TM-STAT-MARPOL', 'TRN-MARPOL-THEORY', true)
+on conflict (module_code, course_code) do update set
+  is_mandatory = excluded.is_mandatory;
+
+insert into qual.matrix_row_module_map (row_code, module_code, min_target_level)
+select v.row_code, v.module_code, 'Q'
+  from (values
+    ('GC', 'TM-CLS-HULL'), ('GC', 'PM-CLS-HULL'),
+    ('CS', 'TM-CLS-HULL'), ('CS', 'PM-CLS-HULL'),
+    ('BC', 'TM-CLS-HULL'), ('BC', 'TM-CLS-ESP'), ('BC', 'PM-CLS-ESP'),
+    ('OT', 'TM-CLS-HULL'), ('OT', 'TM-CLS-ESP'), ('OT', 'PM-CLS-ESP'),
+    ('CT', 'TM-CLS-HULL'), ('CT', 'TM-CLS-ESP'), ('CT', 'PM-CLS-ESP'),
+    ('LG', 'TM-CLS-HULL'), ('LG', 'PM-CLS-HULL'),
+    ('PS', 'TM-CLS-HULL'), ('PS', 'TM-STAT-SOLAS'), ('PS', 'PM-STAT-SOLAS'),
+    ('LL', 'TM-STAT-SOLAS'), ('LL', 'PM-STAT-SOLAS'),
+    ('SC', 'TM-STAT-SOLAS'), ('SC', 'PM-STAT-SOLAS'),
+    ('SE', 'TM-STAT-SOLAS'), ('SE', 'PM-STAT-SOLAS'),
+    ('SR', 'TM-STAT-SOLAS'), ('SR', 'PM-STAT-SOLAS'),
+    ('PSS', 'TM-STAT-SOLAS'), ('PSS', 'PM-STAT-SOLAS'),
+    ('IOPP', 'TM-STAT-MARPOL'), ('IOPP', 'PM-STAT-MARPOL'),
+    ('ISPP', 'TM-STAT-MARPOL'), ('ISPP', 'PM-STAT-MARPOL'),
+    ('IAPP', 'TM-STAT-MARPOL'), ('IAPP', 'PM-STAT-MARPOL'),
+    ('BWM', 'TM-STAT-MARPOL'), ('BWM', 'PM-STAT-MARPOL'),
+    ('AFS', 'TM-STAT-MARPOL'), ('AFS', 'PM-STAT-MARPOL')
+  ) as v(row_code, module_code)
+  join qual.matrix_row r on r.code = v.row_code
+  join qual.training_module m on m.code = v.module_code
+on conflict (row_code, module_code) do nothing;

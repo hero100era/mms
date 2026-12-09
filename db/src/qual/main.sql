@@ -231,17 +231,17 @@ alter table qual.staff_training_record enable row level security;
 
 create policy qualification_read on qual.qualification
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-                int_compliance, int_hr, int_finance, int_sysadmin
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 
 create policy qualification_action_read on qual.qualification_action
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-                int_compliance, int_hr, int_finance, int_sysadmin
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 
 create policy staff_qualification_self_read on qual.staff_qualification
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-                int_compliance, int_hr, int_finance, int_sysadmin
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (user_id = private.uid());
 
 create policy staff_qualification_report_read on qual.staff_qualification
@@ -249,22 +249,22 @@ create policy staff_qualification_report_read on qual.staff_qualification
   using (user_id in (select private.my_reports()));
 
 create policy staff_qualification_admin_read on qual.staff_qualification
-  for select to int_hr, int_compliance, int_sysadmin
+  for select to int_hr, int_training, int_compliance, int_sysadmin
   using (true);
 
 create policy training_course_read on qual.training_course
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-                int_compliance, int_hr, int_finance, int_sysadmin
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 
 create policy qualification_prerequisite_read on qual.qualification_prerequisite
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-                int_compliance, int_hr, int_finance, int_sysadmin
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 
 create policy staff_training_record_self_read on qual.staff_training_record
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-                int_compliance, int_hr, int_finance, int_sysadmin
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (user_id = private.uid());
 
 create policy staff_training_record_report_read on qual.staff_training_record
@@ -272,32 +272,32 @@ create policy staff_training_record_report_read on qual.staff_training_record
   using (user_id in (select private.my_reports()));
 
 create policy staff_training_record_admin_read on qual.staff_training_record
-  for select to int_hr, int_compliance, int_sysadmin
+  for select to int_hr, int_training, int_compliance, int_sysadmin
   using (true);
 
 grant select on qual.qualification to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 grant select on qual.qualification_action to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 grant select on qual.staff_qualification to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 grant select on qual.training_course to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 grant select on qual.qualification_prerequisite to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 grant select on qual.staff_training_record to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 -- Phase 3: Supervised practical training logbook linked to survey.job (RO Code App. 1 / IACS PR 7)
 create table qual.practical_training_log (
@@ -307,6 +307,8 @@ create table qual.practical_training_log (
   qualification_code text not null,
   matrix_row_code text,
   matrix_col_code text,
+  module_code text,
+  plan_id uuid,
   trainee_user_id uuid not null,
   mentor_user_id uuid not null,
   activity_date date not null,
@@ -455,7 +457,7 @@ alter table qual.flag_authorization enable row level security;
 
 create policy practical_training_log_self_read on qual.practical_training_log
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-                int_compliance, int_hr, int_finance, int_sysadmin
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (trainee_user_id = private.uid() or mentor_user_id = private.uid());
 
 create policy practical_training_log_report_read on qual.practical_training_log
@@ -463,12 +465,12 @@ create policy practical_training_log_report_read on qual.practical_training_log
   using (trainee_user_id in (select private.my_reports()));
 
 create policy practical_training_log_admin_read on qual.practical_training_log
-  for select to int_hr, int_compliance, int_sysadmin
+  for select to int_hr, int_training, int_compliance, int_sysadmin
   using (true);
 
 create policy activity_monitoring_self_read on qual.activity_monitoring_record
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-                int_compliance, int_hr, int_finance, int_sysadmin
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (monitored_user_id = private.uid() or monitor_user_id = private.uid());
 
 create policy activity_monitoring_report_read on qual.activity_monitoring_record
@@ -476,12 +478,12 @@ create policy activity_monitoring_report_read on qual.activity_monitoring_record
   using (monitored_user_id in (select private.my_reports()));
 
 create policy activity_monitoring_admin_read on qual.activity_monitoring_record
-  for select to int_hr, int_compliance, int_sysadmin
+  for select to int_hr, int_training, int_compliance, int_sysadmin
   using (true);
 
 create policy flag_authorization_self_read on qual.flag_authorization
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-                int_compliance, int_hr, int_finance, int_sysadmin
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (user_id = private.uid());
 
 create policy flag_authorization_report_read on qual.flag_authorization
@@ -489,20 +491,20 @@ create policy flag_authorization_report_read on qual.flag_authorization
   using (user_id in (select private.my_reports()));
 
 create policy flag_authorization_admin_read on qual.flag_authorization
-  for select to int_hr, int_compliance, int_sysadmin
+  for select to int_hr, int_training, int_compliance, int_sysadmin
   using (true);
 
 grant select on qual.practical_training_log to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 grant select on qual.activity_monitoring_record to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 grant select on qual.flag_authorization to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 -- ---------------------------------------------------------------------------
 -- Phase 5: Structured Surveyor Qualification Matrix (Class / Class Modules / Statutory)
@@ -585,6 +587,11 @@ create table qual.staff_matrix_entry (
   revoked_at timestamptz,
   revoked_by uuid,
   revoke_reason text,
+  suspension_reason_code text,
+  suspended_at timestamptz,
+  suspended_by uuid,
+  training_plan_id uuid,
+  remedial_case_id uuid,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   created_by uuid,
@@ -602,6 +609,12 @@ create table qual.staff_matrix_entry (
   constraint staff_matrix_entry_basis_ck check (
     basis_type in ('training_and_practical', 'grandfathered', 'prior_ro_transfer', 'compliance_override')
   ),
+  constraint staff_matrix_entry_susp_reason_ck check (
+    suspension_reason_code is null or suspension_reason_code in (
+      'monitoring_overdue', 'refresher_overdue', 'corrective_action', 'administrative', 'inactivity_lapse'
+    )
+  ),
+  constraint staff_matrix_entry_susp_by_fk foreign key (suspended_by) references iam.app_user (id),
   constraint staff_matrix_entry_granted_by_ck check (granted_by <> user_id),
   constraint staff_matrix_entry_grant_reason_ck check (length(trim(grant_reason)) >= 3),
   constraint staff_matrix_entry_revoked_by_ck check (revoked_by is null or revoked_by <> user_id),
@@ -685,22 +698,22 @@ alter table qual.staff_matrix_entry enable row level security;
 
 create policy matrix_row_read on qual.matrix_row
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-                int_compliance, int_hr, int_finance, int_sysadmin
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 
 create policy matrix_column_read on qual.matrix_column
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-                int_compliance, int_hr, int_finance, int_sysadmin
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 
 create policy matrix_cell_rule_read on qual.matrix_cell_rule
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-                int_compliance, int_hr, int_finance, int_sysadmin
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 
 create policy staff_matrix_entry_self_read on qual.staff_matrix_entry
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-                int_compliance, int_hr, int_finance, int_sysadmin
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (user_id = private.uid());
 
 create policy staff_matrix_entry_report_read on qual.staff_matrix_entry
@@ -708,21 +721,482 @@ create policy staff_matrix_entry_report_read on qual.staff_matrix_entry
   using (user_id in (select private.my_reports()));
 
 create policy staff_matrix_entry_admin_read on qual.staff_matrix_entry
-  for select to int_hr, int_compliance, int_sysadmin
+  for select to int_hr, int_training, int_compliance, int_sysadmin
   using (true);
 
 grant select on qual.matrix_row to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 grant select on qual.matrix_column to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 grant select on qual.matrix_cell_rule to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 grant select on qual.staff_matrix_entry to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
+
+-- =============================================================================
+-- Phase 5: RO Code Appendix 2 Training Plans, T/P Modules, Auto-Enrollment,
+--          2-Year Monitoring & 3-Month Grace Auto-Suspension, Remedial Cases
+-- =============================================================================
+
+-- Surveyor RO Code entry profile, exclusivity & Trainer/Tutor/Monitor designations
+create table qual.staff_competency_profile (
+  user_id uuid not null,
+  is_exclusive boolean not null default true,
+  academic_qualification text,
+  prior_maritime_years numeric(4,1),
+  prior_ro_name text,
+  entry_verified_at timestamptz,
+  entry_verified_by uuid,
+  is_authorized_trainer boolean not null default false,
+  is_authorized_tutor boolean not null default false,
+  is_authorized_monitor boolean not null default false,
+  monitoring_interval_months int not null default 24,
+  grace_period_months int not null default 3,
+  notes text,
+  created_at timestamptz not null default now(),
+  created_by uuid,
+  updated_at timestamptz not null default now(),
+  updated_by uuid,
+  row_version int not null default 1,
+  constraint staff_competency_profile_pk primary key (user_id),
+  constraint staff_competency_profile_user_fk foreign key (user_id) references iam.app_user (id) on delete cascade,
+  constraint staff_competency_profile_verified_by_fk foreign key (entry_verified_by) references iam.app_user (id),
+  constraint staff_competency_profile_created_by_fk foreign key (created_by) references iam.app_user (id),
+  constraint staff_competency_profile_updated_by_fk foreign key (updated_by) references iam.app_user (id),
+  constraint staff_competency_profile_four_eyes_ck check (entry_verified_by is null or entry_verified_by <> user_id),
+  constraint staff_competency_profile_mon_interval_ck check (monitoring_interval_months between 1 and 60),
+  constraint staff_competency_profile_grace_ck check (grace_period_months between 0 and 12)
+);
+
+-- RO Code Appendix 2 Theoretical (T) and Practical (P) training modules
+create table qual.training_module (
+  code text not null,
+  module_type text not null,
+  title text not null,
+  description text,
+  ro_code_ref text,
+  is_general boolean not null default false,
+  min_exam_score numeric(5,2) not null default 70.00,
+  min_practical_count int not null default 0,
+  active boolean not null default true,
+  created_at timestamptz not null default now(),
+  created_by uuid,
+  updated_at timestamptz not null default now(),
+  updated_by uuid,
+  row_version int not null default 1,
+  constraint training_module_pk primary key (code),
+  constraint training_module_type_ck check (module_type in ('T', 'P')),
+  constraint training_module_score_ck check (min_exam_score >= 0 and min_exam_score <= 100),
+  constraint training_module_practical_ck check (min_practical_count >= 0),
+  constraint training_module_created_by_fk foreign key (created_by) references iam.app_user (id),
+  constraint training_module_updated_by_fk foreign key (updated_by) references iam.app_user (id)
+);
+
+-- Mapping of Theoretical modules to constituent training courses
+create table qual.module_course_map (
+  module_code text not null,
+  course_code text not null,
+  is_mandatory boolean not null default true,
+  created_at timestamptz not null default now(),
+  created_by uuid,
+  constraint module_course_map_pk primary key (module_code, course_code),
+  constraint module_course_map_module_fk foreign key (module_code) references qual.training_module (code) on delete cascade,
+  constraint module_course_map_course_fk foreign key (course_code) references qual.training_course (code) on delete cascade,
+  constraint module_course_map_created_by_fk foreign key (created_by) references iam.app_user (id)
+);
+
+-- Mapping of Qualification Matrix rows to required T and P modules
+create table qual.matrix_row_module_map (
+  row_code text not null,
+  module_code text not null,
+  min_target_level text not null default 'Q',
+  created_at timestamptz not null default now(),
+  created_by uuid,
+  constraint matrix_row_module_map_pk primary key (row_code, module_code),
+  constraint matrix_row_module_map_row_fk foreign key (row_code) references qual.matrix_row (code) on delete cascade,
+  constraint matrix_row_module_map_module_fk foreign key (module_code) references qual.training_module (code) on delete cascade,
+  constraint matrix_row_module_map_level_ck check (min_target_level in ('T', 'Q', 'L')),
+  constraint matrix_row_module_map_created_by_fk foreign key (created_by) references iam.app_user (id)
+);
+
+-- Onboarding / Scope-Expansion Training Plan
+create table qual.training_plan (
+  id uuid not null default uuidv7(),
+  user_id uuid not null,
+  title text not null,
+  plan_kind text not null default 'onboarding',
+  status text not null default 'draft',
+  target_completion_date date,
+  assigned_tutor_id uuid,
+  prepared_by uuid not null,
+  approved_by uuid,
+  approved_at timestamptz,
+  completed_at timestamptz,
+  notes text,
+  created_at timestamptz not null default now(),
+  created_by uuid,
+  updated_at timestamptz not null default now(),
+  updated_by uuid,
+  row_version int not null default 1,
+  constraint training_plan_pk primary key (id),
+  constraint training_plan_user_fk foreign key (user_id) references iam.app_user (id),
+  constraint training_plan_tutor_fk foreign key (assigned_tutor_id) references iam.app_user (id),
+  constraint training_plan_prepared_by_fk foreign key (prepared_by) references iam.app_user (id),
+  constraint training_plan_approved_by_fk foreign key (approved_by) references iam.app_user (id),
+  constraint training_plan_created_by_fk foreign key (created_by) references iam.app_user (id),
+  constraint training_plan_updated_by_fk foreign key (updated_by) references iam.app_user (id),
+  constraint training_plan_kind_ck check (plan_kind in ('onboarding', 'scope_expansion', 'remedial', 'prior_ro_transfer')),
+  constraint training_plan_status_ck check (status in ('draft', 'active', 'completed', 'cancelled')),
+  constraint training_plan_tutor_four_eyes_ck check (assigned_tutor_id is null or assigned_tutor_id <> user_id),
+  constraint training_plan_approver_four_eyes_ck check (approved_by is null or approved_by <> user_id)
+);
+create index training_plan_user_ix on qual.training_plan (user_id, created_at desc);
+
+-- Intended qualification matrix targets inside a training plan
+create table qual.training_plan_target (
+  id uuid not null default uuidv7(),
+  plan_id uuid not null,
+  row_code text not null,
+  col_code text not null,
+  target_level text not null default 'Q',
+  status text not null default 'in_progress',
+  granted_at timestamptz,
+  granted_by uuid,
+  created_at timestamptz not null default now(),
+  created_by uuid,
+  updated_at timestamptz not null default now(),
+  updated_by uuid,
+  row_version int not null default 1,
+  constraint training_plan_target_pk primary key (id),
+  constraint training_plan_target_plan_fk foreign key (plan_id) references qual.training_plan (id) on delete cascade,
+  constraint training_plan_target_row_fk foreign key (row_code) references qual.matrix_row (code),
+  constraint training_plan_target_granted_by_fk foreign key (granted_by) references iam.app_user (id),
+  constraint training_plan_target_created_by_fk foreign key (created_by) references iam.app_user (id),
+  constraint training_plan_target_updated_by_fk foreign key (updated_by) references iam.app_user (id),
+  constraint training_plan_target_level_ck check (target_level in ('T', 'Q', 'L')),
+  constraint training_plan_target_status_ck check (status in ('in_progress', 'ready_for_grant', 'granted')),
+  constraint training_plan_target_uq unique (plan_id, row_code, col_code)
+);
+create index training_plan_target_plan_ix on qual.training_plan_target (plan_id);
+
+-- Surveyor module enrollment with Trainer T-module examination & Tutor P-module confirmation
+create table qual.staff_module_enrollment (
+  id uuid not null default uuidv7(),
+  plan_id uuid,
+  user_id uuid not null,
+  module_code text not null,
+  status text not null default 'enrolled',
+  exam_date date,
+  exam_score numeric(5,2),
+  exam_method text,
+  examined_by uuid,
+  examined_at timestamptz,
+  exam_remarks text,
+  tutor_confirmed_by uuid,
+  tutor_confirmed_at timestamptz,
+  tutor_remarks text,
+  exemption_reason text,
+  created_at timestamptz not null default now(),
+  created_by uuid,
+  updated_at timestamptz not null default now(),
+  updated_by uuid,
+  row_version int not null default 1,
+  constraint staff_module_enrollment_pk primary key (id),
+  constraint staff_module_enrollment_plan_fk foreign key (plan_id) references qual.training_plan (id) on delete set null,
+  constraint staff_module_enrollment_user_fk foreign key (user_id) references iam.app_user (id),
+  constraint staff_module_enrollment_module_fk foreign key (module_code) references qual.training_module (code),
+  constraint staff_module_enrollment_exam_by_fk foreign key (examined_by) references iam.app_user (id),
+  constraint staff_module_enrollment_tutor_by_fk foreign key (tutor_confirmed_by) references iam.app_user (id),
+  constraint staff_module_enrollment_created_by_fk foreign key (created_by) references iam.app_user (id),
+  constraint staff_module_enrollment_updated_by_fk foreign key (updated_by) references iam.app_user (id),
+  constraint staff_module_enrollment_status_ck check (
+    status in ('enrolled', 'in_progress', 'examined_passed', 'tutor_confirmed', 'exempted_prior_ro', 'failed')
+  ),
+  constraint staff_module_enrollment_exam_method_ck check (
+    exam_method is null or exam_method in ('written', 'oral', 'case_study', 'practical_demo')
+  ),
+  constraint staff_module_enrollment_exam_four_eyes_ck check (examined_by is null or examined_by <> user_id),
+  constraint staff_module_enrollment_tutor_four_eyes_ck check (tutor_confirmed_by is null or tutor_confirmed_by <> user_id)
+);
+create unique index staff_module_enrollment_plan_uq
+  on qual.staff_module_enrollment (plan_id, user_id, module_code)
+  where plan_id is not null;
+create index staff_module_enrollment_user_ix on qual.staff_module_enrollment (user_id, status);
+
+-- Corrective action / remedial suspension cases opened by HO Training or HO Compliance
+create table qual.remedial_case (
+  id uuid not null default uuidv7(),
+  user_id uuid not null,
+  source_type text not null,
+  job_id uuid,
+  affected_row_codes text[] not null default '{}',
+  suspend_immediately boolean not null default true,
+  status text not null default 'open',
+  opened_by uuid not null,
+  opened_by_role text not null,
+  reason text not null,
+  probation_monitoring_months int not null default 6,
+  closed_by uuid,
+  closed_at timestamptz,
+  closure_notes text,
+  created_at timestamptz not null default now(),
+  created_by uuid,
+  updated_at timestamptz not null default now(),
+  updated_by uuid,
+  row_version int not null default 1,
+  constraint remedial_case_pk primary key (id),
+  constraint remedial_case_user_fk foreign key (user_id) references iam.app_user (id),
+  constraint remedial_case_job_fk foreign key (job_id) references survey.job (id) on delete set null,
+  constraint remedial_case_opened_by_fk foreign key (opened_by) references iam.app_user (id),
+  constraint remedial_case_closed_by_fk foreign key (closed_by) references iam.app_user (id),
+  constraint remedial_case_created_by_fk foreign key (created_by) references iam.app_user (id),
+  constraint remedial_case_updated_by_fk foreign key (updated_by) references iam.app_user (id),
+  constraint remedial_case_four_eyes_ck check (opened_by <> user_id),
+  constraint remedial_case_close_four_eyes_ck check (closed_by is null or closed_by <> user_id),
+  constraint remedial_case_source_ck check (
+    source_type in (
+      'unqualified_survey', 'psc_detention', 'flag_complaint',
+      'monitoring_unsatisfactory', 'internal_audit', 'monitoring_overdue', 'refresher_overdue'
+    )
+  ),
+  constraint remedial_case_status_ck check (status in ('open', 'ready_for_reinstatement', 'closed')),
+  constraint remedial_case_probation_ck check (probation_monitoring_months between 1 and 24),
+  constraint remedial_case_reason_ck check (length(trim(reason)) >= 5)
+);
+create index remedial_case_user_ix on qual.remedial_case (user_id, status);
+
+-- Mandatory remedial conditions required before a corrective suspension can be lifted
+create table qual.remedial_requirement (
+  id uuid not null default uuidv7(),
+  case_id uuid not null,
+  requirement_type text not null,
+  course_code text,
+  required_count int not null default 1,
+  description text not null,
+  status text not null default 'pending',
+  completed_at timestamptz,
+  verified_by uuid,
+  verification_notes text,
+  created_at timestamptz not null default now(),
+  created_by uuid,
+  updated_at timestamptz not null default now(),
+  updated_by uuid,
+  row_version int not null default 1,
+  constraint remedial_requirement_pk primary key (id),
+  constraint remedial_requirement_case_fk foreign key (case_id) references qual.remedial_case (id) on delete cascade,
+  constraint remedial_requirement_course_fk foreign key (course_code) references qual.training_course (code),
+  constraint remedial_requirement_verified_by_fk foreign key (verified_by) references iam.app_user (id),
+  constraint remedial_requirement_created_by_fk foreign key (created_by) references iam.app_user (id),
+  constraint remedial_requirement_updated_by_fk foreign key (updated_by) references iam.app_user (id),
+  constraint remedial_requirement_type_ck check (requirement_type in ('course', 'supervised_survey', 're_monitoring')),
+  constraint remedial_requirement_status_ck check (status in ('pending', 'completed')),
+  constraint remedial_requirement_count_ck check (required_count >= 1)
+);
+create index remedial_requirement_case_ix on qual.remedial_requirement (case_id, status);
+
+-- Staff course enrollments (from training plans, refreshers, regulatory updates, or remedial cases)
+create table qual.staff_course_enrollment (
+  id uuid not null default uuidv7(),
+  user_id uuid not null,
+  course_code text not null,
+  plan_id uuid,
+  module_code text,
+  remedial_case_id uuid,
+  enrollment_reason text not null default 'training_plan',
+  affected_row_codes text[] not null default '{}',
+  due_date date,
+  grace_until date,
+  status text not null default 'enrolled',
+  completed_record_id uuid,
+  completed_at timestamptz,
+  enrolled_by uuid not null,
+  created_at timestamptz not null default now(),
+  created_by uuid,
+  updated_at timestamptz not null default now(),
+  updated_by uuid,
+  row_version int not null default 1,
+  constraint staff_course_enrollment_pk primary key (id),
+  constraint staff_course_enrollment_user_fk foreign key (user_id) references iam.app_user (id),
+  constraint staff_course_enrollment_course_fk foreign key (course_code) references qual.training_course (code),
+  constraint staff_course_enrollment_plan_fk foreign key (plan_id) references qual.training_plan (id) on delete set null,
+  constraint staff_course_enrollment_module_fk foreign key (module_code) references qual.training_module (code) on delete set null,
+  constraint staff_course_enrollment_remedial_fk foreign key (remedial_case_id) references qual.remedial_case (id) on delete set null,
+  constraint staff_course_enrollment_record_fk foreign key (completed_record_id) references qual.staff_training_record (id) on delete set null,
+  constraint staff_course_enrollment_enrolled_by_fk foreign key (enrolled_by) references iam.app_user (id),
+  constraint staff_course_enrollment_created_by_fk foreign key (created_by) references iam.app_user (id),
+  constraint staff_course_enrollment_updated_by_fk foreign key (updated_by) references iam.app_user (id),
+  constraint staff_course_enrollment_reason_ck check (
+    enrollment_reason in ('training_plan', 'refresher', 'regulatory_update', 'remedial')
+  ),
+  constraint staff_course_enrollment_status_ck check (
+    status in ('enrolled', 'completed', 'overdue', 'waived')
+  )
+);
+create index staff_course_enrollment_user_ix on qual.staff_course_enrollment (user_id, status);
+create index staff_course_enrollment_due_ix on qual.staff_course_enrollment (grace_until) where status in ('enrolled', 'overdue');
+
+-- Deferred FKs from existing tables to new Phase 5 tables
+alter table qual.practical_training_log
+  add constraint practical_training_log_module_fk foreign key (module_code) references qual.training_module (code) on delete set null,
+  add constraint practical_training_log_plan_fk foreign key (plan_id) references qual.training_plan (id) on delete set null;
+
+alter table qual.staff_matrix_entry
+  add constraint staff_matrix_entry_plan_fk foreign key (training_plan_id) references qual.training_plan (id) on delete set null,
+  add constraint staff_matrix_entry_remedial_fk foreign key (remedial_case_id) references qual.remedial_case (id) on delete set null;
+
+-- Stamp & audit capture triggers
+create trigger staff_competency_profile_stamp before insert or update on qual.staff_competency_profile for each row execute function private.stamp();
+create trigger staff_competency_profile_audit_capture after insert or update or delete on qual.staff_competency_profile for each row execute function private.audit_capture();
+
+create trigger training_module_stamp before insert or update on qual.training_module for each row execute function private.stamp();
+create trigger training_module_audit_capture after insert or update or delete on qual.training_module for each row execute function private.audit_capture();
+
+create trigger training_plan_stamp before insert or update on qual.training_plan for each row execute function private.stamp();
+create trigger training_plan_audit_capture after insert or update or delete on qual.training_plan for each row execute function private.audit_capture();
+
+create trigger training_plan_target_stamp before insert or update on qual.training_plan_target for each row execute function private.stamp();
+create trigger training_plan_target_audit_capture after insert or update or delete on qual.training_plan_target for each row execute function private.audit_capture();
+
+create trigger staff_module_enrollment_stamp before insert or update on qual.staff_module_enrollment for each row execute function private.stamp();
+create trigger staff_module_enrollment_audit_capture after insert or update or delete on qual.staff_module_enrollment for each row execute function private.audit_capture();
+
+create trigger staff_course_enrollment_stamp before insert or update on qual.staff_course_enrollment for each row execute function private.stamp();
+create trigger staff_course_enrollment_audit_capture after insert or update or delete on qual.staff_course_enrollment for each row execute function private.audit_capture();
+
+create trigger remedial_case_stamp before insert or update on qual.remedial_case for each row execute function private.stamp();
+create trigger remedial_case_audit_capture after insert or update or delete on qual.remedial_case for each row execute function private.audit_capture();
+
+create trigger remedial_requirement_stamp before insert or update on qual.remedial_requirement for each row execute function private.stamp();
+create trigger remedial_requirement_audit_capture after insert or update or delete on qual.remedial_requirement for each row execute function private.audit_capture();
+
+-- RLS & Grants for Phase 5 tables
+alter table qual.staff_competency_profile enable row level security;
+alter table qual.training_module enable row level security;
+alter table qual.module_course_map enable row level security;
+alter table qual.matrix_row_module_map enable row level security;
+alter table qual.training_plan enable row level security;
+alter table qual.training_plan_target enable row level security;
+alter table qual.staff_module_enrollment enable row level security;
+alter table qual.staff_course_enrollment enable row level security;
+alter table qual.remedial_case enable row level security;
+alter table qual.remedial_requirement enable row level security;
+
+create policy training_module_read on qual.training_module
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin using (true);
+create policy module_course_map_read on qual.module_course_map
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin using (true);
+create policy matrix_row_module_map_read on qual.matrix_row_module_map
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin using (true);
+
+create policy staff_competency_profile_self_read on qual.staff_competency_profile
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (user_id = private.uid());
+create policy staff_competency_profile_report_read on qual.staff_competency_profile
+  for select to int_manager using (user_id in (select private.my_reports()));
+create policy staff_competency_profile_admin_read on qual.staff_competency_profile
+  for select to int_hr, int_training, int_compliance, int_sysadmin using (true);
+
+create policy training_plan_self_read on qual.training_plan
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (user_id = private.uid() or assigned_tutor_id = private.uid());
+create policy training_plan_report_read on qual.training_plan
+  for select to int_manager using (user_id in (select private.my_reports()));
+create policy training_plan_admin_read on qual.training_plan
+  for select to int_hr, int_training, int_compliance, int_sysadmin using (true);
+
+create policy training_plan_target_read on qual.training_plan_target
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (exists (select 1 from qual.training_plan tp where tp.id = plan_id));
+
+create policy staff_module_enrollment_self_read on qual.staff_module_enrollment
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (user_id = private.uid() or examined_by = private.uid() or tutor_confirmed_by = private.uid());
+create policy staff_module_enrollment_report_read on qual.staff_module_enrollment
+  for select to int_manager using (user_id in (select private.my_reports()));
+create policy staff_module_enrollment_admin_read on qual.staff_module_enrollment
+  for select to int_hr, int_training, int_compliance, int_sysadmin using (true);
+
+create policy staff_course_enrollment_self_read on qual.staff_course_enrollment
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (user_id = private.uid());
+create policy staff_course_enrollment_report_read on qual.staff_course_enrollment
+  for select to int_manager using (user_id in (select private.my_reports()));
+create policy staff_course_enrollment_admin_read on qual.staff_course_enrollment
+  for select to int_hr, int_training, int_compliance, int_sysadmin using (true);
+
+create policy remedial_case_self_read on qual.remedial_case
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (user_id = private.uid());
+create policy remedial_case_report_read on qual.remedial_case
+  for select to int_manager using (user_id in (select private.my_reports()));
+create policy remedial_case_admin_read on qual.remedial_case
+  for select to int_hr, int_training, int_compliance, int_sysadmin using (true);
+
+create policy remedial_requirement_read on qual.remedial_requirement
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (exists (select 1 from qual.remedial_case rc where rc.id = case_id));
+
+grant select on
+  qual.staff_competency_profile,
+  qual.training_module,
+  qual.module_course_map,
+  qual.matrix_row_module_map,
+  qual.training_plan,
+  qual.training_plan_target,
+  qual.staff_module_enrollment,
+  qual.staff_course_enrollment,
+  qual.remedial_case,
+  qual.remedial_requirement
+to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+   int_compliance, int_hr, int_training, int_finance, int_sysadmin;
+
+create function qual.refresh_training_plan_targets(p_plan_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if p_plan_id is null then
+    return;
+  end if;
+
+  update qual.training_plan_target t
+     set status = 'ready_for_grant'
+   where t.plan_id = p_plan_id
+     and t.status = 'in_progress'
+     and not exists (
+       select 1
+         from qual.staff_module_enrollment e
+         join qual.training_module m on m.code = e.module_code
+        where e.plan_id = p_plan_id
+          and (
+            m.is_general
+            or exists (
+              select 1 from qual.matrix_row_module_map mm
+               where mm.row_code = t.row_code
+                 and mm.module_code = e.module_code
+            )
+          )
+          and e.status not in ('examined_passed', 'tutor_confirmed', 'exempted_prior_ro')
+     );
+end;
+$$;
+revoke all on function qual.refresh_training_plan_targets(uuid) from public;

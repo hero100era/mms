@@ -68,7 +68,7 @@ alter table survey.survey_request enable row level security;
 
 create policy survey_request_staff_read on survey.survey_request
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-                int_compliance, int_hr, int_finance, int_sysadmin
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (office_unit_id = any (private.my_handling_offices()));
 
 create policy survey_request_ext_read on survey.survey_request
@@ -77,7 +77,7 @@ create policy survey_request_ext_read on survey.survey_request
 
 grant select on survey.survey_request to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 -- ---------------------------------------------------------------------------
 -- Survey request scope bundling (adapted from iclass survey_request_cart)
@@ -540,7 +540,7 @@ alter table survey.billing_milestone enable row level security;
 
 create policy survey_request_item_staff_read on survey.survey_request_item
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-                int_compliance, int_hr, int_finance, int_sysadmin
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (exists (
     select 1 from survey.survey_request sr
     where sr.id = survey.survey_request_item.survey_request_id
@@ -557,7 +557,7 @@ create policy survey_request_item_ext_read on survey.survey_request_item
 
 create policy job_staff_read on survey.job
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-                int_compliance, int_hr, int_finance, int_sysadmin
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (
     office_unit_id = any (private.my_handling_offices())
     or (handling_unit_id is not null and handling_unit_id = any (private.my_handling_offices()))
@@ -578,7 +578,7 @@ create policy job_ext_read on survey.job
 
 create policy job_participant_staff_read on survey.job_participant
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-                int_compliance, int_hr, int_finance, int_sysadmin
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (exists (
     select 1 from survey.job j
     where j.id = survey.job_participant.job_id
@@ -587,7 +587,7 @@ create policy job_participant_staff_read on survey.job_participant
 
 create policy certificate_line_staff_read on survey.certificate_line
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-                int_compliance, int_hr, int_finance, int_sysadmin
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (exists (
     select 1 from survey.job j
     where j.id = survey.certificate_line.job_id
@@ -596,7 +596,7 @@ create policy certificate_line_staff_read on survey.certificate_line
 
 create policy survey_line_staff_read on survey.survey_line
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-                int_compliance, int_hr, int_finance, int_sysadmin
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (exists (
     select 1 from survey.job j
     where j.id = survey.survey_line.job_id
@@ -605,7 +605,7 @@ create policy survey_line_staff_read on survey.survey_line
 
 create policy checklist_entry_staff_read on survey.checklist_entry
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-                int_compliance, int_hr, int_finance, int_sysadmin
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (exists (
     select 1 from survey.job j
     where j.id = survey.checklist_entry.job_id
@@ -614,7 +614,7 @@ create policy checklist_entry_staff_read on survey.checklist_entry
 
 create policy checklist_entry_particular_staff_read on survey.checklist_entry_particular
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-                int_compliance, int_hr, int_finance, int_sysadmin
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (exists (
     select 1
     from survey.checklist_entry ce
@@ -625,7 +625,7 @@ create policy checklist_entry_particular_staff_read on survey.checklist_entry_pa
 
 create policy finding_line_staff_read on survey.finding_line
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-                int_compliance, int_hr, int_finance, int_sysadmin
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (exists (
     select 1 from survey.job j
     where j.id = survey.finding_line.job_id
@@ -644,39 +644,39 @@ create policy finding_line_ext_read on survey.finding_line
 
 grant select on survey.survey_request_item to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 grant select on survey.job to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 grant select on survey.job_participant to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 grant select on survey.certificate_line to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 grant select on survey.survey_line to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 grant select on survey.checklist_entry to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 grant select on survey.checklist_entry_particular to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 grant select on survey.finding_line to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 create policy job_review_staff_read on survey.job_review
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-                int_compliance, int_hr, int_finance, int_sysadmin
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (exists (
     select 1 from survey.job j
     where j.id = survey.job_review.job_id
@@ -688,7 +688,7 @@ create policy job_review_staff_read on survey.job_review
 
 create policy attendance_record_staff_read on survey.attendance_record
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-                int_compliance, int_hr, int_finance, int_sysadmin
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (exists (
     select 1 from survey.job j
     where j.id = survey.attendance_record.job_id
@@ -700,7 +700,7 @@ create policy attendance_record_staff_read on survey.attendance_record
 
 create policy billing_milestone_staff_read on survey.billing_milestone
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-                int_compliance, int_hr, int_finance, int_sysadmin
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (exists (
     select 1 from survey.job j
     where j.id = survey.billing_milestone.job_id
@@ -712,12 +712,12 @@ create policy billing_milestone_staff_read on survey.billing_milestone
 
 grant select on survey.job_review to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 grant select on survey.attendance_record to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 grant select on survey.billing_milestone to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;

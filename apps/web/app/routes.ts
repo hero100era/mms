@@ -143,6 +143,12 @@ export const routes = route({
       reminders: post('/admin/qualifications/reminders'),
       saveMatrix: post('/admin/qualifications/matrix/save'),
       upsertMatrixRow: post('/admin/qualifications/matrix/rows'),
+      profileSave: post('/admin/qualifications/profile'),
+      batchEnroll: post('/admin/qualifications/enroll-batch'),
+      complianceSweep: post('/admin/qualifications/compliance-sweep'),
+      remedialOpen: post('/admin/qualifications/remedial/open'),
+      remedialRequirementComplete: post('/admin/qualifications/remedial/requirement-complete'),
+      remedialReinstate: post('/admin/qualifications/remedial/reinstate'),
     },
   },
 
@@ -154,6 +160,10 @@ export const routes = route({
     courseUpsert: post('/training/courses/upsert'),
     practicalSignOff: post('/training/practical/sign-off'),
     monitoringCreate: post('/training/monitoring/create'),
+    planCreate: post('/training/plans/create'),
+    moduleExamine: post('/training/plans/examine'),
+    moduleTutorConfirm: post('/training/plans/tutor-confirm'),
+    planGrantTarget: post('/training/plans/grant-target'),
     dossier: get('/training/dossier/:userId'),
   },
 

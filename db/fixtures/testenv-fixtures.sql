@@ -155,7 +155,8 @@ values
   ('00000000-0000-4000-8000-000000000112', 'internal', 'Test Finance Officer', 'finance.test@test.mms.local', now(), 'active', '00000000-0000-4000-a000-000000000001', '00000000-0000-4000-b000-000000000112'),
   ('00000000-0000-4000-8000-000000000113', 'internal', 'Test Sysadmin', 'sysadmin.test@test.mms.local', now(), 'active', '00000000-0000-4000-a000-000000000001', '00000000-0000-4000-b000-000000000113'),
   ('00000000-0000-4000-8000-000000000114', 'internal', 'Expired Qualification Surveyor', 'surveyor.expired@test.mms.local', now(), 'active', '00000000-0000-4000-a000-000000000001', '00000000-0000-4000-b000-000000000114'),
-  ('00000000-0000-4000-8000-000000000115', 'internal', 'Test Break Glass', 'breakglass.test@test.mms.local', now(), 'active', '00000000-0000-4000-a000-000000000001', '00000000-0000-4000-b000-000000000115')
+  ('00000000-0000-4000-8000-000000000115', 'internal', 'Test Break Glass', 'breakglass.test@test.mms.local', now(), 'active', '00000000-0000-4000-a000-000000000001', '00000000-0000-4000-b000-000000000115'),
+  ('00000000-0000-4000-8000-000000000116', 'internal', 'Test HO Training Officer', 'training.ho@test.mms.local', now(), 'active', '00000000-0000-4000-a000-000000000001', '00000000-0000-4000-b000-000000000116')
 on conflict (id) do update set
   display_name = excluded.display_name,
   status = 'active',
@@ -270,6 +271,14 @@ begin
   on conflict do nothing;
   insert into iam.role_assignment (user_id, user_kind, db_role, scope_type, source, valid, granted_by, grant_reason)
   values ('00000000-0000-4000-8000-000000000111', 'internal', 'int_hr', 'global', 'manual', tstzrange(now() - interval '1 year', null), v_admin_id, 'test fixture')
+  on conflict do nothing;
+
+  -- training.ho
+  insert into iam.staff_position (user_id, user_kind, job_title_code, job_family, unit_id, valid, set_by, reason)
+  values ('00000000-0000-4000-8000-000000000116', 'internal', 'senior_hr', 'hr', v_ho_hr_id, tstzrange(now() - interval '1 year', null), v_admin_id, 'test fixture')
+  on conflict do nothing;
+  insert into iam.role_assignment (user_id, user_kind, db_role, scope_type, source, valid, granted_by, grant_reason)
+  values ('00000000-0000-4000-8000-000000000116', 'internal', 'int_training', 'global', 'manual', tstzrange(now() - interval '1 year', null), v_admin_id, 'test fixture')
   on conflict do nothing;
 
   -- finance.test

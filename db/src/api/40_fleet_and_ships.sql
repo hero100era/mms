@@ -338,7 +338,7 @@ $$;
 
 grant execute on function api.ship_detail(uuid) to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 revoke execute on function api.ship_detail(uuid) from public;
 
@@ -387,22 +387,22 @@ select code, name
 
 grant select on api.flags to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 grant select on api.vessel_types_iacs to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 grant select on api.vessel_types_mms to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 grant select on api.ship_statuses to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 grant select on api.administration_types to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 grant select on api.class_statuses to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 create function api.ship_create(
   p_imo_number text,

@@ -62,28 +62,28 @@ select code, name
 
 grant select on api.certificate_types to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 grant select on api.classification_societies to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 grant select on api.certificate_statuses to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 grant select on api.certificate_validity_types to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 grant select on api.certificate_categories to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 grant select on api.certificate_internal_categories to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 grant select on api.survey_audit_catalog to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 grant select on api.survey_audit_statuses to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 create function api.ship_certificate_create(
   p_ship_id uuid,

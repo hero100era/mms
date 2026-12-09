@@ -5,7 +5,7 @@ set search_path = extensions, public;
 -- sign-off actions. The full sign-off workflow is not in this card; this file
 -- proves the enforcement exists and behaves at the authority boundary, which is the
 -- only thing H-14 claims.
-select plan(35);
+select plan(48);
 
 \i db/fixtures/org.sql
 
@@ -426,6 +426,209 @@ select is(
   (select count(*)::int from qual.matrix_cell_rule where row_code = 'ISM'),
   4,
   'extensible matrix row auto-populates cell rules for all section columns'
+);
+
+
+-- =============================================================================
+-- Phase 5 pgTAP tests: int_training, Onboarding Training Plans, T/P Sign-Offs,
+-- 3-Month Grace / 2-Year Monitoring Compliance Sweep, and Remedial Cases
+-- =============================================================================
+
+reset role;
+-- Add HO Training Officer test user (a6000000-0000-0000-0000-000000000006)
+insert into iam.app_user (id, kind, display_name, email, entra_tenant_id, entra_object_id, status)
+values ('a6000000-0000-0000-0000-000000000006', 'internal', 'Tina Training', 'tina.training@test.local', '11111111-1111-1111-1111-111111111111', 'a6000000-6666-6666-6666-666666666666', 'active')
+on conflict (id) do nothing;
+
+insert into iam.role_assignment (user_id, user_kind, db_role, scope_type, source, granted_by, grant_reason)
+values ('a6000000-0000-0000-0000-000000000006', 'internal', 'int_training', 'global', 'manual', 'a6000000-0000-0000-0000-000000000005', 'test bootstrap')
+on conflict do nothing;
+
+-- 36. int_training creates onboarding training plan and auto-enrolls T & P modules + courses
+set role int_training;
+select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000006', 'role', 'int_training')::text, true);
+
+select ok(
+  ((api.training_plan_create(
+    'a6000000-0000-0000-0000-000000000001',
+    'MARPOL Onboarding Plan',
+    'onboarding',
+    '[{"row_code":"IOPP","col_code":"ANNUAL","target_level":"Q"}]'::jsonb,
+    (current_date + 90),
+    'a6000000-0000-0000-0000-000000000002',
+    'Phase 5 test onboarding plan'
+  ))->>'enrolled_modules')::int >= 3,
+  'int_training creates onboarding plan and auto-enrolls general + domain T and P modules'
+);
+
+-- 37. T-module examination blocks passing before linked mandatory course is completed
+select throws_ok(
+  $$
+    select api.training_module_examine(
+      (select id from qual.staff_module_enrollment where user_id = 'a6000000-0000-0000-0000-000000000001' and module_code = 'TM-STAT-MARPOL' limit 1),
+      current_date, 90, 'written', true, 'Attempt before course completion'
+    )
+  $$,
+  '22023',
+  null,
+  'T-module examination blocks passing when mandatory linked course is incomplete'
+);
+
+-- Mark linked plan courses completed (simulating verified theoretical records)
+reset role;
+update qual.staff_course_enrollment
+   set status = 'completed', completed_at = now()
+ where user_id = 'a6000000-0000-0000-0000-000000000001'
+   and enrollment_reason = 'training_plan';
+
+-- 38. Trainer examines T-modules cleanly once courses are completed
+set role int_training;
+select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000006', 'role', 'int_training')::text, true);
+
+select is(
+  api.training_module_examine(
+    (select id from qual.staff_module_enrollment where user_id = 'a6000000-0000-0000-0000-000000000001' and module_code = 'TM-GEN-RO' limit 1),
+    current_date, 88, 'written', true, 'Passed RO Code general exam'
+  ),
+  'examined_passed',
+  'Trainer examination marks TM-GEN-RO examined_passed'
+);
+
+select is(
+  api.training_module_examine(
+    (select id from qual.staff_module_enrollment where user_id = 'a6000000-0000-0000-0000-000000000001' and module_code = 'TM-STAT-MARPOL' limit 1),
+    current_date, 92, 'oral', true, 'Passed MARPOL theory exam'
+  ),
+  'examined_passed',
+  'Trainer examination marks TM-STAT-MARPOL examined_passed'
+);
+
+-- Insert a signed-off practical training log for trainee ...0001 linked to PM-STAT-MARPOL / IOPP
+reset role;
+insert into qual.practical_training_log (
+  job_id, qualification_code, matrix_row_code, module_code,
+  trainee_user_id, mentor_user_id, activity_date, role_performed,
+  competency_rating, remarks, signed_off_by, signed_off_at
+)
+select
+  job_id, qualification_code, 'IOPP', 'PM-STAT-MARPOL',
+  'a6000000-0000-0000-0000-000000000001',
+  'a6000000-0000-0000-0000-000000000002',
+  current_date, 'assisted', 'satisfactory',
+  'Assisted IOPP annual survey on vessel under tutor supervision',
+  'a6000000-0000-0000-0000-000000000002',
+  now()
+from qual.practical_training_log
+limit 1;
+
+-- 40. Tutor confirms P-module and target flips to ready_for_grant
+set role int_training;
+select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000006', 'role', 'int_training')::text, true);
+
+select is(
+  api.training_module_tutor_confirm(
+    (select id from qual.staff_module_enrollment where user_id = 'a6000000-0000-0000-0000-000000000001' and module_code = 'PM-STAT-MARPOL' limit 1),
+    'Witnessed IOPP survey competently performed'
+  ),
+  'tutor_confirmed',
+  'Tutor confirms PM-STAT-MARPOL after signed-off practical job log'
+);
+
+-- 41. Granting training plan target creates active matrix entry & completes plan
+select ok(
+  api.training_plan_grant_target(
+    (select id from qual.training_plan_target where row_code = 'IOPP' and col_code = 'ANNUAL' limit 1),
+    'All T and P modules passed and confirmed'
+  ) is not null,
+  'training_plan_grant_target grants IOPP:ANNUAL matrix cell upon T+P completion'
+);
+
+-- 42. HO Compliance opens corrective remedial case, suspending IOPP & enrolling remedial course
+set role int_compliance;
+select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000004', 'role', 'int_compliance')::text, true);
+
+select is(
+  ((api.remedial_case_open(
+    'a6000000-0000-0000-0000-000000000001',
+    'unqualified_survey',
+    null,
+    array['IOPP'],
+    true,
+    'Unqualified IOPP deficiency identified during PSC audit',
+    '[{"requirement_type":"course","course_code":"TRN-MARPOL-THEORY","description":"Complete MARPOL remedial refresher"}]'::jsonb,
+    6
+  ))->>'suspended_cells')::int,
+  1,
+  'remedial_case_open suspends targeted IOPP cell and enrolls remedial course'
+);
+
+-- 43. Direct matrix save cannot bypass an open remedial suspension hold
+select throws_ok(
+  $$
+    select api.staff_matrix_save(
+      'a6000000-0000-0000-0000-000000000001',
+      '[{"row_code":"IOPP","col_code":"ANNUAL","level":"Q"}]'::jsonb,
+      'Attempted bypass of remedial hold'
+    )
+  $$,
+  '22023',
+  null,
+  'staff_matrix_save refuses to reactivate a cell locked under an open remedial case'
+);
+
+-- 44. Completing remedial requirement allows Compliance to reinstate (and blocks int_training from bypassing Compliance lock)
+select is(
+  api.remedial_requirement_complete(
+    (select id from qual.remedial_requirement limit 1),
+    'Remedial course completed and examined'
+  ),
+  'ready_for_reinstatement',
+  'completing all remedial requirements moves case to ready_for_reinstatement'
+);
+
+set role int_training;
+select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000006', 'role', 'int_training')::text, true);
+select throws_ok(
+  $$
+    select api.remedial_case_reinstate(
+      (select id from qual.remedial_case limit 1),
+      'Training attempting to lift Compliance hold'
+    )
+  $$,
+  '42501',
+  null,
+  'int_training cannot lift a Compliance-initiated remedial suspension'
+);
+
+-- Compliance reinstates & automated compliance sweep suspends overdue refresher past 3-month grace
+set role int_compliance;
+select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000004', 'role', 'int_compliance')::text, true);
+select is(
+  api.remedial_case_reinstate(
+    (select id from qual.remedial_case limit 1),
+    'Verified corrective completion; reinstated with 6-month probation'
+  ),
+  1,
+  'Compliance reinstates suspended IOPP cell after remedial verification'
+);
+
+-- 45. Compliance sweep auto-suspends active cells when mandatory refresher passes 3-month grace
+select is(
+  api.course_enrollment_batch_assign(
+    'TRN-ANNUAL-REFRESHER',
+    'refresher',
+    array['IOPP'],
+    (current_date - interval '4 months')::date,
+    array['a6000000-0000-0000-0000-000000000001']::uuid[]
+  ),
+  1,
+  'batch refresher enrollment creates overdue enrollment past 3-month grace'
+);
+
+select is(
+  ((api.qual_compliance_sweep())->>'refresher_suspended_cells')::int,
+  1,
+  'qual_compliance_sweep automatically suspends matrix cell past 3-month refresher grace period'
 );
 
 reset role;

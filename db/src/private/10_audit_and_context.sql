@@ -441,7 +441,7 @@ $$;
 revoke all on function private.is_sysadmin() from public;
 grant execute on function private.is_sysadmin() to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 create function private.assert_sysadmin()
 returns void

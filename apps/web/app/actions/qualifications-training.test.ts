@@ -40,11 +40,15 @@ async function createSession(
   return { userId, cookie: extractFirstCookie(cookieVal) || cookieVal, csrf }
 }
 
-function postForm(path: string, session: TestUserSession, fields: Record<string, string>): Request {
+function postForm(path: string, session: TestUserSession, fields: Record<string, string | string[]>): Request {
   let body = new URLSearchParams()
   body.set('_csrf', session.csrf)
   for (let [k, v] of Object.entries(fields)) {
-    body.set(k, v)
+    if (Array.isArray(v)) {
+      for (let item of v) body.append(k, item)
+    } else {
+      body.set(k, v)
+    }
   }
   return new Request(`http://localhost:3000${path}`, {
     method: 'POST',
@@ -59,9 +63,11 @@ function postForm(path: string, session: TestUserSession, fields: Record<string,
 describe('RO Code Qualifications Administration (/admin/qualifications) & Theoretical Training (/training)', () => {
   let pool: Pool
   let hrId: string
+  let trnId: string
   let survId: string
   let extId: string
   let hrSession: TestUserSession
+  let trnSession: TestUserSession
   let survSession: TestUserSession
   let extSession: TestUserSession
   let courseId: string
@@ -87,6 +93,14 @@ describe('RO Code Qualifications Administration (/admin/qualifications) & Theore
     )
     hrId = uHr.rows[0].id
 
+    let uTrn = await pool.query(
+      `insert into iam.app_user (kind, display_name, email, status, entra_tenant_id, entra_object_id)
+       values ('internal', 'QT Test HO Training', $1, 'active', '11111111-1111-1111-1111-111111111111', gen_random_uuid())
+       returning id`,
+      [`qt-trn-${suffix}@mms.test`],
+    )
+    trnId = uTrn.rows[0].id
+
     let uSurv = await pool.query(
       `insert into iam.app_user (kind, display_name, email, status, entra_tenant_id, entra_object_id)
        values ('internal', 'QT Test Surveyor', $1, 'active', '11111111-1111-1111-1111-111111111111', gen_random_uuid())
@@ -106,28 +120,31 @@ describe('RO Code Qualifications Administration (/admin/qualifications) & Theore
     await pool.query(
       `insert into iam.staff_position (user_id, user_kind, job_title_code, job_family, unit_id, valid, set_by, reason)
        values ($1, 'internal', 'hr_directors', 'hr', $2, tstzrange(now() - interval '1 day', null), $3, 'qt test setup'),
+              ($5, 'internal', 'hr_directors', 'hr', $2, tstzrange(now() - interval '1 day', null), $1, 'qt test setup'),
               ($3, 'internal', 'senior_surveyors', 'survey', $4, tstzrange(now() - interval '1 day', null), $1, 'qt test setup')`,
-      [hrId, hoId, survId, shaId],
+      [hrId, hoId, survId, shaId, trnId],
     )
 
     await pool.query(
       `insert into iam.role_assignment (user_id, user_kind, db_role, scope_type, source, granted_by, grant_reason)
        values ($1, 'internal', 'int_hr', 'global', 'manual', $2, 'qt test'),
+              ($3, 'internal', 'int_training', 'global', 'manual', $1, 'qt test'),
               ($2, 'internal', 'int_surveyor', 'global', 'manual', $1, 'qt test')`,
-      [hrId, survId],
+      [hrId, survId, trnId],
     )
 
     let cRes = await pool.query(`select id from qual.training_course where code = 'TRN-RO-CORE' limit 1`)
     courseId = cRes.rows[0].id
 
     hrSession = await createSession(hrId, 'internal', 'int_hr')
+    trnSession = await createSession(trnId, 'internal', 'int_training')
     survSession = await createSession(survId, 'internal', 'int_surveyor')
     extSession = await createSession(extId, 'external', 'ext_user')
   })
 
   after(async () => {
     if (pool) {
-      await pool.query(`delete from core.outbox where kind = 'qual_expiry_reminder' and enqueued_by in ($1, $2)`, [hrId, survId]).catch(() => {})
+      await pool.query(`delete from core.outbox where enqueued_by in ($1, $2, $3)`, [hrId, survId, trnId]).catch(() => {})
       await pool.query(`delete from qual.practical_training_log where trainee_user_id in ($1, $2) or mentor_user_id in ($1, $2)`, [hrId, survId]).catch(() => {})
       await pool.query(`delete from qual.activity_monitoring_record where monitored_user_id in ($1, $2) or monitor_user_id in ($1, $2)`, [hrId, survId]).catch(() => {})
       await pool.query(`delete from qual.flag_authorization where user_id in ($1, $2)`, [hrId, survId]).catch(() => {})
@@ -136,11 +153,18 @@ describe('RO Code Qualifications Administration (/admin/qualifications) & Theore
       await pool.query(`delete from qual.staff_training_record where user_id in ($1, $2)`, [hrId, survId]).catch(() => {})
       await pool.query(`delete from qual.training_course where code = $1`, [createdCourseCode]).catch(() => {})
       await pool.query(`delete from qual.staff_qualification where user_id in ($1, $2)`, [hrId, survId]).catch(() => {})
-      await pool.query(`delete from iam.role_assignment where user_id in ($1, $2, $3)`, [hrId, survId, extId]).catch(() => {})
-      await pool.query(`delete from qual.staff_matrix_entry where user_id in ($1, $2)`, [hrId, survId]).catch(() => {})
-      await pool.query(`delete from iam.staff_position where user_id in ($1, $2)`, [hrId, survId]).catch(() => {})
-      await pool.query(`delete from iam.session where user_id in ($1, $2, $3)`, [hrId, survId, extId]).catch(() => {})
-      await pool.query(`delete from iam.app_user where id in ($1, $2, $3)`, [hrId, survId, extId]).catch(() => {})
+      await pool.query(`delete from qual.remedial_requirement where case_id in (select id from qual.remedial_case where user_id in ($1, $2, $3))`, [hrId, survId, trnId]).catch(() => {})
+      await pool.query(`delete from qual.remedial_case where user_id in ($1, $2, $3)`, [hrId, survId, trnId]).catch(() => {})
+      await pool.query(`delete from qual.staff_course_enrollment where user_id in ($1, $2, $3)`, [hrId, survId, trnId]).catch(() => {})
+      await pool.query(`delete from qual.staff_module_enrollment where user_id in ($1, $2, $3)`, [hrId, survId, trnId]).catch(() => {})
+      await pool.query(`delete from qual.training_plan_target where plan_id in (select id from qual.training_plan where user_id in ($1, $2, $3))`, [hrId, survId, trnId]).catch(() => {})
+      await pool.query(`delete from qual.training_plan where user_id in ($1, $2, $3)`, [hrId, survId, trnId]).catch(() => {})
+      await pool.query(`delete from qual.staff_competency_profile where user_id in ($1, $2, $3)`, [hrId, survId, trnId]).catch(() => {})
+      await pool.query(`delete from iam.role_assignment where user_id in ($1, $2, $3, $4)`, [hrId, survId, extId, trnId]).catch(() => {})
+      await pool.query(`delete from qual.staff_matrix_entry where user_id in ($1, $2, $3)`, [hrId, survId, trnId]).catch(() => {})
+      await pool.query(`delete from iam.staff_position where user_id in ($1, $2, $3)`, [hrId, survId, trnId]).catch(() => {})
+      await pool.query(`delete from iam.session where user_id in ($1, $2, $3, $4)`, [hrId, survId, extId, trnId]).catch(() => {})
+      await pool.query(`delete from iam.app_user where id in ($1, $2, $3, $4)`, [hrId, survId, extId, trnId]).catch(() => {})
       await pool.end()
     }
   })
@@ -505,5 +529,253 @@ describe('RO Code Qualifications Administration (/admin/qualifications) & Theore
     let dossierHtml = await dossierRes.text()
     assert.ok(dossierHtml.includes('Surveyor Qualification Matrix (Class / Modules / Statutory)'))
     assert.ok(dossierHtml.includes('4 active cells'))
+  })
+
+  it('supports Phase 5 int_training onboarding plans, T/P sign-offs, remedial suspension holds, and compliance sweep', async () => {
+    // 1. int_training accesses /admin/qualifications & saves RO Code surveyor profile (24m monitoring / 3m grace)
+    let adminRes = await router.fetch(
+      new Request(`http://localhost:3000${routes.admin.qualifications.index.href()}`, {
+        headers: { Cookie: trnSession.cookie },
+      }),
+    )
+    assert.equal(adminRes.status, 200)
+    let adminHtml = await adminRes.text()
+    assert.ok(adminHtml.includes('Surveyor RO Code Profile'))
+    assert.ok(adminHtml.includes('Corrective Remedial Cases'))
+
+    let profRes = await router.fetch(
+      postForm(routes.admin.qualifications.profileSave.href(), trnSession, {
+        user_id: survId,
+        is_exclusive: 'true',
+        academic_qualification: 'B.Eng Marine Engineering',
+        prior_maritime_years: '6',
+        verify_entry: 'true',
+        monitoring_interval_months: '24',
+        grace_period_months: '3',
+        reason: 'Onboarding RO Code entry verification',
+      }),
+    )
+    assert.equal(profRes.status, 302)
+
+    let savedProf = await pool.query(
+      `select monitoring_interval_months, grace_period_months from qual.staff_competency_profile where user_id = $1`,
+      [survId],
+    )
+    assert.equal(savedProf.rows[0]?.monitoring_interval_months, 24)
+    assert.equal(savedProf.rows[0]?.grace_period_months, 3)
+
+    // 2. int_training creates Onboarding Training Plan with BULK qualification selection (multi-row + columns + exact matrix cell)
+    let trnPageRes = await router.fetch(
+      new Request(`http://localhost:3000${routes.training.index.href()}`, {
+        headers: { Cookie: trnSession.cookie },
+      }),
+    )
+    assert.equal(trnPageRes.status, 200)
+    let trnPageHtml = await trnPageRes.text()
+    assert.ok(trnPageHtml.includes('Bulk Select Target Qualifications'))
+    assert.ok(trnPageHtml.includes('name="bulk_row_codes"'))
+    assert.ok(trnPageHtml.includes('Select Exact Matrix Cells'))
+
+    // Simulate real browser submitting all ~150+ empty matrix cell selects alongside bulk selections
+    let browserMatrixFields: Record<string, string | string[]> = {
+      user_id: survId,
+      title: 'Onboarding MARPOL Annex I Plan',
+      plan_kind: 'onboarding',
+      bulk_row_codes: ['IOPP', 'SC'],
+      bulk_col_codes: ['ANNUAL', 'RENEWAL'],
+      bulk_target_level: 'Q',
+      cell__DD__MODULE: 'Q',
+      assigned_tutor_id: hrId,
+      target_completion_date: '2027-06-30',
+    }
+    for (let i = 0; i < 160; i++) {
+      browserMatrixFields[`cell__EMPTY_${i}__ANNUAL`] = ''
+    }
+
+    let planRes = await router.fetch(
+      postForm(routes.training.planCreate.href(), trnSession, browserMatrixFields),
+    )
+    assert.equal(planRes.status, 302)
+
+    let planRow = await pool.query(
+      `select id from qual.training_plan where user_id = $1 and title = 'Onboarding MARPOL Annex I Plan' limit 1`,
+      [survId],
+    )
+    assert.equal(planRow.rows.length, 1)
+    let planId = planRow.rows[0].id as string
+
+    let bulkTargets = await pool.query(
+      `select row_code, col_code, target_level from qual.training_plan_target where plan_id = $1 order by row_code, col_code`,
+      [planId],
+    )
+    assert.deepEqual(
+      bulkTargets.rows.map((r) => `${r.row_code}:${r.col_code}=${r.target_level}`),
+      ['DD:MODULE=Q', 'IOPP:ANNUAL=Q', 'IOPP:RENEWAL=Q', 'SC:ANNUAL=Q', 'SC:RENEWAL=Q'],
+    )
+
+    // Complete auto-enrolled training_plan courses (simulating verified theoretical records)
+    await pool.query(
+      `update qual.staff_course_enrollment
+          set status = 'completed', completed_at = now()
+        where plan_id = $1`,
+      [planId],
+    )
+
+    // 3. Trainer examines T-modules (TM-GEN-RO & TM-STAT-MARPOL) via HTTP action
+    let tMods = await pool.query(
+      `select e.id, e.module_code
+         from qual.staff_module_enrollment e
+         join qual.training_module m on m.code = e.module_code
+        where e.plan_id = $1 and m.module_type = 'T'`,
+      [planId],
+    )
+    assert.ok(tMods.rows.length >= 2)
+    for (let tm of tMods.rows) {
+      let exRes = await router.fetch(
+        postForm(routes.training.moduleExamine.href(), trnSession, {
+          plan_id: planId,
+          enrollment_id: tm.id,
+          exam_score: '90',
+          exam_method: 'written',
+          passed: 'true',
+          remarks: `Passed ${tm.module_code} examination`,
+        }),
+      )
+      assert.equal(exRes.status, 302)
+    }
+
+    // Link a signed-off practical training log to IOPP / PM-STAT-MARPOL so Tutor can confirm P-module
+    let pMod = await pool.query(
+      `select e.id, e.module_code
+         from qual.staff_module_enrollment e
+         join qual.training_module m on m.code = e.module_code
+        where e.plan_id = $1 and m.module_type = 'P'
+        limit 1`,
+      [planId],
+    )
+    assert.equal(pMod.rows.length, 1)
+    await pool.query(
+      `update qual.practical_training_log
+          set matrix_row_code = 'IOPP', module_code = $2
+        where trainee_user_id = $1 and signed_off_at is not null`,
+      [survId, pMod.rows[0].module_code],
+    )
+
+    // 4. Tutor confirms P-module -> target flips to ready_for_grant -> HO Training grants IOPP:ANNUAL
+    let tutorRes = await router.fetch(
+      postForm(routes.training.moduleTutorConfirm.href(), trnSession, {
+        plan_id: planId,
+        enrollment_id: pMod.rows[0].id,
+        remarks: 'Witnessed IOPP survey competently performed',
+      }),
+    )
+    assert.equal(tutorRes.status, 302)
+
+    let targetRow = await pool.query(
+      `select id, status from qual.training_plan_target where plan_id = $1 and row_code = 'IOPP' and col_code = 'ANNUAL'`,
+      [planId],
+    )
+    assert.equal(targetRow.rows[0].status, 'ready_for_grant')
+
+    let grantTargetRes = await router.fetch(
+      postForm(routes.training.planGrantTarget.href(), trnSession, {
+        plan_id: planId,
+        target_id: targetRow.rows[0].id,
+        reason: 'All T and P modules passed and confirmed',
+      }),
+    )
+    assert.equal(grantTargetRes.status, 302)
+
+    let ioppCell = await pool.query(
+      `select status, level from qual.staff_matrix_entry where user_id = $1 and row_code = 'IOPP' and col_code = 'ANNUAL' and revoked_at is null`,
+      [survId],
+    )
+    assert.equal(ioppCell.rows[0]?.status, 'active')
+    assert.equal(ioppCell.rows[0]?.level, 'Q')
+
+    // 5. HO Training opens Corrective Remedial Case -> immediately suspends IOPP -> completes requirement -> reinstates
+    let remOpenRes = await router.fetch(
+      postForm(routes.admin.qualifications.remedialOpen.href(), trnSession, {
+        user_id: survId,
+        source_type: 'unqualified_survey',
+        affected_row_codes: 'IOPP',
+        suspend_immediately: 'true',
+        remedial_course_code: 'TRN-RO-CORE',
+        remedial_requirement_desc: 'Complete remedial MARPOL review',
+        reason: 'Unqualified IOPP deficiency identified during internal review',
+      }),
+    )
+    assert.equal(remOpenRes.status, 302)
+
+    let suspCell = await pool.query(
+      `select status, suspension_reason_code from qual.staff_matrix_entry where user_id = $1 and row_code = 'IOPP' and col_code = 'ANNUAL' and revoked_at is null`,
+      [survId],
+    )
+    assert.equal(suspCell.rows[0]?.status, 'suspended')
+    assert.equal(suspCell.rows[0]?.suspension_reason_code, 'corrective_action')
+
+    let remReq = await pool.query(
+      `select rr.id, rr.case_id from qual.remedial_requirement rr join qual.remedial_case rc on rc.id = rr.case_id where rc.user_id = $1 limit 1`,
+      [survId],
+    )
+    let remCompRes = await router.fetch(
+      postForm(routes.admin.qualifications.remedialRequirementComplete.href(), trnSession, {
+        requirement_id: remReq.rows[0].id,
+        notes: 'Remedial refresher completed',
+      }),
+    )
+    assert.equal(remCompRes.status, 302)
+
+    let remReinstateRes = await router.fetch(
+      postForm(routes.admin.qualifications.remedialReinstate.href(), trnSession, {
+        case_id: remReq.rows[0].case_id,
+        closure_notes: 'Verified remedial completion; reinstated with 6-month probation',
+      }),
+    )
+    assert.equal(remReinstateRes.status, 302)
+
+    let restoredCell = await pool.query(
+      `select status from qual.staff_matrix_entry where user_id = $1 and row_code = 'IOPP' and col_code = 'ANNUAL' and revoked_at is null`,
+      [survId],
+    )
+    assert.equal(restoredCell.rows[0]?.status, 'active')
+
+    // 6. Batch refresher enrollment + Automated Compliance Sweep via HTTP action
+    let batchRes = await router.fetch(
+      postForm(routes.admin.qualifications.batchEnroll.href(), trnSession, {
+        course_code: 'TRN-ANNUAL-REFRESHER',
+        enrollment_reason: 'refresher',
+        affected_row_codes: 'IOPP',
+        due_date: '2026-01-01',
+        user_id: survId,
+      }),
+    )
+    assert.equal(batchRes.status, 302)
+
+    let sweepRes = await router.fetch(
+      postForm(routes.admin.qualifications.complianceSweep.href(), trnSession, {}),
+    )
+    assert.equal(sweepRes.status, 302)
+
+    let sweptCell = await pool.query(
+      `select status, suspension_reason_code from qual.staff_matrix_entry where user_id = $1 and row_code = 'IOPP' and col_code = 'ANNUAL' and revoked_at is null`,
+      [survId],
+    )
+    assert.equal(sweptCell.rows[0]?.status, 'suspended')
+    assert.equal(sweptCell.rows[0]?.suspension_reason_code, 'refresher_overdue')
+
+    // 7. Enriched Competency Dossier renders RO Code policy, training plans & remedial history
+    let dossierRes = await router.fetch(
+      new Request(`http://localhost:3000${routes.training.dossier.href({ userId: survId })}`, {
+        headers: { Cookie: trnSession.cookie },
+      }),
+    )
+    assert.equal(dossierRes.status, 200)
+    let dossierHtml = await dossierRes.text()
+    // Reinstatement from remedial case schedules 6-month probationary monitoring (overriding 24m)
+    assert.ok(dossierHtml.includes('Monitoring: 6m'))
+    assert.ok(dossierHtml.includes('Grace: 3m'))
+    assert.ok(dossierHtml.includes('Onboarding MARPOL Annex I Plan'))
+    assert.ok(dossierHtml.includes('Corrective Remedial Cases'))
   })
 })

@@ -93,7 +93,7 @@ create policy organization_ext_read on party.organization
 
 create policy organization_staff_read on party.organization
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-                int_compliance, int_hr, int_finance, int_sysadmin
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 
 create policy organization_address_ext_read on party.organization_address
@@ -102,10 +102,10 @@ create policy organization_address_ext_read on party.organization_address
 
 create policy organization_address_staff_read on party.organization_address
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-                int_compliance, int_hr, int_finance, int_sysadmin
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 
 grant select on party.organization, party.organization_address to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 

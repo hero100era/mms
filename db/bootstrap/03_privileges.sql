@@ -22,13 +22,13 @@ $$;
 -- USAGE is separate: pgschema does not track schema USAGE, so it stays here.
 grant usage on schema api, private to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 grant usage on schema core, party, fleet, survey to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 grant usage on schema qual to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 grant usage on schema audit_trail to
   int_compliance, int_sysadmin, int_manager, audit_sealer, worker;
@@ -36,7 +36,7 @@ grant usage on schema auth to auth_gateway, worker;
 grant usage on schema private to web_anon, worker;
 grant usage on schema iam to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 -- H-10 S3: the emergency role reaches iam only through the runbook functions in api,
 -- which is why it needs USAGE on the schema those functions run their SQL against and
 -- nothing else: no SELECT, INSERT, UPDATE or DELETE on any iam table is granted to it.

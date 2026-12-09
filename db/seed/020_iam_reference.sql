@@ -11,6 +11,7 @@ insert into iam.db_role (role_name, kind, description) values
   ('int_manager', 'internal', 'Line management'),
   ('int_compliance', 'internal', 'HO compliance'),
   ('int_hr', 'internal', 'Human resources'),
+  ('int_training', 'internal', 'HO training department'),
   ('int_finance', 'internal', 'Finance'),
   ('int_sysadmin', 'internal', 'IT system administration')
 on conflict (role_name) do update

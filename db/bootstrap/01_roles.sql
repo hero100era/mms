@@ -24,6 +24,7 @@ begin
     'int_manager',
     'int_compliance',
     'int_hr',
+    'int_training',
     'int_finance',
     'int_sysadmin',
     'mms_emergency'
@@ -52,6 +53,7 @@ alter role int_coordinator nologin noinherit nobypassrls;
 alter role int_manager nologin noinherit nobypassrls;
 alter role int_compliance nologin noinherit nobypassrls;
 alter role int_hr nologin noinherit nobypassrls;
+alter role int_training nologin noinherit nobypassrls;
 alter role int_finance nologin noinherit nobypassrls;
 alter role int_sysadmin nologin noinherit nobypassrls;
 
@@ -77,5 +79,6 @@ grant int_coordinator to authenticator;
 grant int_manager to authenticator;
 grant int_compliance to authenticator;
 grant int_hr to authenticator;
+grant int_training to authenticator;
 grant int_finance to authenticator;
 grant int_sysadmin to authenticator;

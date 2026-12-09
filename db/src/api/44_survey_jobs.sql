@@ -49,7 +49,7 @@ left join iam.app_user ru on ru.id = j.reviewer_user_id;
 
 grant select on api.jobs to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 create function api.job_detail(p_job_id uuid)
 returns jsonb
@@ -301,7 +301,8 @@ returns table (
   flag_codes text[],
   matrix_match_status text,
   matrix_matched_cells text[],
-  matrix_missing_cells text[]
+  matrix_missing_cells text[],
+  has_suspended_matrix boolean
 )
 language plpgsql
 stable
@@ -608,7 +609,14 @@ begin
         select array_agg(rc order by rc)
           from unnest(rs.req_cells) as rc
          where not (rc = any (coalesce(sme.matched_cells, '{}'::text[])))
-      ), '{}'::text[]) as matrix_missing_cells
+      ), '{}'::text[]) as matrix_missing_cells,
+      exists (
+        select 1
+          from qual.staff_matrix_entry smes
+         where smes.user_id = u.id
+           and smes.status = 'suspended'
+           and smes.revoked_at is null
+      ) as has_suspended_matrix
     from iam.app_user u
     cross join req_summary rs
     left join active_pos ap on ap.user_id = u.id
@@ -641,7 +649,8 @@ begin
     e.flag_codes,
     e.matrix_match_status,
     e.matrix_matched_cells,
-    e.matrix_missing_cells
+    e.matrix_missing_cells,
+    e.has_suspended_matrix
   from evaluated e
   where e.can_lead or e.can_review
   order by
@@ -1590,7 +1599,7 @@ $$;
 revoke all on function api.job_detail(uuid) from public;
 grant execute on function api.job_detail(uuid) to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 revoke all on function api.job_create(text, uuid, uuid, uuid, uuid, uuid, text, text, jsonb, text) from public;
 grant execute on function api.job_create(text, uuid, uuid, uuid, uuid, uuid, text, text, jsonb, text) to

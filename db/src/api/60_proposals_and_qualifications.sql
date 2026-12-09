@@ -227,7 +227,7 @@ group by
 revoke all on api.qualifications from public;
 grant select on api.qualifications to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 create function api.my_qualifications()
 returns table(
@@ -264,7 +264,7 @@ $$;
 revoke all on function api.my_qualifications() from public;
 grant execute on function api.my_qualifications() to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 create function api.staff_qualification_grant(
   p_user_id uuid,
@@ -291,7 +291,7 @@ declare
   v_readiness jsonb;
   v_override_used boolean := false;
 begin
-  if v_role not in ('int_hr', 'int_compliance') then
+  if v_role not in ('int_hr', 'int_compliance', 'int_training') then
     raise exception 'insufficient_authority' using errcode = '42501';
   end if;
 
@@ -389,7 +389,7 @@ declare
   v_role text := private.caller_role();
   v_target_unit uuid;
 begin
-  if v_role not in ('int_hr', 'int_compliance') then
+  if v_role not in ('int_hr', 'int_compliance', 'int_training') then
     raise exception 'insufficient_authority' using errcode = '42501';
   end if;
 
@@ -533,7 +533,7 @@ join qual.qualification q on q.code = sq.qualification_code;
 revoke all on api.staff_qualifications from public;
 grant select on api.staff_qualifications to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 create function api.staff_qualification_suspend(
   p_id uuid,
@@ -549,7 +549,7 @@ declare
   v_role text := private.caller_role();
   v_target_unit uuid;
 begin
-  if v_role not in ('int_hr', 'int_compliance') then
+  if v_role not in ('int_hr', 'int_compliance', 'int_training') then
     raise exception 'insufficient_authority' using errcode = '42501';
   end if;
 
@@ -629,7 +629,7 @@ declare
   v_role text := private.caller_role();
   v_target_unit uuid;
 begin
-  if v_role not in ('int_hr', 'int_compliance') then
+  if v_role not in ('int_hr', 'int_compliance', 'int_training') then
     raise exception 'insufficient_authority' using errcode = '42501';
   end if;
 
@@ -721,7 +721,7 @@ group by
 revoke all on api.training_courses from public;
 grant select on api.training_courses to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 create view api.staff_training_records
 with (security_invoker = true)
@@ -757,7 +757,7 @@ join qual.training_course c on c.id = r.course_id;
 revoke all on api.staff_training_records from public;
 grant select on api.staff_training_records to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 create function api.training_course_upsert(
   p_code text,
@@ -781,7 +781,7 @@ declare
   v_title text := btrim(coalesce(p_title, ''));
   v_id uuid;
 begin
-  if v_role not in ('int_hr', 'int_compliance') then
+  if v_role not in ('int_hr', 'int_compliance', 'int_training') then
     raise exception 'insufficient_authority' using errcode = '42501';
   end if;
 
@@ -859,13 +859,13 @@ declare
 begin
   if v_role not in (
     'int_viewer', 'int_surveyor', 'int_auditor', 'int_coordinator',
-    'int_manager', 'int_compliance', 'int_hr', 'int_finance', 'int_sysadmin'
+    'int_manager', 'int_compliance', 'int_hr', 'int_training', 'int_finance', 'int_sysadmin'
   ) then
     raise exception 'insufficient_authority' using errcode = '42501';
   end if;
 
   if v_target_user <> v_uid then
-    if v_role not in ('int_hr', 'int_compliance', 'int_manager') then
+    if v_role not in ('int_hr', 'int_training', 'int_compliance', 'int_manager') then
       raise exception 'insufficient_authority' using errcode = '42501';
     end if;
     if v_role = 'int_manager' and not (v_target_user in (select private.my_reports())) then
@@ -930,7 +930,7 @@ $$;
 revoke all on function api.staff_training_record_submit(uuid, uuid, text, text, date, date, numeric, numeric, boolean, text, text) from public;
 grant execute on function api.staff_training_record_submit(uuid, uuid, text, text, date, date, numeric, numeric, boolean, text, text) to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 create function api.staff_training_record_verify(
   p_id uuid,
@@ -949,7 +949,7 @@ declare
   v_target_unit uuid;
   v_event_code text;
 begin
-  if v_role not in ('int_hr', 'int_compliance', 'int_manager') then
+  if v_role not in ('int_hr', 'int_training', 'int_compliance', 'int_manager') then
     raise exception 'insufficient_authority' using errcode = '42501';
   end if;
 
@@ -989,7 +989,7 @@ begin
      and sp.valid @> now()
    limit 1;
 
-  if v_role in ('int_hr', 'int_compliance') and v_target_unit is not null then
+  if v_role in ('int_hr', 'int_compliance', 'int_training') and v_target_unit is not null then
     perform private.assert_in_scope(v_target_unit);
   end if;
 
@@ -1002,6 +1002,18 @@ begin
          verify_reason = btrim(p_reason)
    where id = p_id;
 
+  if p_decision = 'verified' and v_rec.course_id is not null then
+    update qual.staff_course_enrollment sce
+       set status = 'completed',
+           completed_record_id = p_id,
+           completed_at = now()
+      from qual.training_course tc
+     where tc.id = v_rec.course_id
+       and sce.course_code = tc.code
+       and sce.user_id = v_rec.user_id
+       and sce.status in ('enrolled', 'overdue');
+  end if;
+
   v_event_code := case when p_decision = 'verified' then 'qual.training_record.verified' else 'qual.training_record.rejected' end;
   perform private.emit_event(
     v_event_code, 'success', 'staff_training_record', p_id, v_target_unit, btrim(p_reason),
@@ -1012,7 +1024,7 @@ $$;
 
 revoke all on function api.staff_training_record_verify(uuid, text, text) from public;
 grant execute on function api.staff_training_record_verify(uuid, text, text) to
-  int_hr, int_compliance, int_manager;
+  int_hr, int_training, int_compliance, int_manager;
 
 -- ============================================================================
 -- Phase 3: Practical Training Logbook & Witnessed Activity Monitoring
@@ -1047,7 +1059,7 @@ join survey.job j on j.id = ptl.job_id;
 
 grant select on api.practical_training_logs to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 create function api.practical_training_log_record(
   p_job_id uuid,
@@ -1074,7 +1086,7 @@ declare
   v_id uuid;
   v_sign boolean := coalesce(p_sign_off, false);
 begin
-  if v_role not in ('int_surveyor', 'int_auditor', 'int_coordinator', 'int_manager', 'int_hr', 'int_compliance') then
+  if v_role not in ('int_surveyor', 'int_auditor', 'int_coordinator', 'int_manager', 'int_hr', 'int_training', 'int_compliance') then
     raise exception 'insufficient_authority' using errcode = '42501';
   end if;
 
@@ -1103,7 +1115,7 @@ begin
     if v_uid = p_trainee_user_id then
       raise exception 'cannot_sign_off_own_training' using errcode = '42501';
     end if;
-    if v_uid <> p_mentor_user_id and v_role not in ('int_manager', 'int_hr', 'int_compliance') then
+    if v_uid <> p_mentor_user_id and v_role not in ('int_manager', 'int_hr', 'int_training', 'int_compliance') then
       raise exception 'only_mentor_or_manager_can_sign_off' using errcode = '42501';
     end if;
   end if;
@@ -1155,7 +1167,7 @@ $$;
 
 revoke all on function api.practical_training_log_record(uuid, text, uuid, uuid, date, text, text, text, uuid, boolean) from public;
 grant execute on function api.practical_training_log_record(uuid, text, uuid, uuid, date, text, text, text, uuid, boolean) to
-  int_surveyor, int_auditor, int_coordinator, int_manager, int_hr, int_compliance;
+  int_surveyor, int_auditor, int_coordinator, int_manager, int_hr, int_training, int_compliance;
 
 create function api.practical_training_log_sign_off(
   p_id uuid,
@@ -1173,7 +1185,7 @@ declare
   v_row qual.practical_training_log;
   v_unit uuid;
 begin
-  if v_role not in ('int_surveyor', 'int_auditor', 'int_manager', 'int_hr', 'int_compliance') then
+  if v_role not in ('int_surveyor', 'int_auditor', 'int_manager', 'int_hr', 'int_training', 'int_compliance') then
     raise exception 'insufficient_authority' using errcode = '42501';
   end if;
 
@@ -1190,7 +1202,7 @@ begin
     raise exception 'cannot_sign_off_own_training' using errcode = '42501';
   end if;
 
-  if v_uid <> v_row.mentor_user_id and v_role not in ('int_manager', 'int_hr', 'int_compliance') then
+  if v_uid <> v_row.mentor_user_id and v_role not in ('int_manager', 'int_hr', 'int_training', 'int_compliance') then
     raise exception 'only_mentor_or_manager_can_sign_off' using errcode = '42501';
   end if;
 
@@ -1215,7 +1227,7 @@ $$;
 
 revoke all on function api.practical_training_log_sign_off(uuid, text, text) from public;
 grant execute on function api.practical_training_log_sign_off(uuid, text, text) to
-  int_surveyor, int_auditor, int_manager, int_hr, int_compliance;
+  int_surveyor, int_auditor, int_manager, int_hr, int_training, int_compliance;
 
 create view api.activity_monitoring_records
 with (security_invoker = true) as
@@ -1243,7 +1255,7 @@ left join qual.qualification q on q.code = mr.qualification_code;
 
 grant select on api.activity_monitoring_records to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 create function api.activity_monitoring_record_create(
   p_monitored_user_id uuid,
@@ -1268,7 +1280,7 @@ declare
   v_id uuid;
   v_unit uuid;
 begin
-  if v_role not in ('int_surveyor', 'int_auditor', 'int_manager', 'int_hr', 'int_compliance') then
+  if v_role not in ('int_surveyor', 'int_auditor', 'int_manager', 'int_hr', 'int_training', 'int_compliance') then
     raise exception 'insufficient_authority' using errcode = '42501';
   end if;
 
@@ -1330,7 +1342,7 @@ $$;
 
 revoke all on function api.activity_monitoring_record_create(uuid, date, text, text, date, text, uuid, text, text, uuid) from public;
 grant execute on function api.activity_monitoring_record_create(uuid, date, text, text, date, text, uuid, text, text, uuid) to
-  int_surveyor, int_auditor, int_manager, int_hr, int_compliance;
+  int_surveyor, int_auditor, int_manager, int_hr, int_training, int_compliance;
 
 -- ============================================================================
 -- Phase 4: Flag Authorizations, Readiness Evaluation, Dossier & Reminders
@@ -1359,7 +1371,7 @@ from qual.flag_authorization fa;
 
 grant select on api.flag_authorizations to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 create function api.flag_authorization_grant(
   p_user_id uuid,
@@ -1381,7 +1393,7 @@ declare
   v_target_unit uuid;
   v_id uuid;
 begin
-  if v_role not in ('int_hr', 'int_compliance') then
+  if v_role not in ('int_hr', 'int_compliance', 'int_training') then
     raise exception 'insufficient_authority' using errcode = '42501';
   end if;
 
@@ -1454,7 +1466,7 @@ declare
   v_row qual.flag_authorization;
   v_target_unit uuid;
 begin
-  if v_role not in ('int_hr', 'int_compliance') then
+  if v_role not in ('int_hr', 'int_compliance', 'int_training') then
     raise exception 'insufficient_authority' using errcode = '42501';
   end if;
 
@@ -1525,7 +1537,7 @@ declare
   v_practical_ok boolean := true;
   v_mon_ok boolean := true;
 begin
-  if v_role not in ('int_hr', 'int_compliance', 'int_manager', 'int_sysadmin') and v_uid <> p_user_id then
+  if v_role not in ('int_hr', 'int_training', 'int_compliance', 'int_manager', 'int_sysadmin') and v_uid <> p_user_id then
     raise exception 'insufficient_authority' using errcode = '42501';
   end if;
 
@@ -1614,7 +1626,7 @@ $$;
 revoke all on function api.staff_qualification_readiness(uuid, text) from public;
 grant execute on function api.staff_qualification_readiness(uuid, text) to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 create function api.staff_competency_dossier(p_user_id uuid)
 returns jsonb
@@ -1635,7 +1647,7 @@ declare
   v_matrix jsonb;
 begin
   if v_uid <> p_user_id
-     and v_role not in ('int_hr', 'int_compliance', 'int_sysadmin')
+     and v_role not in ('int_hr', 'int_training', 'int_compliance', 'int_sysadmin')
      and not (v_role = 'int_manager' and p_user_id in (select private.my_reports())) then
     raise exception 'insufficient_authority' using errcode = '42501';
   end if;
@@ -1819,12 +1831,77 @@ begin
   return jsonb_build_object(
     'generated_at', now(),
     'staff', v_staff,
+    'profile', coalesce((
+      select jsonb_build_object(
+        'is_exclusive', cp.is_exclusive,
+        'academic_qualification', cp.academic_qualification,
+        'prior_maritime_years', cp.prior_maritime_years,
+        'prior_ro_name', cp.prior_ro_name,
+        'entry_verified_at', cp.entry_verified_at,
+        'is_authorized_trainer', cp.is_authorized_trainer,
+        'is_authorized_tutor', cp.is_authorized_tutor,
+        'is_authorized_monitor', cp.is_authorized_monitor,
+        'monitoring_interval_months', cp.monitoring_interval_months,
+        'grace_period_months', cp.grace_period_months
+      )
+      from qual.staff_competency_profile cp
+      where cp.user_id = p_user_id
+    ), jsonb_build_object(
+      'is_exclusive', true,
+      'monitoring_interval_months', 24,
+      'grace_period_months', 3,
+      'is_authorized_trainer', false,
+      'is_authorized_tutor', false,
+      'is_authorized_monitor', false
+    )),
     'qualifications', v_quals,
     'flagAuthorizations', v_flags,
     'trainingRecords', v_training,
     'practicalLogs', v_practical,
     'monitoringRecords', v_monitoring,
-    'matrix', v_matrix
+    'matrix', v_matrix,
+    'trainingPlans', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', tp.id,
+        'title', tp.title,
+        'plan_kind', tp.plan_kind,
+        'status', tp.status,
+        'target_completion_date', tp.target_completion_date,
+        'assigned_tutor_name', case when tp.assigned_tutor_id is not null then private.user_display_name(tp.assigned_tutor_id) else null end,
+        'completed_at', tp.completed_at
+      ) order by tp.created_at desc)
+      from qual.training_plan tp
+      where tp.user_id = p_user_id
+    ), '[]'::jsonb),
+    'courseEnrollments', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', sce.id,
+        'course_code', sce.course_code,
+        'course_title', tc.title,
+        'enrollment_reason', sce.enrollment_reason,
+        'due_date', sce.due_date,
+        'grace_until', sce.grace_until,
+        'status', sce.status,
+        'completed_at', sce.completed_at
+      ) order by sce.due_date nulls last, sce.created_at desc)
+      from qual.staff_course_enrollment sce
+      join qual.training_course tc on tc.code = sce.course_code
+      where sce.user_id = p_user_id
+    ), '[]'::jsonb),
+    'remedialCases', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', rc.id,
+        'source_type', rc.source_type,
+        'affected_row_codes', rc.affected_row_codes,
+        'status', rc.status,
+        'reason', rc.reason,
+        'opened_by_role', rc.opened_by_role,
+        'created_at', rc.created_at,
+        'closed_at', rc.closed_at
+      ) order by rc.created_at desc)
+      from qual.remedial_case rc
+      where rc.user_id = p_user_id
+    ), '[]'::jsonb)
   );
 end;
 $$;
@@ -1832,7 +1909,7 @@ $$;
 revoke all on function api.staff_competency_dossier(uuid) from public;
 grant execute on function api.staff_competency_dossier(uuid) to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 create function api.qual_expiry_reminder_enqueue(p_within_days integer default 60)
 returns jsonb
@@ -1851,7 +1928,7 @@ declare
   v_outbox_id uuid := null;
   v_recipients text[];
 begin
-  if v_role not in ('int_hr', 'int_compliance') then
+  if v_role not in ('int_hr', 'int_compliance', 'int_training') then
     raise exception 'insufficient_authority' using errcode = '42501';
   end if;
 
@@ -1926,7 +2003,7 @@ begin
       into v_recipients
       from iam.role_assignment ra
       join iam.app_user u on u.id = ra.user_id
-     where ra.db_role in ('int_hr', 'int_compliance')
+     where ra.db_role in ('int_hr', 'int_compliance', 'int_training')
        and ra.revoked_at is null
        and ra.valid @> now()
        and u.status = 'active'
@@ -1995,7 +2072,7 @@ order by r.section, r.sort_order, r.code;
 
 grant select on api.qual_matrix_rows to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 create view api.qual_matrix_columns
 with (security_invoker = true)
@@ -2012,7 +2089,7 @@ order by c.section, c.sort_order, c.code;
 
 grant select on api.qual_matrix_columns to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 create view api.qual_matrix_cell_rules
 with (security_invoker = true)
@@ -2029,7 +2106,7 @@ order by cr.section, cr.row_code, cr.col_code;
 
 grant select on api.qual_matrix_cell_rules to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 create function api.staff_matrix_get(p_user_id uuid)
 returns jsonb
@@ -2044,7 +2121,7 @@ declare
   v_staff jsonb;
 begin
   if v_uid <> p_user_id
-     and v_role not in ('int_hr', 'int_compliance', 'int_sysadmin')
+     and v_role not in ('int_hr', 'int_training', 'int_compliance', 'int_sysadmin')
      and not (v_role = 'int_manager' and p_user_id in (select private.my_reports())) then
     raise exception 'insufficient_authority' using errcode = '42501';
   end if;
@@ -2145,7 +2222,7 @@ $$;
 revoke all on function api.staff_matrix_get(uuid) from public;
 grant execute on function api.staff_matrix_get(uuid) to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 create function api.staff_matrix_save(
   p_user_id uuid,
@@ -2171,7 +2248,7 @@ declare
   v_revoked integer := 0;
   v_changed_keys text[] := '{}'::text[];
 begin
-  if v_role not in ('int_hr', 'int_compliance', 'int_sysadmin') then
+  if v_role not in ('int_hr', 'int_training', 'int_compliance', 'int_sysadmin') then
     raise exception 'insufficient_authority' using errcode = '42501';
   end if;
 
@@ -2211,6 +2288,21 @@ begin
 
     if v_level is not null and v_level not in ('T', 'Q', 'L') then
       raise exception 'invalid_matrix_level: %', v_level using errcode = '22023';
+    end if;
+
+    -- Block reactivating a cell that is locked under an open corrective remedial case
+    if v_level is not null and exists (
+      select 1
+        from qual.staff_matrix_entry sme
+        join qual.remedial_case rc on rc.id = sme.remedial_case_id
+       where sme.user_id = p_user_id
+         and sme.row_code = v_row_code
+         and sme.col_code = v_col_code
+         and sme.status = 'suspended'
+         and sme.revoked_at is null
+         and rc.status <> 'closed'
+    ) then
+      raise exception 'remedial_hold_active: %:%', v_row_code, v_col_code using errcode = '22023';
     end if;
 
     -- Close any currently active entry for this cell
@@ -2268,7 +2360,7 @@ $$;
 
 revoke all on function api.staff_matrix_save(uuid, jsonb, text, text, text) from public;
 grant execute on function api.staff_matrix_save(uuid, jsonb, text, text, text) to
-  int_hr, int_compliance, int_sysadmin;
+  int_hr, int_training, int_compliance, int_sysadmin;
 
 create function api.qual_matrix_row_upsert(
   p_code text,
@@ -2293,7 +2385,7 @@ declare
   v_role text := private.caller_role();
   v_code text := upper(trim(coalesce(p_code, '')));
 begin
-  if v_role not in ('int_compliance', 'int_sysadmin') then
+  if v_role not in ('int_training', 'int_compliance', 'int_sysadmin') then
     raise exception 'insufficient_authority' using errcode = '42501';
   end if;
 
@@ -2350,4 +2442,1397 @@ $$;
 
 revoke all on function api.qual_matrix_row_upsert(text, text, text, text, integer, text[], text[], text, text[], integer, boolean, text) from public;
 grant execute on function api.qual_matrix_row_upsert(text, text, text, text, integer, text[], text[], text, text[], integer, boolean, text) to
-  int_compliance, int_sysadmin;
+  int_training, int_compliance, int_sysadmin;
+
+-- =============================================================================
+-- Phase 5: RO Code Training Plans, T/P Modules, Auto-Enrollment,
+--          2-Year Monitoring + 3-Month Grace Auto-Suspension & Remedial Cases
+-- =============================================================================
+
+create view api.qual_training_modules
+with (security_invoker = true) as
+select
+  m.code,
+  m.module_type,
+  m.title,
+  m.description,
+  m.ro_code_ref,
+  m.is_general,
+  m.min_exam_score,
+  m.min_practical_count,
+  m.active,
+  coalesce((
+    select array_agg(mc.course_code order by mc.course_code)
+      from qual.module_course_map mc
+     where mc.module_code = m.code
+  ), '{}'::text[]) as course_codes,
+  coalesce((
+    select array_agg(mr.row_code order by mr.row_code)
+      from qual.matrix_row_module_map mr
+     where mr.module_code = m.code
+  ), '{}'::text[]) as matrix_row_codes
+from qual.training_module m
+order by m.module_type desc, m.is_general desc, m.code;
+
+grant select on api.qual_training_modules to
+  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
+
+create view api.qual_training_plans
+with (security_invoker = true) as
+select
+  tp.id,
+  tp.user_id,
+  private.user_display_name(tp.user_id) as staff_name,
+  tp.title,
+  tp.plan_kind,
+  tp.status,
+  tp.target_completion_date,
+  tp.assigned_tutor_id,
+  case when tp.assigned_tutor_id is not null then private.user_display_name(tp.assigned_tutor_id) else null end as assigned_tutor_name,
+  private.user_display_name(tp.prepared_by) as prepared_by_name,
+  tp.approved_at,
+  tp.completed_at,
+  tp.notes,
+  tp.created_at,
+  (select count(*)::int from qual.training_plan_target t where t.plan_id = tp.id) as target_count,
+  (select count(*)::int from qual.training_plan_target t where t.plan_id = tp.id and t.status = 'granted') as granted_count,
+  (select count(*)::int from qual.staff_module_enrollment e where e.plan_id = tp.id) as module_count,
+  (select count(*)::int from qual.staff_module_enrollment e where e.plan_id = tp.id and e.status in ('examined_passed', 'tutor_confirmed', 'exempted_prior_ro')) as completed_module_count
+from qual.training_plan tp
+order by tp.created_at desc;
+
+grant select on api.qual_training_plans to
+  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
+
+create view api.qual_course_enrollments
+with (security_invoker = true) as
+select
+  sce.id,
+  sce.user_id,
+  private.user_display_name(sce.user_id) as staff_name,
+  sce.course_code,
+  tc.title as course_title,
+  sce.plan_id,
+  sce.module_code,
+  sce.remedial_case_id,
+  sce.enrollment_reason,
+  sce.affected_row_codes,
+  sce.due_date,
+  sce.grace_until,
+  sce.status,
+  sce.completed_record_id,
+  sce.completed_at,
+  private.user_display_name(sce.enrolled_by) as enrolled_by_name,
+  sce.created_at
+from qual.staff_course_enrollment sce
+join qual.training_course tc on tc.code = sce.course_code
+order by sce.due_date nulls last, sce.created_at desc;
+
+grant select on api.qual_course_enrollments to
+  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
+
+create view api.qual_remedial_cases
+with (security_invoker = true) as
+select
+  rc.id,
+  rc.user_id,
+  private.user_display_name(rc.user_id) as staff_name,
+  rc.source_type,
+  rc.job_id,
+  rc.affected_row_codes,
+  rc.suspend_immediately,
+  rc.status,
+  rc.opened_by,
+  private.user_display_name(rc.opened_by) as opened_by_name,
+  rc.opened_by_role,
+  rc.reason,
+  rc.probation_monitoring_months,
+  rc.closed_at,
+  rc.closure_notes,
+  rc.created_at,
+  (select count(*)::int from qual.remedial_requirement rr where rr.case_id = rc.id) as total_requirements,
+  (select count(*)::int from qual.remedial_requirement rr where rr.case_id = rc.id and rr.status = 'completed') as completed_requirements
+from qual.remedial_case rc
+order by rc.created_at desc;
+
+grant select on api.qual_remedial_cases to
+  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
+
+-- 1. Surveyor RO Code Entry Profile, Exclusivity & Trainer/Tutor/Monitor Designations
+create function api.staff_competency_profile_upsert(
+  p_user_id uuid,
+  p_is_exclusive boolean default true,
+  p_academic_qualification text default null,
+  p_prior_maritime_years numeric default null,
+  p_prior_ro_name text default null,
+  p_verify_entry boolean default false,
+  p_is_authorized_trainer boolean default false,
+  p_is_authorized_tutor boolean default false,
+  p_is_authorized_monitor boolean default false,
+  p_monitoring_interval_months int default 24,
+  p_grace_period_months int default 3,
+  p_notes text default null,
+  p_reason text default 'Competency profile updated'
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_role text := private.caller_role();
+  v_uid uuid := private.uid();
+begin
+  if v_role not in ('int_training', 'int_compliance', 'int_hr') then
+    raise exception 'insufficient_authority' using errcode = '42501';
+  end if;
+
+  if p_verify_entry and v_uid = p_user_id then
+    raise exception 'four_eyes_violation' using errcode = '42501';
+  end if;
+
+  perform private.set_change_context(coalesce(nullif(trim(p_reason), ''), 'Competency profile updated'));
+
+  insert into qual.staff_competency_profile (
+    user_id, is_exclusive, academic_qualification, prior_maritime_years, prior_ro_name,
+    entry_verified_at, entry_verified_by,
+    is_authorized_trainer, is_authorized_tutor, is_authorized_monitor,
+    monitoring_interval_months, grace_period_months, notes
+  ) values (
+    p_user_id,
+    coalesce(p_is_exclusive, true),
+    nullif(trim(coalesce(p_academic_qualification, '')), ''),
+    p_prior_maritime_years,
+    nullif(trim(coalesce(p_prior_ro_name, '')), ''),
+    case when p_verify_entry then now() else null end,
+    case when p_verify_entry then v_uid else null end,
+    coalesce(p_is_authorized_trainer, false),
+    coalesce(p_is_authorized_tutor, false),
+    coalesce(p_is_authorized_monitor, false),
+    coalesce(p_monitoring_interval_months, 24),
+    coalesce(p_grace_period_months, 3),
+    nullif(trim(coalesce(p_notes, '')), '')
+  )
+  on conflict (user_id) do update set
+    is_exclusive = excluded.is_exclusive,
+    academic_qualification = excluded.academic_qualification,
+    prior_maritime_years = excluded.prior_maritime_years,
+    prior_ro_name = excluded.prior_ro_name,
+    entry_verified_at = coalesce(excluded.entry_verified_at, qual.staff_competency_profile.entry_verified_at),
+    entry_verified_by = coalesce(excluded.entry_verified_by, qual.staff_competency_profile.entry_verified_by),
+    is_authorized_trainer = excluded.is_authorized_trainer,
+    is_authorized_tutor = excluded.is_authorized_tutor,
+    is_authorized_monitor = excluded.is_authorized_monitor,
+    monitoring_interval_months = excluded.monitoring_interval_months,
+    grace_period_months = excluded.grace_period_months,
+    notes = excluded.notes;
+
+  perform private.emit_event(
+    'qual.profile.updated', 'success', 'app_user', p_user_id, null,
+    coalesce(nullif(trim(p_reason), ''), 'Competency profile updated'),
+    jsonb_build_object(
+      'is_exclusive', coalesce(p_is_exclusive, true),
+      'is_authorized_trainer', coalesce(p_is_authorized_trainer, false),
+      'is_authorized_tutor', coalesce(p_is_authorized_tutor, false),
+      'is_authorized_monitor', coalesce(p_is_authorized_monitor, false),
+      'monitoring_interval_months', coalesce(p_monitoring_interval_months, 24),
+      'grace_period_months', coalesce(p_grace_period_months, 3)
+    )
+  );
+
+  return p_user_id;
+end;
+$$;
+
+revoke all on function api.staff_competency_profile_upsert(uuid, boolean, text, numeric, text, boolean, boolean, boolean, boolean, int, int, text, text) from public;
+grant execute on function api.staff_competency_profile_upsert(uuid, boolean, text, numeric, text, boolean, boolean, boolean, boolean, int, int, text, text) to
+  int_training, int_compliance, int_hr;
+
+-- 2. Upsert RO Code T/P Training Module + course & matrix row mappings
+create function api.training_module_upsert(
+  p_code text,
+  p_module_type text,
+  p_title text,
+  p_description text default null,
+  p_ro_code_ref text default null,
+  p_is_general boolean default false,
+  p_min_exam_score numeric default 80.00,
+  p_min_practical_count int default 0,
+  p_course_codes text[] default '{}',
+  p_matrix_row_codes text[] default '{}',
+  p_reason text default 'Training module updated'
+)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_role text := private.caller_role();
+  v_code text := upper(trim(coalesce(p_code, '')));
+  v_cc text;
+  v_rc text;
+begin
+  if v_role not in ('int_training', 'int_compliance') then
+    raise exception 'insufficient_authority' using errcode = '42501';
+  end if;
+
+  if v_code = '' or p_title is null or length(trim(p_title)) < 2 then
+    raise exception 'invalid_training_module' using errcode = '22023';
+  end if;
+
+  perform private.set_change_context(coalesce(nullif(trim(p_reason), ''), 'Training module updated'));
+
+  insert into qual.training_module (
+    code, module_type, title, description, ro_code_ref, is_general, min_exam_score, min_practical_count
+  ) values (
+    v_code, p_module_type, trim(p_title), nullif(trim(coalesce(p_description, '')), ''),
+    nullif(trim(coalesce(p_ro_code_ref, '')), ''),
+    coalesce(p_is_general, false),
+    coalesce(p_min_exam_score, 80.00),
+    coalesce(p_min_practical_count, 0)
+  )
+  on conflict (code) do update set
+    module_type = excluded.module_type,
+    title = excluded.title,
+    description = excluded.description,
+    ro_code_ref = excluded.ro_code_ref,
+    is_general = excluded.is_general,
+    min_exam_score = excluded.min_exam_score,
+    min_practical_count = excluded.min_practical_count,
+    active = true;
+
+  delete from qual.module_course_map where module_code = v_code;
+  foreach v_cc in array coalesce(p_course_codes, '{}') loop
+    if trim(v_cc) <> '' then
+      insert into qual.module_course_map (module_code, course_code, is_mandatory)
+      values (v_code, upper(trim(v_cc)), true)
+      on conflict do nothing;
+    end if;
+  end loop;
+
+  delete from qual.matrix_row_module_map where module_code = v_code;
+  foreach v_rc in array coalesce(p_matrix_row_codes, '{}') loop
+    if trim(v_rc) <> '' then
+      insert into qual.matrix_row_module_map (row_code, module_code, min_target_level)
+      values (upper(trim(v_rc)), v_code, 'Q')
+      on conflict do nothing;
+    end if;
+  end loop;
+
+  perform private.emit_event(
+    'qual.module.upserted', 'success', 'training_module', null, null,
+    coalesce(nullif(trim(p_reason), ''), 'Training module updated'),
+    jsonb_build_object('code', v_code, 'module_type', p_module_type, 'title', trim(p_title))
+  );
+
+  return v_code;
+end;
+$$;
+
+revoke all on function api.training_module_upsert(text, text, text, text, text, boolean, numeric, int, text[], text[], text) from public;
+grant execute on function api.training_module_upsert(text, text, text, text, text, boolean, numeric, int, text[], text[], text) to
+  int_training, int_compliance;
+
+-- 3. Create Onboarding / Expansion Training Plan & Auto-Enroll Modules + Courses
+create function api.training_plan_create(
+  p_user_id uuid,
+  p_title text,
+  p_plan_kind text default 'onboarding',
+  p_targets jsonb default '[]'::jsonb,
+  p_target_completion_date date default null,
+  p_assigned_tutor_id uuid default null,
+  p_notes text default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_role text := private.caller_role();
+  v_uid uuid := private.uid();
+  v_target_unit uuid;
+  v_plan_id uuid;
+  v_item jsonb;
+  v_row_code text;
+  v_col_code text;
+  v_target_level text;
+  v_row_codes text[] := '{}';
+  v_mod record;
+  v_course record;
+  v_existing_rec_id uuid;
+  v_enrolled_modules int := 0;
+  v_enrolled_courses int := 0;
+  v_grace_months int := 3;
+begin
+  if v_role not in ('int_training', 'int_compliance', 'int_manager') then
+    raise exception 'insufficient_authority' using errcode = '42501';
+  end if;
+
+  if p_user_id = v_uid then
+    raise exception 'four_eyes_violation' using errcode = '42501';
+  end if;
+
+  if p_title is null or length(trim(p_title)) < 3 then
+    raise exception 'title_required' using errcode = '22023';
+  end if;
+
+  if jsonb_typeof(p_targets) <> 'array' or jsonb_array_length(p_targets) = 0 then
+    raise exception 'targets_required' using errcode = '22023';
+  end if;
+
+  select sp.unit_id into v_target_unit
+    from iam.staff_position sp
+   where sp.user_id = p_user_id and sp.valid @> now()
+   limit 1;
+
+  if v_role = 'int_manager' and v_target_unit is not null then
+    perform private.assert_in_scope(v_target_unit);
+  end if;
+
+  select coalesce(cp.grace_period_months, 3) into v_grace_months
+    from qual.staff_competency_profile cp
+   where cp.user_id = p_user_id;
+
+  perform private.set_change_context('Training plan created: ' || trim(p_title));
+
+  insert into qual.training_plan (
+    user_id, title, plan_kind, status, target_completion_date,
+    assigned_tutor_id, prepared_by, approved_by, approved_at, notes
+  ) values (
+    p_user_id, trim(p_title), coalesce(p_plan_kind, 'onboarding'), 'active',
+    p_target_completion_date, p_assigned_tutor_id,
+    v_uid, v_uid, now(), nullif(trim(coalesce(p_notes, '')), '')
+  )
+  returning id into v_plan_id;
+
+  for v_item in select * from jsonb_array_elements(p_targets) loop
+    v_row_code := upper(trim(coalesce(v_item->>'row_code', '')));
+    v_col_code := upper(trim(coalesce(v_item->>'col_code', '')));
+    v_target_level := upper(trim(coalesce(v_item->>'target_level', 'Q')));
+
+    if v_row_code = '' or v_col_code = '' then
+      raise exception 'invalid_target_cell' using errcode = '22023';
+    end if;
+
+    insert into qual.training_plan_target (plan_id, row_code, col_code, target_level, status)
+    values (v_plan_id, v_row_code, v_col_code, v_target_level, 'in_progress')
+    on conflict (plan_id, row_code, col_code) do nothing;
+
+    if not (v_row_code = any(v_row_codes)) then
+      v_row_codes := array_append(v_row_codes, v_row_code);
+    end if;
+  end loop;
+
+  for v_mod in
+    select distinct m.code, m.module_type
+      from qual.training_module m
+     where m.active
+       and (
+         (coalesce(p_plan_kind, 'onboarding') = 'onboarding' and m.is_general)
+         or exists (
+           select 1 from qual.matrix_row_module_map mm
+            where mm.module_code = m.code
+              and mm.row_code = any(v_row_codes)
+         )
+       )
+     order by m.code
+  loop
+    insert into qual.staff_module_enrollment (plan_id, user_id, module_code, status)
+    values (v_plan_id, p_user_id, v_mod.code, 'enrolled')
+    on conflict do nothing;
+    v_enrolled_modules := v_enrolled_modules + 1;
+
+    for v_course in
+      select mc.course_code, tc.id as course_id
+        from qual.module_course_map mc
+        join qual.training_course tc on tc.code = mc.course_code
+       where mc.module_code = v_mod.code
+    loop
+      select str.id into v_existing_rec_id
+        from qual.staff_training_record str
+       where str.user_id = p_user_id
+         and str.course_id = v_course.course_id
+         and str.status = 'verified'
+         and (str.valid_until is null or str.valid_until >= current_date)
+       order by str.completed_on desc
+       limit 1;
+
+      insert into qual.staff_course_enrollment (
+        user_id, course_code, plan_id, module_code, enrollment_reason,
+        due_date, grace_until, status, completed_record_id, completed_at, enrolled_by
+      ) values (
+        p_user_id, v_course.course_code, v_plan_id, v_mod.code, 'training_plan',
+        p_target_completion_date,
+        case when p_target_completion_date is not null then (p_target_completion_date + make_interval(months => coalesce(v_grace_months, 3)))::date else null end,
+        case when v_existing_rec_id is not null then 'completed' else 'enrolled' end,
+        v_existing_rec_id,
+        case when v_existing_rec_id is not null then now() else null end,
+        v_uid
+      );
+      v_enrolled_courses := v_enrolled_courses + 1;
+    end loop;
+  end loop;
+
+  perform private.emit_event(
+    'qual.training_plan.created', 'success', 'training_plan', v_plan_id, v_target_unit,
+    trim(p_title),
+    jsonb_build_object(
+      'user_id', p_user_id,
+      'plan_kind', coalesce(p_plan_kind, 'onboarding'),
+      'target_count', jsonb_array_length(p_targets),
+      'enrolled_modules', v_enrolled_modules,
+      'enrolled_courses', v_enrolled_courses
+    )
+  );
+
+  return jsonb_build_object(
+    'plan_id', v_plan_id,
+    'enrolled_modules', v_enrolled_modules,
+    'enrolled_courses', v_enrolled_courses
+  );
+end;
+$$;
+
+revoke all on function api.training_plan_create(uuid, text, text, jsonb, date, uuid, text) from public;
+grant execute on function api.training_plan_create(uuid, text, text, jsonb, date, uuid, text) to
+  int_training, int_compliance, int_manager;
+
+-- 4. Fetch full Training Plan detail
+create function api.training_plan_get(p_plan_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_role text := private.caller_role();
+  v_uid uuid := private.uid();
+  v_plan qual.training_plan;
+begin
+  select * into v_plan from qual.training_plan where id = p_plan_id;
+  if not found then
+    raise exception 'training_plan_not_found' using errcode = 'P0002';
+  end if;
+
+  if v_uid <> v_plan.user_id
+     and v_uid <> coalesce(v_plan.assigned_tutor_id, '00000000-0000-0000-0000-000000000000'::uuid)
+     and v_role not in ('int_training', 'int_compliance', 'int_hr', 'int_manager', 'int_sysadmin')
+  then
+    raise exception 'insufficient_authority' using errcode = '42501';
+  end if;
+
+  return jsonb_build_object(
+    'plan', jsonb_build_object(
+      'id', v_plan.id,
+      'user_id', v_plan.user_id,
+      'staff_name', private.user_display_name(v_plan.user_id),
+      'title', v_plan.title,
+      'plan_kind', v_plan.plan_kind,
+      'status', v_plan.status,
+      'target_completion_date', v_plan.target_completion_date,
+      'assigned_tutor_id', v_plan.assigned_tutor_id,
+      'assigned_tutor_name', case when v_plan.assigned_tutor_id is not null then private.user_display_name(v_plan.assigned_tutor_id) else null end,
+      'prepared_by_name', private.user_display_name(v_plan.prepared_by),
+      'notes', v_plan.notes,
+      'created_at', v_plan.created_at,
+      'completed_at', v_plan.completed_at
+    ),
+    'targets', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', t.id,
+        'row_code', t.row_code,
+        'row_label', r.label,
+        'section', r.section,
+        'col_code', t.col_code,
+        'target_level', t.target_level,
+        'status', t.status,
+        'granted_at', t.granted_at
+      ) order by r.section, r.sort_order, t.col_code)
+      from qual.training_plan_target t
+      join qual.matrix_row r on r.code = t.row_code
+      where t.plan_id = p_plan_id
+    ), '[]'::jsonb),
+    'modules', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', e.id,
+        'module_code', e.module_code,
+        'module_type', m.module_type,
+        'title', m.title,
+        'ro_code_ref', m.ro_code_ref,
+        'min_exam_score', m.min_exam_score,
+        'min_practical_count', m.min_practical_count,
+        'status', e.status,
+        'exam_date', e.exam_date,
+        'exam_score', e.exam_score,
+        'exam_method', e.exam_method,
+        'examined_by_name', case when e.examined_by is not null then private.user_display_name(e.examined_by) else null end,
+        'examined_at', e.examined_at,
+        'exam_remarks', e.exam_remarks,
+        'tutor_confirmed_by_name', case when e.tutor_confirmed_by is not null then private.user_display_name(e.tutor_confirmed_by) else null end,
+        'tutor_confirmed_at', e.tutor_confirmed_at,
+        'tutor_remarks', e.tutor_remarks,
+        'signed_off_practical_count', (
+          select count(*)::int
+            from qual.practical_training_log ptl
+           where ptl.trainee_user_id = v_plan.user_id
+             and ptl.signed_off_at is not null
+             and (
+               ptl.module_code = e.module_code
+               or ptl.matrix_row_code in (
+                 select mm.row_code from qual.matrix_row_module_map mm where mm.module_code = e.module_code
+               )
+             )
+        )
+      ) order by m.module_type desc, m.is_general desc, m.code)
+      from qual.staff_module_enrollment e
+      join qual.training_module m on m.code = e.module_code
+      where e.plan_id = p_plan_id
+    ), '[]'::jsonb),
+    'courses', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', sce.id,
+        'course_code', sce.course_code,
+        'course_title', tc.title,
+        'module_code', sce.module_code,
+        'due_date', sce.due_date,
+        'grace_until', sce.grace_until,
+        'status', sce.status,
+        'completed_at', sce.completed_at
+      ) order by sce.module_code, sce.course_code)
+      from qual.staff_course_enrollment sce
+      join qual.training_course tc on tc.code = sce.course_code
+      where sce.plan_id = p_plan_id
+    ), '[]'::jsonb)
+  );
+end;
+$$;
+
+revoke all on function api.training_plan_get(uuid) from public;
+grant execute on function api.training_plan_get(uuid) to
+  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
+
+
+-- 5. Trainer Examination of Theoretical (T) Module
+create function api.training_module_examine(
+  p_enrollment_id uuid,
+  p_exam_date date,
+  p_exam_score numeric,
+  p_exam_method text default 'written',
+  p_passed boolean default true,
+  p_remarks text default null
+)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_role text := private.caller_role();
+  v_uid uuid := private.uid();
+  v_enr qual.staff_module_enrollment;
+  v_mod qual.training_module;
+  v_is_trainer boolean := false;
+  v_incomplete_courses int := 0;
+  v_new_status text;
+begin
+  select * into v_enr from qual.staff_module_enrollment where id = p_enrollment_id for update;
+  if not found then
+    raise exception 'module_enrollment_not_found' using errcode = 'P0002';
+  end if;
+
+  select * into v_mod from qual.training_module where code = v_enr.module_code;
+  if v_mod.module_type <> 'T' then
+    raise exception 'module_is_not_theoretical' using errcode = '22023';
+  end if;
+
+  if v_uid = v_enr.user_id then
+    raise exception 'four_eyes_violation' using errcode = '42501';
+  end if;
+
+  select coalesce(cp.is_authorized_trainer, false) into v_is_trainer
+    from qual.staff_competency_profile cp
+   where cp.user_id = v_uid;
+
+  if v_role not in ('int_training', 'int_compliance') and not coalesce(v_is_trainer, false) then
+    raise exception 'trainer_authority_required' using errcode = '42501';
+  end if;
+
+  if coalesce(p_passed, true) then
+    select count(*)::int into v_incomplete_courses
+      from qual.staff_course_enrollment sce
+     where sce.plan_id = v_enr.plan_id
+       and sce.user_id = v_enr.user_id
+       and sce.module_code = v_enr.module_code
+       and sce.status <> 'completed'
+       and sce.status <> 'waived';
+
+    if v_incomplete_courses > 0 then
+      raise exception 'mandatory_courses_incomplete: %', v_incomplete_courses using errcode = '22023';
+    end if;
+
+    if p_exam_score is not null and p_exam_score < v_mod.min_exam_score then
+      raise exception 'exam_score_below_pass_threshold' using errcode = '22023';
+    end if;
+    v_new_status := 'examined_passed';
+  else
+    v_new_status := 'failed';
+  end if;
+
+  perform private.set_change_context(coalesce(nullif(trim(p_remarks), ''), 'T-module examined'));
+
+  update qual.staff_module_enrollment
+     set status = v_new_status,
+         exam_date = coalesce(p_exam_date, current_date),
+         exam_score = p_exam_score,
+         exam_method = coalesce(p_exam_method, 'written'),
+         examined_by = v_uid,
+         examined_at = now(),
+         exam_remarks = nullif(trim(coalesce(p_remarks, '')), '')
+   where id = p_enrollment_id;
+
+  perform qual.refresh_training_plan_targets(v_enr.plan_id);
+
+  perform private.emit_event(
+    'qual.module.examined', 'success', 'staff_module_enrollment', p_enrollment_id, null,
+    coalesce(nullif(trim(p_remarks), ''), 'Theoretical module examined'),
+    jsonb_build_object(
+      'user_id', v_enr.user_id,
+      'module_code', v_enr.module_code,
+      'exam_score', p_exam_score,
+      'status', v_new_status
+    )
+  );
+
+  return v_new_status;
+end;
+$$;
+
+revoke all on function api.training_module_examine(uuid, date, numeric, text, boolean, text) from public;
+grant execute on function api.training_module_examine(uuid, date, numeric, text, boolean, text) to
+  int_training, int_compliance, int_manager, int_surveyor, int_auditor;
+
+-- 6. Tutor Confirmation of Practical (P) Module
+create function api.training_module_tutor_confirm(
+  p_enrollment_id uuid,
+  p_remarks text default null
+)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_role text := private.caller_role();
+  v_uid uuid := private.uid();
+  v_enr qual.staff_module_enrollment;
+  v_mod qual.training_module;
+  v_is_tutor boolean := false;
+  v_has_lead_cell boolean := false;
+  v_signed_off_count int := 0;
+begin
+  select * into v_enr from qual.staff_module_enrollment where id = p_enrollment_id for update;
+  if not found then
+    raise exception 'module_enrollment_not_found' using errcode = 'P0002';
+  end if;
+
+  select * into v_mod from qual.training_module where code = v_enr.module_code;
+  if v_mod.module_type <> 'P' then
+    raise exception 'module_is_not_practical' using errcode = '22023';
+  end if;
+
+  if v_uid = v_enr.user_id then
+    raise exception 'four_eyes_violation' using errcode = '42501';
+  end if;
+
+  select coalesce(cp.is_authorized_tutor, false) into v_is_tutor
+    from qual.staff_competency_profile cp
+   where cp.user_id = v_uid;
+
+  select exists (
+    select 1
+      from qual.staff_matrix_entry sme
+      join qual.matrix_row_module_map mm on mm.row_code = sme.row_code
+     where sme.user_id = v_uid
+       and mm.module_code = v_enr.module_code
+       and sme.level = 'L'
+       and sme.status = 'active'
+       and sme.revoked_at is null
+       and sme.valid @> now()
+  ) into v_has_lead_cell;
+
+  if v_role not in ('int_training', 'int_compliance', 'int_manager')
+     and not coalesce(v_is_tutor, false)
+     and not coalesce(v_has_lead_cell, false)
+  then
+    raise exception 'tutor_authority_required' using errcode = '42501';
+  end if;
+
+  select count(*)::int into v_signed_off_count
+    from qual.practical_training_log ptl
+   where ptl.trainee_user_id = v_enr.user_id
+     and ptl.signed_off_at is not null
+     and ptl.competency_rating = 'satisfactory'
+     and (
+       ptl.module_code = v_enr.module_code
+       or ptl.matrix_row_code in (
+         select mm.row_code from qual.matrix_row_module_map mm where mm.module_code = v_enr.module_code
+       )
+     );
+
+  if v_signed_off_count < v_mod.min_practical_count then
+    raise exception 'insufficient_practical_logs: have % need %', v_signed_off_count, v_mod.min_practical_count using errcode = '22023';
+  end if;
+
+  perform private.set_change_context(coalesce(nullif(trim(p_remarks), ''), 'P-module confirmed by tutor'));
+
+  update qual.staff_module_enrollment
+     set status = 'tutor_confirmed',
+         tutor_confirmed_by = v_uid,
+         tutor_confirmed_at = now(),
+         tutor_remarks = nullif(trim(coalesce(p_remarks, '')), '')
+   where id = p_enrollment_id;
+
+  perform qual.refresh_training_plan_targets(v_enr.plan_id);
+
+  perform private.emit_event(
+    'qual.module.tutor_confirmed', 'success', 'staff_module_enrollment', p_enrollment_id, null,
+    coalesce(nullif(trim(p_remarks), ''), 'Practical module confirmed by tutor'),
+    jsonb_build_object(
+      'user_id', v_enr.user_id,
+      'module_code', v_enr.module_code,
+      'signed_off_practical_count', v_signed_off_count
+    )
+  );
+
+  return 'tutor_confirmed';
+end;
+$$;
+
+revoke all on function api.training_module_tutor_confirm(uuid, text) from public;
+grant execute on function api.training_module_tutor_confirm(uuid, text) to
+  int_training, int_compliance, int_manager, int_surveyor, int_auditor;
+
+-- 7. Grant Qualification Matrix Target upon completed T & P modules
+create function api.training_plan_grant_target(
+  p_target_id uuid,
+  p_reason text default 'Training plan T and P modules completed'
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_role text := private.caller_role();
+  v_uid uuid := private.uid();
+  v_target qual.training_plan_target;
+  v_plan qual.training_plan;
+  v_row qual.matrix_row;
+  v_incomplete int := 0;
+  v_is_exclusive boolean := true;
+  v_valid_until timestamptz;
+  v_entry_id uuid;
+begin
+  if v_role not in ('int_training', 'int_compliance') then
+    raise exception 'insufficient_authority' using errcode = '42501';
+  end if;
+
+  select * into v_target from qual.training_plan_target where id = p_target_id for update;
+  if not found then
+    raise exception 'training_plan_target_not_found' using errcode = 'P0002';
+  end if;
+
+  select * into v_plan from qual.training_plan where id = v_target.plan_id for update;
+  if v_uid = v_plan.user_id then
+    raise exception 'four_eyes_violation' using errcode = '42501';
+  end if;
+
+  select * into v_row from qual.matrix_row where code = v_target.row_code;
+
+  select coalesce(cp.is_exclusive, true) into v_is_exclusive
+    from qual.staff_competency_profile cp
+   where cp.user_id = v_plan.user_id;
+
+  if v_row.section = 'statutory' and not coalesce(v_is_exclusive, true) and v_role <> 'int_compliance' then
+    raise exception 'exclusive_surveyor_required_for_statutory' using errcode = '22023';
+  end if;
+
+  select count(*)::int into v_incomplete
+    from qual.staff_module_enrollment e
+    join qual.training_module m on m.code = e.module_code
+   where e.plan_id = v_plan.id
+     and (
+       m.is_general
+       or exists (
+         select 1 from qual.matrix_row_module_map mm
+          where mm.row_code = v_target.row_code
+            and mm.module_code = e.module_code
+       )
+     )
+     and e.status not in ('examined_passed', 'tutor_confirmed', 'exempted_prior_ro');
+
+  if v_incomplete > 0 then
+    raise exception 'required_modules_incomplete: %', v_incomplete using errcode = '22023';
+  end if;
+
+  perform private.set_change_context(coalesce(nullif(trim(p_reason), ''), 'Training plan target granted'));
+
+  update qual.staff_matrix_entry e
+     set status = 'revoked',
+         valid = tstzrange(lower(e.valid), now(), '[)'),
+         revoked_at = now(),
+         revoked_by = v_uid,
+         revoke_reason = 'Superseded by training plan grant'
+   where e.user_id = v_plan.user_id
+     and e.row_code = v_target.row_code
+     and e.col_code = v_target.col_code
+     and e.revoked_at is null
+     and e.valid @> now();
+
+  v_valid_until := case
+    when v_row.reverification_months is not null then now() + make_interval(months => v_row.reverification_months)
+    else null
+  end;
+
+  insert into qual.staff_matrix_entry (
+    user_id, row_code, col_code, level, status, valid,
+    basis_type, evidence_note, granted_by, grant_reason, training_plan_id
+  ) values (
+    v_plan.user_id, v_target.row_code, v_target.col_code, v_target.target_level, 'active',
+    tstzrange(now(), v_valid_until, '[)'),
+    'training_and_practical',
+    'Completed training plan: ' || v_plan.title,
+    v_uid,
+    coalesce(nullif(trim(p_reason), ''), 'Training plan T and P modules completed'),
+    v_plan.id
+  )
+  returning id into v_entry_id;
+
+  update qual.training_plan_target
+     set status = 'granted',
+         granted_at = now(),
+         granted_by = v_uid
+   where id = p_target_id;
+
+  if not exists (
+    select 1 from qual.training_plan_target t
+     where t.plan_id = v_plan.id and t.status <> 'granted'
+  ) then
+    update qual.training_plan
+       set status = 'completed',
+           completed_at = now()
+     where id = v_plan.id;
+  end if;
+
+  perform private.emit_event(
+    'qual.training_plan.target_granted', 'success', 'staff_matrix_entry', v_entry_id, null,
+    coalesce(nullif(trim(p_reason), ''), 'Training plan target granted'),
+    jsonb_build_object(
+      'plan_id', v_plan.id,
+      'user_id', v_plan.user_id,
+      'row_code', v_target.row_code,
+      'col_code', v_target.col_code,
+      'level', v_target.target_level
+    )
+  );
+
+  return v_entry_id;
+end;
+$$;
+
+revoke all on function api.training_plan_grant_target(uuid, text) from public;
+grant execute on function api.training_plan_grant_target(uuid, text) to
+  int_training, int_compliance;
+
+-- 8. Batch-Enroll Mandatory Refresher / Regulatory Update Courses (3-month default grace)
+create function api.course_enrollment_batch_assign(
+  p_course_code text,
+  p_enrollment_reason text default 'refresher',
+  p_affected_row_codes text[] default '{}',
+  p_due_date date default null,
+  p_user_ids uuid[] default null
+)
+returns int
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_role text := private.caller_role();
+  v_uid uuid := private.uid();
+  v_course_code text := upper(trim(coalesce(p_course_code, '')));
+  v_due date := coalesce(p_due_date, (current_date + interval '60 days')::date);
+  v_count int := 0;
+  v_u record;
+begin
+  if v_role not in ('int_training', 'int_compliance') then
+    raise exception 'insufficient_authority' using errcode = '42501';
+  end if;
+
+  if not exists (select 1 from qual.training_course where code = v_course_code) then
+    raise exception 'course_not_found: %', v_course_code using errcode = 'P0002';
+  end if;
+
+  perform private.set_change_context('Batch enrolled mandatory course ' || v_course_code);
+
+  for v_u in
+    select distinct u.id as user_id, coalesce(cp.grace_period_months, 3) as grace_months
+      from iam.app_user u
+      left join qual.staff_competency_profile cp on cp.user_id = u.id
+     where u.kind = 'internal'
+       and u.status = 'active'
+       and (
+         (p_user_ids is not null and array_length(p_user_ids, 1) > 0 and u.id = any(p_user_ids))
+         or (
+           (p_user_ids is null or array_length(p_user_ids, 1) is null)
+           and exists (
+             select 1 from qual.staff_matrix_entry sme
+              where sme.user_id = u.id
+                and sme.status = 'active'
+                and sme.revoked_at is null
+                and sme.valid @> now()
+                and (
+                  coalesce(array_length(p_affected_row_codes, 1), 0) = 0
+                  or sme.row_code = any(p_affected_row_codes)
+                )
+           )
+         )
+       )
+  loop
+    insert into qual.staff_course_enrollment (
+      user_id, course_code, enrollment_reason, affected_row_codes,
+      due_date, grace_until, status, enrolled_by
+    ) values (
+      v_u.user_id, v_course_code, coalesce(p_enrollment_reason, 'refresher'),
+      coalesce(p_affected_row_codes, '{}'),
+      v_due, (v_due + make_interval(months => v_u.grace_months))::date,
+      'enrolled', v_uid
+    );
+    v_count := v_count + 1;
+  end loop;
+
+  perform private.emit_event(
+    'qual.course.batch_enrolled', 'success', 'training_course', null, null,
+    'Batch enrolled ' || v_course_code,
+    jsonb_build_object(
+      'course_code', v_course_code,
+      'enrollment_reason', coalesce(p_enrollment_reason, 'refresher'),
+      'affected_row_codes', coalesce(p_affected_row_codes, '{}'),
+      'due_date', v_due,
+      'enrolled_count', v_count
+    )
+  );
+
+  return v_count;
+end;
+$$;
+
+revoke all on function api.course_enrollment_batch_assign(text, text, text[], date, uuid[]) from public;
+grant execute on function api.course_enrollment_batch_assign(text, text, text[], date, uuid[]) to
+  int_training, int_compliance;
+
+-- 9. Open Corrective Action / Remedial Suspension Case (HO Training & Compliance)
+create function api.remedial_case_open(
+  p_user_id uuid,
+  p_source_type text,
+  p_job_id uuid default null,
+  p_affected_row_codes text[] default '{}',
+  p_suspend_immediately boolean default true,
+  p_reason text default null,
+  p_requirements jsonb default '[]'::jsonb,
+  p_probation_months int default 6
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_role text := private.caller_role();
+  v_uid uuid := private.uid();
+  v_case_id uuid;
+  v_suspended_cells int := 0;
+  v_req jsonb;
+  v_req_type text;
+  v_course_code text;
+  v_desc text;
+  v_req_count int := 0;
+begin
+  if v_role not in ('int_training', 'int_compliance') then
+    raise exception 'insufficient_authority' using errcode = '42501';
+  end if;
+
+  if v_uid = p_user_id then
+    raise exception 'four_eyes_violation' using errcode = '42501';
+  end if;
+
+  if p_reason is null or length(trim(p_reason)) < 5 then
+    raise exception 'reason_required' using errcode = '22023';
+  end if;
+
+  perform private.set_change_context(trim(p_reason));
+
+  insert into qual.remedial_case (
+    user_id, source_type, job_id, affected_row_codes, suspend_immediately,
+    status, opened_by, opened_by_role, reason, probation_monitoring_months
+  ) values (
+    p_user_id, p_source_type, p_job_id, coalesce(p_affected_row_codes, '{}'),
+    coalesce(p_suspend_immediately, true),
+    'open', v_uid, v_role, trim(p_reason), coalesce(p_probation_months, 6)
+  )
+  returning id into v_case_id;
+
+  if coalesce(p_suspend_immediately, true) then
+    update qual.staff_matrix_entry sme
+       set status = 'suspended',
+           suspension_reason_code = 'corrective_action',
+           suspended_at = now(),
+           suspended_by = v_uid,
+           remedial_case_id = v_case_id
+     where sme.user_id = p_user_id
+       and sme.status = 'active'
+       and sme.revoked_at is null
+       and sme.valid @> now()
+       and (
+         coalesce(array_length(p_affected_row_codes, 1), 0) = 0
+         or sme.row_code = any(p_affected_row_codes)
+       );
+    get diagnostics v_suspended_cells = row_count;
+  end if;
+
+  if jsonb_typeof(p_requirements) = 'array' then
+    for v_req in select * from jsonb_array_elements(p_requirements) loop
+      v_req_type := coalesce(v_req->>'requirement_type', 'course');
+      v_course_code := nullif(upper(trim(coalesce(v_req->>'course_code', ''))), '');
+      v_desc := coalesce(nullif(trim(coalesce(v_req->>'description', '')), ''), 'Mandatory remedial requirement');
+
+      insert into qual.remedial_requirement (
+        case_id, requirement_type, course_code, required_count, description, status
+      ) values (
+        v_case_id, v_req_type, v_course_code,
+        greatest(coalesce((v_req->>'required_count')::int, 1), 1),
+        v_desc, 'pending'
+      );
+      v_req_count := v_req_count + 1;
+
+      if v_req_type = 'course' and v_course_code is not null then
+        insert into qual.staff_course_enrollment (
+          user_id, course_code, remedial_case_id, enrollment_reason,
+          affected_row_codes, due_date, grace_until, status, enrolled_by
+        ) values (
+          p_user_id, v_course_code, v_case_id, 'remedial',
+          coalesce(p_affected_row_codes, '{}'),
+          (current_date + interval '30 days')::date,
+          (current_date + interval '30 days')::date,
+          'enrolled', v_uid
+        );
+      end if;
+    end loop;
+  end if;
+
+  perform private.emit_event(
+    'qual.remedial.opened', 'success', 'remedial_case', v_case_id, null,
+    trim(p_reason),
+    jsonb_build_object(
+      'user_id', p_user_id,
+      'source_type', p_source_type,
+      'opened_by_role', v_role,
+      'suspended_cells', v_suspended_cells,
+      'requirement_count', v_req_count
+    )
+  );
+
+  return jsonb_build_object(
+    'case_id', v_case_id,
+    'suspended_cells', v_suspended_cells,
+    'requirement_count', v_req_count
+  );
+end;
+$$;
+
+revoke all on function api.remedial_case_open(uuid, text, uuid, text[], boolean, text, jsonb, int) from public;
+grant execute on function api.remedial_case_open(uuid, text, uuid, text[], boolean, text, jsonb, int) to
+  int_training, int_compliance;
+
+-- 10. Verify completion of a Remedial Requirement
+create function api.remedial_requirement_complete(
+  p_requirement_id uuid,
+  p_notes text default null
+)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_role text := private.caller_role();
+  v_uid uuid := private.uid();
+  v_req qual.remedial_requirement;
+  v_case qual.remedial_case;
+  v_case_status text;
+begin
+  if v_role not in ('int_training', 'int_compliance') then
+    raise exception 'insufficient_authority' using errcode = '42501';
+  end if;
+
+  select * into v_req from qual.remedial_requirement where id = p_requirement_id for update;
+  if not found then
+    raise exception 'remedial_requirement_not_found' using errcode = 'P0002';
+  end if;
+
+  select * into v_case from qual.remedial_case where id = v_req.case_id for update;
+  if v_uid = v_case.user_id then
+    raise exception 'four_eyes_violation' using errcode = '42501';
+  end if;
+
+  perform private.set_change_context(coalesce(nullif(trim(p_notes), ''), 'Remedial requirement verified'));
+
+  update qual.remedial_requirement
+     set status = 'completed',
+         completed_at = now(),
+         verified_by = v_uid,
+         verification_notes = nullif(trim(coalesce(p_notes, '')), '')
+   where id = p_requirement_id;
+
+  if not exists (
+    select 1 from qual.remedial_requirement
+     where case_id = v_case.id and status <> 'completed'
+  ) then
+    update qual.remedial_case
+       set status = 'ready_for_reinstatement'
+     where id = v_case.id and status = 'open';
+    v_case_status := 'ready_for_reinstatement';
+  else
+    v_case_status := v_case.status;
+  end if;
+
+  perform private.emit_event(
+    'qual.remedial.requirement_completed', 'success', 'remedial_requirement', p_requirement_id, null,
+    coalesce(nullif(trim(p_notes), ''), 'Remedial requirement verified'),
+    jsonb_build_object('case_id', v_case.id, 'case_status', v_case_status)
+  );
+
+  return v_case_status;
+end;
+$$;
+
+revoke all on function api.remedial_requirement_complete(uuid, text) from public;
+grant execute on function api.remedial_requirement_complete(uuid, text) to
+  int_training, int_compliance;
+
+-- 11. Reinstate Qualifications & Close Remedial Case
+create function api.remedial_case_reinstate(
+  p_case_id uuid,
+  p_closure_notes text
+)
+returns int
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_role text := private.caller_role();
+  v_uid uuid := private.uid();
+  v_case qual.remedial_case;
+  v_pending int := 0;
+  v_reinstated int := 0;
+begin
+  if v_role not in ('int_training', 'int_compliance') then
+    raise exception 'insufficient_authority' using errcode = '42501';
+  end if;
+
+  if p_closure_notes is null or length(trim(p_closure_notes)) < 5 then
+    raise exception 'reason_required' using errcode = '22023';
+  end if;
+
+  select * into v_case from qual.remedial_case where id = p_case_id for update;
+  if not found then
+    raise exception 'remedial_case_not_found' using errcode = 'P0002';
+  end if;
+
+  if v_uid = v_case.user_id then
+    raise exception 'four_eyes_violation' using errcode = '42501';
+  end if;
+
+  if v_case.opened_by_role = 'int_compliance' and v_role <> 'int_compliance' then
+    raise exception 'compliance_reinstatement_required' using errcode = '42501';
+  end if;
+
+  select count(*)::int into v_pending
+    from qual.remedial_requirement
+   where case_id = p_case_id and status <> 'completed';
+
+  if v_pending > 0 then
+    raise exception 'remedial_requirements_pending: %', v_pending using errcode = '22023';
+  end if;
+
+  perform private.set_change_context(trim(p_closure_notes));
+
+  update qual.staff_matrix_entry sme
+     set status = 'active',
+         suspension_reason_code = null,
+         suspended_at = null,
+         suspended_by = null,
+         remedial_case_id = null
+   where sme.remedial_case_id = p_case_id
+     and sme.status = 'suspended'
+     and sme.revoked_at is null;
+  get diagnostics v_reinstated = row_count;
+
+  update qual.remedial_case
+     set status = 'closed',
+         closed_by = v_uid,
+         closed_at = now(),
+         closure_notes = trim(p_closure_notes)
+   where id = p_case_id;
+
+  insert into qual.staff_competency_profile (user_id, monitoring_interval_months, grace_period_months)
+  values (v_case.user_id, v_case.probation_monitoring_months, 3)
+  on conflict (user_id) do update set
+    monitoring_interval_months = least(qual.staff_competency_profile.monitoring_interval_months, excluded.monitoring_interval_months);
+
+  perform private.emit_event(
+    'qual.remedial.reinstated', 'success', 'remedial_case', p_case_id, null,
+    trim(p_closure_notes),
+    jsonb_build_object(
+      'user_id', v_case.user_id,
+      'reinstated_cells', v_reinstated,
+      'probation_monitoring_months', v_case.probation_monitoring_months
+    )
+  );
+
+  return v_reinstated;
+end;
+$$;
+
+revoke all on function api.remedial_case_reinstate(uuid, text) from public;
+grant execute on function api.remedial_case_reinstate(uuid, text) to
+  int_training, int_compliance;
+
+-- 12. Daily Compliance Sweep: 2-Year Monitoring + 3-Month Grace & Overdue Refresher Auto-Suspension
+create function api.qual_compliance_sweep()
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_role text := private.caller_role();
+  v_mon_suspended int := 0;
+  v_ref_suspended int := 0;
+  v_rec record;
+  v_cnt int;
+begin
+  if v_role not in ('worker', 'int_training', 'int_compliance') then
+    raise exception 'insufficient_authority' using errcode = '42501';
+  end if;
+
+  perform private.set_change_context('Automated RO Code monitoring & refresher compliance sweep');
+
+  for v_rec in
+    with latest_mon as (
+      select distinct on (mr.monitored_user_id)
+             mr.monitored_user_id as user_id,
+             mr.next_monitoring_due
+        from qual.activity_monitoring_record mr
+       where mr.outcome in ('satisfactory', 'satisfactory_with_observations')
+       order by mr.monitored_user_id, mr.monitoring_date desc, mr.created_at desc
+    ),
+    active_staff as (
+      select sme.user_id,
+             min(lower(sme.valid)) as earliest_grant_at,
+             coalesce(cp.monitoring_interval_months, 24) as mon_months,
+             coalesce(cp.grace_period_months, 3) as grace_months
+        from qual.staff_matrix_entry sme
+        left join qual.staff_competency_profile cp on cp.user_id = sme.user_id
+       where sme.status = 'active'
+         and sme.revoked_at is null
+         and sme.valid @> now()
+       group by sme.user_id, cp.monitoring_interval_months, cp.grace_period_months
+    )
+    select a.user_id
+      from active_staff a
+      left join latest_mon lm on lm.user_id = a.user_id
+     where (
+       lm.next_monitoring_due is not null
+       and (lm.next_monitoring_due + make_interval(months => a.grace_months))::date < current_date
+     )
+     or (
+       lm.next_monitoring_due is null
+       and (a.earliest_grant_at + make_interval(months => (a.mon_months + a.grace_months))) < now()
+     )
+  loop
+    update qual.staff_matrix_entry sme
+       set status = 'suspended',
+           suspension_reason_code = 'monitoring_overdue',
+           suspended_at = now()
+     where sme.user_id = v_rec.user_id
+       and sme.status = 'active'
+       and sme.revoked_at is null
+       and sme.valid @> now();
+    get diagnostics v_cnt = row_count;
+    v_mon_suspended := v_mon_suspended + v_cnt;
+
+    if v_cnt > 0 then
+      perform private.emit_event(
+        'qual.compliance.auto_suspended', 'success', 'app_user', v_rec.user_id, null,
+        'Monitoring overdue beyond 3-month grace period',
+        jsonb_build_object('reason_code', 'monitoring_overdue', 'suspended_cells', v_cnt)
+      );
+    end if;
+  end loop;
+
+  for v_rec in
+    select sce.id, sce.user_id, sce.course_code, sce.affected_row_codes
+      from qual.staff_course_enrollment sce
+     where sce.enrollment_reason in ('refresher', 'regulatory_update')
+       and sce.status in ('enrolled', 'overdue')
+       and sce.grace_until is not null
+       and sce.grace_until < current_date
+  loop
+    update qual.staff_course_enrollment
+       set status = 'overdue'
+     where id = v_rec.id and status = 'enrolled';
+
+    update qual.staff_matrix_entry sme
+       set status = 'suspended',
+           suspension_reason_code = 'refresher_overdue',
+           suspended_at = now()
+     where sme.user_id = v_rec.user_id
+       and sme.status = 'active'
+       and sme.revoked_at is null
+       and sme.valid @> now()
+       and (
+         coalesce(array_length(v_rec.affected_row_codes, 1), 0) = 0
+         or sme.row_code = any(v_rec.affected_row_codes)
+       );
+    get diagnostics v_cnt = row_count;
+    v_ref_suspended := v_ref_suspended + v_cnt;
+
+    if v_cnt > 0 then
+      perform private.emit_event(
+        'qual.compliance.auto_suspended', 'success', 'app_user', v_rec.user_id, null,
+        'Mandatory refresher overdue beyond 3-month grace period: ' || v_rec.course_code,
+        jsonb_build_object('reason_code', 'refresher_overdue', 'course_code', v_rec.course_code, 'suspended_cells', v_cnt)
+      );
+    end if;
+  end loop;
+
+  return jsonb_build_object(
+    'monitoring_suspended_cells', v_mon_suspended,
+    'refresher_suspended_cells', v_ref_suspended,
+    'total_suspended_cells', v_mon_suspended + v_ref_suspended
+  );
+end;
+$$;
+
+revoke all on function api.qual_compliance_sweep() from public;
+grant execute on function api.qual_compliance_sweep() to
+  worker, int_training, int_compliance;

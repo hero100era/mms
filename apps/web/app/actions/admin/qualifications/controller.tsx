@@ -1,4 +1,4 @@
-import type { StaffMatrixSaveResult } from '@mms/pgrst-client'
+import type { QualComplianceSweepResult, RemedialCaseOpenResult, StaffMatrixSaveResult } from '@mms/pgrst-client'
 import { createController } from 'remix/router'
 import { getCsrfToken } from 'remix/middleware/csrf'
 import { redirect } from 'remix/response/redirect'
@@ -10,7 +10,8 @@ import { parseUuidOrNull } from '../../utils.ts'
 import { ensureText, optionalText, validateReason, validateUuid, ValidationError } from '../../validation.ts'
 import { AdminQualificationsPage } from './pages/index.tsx'
 
-const QUAL_ADMIN_ROLES = ['int_hr', 'int_compliance'] as const
+const QUAL_ADMIN_ROLES = ['int_hr', 'int_training', 'int_compliance'] as const
+const REMEDIAL_ROLES = ['int_training', 'int_compliance'] as const
 
 function parseCodeList(raw: string | null): string[] {
   if (!raw) return []
@@ -31,17 +32,31 @@ function parseOptionalIsoDate(raw: string | null, field: string): string | null 
 
 async function loadQualificationsData(context: Parameters<typeof getPgrst>[0]) {
   let client = getPgrst(context)
-  let [staffQualifications, flagAuthorizations, catalog, staffDirectory] = await Promise.all([
+  let [
+    staffQualifications,
+    flagAuthorizations,
+    catalog,
+    staffDirectory,
+    remedialCases,
+    courseEnrollments,
+    trainingCourses,
+  ] = await Promise.all([
     client.select('staff_qualifications', { order: 'created_at.desc', limit: '200' }),
     client.select('flag_authorizations', { order: 'flag_code.asc,created_at.desc', limit: '200' }).catch(() => []),
     client.select('qualifications', { active: 'eq.true', order: 'category.asc,code.asc' }),
     client.select('user_directory', { order: 'display_name.asc' }),
+    client.select('qual_remedial_cases', { order: 'created_at.desc', limit: '100' }).catch(() => []),
+    client.select('qual_course_enrollments', { order: 'created_at.desc', limit: '100' }).catch(() => []),
+    client.select('training_courses', { active: 'eq.true', order: 'training_kind.asc,code.asc' }).catch(() => []),
   ])
   return {
     staffQualifications: staffQualifications || [],
     flagAuthorizations: flagAuthorizations || [],
     catalog: catalog || [],
     staffDirectory: staffDirectory || [],
+    remedialCases: remedialCases || [],
+    courseEnrollments: courseEnrollments || [],
+    trainingCourses: trainingCourses || [],
   }
 }
 
@@ -86,6 +101,9 @@ export default createController(routes.admin.qualifications, {
           staffDirectory={data.staffDirectory}
           readiness={readiness ?? undefined}
           staffMatrix={staffMatrix ?? undefined}
+          remedialCases={data.remedialCases}
+          courseEnrollments={data.courseEnrollments}
+          trainingCourses={data.trainingCourses}
           message={message}
         />,
       )
@@ -473,7 +491,304 @@ export default createController(routes.admin.qualifications, {
             flagAuthorizations={data.flagAuthorizations}
             catalog={data.catalog}
             staffDirectory={data.staffDirectory}
+            remedialCases={data.remedialCases}
+            courseEnrollments={data.courseEnrollments}
+            trainingCourses={data.trainingCourses}
             error={safeActionError(error, 'Failed to save matrix row')}
+          />,
+          { status: actionStatusFor(error) },
+        )
+      }
+    },
+
+    async profileSave(context) {
+      let auth = requireRole(context, QUAL_ADMIN_ROLES)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let targetUserId = validateUuid(optionalText(form, 'user_id') ?? '', 'user_id')
+        let isExclusive = optionalText(form, 'is_exclusive') !== 'false'
+        let academic = optionalText(form, 'academic_qualification')
+        let priorYearsRaw = optionalText(form, 'prior_maritime_years')
+        let priorYears = priorYearsRaw ? Number(priorYearsRaw) : null
+        let priorRo = optionalText(form, 'prior_ro_name')
+        let verifyEntry = optionalText(form, 'verify_entry') === 'true'
+        let isTrainer = optionalText(form, 'is_authorized_trainer') === 'true'
+        let isTutor = optionalText(form, 'is_authorized_tutor') === 'true'
+        let isMonitor = optionalText(form, 'is_authorized_monitor') === 'true'
+        let intervalMonths = Number(optionalText(form, 'monitoring_interval_months') ?? '24') || 24
+        let graceMonths = Number(optionalText(form, 'grace_period_months') ?? '3') || 3
+        let reason = validateReason(optionalText(form, 'reason') ?? 'Updated surveyor RO Code profile')
+
+        await client.rpc('staff_competency_profile_upsert', {
+          p_user_id: targetUserId,
+          p_is_exclusive: isExclusive,
+          p_academic_qualification: academic,
+          p_prior_maritime_years: Number.isFinite(priorYears) ? priorYears : null,
+          p_prior_ro_name: priorRo,
+          p_verify_entry: verifyEntry,
+          p_is_authorized_trainer: isTrainer,
+          p_is_authorized_tutor: isTutor,
+          p_is_authorized_monitor: isMonitor,
+          p_monitoring_interval_months: intervalMonths,
+          p_grace_period_months: graceMonths,
+          p_reason: reason,
+        })
+
+        return redirect(
+          `${routes.admin.qualifications.index.href()}?matrix_user_id=${encodeURIComponent(targetUserId)}&message=${encodeURIComponent('Surveyor RO Code competency profile saved.')}`,
+        )
+      } catch (error: unknown) {
+        let protocolResponse = mutationProtocolResponse(context, error, {
+          privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
+        })
+        if (protocolResponse) return protocolResponse
+        let data = await loadQualificationsData(context)
+        return render(
+          context,
+          <AdminQualificationsPage
+            csrf={getCsrfToken(context)}
+            role={auth.activeRole}
+            userId={auth.userId}
+            staffQualifications={data.staffQualifications}
+            flagAuthorizations={data.flagAuthorizations}
+            catalog={data.catalog}
+            staffDirectory={data.staffDirectory}
+            remedialCases={data.remedialCases}
+            courseEnrollments={data.courseEnrollments}
+            trainingCourses={data.trainingCourses}
+            error={safeActionError(error, 'Failed to save competency profile')}
+          />,
+          { status: actionStatusFor(error) },
+        )
+      }
+    },
+
+    async batchEnroll(context) {
+      let auth = requireRole(context, QUAL_ADMIN_ROLES)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let courseCode = ensureText(form.get('course_code'), 'course_code').toUpperCase()
+        let enrollmentReason = (optionalText(form, 'enrollment_reason') ?? 'refresher') as
+          | 'refresher'
+          | 'regulatory_update'
+          | 'remedial'
+        let affectedRows = parseCodeList(optionalText(form, 'affected_row_codes'))
+        let dueDate = optionalText(form, 'due_date')
+        let userIdSingle = parseUuidOrNull(optionalText(form, 'user_id'))
+
+        let count = await client.rpc('course_enrollment_batch_assign', {
+          p_course_code: courseCode,
+          p_enrollment_reason: enrollmentReason,
+          p_affected_row_codes: affectedRows,
+          p_due_date: dueDate,
+          p_user_ids: userIdSingle ? [userIdSingle] : null,
+        })
+
+        return redirect(
+          `${routes.admin.qualifications.index.href()}?message=${encodeURIComponent(`Enrolled ${count} surveyor(s) in mandatory ${courseCode} (3-month grace period applied).`)}`,
+        )
+      } catch (error: unknown) {
+        let protocolResponse = mutationProtocolResponse(context, error, {
+          privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
+        })
+        if (protocolResponse) return protocolResponse
+        let data = await loadQualificationsData(context)
+        return render(
+          context,
+          <AdminQualificationsPage
+            csrf={getCsrfToken(context)}
+            role={auth.activeRole}
+            userId={auth.userId}
+            staffQualifications={data.staffQualifications}
+            flagAuthorizations={data.flagAuthorizations}
+            catalog={data.catalog}
+            staffDirectory={data.staffDirectory}
+            remedialCases={data.remedialCases}
+            courseEnrollments={data.courseEnrollments}
+            trainingCourses={data.trainingCourses}
+            error={safeActionError(error, 'Failed to enroll mandatory refresher course')}
+          />,
+          { status: actionStatusFor(error) },
+        )
+      }
+    },
+
+    async complianceSweep(context) {
+      let auth = requireRole(context, REMEDIAL_ROLES)
+      let client = getPgrst(context)
+
+      try {
+        let res = await client.rpc<QualComplianceSweepResult>('qual_compliance_sweep', {})
+        let msg = `Compliance sweep complete: ${res.total_suspended_cells} cell(s) suspended (${res.monitoring_suspended_cells} monitoring overdue, ${res.refresher_suspended_cells} refresher overdue; ${res.overdue_enrollments_marked} enrollment(s) marked overdue).`
+        return redirect(`${routes.admin.qualifications.index.href()}?message=${encodeURIComponent(msg)}`)
+      } catch (error: unknown) {
+        let protocolResponse = mutationProtocolResponse(context, error, {
+          privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
+        })
+        if (protocolResponse) return protocolResponse
+        let data = await loadQualificationsData(context)
+        return render(
+          context,
+          <AdminQualificationsPage
+            csrf={getCsrfToken(context)}
+            role={auth.activeRole}
+            userId={auth.userId}
+            staffQualifications={data.staffQualifications}
+            flagAuthorizations={data.flagAuthorizations}
+            catalog={data.catalog}
+            staffDirectory={data.staffDirectory}
+            remedialCases={data.remedialCases}
+            courseEnrollments={data.courseEnrollments}
+            trainingCourses={data.trainingCourses}
+            error={safeActionError(error, 'Failed to run compliance sweep')}
+          />,
+          { status: actionStatusFor(error) },
+        )
+      }
+    },
+
+    async remedialOpen(context) {
+      let auth = requireRole(context, REMEDIAL_ROLES)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let targetUserId = validateUuid(optionalText(form, 'user_id') ?? '', 'user_id')
+        let sourceType = (optionalText(form, 'source_type') ?? 'unqualified_survey') as
+          | 'unqualified_survey'
+          | 'psc_detention'
+          | 'internal_audit'
+          | 'monitoring_unsatisfactory'
+          | 'flag_feedback'
+        let affectedRows = parseCodeList(optionalText(form, 'affected_row_codes'))
+        let suspendImmediately = optionalText(form, 'suspend_immediately') !== 'false'
+        let reason = validateReason(optionalText(form, 'reason') ?? '')
+        let reqCourseCode = optionalText(form, 'remedial_course_code')?.toUpperCase() || null
+        let reqDesc = optionalText(form, 'remedial_requirement_desc') || (reqCourseCode ? `Complete mandatory remedial course ${reqCourseCode}` : null)
+        let probationMonths = Number(optionalText(form, 'probation_months') ?? '6') || 6
+
+        let requirements = reqDesc
+          ? [{ requirement_type: reqCourseCode ? 'course' : 'supervised_survey', course_code: reqCourseCode, description: reqDesc }]
+          : []
+
+        let res = await client.rpc<RemedialCaseOpenResult>('remedial_case_open', {
+          p_user_id: targetUserId,
+          p_source_type: sourceType,
+          p_affected_row_codes: affectedRows,
+          p_suspend_immediately: suspendImmediately,
+          p_reason: reason,
+          p_requirements: requirements,
+          p_probation_months: probationMonths,
+        })
+
+        let msg = `Remedial case opened (${res.suspended_cells} matrix cell(s) suspended, ${res.requirements_count} remedial requirement(s) assigned).`
+        return redirect(`${routes.admin.qualifications.index.href()}?message=${encodeURIComponent(msg)}`)
+      } catch (error: unknown) {
+        let protocolResponse = mutationProtocolResponse(context, error, {
+          privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
+        })
+        if (protocolResponse) return protocolResponse
+        let data = await loadQualificationsData(context)
+        return render(
+          context,
+          <AdminQualificationsPage
+            csrf={getCsrfToken(context)}
+            role={auth.activeRole}
+            userId={auth.userId}
+            staffQualifications={data.staffQualifications}
+            flagAuthorizations={data.flagAuthorizations}
+            catalog={data.catalog}
+            staffDirectory={data.staffDirectory}
+            remedialCases={data.remedialCases}
+            courseEnrollments={data.courseEnrollments}
+            trainingCourses={data.trainingCourses}
+            error={safeActionError(error, 'Failed to open remedial case')}
+          />,
+          { status: actionStatusFor(error) },
+        )
+      }
+    },
+
+    async remedialRequirementComplete(context) {
+      let auth = requireRole(context, REMEDIAL_ROLES)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let requirementId = validateUuid(optionalText(form, 'requirement_id') ?? '', 'requirement_id')
+        let notes = optionalText(form, 'notes')
+        let nextStatus = await client.rpc('remedial_requirement_complete', {
+          p_requirement_id: requirementId,
+          p_notes: notes,
+        })
+        return redirect(
+          `${routes.admin.qualifications.index.href()}?message=${encodeURIComponent(`Remedial requirement completed (case status: ${nextStatus}).`)}`,
+        )
+      } catch (error: unknown) {
+        let protocolResponse = mutationProtocolResponse(context, error, {
+          privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
+        })
+        if (protocolResponse) return protocolResponse
+        let data = await loadQualificationsData(context)
+        return render(
+          context,
+          <AdminQualificationsPage
+            csrf={getCsrfToken(context)}
+            role={auth.activeRole}
+            userId={auth.userId}
+            staffQualifications={data.staffQualifications}
+            flagAuthorizations={data.flagAuthorizations}
+            catalog={data.catalog}
+            staffDirectory={data.staffDirectory}
+            remedialCases={data.remedialCases}
+            courseEnrollments={data.courseEnrollments}
+            trainingCourses={data.trainingCourses}
+            error={safeActionError(error, 'Failed to complete remedial requirement')}
+          />,
+          { status: actionStatusFor(error) },
+        )
+      }
+    },
+
+    async remedialReinstate(context) {
+      let auth = requireRole(context, REMEDIAL_ROLES)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let caseId = validateUuid(optionalText(form, 'case_id') ?? '', 'case_id')
+        let closureNotes = validateReason(optionalText(form, 'closure_notes') ?? '')
+        let restored = await client.rpc('remedial_case_reinstate', {
+          p_case_id: caseId,
+          p_closure_notes: closureNotes,
+        })
+        return redirect(
+          `${routes.admin.qualifications.index.href()}?message=${encodeURIComponent(`Remedial case closed & reinstated (${restored} matrix cell(s) restored with 6-month probation).`)}`,
+        )
+      } catch (error: unknown) {
+        let protocolResponse = mutationProtocolResponse(context, error, {
+          privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
+        })
+        if (protocolResponse) return protocolResponse
+        let data = await loadQualificationsData(context)
+        return render(
+          context,
+          <AdminQualificationsPage
+            csrf={getCsrfToken(context)}
+            role={auth.activeRole}
+            userId={auth.userId}
+            staffQualifications={data.staffQualifications}
+            flagAuthorizations={data.flagAuthorizations}
+            catalog={data.catalog}
+            staffDirectory={data.staffDirectory}
+            remedialCases={data.remedialCases}
+            courseEnrollments={data.courseEnrollments}
+            trainingCourses={data.trainingCourses}
+            error={safeActionError(error, 'Failed to reinstate remedial case')}
           />,
           { status: actionStatusFor(error) },
         )

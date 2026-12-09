@@ -102,6 +102,26 @@ export function CompetencyDossierPage(handle: Handle<CompetencyDossierPageProps>
                   {staff.job_family ?? '—'} · {staff.unit_code ? `${staff.unit_code} — ${staff.unit_name ?? ''}` : '—'}
                 </div>
               </div>
+              {dossier.profile ? (
+                <>
+                  <div>
+                    <div mix={metaLabelStyle}>RO Code Exclusivity &amp; Policy</div>
+                    <div mix={metaValueStyle}>
+                      {`${dossier.profile.is_exclusive ? 'Exclusive Surveyor' : 'Non-Exclusive'} · Monitoring: ${dossier.profile.monitoring_interval_months}m · Grace: ${dossier.profile.grace_period_months}m`}
+                    </div>
+                  </div>
+                  <div>
+                    <div mix={metaLabelStyle}>Designations</div>
+                    <div mix={metaValueStyle}>
+                      {[
+                        dossier.profile.is_authorized_trainer ? 'Trainer' : null,
+                        dossier.profile.is_authorized_tutor ? 'Tutor' : null,
+                        dossier.profile.is_authorized_monitor ? 'Monitor' : null,
+                      ].filter(Boolean).join(', ') || 'Standard Surveyor'}
+                    </div>
+                  </div>
+                </>
+              ) : null}
             </div>
           </section>
 
@@ -336,6 +356,72 @@ export function CompetencyDossierPage(handle: Handle<CompetencyDossierPageProps>
               </div>
             )}
           </section>
+
+          {dossier.trainingPlans && dossier.trainingPlans.length > 0 ? (
+            <section mix={panelCardStyle}>
+              <div mix={sectionHeaderRowStyle}>
+                <h2 mix={sectionTitleStyle}>6. Onboarding &amp; Upgrade Training Plans</h2>
+                <span mix={countPillStyle}>{dossier.trainingPlans.length}</span>
+              </div>
+              <div mix={tableRegionStyle}>
+                <table mix={dataTableStyle}>
+                  <thead mix={tableHeadStyle}>
+                    <tr>
+                      <th mix={tableThStyle}>Plan</th>
+                      <th mix={tableThStyle}>Kind</th>
+                      <th mix={tableThStyle}>Tutor</th>
+                      <th mix={tableThStyle}>Target Date</th>
+                      <th mix={tableThStyle}>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {dossier.trainingPlans.map((tp) => (
+                      <tr key={tp.id} mix={tableTrStyle}>
+                        <td mix={tableTdBoldStyle}>{tp.title}</td>
+                        <td mix={tableTdStyle}>{tp.plan_kind}</td>
+                        <td mix={tableTdStyle}>{tp.assigned_tutor_name ?? '—'}</td>
+                        <td mix={tableTdStyle}>{fmtDate(tp.target_completion_date)}</td>
+                        <td mix={tableTdStyle}>{tp.status}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          ) : null}
+
+          {dossier.remedialCases && dossier.remedialCases.length > 0 ? (
+            <section mix={panelCardStyle}>
+              <div mix={sectionHeaderRowStyle}>
+                <h2 mix={sectionTitleStyle}>7. Corrective Remedial Cases &amp; Suspension History</h2>
+                <span mix={countPillStyle}>{dossier.remedialCases.length}</span>
+              </div>
+              <div mix={tableRegionStyle}>
+                <table mix={dataTableStyle}>
+                  <thead mix={tableHeadStyle}>
+                    <tr>
+                      <th mix={tableThStyle}>Opened</th>
+                      <th mix={tableThStyle}>Source &amp; Affected Rows</th>
+                      <th mix={tableThStyle}>Authority</th>
+                      <th mix={tableThStyle}>Status</th>
+                      <th mix={tableThStyle}>Reason</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {dossier.remedialCases.map((rc) => (
+                      <tr key={rc.id} mix={tableTrStyle}>
+                        <td mix={tableTdStyle}>{fmtDate(rc.created_at)}</td>
+                        <td mix={tableTdStyle}>{rc.source_type} ({rc.affected_row_codes.join(', ') || 'All'})</td>
+                        <td mix={tableTdStyle}>{rc.opened_by_role}</td>
+                        <td mix={tableTdStyle}>{rc.status}</td>
+                        <td mix={tableTdStyle}>{rc.reason}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          ) : null}
         </main>
       </Document>
     )

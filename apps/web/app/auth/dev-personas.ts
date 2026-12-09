@@ -133,6 +133,17 @@ export const DEV_PERSONAS: DevPersona[] = [
     notes: 'Staff directory and role assignment admin; no survey approval authority',
   },
   {
+    key: 'training.ho',
+    userId: '00000000-0000-4000-8000-000000000116',
+    name: 'Test HO Training Officer',
+    email: 'training.ho@test.mms.local',
+    kind: 'internal',
+    role: 'int_training',
+    category: 'Global Support & Administration',
+    scope: 'HO Training Department (Global)',
+    notes: 'RO Code training plans, T/P modules, qualification matrix, refreshers & remedial training',
+  },
+  {
     key: 'finance.test',
     userId: '00000000-0000-4000-8000-000000000112',
     name: 'Test Finance Officer',

@@ -31,7 +31,7 @@ grant select on api.audit_events to
 grant select on api.audit_changes to int_compliance, int_sysadmin;
 grant select on api.my_activity to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 create function api.user_suspend(p_user_id uuid, p_reason text)
 returns void

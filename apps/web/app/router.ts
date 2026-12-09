@@ -126,7 +126,7 @@ export const router = createRouter({
     cop(),
     session(sessionCookie, sessionStorage),
     bodyLimits(),
-    formData({ maxParts: 100, maxTotalSize: MAX_FORM_BODY_BYTES, maxFiles: 0 }),
+    formData({ maxParts: 1000, maxTotalSize: MAX_FORM_BODY_BYTES, maxFiles: 0 }),
     (() => {
       let defaultCsrf = csrf()
       let mw: Middleware = (context, next) => {

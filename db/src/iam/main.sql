@@ -535,22 +535,22 @@ create policy app_user_admin_read on iam.app_user
 
 create policy app_user_internal_read on iam.app_user
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-                int_compliance, int_finance
+                int_compliance, int_training, int_finance
   using (kind = 'internal' and status in ('active', 'invited'));
 
 grant select on iam.app_user to int_hr, int_sysadmin;
 grant select (id, display_name, email, kind, status) on iam.app_user to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_finance;
+  int_compliance, int_training, int_finance;
 
 create policy job_title_read on iam.job_title
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-                int_compliance, int_hr, int_finance, int_sysadmin
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 
 grant select (code, label_en, label_zh, job_family, active) on iam.job_title to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_finance, int_sysadmin;
+  int_compliance, int_training, int_finance, int_sysadmin;
 grant select on iam.job_title to int_hr;
 
 create policy staff_position_admin_read on iam.staff_position
@@ -558,13 +558,13 @@ create policy staff_position_admin_read on iam.staff_position
 
 create policy staff_position_staff_read on iam.staff_position
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-                int_compliance, int_finance, int_sysadmin
+                int_compliance, int_training, int_finance, int_sysadmin
   using (valid @> now());
 
 grant select on iam.staff_position to int_hr;
 grant select (id, user_id, user_kind, job_title_code, job_family, unit_id, valid, set_by, reason) on iam.staff_position to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_finance, int_sysadmin;
+  int_compliance, int_training, int_finance, int_sysadmin;
 
 create policy org_membership_ext_read on iam.org_membership
   for select to ext_user

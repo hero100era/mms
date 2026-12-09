@@ -939,7 +939,7 @@ revoke all on function api.org_admin_transfer(uuid, uuid, boolean, text, text) f
 
 grant execute on function api.my_contact() to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 grant execute on function api.my_contact_update(text, text, text, text, text, text, text, text, text, text, text, text) to
   ext_user;
 grant execute on function api.my_organizations() to ext_user;

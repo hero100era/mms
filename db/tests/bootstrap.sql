@@ -29,6 +29,7 @@ from (
     ('int_manager'),
     ('int_compliance'),
     ('int_hr'),
+    ('int_training'),
     ('int_finance'),
     ('int_sysadmin')
 ) as c(role_name);
@@ -49,6 +50,7 @@ from (
     ('int_manager'),
     ('int_compliance'),
     ('int_hr'),
+    ('int_training'),
     ('int_finance'),
     ('int_sysadmin')
 ) as c(role_name);
@@ -62,12 +64,12 @@ select is(
     join pg_roles granted on granted.oid = m.roleid
     where member.rolname in (
       'web_anon', 'ext_user', 'int_viewer', 'int_surveyor', 'int_auditor',
-      'int_coordinator', 'int_manager', 'int_compliance', 'int_hr',
+      'int_coordinator', 'int_manager', 'int_compliance', 'int_hr', 'int_training',
       'int_finance', 'int_sysadmin'
     )
       and granted.rolname in (
         'web_anon', 'ext_user', 'int_viewer', 'int_surveyor', 'int_auditor',
-        'int_coordinator', 'int_manager', 'int_compliance', 'int_hr',
+        'int_coordinator', 'int_manager', 'int_compliance', 'int_hr', 'int_training',
         'int_finance', 'int_sysadmin'
       )
   ),
@@ -214,7 +216,7 @@ select ok(
     join pg_roles granted on granted.oid = m.roleid
     where member.rolname in (
       'web_anon', 'ext_user', 'int_viewer', 'int_surveyor', 'int_auditor',
-      'int_coordinator', 'int_manager', 'int_compliance', 'int_hr',
+      'int_coordinator', 'int_manager', 'int_compliance', 'int_hr', 'int_training',
       'int_finance', 'int_sysadmin'
     )
       and granted.rolname in ('mms_owner', 'migrator', 'authenticator', 'auth_gateway', 'worker', 'audit_sealer')

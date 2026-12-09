@@ -2,7 +2,10 @@ import type { Handle } from 'remix/component'
 import { css } from 'remix/component'
 import type {
   FlagAuthorizationRow,
+  QualCourseEnrollmentRow,
+  QualRemedialCaseRow,
   QualificationRow,
+  TrainingCourseRow,
   StaffMatrixPayload,
   StaffQualificationReadiness,
   StaffQualificationRow,
@@ -94,6 +97,9 @@ export interface AdminQualificationsPageProps {
   staffDirectory: UserDirectoryRow[]
   readiness?: StaffQualificationReadiness
   staffMatrix?: StaffMatrixPayload
+  remedialCases?: QualRemedialCaseRow[]
+  courseEnrollments?: QualCourseEnrollmentRow[]
+  trainingCourses?: TrainingCourseRow[]
   message?: string
   error?: string
 }
@@ -111,7 +117,7 @@ function isExpiringWithinDays(validUntil: string | null, days: number): boolean 
 
 export function AdminQualificationsPage(handle: Handle<AdminQualificationsPageProps>) {
   return () => {
-    let { csrf, role, userId, staffQualifications, flagAuthorizations, catalog, staffDirectory, readiness, staffMatrix, message, error } = handle.props
+    let { csrf, role, userId, staffQualifications, flagAuthorizations, catalog, staffDirectory, readiness, staffMatrix, remedialCases = [], courseEnrollments = [], trainingCourses = [], message, error } = handle.props
     let expiringSoon = staffQualifications.filter(
       (q) => q.is_currently_valid && isExpiringWithinDays(q.valid_until, 60),
     )
@@ -609,6 +615,237 @@ export function AdminQualificationsPage(handle: Handle<AdminQualificationsPagePr
               </details>
             ) : null}
           </section>
+
+
+          {/* Phase 5: Surveyor RO Code Entry Profile, Exclusivity & Trainer/Tutor/Monitor Designations */}
+          <section mix={panelCardStyle}>
+            <div mix={sectionHeaderRowStyle}>
+              <h2 mix={sectionTitleStyle}>Surveyor RO Code Profile &amp; Designations</h2>
+              <span mix={countPillStyle}>2-Year Monitoring · 3-Month Grace</span>
+            </div>
+            <p mix={mutedNoteStyle}>
+              Record RO Code Part 2 §3.9 exclusivity, entry qualification verification, Trainer / Tutor / Monitor designations, and individual monitoring/grace intervals.
+            </p>
+            <form method="post" action={routes.admin.qualifications.profileSave.href()}>
+              <input type="hidden" name="_csrf" value={csrf} />
+              <div mix={formGridStyle}>
+                <div>
+                  <label mix={labelStyle} htmlFor="prof-user">Surveyor *</label>
+                  <select id="prof-user" name="user_id" required mix={inputStyle}>
+                    <option value="">Select surveyor…</option>
+                    {staffDirectory.map((u) => (
+                      <option key={u.id} value={u.id} selected={staffMatrix?.staff.id === u.id}>
+                        {u.display_name} ({u.email ?? u.id.slice(0, 8)})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label mix={labelStyle} htmlFor="prof-excl">Employment Exclusivity</label>
+                  <select id="prof-excl" name="is_exclusive" mix={inputStyle}>
+                    <option value="true">Exclusive Surveyor (RO Code default)</option>
+                    <option value="false">Non-Exclusive (Restricted Scope)</option>
+                  </select>
+                </div>
+                <div>
+                  <label mix={labelStyle} htmlFor="prof-acad">Academic / Maritime Qualification</label>
+                  <input id="prof-acad" name="academic_qualification" type="text" placeholder="e.g. B.Eng Naval Architecture / Chief Engineer" mix={inputStyle} />
+                </div>
+                <div>
+                  <label mix={labelStyle} htmlFor="prof-yrs">Prior Maritime Years</label>
+                  <input id="prof-yrs" name="prior_maritime_years" type="number" step="0.5" min="0" placeholder="e.g. 5" mix={inputStyle} />
+                </div>
+                <div>
+                  <label mix={labelStyle} htmlFor="prof-mon">Monitoring Interval (Months)</label>
+                  <input id="prof-mon" name="monitoring_interval_months" type="number" min="6" max="36" value="24" mix={inputStyle} />
+                </div>
+                <div>
+                  <label mix={labelStyle} htmlFor="prof-grace">Grace Period (Months)</label>
+                  <input id="prof-grace" name="grace_period_months" type="number" min="1" max="12" value="3" mix={inputStyle} />
+                </div>
+                <div>
+                  <label mix={labelStyle} htmlFor="prof-reason">Reason *</label>
+                  <input id="prof-reason" name="reason" type="text" required placeholder="e.g. Onboarding RO Code entry verification" mix={inputStyle} />
+                </div>
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', marginBottom: '0.85rem', fontSize: '0.85rem' }}>
+                <label><input type="checkbox" name="verify_entry" value="true" /> Entry Requirements Verified</label>
+                <label><input type="checkbox" name="is_authorized_trainer" value="true" /> Authorized Trainer (T-Exam)</label>
+                <label><input type="checkbox" name="is_authorized_tutor" value="true" /> Authorized Tutor (P-Confirm)</label>
+                <label><input type="checkbox" name="is_authorized_monitor" value="true" /> Authorized Activity Monitor</label>
+              </div>
+              <button type="submit" mix={secondaryLinkButtonStyle}>Save Surveyor RO Code Profile</button>
+            </form>
+          </section>
+
+          {/* Phase 5: Mandatory Refresher Batch Enrollment & Automated Compliance Sweep */}
+          <section mix={panelCardStyle}>
+            <div mix={sectionHeaderRowStyle}>
+              <h2 mix={sectionTitleStyle}>Mandatory Refresher Enrollment &amp; Compliance Sweep</h2>
+              <span mix={countPillStyle}>{courseEnrollments.length} enrollments</span>
+            </div>
+            <p mix={mutedNoteStyle}>
+              Assign mandatory refresher or regulatory update courses (with 3-month grace period), or run the automated compliance sweep to suspend overdue qualifications.
+            </p>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'center', marginBottom: '1rem' }}>
+              {(role === 'int_training' || role === 'int_compliance') ? (
+                <form method="post" action={routes.admin.qualifications.complianceSweep.href()}>
+                  <input type="hidden" name="_csrf" value={csrf} />
+                  <button type="submit" mix={primaryLinkButtonStyle}>
+                    Run Automated Compliance Sweep (2-Yr Monitoring / 3-Mo Grace)
+                  </button>
+                </form>
+              ) : null}
+            </div>
+            <form method="post" action={routes.admin.qualifications.batchEnroll.href()}>
+              <input type="hidden" name="_csrf" value={csrf} />
+              <div mix={formGridStyle}>
+                <div>
+                  <label mix={labelStyle} htmlFor="be-course">Mandatory Course *</label>
+                  <select id="be-course" name="course_code" required mix={inputStyle}>
+                    <option value="">Select course…</option>
+                    {trainingCourses.map((c) => (
+                      <option key={c.code} value={c.code}>{c.code} — {c.title}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label mix={labelStyle} htmlFor="be-reason">Enrollment Reason *</label>
+                  <select id="be-reason" name="enrollment_reason" mix={inputStyle}>
+                    <option value="refresher">Mandatory Refresher</option>
+                    <option value="regulatory_update">Regulatory Update (IMO/IACS)</option>
+                    <option value="remedial">Remedial Requirement</option>
+                  </select>
+                </div>
+                <div>
+                  <label mix={labelStyle} htmlFor="be-rows">Affected Matrix Row Codes (comma-separated)</label>
+                  <input id="be-rows" name="affected_row_codes" type="text" placeholder="e.g. IOPP, SC, SE" mix={inputStyle} />
+                </div>
+                <div>
+                  <label mix={labelStyle} htmlFor="be-due">Due Date *</label>
+                  <input id="be-due" name="due_date" type="date" required mix={inputStyle} />
+                </div>
+                <div>
+                  <label mix={labelStyle} htmlFor="be-user">Specific Surveyor (blank = all active holders)</label>
+                  <select id="be-user" name="user_id" mix={inputStyle}>
+                    <option value="">All active holders of affected rows</option>
+                    {staffDirectory.map((u) => (
+                      <option key={u.id} value={u.id}>{u.display_name}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <button type="submit" mix={secondaryLinkButtonStyle}>Assign Mandatory Course Enrollment</button>
+            </form>
+          </section>
+
+          {/* Phase 5: Corrective Remedial Cases & Suspension Holds */}
+          {(role === 'int_training' || role === 'int_compliance') ? (
+            <section mix={panelCardStyle}>
+              <div mix={sectionHeaderRowStyle}>
+                <h2 mix={sectionTitleStyle}>Corrective Remedial Cases &amp; Qualification Suspensions</h2>
+                <span mix={countPillStyle}>{remedialCases.length} cases</span>
+              </div>
+              <p mix={mutedNoteStyle}>
+                HO Training and Compliance can suspend affected qualifications immediately upon identifying an unqualified survey or audit finding, enroll mandatory remedial courses, and gate reinstatement until all conditions are verified (Compliance holds require Compliance sign-off).
+              </p>
+              <form method="post" action={routes.admin.qualifications.remedialOpen.href()} style={{ marginBottom: '1.25rem' }}>
+                <input type="hidden" name="_csrf" value={csrf} />
+                <div mix={formGridStyle}>
+                  <div>
+                    <label mix={labelStyle} htmlFor="rem-user">Surveyor *</label>
+                    <select id="rem-user" name="user_id" required mix={inputStyle}>
+                      <option value="">Select surveyor…</option>
+                      {staffDirectory.filter((u) => u.id !== userId).map((u) => (
+                        <option key={u.id} value={u.id}>{u.display_name}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label mix={labelStyle} htmlFor="rem-src">Trigger Source *</label>
+                    <select id="rem-src" name="source_type" mix={inputStyle}>
+                      <option value="unqualified_survey">Unqualified Survey Identified</option>
+                      <option value="psc_detention">PSC Detention / Deficiency</option>
+                      <option value="internal_audit">Internal Audit Non-Conformity</option>
+                      <option value="monitoring_unsatisfactory">Unsatisfactory Activity Monitoring</option>
+                      <option value="flag_feedback">Flag Administration Feedback</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label mix={labelStyle} htmlFor="rem-rows">Affected Matrix Row Codes *</label>
+                    <input id="rem-rows" name="affected_row_codes" type="text" required placeholder="e.g. IOPP, SC" mix={inputStyle} />
+                  </div>
+                  <div>
+                    <label mix={labelStyle} htmlFor="rem-course">Mandatory Remedial Course (optional)</label>
+                    <select id="rem-course" name="remedial_course_code" mix={inputStyle}>
+                      <option value="">None / Supervised Survey Only</option>
+                      {trainingCourses.map((c) => (
+                        <option key={c.code} value={c.code}>{c.code} — {c.title}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label mix={labelStyle} htmlFor="rem-desc">Remedial Requirement Description</label>
+                    <input id="rem-desc" name="remedial_requirement_desc" type="text" placeholder="e.g. Complete remedial refresher & witnessed survey" mix={inputStyle} />
+                  </div>
+                  <div>
+                    <label mix={labelStyle} htmlFor="rem-reason">Case Reason / Finding *</label>
+                    <input id="rem-reason" name="reason" type="text" required placeholder="e.g. Unqualified IOPP deficiency during PSC inspection" mix={inputStyle} />
+                  </div>
+                </div>
+                <button type="submit" mix={primaryLinkButtonStyle}>Open Remedial Case &amp; Suspend Affected Qualifications</button>
+              </form>
+
+              {remedialCases.length > 0 ? (
+                <div mix={tableRegionStyle}>
+                  <table mix={dataTableStyle}>
+                    <thead mix={tableHeadStyle}>
+                      <tr>
+                        <th mix={tableThStyle}>Surveyor</th>
+                        <th mix={tableThStyle}>Source &amp; Rows</th>
+                        <th mix={tableThStyle}>Opened By</th>
+                        <th mix={tableThStyle}>Requirements</th>
+                        <th mix={tableThStyle}>Status</th>
+                        <th mix={tableThStyle}>Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {remedialCases.map((rc) => (
+                        <tr key={rc.id} mix={tableTrStyle}>
+                          <td mix={tableTdBoldStyle}>{rc.staff_name ?? rc.user_id.slice(0, 8)}</td>
+                          <td mix={tableTdStyle}>
+                            <div>{rc.source_type}</div>
+                            <div mix={mutedNoteStyle}>Rows: {rc.affected_row_codes.join(', ') || 'All'}</div>
+                          </td>
+                          <td mix={tableTdStyle}>{rc.opened_by_name ?? '—'} ({rc.opened_by_role})</td>
+                          <td mix={tableTdStyle}>{rc.completed_requirements} / {rc.total_requirements}</td>
+                          <td mix={tableTdStyle}>
+                            <span mix={rc.status === 'closed_reinstated' ? badgeToneStyles.success : badgeToneStyles.warn}>
+                              {rc.status}
+                            </span>
+                          </td>
+                          <td mix={tableTdStyle}>
+                            {rc.status === 'ready_for_reinstatement' ? (
+                              <form method="post" action={routes.admin.qualifications.remedialReinstate.href()} mix={inlineFormStyle}>
+                                <input type="hidden" name="_csrf" value={csrf} />
+                                <input type="hidden" name="case_id" value={rc.id} />
+                                <input type="text" name="closure_notes" required placeholder="Reinstatement notes" mix={compactInputStyle} />
+                                <button type="submit" mix={secondaryLinkButtonStyle}>Reinstate</button>
+                              </form>
+                            ) : (
+                              <span mix={mutedNoteStyle}>{rc.reason}</span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <p mix={mutedNoteStyle}>No remedial cases recorded.</p>
+              )}
+            </section>
+          ) : null}
 
         </main>
       </Document>

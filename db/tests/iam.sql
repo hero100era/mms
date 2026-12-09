@@ -60,7 +60,7 @@ select is((select count(*) from pg_class c join pg_namespace n on n.oid = c.reln
             where n.nspname = 'iam' and c.relkind = 'r' and c.relrowsecurity), 22::bigint,
           'all 22 iam tables have RLS enabled');
 
-select is((select count(*) from iam.db_role), 11::bigint, '11 capability roles seeded');
+select is((select count(*) from iam.db_role), 12::bigint, '12 capability roles seeded');
 select is((select count(*) from iam.job_family), 9::bigint, '9 job families seeded');
 select is((select count(*) from iam.job_grade), 9::bigint, '9 job grades seeded');
 select is((select count(*) from iam.job_title), 33::bigint, '33 job titles seeded');

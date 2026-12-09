@@ -404,17 +404,17 @@ revoke all on function api.role_assignment_revoke(uuid, text) from public;
 
 grant execute on function api.my_position() to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 grant execute on function api.my_scope_units() to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 grant execute on function api.my_authorities() to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 grant execute on function api.my_reports() to int_manager, int_compliance, int_hr, int_sysadmin;
 grant execute on function api.my_assignments() to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 grant execute on function api.staff_position_set(uuid, text, uuid, text, uuid, timestamptz, text) to int_hr;
 grant execute on function api.staff_position_close(uuid, text) to int_hr;
 grant execute on function api.role_assignment_grant(uuid, text, text, uuid, text) to int_sysadmin;
@@ -949,7 +949,7 @@ grant execute on function api.organization_create(text, text, uuid, text) to
 
 grant select on api.organizations, api.organization_addresses to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 revoke all on function api.organization_update(uuid, text, text, text, text, text, text, text, text, text, text) from public;
 grant execute on function api.organization_update(uuid, text, text, text, text, text, text, text, text, text, text) to
   ext_user, int_surveyor, int_auditor, int_coordinator, int_manager, int_sysadmin;
@@ -977,7 +977,7 @@ where u.kind = 'internal' and u.status in ('active', 'invited');
 
 grant select on api.user_directory to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 create view api.org_chart_nodes
 with (security_invoker = true)
@@ -1018,7 +1018,7 @@ where u.kind = 'internal'
 
 grant select on api.org_chart_nodes to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 create function api.org_chart_management_chain(p_user_id uuid)
 returns table(
@@ -1387,16 +1387,16 @@ revoke all on function api.org_chart_for_user(uuid) from public;
 
 grant execute on function api.org_chart_management_chain(uuid) to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 grant execute on function api.org_chart_reports(uuid, int) to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 grant execute on function api.org_chart_peers(uuid) to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 grant execute on function api.org_chart_for_user(uuid) to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 
 create function api.staff_directory()

@@ -336,7 +336,7 @@ create policy event_manager_read on audit_trail.event
   );
 
 create policy event_own_read on audit_trail.event
-  for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager, int_compliance, int_hr, int_finance, int_sysadmin
+  for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (actor_id = private.uid());
 
 create policy regulated_function_read on audit_trail.regulated_function
@@ -401,7 +401,7 @@ create policy forwarder_watermark_read on audit_trail.forwarder_watermark
   using (true);
 
 create policy retention_class_read on audit_trail.retention_class
-  for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager, int_compliance, int_hr, int_finance, int_sysadmin, audit_sealer, worker
+  for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin, audit_sealer, worker
   using (true);
 
 create policy table_retention_policy_read on audit_trail.table_retention_policy
@@ -447,7 +447,7 @@ alter table audit_trail.excluded_column enable row level security;
 
 create policy event_type_read on audit_trail.event_type
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-                int_manager, int_compliance, int_hr, int_finance, int_sysadmin,
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin,
                 audit_sealer, worker
   using (true);
 
@@ -549,17 +549,17 @@ create trigger malware_scan_run_no_truncate
 
 grant usage on schema audit_trail to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin, audit_sealer, worker;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin, audit_sealer, worker;
 
 grant select on audit_trail.change_log to int_compliance, int_sysadmin, audit_sealer, worker;
 
 grant select on audit_trail.event to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin, audit_sealer, worker;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin, audit_sealer, worker;
 
 grant select on audit_trail.event_type to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin, audit_sealer, worker;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin, audit_sealer, worker;
 
 grant select on audit_trail.regulated_function to
   int_compliance, int_sysadmin, int_manager, int_hr, int_coordinator;
@@ -587,7 +587,7 @@ grant select on audit_trail.forwarder_watermark to int_compliance;
 
 grant select on audit_trail.retention_class to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin, audit_sealer, worker;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin, audit_sealer, worker;
 
 grant select on audit_trail.table_retention_policy to
   int_compliance, int_sysadmin, int_manager, audit_sealer, worker;

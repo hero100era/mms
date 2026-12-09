@@ -216,7 +216,7 @@ alter table fleet.ship_breakdown_node_particular enable row level security;
 
 create policy ship_staff_read on fleet.ship
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-                int_compliance, int_hr, int_finance, int_sysadmin
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 
 create policy ship_ext_read on fleet.ship
@@ -231,7 +231,7 @@ create policy ship_ext_read on fleet.ship
 
 create policy ship_party_staff_read on fleet.ship_party
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-                int_compliance, int_hr, int_finance, int_sysadmin
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 
 create policy ship_party_ext_read on fleet.ship_party
@@ -240,7 +240,7 @@ create policy ship_party_ext_read on fleet.ship_party
 
 create policy ship_breakdown_staff_read on fleet.ship_breakdown
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-                int_compliance, int_hr, int_finance, int_sysadmin
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 
 create policy ship_breakdown_ext_read on fleet.ship_breakdown
@@ -255,7 +255,7 @@ create policy ship_breakdown_ext_read on fleet.ship_breakdown
 
 create policy ship_breakdown_node_staff_read on fleet.ship_breakdown_node
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-                int_compliance, int_hr, int_finance, int_sysadmin
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 
 create policy ship_breakdown_node_ext_read on fleet.ship_breakdown_node
@@ -271,7 +271,7 @@ create policy ship_breakdown_node_ext_read on fleet.ship_breakdown_node
 
 create policy ship_breakdown_node_particular_staff_read on fleet.ship_breakdown_node_particular
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-                int_compliance, int_hr, int_finance, int_sysadmin
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 
 create policy ship_breakdown_node_particular_ext_read on fleet.ship_breakdown_node_particular
@@ -288,23 +288,23 @@ create policy ship_breakdown_node_particular_ext_read on fleet.ship_breakdown_no
 
 grant select on fleet.ship to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 grant select on fleet.ship_party to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 grant select on fleet.ship_breakdown to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 grant select on fleet.ship_breakdown_node to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 grant select on fleet.ship_breakdown_node_particular to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 -- ---------------------------------------------------------------------------
 -- Vessel register: class notations, certificates, survey schedule, findings
@@ -562,7 +562,7 @@ alter table fleet.finding_comment_survey_audit enable row level security;
 
 create policy ship_class_notation_staff_read on fleet.ship_class_notation
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-                int_compliance, int_hr, int_finance, int_sysadmin
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 
 create policy ship_class_notation_ext_read on fleet.ship_class_notation
@@ -577,7 +577,7 @@ create policy ship_class_notation_ext_read on fleet.ship_class_notation
 
 create policy certificate_staff_read on fleet.certificate
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-                int_compliance, int_hr, int_finance, int_sysadmin
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 
 create policy certificate_ext_read on fleet.certificate
@@ -595,7 +595,7 @@ create policy certificate_ext_read on fleet.certificate
 
 create policy survey_audit_staff_read on fleet.survey_audit
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-                int_compliance, int_hr, int_finance, int_sysadmin
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 
 create policy survey_audit_ext_read on fleet.survey_audit
@@ -618,7 +618,7 @@ create policy survey_audit_ext_read on fleet.survey_audit
 
 create policy finding_comment_staff_read on fleet.finding_comment
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-                int_compliance, int_hr, int_finance, int_sysadmin
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 
 create policy finding_comment_ext_read on fleet.finding_comment
@@ -639,7 +639,7 @@ create policy finding_comment_ext_read on fleet.finding_comment
 
 create policy finding_comment_certificate_staff_read on fleet.finding_comment_certificate
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-                int_compliance, int_hr, int_finance, int_sysadmin
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 
 create policy finding_comment_certificate_ext_read on fleet.finding_comment_certificate
@@ -652,7 +652,7 @@ create policy finding_comment_certificate_ext_read on fleet.finding_comment_cert
 
 create policy finding_comment_survey_audit_staff_read on fleet.finding_comment_survey_audit
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-                int_compliance, int_hr, int_finance, int_sysadmin
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 
 create policy finding_comment_survey_audit_ext_read on fleet.finding_comment_survey_audit
@@ -665,24 +665,24 @@ create policy finding_comment_survey_audit_ext_read on fleet.finding_comment_sur
 
 grant select on fleet.ship_class_notation to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 grant select on fleet.certificate to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 grant select on fleet.survey_audit to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 grant select on fleet.finding_comment to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 grant select on fleet.finding_comment_certificate to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 grant select on fleet.finding_comment_survey_audit to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;

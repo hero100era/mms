@@ -471,7 +471,7 @@ stable
 as $$
   select coalesce(private.active_role(), '') in (
     'int_viewer', 'int_surveyor', 'int_auditor', 'int_coordinator',
-    'int_manager', 'int_compliance', 'int_hr', 'int_finance', 'int_sysadmin'
+    'int_manager', 'int_compliance', 'int_hr', 'int_training', 'int_finance', 'int_sysadmin'
   );
 $$;
 
@@ -521,16 +521,16 @@ revoke all on function private.org_chart_direct_reports_count(uuid) from public;
 
 grant execute on function private.is_internal_caller() to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 grant execute on function private.user_directory_grade(uuid) to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 grant execute on function private.user_directory_line_manager(uuid) to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 grant execute on function private.org_chart_direct_reports_count(uuid) to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;

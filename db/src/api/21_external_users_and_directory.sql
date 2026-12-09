@@ -234,7 +234,7 @@ grant execute on function api.invite_external_user(uuid, text) to int_coordinato
 grant execute on function api.external_users() to int_coordinator, int_sysadmin;
 grant execute on function api.my_identities() to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 create function api.my_profile()
 returns table(id uuid, email text, display_name text, kind text, status text, created_at timestamptz, email_verified_at timestamptz)
@@ -342,13 +342,13 @@ revoke all on function api.revoke_all_my_sessions(boolean) from public;
 
 grant execute on function api.my_profile() to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 grant execute on function api.my_sessions() to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 grant execute on function api.revoke_my_session(uuid) to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 grant execute on function api.revoke_all_my_sessions(boolean) to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;

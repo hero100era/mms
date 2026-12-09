@@ -117,6 +117,7 @@ function formatCandidateOption(c: JobAssignableStaffRow): string {
   if (c.matrix_match_status === 'matched') parts.push('Matrix OK')
   else if (c.matrix_match_status === 'partial') parts.push(`Partial Matrix (${c.matrix_matched_cells?.length ?? 0}/${(c.matrix_matched_cells?.length ?? 0) + (c.matrix_missing_cells?.length ?? 0)})`)
   else if (c.matrix_match_status === 'missing') parts.push('No Matrix Match')
+  if (c.has_suspended_matrix) parts.push('[SUSPENDED QUAL]')
   return parts.length > 0 ? `${c.display_name} — ${parts.join(' · ')}` : c.display_name
 }
 

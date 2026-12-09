@@ -979,4 +979,4 @@ grant execute on function api.survey_request_cancel(uuid, int, text) to
 revoke all on function api.survey_request_detail(uuid, boolean, boolean) from public;
 grant execute on function api.survey_request_detail(uuid, boolean, boolean) to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;

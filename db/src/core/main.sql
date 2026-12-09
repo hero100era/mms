@@ -108,17 +108,17 @@ alter table core.routing_rule enable row level security;
 
 create policy region_read on core.region
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-    int_compliance, int_hr, int_finance, int_sysadmin
+    int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 
 create policy org_unit_type_read on core.org_unit_type
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-    int_compliance, int_hr, int_finance, int_sysadmin
+    int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 
 create policy org_unit_read on core.org_unit
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-    int_compliance, int_hr, int_finance, int_sysadmin
+    int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 
 create policy org_unit_ext_read on core.org_unit
@@ -136,16 +136,16 @@ create policy routing_rule_read on core.routing_rule
 grant select on core.region, core.org_unit_type,
   core.org_unit_coverage, core.routing_rule to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 grant select on core.org_unit to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 revoke all on function core.org_unit_descendants(uuid[]) from public;
 grant execute on function core.org_unit_descendants(uuid[]) to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 create table core.outbox (
   id uuid primary key default uuidv7(),
@@ -224,7 +224,7 @@ alter table core.document enable row level security;
 
 create policy document_staff_read on core.document
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-                int_compliance, int_hr, int_finance, int_sysadmin
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (private.can_read_document(id));
 
 create policy document_ext_read on core.document
@@ -233,7 +233,7 @@ create policy document_ext_read on core.document
 
 grant select on core.document to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 create table core.document_version (
   id uuid not null default uuidv7(),
@@ -273,7 +273,7 @@ alter table core.document_version enable row level security;
 
 create policy document_version_staff_read on core.document_version
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-                int_compliance, int_hr, int_finance, int_sysadmin
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (private.can_read_document(document_id));
 
 create policy document_version_ext_read on core.document_version
@@ -282,7 +282,7 @@ create policy document_version_ext_read on core.document_version
 
 grant select on core.document_version to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 -- ADR-0023: the upload lifecycle is its own record. A logical document does not
 -- exist until an upload reaches `clean`, so an infected or failed upload has a
@@ -917,151 +917,151 @@ alter table core.notation_compatibility enable row level security;
 
 create policy administration_type_read on core.administration_type
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-                int_manager, int_compliance, int_hr, int_finance, int_sysadmin
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 create policy class_status_read on core.class_status
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-                int_manager, int_compliance, int_hr, int_finance, int_sysadmin
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 create policy ship_status_read on core.ship_status
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-                int_manager, int_compliance, int_hr, int_finance, int_sysadmin
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 create policy certificate_status_read on core.certificate_status
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-                int_manager, int_compliance, int_hr, int_finance, int_sysadmin
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 create policy certificate_validity_type_read on core.certificate_validity_type
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-                int_manager, int_compliance, int_hr, int_finance, int_sysadmin
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 create policy certificate_category_read on core.certificate_category
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-                int_manager, int_compliance, int_hr, int_finance, int_sysadmin
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 create policy certificate_internal_category_read on core.certificate_internal_category
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-                int_manager, int_compliance, int_hr, int_finance, int_sysadmin
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 create policy certificate_action_read on core.certificate_action
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-                int_manager, int_compliance, int_hr, int_finance, int_sysadmin
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 create policy survey_audit_status_read on core.survey_audit_status
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-                int_manager, int_compliance, int_hr, int_finance, int_sysadmin
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 create policy finding_type_read on core.finding_type
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-                int_manager, int_compliance, int_hr, int_finance, int_sysadmin
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 create policy finding_status_read on core.finding_status
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-                int_manager, int_compliance, int_hr, int_finance, int_sysadmin
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 create policy classification_society_read on core.classification_society
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-                int_manager, int_compliance, int_hr, int_finance, int_sysadmin
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 create policy vessel_type_iacs_read on core.vessel_type_iacs
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-                int_manager, int_compliance, int_hr, int_finance, int_sysadmin
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 create policy vessel_type_mms_read on core.vessel_type_mms
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-                int_manager, int_compliance, int_hr, int_finance, int_sysadmin
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 create policy certificate_type_read on core.certificate_type
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-                int_manager, int_compliance, int_hr, int_finance, int_sysadmin
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 create policy survey_audit_type_read on core.survey_audit_type
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-                int_manager, int_compliance, int_hr, int_finance, int_sysadmin
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 create policy flag_read on core.flag
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-                int_manager, int_compliance, int_hr, int_finance, int_sysadmin
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 create policy flag_ro_agreement_read on core.flag_ro_agreement
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator,
-                int_manager, int_compliance, int_hr, int_finance, int_sysadmin
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 create policy certificate_template_read on core.certificate_template
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-                int_manager, int_compliance, int_hr, int_finance, int_sysadmin
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 create policy survey_audit_catalog_read on core.survey_audit_catalog
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-                int_manager, int_compliance, int_hr, int_finance, int_sysadmin
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 create policy report_template_read on core.report_template
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-                int_manager, int_compliance, int_hr, int_finance, int_sysadmin
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 create policy checklist_result_read on core.checklist_result
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-                int_manager, int_compliance, int_hr, int_finance, int_sysadmin
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 create policy breakdown_template_read on core.breakdown_template
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-                int_manager, int_compliance, int_hr, int_finance, int_sysadmin
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 create policy breakdown_template_node_read on core.breakdown_template_node
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-                int_manager, int_compliance, int_hr, int_finance, int_sysadmin
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 create policy breakdown_template_node_particular_read on core.breakdown_template_node_particular
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-                int_manager, int_compliance, int_hr, int_finance, int_sysadmin
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 create policy checklist_section_read on core.checklist_section
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-                int_manager, int_compliance, int_hr, int_finance, int_sysadmin
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 create policy checklist_item_read on core.checklist_item
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-                int_manager, int_compliance, int_hr, int_finance, int_sysadmin
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 create policy checklist_item_particular_read on core.checklist_item_particular
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-                int_manager, int_compliance, int_hr, int_finance, int_sysadmin
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 create policy flag_cert_authorization_read on core.flag_cert_authorization
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-                int_manager, int_compliance, int_hr, int_finance, int_sysadmin
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 create policy flag_survey_authorization_read on core.flag_survey_authorization
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-                int_manager, int_compliance, int_hr, int_finance, int_sysadmin
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 create policy survey_preparation_section_read on core.survey_preparation_section
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-                int_manager, int_compliance, int_hr, int_finance, int_sysadmin
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 create policy survey_preparation_read on core.survey_preparation
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-                int_manager, int_compliance, int_hr, int_finance, int_sysadmin
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 create policy survey_documentation_read on core.survey_documentation
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-                int_manager, int_compliance, int_hr, int_finance, int_sysadmin
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 create policy notation_group_read on core.notation_group
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-                int_manager, int_compliance, int_hr, int_finance, int_sysadmin
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 create policy society_group_rendering_read on core.society_group_rendering
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-                int_manager, int_compliance, int_hr, int_finance, int_sysadmin
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 create policy class_notation_read on core.class_notation
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-                int_manager, int_compliance, int_hr, int_finance, int_sysadmin
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 create policy notation_compatibility_read on core.notation_compatibility
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-                int_manager, int_compliance, int_hr, int_finance, int_sysadmin
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 
 grant select on
@@ -1103,8 +1103,8 @@ grant select on
   core.notation_compatibility
 to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 grant select on core.flag_ro_agreement to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;

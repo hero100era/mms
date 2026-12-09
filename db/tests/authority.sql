@@ -152,7 +152,7 @@ select is((select status from iam.app_user where id='a0000000-0000-0000-0000-000
 -- R3.3: assignable_roles centralized in database API
 select set_config('request.jwt.claims', json_build_object('sub','a0000000-0000-0000-0000-00000000000b','role','int_sysadmin')::text, true);
 set local role int_sysadmin;
-select is((select count(*) from api.assignable_roles()), 9::bigint, 'sysadmin retrieves all internal assignable roles');
+select is((select count(*) from api.assignable_roles()), 10::bigint, 'sysadmin retrieves all internal assignable roles');
 select is((select eligible from api.assignable_roles('a0000000-0000-0000-0000-00000000000c') where role_name = 'int_surveyor'), false, 'intern is not eligible for int_surveyor');
 select is((select eligible from api.assignable_roles('a0000000-0000-0000-0000-000000000003') where role_name = 'int_surveyor'), true, 'principal surveyor is eligible for int_surveyor');
 reset role;

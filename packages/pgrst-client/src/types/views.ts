@@ -980,6 +980,10 @@ export interface ApiViews {
   qual_matrix_rows: QualMatrixRow
   qual_matrix_columns: QualMatrixColumn
   qual_matrix_cell_rules: QualMatrixCellRule
+  qual_training_modules: QualTrainingModuleRow
+  qual_training_plans: QualTrainingPlanRow
+  qual_course_enrollments: QualCourseEnrollmentRow
+  qual_remedial_cases: QualRemedialCaseRow
   jobs: JobRow
 }
 
@@ -1147,6 +1151,36 @@ export interface StaffCompetencyDossier {
     corrective_action: string | null
   }>
   matrix?: StaffMatrixGridData
+  profile?: StaffCompetencyProfile
+  trainingPlans?: Array<{
+    id: string
+    title: string
+    plan_kind: string
+    status: string
+    target_completion_date: string | null
+    assigned_tutor_name: string | null
+    completed_at: string | null
+  }>
+  courseEnrollments?: Array<{
+    id: string
+    course_code: string
+    course_title: string
+    enrollment_reason: string
+    due_date: string | null
+    grace_until: string | null
+    status: string
+    completed_at: string | null
+  }>
+  remedialCases?: Array<{
+    id: string
+    source_type: string
+    affected_row_codes: string[]
+    status: string
+    reason: string
+    opened_by_role: string
+    created_at: string
+    closed_at: string | null
+  }>
 }
 
 export interface QualExpiryReminderResult {
@@ -1183,6 +1217,7 @@ export interface JobAssignableStaffRow {
   matrix_match_status?: 'matched' | 'partial' | 'missing' | 'not_applicable'
   matrix_matched_cells?: string[]
   matrix_missing_cells?: string[]
+  has_suspended_matrix?: boolean
 }
 
 export interface SurveyLineRow {
@@ -1288,4 +1323,171 @@ export interface StaffMatrixSaveChange {
 export interface StaffMatrixSaveResult {
   updated_count: number
   revoked_count: number
+}
+
+export interface StaffCompetencyProfile {
+  is_exclusive: boolean
+  academic_qualification?: string | null
+  prior_maritime_years?: number | null
+  prior_ro_name?: string | null
+  entry_verified_at?: string | null
+  is_authorized_trainer: boolean
+  is_authorized_tutor: boolean
+  is_authorized_monitor: boolean
+  monitoring_interval_months: number
+  grace_period_months: number
+}
+
+export interface QualTrainingModuleRow {
+  code: string
+  module_type: 'T' | 'P'
+  title: string
+  description: string | null
+  ro_code_ref: string | null
+  is_general: boolean
+  min_exam_score: number
+  min_practical_count: number
+  active: boolean
+  course_codes: string[]
+  matrix_row_codes: string[]
+}
+
+export interface QualTrainingPlanRow {
+  id: string
+  user_id: string
+  staff_name: string | null
+  title: string
+  plan_kind: 'onboarding' | 'upgrade' | 'remedial'
+  status: 'draft' | 'active' | 'completed' | 'cancelled'
+  target_completion_date: string | null
+  assigned_tutor_id: string | null
+  assigned_tutor_name: string | null
+  prepared_by_name: string | null
+  approved_at: string | null
+  completed_at: string | null
+  notes: string | null
+  created_at: string
+  target_count: number
+  granted_count: number
+  module_count: number
+  completed_module_count: number
+}
+
+export interface QualCourseEnrollmentRow {
+  id: string
+  user_id: string
+  staff_name: string | null
+  course_code: string
+  course_title: string
+  plan_id: string | null
+  module_code: string | null
+  remedial_case_id: string | null
+  enrollment_reason: 'training_plan' | 'refresher' | 'regulatory_update' | 'remedial'
+  affected_row_codes: string[]
+  due_date: string | null
+  grace_until: string | null
+  status: 'enrolled' | 'in_progress' | 'completed' | 'overdue' | 'waived'
+  completed_record_id: string | null
+  completed_at: string | null
+  enrolled_by_name: string | null
+  created_at: string
+}
+
+export interface QualRemedialCaseRow {
+  id: string
+  user_id: string
+  staff_name: string | null
+  source_type: 'unqualified_survey' | 'psc_detention' | 'internal_audit' | 'monitoring_unsatisfactory' | 'flag_feedback'
+  job_id: string | null
+  affected_row_codes: string[]
+  suspend_immediately: boolean
+  status: 'open' | 'in_remediation' | 'ready_for_reinstatement' | 'closed_reinstated' | 'closed_revoked'
+  opened_by: string
+  opened_by_name: string | null
+  opened_by_role: string
+  reason: string
+  probation_monitoring_months: number
+  closed_at: string | null
+  closure_notes: string | null
+  created_at: string
+  total_requirements: number
+  completed_requirements: number
+}
+
+export interface TrainingPlanCreateResult {
+  plan_id: string
+  targets_count: number
+  enrolled_modules: number
+  enrolled_courses: number
+}
+
+export interface TrainingPlanDetail {
+  plan: {
+    id: string
+    user_id: string
+    staff_name: string | null
+    title: string
+    plan_kind: string
+    status: string
+    target_completion_date: string | null
+    assigned_tutor_id: string | null
+    assigned_tutor_name: string | null
+    prepared_by_name: string | null
+    notes: string | null
+    created_at: string
+    completed_at: string | null
+  }
+  targets: Array<{
+    id: string
+    row_code: string
+    row_label: string
+    section: string
+    col_code: string
+    target_level: QualMatrixLevel
+    status: 'in_progress' | 'ready_for_grant' | 'granted' | 'cancelled'
+    granted_at: string | null
+  }>
+  modules: Array<{
+    id: string
+    module_code: string
+    module_type: 'T' | 'P'
+    title: string
+    ro_code_ref: string | null
+    min_exam_score: number
+    min_practical_count: number
+    status: 'enrolled' | 'in_progress' | 'examined_passed' | 'examined_failed' | 'tutor_confirmed' | 'exempted_prior_ro'
+    exam_date: string | null
+    exam_score: number | null
+    exam_method: string | null
+    examined_by_name: string | null
+    examined_at: string | null
+    exam_remarks: string | null
+    tutor_confirmed_by_name: string | null
+    tutor_confirmed_at: string | null
+    tutor_remarks: string | null
+    signed_off_practical_count: number
+  }>
+  courses: Array<{
+    id: string
+    course_code: string
+    course_title: string
+    module_code: string | null
+    due_date: string | null
+    grace_until: string | null
+    status: string
+    completed_at: string | null
+  }>
+}
+
+export interface RemedialCaseOpenResult {
+  case_id: string
+  suspended_cells: number
+  requirements_count: number
+}
+
+export interface QualComplianceSweepResult {
+  monitoring_suspended_cells: number
+  refresher_suspended_cells: number
+  overdue_enrollments_marked: number
+  total_suspended_cells: number
 }

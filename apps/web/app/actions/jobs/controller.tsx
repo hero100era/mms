@@ -20,6 +20,7 @@ const INTERNAL_JOB_ROLES = [
   'int_coordinator',
   'int_manager',
   'int_compliance',
+  'int_training',
   'int_finance',
   'int_sysadmin',
 ] as const

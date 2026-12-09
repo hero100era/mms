@@ -579,7 +579,7 @@ $$;
 revoke all on function private.user_display_name(uuid) from public;
 grant execute on function private.user_display_name(uuid) to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 create function private.can_read_document(p_document_id uuid)
 returns boolean
@@ -644,7 +644,7 @@ $$;
 revoke all on function private.can_read_document(uuid) from public;
 grant execute on function private.can_read_document(uuid) to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 create function private.org_unit_name(p_id uuid)
 returns text
@@ -665,7 +665,7 @@ $$;
 revoke all on function private.org_unit_name(uuid) from public;
 grant execute on function private.org_unit_name(uuid) to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 create function private.mts_unit_for_office(p_office_unit_id uuid)
 returns uuid
@@ -699,7 +699,7 @@ $$;
 revoke all on function private.mts_unit_for_office(uuid) from public;
 grant execute on function private.mts_unit_for_office(uuid) to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 create function private.next_certificate_no()
 returns bigint

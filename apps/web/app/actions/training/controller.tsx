@@ -1,3 +1,4 @@
+import type { TrainingPlanCreateResult, TrainingPlanDetail } from '@mms/pgrst-client'
 import { createController } from 'remix/router'
 import { getCsrfToken } from 'remix/middleware/csrf'
 import { redirect } from 'remix/response/redirect'
@@ -18,12 +19,15 @@ const INTERNAL_STAFF_ROLES = [
   'int_manager',
   'int_compliance',
   'int_hr',
+  'int_training',
   'int_finance',
   'int_sysadmin',
 ] as const
 
-const TRAINING_VERIFY_ROLES = ['int_hr', 'int_compliance', 'int_manager'] as const
-const COURSE_ADMIN_ROLES = ['int_hr', 'int_compliance'] as const
+const TRAINING_VERIFY_ROLES = ['int_hr', 'int_training', 'int_compliance', 'int_manager'] as const
+const COURSE_ADMIN_ROLES = ['int_hr', 'int_training', 'int_compliance'] as const
+const PLAN_PREPARE_ROLES = ['int_training', 'int_manager', 'int_compliance', 'int_hr'] as const
+const PLAN_GRANT_ROLES = ['int_training', 'int_compliance', 'int_hr'] as const
 
 function parseOptionalNumber(raw: string | null, field: string): number | null {
   if (!raw) return null
@@ -34,10 +38,22 @@ function parseOptionalNumber(raw: string | null, field: string): number | null {
   return n
 }
 
-async function loadTrainingData(context: Parameters<typeof getPgrst>[0], role: string) {
+async function loadTrainingData(context: Parameters<typeof getPgrst>[0], role: string, requestedPlanId?: string | null) {
   let client = getPgrst(context)
   let canSelectStaff = (TRAINING_VERIFY_ROLES as readonly string[]).includes(role)
-  let [myQualifications, courses, records, practicalLogs, monitoringRecords, staffDirectory] = await Promise.all([
+  let [
+    myQualifications,
+    courses,
+    records,
+    practicalLogs,
+    monitoringRecords,
+    staffDirectory,
+    trainingPlans,
+    courseEnrollments,
+    matrixRows,
+    matrixColumns,
+    matrixCellRules,
+  ] = await Promise.all([
     client.rpc('my_qualifications'),
     client.select('training_courses', { active: 'eq.true', order: 'training_kind.asc,code.asc' }),
     client.select('staff_training_records', { order: 'completed_on.desc,created_at.desc', limit: '200' }),
@@ -46,7 +62,17 @@ async function loadTrainingData(context: Parameters<typeof getPgrst>[0], role: s
     canSelectStaff
       ? client.select('user_directory', { order: 'display_name.asc' }).catch(() => [])
       : Promise.resolve([]),
+    client.select('qual_training_plans', { order: 'created_at.desc', limit: '50' }).catch(() => []),
+    client.select('qual_course_enrollments', { order: 'created_at.desc', limit: '100' }).catch(() => []),
+    client.select('qual_matrix_rows', { active: 'eq.true', order: 'section.asc,sort_order.asc' }).catch(() => []),
+    client.select('qual_matrix_columns', { order: 'section.asc,sort_order.asc' }).catch(() => []),
+    client.select('qual_matrix_cell_rules', {}).catch(() => []),
   ])
+  let plansList = trainingPlans || []
+  let activePlanId = requestedPlanId ?? plansList[0]?.id ?? null
+  let selectedPlan: TrainingPlanDetail | null = activePlanId
+    ? await client.rpc('training_plan_get', { p_plan_id: activePlanId }).catch(() => null)
+    : null
   return {
     myQualifications: Array.isArray(myQualifications) ? myQualifications : [],
     courses: courses || [],
@@ -54,6 +80,12 @@ async function loadTrainingData(context: Parameters<typeof getPgrst>[0], role: s
     practicalLogs: practicalLogs || [],
     monitoringRecords: monitoringRecords || [],
     staffDirectory: staffDirectory || [],
+    trainingPlans: plansList,
+    courseEnrollments: courseEnrollments || [],
+    matrixRows: matrixRows || [],
+    matrixColumns: matrixColumns || [],
+    matrixCellRules: matrixCellRules || [],
+    selectedPlan,
   }
 }
 
@@ -63,7 +95,8 @@ export default createController(routes.training, {
       let auth = requireRole(context, INTERNAL_STAFF_ROLES)
       let url = context.url ?? new URL(context.request.url)
       let message = url.searchParams.get('message') ?? undefined
-      let data = await loadTrainingData(context, auth.activeRole)
+      let requestedPlanId = parseUuidOrNull(url.searchParams.get('plan_id'))
+      let data = await loadTrainingData(context, auth.activeRole, requestedPlanId)
 
       return render(
         context,
@@ -77,6 +110,12 @@ export default createController(routes.training, {
           practicalLogs={data.practicalLogs}
           monitoringRecords={data.monitoringRecords}
           staffDirectory={data.staffDirectory}
+          trainingPlans={data.trainingPlans}
+          courseEnrollments={data.courseEnrollments}
+          matrixRows={data.matrixRows}
+          matrixColumns={data.matrixColumns}
+          matrixCellRules={data.matrixCellRules}
+          selectedPlan={data.selectedPlan ?? undefined}
           message={message}
         />,
       )
@@ -240,7 +279,7 @@ export default createController(routes.training, {
     },
 
     async practicalSignOff(context) {
-      let auth = requireRole(context, ['int_surveyor', 'int_auditor', 'int_manager', 'int_hr', 'int_compliance'])
+      let auth = requireRole(context, ['int_surveyor', 'int_auditor', 'int_manager', 'int_hr', 'int_training', 'int_compliance'])
       let form = (await context.get(FormData)) as FormData
       let client = getPgrst(context)
 
@@ -283,7 +322,7 @@ export default createController(routes.training, {
     },
 
     async monitoringCreate(context) {
-      let auth = requireRole(context, ['int_surveyor', 'int_auditor', 'int_manager', 'int_hr', 'int_compliance'])
+      let auth = requireRole(context, ['int_surveyor', 'int_auditor', 'int_manager', 'int_hr', 'int_training', 'int_compliance'])
       let form = (await context.get(FormData)) as FormData
       let client = getPgrst(context)
 
@@ -336,6 +375,309 @@ export default createController(routes.training, {
             monitoringRecords={data.monitoringRecords}
             staffDirectory={data.staffDirectory}
             error={safeActionError(error, 'Failed to record activity monitoring')}
+          />,
+          { status: actionStatusFor(error) },
+        )
+      }
+    },
+
+    async planCreate(context) {
+      let auth = requireRole(context, PLAN_PREPARE_ROLES)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let targetUserId = validateUuid(optionalText(form, 'user_id') ?? '', 'user_id')
+        let title = ensureText(form.get('title'), 'title')
+        let planKind = (optionalText(form, 'plan_kind') ?? 'onboarding') as 'onboarding' | 'upgrade' | 'remedial'
+        let targetCompletionDate = optionalText(form, 'target_completion_date')
+        let assignedTutorId = parseUuidOrNull(optionalText(form, 'assigned_tutor_id'))
+        let notes = optionalText(form, 'notes')
+
+        const validLevels = new Set(['T', 'Q', 'L'])
+        let targetMap = new Map<string, { row_code: string; col_code: string; target_level: 'T' | 'Q' | 'L' }>()
+
+        // 1. Exact cell-by-cell selections from the 3-grid Qualification Matrix (cell__<ROW>__<COL> = T|Q|L)
+        for (let [key, value] of form.entries()) {
+          if (!key.startsWith('cell__') || typeof value !== 'string') continue
+          let lvl = value.trim().toUpperCase()
+          if (!validLevels.has(lvl)) continue
+          let rest = key.slice('cell__'.length)
+          let sep = rest.indexOf('__')
+          if (sep <= 0) continue
+          let rCode = rest.slice(0, sep).toUpperCase()
+          let cCode = rest.slice(sep + 2).toUpperCase()
+          if (rCode && cCode) {
+            targetMap.set(`${rCode}:${cCode}`, {
+              row_code: rCode,
+              col_code: cCode,
+              target_level: lvl as 'T' | 'Q' | 'L',
+            })
+          }
+        }
+
+        // 2. Quick bulk row checkboxes (bulk_row_codes + optional bulk_col_codes + bulk_target_level)
+        let bulkRows = form
+          .getAll('bulk_row_codes')
+          .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+          .map((v) => v.trim().toUpperCase())
+        if (bulkRows.length > 0) {
+          let bulkCols = new Set(
+            form
+              .getAll('bulk_col_codes')
+              .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+              .map((v) => v.trim().toUpperCase()),
+          )
+          let rawBulkLevel = (optionalText(form, 'bulk_target_level') ?? optionalText(form, 'target_level') ?? 'Q').toUpperCase()
+          let bulkLevel = (validLevels.has(rawBulkLevel) ? rawBulkLevel : 'Q') as 'T' | 'Q' | 'L'
+
+          let [rowsCatalog, colsCatalog, rulesCatalog] = await Promise.all([
+            client.select('qual_matrix_rows', { active: 'eq.true' }),
+            client.select('qual_matrix_columns', {}),
+            client.select('qual_matrix_cell_rules', {}),
+          ])
+          let rowSectionMap = new Map<string, string>()
+          for (let r of rowsCatalog || []) rowSectionMap.set(r.code.toUpperCase(), r.section)
+
+          let colsBySection = new Map<string, string[]>()
+          for (let c of colsCatalog || []) {
+            let list = colsBySection.get(c.section) ?? []
+            list.push(c.code.toUpperCase())
+            colsBySection.set(c.section, list)
+          }
+
+          let naCells = new Set<string>()
+          for (let rule of rulesCatalog || []) {
+            if (!rule.is_applicable) {
+              naCells.add(`${rule.row_code.toUpperCase()}:${rule.col_code.toUpperCase()}`)
+            }
+          }
+
+          for (let rCode of bulkRows) {
+            let sec = rowSectionMap.get(rCode)
+            if (!sec) continue
+            let secCols = colsBySection.get(sec) ?? []
+            for (let cCode of secCols) {
+              if (naCells.has(`${rCode}:${cCode}`)) continue
+              if (bulkCols.size > 0 && !bulkCols.has(cCode)) continue
+              let key = `${rCode}:${cCode}`
+              if (!targetMap.has(key)) {
+                targetMap.set(key, { row_code: rCode, col_code: cCode, target_level: bulkLevel })
+              }
+            }
+          }
+        }
+
+        // 3. Backward-compatible single-target fallback (row_code + col_code + target_level)
+        if (targetMap.size === 0) {
+          let rowCode = optionalText(form, 'row_code')?.toUpperCase()
+          let colCode = optionalText(form, 'col_code')?.toUpperCase()
+          if (rowCode && colCode) {
+            let rawLvl = (optionalText(form, 'target_level') ?? 'Q').toUpperCase()
+            let lvl = (validLevels.has(rawLvl) ? rawLvl : 'Q') as 'T' | 'Q' | 'L'
+            targetMap.set(`${rowCode}:${colCode}`, { row_code: rowCode, col_code: colCode, target_level: lvl })
+          }
+        }
+
+        let targets = Array.from(targetMap.values())
+        if (targets.length === 0) {
+          throw new ValidationError({
+            targets: 'Select at least one qualification row or matrix cell to include in the training plan.',
+          })
+        }
+
+        let res = await client.rpc<TrainingPlanCreateResult>('training_plan_create', {
+          p_user_id: targetUserId,
+          p_title: title,
+          p_plan_kind: planKind,
+          p_targets: targets,
+          p_target_completion_date: targetCompletionDate,
+          p_assigned_tutor_id: assignedTutorId,
+          p_notes: notes,
+        })
+
+        let msg = `Training plan created (${targets.length} target cell(s), ${res.enrolled_modules} T/P module(s) & ${res.enrolled_courses} course(s) auto-enrolled).`
+        return redirect(`${routes.training.index.href()}?plan_id=${encodeURIComponent(res.plan_id)}&message=${encodeURIComponent(msg)}`)
+      } catch (error: unknown) {
+        let protocolResponse = mutationProtocolResponse(context, error, {
+          privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
+        })
+        if (protocolResponse) return protocolResponse
+        let data = await loadTrainingData(context, auth.activeRole)
+        return render(
+          context,
+          <TrainingPage
+            csrf={getCsrfToken(context)}
+            role={auth.activeRole}
+            userId={auth.userId}
+            myQualifications={data.myQualifications}
+            courses={data.courses}
+            records={data.records}
+            practicalLogs={data.practicalLogs}
+            monitoringRecords={data.monitoringRecords}
+            staffDirectory={data.staffDirectory}
+            trainingPlans={data.trainingPlans}
+            courseEnrollments={data.courseEnrollments}
+            matrixRows={data.matrixRows}
+          matrixColumns={data.matrixColumns}
+          matrixCellRules={data.matrixCellRules}
+            selectedPlan={data.selectedPlan ?? undefined}
+            error={safeActionError(error, 'Failed to create training plan')}
+          />,
+          { status: actionStatusFor(error) },
+        )
+      }
+    },
+
+    async moduleExamine(context) {
+      let auth = requireRole(context, ['int_surveyor', 'int_auditor', 'int_manager', 'int_hr', 'int_training', 'int_compliance'])
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let enrollmentId = validateUuid(optionalText(form, 'enrollment_id') ?? '', 'enrollment_id')
+        let planId = parseUuidOrNull(optionalText(form, 'plan_id'))
+        let examDate = optionalText(form, 'exam_date') ?? new Date().toISOString().slice(0, 10)
+        let examScore = parseOptionalNumber(optionalText(form, 'exam_score'), 'exam_score') ?? 0
+        let examMethod = (optionalText(form, 'exam_method') ?? 'written') as 'written' | 'oral' | 'online' | 'combined'
+        let passed = optionalText(form, 'passed') !== 'false'
+        let remarks = optionalText(form, 'remarks')
+
+        let status = await client.rpc('training_module_examine', {
+          p_enrollment_id: enrollmentId,
+          p_exam_date: examDate,
+          p_exam_score: examScore,
+          p_exam_method: examMethod,
+          p_passed: passed,
+          p_remarks: remarks,
+        })
+
+        let q = planId ? `plan_id=${encodeURIComponent(planId)}&` : ''
+        return redirect(`${routes.training.index.href()}?${q}message=${encodeURIComponent(`Theoretical module examination recorded (${status}).`)}`)
+      } catch (error: unknown) {
+        let protocolResponse = mutationProtocolResponse(context, error, {
+          privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
+        })
+        if (protocolResponse) return protocolResponse
+        let planId = parseUuidOrNull(optionalText(form, 'plan_id'))
+        let data = await loadTrainingData(context, auth.activeRole, planId)
+        return render(
+          context,
+          <TrainingPage
+            csrf={getCsrfToken(context)}
+            role={auth.activeRole}
+            userId={auth.userId}
+            myQualifications={data.myQualifications}
+            courses={data.courses}
+            records={data.records}
+            practicalLogs={data.practicalLogs}
+            monitoringRecords={data.monitoringRecords}
+            staffDirectory={data.staffDirectory}
+            trainingPlans={data.trainingPlans}
+            courseEnrollments={data.courseEnrollments}
+            matrixRows={data.matrixRows}
+          matrixColumns={data.matrixColumns}
+          matrixCellRules={data.matrixCellRules}
+            selectedPlan={data.selectedPlan ?? undefined}
+            error={safeActionError(error, 'Failed to record theoretical module examination')}
+          />,
+          { status: actionStatusFor(error) },
+        )
+      }
+    },
+
+    async moduleTutorConfirm(context) {
+      let auth = requireRole(context, ['int_surveyor', 'int_auditor', 'int_manager', 'int_hr', 'int_training', 'int_compliance'])
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let enrollmentId = validateUuid(optionalText(form, 'enrollment_id') ?? '', 'enrollment_id')
+        let planId = parseUuidOrNull(optionalText(form, 'plan_id'))
+        let remarks = optionalText(form, 'remarks')
+
+        let status = await client.rpc('training_module_tutor_confirm', {
+          p_enrollment_id: enrollmentId,
+          p_remarks: remarks,
+        })
+
+        let q = planId ? `plan_id=${encodeURIComponent(planId)}&` : ''
+        return redirect(`${routes.training.index.href()}?${q}message=${encodeURIComponent(`Practical module confirmed by tutor (${status}).`)}`)
+      } catch (error: unknown) {
+        let protocolResponse = mutationProtocolResponse(context, error, {
+          privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
+        })
+        if (protocolResponse) return protocolResponse
+        let planId = parseUuidOrNull(optionalText(form, 'plan_id'))
+        let data = await loadTrainingData(context, auth.activeRole, planId)
+        return render(
+          context,
+          <TrainingPage
+            csrf={getCsrfToken(context)}
+            role={auth.activeRole}
+            userId={auth.userId}
+            myQualifications={data.myQualifications}
+            courses={data.courses}
+            records={data.records}
+            practicalLogs={data.practicalLogs}
+            monitoringRecords={data.monitoringRecords}
+            staffDirectory={data.staffDirectory}
+            trainingPlans={data.trainingPlans}
+            courseEnrollments={data.courseEnrollments}
+            matrixRows={data.matrixRows}
+          matrixColumns={data.matrixColumns}
+          matrixCellRules={data.matrixCellRules}
+            selectedPlan={data.selectedPlan ?? undefined}
+            error={safeActionError(error, 'Failed to confirm practical module')}
+          />,
+          { status: actionStatusFor(error) },
+        )
+      }
+    },
+
+    async planGrantTarget(context) {
+      let auth = requireRole(context, PLAN_GRANT_ROLES)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let targetId = validateUuid(optionalText(form, 'target_id') ?? '', 'target_id')
+        let planId = parseUuidOrNull(optionalText(form, 'plan_id'))
+        let reason = validateReason(optionalText(form, 'reason') ?? 'All T and P modules examined and confirmed')
+
+        await client.rpc('training_plan_grant_target', {
+          p_target_id: targetId,
+          p_reason: reason,
+        })
+
+        let q = planId ? `plan_id=${encodeURIComponent(planId)}&` : ''
+        return redirect(`${routes.training.index.href()}?${q}message=${encodeURIComponent('Target qualification matrix cell granted from completed training plan.')}`)
+      } catch (error: unknown) {
+        let protocolResponse = mutationProtocolResponse(context, error, {
+          privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
+        })
+        if (protocolResponse) return protocolResponse
+        let planId = parseUuidOrNull(optionalText(form, 'plan_id'))
+        let data = await loadTrainingData(context, auth.activeRole, planId)
+        return render(
+          context,
+          <TrainingPage
+            csrf={getCsrfToken(context)}
+            role={auth.activeRole}
+            userId={auth.userId}
+            myQualifications={data.myQualifications}
+            courses={data.courses}
+            records={data.records}
+            practicalLogs={data.practicalLogs}
+            monitoringRecords={data.monitoringRecords}
+            staffDirectory={data.staffDirectory}
+            trainingPlans={data.trainingPlans}
+            courseEnrollments={data.courseEnrollments}
+            matrixRows={data.matrixRows}
+          matrixColumns={data.matrixColumns}
+          matrixCellRules={data.matrixCellRules}
+            selectedPlan={data.selectedPlan ?? undefined}
+            error={safeActionError(error, 'Failed to grant training plan target qualification')}
           />,
           { status: actionStatusFor(error) },
         )

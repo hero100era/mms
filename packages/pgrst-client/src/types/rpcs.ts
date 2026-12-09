@@ -13,6 +13,10 @@ import type {
   StaffMatrixPayload,
   StaffMatrixSaveChange,
   StaffMatrixSaveResult,
+  TrainingPlanCreateResult,
+  TrainingPlanDetail,
+  RemedialCaseOpenResult,
+  QualComplianceSweepResult,
   StaffQualificationReadiness,
   SurveyLineRow,
   JobType,
@@ -1011,5 +1015,123 @@ export interface ApiRpcs {
       p_reason?: string
     }
     result: string
+  }
+  staff_competency_profile_upsert: {
+    args: {
+      p_user_id: string
+      p_is_exclusive?: boolean
+      p_academic_qualification?: string | null
+      p_prior_maritime_years?: number | null
+      p_prior_ro_name?: string | null
+      p_verify_entry?: boolean
+      p_is_authorized_trainer?: boolean
+      p_is_authorized_tutor?: boolean
+      p_is_authorized_monitor?: boolean
+      p_monitoring_interval_months?: number
+      p_grace_period_months?: number
+      p_notes?: string | null
+      p_reason?: string
+    }
+    result: string
+  }
+  training_module_upsert: {
+    args: {
+      p_code: string
+      p_module_type: 'T' | 'P'
+      p_title: string
+      p_description?: string | null
+      p_ro_code_ref?: string | null
+      p_is_general?: boolean
+      p_min_exam_score?: number
+      p_min_practical_count?: number
+      p_course_codes?: string[]
+      p_matrix_row_codes?: string[]
+      p_reason?: string
+    }
+    result: string
+  }
+  training_plan_create: {
+    args: {
+      p_user_id: string
+      p_title: string
+      p_plan_kind?: 'onboarding' | 'upgrade' | 'remedial'
+      p_targets?: Array<{ row_code: string; col_code: string; target_level: string }>
+      p_target_completion_date?: string | null
+      p_assigned_tutor_id?: string | null
+      p_notes?: string | null
+    }
+    result: TrainingPlanCreateResult
+  }
+  training_plan_get: {
+    args: {
+      p_plan_id: string
+    }
+    result: TrainingPlanDetail
+  }
+  training_module_examine: {
+    args: {
+      p_enrollment_id: string
+      p_exam_date: string
+      p_exam_score: number
+      p_exam_method?: 'written' | 'oral' | 'online' | 'combined'
+      p_passed?: boolean
+      p_remarks?: string | null
+    }
+    result: string
+  }
+  training_module_tutor_confirm: {
+    args: {
+      p_enrollment_id: string
+      p_remarks?: string | null
+    }
+    result: string
+  }
+  training_plan_grant_target: {
+    args: {
+      p_target_id: string
+      p_reason?: string
+    }
+    result: string
+  }
+  course_enrollment_batch_assign: {
+    args: {
+      p_course_code: string
+      p_enrollment_reason?: 'refresher' | 'regulatory_update' | 'remedial'
+      p_affected_row_codes?: string[]
+      p_due_date?: string | null
+      p_user_ids?: string[] | null
+    }
+    result: number
+  }
+  remedial_case_open: {
+    args: {
+      p_user_id: string
+      p_source_type: 'unqualified_survey' | 'psc_detention' | 'internal_audit' | 'monitoring_unsatisfactory' | 'flag_feedback'
+      p_job_id?: string | null
+      p_affected_row_codes?: string[]
+      p_suspend_immediately?: boolean
+      p_reason?: string | null
+      p_requirements?: Array<{ requirement_type: string; course_code?: string | null; description: string }>
+      p_probation_months?: number
+    }
+    result: RemedialCaseOpenResult
+  }
+  remedial_requirement_complete: {
+    args: {
+      p_requirement_id: string
+      p_notes?: string | null
+    }
+    result: string
+  }
+  remedial_case_reinstate: {
+    args: {
+      p_case_id: string
+      p_closure_notes: string
+    }
+    result: number
+  }
+  qual_compliance_sweep: {
+    args: Record<string, never>
+    result: QualComplianceSweepResult
   }
 }

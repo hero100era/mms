@@ -74,10 +74,10 @@ revoke all on function private.is_emergency() from public;
 
 grant execute on function private.caller_role() to web_anon, worker, ext_user,
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 grant execute on function private.is_worker() to web_anon, worker, ext_user,
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 grant execute on function private.is_emergency() to mms_emergency, int_sysadmin;
 
 -- Privileged maintenance RPCs are restricted to the worker login or an
@@ -446,55 +446,55 @@ revoke all on function private.claim(text) from public;
 
 grant execute on function private.claims() to
   web_anon, ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-  int_manager, int_compliance, int_hr, int_finance, int_sysadmin;
+  int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 grant execute on function private.claim(text) to
   web_anon, ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-  int_manager, int_compliance, int_hr, int_finance, int_sysadmin;
+  int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 grant execute on function private.uid() to
   web_anon, ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-  int_manager, int_compliance, int_hr, int_finance, int_sysadmin;
+  int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 grant execute on function private.active_role() to
   web_anon, ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-  int_manager, int_compliance, int_hr, int_finance, int_sysadmin;
+  int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 grant execute on function private.my_scope() to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-  int_manager, int_compliance, int_hr, int_finance, int_sysadmin;
+  int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 grant execute on function private.my_units() to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-  int_manager, int_compliance, int_hr, int_finance, int_sysadmin;
+  int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 grant execute on function private.my_offices() to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-  int_manager, int_compliance, int_hr, int_finance, int_sysadmin;
+  int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 grant execute on function private.my_handling_offices() to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-  int_manager, int_compliance, int_hr, int_finance, int_sysadmin;
+  int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 grant execute on function private.my_org_ids() to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-  int_manager, int_compliance, int_hr, int_finance, int_sysadmin;
+  int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 grant execute on function private.my_admin_org_ids() to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-  int_manager, int_compliance, int_hr, int_finance, int_sysadmin;
+  int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 grant execute on function private.shares_active_org(uuid) to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-  int_manager, int_compliance, int_hr, int_finance, int_sysadmin;
+  int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 grant execute on function private.is_valid_imo_number(text) to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-  int_manager, int_compliance, int_hr, int_finance, int_sysadmin;
+  int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 grant execute on function private.org_active_member_count(uuid) to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-  int_manager, int_compliance, int_hr, int_finance, int_sysadmin;
+  int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 grant execute on function private.org_admin_user_id(uuid) to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-  int_manager, int_compliance, int_hr, int_finance, int_sysadmin;
+  int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 grant execute on function private.org_admin_name(uuid) to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-  int_manager, int_compliance, int_hr, int_finance, int_sysadmin;
+  int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 grant execute on function private.org_admin_email(uuid) to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-  int_manager, int_compliance, int_hr, int_finance, int_sysadmin;
+  int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 grant execute on function private.my_position() to
   int_viewer, int_surveyor, int_auditor, int_coordinator,
-  int_manager, int_compliance, int_hr, int_finance, int_sysadmin;
+  int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 grant execute on function private.my_reports() to
   int_manager, int_compliance, int_hr, int_sysadmin;
 
@@ -662,7 +662,7 @@ $$;
 
 revoke all on function private.pre_request() from public;
 grant execute on function private.pre_request() to web_anon, ext_user, int_viewer, int_surveyor,
-  int_auditor, int_coordinator, int_manager, int_compliance, int_hr, int_finance, int_sysadmin;
+  int_auditor, int_coordinator, int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 -- I-06: scope and authority checks. Callers are definer API functions, so
 -- these helpers are not exposed to PostgREST directly.
@@ -1029,7 +1029,7 @@ $$;
 revoke all on function private.explain_authority(text, numeric, uuid, uuid) from public;
 grant execute on function private.explain_authority(text, numeric, uuid, uuid) to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_finance, int_sysadmin;
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 create function private.assert_role_eligible(p_user_id uuid, p_db_role text)
 returns void
