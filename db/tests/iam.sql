@@ -65,7 +65,7 @@ select is((select count(*) from iam.job_family), 9::bigint, '9 job families seed
 select is((select count(*) from iam.job_grade), 9::bigint, '9 job grades seeded');
 select is((select count(*) from iam.job_title), 33::bigint, '33 job titles seeded');
 select is((select count(*) from iam.default_role_rule), 17::bigint, '17 default role rules seeded');
-select is((select count(*) from iam.authority_rule), 78::bigint, '78 authority rules seeded');
+select is((select count(*) from iam.authority_rule), 82::bigint, '82 authority rules seeded');
 
 select is((select grade from iam.job_title where code = 'principal_surveyors'), 4,
           'principal surveyor is grade 4');

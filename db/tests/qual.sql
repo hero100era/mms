@@ -5,7 +5,7 @@ set search_path = extensions, public;
 -- sign-off actions. The full sign-off workflow is not in this card; this file
 -- proves the enforcement exists and behaves at the authority boundary, which is the
 -- only thing H-14 claims.
-select plan(11);
+select plan(25);
 
 \i db/fixtures/org.sql
 
@@ -158,5 +158,182 @@ select throws_ok(
 
 reset role;
 select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000005', 'role', 'int_hr')::text, true);
+
+-- 9. Phase 1: Suspending a live qualification blocks assert_authority; reinstating restores it.
+set role int_hr;
+select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000005', 'role', 'int_hr')::text, true);
+select lives_ok(
+  $$select api.staff_qualification_suspend(
+      (select id from qual.staff_qualification where user_id = 'a6000000-0000-0000-0000-000000000001' and qualification_code = 'survey.report.release' limit 1),
+      'Monitoring overdue'
+    )$$,
+  'HR suspends an active qualification'
+);
+
+set role int_surveyor;
+select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000001', 'role', 'int_surveyor')::text, true);
+select throws_ok(
+  $$select api._test_assert_authority('survey.report.release', null)$$,
+  '42501', 'insufficient_authority',
+  'a suspended qualification does not satisfy assert_authority'
+);
+
+set role int_hr;
+select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000005', 'role', 'int_hr')::text, true);
+select lives_ok(
+  $$select api.staff_qualification_reinstate(
+      (select id from qual.staff_qualification where user_id = 'a6000000-0000-0000-0000-000000000001' and qualification_code = 'survey.report.release' limit 1),
+      'Monitoring completed'
+    )$$,
+  'HR reinstates a suspended qualification'
+);
+
+set role int_surveyor;
+select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000001', 'role', 'int_surveyor')::text, true);
+select lives_ok(
+  $$select api._test_assert_authority('survey.report.release', null)$$,
+  'reinstated qualification restores assert_authority'
+);
+
+-- 10. Phase 2: Theoretical training submission and four-eyes verification.
+select ok(
+  api.staff_training_record_submit(
+    'a6000000-0000-0000-0000-000000000001',
+    (select id from qual.training_course where code = 'TRN-RO-CORE'),
+    'MMS Maritime Academy',
+    'Capt. Mentor',
+    current_date,
+    null,
+    24,
+    92,
+    true,
+    'CERT-2026-001',
+    'Completed RO Code foundation'
+  ) is not null,
+  'surveyor submits theoretical training record'
+);
+
+set role int_hr;
+select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000005', 'role', 'int_hr')::text, true);
+select lives_ok(
+  $$select api.staff_training_record_verify(
+      (select id from qual.staff_training_record where user_id = 'a6000000-0000-0000-0000-000000000001' order by created_at desc limit 1),
+      'verified',
+      'Certificate verified against academy roster'
+    )$$,
+  'HR verifies submitted theoretical training record'
+);
+
+
+-- 11. Phase 3: Practical training logbook, four-eyes sign-off & activity monitoring.
+reset role;
+insert into party.organization (id, name, org_type)
+values ('a6000000-0000-0000-0000-000000000098', 'RO Test Owner Ltd', 'other');
+insert into survey.job (id, job_type, org_id, office_unit_id, description)
+select 'a6000000-0000-0000-0000-000000000099', 'survey', 'a6000000-0000-0000-0000-000000000098', u.id, 'RO Code Practical Training Job'
+  from core.org_unit u where u.code = 'SHA' limit 1;
+
+set role int_surveyor;
+select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000001', 'role', 'int_surveyor')::text, true);
+select ok(
+  api.practical_training_log_record(
+    'a6000000-0000-0000-0000-000000000099',
+    'scope.solas_statutory',
+    'a6000000-0000-0000-0000-000000000002',
+    'a6000000-0000-0000-0000-000000000001',
+    current_date,
+    'assisted',
+    'satisfactory',
+    'Assisted annual safety equipment survey',
+    null,
+    false
+  ) is not null,
+  'mentor logs practical training activity for trainee'
+);
+
+-- Trainee cannot self-sign off
+select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000002', 'role', 'int_surveyor')::text, true);
+select throws_ok(
+  $$select api.practical_training_log_sign_off(
+      (select id from qual.practical_training_log where trainee_user_id = 'a6000000-0000-0000-0000-000000000002' limit 1),
+      'satisfactory', 'Self sign-off attempt'
+    )$$,
+  '42501', 'cannot_sign_off_own_training',
+  'trainee cannot self-sign practical training log'
+);
+
+-- Mentor signs off
+select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000001', 'role', 'int_surveyor')::text, true);
+select lives_ok(
+  $$select api.practical_training_log_sign_off(
+      (select id from qual.practical_training_log where trainee_user_id = 'a6000000-0000-0000-0000-000000000002' limit 1),
+      'satisfactory', 'Competent performance verified'
+    )$$,
+  'mentor signs off practical training log'
+);
+
+-- Unsatisfactory activity monitoring blocks lead dispatch eligibility
+select ok(
+  api.activity_monitoring_record_create(
+    'a6000000-0000-0000-0000-000000000002',
+    current_date,
+    'field_survey',
+    'unsatisfactory',
+    current_date + 30,
+    'Missed statutory fire safety checklist items',
+    'a6000000-0000-0000-0000-000000000099',
+    'scope.solas_statutory',
+    'Retraining required before solo lead'
+  ) is not null,
+  'monitor records witnessed activity monitoring result'
+);
+
+reset role;
+select throws_ok(
+  $$select private.assert_job_assignee_eligible('survey', 'a6000000-0000-0000-0000-000000000002', 'lead', 2)$$,
+  '42501', 'monitoring_overdue_or_unsatisfactory',
+  'unsatisfactory monitoring blocks lead assignment eligibility'
+);
+
+-- 12. Phase 4: Prerequisite readiness, flag authorization, dossier & expiry reminders.
+set role int_hr;
+select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000005', 'role', 'int_hr')::text, true);
+
+select throws_ok(
+  $$select api.staff_qualification_grant(
+      'a6000000-0000-0000-0000-000000000002',
+      'scope.solas_statutory',
+      now(),
+      now() + interval '1 year',
+      'Prerequisite-gated grant attempt',
+      '{}'::text[],
+      '{}'::text[],
+      true,
+      null
+    )$$,
+  '42501', 'prerequisites_not_met',
+  'prerequisite-gated grant rejects staff missing required courses/practical logs'
+);
+
+select ok(
+  api.flag_authorization_grant(
+    'a6000000-0000-0000-0000-000000000001',
+    'PA',
+    array['scope.solas_statutory'],
+    now(),
+    now() + interval '30 days',
+    'Panama Maritime Authority delegation'
+  ) is not null,
+  'HR grants flag administration authorization'
+);
+
+select is(
+  (api.qual_expiry_reminder_enqueue(60)->>'enqueued')::boolean,
+  true,
+  'expiry reminder enqueue creates outbox job for expiring authorizations and due monitoring'
+);
+
+reset role;
+
 select * from finish();
 rollback;

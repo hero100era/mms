@@ -8,6 +8,9 @@ import type {
   JobReviewRow,
   JobRow,
   JobAssignableStaffRow,
+  QualExpiryReminderResult,
+  StaffCompetencyDossier,
+  StaffQualificationReadiness,
   SurveyLineRow,
   JobType,
 } from './views.ts'
@@ -309,12 +312,68 @@ export interface ApiRpcs {
       p_valid_from?: string | null
       p_valid_until?: string | null
       p_reason?: string | null
+      p_vessel_type_codes?: string[]
+      p_flag_codes?: string[]
+      p_enforce_prerequisites?: boolean
+      p_override_reason?: string | null
     }
     result: string
+  }
+  staff_qualification_suspend: {
+    args: {
+      p_id: string
+      p_reason: string
+    }
+    result: void
+  }
+  staff_qualification_reinstate: {
+    args: {
+      p_id: string
+      p_reason: string
+    }
+    result: void
   }
   staff_qualification_revoke: {
     args: {
       p_id: string
+      p_reason: string
+    }
+    result: void
+  }
+  training_course_upsert: {
+    args: {
+      p_code: string
+      p_title: string
+      p_training_kind: string
+      p_delivery_mode?: string
+      p_duration_hours?: number
+      p_passing_score?: number | null
+      p_validity_months?: number | null
+      p_description?: string | null
+      p_active?: boolean
+    }
+    result: string
+  }
+  staff_training_record_submit: {
+    args: {
+      p_user_id?: string | null
+      p_course_id: string
+      p_provider_name: string
+      p_instructor_name?: string | null
+      p_completed_on?: string | null
+      p_valid_until?: string | null
+      p_duration_hours?: number
+      p_exam_score?: number | null
+      p_passed?: boolean
+      p_certificate_ref?: string | null
+      p_notes?: string | null
+    }
+    result: string
+  }
+  staff_training_record_verify: {
+    args: {
+      p_id: string
+      p_decision: 'verified' | 'rejected'
       p_reason: string
     }
     result: void
@@ -831,5 +890,90 @@ export interface ApiRpcs {
       p_evidence_doc_id?: string | null
     }
     result: string
+  }
+  job_participant_set: {
+    args: {
+      p_job_id: string
+      p_user_id: string
+      p_is_trainee?: boolean
+      p_is_monitor?: boolean
+      p_reason?: string
+    }
+    result: string
+  }
+  practical_training_log_record: {
+    args: {
+      p_job_id: string
+      p_qualification_code: string
+      p_trainee_user_id: string
+      p_mentor_user_id: string
+      p_activity_date: string
+      p_role_performed?: 'observed' | 'assisted' | 'led_under_supervision'
+      p_competency_rating?: 'satisfactory' | 'needs_improvement' | 'unsatisfactory'
+      p_remarks?: string | null
+      p_survey_line_id?: string | null
+      p_sign_off?: boolean
+    }
+    result: string
+  }
+  practical_training_log_sign_off: {
+    args: {
+      p_id: string
+      p_competency_rating?: 'satisfactory' | 'needs_improvement' | 'unsatisfactory'
+      p_remarks?: string | null
+    }
+    result: null
+  }
+  activity_monitoring_record_create: {
+    args: {
+      p_monitored_user_id: string
+      p_monitoring_date: string
+      p_monitoring_kind: 'field_survey' | 'audit_witness' | 'plan_approval_review' | 'office_review'
+      p_outcome: 'satisfactory' | 'satisfactory_with_observations' | 'unsatisfactory'
+      p_next_monitoring_due: string
+      p_findings_summary: string
+      p_job_id?: string | null
+      p_qualification_code?: string | null
+      p_corrective_action?: string | null
+      p_report_document_id?: string | null
+    }
+    result: string
+  }
+  flag_authorization_grant: {
+    args: {
+      p_user_id: string
+      p_flag_code: string
+      p_scope_codes?: string[]
+      p_valid_from?: string | null
+      p_valid_until?: string | null
+      p_reason?: string | null
+    }
+    result: string
+  }
+  flag_authorization_revoke: {
+    args: {
+      p_id: string
+      p_reason: string
+    }
+    result: null
+  }
+  staff_qualification_readiness: {
+    args: {
+      p_user_id: string
+      p_qualification_code: string
+    }
+    result: StaffQualificationReadiness
+  }
+  staff_competency_dossier: {
+    args: {
+      p_user_id: string
+    }
+    result: StaffCompetencyDossier
+  }
+  qual_expiry_reminder_enqueue: {
+    args: {
+      p_within_days?: number
+    }
+    result: QualExpiryReminderResult
   }
 }

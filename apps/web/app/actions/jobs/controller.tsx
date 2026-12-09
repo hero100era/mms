@@ -171,10 +171,16 @@ export default createController(routes.jobs, {
       if (!id) throw notFoundResponse(context)
 
       let client = getPgrst(context)
-      let [detail, assignableStaff] = await Promise.all([
+      let [detail, assignableStaff, qualificationsCatalog, staffDirectory] = await Promise.all([
         client.rpc('job_detail', { p_job_id: id }),
         auth.kind === 'internal'
           ? client.rpc('job_assignable_staff', { p_job_id: id }).catch(() => [])
+          : Promise.resolve([]),
+        auth.kind === 'internal'
+          ? client.select('qualifications', { active: 'eq.true', order: 'category.asc,code.asc' }).catch(() => [])
+          : Promise.resolve([]),
+        auth.kind === 'internal'
+          ? client.select('user_directory', { order: 'display_name.asc' }).catch(() => [])
           : Promise.resolve([]),
       ])
       if (!detail) return notFoundResponse(context, 'Job not found')
@@ -204,6 +210,8 @@ export default createController(routes.jobs, {
           versions={detail.versions || []}
           auditEvents={detail.auditEvents || []}
           assignableStaff={Array.isArray(assignableStaff) ? assignableStaff : []}
+          qualificationsCatalog={qualificationsCatalog || []}
+          staffDirectory={staffDirectory || []}
         />,
       )
     },
@@ -546,6 +554,125 @@ export default createController(routes.jobs, {
           status: actionStatusFor(error),
           headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
         })
+      }
+    },
+
+    async participantSet(context) {
+      requireRole(context, ['int_coordinator', 'int_manager', 'int_compliance'])
+      let id = parseUuidOrNull(context.params.id)
+      if (!id) throw notFoundResponse(context)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let targetUserId = validateUuid(optionalText(form, 'user_id') ?? '', 'user_id')
+        let mode = optionalText(form, 'participant_role') ?? 'trainee'
+        let isTrainee = mode === 'trainee'
+        let isMonitor = mode === 'monitor'
+        let reason = validateReason(optionalText(form, 'reason') ?? 'Participant assigned to job')
+        await client.rpc('job_participant_set', {
+          p_job_id: id,
+          p_user_id: targetUserId,
+          p_is_trainee: isTrainee,
+          p_is_monitor: isMonitor,
+          p_reason: reason,
+        })
+        return redirect(routes.jobs.detail.href({ id }))
+      } catch (error: unknown) {
+        let protocolResponse = mutationProtocolResponse(context, error, {
+          privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
+        })
+        if (protocolResponse) return protocolResponse
+        return forbiddenResponse(context, safeActionError(error, 'Failed to set participant'))
+      }
+    },
+
+    async practicalLog(context) {
+      let auth = requireRole(context, ['int_surveyor', 'int_auditor', 'int_coordinator', 'int_manager', 'int_hr', 'int_compliance'])
+      let id = parseUuidOrNull(context.params.id)
+      if (!id) throw notFoundResponse(context)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let traineeUserId = validateUuid(optionalText(form, 'trainee_user_id') ?? '', 'trainee_user_id')
+        let mentorUserId = parseUuidOrNull(optionalText(form, 'mentor_user_id')) ?? auth.userId
+        let qualCode = ensureText(form.get('qualification_code'), 'qualification_code')
+        let activityDate = optionalText(form, 'activity_date') ?? new Date().toISOString().slice(0, 10)
+        let rolePerformed = (optionalText(form, 'role_performed') ?? 'assisted') as
+          | 'observed'
+          | 'assisted'
+          | 'led_under_supervision'
+        let rating = (optionalText(form, 'competency_rating') ?? 'satisfactory') as
+          | 'satisfactory'
+          | 'needs_improvement'
+          | 'unsatisfactory'
+        let remarks = optionalText(form, 'remarks')
+        let signOff = optionalText(form, 'sign_off') === 'true'
+
+        await client.rpc('practical_training_log_record', {
+          p_job_id: id,
+          p_qualification_code: qualCode,
+          p_trainee_user_id: traineeUserId,
+          p_mentor_user_id: mentorUserId,
+          p_activity_date: activityDate,
+          p_role_performed: rolePerformed,
+          p_competency_rating: rating,
+          p_remarks: remarks,
+          p_sign_off: signOff,
+        })
+        return redirect(routes.jobs.detail.href({ id }))
+      } catch (error: unknown) {
+        let protocolResponse = mutationProtocolResponse(context, error, {
+          privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
+        })
+        if (protocolResponse) return protocolResponse
+        return forbiddenResponse(context, safeActionError(error, 'Failed to record practical training'))
+      }
+    },
+
+    async monitoringRecord(context) {
+      requireRole(context, ['int_surveyor', 'int_auditor', 'int_manager', 'int_hr', 'int_compliance'])
+      let id = parseUuidOrNull(context.params.id)
+      if (!id) throw notFoundResponse(context)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let monitoredUserId = validateUuid(optionalText(form, 'monitored_user_id') ?? '', 'monitored_user_id')
+        let monitoringDate = optionalText(form, 'monitoring_date') ?? new Date().toISOString().slice(0, 10)
+        let monitoringKind = (optionalText(form, 'monitoring_kind') ?? 'field_survey') as
+          | 'field_survey'
+          | 'audit_witness'
+          | 'plan_approval_review'
+          | 'office_review'
+        let outcome = (optionalText(form, 'outcome') ?? 'satisfactory') as
+          | 'satisfactory'
+          | 'satisfactory_with_observations'
+          | 'unsatisfactory'
+        let nextDue = ensureText(form.get('next_monitoring_due'), 'next_monitoring_due')
+        let findingsSummary = validateReason(optionalText(form, 'findings_summary') ?? '', 5)
+        let correctiveAction = optionalText(form, 'corrective_action')
+        let qualCode = optionalText(form, 'qualification_code')
+
+        await client.rpc('activity_monitoring_record_create', {
+          p_monitored_user_id: monitoredUserId,
+          p_monitoring_date: monitoringDate,
+          p_monitoring_kind: monitoringKind,
+          p_outcome: outcome,
+          p_next_monitoring_due: nextDue,
+          p_findings_summary: findingsSummary,
+          p_job_id: id,
+          p_qualification_code: qualCode,
+          p_corrective_action: correctiveAction,
+        })
+        return redirect(routes.jobs.detail.href({ id }))
+      } catch (error: unknown) {
+        let protocolResponse = mutationProtocolResponse(context, error, {
+          privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
+        })
+        if (protocolResponse) return protocolResponse
+        return forbiddenResponse(context, safeActionError(error, 'Failed to record activity monitoring'))
       }
     },
   },

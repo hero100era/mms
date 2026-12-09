@@ -743,12 +743,102 @@ export interface MyActivityRow {
   detail: Record<string, unknown>
 }
 
+export type QualificationCategory =
+  | 'role_signoff'
+  | 'survey_scope'
+  | 'vessel_type'
+  | 'audit_scheme'
+  | 'plan_approval'
+  | 'flag_authorization'
+
 export interface QualificationRow {
   code: string
   name: string
   action_codes: string[]
   job_family: string | null
+  category: QualificationCategory
+  validity_months: number | null
+  monitoring_interval_months: number | null
+  min_practical_count: number
+  is_statutory: boolean
+  active: boolean
   description: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface StaffQualificationRow {
+  id: string
+  user_id: string
+  user_name: string | null
+  qualification_code: string
+  qualification_name: string
+  category: QualificationCategory
+  job_family: string | null
+  is_statutory: boolean
+  status: 'active' | 'suspended' | 'revoked'
+  valid_from: string | null
+  valid_until: string | null
+  is_currently_valid: boolean
+  vessel_type_codes: string[]
+  flag_codes: string[]
+  granted_by: string
+  granted_by_name: string | null
+  grant_reason: string
+  suspended_at: string | null
+  suspended_by: string | null
+  suspended_by_name: string | null
+  suspend_reason: string | null
+  revoked_at: string | null
+  revoked_by: string | null
+  revoked_by_name: string | null
+  revoke_reason: string | null
+  created_at: string
+  updated_at: string
+}
+
+export type TrainingKind = 'theoretical' | 'refresher' | 'flag_briefing' | 'regulatory_update'
+export type TrainingDeliveryMode = 'classroom' | 'elearning' | 'external' | 'blended'
+
+export interface TrainingCourseRow {
+  id: string
+  code: string
+  title: string
+  training_kind: TrainingKind
+  delivery_mode: TrainingDeliveryMode
+  duration_hours: number
+  passing_score: number | null
+  validity_months: number | null
+  description: string | null
+  active: boolean
+  prerequisite_for: string[]
+  created_at: string
+  updated_at: string
+}
+
+export interface StaffTrainingRecordRow {
+  id: string
+  user_id: string
+  user_name: string | null
+  course_id: string
+  course_code: string
+  course_title: string
+  training_kind: TrainingKind
+  delivery_mode: TrainingDeliveryMode
+  provider_name: string
+  instructor_name: string | null
+  completed_on: string
+  valid_until: string | null
+  duration_hours: number
+  exam_score: number | null
+  passed: boolean
+  certificate_ref: string | null
+  notes: string | null
+  status: 'submitted' | 'verified' | 'rejected'
+  verified_by: string | null
+  verified_by_name: string | null
+  verified_at: string | null
+  verify_reason: string | null
   created_at: string
   updated_at: string
 }
@@ -881,8 +971,190 @@ export interface ApiViews {
   audit_changes: AuditChangeRow
   my_activity: MyActivityRow
   qualifications: QualificationRow
+  staff_qualifications: StaffQualificationRow
+  training_courses: TrainingCourseRow
+  staff_training_records: StaffTrainingRecordRow
+  practical_training_logs: PracticalTrainingLogRow
+  activity_monitoring_records: ActivityMonitoringRecordRow
+  flag_authorizations: FlagAuthorizationRow
   jobs: JobRow
 }
+
+export interface PracticalTrainingLogRow {
+  id: string
+  job_id: string
+  job_description: string | null
+  job_type: string
+  survey_line_id: string | null
+  qualification_code: string
+  qualification_name: string
+  trainee_user_id: string
+  trainee_name: string | null
+  mentor_user_id: string
+  mentor_name: string | null
+  activity_date: string
+  vessel_type_code: string | null
+  role_performed: 'observed' | 'assisted' | 'led_under_supervision'
+  competency_rating: 'satisfactory' | 'needs_improvement' | 'unsatisfactory'
+  remarks: string | null
+  signed_off_at: string | null
+  signed_off_by: string | null
+  signed_off_by_name: string | null
+  created_at: string
+}
+
+export interface ActivityMonitoringRecordRow {
+  id: string
+  monitored_user_id: string
+  monitored_user_name: string | null
+  monitor_user_id: string
+  monitor_user_name: string | null
+  job_id: string | null
+  job_description: string | null
+  qualification_code: string | null
+  qualification_name: string | null
+  monitoring_date: string
+  monitoring_kind: 'field_survey' | 'audit_witness' | 'plan_approval_review' | 'office_review'
+  outcome: 'satisfactory' | 'satisfactory_with_observations' | 'unsatisfactory'
+  next_monitoring_due: string
+  findings_summary: string
+  corrective_action: string | null
+  report_document_id: string | null
+  created_at: string
+}
+
+export interface FlagAuthorizationRow {
+  id: string
+  user_id: string
+  user_name: string | null
+  flag_code: string
+  scope_codes: string[]
+  status: 'active' | 'suspended' | 'revoked'
+  valid_from: string | null
+  valid_until: string | null
+  granted_by: string
+  granted_by_name: string | null
+  grant_reason: string
+  revoked_at: string | null
+  revoked_by: string | null
+  revoke_reason: string | null
+  is_currently_active: boolean
+  created_at: string
+}
+
+export interface StaffQualificationReadiness {
+  user_id: string
+  qualification_code: string
+  qualification_name: string
+  ready: boolean
+  required_courses: Array<{
+    course_id: string
+    code: string
+    title: string
+    is_refresher: boolean
+    satisfied: boolean
+    completed_on: string | null
+    valid_until: string | null
+  }>
+  missing_courses_count: number
+  min_practical_count: number
+  signed_practical_count: number
+  practical_satisfied: boolean
+  monitoring_status: 'current' | 'due_soon' | 'overdue' | 'unsatisfactory' | 'none'
+  next_monitoring_due: string | null
+}
+
+export interface StaffCompetencyDossier {
+  generated_at: string
+  staff: {
+    id: string
+    display_name: string
+    email: string | null
+    status: string
+    job_title: string | null
+    job_family: string | null
+    grade: number | null
+    unit_code: string | null
+    unit_name: string | null
+  }
+  qualifications: Array<{
+    id: string
+    qualification_code: string
+    qualification_name: string
+    category: string
+    status: string
+    valid_from: string | null
+    valid_until: string | null
+    vessel_type_codes: string[]
+    flag_codes: string[]
+    granted_by_name: string | null
+    grant_reason: string
+    is_currently_active: boolean
+  }>
+  flagAuthorizations: Array<{
+    id: string
+    flag_code: string
+    scope_codes: string[]
+    status: string
+    valid_from: string | null
+    valid_until: string | null
+    granted_by_name: string | null
+    grant_reason: string
+    is_currently_active: boolean
+  }>
+  trainingRecords: Array<{
+    id: string
+    course_code: string
+    course_title: string
+    training_kind: string
+    provider_name: string
+    completed_on: string
+    valid_until: string | null
+    duration_hours: number
+    exam_score: number | null
+    passed: boolean
+    status: string
+    verified_by_name: string | null
+    verified_at: string | null
+  }>
+  practicalLogs: Array<{
+    id: string
+    job_description: string | null
+    qualification_code: string
+    qualification_name: string
+    activity_date: string
+    vessel_type_code: string | null
+    role_performed: string
+    competency_rating: string
+    mentor_name: string | null
+    signed_off_at: string | null
+    signed_off_by_name: string | null
+    remarks: string | null
+  }>
+  monitoringRecords: Array<{
+    id: string
+    job_description: string | null
+    qualification_code: string | null
+    monitoring_date: string
+    monitoring_kind: string
+    outcome: string
+    next_monitoring_due: string
+    monitor_name: string | null
+    findings_summary: string
+    corrective_action: string | null
+  }>
+}
+
+export interface QualExpiryReminderResult {
+  enqueued: boolean
+  outbox_id: string | null
+  within_days: number
+  total_items: number
+  expiring_qualifications_count: number
+  expiring_flags_count: number
+  due_monitoring_count: number
+}
+
 
 export interface JobAssignableStaffRow {
   id: string
@@ -900,6 +1172,9 @@ export interface JobAssignableStaffRow {
   has_countersign_qual: boolean
   has_release_qual: boolean
   qualifications: string[]
+  monitoring_status?: 'current' | 'due_soon' | 'overdue' | 'unsatisfactory' | 'none'
+  next_monitoring_due?: string | null
+  flag_codes?: string[]
 }
 
 export interface SurveyLineRow {

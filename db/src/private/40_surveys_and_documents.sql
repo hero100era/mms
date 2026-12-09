@@ -366,11 +366,66 @@ as $$
      where sq.user_id = p_user_id
        and qa.action_code = p_action_code
        and sq.revoked_at is null
+       and sq.status = 'active'
        and sq.valid @> now()
   );
 $$;
 
 revoke all on function private.user_has_active_qualification(uuid, text) from public;
+
+-- RO Code Phase 3/4: Returns true if the staff member has a recorded activity monitoring
+-- result whose latest outcome is 'unsatisfactory' or whose next_monitoring_due has passed.
+create function private.user_has_overdue_monitoring(p_user_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  with latest as (
+    select outcome, next_monitoring_due
+      from qual.activity_monitoring_record
+     where monitored_user_id = p_user_id
+     order by monitoring_date desc, created_at desc
+     limit 1
+  )
+  select coalesce(
+    (select outcome = 'unsatisfactory' or next_monitoring_due < current_date from latest),
+    false
+  );
+$$;
+
+revoke all on function private.user_has_overdue_monitoring(uuid) from public;
+
+-- ADR-0030 Phase 4: Returns true if the staff member holds an active flag administration
+-- delegation (either dedicated qual.flag_authorization or flag_codes on an active qualification).
+create function private.user_has_flag_authorization(p_user_id uuid, p_flag_code text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+      from qual.flag_authorization fa
+     where fa.user_id = p_user_id
+       and fa.flag_code = upper(trim(p_flag_code))
+       and fa.status = 'active'
+       and fa.revoked_at is null
+       and fa.valid @> now()
+  ) or exists (
+    select 1
+      from qual.staff_qualification sq
+     where sq.user_id = p_user_id
+       and sq.status = 'active'
+       and sq.revoked_at is null
+       and sq.valid @> now()
+       and upper(trim(p_flag_code)) = any (sq.flag_codes)
+  );
+$$;
+
+revoke all on function private.user_has_flag_authorization(uuid, text) from public;
 
 -- ADR-0029 §3.4 & ADR-0030: Enforce job-family and active qualification eligibility
 -- for both lead execution and independent technical review across all 6 job streams.
@@ -430,6 +485,12 @@ begin
    where ra.user_id = p_user_id
      and ra.valid @> now()
      and ra.revoked_at is null;
+
+  if p_role_slot = 'lead'
+     and p_job_type in ('survey', 'newbuilding', 'audit', 'pac')
+     and private.user_has_overdue_monitoring(p_user_id) then
+    raise exception 'monitoring_overdue_or_unsatisfactory' using errcode = '42501';
+  end if;
 
   if p_job_type in ('survey', 'newbuilding') then
     if coalesce(v_family, '') <> 'survey' and not v_has_surveyor_role then

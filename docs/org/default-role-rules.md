@@ -69,6 +69,10 @@ Source: implementation plan §7.6. Only roles created in F-02 are seeded.
 | `billing.credit_note.approve` | `int_finance` | finance | — | 4 | 10,000 USD | no |
 | `billing.credit_note.approve` | `int_finance` | finance | — | 6 | unlimited | no |
 | `hr.position.set` | `int_hr` | hr | — | 3 | — | no |
+| `qual.grant` | `int_hr` | hr | — | 3 | — | no |
+| `qual.grant` | `int_compliance` | compliance | — | 3 | — | no |
+| `qual.revoke` | `int_hr` | hr | — | 3 | — | no |
+| `qual.revoke` | `int_compliance` | compliance | — | 3 | — | no |
 | `iam.external_user.create` | `int_coordinator` | office_admin | — | 2 | — | no |
 | `audit_trail.trail.read` | `int_compliance` | — | — | 2 | — | no |
 | `audit_trail.trail.read` | `int_manager` | — | — | 4 | — | no |

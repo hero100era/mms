@@ -1,0 +1,473 @@
+import type { Handle } from 'remix/component'
+import { css } from 'remix/component'
+import type {
+  FlagAuthorizationRow,
+  QualificationRow,
+  StaffQualificationReadiness,
+  StaffQualificationRow,
+  UserDirectoryRow,
+} from '@mms/pgrst-client'
+
+import { Document } from '../../../document.tsx'
+import { routes } from '../../../../routes.ts'
+import {
+  actionGroupStyle,
+  alertBannerStyle,
+  badgeToneStyles,
+  breadcrumbNavStyle,
+  countPillStyle,
+  dataTableStyle,
+  heroHeaderStyle,
+  heroSubtitleStyle,
+  heroTitleStyle,
+  mutedNoteStyle,
+  pageShellStyle,
+  panelCardStyle,
+  primaryLinkButtonStyle,
+  secondaryLinkButtonStyle,
+  sectionHeaderRowStyle,
+  sectionTitleStyle,
+  successBannerStyle,
+  tableCaptionStyle,
+  tableHeadStyle,
+  tableRegionStyle,
+  tableTdBoldStyle,
+  tableTdStyle,
+  tableThStyle,
+  tableTrStyle,
+} from '../../../theme.ts'
+
+const formGridStyle = css({
+  display: 'grid',
+  gridTemplateColumns: 'repeat(auto-fit, minmax(14rem, 1fr))',
+  gap: '0.85rem',
+  marginBottom: '1rem',
+})
+const labelStyle = css({ display: 'block', fontSize: '0.84rem', fontWeight: 600, marginBottom: '0.25rem' })
+const inputStyle = css({
+  width: '100%',
+  padding: '0.45rem 0.65rem',
+  borderRadius: '7px',
+  border: '1px solid var(--line-strong)',
+  backgroundColor: 'var(--panel)',
+  color: 'var(--ink)',
+})
+const inlineFormStyle = css({
+  display: 'flex',
+  flexWrap: 'wrap',
+  gap: '0.4rem',
+  alignItems: 'center',
+  marginBottom: '0.35rem',
+})
+const compactInputStyle = css({
+  padding: '0.3rem 0.5rem',
+  borderRadius: '6px',
+  border: '1px solid var(--line-strong)',
+  backgroundColor: 'var(--panel)',
+  color: 'var(--ink)',
+  fontSize: '0.82rem',
+  minWidth: '9rem',
+})
+const compactBtnBase = {
+  padding: '0.3rem 0.65rem',
+  borderRadius: '6px',
+  fontSize: '0.8rem',
+  fontWeight: 600,
+  cursor: 'pointer',
+  borderStyle: 'solid',
+  borderWidth: '1px',
+}
+const warnBtnStyle = css({ ...compactBtnBase, backgroundColor: 'var(--warn-bg)', color: 'var(--warn-ink)', borderColor: 'var(--warn-line)' })
+const successBtnStyle = css({ ...compactBtnBase, backgroundColor: 'var(--success-bg)', color: 'var(--success-ink)', borderColor: 'var(--success-line)' })
+const dangerBtnStyle = css({ ...compactBtnBase, backgroundColor: 'var(--danger-bg)', color: 'var(--danger-ink)', borderColor: 'var(--danger-line)' })
+const scopeMetaStyle = css({ fontSize: '0.8rem', color: 'var(--muted)' })
+
+export interface AdminQualificationsPageProps {
+  csrf: string
+  role: string
+  userId: string
+  staffQualifications: StaffQualificationRow[]
+  flagAuthorizations: FlagAuthorizationRow[]
+  catalog: QualificationRow[]
+  staffDirectory: UserDirectoryRow[]
+  readiness?: StaffQualificationReadiness
+  message?: string
+  error?: string
+}
+
+function formatDateShort(iso: string | null): string {
+  if (!iso) return 'Open'
+  return iso.slice(0, 10)
+}
+
+function isExpiringWithinDays(validUntil: string | null, days: number): boolean {
+  if (!validUntil) return false
+  let ms = new Date(validUntil).getTime() - Date.now()
+  return ms > 0 && ms <= days * 86_400_000
+}
+
+export function AdminQualificationsPage(handle: Handle<AdminQualificationsPageProps>) {
+  return () => {
+    let { csrf, role, userId, staffQualifications, flagAuthorizations, catalog, staffDirectory, readiness, message, error } = handle.props
+    let expiringSoon = staffQualifications.filter(
+      (q) => q.is_currently_valid && isExpiringWithinDays(q.valid_until, 60),
+    )
+
+    return (
+      <Document title="Staff Qualifications Administration | MMS">
+        <main mix={pageShellStyle}>
+          <nav aria-label="Breadcrumb" mix={breadcrumbNavStyle}>
+            <a href={routes.session.home.href()}>Home</a>
+            <span aria-hidden="true">/</span>
+            <span aria-current="page">Qualifications Administration</span>
+          </nav>
+
+          <header mix={heroHeaderStyle}>
+            <div>
+              <h1 mix={heroTitleStyle}>Staff Qualifications &amp; Authorizations</h1>
+              <p mix={heroSubtitleStyle}>
+                RO Code Part 2 §3 &amp; ADR-0030 competence governance — grant, suspend, reinstate, or revoke scope-specific qualifications with four-eyes audit trails.
+              </p>
+            </div>
+            <div mix={actionGroupStyle}>
+              <form method="post" action={routes.admin.qualifications.reminders.href()} mix={inlineFormStyle}>
+                <input type="hidden" name="_csrf" value={csrf} />
+                <input type="hidden" name="within_days" value="60" />
+                <button type="submit" mix={secondaryLinkButtonStyle}>Run 60-Day Expiry Reminders</button>
+              </form>
+              <a href={routes.training.index.href()} mix={secondaryLinkButtonStyle}>Training &amp; Courses &rarr;</a>
+            </div>
+          </header>
+
+          {message ? <p role="status" mix={successBannerStyle}>{message}</p> : null}
+          {error ? <p role="alert" mix={alertBannerStyle}>{error}</p> : null}
+
+          {expiringSoon.length > 0 ? (
+            <section mix={panelCardStyle}>
+              <div mix={sectionHeaderRowStyle}>
+                <h2 mix={sectionTitleStyle}>
+                  Expiring Within 60 Days <span mix={countPillStyle}>{expiringSoon.length}</span>
+                </h2>
+              </div>
+              <p mix={mutedNoteStyle}>
+                {expiringSoon.map((q) => `${q.user_name ?? q.user_id} — ${q.qualification_code} (${formatDateShort(q.valid_until)})`).join(' · ')}
+              </p>
+            </section>
+          ) : null}
+
+          <section mix={panelCardStyle}>
+            <div mix={sectionHeaderRowStyle}>
+              <h2 mix={sectionTitleStyle}>Grant Staff Qualification</h2>
+            </div>
+            <form method="post" action={routes.admin.qualifications.grant.href()}>
+              <input type="hidden" name="_csrf" value={csrf} />
+              <div mix={formGridStyle}>
+                <div>
+                  <label htmlFor="grant-user" mix={labelStyle}>Staff Member *</label>
+                  <select id="grant-user" name="user_id" required mix={inputStyle}>
+                    <option value="">— Select Staff —</option>
+                    {staffDirectory
+                      .filter((u) => u.id !== userId)
+                      .map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.display_name} ({u.email})
+                        </option>
+                      ))}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="grant-qual" mix={labelStyle}>Qualification / Scope *</label>
+                  <select id="grant-qual" name="qualification_code" required mix={inputStyle}>
+                    <option value="">— Select Qualification —</option>
+                    {catalog.map((q) => (
+                      <option key={q.code} value={q.code}>
+                        [{q.category}] {q.name} ({q.code}){q.is_statutory ? ' · Statutory' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="grant-valid-from" mix={labelStyle}>Valid From</label>
+                  <input id="grant-valid-from" name="valid_from" type="date" mix={inputStyle} />
+                </div>
+                <div>
+                  <label htmlFor="grant-valid-until" mix={labelStyle}>Valid Until (Optional)</label>
+                  <input id="grant-valid-until" name="valid_until" type="date" mix={inputStyle} />
+                </div>
+                <div>
+                  <label htmlFor="grant-vessel-types" mix={labelStyle}>Vessel Type Codes (Optional)</label>
+                  <input id="grant-vessel-types" name="vessel_type_codes" type="text" placeholder="e.g. OIL_TANKER, BULK_CARRIER" mix={inputStyle} />
+                </div>
+                <div>
+                  <label htmlFor="grant-flags" mix={labelStyle}>Flag Codes (Optional)</label>
+                  <input id="grant-flags" name="flag_codes" type="text" placeholder="e.g. PA, LR, MH" mix={inputStyle} />
+                </div>
+                <div>
+                  <label htmlFor="grant-reason" mix={labelStyle}>Authorization Basis / Reason *</label>
+                  <input id="grant-reason" name="reason" type="text" required placeholder="e.g. Theoretical + practical assessment passed" mix={inputStyle} />
+                </div>
+              </div>
+              <div mix={formGridStyle}>
+                <div>
+                  <label htmlFor="grant-enforce" mix={labelStyle}>Prerequisite Gate</label>
+                  <select id="grant-enforce" name="enforce_prerequisites" mix={inputStyle}>
+                    <option value="false">Advisory only (standard)</option>
+                    <option value="true">Enforce verified courses, practical count &amp; monitoring currency</option>
+                  </select>
+                </div>
+                {role === 'int_compliance' ? (
+                  <div>
+                    <label htmlFor="grant-override" mix={labelStyle}>Compliance Lateral-Hire Override Reason (Optional)</label>
+                    <input id="grant-override" name="override_reason" type="text" placeholder="Audited exemption reason if prerequisites bypassed" mix={inputStyle} />
+                  </div>
+                ) : null}
+              </div>
+              <button type="submit" mix={primaryLinkButtonStyle}>Grant Qualification</button>
+            </form>
+          </section>
+
+          <section mix={panelCardStyle}>
+            <div mix={sectionHeaderRowStyle}>
+              <h2 id="staff-quals-heading" mix={sectionTitleStyle}>
+                Issued Staff Qualifications <span mix={countPillStyle}>{staffQualifications.length}</span>
+              </h2>
+            </div>
+            {staffQualifications.length === 0 ? (
+              <p mix={mutedNoteStyle}>No staff qualifications granted yet.</p>
+            ) : (
+              <div tabIndex={0} role="region" aria-labelledby="staff-quals-heading" mix={tableRegionStyle}>
+                <table mix={dataTableStyle}>
+                  <caption mix={tableCaptionStyle}>Staff qualifications and lifecycle controls</caption>
+                  <thead mix={tableHeadStyle}>
+                    <tr>
+                      <th scope="col" mix={tableThStyle}>Staff</th>
+                      <th scope="col" mix={tableThStyle}>Qualification &amp; Scope</th>
+                      <th scope="col" mix={tableThStyle}>Status</th>
+                      <th scope="col" mix={tableThStyle}>Validity</th>
+                      <th scope="col" mix={tableThStyle}>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {staffQualifications.map((sq) => {
+                      let tone =
+                        sq.status === 'active' && sq.is_currently_valid
+                          ? badgeToneStyles.success
+                          : sq.status === 'suspended'
+                            ? badgeToneStyles.warn
+                            : badgeToneStyles.danger
+                      let canManageRow = sq.user_id !== userId && sq.status !== 'revoked'
+                      return (
+                        <tr key={sq.id} mix={tableTrStyle}>
+                          <td mix={tableTdBoldStyle}>
+                            <div>{sq.user_name ?? sq.user_id.slice(0, 8)}</div>
+                            <div mix={scopeMetaStyle}>
+                              Granted by {sq.granted_by_name ?? '—'} ·{' '}
+                              <a href={routes.training.dossier.href({ userId: sq.user_id })}>RO Code Dossier</a>
+                            </div>
+                          </td>
+                          <td mix={tableTdStyle}>
+                            <strong>{sq.qualification_name}</strong>
+                            <div mix={scopeMetaStyle}>
+                              <code>{sq.qualification_code}</code> · {sq.category}
+                              {sq.is_statutory ? ' · Statutory' : ''}
+                            </div>
+                            {sq.vessel_type_codes.length > 0 ? (
+                              <div mix={scopeMetaStyle}>Vessels: {sq.vessel_type_codes.join(', ')}</div>
+                            ) : null}
+                            {sq.flag_codes.length > 0 ? (
+                              <div mix={scopeMetaStyle}>Flags: {sq.flag_codes.join(', ')}</div>
+                            ) : null}
+                          </td>
+                          <td mix={tableTdStyle}>
+                            <span mix={tone}>{sq.status}</span>
+                            {sq.suspend_reason ? <div mix={scopeMetaStyle}>Suspended: {sq.suspend_reason}</div> : null}
+                            {sq.revoke_reason ? <div mix={scopeMetaStyle}>Revoked: {sq.revoke_reason}</div> : null}
+                          </td>
+                          <td mix={tableTdStyle}>
+                            {formatDateShort(sq.valid_from)} &rarr; {formatDateShort(sq.valid_until)}
+                          </td>
+                          <td mix={tableTdStyle}>
+                            {canManageRow ? (
+                              <div>
+                                {sq.status === 'active' ? (
+                                  <form method="post" action={routes.admin.qualifications.suspend.href()} mix={inlineFormStyle}>
+                                    <input type="hidden" name="_csrf" value={csrf} />
+                                    <input type="hidden" name="id" value={sq.id} />
+                                    <input name="reason" type="text" required placeholder="Suspend reason" mix={compactInputStyle} />
+                                    <button type="submit" mix={warnBtnStyle}>Suspend</button>
+                                  </form>
+                                ) : null}
+                                {sq.status === 'suspended' ? (
+                                  <form method="post" action={routes.admin.qualifications.reinstate.href()} mix={inlineFormStyle}>
+                                    <input type="hidden" name="_csrf" value={csrf} />
+                                    <input type="hidden" name="id" value={sq.id} />
+                                    <input name="reason" type="text" required placeholder="Reinstate reason" mix={compactInputStyle} />
+                                    <button type="submit" mix={successBtnStyle}>Reinstate</button>
+                                  </form>
+                                ) : null}
+                                <form method="post" action={routes.admin.qualifications.revoke.href()} mix={inlineFormStyle}>
+                                  <input type="hidden" name="_csrf" value={csrf} />
+                                  <input type="hidden" name="id" value={sq.id} />
+                                  <input name="reason" type="text" required placeholder="Revoke reason" mix={compactInputStyle} />
+                                  <button type="submit" mix={dangerBtnStyle}>Revoke</button>
+                                </form>
+                              </div>
+                            ) : (
+                              <span mix={scopeMetaStyle}>{sq.status === 'revoked' ? 'Closed' : 'Self (SoD)'}</span>
+                            )}
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+          <section mix={panelCardStyle}>
+            <div mix={sectionHeaderRowStyle}>
+              <h2 mix={sectionTitleStyle}>RO Code Prerequisite Readiness Check</h2>
+            </div>
+            <form method="get" action={routes.admin.qualifications.index.href()}>
+              <div mix={formGridStyle}>
+                <div>
+                  <label htmlFor="check-user" mix={labelStyle}>Staff Member</label>
+                  <select id="check-user" name="check_user_id" required mix={inputStyle} defaultValue={readiness?.user_id ?? ''}>
+                    <option value="">Select staff member…</option>
+                    {staffDirectory.map((u) => (
+                      <option key={u.id} value={u.id}>{u.display_name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="check-qual" mix={labelStyle}>Target Qualification</label>
+                  <select id="check-qual" name="check_qual" required mix={inputStyle} defaultValue={readiness?.qualification_code ?? ''}>
+                    <option value="">Select qualification…</option>
+                    {catalog.map((q) => (
+                      <option key={q.code} value={q.code}>{q.code} — {q.name}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <button type="submit" mix={secondaryLinkButtonStyle}>Evaluate Readiness</button>
+            </form>
+
+            {readiness ? (
+              <div>
+                <p>
+                  <strong>{readiness.qualification_code} — {readiness.qualification_name}:</strong>{' '}
+                  <span mix={readiness.ready ? badgeToneStyles.success : badgeToneStyles.warn}>
+                    {readiness.ready ? 'READY FOR AUTHORIZATION' : 'PREREQUISITES INCOMPLETE'}
+                  </span>
+                </p>
+                <p mix={scopeMetaStyle}>
+                  Missing required courses: {readiness.missing_courses_count} ·
+                  Signed practical logs: {readiness.signed_practical_count} / {readiness.min_practical_count} ·
+                  Monitoring status: {readiness.monitoring_status}
+                  {readiness.next_monitoring_due ? ` (next due ${readiness.next_monitoring_due})` : ''}
+                </p>
+                {readiness.required_courses.length > 0 ? (
+                  <ul>
+                    {readiness.required_courses.map((c) => (
+                      <li key={c.course_id}>
+                        <code>{c.code}</code> {c.title}:{' '}
+                        <span mix={c.satisfied ? badgeToneStyles.success : badgeToneStyles.danger}>
+                          {c.satisfied ? `Verified (${c.completed_on ?? ''})` : 'Missing'}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </div>
+            ) : null}
+          </section>
+
+          <section mix={panelCardStyle}>
+            <div mix={sectionHeaderRowStyle}>
+              <h2 mix={sectionTitleStyle}>
+                Flag Administration Authorizations <span mix={countPillStyle}>{flagAuthorizations.length}</span>
+              </h2>
+            </div>
+            <form method="post" action={routes.admin.qualifications.flagGrant.href()}>
+              <input type="hidden" name="_csrf" value={csrf} />
+              <div mix={formGridStyle}>
+                <div>
+                  <label htmlFor="flag-user" mix={labelStyle}>Staff Member</label>
+                  <select id="flag-user" name="user_id" required mix={inputStyle}>
+                    <option value="">Select staff member…</option>
+                    {staffDirectory.filter((u) => u.id !== userId).map((u) => (
+                      <option key={u.id} value={u.id}>{u.display_name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="flag-code" mix={labelStyle}>Flag Code (ISO 2-3 Letter)</label>
+                  <input id="flag-code" name="flag_code" type="text" required placeholder="e.g. PA, LR, MH, SG" mix={inputStyle} />
+                </div>
+                <div>
+                  <label htmlFor="flag-scopes" mix={labelStyle}>Qualification Scopes (Optional CSV)</label>
+                  <input id="flag-scopes" name="scope_codes" type="text" placeholder="scope.solas_statutory, scope.marpol_statutory" mix={inputStyle} />
+                </div>
+                <div>
+                  <label htmlFor="flag-valid-until" mix={labelStyle}>Valid Until (Optional)</label>
+                  <input id="flag-valid-until" name="valid_until" type="date" mix={inputStyle} />
+                </div>
+                <div>
+                  <label htmlFor="flag-reason" mix={labelStyle}>Delegation Reason</label>
+                  <input id="flag-reason" name="reason" type="text" required placeholder="Flag administration approval ref" mix={inputStyle} />
+                </div>
+              </div>
+              <button type="submit" mix={primaryLinkButtonStyle}>Grant Flag Authorization</button>
+            </form>
+
+            {flagAuthorizations.length > 0 ? (
+              <div mix={tableRegionStyle}>
+                <table mix={dataTableStyle}>
+                  <thead mix={tableHeadStyle}>
+                    <tr>
+                      <th mix={tableThStyle}>Staff</th>
+                      <th mix={tableThStyle}>Flag</th>
+                      <th mix={tableThStyle}>Scopes</th>
+                      <th mix={tableThStyle}>Status</th>
+                      <th mix={tableThStyle}>Validity</th>
+                      <th mix={tableThStyle}>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {flagAuthorizations.map((fa) => (
+                      <tr key={fa.id} mix={tableTrStyle}>
+                        <td mix={tableTdBoldStyle}>{fa.user_name ?? fa.user_id.slice(0, 8)}</td>
+                        <td mix={tableTdBoldStyle}>{fa.flag_code}</td>
+                        <td mix={tableTdStyle}>{fa.scope_codes.length > 0 ? fa.scope_codes.join(', ') : 'All statutory scopes'}</td>
+                        <td mix={tableTdStyle}>
+                          <span mix={fa.is_currently_active ? badgeToneStyles.success : badgeToneStyles.neutral}>
+                            {fa.status}
+                          </span>
+                        </td>
+                        <td mix={tableTdStyle}>{formatDateShort(fa.valid_from)} &rarr; {formatDateShort(fa.valid_until)}</td>
+                        <td mix={tableTdStyle}>
+                          {fa.user_id !== userId && fa.status !== 'revoked' ? (
+                            <form method="post" action={routes.admin.qualifications.flagRevoke.href()} mix={inlineFormStyle}>
+                              <input type="hidden" name="_csrf" value={csrf} />
+                              <input type="hidden" name="id" value={fa.id} />
+                              <input name="reason" type="text" required placeholder="Revoke reason" mix={compactInputStyle} />
+                              <button type="submit" mix={dangerBtnStyle}>Revoke</button>
+                            </form>
+                          ) : (
+                            <span mix={scopeMetaStyle}>{fa.status === 'revoked' ? 'Revoked' : 'Self (SoD)'}</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : null}
+          </section>
+
+        </main>
+      </Document>
+    )
+  }
+}

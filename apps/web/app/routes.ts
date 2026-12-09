@@ -132,6 +132,27 @@ export const routes = route({
       coverageEnd: post('/admin/org-units/coverage/end'),
       routingSet: post('/admin/org-units/routing/set'),
     },
+    qualifications: {
+      index: get('/admin/qualifications'),
+      grant: post('/admin/qualifications/grant'),
+      suspend: post('/admin/qualifications/suspend'),
+      reinstate: post('/admin/qualifications/reinstate'),
+      revoke: post('/admin/qualifications/revoke'),
+      flagGrant: post('/admin/qualifications/flags/grant'),
+      flagRevoke: post('/admin/qualifications/flags/revoke'),
+      reminders: post('/admin/qualifications/reminders'),
+    },
+  },
+
+  // RO Code / ADR-0030: Qualifications wallet, theoretical training records & course catalog.
+  training: {
+    index: get('/training'),
+    submit: post('/training/submit'),
+    verify: post('/training/verify'),
+    courseUpsert: post('/training/courses/upsert'),
+    practicalSignOff: post('/training/practical/sign-off'),
+    monitoringCreate: post('/training/monitoring/create'),
+    dossier: get('/training/dossier/:userId'),
   },
 
   // ADR-0035: Internal organization chart & reporting hierarchy.
@@ -198,6 +219,9 @@ export const routes = route({
     assign: post('/jobs/:id/assign'),
     reassignLead: post('/jobs/:id/reassign-lead'),
     reassignReviewer: post('/jobs/:id/reassign-reviewer'),
+    participantSet: post('/jobs/:id/participants'),
+    practicalLog: post('/jobs/:id/practical-training'),
+    monitoringRecord: post('/jobs/:id/activity-monitoring'),
     start: post('/jobs/:id/start'),
     submitReview: post('/jobs/:id/submit-review'),
     review: post('/jobs/:id/review'),

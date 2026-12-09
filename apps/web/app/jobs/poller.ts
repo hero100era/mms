@@ -156,6 +156,32 @@ const outboxJobHandlers: Record<string, OutboxJobHandler> = {
   entra_deprovision_sync: async () => {
     await runEntraDeprovisionSync()
   },
+  qual_expiry_reminder: async (job) => {
+    if (isProductionEnv()) {
+      throw new Error(
+        'Production email transport is not configured; refusing to send qual_expiry_reminder to devMailbox',
+      )
+    }
+    let rawRecipients = Array.isArray(job.payload.recipients) ? job.payload.recipients : []
+    let recipients = [
+      ...new Set(
+        rawRecipients
+          .map((e) => sanitizeSingleLine(e).toLowerCase())
+          .filter((e) => e.length > 0),
+      ),
+    ]
+    if (recipients.length === 0) return
+    let totalItems = Number(job.payload.total_items ?? 0)
+    let withinDays = Number(job.payload.within_days ?? 60)
+    let subject = `MMS RO Code Qualification & Monitoring Reminder (${totalItems} item${totalItems === 1 ? '' : 's'} within ${withinDays}d)`
+    for (let email of recipients) {
+      devMailbox.send({
+        to: email,
+        subject,
+        payload: job.payload,
+      })
+    }
+  },
   malware_scan: async (job, signal) => {
     let versionId = String(job.payload.versionId ?? '')
     if (!versionId) {

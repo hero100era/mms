@@ -6,6 +6,8 @@ import type {
   BillingMilestoneRow,
   DocumentVersionRow,
   JobAssignableStaffRow,
+  QualificationRow,
+  UserDirectoryRow,
   JobParticipantRow,
   JobReviewRow,
   JobRow,
@@ -98,6 +100,8 @@ export interface JobDetailPageProps {
   versions: DocumentVersionRow[]
   auditEvents: AuditEventRow[]
   assignableStaff: JobAssignableStaffRow[]
+  qualificationsCatalog?: QualificationRow[]
+  staffDirectory?: UserDirectoryRow[]
   message?: string
   error?: string
 }
@@ -109,6 +113,7 @@ function formatCandidateOption(c: JobAssignableStaffRow): string {
   if (c.grade !== null) parts.push(`Grade ${c.grade}`)
   if (c.has_countersign_qual) parts.push('Countersign')
   else if (c.has_release_qual) parts.push('Qualified')
+  if (c.flag_codes && c.flag_codes.length > 0) parts.push(`Flags: ${c.flag_codes.join('/')}`)
   return parts.length > 0 ? `${c.display_name} — ${parts.join(' · ')}` : c.display_name
 }
 
@@ -130,6 +135,8 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
       versions,
       auditEvents,
       assignableStaff,
+      qualificationsCatalog = [],
+      staffDirectory = [],
       message,
       error,
     } = handle.props
@@ -526,6 +533,164 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
               </ul>
             </section>
           ) : null}
+
+          {role !== 'ext_user' && staffDirectory.length > 0 ? (
+            <section mix={panelCardStyle}>
+              <div mix={sectionHeaderRowStyle}>
+                <h2 mix={sectionTitleStyle}>RO Code Practical Training &amp; Witnessed Monitoring</h2>
+              </div>
+
+              {participants.length > 0 ? (
+                <div mix={triageNotesBoxStyle}>
+                  <strong>Current Job Participants:</strong>{' '}
+                  {participants
+                    .map((p) => {
+                      let staffMatch = staffDirectory.find((u) => u.id === p.user_id)
+                      let label = staffMatch?.display_name ?? p.user_id.slice(0, 8)
+                      let tags: string[] = []
+                      if (p.is_trainee) tags.push('Trainee')
+                      if (p.is_monitor) tags.push('Monitor')
+                      return tags.length > 0 ? `${label} (${tags.join('/')})` : label
+                    })
+                    .join(', ')}
+                </div>
+              ) : null}
+
+              {role === 'int_coordinator' || role === 'int_manager' || role === 'int_compliance' ? (
+                <form method="post" action={routes.jobs.participantSet.href({ id: job.id })}>
+                  <input type="hidden" name="_csrf" value={csrf} />
+                  <h3>Assign Trainee or Field Monitor</h3>
+                  <div mix={gridStyle}>
+                    <div>
+                      <label htmlFor="part-user" mix={labelStyle}>Staff Member</label>
+                      <select id="part-user" name="user_id" required mix={inputStyle}>
+                        <option value="">Select staff…</option>
+                        {staffDirectory.map((u) => (
+                          <option key={u.id} value={u.id}>{u.display_name}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label htmlFor="part-role" mix={labelStyle}>Role on Job</label>
+                      <select id="part-role" name="participant_role" mix={inputStyle}>
+                        <option value="trainee">Trainee (Supervised Practical)</option>
+                        <option value="monitor">Field Monitor (Activity Monitoring)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label htmlFor="part-reason" mix={labelStyle}>Reason</label>
+                      <input id="part-reason" name="reason" type="text" required defaultValue="Assigned for RO Code practical training / monitoring" mix={inputStyle} />
+                    </div>
+                  </div>
+                  <button type="submit" mix={secondaryLinkButtonStyle}>Save Participant</button>
+                </form>
+              ) : null}
+
+              {role === 'int_surveyor' || role === 'int_auditor' || role === 'int_manager' || role === 'int_hr' || role === 'int_compliance' ? (
+                <div>
+                  <form method="post" action={routes.jobs.practicalLog.href({ id: job.id })}>
+                    <input type="hidden" name="_csrf" value={csrf} />
+                    <h3>Log Supervised Practical Training</h3>
+                    <div mix={gridStyle}>
+                      <div>
+                        <label htmlFor="pt-trainee" mix={labelStyle}>Trainee</label>
+                        <select id="pt-trainee" name="trainee_user_id" required mix={inputStyle}>
+                          <option value="">Select trainee…</option>
+                          {staffDirectory.filter((u) => u.id !== userId).map((u) => (
+                            <option key={u.id} value={u.id}>{u.display_name}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label htmlFor="pt-qual" mix={labelStyle}>Target Qualification</label>
+                        <select id="pt-qual" name="qualification_code" required mix={inputStyle}>
+                          <option value="">Select qualification…</option>
+                          {qualificationsCatalog.map((q) => (
+                            <option key={q.code} value={q.code}>{q.code} — {q.name}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label htmlFor="pt-role" mix={labelStyle}>Role Performed</label>
+                        <select id="pt-role" name="role_performed" mix={inputStyle}>
+                          <option value="observed">Observed</option>
+                          <option value="assisted">Assisted</option>
+                          <option value="led_under_supervision">Led under supervision</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label htmlFor="pt-rating" mix={labelStyle}>Competency Rating</label>
+                        <select id="pt-rating" name="competency_rating" mix={inputStyle}>
+                          <option value="satisfactory">Satisfactory</option>
+                          <option value="needs_improvement">Needs improvement</option>
+                          <option value="unsatisfactory">Unsatisfactory</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label htmlFor="pt-sign" mix={labelStyle}>Sign-Off</label>
+                        <select id="pt-sign" name="sign_off" mix={inputStyle}>
+                          <option value="true">Sign off immediately (Mentor)</option>
+                          <option value="false">Log pending mentor sign-off</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label htmlFor="pt-remarks" mix={labelStyle}>Remarks</label>
+                        <input id="pt-remarks" name="remarks" type="text" placeholder="Tasks performed & assessment notes" mix={inputStyle} />
+                      </div>
+                    </div>
+                    <button type="submit" mix={secondaryLinkButtonStyle}>Record Practical Training</button>
+                  </form>
+
+                  <form method="post" action={routes.jobs.monitoringRecord.href({ id: job.id })}>
+                    <input type="hidden" name="_csrf" value={csrf} />
+                    <h3>Record Witnessed Activity Monitoring</h3>
+                    <div mix={gridStyle}>
+                      <div>
+                        <label htmlFor="mon-user" mix={labelStyle}>Monitored Staff</label>
+                        <select id="mon-user" name="monitored_user_id" required mix={inputStyle} defaultValue={job.lead_user_id ?? ''}>
+                          <option value="">Select staff…</option>
+                          {staffDirectory.filter((u) => u.id !== userId).map((u) => (
+                            <option key={u.id} value={u.id}>{u.display_name}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label htmlFor="mon-kind" mix={labelStyle}>Monitoring Kind</label>
+                        <select id="mon-kind" name="monitoring_kind" mix={inputStyle}>
+                          <option value="field_survey">Field Survey</option>
+                          <option value="audit_witness">Audit Witness</option>
+                          <option value="plan_approval_review">Plan Approval Review</option>
+                          <option value="office_review">Office Review</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label htmlFor="mon-outcome" mix={labelStyle}>Outcome</label>
+                        <select id="mon-outcome" name="outcome" mix={inputStyle}>
+                          <option value="satisfactory">Satisfactory</option>
+                          <option value="satisfactory_with_observations">Satisfactory with observations</option>
+                          <option value="unsatisfactory">Unsatisfactory</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label htmlFor="mon-due" mix={labelStyle}>Next Monitoring Due</label>
+                        <input id="mon-due" name="next_monitoring_due" type="date" required mix={inputStyle} />
+                      </div>
+                      <div>
+                        <label htmlFor="mon-findings" mix={labelStyle}>Findings Summary</label>
+                        <input id="mon-findings" name="findings_summary" type="text" required placeholder="Observed compliance & technical findings" mix={inputStyle} />
+                      </div>
+                      <div>
+                        <label htmlFor="mon-capa" mix={labelStyle}>Corrective Action (Optional)</label>
+                        <input id="mon-capa" name="corrective_action" type="text" placeholder="Required follow-up if any" mix={inputStyle} />
+                      </div>
+                    </div>
+                    <button type="submit" mix={secondaryLinkButtonStyle}>Submit Monitoring Report</button>
+                  </form>
+                </div>
+              ) : null}
+            </section>
+          ) : null}
+
         </main>
       </Document>
     )

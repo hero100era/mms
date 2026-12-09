@@ -813,6 +813,7 @@ begin
        where sq.user_id = private.uid()
          and sq.valid @> now()
          and sq.revoked_at is null
+         and sq.status = 'active'
          and (
            sq.qualification_code = p_action_code
            or qa.action_code = p_action_code
@@ -1007,6 +1008,7 @@ begin
        where sq.user_id = v_uid
          and sq.valid @> now()
          and sq.revoked_at is null
+         and sq.status = 'active'
          and (
            sq.qualification_code = p_action_code
            or qa.action_code = p_action_code

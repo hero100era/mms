@@ -295,7 +295,10 @@ returns table (
   can_review boolean,
   has_countersign_qual boolean,
   has_release_qual boolean,
-  qualifications text[]
+  qualifications text[],
+  monitoring_status text,
+  next_monitoring_due date,
+  flag_codes text[]
 )
 language plpgsql
 stable
@@ -379,8 +382,38 @@ begin
     from qual.staff_qualification sq
     left join qual.qualification_action qa on qa.qualification_code = sq.qualification_code
     where sq.revoked_at is null
+      and sq.status = 'active'
       and sq.valid @> now()
     group by sq.user_id
+  ),
+  active_flags as (
+    select
+      u_flags.user_id,
+      array_agg(distinct u_flags.flag_code order by u_flags.flag_code) as flag_codes
+    from (
+      select fa.user_id, fa.flag_code
+        from qual.flag_authorization fa
+       where fa.status = 'active' and fa.revoked_at is null and fa.valid @> now()
+      union all
+      select sq.user_id, unnest(sq.flag_codes) as flag_code
+        from qual.staff_qualification sq
+       where sq.status = 'active' and sq.revoked_at is null and sq.valid @> now()
+    ) u_flags
+    group by u_flags.user_id
+  ),
+  latest_monitoring as (
+    select distinct on (mr.monitored_user_id)
+      mr.monitored_user_id as user_id,
+      mr.outcome,
+      mr.next_monitoring_due,
+      case
+        when mr.outcome = 'unsatisfactory' then 'unsatisfactory'
+        when mr.next_monitoring_due < current_date then 'overdue'
+        when mr.next_monitoring_due <= current_date + 60 then 'due_soon'
+        else 'current'
+      end as monitoring_status
+    from qual.activity_monitoring_record mr
+    order by mr.monitored_user_id, mr.monitoring_date desc, mr.created_at desc
   ),
   evaluated as (
     select
@@ -399,6 +432,8 @@ begin
         else 'other'
       end as scope_tier,
       case
+        when v_job.job_type in ('survey', 'newbuilding', 'audit', 'pac')
+             and coalesce(lm.monitoring_status, 'none') in ('overdue', 'unsatisfactory') then false
         when v_job.job_type in ('survey', 'newbuilding') then
           (coalesce(ap.job_family, '') = 'survey' or coalesce(ar.has_surveyor_role, false))
           and (
@@ -441,11 +476,16 @@ begin
         when v_job.job_type = 'pac' then coalesce(aq.has_plan_approve, false)
         else coalesce(aq.has_survey_release, false)
       end as has_release_qual,
-      coalesce(aq.qual_codes, '{}'::text[]) as qualifications
+      coalesce(aq.qual_codes, '{}'::text[]) as qualifications,
+      coalesce(lm.monitoring_status, 'none') as monitoring_status,
+      lm.next_monitoring_due,
+      coalesce(af.flag_codes, '{}'::text[]) as flag_codes
     from iam.app_user u
     left join active_pos ap on ap.user_id = u.id
     left join active_roles ar on ar.user_id = u.id
     left join active_quals aq on aq.user_id = u.id
+    left join active_flags af on af.user_id = u.id
+    left join latest_monitoring lm on lm.user_id = u.id
     where u.kind = 'internal'
       and u.status = 'active'
   )
@@ -464,7 +504,10 @@ begin
     e.can_review,
     e.has_countersign_qual,
     e.has_release_qual,
-    e.qualifications
+    e.qualifications,
+    e.monitoring_status,
+    e.next_monitoring_due,
+    e.flag_codes
   from evaluated e
   where e.can_lead or e.can_review
   order by
@@ -1422,6 +1465,87 @@ grant execute on function api.job_create(text, uuid, uuid, uuid, uuid, uuid, tex
 revoke all on function api.job_assignable_staff(uuid) from public;
 grant execute on function api.job_assignable_staff(uuid) to
   int_coordinator, int_manager, int_surveyor, int_auditor, int_sysadmin;
+
+-- Phase 3: Add or update Trainee / Field Monitor participant on a job.
+create function api.job_participant_set(
+  p_job_id uuid,
+  p_user_id uuid,
+  p_is_trainee boolean default false,
+  p_is_monitor boolean default false,
+  p_reason text default 'Participant updated'
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_job survey.job;
+  v_role text := private.active_role();
+  v_id uuid;
+begin
+  if v_role not in ('int_coordinator', 'int_manager', 'int_compliance') then
+    raise exception 'insufficient_authority' using errcode = '42501';
+  end if;
+
+  if p_reason is null or length(trim(p_reason)) < 3 then
+    raise exception 'reason_required' using errcode = '22023';
+  end if;
+
+  select * into v_job from survey.job where id = p_job_id for update;
+  if not found then
+    raise exception 'job_not_found' using errcode = 'P0002';
+  end if;
+
+  if v_role <> 'int_compliance' then
+    if not (
+      v_job.office_unit_id = any (private.my_handling_offices())
+      or (v_job.handling_unit_id is not null and v_job.handling_unit_id = any (private.my_handling_offices()))
+    ) then
+      perform private.assert_in_scope(coalesce(v_job.handling_unit_id, v_job.office_unit_id));
+    end if;
+  end if;
+
+  if not exists (select 1 from iam.app_user where id = p_user_id and kind = 'internal' and status = 'active') then
+    raise exception 'user_not_found' using errcode = 'P0002';
+  end if;
+
+  if p_user_id = v_job.reviewer_user_id then
+    raise exception 'reviewer_cannot_be_participant' using errcode = '42501';
+  end if;
+
+  if coalesce(p_is_monitor, false) and p_user_id = v_job.lead_user_id then
+    raise exception 'lead_cannot_monitor_self' using errcode = '42501';
+  end if;
+
+  perform private.set_change_context(trim(p_reason), v_job.org_id);
+
+  insert into survey.job_participant (job_id, user_id, is_trainee, is_monitor)
+  values (p_job_id, p_user_id, coalesce(p_is_trainee, false), coalesce(p_is_monitor, false))
+  on conflict (job_id, user_id) do update
+    set is_trainee = excluded.is_trainee,
+        is_monitor = excluded.is_monitor
+  returning id into v_id;
+
+  perform private.emit_event(
+    'survey.job.participant_set', 'success', 'survey_job', p_job_id,
+    coalesce(v_job.handling_unit_id, v_job.office_unit_id),
+    trim(p_reason),
+    jsonb_build_object(
+      'participant_id', v_id,
+      'user_id', p_user_id,
+      'is_trainee', coalesce(p_is_trainee, false),
+      'is_monitor', coalesce(p_is_monitor, false)
+    )
+  );
+
+  return v_id;
+end;
+$$;
+
+revoke all on function api.job_participant_set(uuid, uuid, boolean, boolean, text) from public;
+grant execute on function api.job_participant_set(uuid, uuid, boolean, boolean, text) to
+  int_coordinator, int_manager, int_compliance;
 
 revoke all on function api.job_assign(uuid, int, uuid, uuid, uuid[], text) from public;
 grant execute on function api.job_assign(uuid, int, uuid, uuid, uuid[], text) to
