@@ -10,6 +10,9 @@ import type {
   JobAssignableStaffRow,
   QualExpiryReminderResult,
   StaffCompetencyDossier,
+  StaffMatrixPayload,
+  StaffMatrixSaveChange,
+  StaffMatrixSaveResult,
   StaffQualificationReadiness,
   SurveyLineRow,
   JobType,
@@ -975,5 +978,38 @@ export interface ApiRpcs {
       p_within_days?: number
     }
     result: QualExpiryReminderResult
+  }
+  staff_matrix_get: {
+    args: {
+      p_user_id: string
+    }
+    result: StaffMatrixPayload
+  }
+  staff_matrix_save: {
+    args: {
+      p_user_id: string
+      p_changes: StaffMatrixSaveChange[]
+      p_reason: string
+      p_basis_type?: string
+      p_evidence_note?: string | null
+    }
+    result: StaffMatrixSaveResult
+  }
+  qual_matrix_row_upsert: {
+    args: {
+      p_code: string
+      p_section: 'class' | 'class_module' | 'statutory'
+      p_label: string
+      p_description?: string | null
+      p_sort_order?: number
+      p_vessel_type_iacs_codes?: string[]
+      p_vessel_type_mms_codes?: string[]
+      p_certificate_type_code?: string | null
+      p_survey_catalog_codes?: string[]
+      p_reverification_months?: number | null
+      p_active?: boolean
+      p_reason?: string
+    }
+    result: string
   }
 }

@@ -298,7 +298,10 @@ returns table (
   qualifications text[],
   monitoring_status text,
   next_monitoring_due date,
-  flag_codes text[]
+  flag_codes text[],
+  matrix_match_status text,
+  matrix_matched_cells text[],
+  matrix_missing_cells text[]
 )
 language plpgsql
 stable
@@ -415,6 +418,120 @@ begin
     from qual.activity_monitoring_record mr
     order by mr.monitored_user_id, mr.monitoring_date desc, mr.created_at desc
   ),
+  job_catalog_items as (
+    select distinct
+      cat.code as catalog_code,
+      cat.certificate_type_code,
+      cat.survey_audit_type_code,
+      cat.is_statutory
+    from (
+      select sl.survey_catalog_id
+        from survey.survey_line sl
+       where sl.job_id = v_job.id and sl.survey_catalog_id is not null
+      union
+      select sri.survey_catalog_id
+        from survey.survey_request_item sri
+       where v_job.survey_request_id is not null
+         and sri.survey_request_id = v_job.survey_request_id
+         and sri.survey_catalog_id is not null
+      union
+      select sa.survey_catalog_id
+        from survey.survey_request_item sri
+        join fleet.survey_audit sa on sa.id = sri.survey_audit_id
+       where v_job.survey_request_id is not null
+         and sri.survey_request_id = v_job.survey_request_id
+         and sa.survey_catalog_id is not null
+    ) ids
+    join core.survey_audit_catalog cat on cat.id = ids.survey_catalog_id
+  ),
+  job_ship as (
+    select s.type_iacs, s.type_mms
+      from fleet.ship s
+     where s.id = v_job.ship_id
+  ),
+  job_required_cells as (
+    -- Statutory cells from job survey lines / request items
+    select distinct
+      r.code as row_code,
+      c.code as col_code,
+      (r.code || ':' || c.code) as cell_key
+    from job_catalog_items jci
+    join qual.matrix_row r
+      on r.section = 'statutory'
+     and r.active
+     and r.certificate_type_code = jci.certificate_type_code
+    join qual.matrix_column c
+      on c.section = 'statutory'
+     and jci.survey_audit_type_code = any (c.survey_audit_type_codes)
+    join qual.matrix_cell_rule cr
+      on cr.row_code = r.code and cr.col_code = c.code and cr.is_applicable
+    union
+    -- Class Specific Modules from job survey lines / request items
+    select distinct
+      r.code as row_code,
+      'MODULE'::text as col_code,
+      (r.code || ':MODULE') as cell_key
+    from job_catalog_items jci
+    join qual.matrix_row r
+      on r.section = 'class_module'
+     and r.active
+     and (
+       jci.catalog_code = any (r.survey_catalog_codes)
+       or (r.certificate_type_code is not null and r.certificate_type_code = jci.certificate_type_code)
+     )
+    union
+    -- Class Fleet In Service cells from ship type + CL survey lines
+    select distinct
+      r.code as row_code,
+      c.code as col_code,
+      (r.code || ':' || c.code) as cell_key
+    from job_ship js
+    join qual.matrix_row r
+      on r.section = 'class'
+     and r.active
+     and (js.type_mms = any (r.vessel_type_mms_codes) or js.type_iacs = any (r.vessel_type_iacs_codes))
+    join job_catalog_items jci
+      on jci.certificate_type_code = 'CL'
+     and jci.survey_audit_type_code in ('A', 'In', 'R')
+    join qual.matrix_column c
+      on c.section = 'class'
+     and jci.survey_audit_type_code = any (c.survey_audit_type_codes)
+    union
+    -- Newbuilding jobs require New Building Hull/Machinery for the ship's vessel group
+    select distinct
+      r.code as row_code,
+      c.code as col_code,
+      (r.code || ':' || c.code) as cell_key
+    from job_ship js
+    join qual.matrix_row r
+      on v_job.job_type = 'newbuilding'
+     and r.section = 'class'
+     and r.active
+     and (js.type_mms = any (r.vessel_type_mms_codes) or js.type_iacs = any (r.vessel_type_iacs_codes))
+    join qual.matrix_column c
+      on c.section = 'class'
+     and c.code in ('NB_HULL', 'NB_MACHINERY')
+  ),
+  req_summary as (
+    select
+      count(*)::int as req_count,
+      coalesce(array_agg(distinct cell_key order by cell_key), '{}'::text[]) as req_cells
+    from job_required_cells
+  ),
+  staff_matrix_eval as (
+    select
+      e.user_id,
+      coalesce(array_agg(distinct jrc.cell_key order by jrc.cell_key), '{}'::text[]) as matched_cells
+    from job_required_cells jrc
+    join qual.staff_matrix_entry e
+      on e.row_code = jrc.row_code
+     and e.col_code = jrc.col_code
+     and e.status = 'active'
+     and e.revoked_at is null
+     and e.valid @> now()
+     and e.level in ('Q', 'L')
+    group by e.user_id
+  ),
   evaluated as (
     select
       u.id,
@@ -479,13 +596,27 @@ begin
       coalesce(aq.qual_codes, '{}'::text[]) as qualifications,
       coalesce(lm.monitoring_status, 'none') as monitoring_status,
       lm.next_monitoring_due,
-      coalesce(af.flag_codes, '{}'::text[]) as flag_codes
+      coalesce(af.flag_codes, '{}'::text[]) as flag_codes,
+      case
+        when rs.req_count = 0 then 'not_applicable'
+        when coalesce(cardinality(sme.matched_cells), 0) = rs.req_count then 'matched'
+        when coalesce(cardinality(sme.matched_cells), 0) > 0 then 'partial'
+        else 'missing'
+      end as matrix_match_status,
+      coalesce(sme.matched_cells, '{}'::text[]) as matrix_matched_cells,
+      coalesce((
+        select array_agg(rc order by rc)
+          from unnest(rs.req_cells) as rc
+         where not (rc = any (coalesce(sme.matched_cells, '{}'::text[])))
+      ), '{}'::text[]) as matrix_missing_cells
     from iam.app_user u
+    cross join req_summary rs
     left join active_pos ap on ap.user_id = u.id
     left join active_roles ar on ar.user_id = u.id
     left join active_quals aq on aq.user_id = u.id
     left join active_flags af on af.user_id = u.id
     left join latest_monitoring lm on lm.user_id = u.id
+    left join staff_matrix_eval sme on sme.user_id = u.id
     where u.kind = 'internal'
       and u.status = 'active'
   )
@@ -507,7 +638,10 @@ begin
     e.qualifications,
     e.monitoring_status,
     e.next_monitoring_due,
-    e.flag_codes
+    e.flag_codes,
+    e.matrix_match_status,
+    e.matrix_matched_cells,
+    e.matrix_missing_cells
   from evaluated e
   where e.can_lead or e.can_review
   order by

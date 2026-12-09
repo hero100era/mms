@@ -49,6 +49,10 @@ insert into audit_trail.table_retention_policy (schema_name, table_name, retenti
   ('qual', 'staff_qualification', 'RC-1', 'Staff qualification authorizations and history'),
   ('qual', 'qualification', 'RC-6', 'Qualification catalog'),
   ('qual', 'qualification_action', 'RC-6', 'Qualification action mappings'),
+  ('qual', 'matrix_row', 'RC-6', 'Surveyor qualification matrix row catalog'),
+  ('qual', 'matrix_column', 'RC-6', 'Surveyor qualification matrix column catalog'),
+  ('qual', 'matrix_cell_rule', 'RC-6', 'Surveyor qualification matrix cell applicability rules'),
+  ('qual', 'staff_matrix_entry', 'RC-1', 'Per-surveyor qualification matrix authorizations'),
   ('iam', 'position_proposal', 'RC-1', 'Directory-derived staff position proposals'),
   ('iam', 'org_membership', 'RC-1', 'External organization user memberships'),
   ('iam', 'user_contact', 'RC-1', 'External user personal contact details'),
@@ -167,6 +171,8 @@ insert into audit_trail.event_type (code, description, regulated, reason_require
   ('qual.flag.granted', 'Flag administration authorization granted', true, true, 'RC-1'),
   ('qual.flag.revoked', 'Flag administration authorization revoked', true, true, 'RC-1'),
   ('qual.expiry_reminder.enqueued', 'Qualification and monitoring expiry reminder enqueued', true, false, 'RC-1'),
+  ('qual.matrix_row.upserted', 'Qualification matrix row created or updated', true, true, 'RC-6'),
+  ('qual.matrix.updated', 'Staff qualification matrix authorizations updated', true, true, 'RC-1'),
   ('survey.job.participant_set', 'Survey job trainee or monitor participant updated', true, false, 'RC-2'),
   ('core.upload.failed', 'Upload failed or was abandoned before becoming a document', true, false, 'RC-4'),
   ('core.document.promoted', 'Quarantined clean document version promoted to permanent storage', true, false, 'RC-4'),
@@ -656,3 +662,107 @@ insert into core.flag (code, name, fullname) values
 on conflict (code) do update set
   name = excluded.name,
   fullname = excluded.fullname;
+
+-- ---------------------------------------------------------------------------
+-- Surveyor Qualification Matrix reference catalog (Class, Class Modules, Statutory)
+-- ---------------------------------------------------------------------------
+
+insert into qual.matrix_column (section, code, group_label, label, survey_audit_type_codes, sort_order) values
+  -- Grid 1: Class
+  ('class', 'NB_HULL',      'New Building',     'Hull',         array['I'],      10),
+  ('class', 'NB_MACHINERY', 'New Building',     'Machinery',    array['I'],      20),
+  ('class', 'FIS_ANNUAL',   'Fleet In Service', 'Annual',       array['A'],      30),
+  ('class', 'FIS_INTERM',   'Fleet In Service', 'Intermediate', array['In'],     40),
+  ('class', 'FIS_SPECIAL',  'Fleet In Service', 'Special',      array['R'],      50),
+  -- Grid 2: Class Specific Modules
+  ('class_module', 'MODULE', null, 'Authorized', array['A', 'In', 'R', 'I', 'O', 'Ad'], 10),
+  -- Grid 3: Statutory
+  ('statutory', 'INITIAL',      null, 'Initial',                   array['I'],        10),
+  ('statutory', 'ANNUAL',       null, 'Annual',                    array['A'],        20),
+  ('statutory', 'INTERMEDIATE', null, 'Intermediate / Periodical', array['In', 'P'],  30),
+  ('statutory', 'RENEWAL',      null, 'Renewal',                   array['R'],        40)
+on conflict (section, code) do update set
+  group_label = excluded.group_label,
+  label = excluded.label,
+  survey_audit_type_codes = excluded.survey_audit_type_codes,
+  sort_order = excluded.sort_order;
+
+insert into qual.matrix_row (
+  code, section, label, description, sort_order,
+  vessel_type_iacs_codes, vessel_type_mms_codes,
+  certificate_type_code, survey_catalog_codes, reverification_months, active
+) values
+  -- Grid 1: Class (9 vessel groups)
+  ('GEN',   'class', 'GEN',   'General cargo & ro-ro cargo vessels', 10, array['GC'], array['PR'], null, '{}', null, true),
+  ('OTHER', 'class', 'OTHER', 'Other cargo & miscellaneous vessel types', 20, array['ZZ', 'LC'], array['OC'], null, '{}', null, true),
+  ('BULK',  'class', 'BULK',  'Bulk carriers (including ESP)', 30, array['BC'], array['BC'], null, '{}', 36, true),
+  ('OIL',   'class', 'OIL',   'Oil tankers (including ESP)', 40, array['OT'], array['OT'], null, '{}', 36, true),
+  ('CHE',   'class', 'CHE',   'Chemical & gas tankers', 50, array['CT', 'GT'], array['CT', 'GC'], null, '{}', 36, true),
+  ('PAX',   'class', 'PAX',   'Passenger vessels', 60, array['PS'], array['PS'], null, '{}', 36, true),
+  ('MODU',  'class', 'MODU',  'Mobile Offshore Drilling Units', 70, '{}', array['MO'], null, '{}', 36, true),
+  ('HSC',   'class', 'HSC',   'High-Speed Craft (cargo & passenger)', 80, '{}', array['CH', 'PH'], null, '{}', 36, true),
+  ('MIL',   'class', 'MIL',   'Naval / military vessels', 90, '{}', '{}', null, '{}', 36, true),
+
+  -- Grid 2: Class Specific Modules (5 modules)
+  ('BOILER', 'class_module', 'Boiler', 'Main and auxiliary boiler surveys', 10, '{}', '{}', null, array['CL-BO', 'Bo', 'Bo1', 'Bo2', 'Bo3', 'Bo4', 'Bo5', 'Bo6'], null, true),
+  ('SHAFT',  'class_module', 'Shaft',  'Tailshaft / screwshaft surveys', 20, '{}', '{}', null, array['CL-TS', 'T', 'T1', 'T2', 'T3', 'T4', 'T5', 'T6'], null, true),
+  ('DD',     'class_module', 'DD',     'Dry Docking / outside of ship bottom survey', 30, '{}', '{}', null, array['CL-DS', 'B', 'BOT'], null, true),
+  ('IWS',    'class_module', 'IWS',    'In-Water Survey (UWILD)', 40, '{}', '{}', null, array['CL-UWILD', 'W'], null, true),
+  ('REFCS',  'class_module', 'Refrigerated Cargo System', 'Refrigerated cargo installation surveys', 50, '{}', '{}', 'REFCS', array['REFCS-I', 'REFCS-A', 'REFCS-R'], null, true),
+
+  -- Grid 3: Statutory (18 conventions/codes)
+  ('TON',         'statutory', 'TON',         'International Tonnage (ITC 1969)', 10, '{}', '{}', 'TM', '{}', null, true),
+  ('LL',          'statutory', 'LL',          'International Load Line (ICLL 66/88)', 20, '{}', '{}', 'LL', '{}', null, true),
+  ('PSS',         'statutory', 'PSS',         'Passenger Ship Safety (SOLAS Ch. I)', 30, '{}', '{}', 'PSS', '{}', 36, true),
+  ('SC',          'statutory', 'SC',          'Cargo Ship Safety Construction (SOLAS Ch. I)', 40, '{}', '{}', 'SC', '{}', null, true),
+  ('SE',          'statutory', 'SE',          'Cargo Ship Safety Equipment (SOLAS Ch. I)', 50, '{}', '{}', 'SE', '{}', null, true),
+  ('SR',          'statutory', 'SR',          'Cargo Ship Safety Radio (SOLAS Ch. I)', 60, '{}', '{}', 'SR', '{}', null, true),
+  ('IOPP',        'statutory', 'IOPP',        'International Oil Pollution Prevention (MARPOL Annex I)', 70, '{}', '{}', 'OPP', '{}', null, true),
+  ('IOPP_TANKER', 'statutory', 'IOPP-Tanker', 'Oil Pollution Prevention - Tankers (MARPOL Annex I Form B)', 80, '{}', '{}', 'OPP-T', '{}', 36, true),
+  ('NLS',         'statutory', 'NLS',         'Noxious Liquid Substances in Bulk (MARPOL Annex II)', 90, '{}', '{}', 'NLS', '{}', 36, true),
+  ('ISPP',        'statutory', 'ISPP',        'International Sewage Pollution Prevention (MARPOL Annex IV)', 100, '{}', '{}', 'SPP', '{}', null, true),
+  ('IAPP',        'statutory', 'IAPP',        'International Air Pollution Prevention (MARPOL Annex VI)', 110, '{}', '{}', 'APP', '{}', null, true),
+  ('AFS',         'statutory', 'AFS',         'Anti-Fouling System (AFS Convention)', 120, '{}', '{}', 'AFS', '{}', null, true),
+  ('BWM',         'statutory', 'BWM',         'Ballast Water Management (BWM Convention)', 130, '{}', '{}', 'BWM', '{}', null, true),
+  ('IGC',         'statutory', 'IGC',         'Liquefied Gases in Bulk (IGC Code)', 140, '{}', '{}', 'IGC', '{}', 36, true),
+  ('DG',          'statutory', 'DG',          'Carriage of Dangerous Goods (SOLAS II-2 Reg. 19)', 150, '{}', '{}', 'DG', '{}', null, true),
+  ('IMSBC',       'statutory', 'IMSBC',       'International Maritime Solid Bulk Cargoes (IMSBC Code)', 160, '{}', '{}', 'IMSBC', '{}', null, true),
+  ('IGF',         'statutory', 'IGF',         'Ships Using Gases or Low-Flashpoint Fuels (IGF Code)', 170, '{}', '{}', null, '{}', 36, true),
+  ('POLAR',       'statutory', 'POLAR',       'Ships Operating in Polar Waters (Polar Code)', 180, '{}', '{}', 'POLAR', '{}', 36, true)
+on conflict (code) do update set
+  section = excluded.section,
+  label = excluded.label,
+  description = excluded.description,
+  sort_order = excluded.sort_order,
+  vessel_type_iacs_codes = excluded.vessel_type_iacs_codes,
+  vessel_type_mms_codes = excluded.vessel_type_mms_codes,
+  certificate_type_code = excluded.certificate_type_code,
+  survey_catalog_codes = excluded.survey_catalog_codes,
+  reverification_months = excluded.reverification_months,
+  active = excluded.active;
+
+-- Populate all valid cell rules by cross-joining rows x columns within each section,
+-- then mark the 11 IMO HSSC N/A cells (diagonal slashes in qualification_matrix.pdf) as not applicable.
+insert into qual.matrix_cell_rule (row_code, section, col_code, is_applicable, min_practical_count, note)
+select
+  r.code,
+  r.section,
+  c.code,
+  not (
+    (r.code = 'TON'  and c.code in ('ANNUAL', 'INTERMEDIATE', 'RENEWAL'))
+    or (r.code = 'LL'   and c.code = 'INTERMEDIATE')
+    or (r.code = 'PSS'  and c.code in ('ANNUAL', 'INTERMEDIATE'))
+    or (r.code = 'SR'   and c.code = 'ANNUAL')
+    or (r.code = 'ISPP' and c.code in ('ANNUAL', 'INTERMEDIATE'))
+    or (r.code = 'AFS'  and c.code in ('ANNUAL', 'INTERMEDIATE'))
+  ) as is_applicable,
+  0,
+  case
+    when r.code = 'AFS' and c.code = 'RENEWAL' then 'Covers Additional / Change survey under AFS Annex 4 Reg. 1'
+    else null
+  end
+from qual.matrix_row r
+join qual.matrix_column c on c.section = r.section
+on conflict (row_code, col_code) do update set
+  is_applicable = excluded.is_applicable,
+  note = excluded.note;

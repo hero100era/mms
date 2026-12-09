@@ -141,6 +141,8 @@ export const routes = route({
       flagGrant: post('/admin/qualifications/flags/grant'),
       flagRevoke: post('/admin/qualifications/flags/revoke'),
       reminders: post('/admin/qualifications/reminders'),
+      saveMatrix: post('/admin/qualifications/matrix/save'),
+      upsertMatrixRow: post('/admin/qualifications/matrix/rows'),
     },
   },
 

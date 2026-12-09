@@ -3,6 +3,7 @@ import { css } from 'remix/component'
 import type { StaffCompetencyDossier } from '@mms/pgrst-client'
 
 import { Document } from '../../document.tsx'
+import { QualificationMatrixGrid } from '../../admin/qualifications/components/matrix-grid.tsx'
 import { routes } from '../../../routes.ts'
 import {
   actionGroupStyle,
@@ -103,6 +104,16 @@ export function CompetencyDossierPage(handle: Handle<CompetencyDossierPageProps>
               </div>
             </div>
           </section>
+
+          {dossier.matrix ? (
+            <section mix={panelCardStyle}>
+              <div mix={sectionHeaderRowStyle}>
+                <h2 mix={sectionTitleStyle}>Surveyor Qualification Matrix (Class / Modules / Statutory)</h2>
+                <span mix={countPillStyle}>{dossier.matrix.entries.length} active cells</span>
+              </div>
+              <QualificationMatrixGrid matrix={dossier.matrix} editable={false} />
+            </section>
+          ) : null}
 
           <section mix={panelCardStyle}>
             <div mix={sectionHeaderRowStyle}>

@@ -1632,6 +1632,7 @@ declare
   v_training jsonb;
   v_practical jsonb;
   v_monitoring jsonb;
+  v_matrix jsonb;
 begin
   if v_uid <> p_user_id
      and v_role not in ('int_hr', 'int_compliance', 'int_sysadmin')
@@ -1758,6 +1759,63 @@ begin
   left join survey.job j on j.id = mr.job_id
   where mr.monitored_user_id = p_user_id;
 
+  v_matrix := jsonb_build_object(
+    'rows', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'code', r.code,
+        'section', r.section,
+        'label', r.label,
+        'description', r.description,
+        'sort_order', r.sort_order,
+        'certificate_type_code', r.certificate_type_code,
+        'reverification_months', r.reverification_months
+      ) order by r.section, r.sort_order, r.code)
+      from qual.matrix_row r
+      where r.active
+    ), '[]'::jsonb),
+    'columns', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'section', c.section,
+        'code', c.code,
+        'group_label', c.group_label,
+        'label', c.label,
+        'sort_order', c.sort_order
+      ) order by c.section, c.sort_order, c.code)
+      from qual.matrix_column c
+    ), '[]'::jsonb),
+    'cellRules', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'row_code', cr.row_code,
+        'section', cr.section,
+        'col_code', cr.col_code,
+        'is_applicable', cr.is_applicable,
+        'min_practical_count', cr.min_practical_count,
+        'note', cr.note
+      ))
+      from qual.matrix_cell_rule cr
+    ), '[]'::jsonb),
+    'entries', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', e.id,
+        'row_code', e.row_code,
+        'col_code', e.col_code,
+        'level', e.level,
+        'status', e.status,
+        'valid_from', lower(e.valid),
+        'valid_until', upper(e.valid),
+        'basis_type', e.basis_type,
+        'evidence_note', e.evidence_note,
+        'granted_by_name', private.user_display_name(e.granted_by),
+        'grant_reason', e.grant_reason
+      ) order by e.row_code, e.col_code)
+      from qual.staff_matrix_entry e
+      where e.user_id = p_user_id
+        and e.status = 'active'
+        and e.revoked_at is null
+        and e.valid @> now()
+    ), '[]'::jsonb)
+  );
+
   return jsonb_build_object(
     'generated_at', now(),
     'staff', v_staff,
@@ -1765,7 +1823,8 @@ begin
     'flagAuthorizations', v_flags,
     'trainingRecords', v_training,
     'practicalLogs', v_practical,
-    'monitoringRecords', v_monitoring
+    'monitoringRecords', v_monitoring,
+    'matrix', v_matrix
   );
 end;
 $$;
@@ -1786,6 +1845,7 @@ declare
   v_days integer := greatest(1, least(coalesce(p_within_days, 60), 365));
   v_expiring_quals jsonb;
   v_expiring_flags jsonb;
+  v_expiring_matrix jsonb;
   v_due_monitoring jsonb;
   v_count integer := 0;
   v_outbox_id uuid := null;
@@ -1840,8 +1900,25 @@ begin
   where lm.outcome = 'unsatisfactory'
      or lm.next_monitoring_due <= current_date + v_days;
 
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'user_id', e.user_id,
+    'user_name', private.user_display_name(e.user_id),
+    'row_code', e.row_code,
+    'col_code', e.col_code,
+    'level', e.level,
+    'valid_until', upper(e.valid)
+  ) order by upper(e.valid)), '[]'::jsonb)
+  into v_expiring_matrix
+  from qual.staff_matrix_entry e
+  where e.status = 'active'
+    and e.revoked_at is null
+    and upper(e.valid) is not null
+    and not upper_inf(e.valid)
+    and upper(e.valid) <= now() + make_interval(days => v_days);
+
   v_count := jsonb_array_length(v_expiring_quals)
            + jsonb_array_length(v_expiring_flags)
+           + jsonb_array_length(v_expiring_matrix)
            + jsonb_array_length(v_due_monitoring);
 
   if v_count > 0 then
@@ -1863,6 +1940,7 @@ begin
         'recipients', to_jsonb(v_recipients),
         'expiring_qualifications', v_expiring_quals,
         'expiring_flags', v_expiring_flags,
+        'expiring_matrix_entries', v_expiring_matrix,
         'due_monitoring', v_due_monitoring,
         'total_items', v_count
       ),
@@ -1883,6 +1961,7 @@ begin
     'total_items', v_count,
     'expiring_qualifications_count', jsonb_array_length(v_expiring_quals),
     'expiring_flags_count', jsonb_array_length(v_expiring_flags),
+    'expiring_matrix_count', jsonb_array_length(v_expiring_matrix),
     'due_monitoring_count', jsonb_array_length(v_due_monitoring)
   );
 end;
@@ -1891,3 +1970,384 @@ $$;
 revoke all on function api.qual_expiry_reminder_enqueue(integer) from public;
 grant execute on function api.qual_expiry_reminder_enqueue(integer) to
   int_hr, int_compliance;
+
+-- ---------------------------------------------------------------------------
+-- Phase 5: Structured Surveyor Qualification Matrix views & RPCs
+-- ---------------------------------------------------------------------------
+
+create view api.qual_matrix_rows
+with (security_invoker = true)
+as
+select
+  r.code,
+  r.section,
+  r.label,
+  r.description,
+  r.sort_order,
+  r.vessel_type_iacs_codes,
+  r.vessel_type_mms_codes,
+  r.certificate_type_code,
+  r.survey_catalog_codes,
+  r.reverification_months,
+  r.active
+from qual.matrix_row r
+order by r.section, r.sort_order, r.code;
+
+grant select on api.qual_matrix_rows to
+  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_finance, int_sysadmin;
+
+create view api.qual_matrix_columns
+with (security_invoker = true)
+as
+select
+  c.section,
+  c.code,
+  c.group_label,
+  c.label,
+  c.survey_audit_type_codes,
+  c.sort_order
+from qual.matrix_column c
+order by c.section, c.sort_order, c.code;
+
+grant select on api.qual_matrix_columns to
+  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_finance, int_sysadmin;
+
+create view api.qual_matrix_cell_rules
+with (security_invoker = true)
+as
+select
+  cr.row_code,
+  cr.section,
+  cr.col_code,
+  cr.is_applicable,
+  cr.min_practical_count,
+  cr.note
+from qual.matrix_cell_rule cr
+order by cr.section, cr.row_code, cr.col_code;
+
+grant select on api.qual_matrix_cell_rules to
+  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_finance, int_sysadmin;
+
+create function api.staff_matrix_get(p_user_id uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_role text := private.caller_role();
+  v_uid uuid := private.uid();
+  v_staff jsonb;
+begin
+  if v_uid <> p_user_id
+     and v_role not in ('int_hr', 'int_compliance', 'int_sysadmin')
+     and not (v_role = 'int_manager' and p_user_id in (select private.my_reports())) then
+    raise exception 'insufficient_authority' using errcode = '42501';
+  end if;
+
+  select jsonb_build_object(
+    'id', u.id,
+    'display_name', u.display_name,
+    'email', u.email,
+    'status', u.status
+  )
+  into v_staff
+  from iam.app_user u
+  where u.id = p_user_id and u.kind = 'internal';
+
+  if v_staff is null then
+    raise exception 'user_not_found' using errcode = 'P0002';
+  end if;
+
+  return jsonb_build_object(
+    'staff', v_staff,
+    'rows', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'code', r.code,
+        'section', r.section,
+        'label', r.label,
+        'description', r.description,
+        'sort_order', r.sort_order,
+        'vessel_type_iacs_codes', r.vessel_type_iacs_codes,
+        'vessel_type_mms_codes', r.vessel_type_mms_codes,
+        'certificate_type_code', r.certificate_type_code,
+        'survey_catalog_codes', r.survey_catalog_codes,
+        'reverification_months', r.reverification_months,
+        'active', r.active
+      ) order by r.section, r.sort_order, r.code)
+      from qual.matrix_row r
+      where r.active
+    ), '[]'::jsonb),
+    'columns', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'section', c.section,
+        'code', c.code,
+        'group_label', c.group_label,
+        'label', c.label,
+        'sort_order', c.sort_order
+      ) order by c.section, c.sort_order, c.code)
+      from qual.matrix_column c
+    ), '[]'::jsonb),
+    'cellRules', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'row_code', cr.row_code,
+        'section', cr.section,
+        'col_code', cr.col_code,
+        'is_applicable', cr.is_applicable,
+        'min_practical_count', cr.min_practical_count,
+        'note', cr.note
+      ))
+      from qual.matrix_cell_rule cr
+    ), '[]'::jsonb),
+    'entries', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', e.id,
+        'row_code', e.row_code,
+        'col_code', e.col_code,
+        'level', e.level,
+        'status', e.status,
+        'valid_from', lower(e.valid),
+        'valid_until', upper(e.valid),
+        'basis_type', e.basis_type,
+        'evidence_note', e.evidence_note,
+        'granted_by_name', private.user_display_name(e.granted_by),
+        'grant_reason', e.grant_reason
+      ) order by e.row_code, e.col_code)
+      from qual.staff_matrix_entry e
+      where e.user_id = p_user_id
+        and e.status = 'active'
+        and e.revoked_at is null
+        and e.valid @> now()
+    ), '[]'::jsonb),
+    'practicalCounts', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'row_code', pc.matrix_row_code,
+        'col_code', pc.matrix_col_code,
+        'signed_off_count', pc.signed_off_count
+      ))
+      from (
+        select ptl.matrix_row_code, ptl.matrix_col_code, count(*)::int as signed_off_count
+        from qual.practical_training_log ptl
+        where ptl.trainee_user_id = p_user_id
+          and ptl.matrix_row_code is not null
+          and ptl.signed_off_at is not null
+        group by ptl.matrix_row_code, ptl.matrix_col_code
+      ) pc
+    ), '[]'::jsonb)
+  );
+end;
+$$;
+
+revoke all on function api.staff_matrix_get(uuid) from public;
+grant execute on function api.staff_matrix_get(uuid) to
+  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_finance, int_sysadmin;
+
+create function api.staff_matrix_save(
+  p_user_id uuid,
+  p_changes jsonb,
+  p_reason text,
+  p_basis_type text default 'training_and_practical',
+  p_evidence_note text default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_role text := private.caller_role();
+  v_uid uuid := private.uid();
+  v_item jsonb;
+  v_row_code text;
+  v_col_code text;
+  v_level text;
+  v_valid_until timestamptz;
+  v_updated integer := 0;
+  v_revoked integer := 0;
+  v_changed_keys text[] := '{}'::text[];
+begin
+  if v_role not in ('int_hr', 'int_compliance', 'int_sysadmin') then
+    raise exception 'insufficient_authority' using errcode = '42501';
+  end if;
+
+  if v_uid = p_user_id then
+    raise exception 'four_eyes_violation: cannot modify own qualification matrix' using errcode = '42501';
+  end if;
+
+  if p_reason is null or length(trim(p_reason)) < 3 then
+    raise exception 'reason_required' using errcode = '22023';
+  end if;
+
+  if p_basis_type not in ('training_and_practical', 'grandfathered', 'prior_ro_transfer', 'compliance_override') then
+    raise exception 'invalid_basis_type' using errcode = '22023';
+  end if;
+
+  if p_changes is null or jsonb_typeof(p_changes) <> 'array' then
+    raise exception 'changes_must_be_array' using errcode = '22023';
+  end if;
+
+  if not exists (select 1 from iam.app_user u where u.id = p_user_id and u.kind = 'internal') then
+    raise exception 'user_not_found' using errcode = 'P0002';
+  end if;
+
+  for v_item in select value from jsonb_array_elements(p_changes) loop
+    v_row_code := upper(trim(coalesce(v_item ->> 'row_code', '')));
+    v_col_code := upper(trim(coalesce(v_item ->> 'col_code', '')));
+    v_level := nullif(upper(trim(coalesce(v_item ->> 'level', ''))), '');
+    v_valid_until := case
+      when nullif(trim(coalesce(v_item ->> 'valid_until', '')), '') is not null
+        then (v_item ->> 'valid_until')::timestamptz
+      else null
+    end;
+
+    if v_row_code = '' or v_col_code = '' then
+      raise exception 'invalid_matrix_cell' using errcode = '22023';
+    end if;
+
+    if v_level is not null and v_level not in ('T', 'Q', 'L') then
+      raise exception 'invalid_matrix_level: %', v_level using errcode = '22023';
+    end if;
+
+    -- Close any currently active entry for this cell
+    update qual.staff_matrix_entry e
+       set status = 'revoked',
+           valid = tstzrange(lower(e.valid), now(), '[)'),
+           revoked_at = now(),
+           revoked_by = v_uid,
+           revoke_reason = trim(p_reason)
+     where e.user_id = p_user_id
+       and e.row_code = v_row_code
+       and e.col_code = v_col_code
+       and e.revoked_at is null
+       and e.valid @> now();
+
+    if v_level is null then
+      if found then
+        v_revoked := v_revoked + 1;
+        v_changed_keys := array_append(v_changed_keys, v_row_code || ':' || v_col_code || '=CLEAR');
+      end if;
+    else
+      insert into qual.staff_matrix_entry (
+        user_id, row_code, col_code, level, status, valid,
+        basis_type, evidence_note, granted_by, grant_reason
+      ) values (
+        p_user_id, v_row_code, v_col_code, v_level, 'active',
+        tstzrange(now(), v_valid_until, '[)'),
+        p_basis_type, nullif(trim(coalesce(p_evidence_note, '')), ''),
+        v_uid, trim(p_reason)
+      );
+      v_updated := v_updated + 1;
+      v_changed_keys := array_append(v_changed_keys, v_row_code || ':' || v_col_code || '=' || v_level);
+    end if;
+  end loop;
+
+  if v_updated > 0 or v_revoked > 0 then
+    perform private.emit_event(
+      'qual.matrix.updated', 'success', 'app_user', p_user_id, null,
+      trim(p_reason),
+      jsonb_build_object(
+        'updated_count', v_updated,
+        'revoked_count', v_revoked,
+        'basis_type', p_basis_type,
+        'cells', to_jsonb(v_changed_keys)
+      )
+    );
+  end if;
+
+  return jsonb_build_object(
+    'updated_count', v_updated,
+    'revoked_count', v_revoked
+  );
+end;
+$$;
+
+revoke all on function api.staff_matrix_save(uuid, jsonb, text, text, text) from public;
+grant execute on function api.staff_matrix_save(uuid, jsonb, text, text, text) to
+  int_hr, int_compliance, int_sysadmin;
+
+create function api.qual_matrix_row_upsert(
+  p_code text,
+  p_section text,
+  p_label text,
+  p_description text default null,
+  p_sort_order integer default 100,
+  p_vessel_type_iacs_codes text[] default '{}',
+  p_vessel_type_mms_codes text[] default '{}',
+  p_certificate_type_code text default null,
+  p_survey_catalog_codes text[] default '{}',
+  p_reverification_months integer default null,
+  p_active boolean default true,
+  p_reason text default 'Matrix row updated'
+)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_role text := private.caller_role();
+  v_code text := upper(trim(coalesce(p_code, '')));
+begin
+  if v_role not in ('int_compliance', 'int_sysadmin') then
+    raise exception 'insufficient_authority' using errcode = '42501';
+  end if;
+
+  if v_code = '' or p_label is null or length(trim(p_label)) < 1 then
+    raise exception 'invalid_matrix_row' using errcode = '22023';
+  end if;
+
+  if p_reason is null or length(trim(p_reason)) < 3 then
+    raise exception 'reason_required' using errcode = '22023';
+  end if;
+
+  insert into qual.matrix_row (
+    code, section, label, description, sort_order,
+    vessel_type_iacs_codes, vessel_type_mms_codes,
+    certificate_type_code, survey_catalog_codes,
+    reverification_months, active
+  ) values (
+    v_code, p_section, trim(p_label), nullif(trim(coalesce(p_description, '')), ''),
+    coalesce(p_sort_order, 100),
+    coalesce(p_vessel_type_iacs_codes, '{}'),
+    coalesce(p_vessel_type_mms_codes, '{}'),
+    nullif(trim(coalesce(p_certificate_type_code, '')), ''),
+    coalesce(p_survey_catalog_codes, '{}'),
+    p_reverification_months,
+    coalesce(p_active, true)
+  )
+  on conflict (code) do update set
+    label = excluded.label,
+    description = excluded.description,
+    sort_order = excluded.sort_order,
+    vessel_type_iacs_codes = excluded.vessel_type_iacs_codes,
+    vessel_type_mms_codes = excluded.vessel_type_mms_codes,
+    certificate_type_code = excluded.certificate_type_code,
+    survey_catalog_codes = excluded.survey_catalog_codes,
+    reverification_months = excluded.reverification_months,
+    active = excluded.active;
+
+  -- Ensure default applicable cell rules exist for all columns of this section
+  insert into qual.matrix_cell_rule (row_code, section, col_code, is_applicable, min_practical_count)
+  select v_code, c.section, c.code, true, 0
+    from qual.matrix_column c
+   where c.section = p_section
+  on conflict (row_code, col_code) do nothing;
+
+  perform private.emit_event(
+    'qual.matrix_row.upserted', 'success', 'matrix_row', null, null,
+    trim(p_reason),
+    jsonb_build_object('code', v_code, 'section', p_section, 'label', trim(p_label))
+  );
+
+  return v_code;
+end;
+$$;
+
+revoke all on function api.qual_matrix_row_upsert(text, text, text, text, integer, text[], text[], text, text[], integer, boolean, text) from public;
+grant execute on function api.qual_matrix_row_upsert(text, text, text, text, integer, text[], text[], text, text[], integer, boolean, text) to
+  int_compliance, int_sysadmin;

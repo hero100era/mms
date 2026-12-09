@@ -114,6 +114,9 @@ function formatCandidateOption(c: JobAssignableStaffRow): string {
   if (c.has_countersign_qual) parts.push('Countersign')
   else if (c.has_release_qual) parts.push('Qualified')
   if (c.flag_codes && c.flag_codes.length > 0) parts.push(`Flags: ${c.flag_codes.join('/')}`)
+  if (c.matrix_match_status === 'matched') parts.push('Matrix OK')
+  else if (c.matrix_match_status === 'partial') parts.push(`Partial Matrix (${c.matrix_matched_cells?.length ?? 0}/${(c.matrix_matched_cells?.length ?? 0) + (c.matrix_missing_cells?.length ?? 0)})`)
+  else if (c.matrix_match_status === 'missing') parts.push('No Matrix Match')
   return parts.length > 0 ? `${c.display_name} — ${parts.join(' · ')}` : c.display_name
 }
 

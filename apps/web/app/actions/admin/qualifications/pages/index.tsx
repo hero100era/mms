@@ -3,12 +3,14 @@ import { css } from 'remix/component'
 import type {
   FlagAuthorizationRow,
   QualificationRow,
+  StaffMatrixPayload,
   StaffQualificationReadiness,
   StaffQualificationRow,
   UserDirectoryRow,
 } from '@mms/pgrst-client'
 
 import { Document } from '../../../document.tsx'
+import { QualificationMatrixGrid } from '../components/matrix-grid.tsx'
 import { routes } from '../../../../routes.ts'
 import {
   actionGroupStyle,
@@ -91,6 +93,7 @@ export interface AdminQualificationsPageProps {
   catalog: QualificationRow[]
   staffDirectory: UserDirectoryRow[]
   readiness?: StaffQualificationReadiness
+  staffMatrix?: StaffMatrixPayload
   message?: string
   error?: string
 }
@@ -108,7 +111,7 @@ function isExpiringWithinDays(validUntil: string | null, days: number): boolean 
 
 export function AdminQualificationsPage(handle: Handle<AdminQualificationsPageProps>) {
   return () => {
-    let { csrf, role, userId, staffQualifications, flagAuthorizations, catalog, staffDirectory, readiness, message, error } = handle.props
+    let { csrf, role, userId, staffQualifications, flagAuthorizations, catalog, staffDirectory, readiness, staffMatrix, message, error } = handle.props
     let expiringSoon = staffQualifications.filter(
       (q) => q.is_currently_valid && isExpiringWithinDays(q.valid_until, 60),
     )
@@ -463,6 +466,147 @@ export function AdminQualificationsPage(handle: Handle<AdminQualificationsPagePr
                   </tbody>
                 </table>
               </div>
+            ) : null}
+          </section>
+
+          <section id="qualification-matrix" mix={panelCardStyle}>
+            <div mix={sectionHeaderRowStyle}>
+              <h2 mix={sectionTitleStyle}>Surveyor Qualification Matrix (Class / Modules / Statutory)</h2>
+              {staffMatrix ? (
+                <div mix={actionGroupStyle}>
+                  <span mix={countPillStyle}>{staffMatrix.entries.length} active cells</span>
+                  <a
+                    mix={secondaryLinkButtonStyle}
+                    href={routes.training.dossier.href({ userId: staffMatrix.staff.id })}
+                  >
+                    Printable Dossier
+                  </a>
+                </div>
+              ) : null}
+            </div>
+            <p mix={mutedNoteStyle}>
+              Structured 3-grid surveyor competency matrix (decoupled from Flag Administration delegations). Select a staff member to review or update cell authorizations (T = Trainee, Q = Qualified, L = Lead).
+            </p>
+
+            <form method="get" action={routes.admin.qualifications.index.href()} mix={inlineFormStyle}>
+              <label mix={labelStyle} htmlFor="matrix-user-select">Surveyor</label>
+              <select
+                id="matrix-user-select"
+                name="matrix_user_id"
+                mix={compactInputStyle}
+                defaultValue={staffMatrix?.staff.id ?? ''}
+              >
+                {staffDirectory.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.display_name}{u.id === userId ? ' (You — SoD read-only)' : ''}
+                  </option>
+                ))}
+              </select>
+              <button type="submit" mix={secondaryLinkButtonStyle}>Load Matrix</button>
+            </form>
+
+            {staffMatrix ? (
+              <form method="post" action={routes.admin.qualifications.saveMatrix.href()}>
+                <input type="hidden" name="_csrf" value={csrf} />
+                <input type="hidden" name="user_id" value={staffMatrix.staff.id} />
+
+                <QualificationMatrixGrid
+                  matrix={staffMatrix}
+                  editable={staffMatrix.staff.id !== userId}
+                />
+
+                {staffMatrix.staff.id !== userId ? (
+                  <div style={{ marginTop: '1rem' }}>
+                    <div mix={formGridStyle}>
+                      <div>
+                        <label mix={labelStyle} htmlFor="matrix-basis-type">Authorization Basis</label>
+                        <select id="matrix-basis-type" name="basis_type" mix={inputStyle} defaultValue="training_and_practical">
+                          <option value="training_and_practical">Theoretical + Practical Training</option>
+                          <option value="grandfathered">Grandfathered / Existing Record</option>
+                          <option value="prior_ro_transfer">Prior RO Transfer Verification</option>
+                          <option value="compliance_override">Compliance Override</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label mix={labelStyle} htmlFor="matrix-evidence-note">Evidence Reference (optional)</label>
+                        <input
+                          id="matrix-evidence-note"
+                          name="evidence_note"
+                          type="text"
+                          placeholder="e.g. Dossier review, practical log #12-15"
+                          mix={inputStyle}
+                        />
+                      </div>
+                      <div>
+                        <label mix={labelStyle} htmlFor="matrix-reason">Audit Reason *</label>
+                        <input
+                          id="matrix-reason"
+                          name="reason"
+                          type="text"
+                          required
+                          placeholder="Reason for matrix authorization update"
+                          mix={inputStyle}
+                        />
+                      </div>
+                    </div>
+                    <button type="submit" mix={primaryLinkButtonStyle}>
+                      Save Matrix Changes for {staffMatrix.staff.display_name}
+                    </button>
+                  </div>
+                ) : (
+                  <p mix={mutedNoteStyle}>
+                    Four-eyes segregation of duties prevents editing your own qualification matrix.
+                  </p>
+                )}
+              </form>
+            ) : (
+              <p mix={mutedNoteStyle}>Select a staff member to view their qualification matrix.</p>
+            )}
+
+            {role === 'int_compliance' ? (
+              <details style={{ marginTop: '1.25rem' }}>
+                <summary style={{ cursor: 'pointer', fontWeight: 600, fontSize: '0.88rem' }}>
+                  + Add Extensible Matrix Row (Compliance)
+                </summary>
+                <form
+                  method="post"
+                  action={routes.admin.qualifications.upsertMatrixRow.href()}
+                  style={{ marginTop: '0.75rem' }}
+                >
+                  <input type="hidden" name="_csrf" value={csrf} />
+                  <div mix={formGridStyle}>
+                    <div>
+                      <label mix={labelStyle} htmlFor="mrow-section">Grid Section *</label>
+                      <select id="mrow-section" name="section" mix={inputStyle} required>
+                        <option value="class">Class</option>
+                        <option value="class_module">Class Specific Modules</option>
+                        <option value="statutory">Statutory</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label mix={labelStyle} htmlFor="mrow-code">Row Code *</label>
+                      <input id="mrow-code" name="code" type="text" required placeholder="e.g. ISM, ISPS, ESP" mix={inputStyle} />
+                    </div>
+                    <div>
+                      <label mix={labelStyle} htmlFor="mrow-label">Display Label *</label>
+                      <input id="mrow-label" name="label" type="text" required placeholder="e.g. ISM Code" mix={inputStyle} />
+                    </div>
+                    <div>
+                      <label mix={labelStyle} htmlFor="mrow-cert">Certificate Code (optional)</label>
+                      <input id="mrow-cert" name="certificate_type_code" type="text" placeholder="e.g. SMC, MLC" mix={inputStyle} />
+                    </div>
+                    <div>
+                      <label mix={labelStyle} htmlFor="mrow-desc">Description (optional)</label>
+                      <input id="mrow-desc" name="description" type="text" placeholder="Regulatory scope description" mix={inputStyle} />
+                    </div>
+                    <div>
+                      <label mix={labelStyle} htmlFor="mrow-reason">Reason *</label>
+                      <input id="mrow-reason" name="reason" type="text" required placeholder="e.g. Add ISM audit scope to matrix" mix={inputStyle} />
+                    </div>
+                  </div>
+                  <button type="submit" mix={secondaryLinkButtonStyle}>Add / Update Matrix Row</button>
+                </form>
+              </details>
             ) : null}
           </section>
 

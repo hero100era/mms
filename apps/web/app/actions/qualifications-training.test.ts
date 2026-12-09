@@ -137,6 +137,7 @@ describe('RO Code Qualifications Administration (/admin/qualifications) & Theore
       await pool.query(`delete from qual.training_course where code = $1`, [createdCourseCode]).catch(() => {})
       await pool.query(`delete from qual.staff_qualification where user_id in ($1, $2)`, [hrId, survId]).catch(() => {})
       await pool.query(`delete from iam.role_assignment where user_id in ($1, $2, $3)`, [hrId, survId, extId]).catch(() => {})
+      await pool.query(`delete from qual.staff_matrix_entry where user_id in ($1, $2)`, [hrId, survId]).catch(() => {})
       await pool.query(`delete from iam.staff_position where user_id in ($1, $2)`, [hrId, survId]).catch(() => {})
       await pool.query(`delete from iam.session where user_id in ($1, $2, $3)`, [hrId, survId, extId]).catch(() => {})
       await pool.query(`delete from iam.app_user where id in ($1, $2, $3)`, [hrId, survId, extId]).catch(() => {})
@@ -449,5 +450,60 @@ describe('RO Code Qualifications Administration (/admin/qualifications) & Theore
     assert.equal(flagRevokeRes.status, 302)
     let afterFlagRevoke = await pool.query(`select status from qual.flag_authorization where id = $1`, [flagId])
     assert.equal(afterFlagRevoke.rows[0].status, 'revoked')
+  })
+
+  it('renders and saves the 3-grid surveyor qualification matrix and embeds it in the printable dossier', async () => {
+    let pageRes = await router.fetch(
+      new Request(
+        `http://localhost:3000${routes.admin.qualifications.index.href()}?matrix_user_id=${encodeURIComponent(survId)}`,
+        { headers: { Cookie: hrSession.cookie } },
+      ),
+    )
+    assert.equal(pageRes.status, 200)
+    let html = await pageRes.text()
+    assert.ok(html.includes('Surveyor Qualification Matrix (Class / Modules / Statutory)'))
+    assert.ok(html.includes('New Building'))
+    assert.ok(html.includes('Fleet In Service'))
+    assert.ok(html.includes('Class Specific Modules'))
+    assert.ok(html.includes('IOPP-Tanker'))
+    assert.ok(html.includes('Refrigerated Cargo System'))
+
+    let saveRes = await router.fetch(
+      postForm(routes.admin.qualifications.saveMatrix.href(), hrSession, {
+        user_id: survId,
+        basis_type: 'training_and_practical',
+        evidence_note: 'Verified against RO Code logbook',
+        reason: 'Initial surveyor matrix authorization',
+        cell__BULK__FIS_ANNUAL: 'L',
+        cell__DD__MODULE: 'Q',
+        cell__SC__ANNUAL: 'Q',
+        cell__TON__INITIAL: 'T',
+      }),
+    )
+    assert.equal(saveRes.status, 302)
+
+    let rows = await pool.query(
+      `select row_code, col_code, level, basis_type
+         from qual.staff_matrix_entry
+        where user_id = $1 and status = 'active' and revoked_at is null
+        order by row_code, col_code`,
+      [survId],
+    )
+    assert.equal(rows.rows.length, 4)
+    assert.deepEqual(
+      rows.rows.map((r) => `${r.row_code}:${r.col_code}=${r.level}`),
+      ['BULK:FIS_ANNUAL=L', 'DD:MODULE=Q', 'SC:ANNUAL=Q', 'TON:INITIAL=T'],
+    )
+
+    // Printable dossier renders the embedded read-only qualification matrix
+    let dossierRes = await router.fetch(
+      new Request(`http://localhost:3000${routes.training.dossier.href({ userId: survId })}`, {
+        headers: { Cookie: survSession.cookie },
+      }),
+    )
+    assert.equal(dossierRes.status, 200)
+    let dossierHtml = await dossierRes.text()
+    assert.ok(dossierHtml.includes('Surveyor Qualification Matrix (Class / Modules / Statutory)'))
+    assert.ok(dossierHtml.includes('4 active cells'))
   })
 })

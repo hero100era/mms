@@ -5,7 +5,7 @@ set search_path = extensions, public;
 -- sign-off actions. The full sign-off workflow is not in this card; this file
 -- proves the enforcement exists and behaves at the authority boundary, which is the
 -- only thing H-14 claims.
-select plan(25);
+select plan(35);
 
 \i db/fixtures/org.sql
 
@@ -331,6 +331,101 @@ select is(
   (api.qual_expiry_reminder_enqueue(60)->>'enqueued')::boolean,
   true,
   'expiry reminder enqueue creates outbox job for expiring authorizations and due monitoring'
+);
+
+-- 13. Phase 5: Structured Surveyor Qualification Matrix (decoupled from Flag Administration).
+select is(
+  (select count(*)::int from qual.matrix_row where active),
+  32,
+  'qualification matrix seeds all 32 rows (9 class + 5 class modules + 18 statutory)'
+);
+
+select is(
+  (select count(*)::int from qual.matrix_cell_rule where not is_applicable),
+  11,
+  'qualification matrix seeds exact 11 IMO HSSC N/A cells'
+);
+
+-- N/A cell trigger blocks granting slashed statutory cells (e.g. TON:ANNUAL, LL:INTERMEDIATE, SR:ANNUAL)
+select throws_ok(
+  $$select api.staff_matrix_save(
+      'a6000000-0000-0000-0000-000000000001',
+      '[{"row_code":"TON","col_code":"ANNUAL","level":"Q"}]'::jsonb,
+      'Invalid N/A cell grant attempt'
+    )$$,
+  '22023', 'matrix_cell_not_applicable: TON:ANNUAL',
+  'N/A statutory cell (TON:ANNUAL) is rejected by DB trigger'
+);
+
+-- Four-eyes prevents HR from modifying own matrix
+select throws_ok(
+  $$select api.staff_matrix_save(
+      'a6000000-0000-0000-0000-000000000005',
+      '[{"row_code":"BULK","col_code":"FIS_ANNUAL","level":"Q"}]'::jsonb,
+      'Self-grant attempt'
+    )$$,
+  '42501', 'four_eyes_violation: cannot modify own qualification matrix',
+  'four-eyes blocks self-editing qualification matrix'
+);
+
+-- Bulk save grants Class, Class Module, and Statutory cells in one audited transaction
+select is(
+  (api.staff_matrix_save(
+    'a6000000-0000-0000-0000-000000000001',
+    '[
+      {"row_code":"BULK","col_code":"FIS_ANNUAL","level":"L"},
+      {"row_code":"DD","col_code":"MODULE","level":"Q"},
+      {"row_code":"SC","col_code":"ANNUAL","level":"Q"},
+      {"row_code":"TON","col_code":"INITIAL","level":"T"}
+    ]'::jsonb,
+    'Initial surveyor matrix authorization',
+    'training_and_practical',
+    'Verified against RO Code dossier'
+  )->>'updated_count')::int,
+  4,
+  'bulk matrix save grants 4 valid cells across all 3 grids'
+);
+
+-- Revoking a cell via level=null closes active entry cleanly
+select is(
+  (api.staff_matrix_save(
+    'a6000000-0000-0000-0000-000000000001',
+    '[{"row_code":"TON","col_code":"INITIAL","level":null}]'::jsonb,
+    'Clearing trainee cell'
+  )->>'revoked_count')::int,
+  1,
+  'bulk matrix save revokes active cell when level is null'
+);
+
+-- Dossier and staff_matrix_get expose active matrix entries
+select is(
+  jsonb_array_length(api.staff_competency_dossier('a6000000-0000-0000-0000-000000000001')->'matrix'->'entries'),
+  3,
+  'competency dossier includes active qualification matrix entries'
+);
+
+select is(
+  jsonb_array_length(api.staff_matrix_get('a6000000-0000-0000-0000-000000000001')->'entries'),
+  3,
+  'staff_matrix_get returns active qualification matrix entries without SQL aggregate error'
+);
+
+-- Compliance can extend matrix rows without migrations and cell rules auto-populate
+set role int_compliance;
+select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000004', 'role', 'int_compliance')::text, true);
+select is(
+  api.qual_matrix_row_upsert(
+    'ISM', 'statutory', 'ISM', 'International Safety Management Code', 190,
+    '{}', '{}', 'SMC', '{}', 36, true, 'Add ISM statutory audit row'
+  ),
+  'ISM',
+  'compliance can add extensible matrix row without migrations'
+);
+
+select is(
+  (select count(*)::int from qual.matrix_cell_rule where row_code = 'ISM'),
+  4,
+  'extensible matrix row auto-populates cell rules for all section columns'
 );
 
 reset role;

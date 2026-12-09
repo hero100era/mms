@@ -1,3 +1,4 @@
+import type { StaffMatrixSaveResult } from '@mms/pgrst-client'
 import { createController } from 'remix/router'
 import { getCsrfToken } from 'remix/middleware/csrf'
 import { redirect } from 'remix/response/redirect'
@@ -52,6 +53,7 @@ export default createController(routes.admin.qualifications, {
       let message = url.searchParams.get('message') ?? undefined
       let checkUserId = parseUuidOrNull(url.searchParams.get('check_user_id'))
       let checkQual = url.searchParams.get('check_qual')?.trim() || null
+      let requestedMatrixUserId = parseUuidOrNull(url.searchParams.get('matrix_user_id'))
       let client = getPgrst(context)
       let [data, readiness] = await Promise.all([
         loadQualificationsData(context),
@@ -62,6 +64,15 @@ export default createController(routes.admin.qualifications, {
             }).catch(() => null)
           : Promise.resolve(null),
       ])
+
+      let defaultMatrixUser =
+        data.staffDirectory.find((u) => u.id === requestedMatrixUserId) ??
+        data.staffDirectory.find((u) => u.id !== auth.userId) ??
+        data.staffDirectory[0] ??
+        null
+      let staffMatrix = defaultMatrixUser
+        ? await client.rpc('staff_matrix_get', { p_user_id: defaultMatrixUser.id }).catch(() => null)
+        : null
 
       return render(
         context,
@@ -74,6 +85,7 @@ export default createController(routes.admin.qualifications, {
           catalog={data.catalog}
           staffDirectory={data.staffDirectory}
           readiness={readiness ?? undefined}
+          staffMatrix={staffMatrix ?? undefined}
           message={message}
         />,
       )
@@ -337,6 +349,131 @@ export default createController(routes.admin.qualifications, {
             catalog={data.catalog}
             staffDirectory={data.staffDirectory}
             error={safeActionError(error, 'Failed to enqueue expiry reminders')}
+          />,
+          { status: actionStatusFor(error) },
+        )
+      }
+    },
+    async saveMatrix(context) {
+      let auth = requireRole(context, QUAL_ADMIN_ROLES)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let targetUserId = validateUuid(optionalText(form, 'user_id') ?? '', 'user_id')
+        let reason = validateReason(optionalText(form, 'reason') ?? '')
+        let basisType = optionalText(form, 'basis_type') ?? 'training_and_practical'
+        let evidenceNote = optionalText(form, 'evidence_note')
+
+        let current = await client.rpc('staff_matrix_get', { p_user_id: targetUserId })
+        let currentMap = new Map<string, string>()
+        for (let entry of current.entries) {
+          currentMap.set(`${entry.row_code}:${entry.col_code}`, entry.level)
+        }
+
+        let changes: Array<{ row_code: string; col_code: string; level: 'T' | 'Q' | 'L' | null }> = []
+        for (let [key, value] of form.entries()) {
+          if (!key.startsWith('cell__') || typeof value !== 'string') continue
+          let rest = key.slice('cell__'.length)
+          let sep = rest.indexOf('__')
+          if (sep <= 0) continue
+          let rowCode = rest.slice(0, sep)
+          let colCode = rest.slice(sep + 2)
+          let nextLevel = value.trim() === '' ? null : (value.trim() as 'T' | 'Q' | 'L')
+          let prevLevel = currentMap.get(`${rowCode}:${colCode}`) ?? null
+          if (nextLevel !== prevLevel) {
+            changes.push({ row_code: rowCode, col_code: colCode, level: nextLevel })
+          }
+        }
+
+        if (changes.length === 0) {
+          return redirect(
+            `${routes.admin.qualifications.index.href()}?matrix_user_id=${encodeURIComponent(targetUserId)}&message=${encodeURIComponent('No qualification matrix changes to save.')}`,
+          )
+        }
+
+        let res = await client.rpc<StaffMatrixSaveResult>('staff_matrix_save', {
+          p_user_id: targetUserId,
+          p_changes: changes,
+          p_reason: reason,
+          p_basis_type: basisType,
+          p_evidence_note: evidenceNote,
+        })
+
+        let msg = `Qualification matrix saved (${res.updated_count} updated, ${res.revoked_count} cleared).`
+        return redirect(
+          `${routes.admin.qualifications.index.href()}?matrix_user_id=${encodeURIComponent(targetUserId)}&message=${encodeURIComponent(msg)}`,
+        )
+      } catch (error: unknown) {
+        let protocolResponse = mutationProtocolResponse(context, error, {
+          privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
+        })
+        if (protocolResponse) return protocolResponse
+        let data = await loadQualificationsData(context)
+        let targetUserId = parseUuidOrNull(optionalText(form, 'user_id'))
+        let staffMatrix = targetUserId
+          ? await client.rpc('staff_matrix_get', { p_user_id: targetUserId }).catch(() => null)
+          : null
+        return render(
+          context,
+          <AdminQualificationsPage
+            csrf={getCsrfToken(context)}
+            role={auth.activeRole}
+            userId={auth.userId}
+            staffQualifications={data.staffQualifications}
+            flagAuthorizations={data.flagAuthorizations}
+            catalog={data.catalog}
+            staffDirectory={data.staffDirectory}
+            staffMatrix={staffMatrix ?? undefined}
+            error={safeActionError(error, 'Failed to save qualification matrix')}
+          />,
+          { status: actionStatusFor(error) },
+        )
+      }
+    },
+
+    async upsertMatrixRow(context) {
+      let auth = requireRole(context, ['int_compliance'] as const)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let code = ensureText(form.get('code'), 'code').toUpperCase()
+        let section = ensureText(form.get('section'), 'section') as 'class' | 'class_module' | 'statutory'
+        let label = ensureText(form.get('label'), 'label')
+        let description = optionalText(form, 'description')
+        let certCode = optionalText(form, 'certificate_type_code')?.toUpperCase() || null
+        let reason = validateReason(optionalText(form, 'reason') ?? '')
+
+        await client.rpc('qual_matrix_row_upsert', {
+          p_code: code,
+          p_section: section,
+          p_label: label,
+          p_description: description,
+          p_certificate_type_code: certCode,
+          p_reason: reason,
+        })
+
+        return redirect(
+          `${routes.admin.qualifications.index.href()}?message=${encodeURIComponent(`Matrix row ${code} saved.`)}`,
+        )
+      } catch (error: unknown) {
+        let protocolResponse = mutationProtocolResponse(context, error, {
+          privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
+        })
+        if (protocolResponse) return protocolResponse
+        let data = await loadQualificationsData(context)
+        return render(
+          context,
+          <AdminQualificationsPage
+            csrf={getCsrfToken(context)}
+            role={auth.activeRole}
+            userId={auth.userId}
+            staffQualifications={data.staffQualifications}
+            flagAuthorizations={data.flagAuthorizations}
+            catalog={data.catalog}
+            staffDirectory={data.staffDirectory}
+            error={safeActionError(error, 'Failed to save matrix row')}
           />,
           { status: actionStatusFor(error) },
         )

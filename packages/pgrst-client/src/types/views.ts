@@ -977,6 +977,9 @@ export interface ApiViews {
   practical_training_logs: PracticalTrainingLogRow
   activity_monitoring_records: ActivityMonitoringRecordRow
   flag_authorizations: FlagAuthorizationRow
+  qual_matrix_rows: QualMatrixRow
+  qual_matrix_columns: QualMatrixColumn
+  qual_matrix_cell_rules: QualMatrixCellRule
   jobs: JobRow
 }
 
@@ -1143,6 +1146,7 @@ export interface StaffCompetencyDossier {
     findings_summary: string
     corrective_action: string | null
   }>
+  matrix?: StaffMatrixGridData
 }
 
 export interface QualExpiryReminderResult {
@@ -1152,6 +1156,7 @@ export interface QualExpiryReminderResult {
   total_items: number
   expiring_qualifications_count: number
   expiring_flags_count: number
+  expiring_matrix_count?: number
   due_monitoring_count: number
 }
 
@@ -1175,6 +1180,9 @@ export interface JobAssignableStaffRow {
   monitoring_status?: 'current' | 'due_soon' | 'overdue' | 'unsatisfactory' | 'none'
   next_monitoring_due?: string | null
   flag_codes?: string[]
+  matrix_match_status?: 'matched' | 'partial' | 'missing' | 'not_applicable'
+  matrix_matched_cells?: string[]
+  matrix_missing_cells?: string[]
 }
 
 export interface SurveyLineRow {
@@ -1193,4 +1201,91 @@ export interface SurveyLineRow {
   created_at: string
   updated_at: string
   row_version: number
+}
+
+export type QualMatrixSection = 'class' | 'class_module' | 'statutory'
+export type QualMatrixLevel = 'T' | 'Q' | 'L'
+export type QualMatrixBasisType =
+  | 'training_and_practical'
+  | 'grandfathered'
+  | 'prior_ro_transfer'
+  | 'compliance_override'
+
+export interface QualMatrixRow {
+  code: string
+  section: QualMatrixSection
+  label: string
+  description: string | null
+  sort_order: number
+  vessel_type_iacs_codes?: string[]
+  vessel_type_mms_codes?: string[]
+  certificate_type_code: string | null
+  survey_catalog_codes?: string[]
+  reverification_months: number | null
+  active?: boolean
+}
+
+export interface QualMatrixColumn {
+  section: QualMatrixSection
+  code: string
+  group_label: string | null
+  label: string
+  survey_audit_type_codes?: string[]
+  sort_order: number
+}
+
+export interface QualMatrixCellRule {
+  row_code: string
+  section: QualMatrixSection
+  col_code: string
+  is_applicable: boolean
+  min_practical_count: number
+  note: string | null
+}
+
+export interface StaffMatrixEntry {
+  id: string
+  row_code: string
+  col_code: string
+  level: QualMatrixLevel
+  status: 'active' | 'suspended' | 'revoked'
+  valid_from: string | null
+  valid_until: string | null
+  basis_type: QualMatrixBasisType
+  evidence_note: string | null
+  granted_by_name: string | null
+  grant_reason: string
+}
+
+export interface StaffMatrixGridData {
+  rows: QualMatrixRow[]
+  columns: QualMatrixColumn[]
+  cellRules: QualMatrixCellRule[]
+  entries: StaffMatrixEntry[]
+  practicalCounts?: Array<{
+    row_code: string
+    col_code: string | null
+    signed_off_count: number
+  }>
+}
+
+export interface StaffMatrixPayload extends StaffMatrixGridData {
+  staff: {
+    id: string
+    display_name: string
+    email: string | null
+    status: string
+  }
+}
+
+export interface StaffMatrixSaveChange {
+  row_code: string
+  col_code: string
+  level: QualMatrixLevel | null
+  valid_until?: string | null
+}
+
+export interface StaffMatrixSaveResult {
+  updated_count: number
+  revoked_count: number
 }

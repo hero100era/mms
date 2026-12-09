@@ -305,6 +305,8 @@ create table qual.practical_training_log (
   job_id uuid not null,
   survey_line_id uuid,
   qualification_code text not null,
+  matrix_row_code text,
+  matrix_col_code text,
   trainee_user_id uuid not null,
   mentor_user_id uuid not null,
   activity_date date not null,
@@ -499,5 +501,228 @@ grant select on qual.activity_monitoring_record to
   int_compliance, int_hr, int_finance, int_sysadmin;
 
 grant select on qual.flag_authorization to
+  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_finance, int_sysadmin;
+
+-- ---------------------------------------------------------------------------
+-- Phase 5: Structured Surveyor Qualification Matrix (Class / Class Modules / Statutory)
+-- Strictly flag-agnostic; composes cleanly with a future Flag Administration module.
+-- ---------------------------------------------------------------------------
+
+create table qual.matrix_row (
+  code text not null,
+  section text not null,
+  label text not null,
+  description text,
+  sort_order integer not null default 100,
+  vessel_type_iacs_codes text[] not null default '{}',
+  vessel_type_mms_codes text[] not null default '{}',
+  certificate_type_code text,
+  survey_catalog_codes text[] not null default '{}',
+  reverification_months integer,
+  active boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  created_by uuid,
+  updated_by uuid,
+  row_version int not null default 1,
+  constraint matrix_row_pk primary key (code),
+  constraint matrix_row_code_ck check (code ~ '^[A-Z0-9][A-Z0-9_-]{0,31}$'),
+  constraint matrix_row_section_ck check (section in ('class', 'class_module', 'statutory')),
+  constraint matrix_row_label_ck check (length(trim(label)) >= 1),
+  constraint matrix_row_cert_fk foreign key (certificate_type_code) references core.certificate_type (code),
+  constraint matrix_row_reverification_ck check (reverification_months is null or reverification_months > 0),
+  constraint matrix_row_created_by_fk foreign key (created_by) references iam.app_user (id),
+  constraint matrix_row_updated_by_fk foreign key (updated_by) references iam.app_user (id)
+);
+create index matrix_row_section_ix on qual.matrix_row (section, sort_order, code);
+create index matrix_row_cert_ix on qual.matrix_row (certificate_type_code) where certificate_type_code is not null;
+
+create table qual.matrix_column (
+  section text not null,
+  code text not null,
+  group_label text,
+  label text not null,
+  survey_audit_type_codes text[] not null default '{}',
+  sort_order integer not null default 100,
+  constraint matrix_column_pk primary key (section, code),
+  constraint matrix_column_section_ck check (section in ('class', 'class_module', 'statutory')),
+  constraint matrix_column_code_ck check (code ~ '^[A-Z0-9][A-Z0-9_-]{0,31}$'),
+  constraint matrix_column_label_ck check (length(trim(label)) >= 1)
+);
+create index matrix_column_section_ix on qual.matrix_column (section, sort_order, code);
+
+create table qual.matrix_cell_rule (
+  row_code text not null,
+  section text not null,
+  col_code text not null,
+  is_applicable boolean not null default true,
+  min_practical_count integer not null default 0,
+  note text,
+  constraint matrix_cell_rule_pk primary key (row_code, col_code),
+  constraint matrix_cell_rule_row_fk foreign key (row_code) references qual.matrix_row (code) on delete cascade,
+  constraint matrix_cell_rule_col_fk foreign key (section, col_code) references qual.matrix_column (section, code) on delete cascade,
+  constraint matrix_cell_rule_practical_ck check (min_practical_count >= 0)
+);
+create index matrix_cell_rule_section_ix on qual.matrix_cell_rule (section, row_code, col_code);
+
+alter table qual.practical_training_log
+  add constraint practical_training_log_matrix_row_fk
+    foreign key (matrix_row_code) references qual.matrix_row (code);
+
+create table qual.staff_matrix_entry (
+  id uuid not null default uuidv7(),
+  user_id uuid not null,
+  row_code text not null,
+  col_code text not null,
+  level text not null,
+  status text not null default 'active',
+  valid tstzrange not null default tstzrange(now(), null),
+  basis_type text not null default 'training_and_practical',
+  evidence_note text,
+  granted_by uuid not null,
+  grant_reason text not null,
+  revoked_at timestamptz,
+  revoked_by uuid,
+  revoke_reason text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  created_by uuid,
+  updated_by uuid,
+  row_version int not null default 1,
+  constraint staff_matrix_entry_pk primary key (id),
+  constraint staff_matrix_entry_user_fk foreign key (user_id) references iam.app_user (id),
+  constraint staff_matrix_entry_row_fk foreign key (row_code) references qual.matrix_row (code),
+  constraint staff_matrix_entry_granted_by_fk foreign key (granted_by) references iam.app_user (id),
+  constraint staff_matrix_entry_revoked_by_fk foreign key (revoked_by) references iam.app_user (id),
+  constraint staff_matrix_entry_created_by_fk foreign key (created_by) references iam.app_user (id),
+  constraint staff_matrix_entry_updated_by_fk foreign key (updated_by) references iam.app_user (id),
+  constraint staff_matrix_entry_level_ck check (level in ('T', 'Q', 'L')),
+  constraint staff_matrix_entry_status_ck check (status in ('active', 'suspended', 'revoked')),
+  constraint staff_matrix_entry_basis_ck check (
+    basis_type in ('training_and_practical', 'grandfathered', 'prior_ro_transfer', 'compliance_override')
+  ),
+  constraint staff_matrix_entry_granted_by_ck check (granted_by <> user_id),
+  constraint staff_matrix_entry_grant_reason_ck check (length(trim(grant_reason)) >= 3),
+  constraint staff_matrix_entry_revoked_by_ck check (revoked_by is null or revoked_by <> user_id),
+  constraint staff_matrix_entry_revoke_reason_ck check (revoke_reason is null or length(trim(revoke_reason)) >= 3),
+  constraint staff_matrix_entry_revocation_ck check (
+    (revoked_at is null) = (revoked_by is null)
+    and (revoked_at is null) = (revoke_reason is null)
+  ),
+  constraint staff_matrix_entry_valid_bounds_ck check (
+    isempty(valid) or (lower_inc(valid) and not upper_inc(valid))
+  ),
+  constraint staff_matrix_entry_ex exclude using gist (
+    user_id with =, row_code with =, col_code with =, valid with &&
+  ) where (revoked_at is null)
+);
+create index staff_matrix_entry_user_ix on qual.staff_matrix_entry (user_id, status);
+create index staff_matrix_entry_cell_ix on qual.staff_matrix_entry (row_code, col_code);
+
+create function qual.staff_matrix_entry_validate_cell()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_row_section text;
+  v_is_applicable boolean;
+begin
+  select r.section into v_row_section
+    from qual.matrix_row r
+   where r.code = new.row_code;
+
+  if not found then
+    raise exception 'matrix_row_not_found: %', new.row_code using errcode = 'P0002';
+  end if;
+
+  if not exists (
+    select 1 from qual.matrix_column c
+     where c.section = v_row_section and c.code = new.col_code
+  ) then
+    raise exception 'matrix_column_not_found: %:%', v_row_section, new.col_code using errcode = '22023';
+  end if;
+
+  select cr.is_applicable into v_is_applicable
+    from qual.matrix_cell_rule cr
+   where cr.row_code = new.row_code and cr.col_code = new.col_code;
+
+  if found and not v_is_applicable then
+    raise exception 'matrix_cell_not_applicable: %:%', new.row_code, new.col_code using errcode = '22023';
+  end if;
+
+  return new;
+end;
+$$;
+
+revoke all on function qual.staff_matrix_entry_validate_cell() from public;
+
+create trigger staff_matrix_entry_validate_cell_tg
+  before insert or update of row_code, col_code on qual.staff_matrix_entry
+  for each row execute function qual.staff_matrix_entry_validate_cell();
+
+create trigger matrix_row_stamp
+  before insert or update on qual.matrix_row
+  for each row execute function private.stamp();
+
+create trigger matrix_row_audit_capture
+  after insert or update or delete on qual.matrix_row
+  for each row execute function private.audit_capture();
+
+create trigger staff_matrix_entry_stamp
+  before insert or update on qual.staff_matrix_entry
+  for each row execute function private.stamp();
+
+create trigger staff_matrix_entry_audit_capture
+  after insert or update or delete on qual.staff_matrix_entry
+  for each row execute function private.audit_capture();
+
+alter table qual.matrix_row enable row level security;
+alter table qual.matrix_column enable row level security;
+alter table qual.matrix_cell_rule enable row level security;
+alter table qual.staff_matrix_entry enable row level security;
+
+create policy matrix_row_read on qual.matrix_row
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_hr, int_finance, int_sysadmin
+  using (true);
+
+create policy matrix_column_read on qual.matrix_column
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_hr, int_finance, int_sysadmin
+  using (true);
+
+create policy matrix_cell_rule_read on qual.matrix_cell_rule
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_hr, int_finance, int_sysadmin
+  using (true);
+
+create policy staff_matrix_entry_self_read on qual.staff_matrix_entry
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_hr, int_finance, int_sysadmin
+  using (user_id = private.uid());
+
+create policy staff_matrix_entry_report_read on qual.staff_matrix_entry
+  for select to int_manager
+  using (user_id in (select private.my_reports()));
+
+create policy staff_matrix_entry_admin_read on qual.staff_matrix_entry
+  for select to int_hr, int_compliance, int_sysadmin
+  using (true);
+
+grant select on qual.matrix_row to
+  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_finance, int_sysadmin;
+
+grant select on qual.matrix_column to
+  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_finance, int_sysadmin;
+
+grant select on qual.matrix_cell_rule to
+  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_finance, int_sysadmin;
+
+grant select on qual.staff_matrix_entry to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_finance, int_sysadmin;
