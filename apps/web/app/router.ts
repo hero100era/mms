@@ -17,6 +17,8 @@ import adminController from './actions/admin/controller.tsx'
 import adminProposalsController from './actions/admin/proposals/controller.tsx'
 import adminExternalUsersController from './actions/admin/external-users/controller.tsx'
 import adminOrganizationsController from './actions/admin/organizations/controller.tsx'
+import adminOrgUnitsController from './actions/admin/org-units/controller.tsx'
+import orgChartController from './actions/org-chart/controller.tsx'
 import companyController from './actions/company/controller.tsx'
 import uploadsController from './actions/uploads/controller.tsx'
 import requestsController from './actions/requests/controller.tsx'
@@ -163,6 +165,8 @@ router.map(routes.admin, adminController)
 router.map(routes.admin.proposals, adminProposalsController)
 router.map(routes.admin.externalUsers, adminExternalUsersController)
 router.map(routes.admin.organizations, adminOrganizationsController)
+router.map(routes.admin.orgUnits, adminOrgUnitsController)
+router.map(routes.orgChart, orgChartController)
 router.map(routes.company, companyController)
 router.map(routes.uploads, uploadsController)
 router.map(routes.requests, requestsController)

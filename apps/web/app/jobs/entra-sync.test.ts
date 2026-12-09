@@ -1004,5 +1004,120 @@ describe('Card H-04: Entra Deprovisioning Sync Worker', () => {
     assert.equal(String(pos.rows[0].count), '0')
   })
 
+  it('Flow 20: DefaultEntraDirectoryClient requests $expand=manager and returns managerObjectId', async () => {
+    let origClientId = process.env.MMS_ENTRA_CLIENT_ID
+    let origSecret = process.env.MMS_ENTRA_CLIENT_SECRET
+    process.env.MMS_ENTRA_CLIENT_ID = 'test-client'
+    process.env.MMS_ENTRA_CLIENT_SECRET = 'test-secret'
+
+    let capturedUserUrl = ''
+    let roleGuid = '99999999-9999-9999-9999-999999999430'
+    let managerOid = 'eeeeeeee-0000-0000-0000-000000000999'
+    let origFetch = globalThis.fetch
+    globalThis.fetch = async (input: RequestInfo | URL) => {
+      let urlStr = String(input)
+      if (urlStr.includes('/oauth2/v2.0/token')) {
+        return new Response(JSON.stringify({ access_token: 'mock-token', expires_in: 3600 }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      if (urlStr.includes('/servicePrincipals')) {
+        return new Response(JSON.stringify({
+          value: [{ id: 'sp-mgr', appRoles: [{ id: roleGuid, value: 'MMS.User' }] }],
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }
+      if (urlStr.includes('/appRoleAssignments')) {
+        return new Response(JSON.stringify({
+          value: [{ resourceId: 'sp-mgr', appRoleId: roleGuid }],
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }
+      if (urlStr.includes('/users/')) {
+        capturedUserUrl = urlStr
+        return new Response(JSON.stringify({
+          id: user1Oid,
+          accountEnabled: true,
+          deletedDateTime: null,
+          userPrincipalName: 'staff@mms.example.com',
+          jobTitle: 'senior_surveyors',
+          officeLocation: 'SHA',
+          manager: { id: managerOid, displayName: 'Regional Manager' },
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }
+      return new Response('Not Found', { status: 404 })
+    }
+
+    try {
+      let client = new DefaultEntraDirectoryClient()
+      let st = await client.getUserStatus(testTenantId, user1Oid)
+      assert.ok(capturedUserUrl.includes('$expand=manager($select=id,displayName)'))
+      assert.equal(st.managerObjectId, managerOid)
+      assert.equal(st.managerDisplayName, 'Regional Manager')
+    } finally {
+      globalThis.fetch = origFetch
+      process.env.MMS_ENTRA_CLIENT_ID = origClientId
+      process.env.MMS_ENTRA_CLIENT_SECRET = origSecret
+    }
+  })
+
+  it('Flow 21: stages transfer_drift proposal with resolved line_manager_id when Entra office or manager drifts', async () => {
+    let unitRes = await adminPool.query<{ id: string }>(`select id from core.org_unit where code = 'SHA' limit 1`)
+    let shaId = unitRes.rows[0]!.id
+
+    await adminPool.query(`
+      insert into iam.app_user (id, kind, display_name, email, entra_tenant_id, entra_object_id, status) values
+        ($1, 'internal', 'Drift Manager', 'drift.mgr@mms.example.com', $3, $4, 'active'),
+        ($2, 'internal', 'Drift Staff', 'drift.staff@mms.example.com', $3, $5, 'active')
+    `, [user1Id, user2Id, testTenantId, user1Oid, user2Oid])
+
+    await adminPool.query(`
+      insert into iam.staff_position (user_id, unit_id, job_title_code, job_family, valid, reason, set_by)
+      values ($1, $2, 'surveyors', 'survey', tstzrange(now() - interval '10 days', null), 'initial', $3)
+    `, [user2Id, shaId, user1Id])
+
+    mockDirectory.setUserStatus(testTenantId, user1Oid, {
+      exists: true,
+      accountEnabled: true,
+      hasMmsUserRole: true,
+      deleted: false,
+    })
+    mockDirectory.setUserStatus(testTenantId, user2Oid, {
+      exists: true,
+      accountEnabled: true,
+      hasMmsUserRole: true,
+      deleted: false,
+      jobTitle: 'senior_surveyors',
+      officeLocation: 'NGB',
+      managerObjectId: user1Oid,
+      managerDisplayName: 'Drift Manager',
+    })
+
+    let result = await runEntraDeprovisionSync()
+    assert.ok(result.driftProposalsStaged.includes(user2Id), 'drift proposal staged for active staff')
+
+    let propRes = await adminPool.query<{
+      proposal_kind: string
+      job_title_code: string | null
+      line_manager_id: string | null
+      entra_manager_oid: string | null
+      status: string
+    }>(`select proposal_kind, job_title_code, line_manager_id, entra_manager_oid, status
+          from iam.position_proposal where user_id = $1`, [user2Id])
+    assert.equal(propRes.rows.length, 1)
+    assert.equal(propRes.rows[0]!.proposal_kind, 'transfer_drift')
+    assert.equal(propRes.rows[0]!.job_title_code, 'senior_surveyors')
+    assert.equal(propRes.rows[0]!.line_manager_id, user1Id)
+    assert.equal(propRes.rows[0]!.entra_manager_oid, user1Oid)
+    assert.equal(propRes.rows[0]!.status, 'pending')
+
+    // Active position must remain untouched until HR confirms
+    let curPos = await adminPool.query<{ job_title_code: string; line_manager_id: string | null }>(
+      `select job_title_code, line_manager_id from iam.staff_position where user_id = $1 and upper_inf(valid)`,
+      [user2Id],
+    )
+    assert.equal(curPos.rows[0]!.job_title_code, 'surveyors')
+    assert.equal(curPos.rows[0]!.line_manager_id, null)
+  })
+
 })
 

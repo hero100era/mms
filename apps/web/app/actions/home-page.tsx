@@ -69,12 +69,15 @@ const ROLE_NAV: Record<string, NavItem[]> = {
     { href: routes.session.profile.href(), label: 'Profile', description: 'Personal contacts, sign-in methods and sessions' },
   ],
   int_viewer: [
+    { href: routes.orgChart.index.href(), label: 'Org chart', description: 'Internal staff reporting lines and unit directory' },
     { href: routes.ships.index.href(), label: 'Fleet vessels', description: 'Read-only vessel register and particulars' },
     { href: routes.requests.index.href(), label: 'Survey requests', description: 'Read-only view of requests' },
     { href: routes.triage.queue.href(), label: 'Triage queue', description: 'Station triage worklist' },
     { href: routes.session.profile.href(), label: 'Profile', description: 'Sign-in methods and sessions' },
   ],
   int_coordinator: [
+    { href: routes.admin.orgUnits.index.href(), label: 'Organization units', description: 'View and administer org units in scope' },
+    { href: routes.orgChart.index.href(), label: 'Org chart', description: 'Internal staff reporting lines and unit directory' },
     { href: routes.ships.index.href(), label: 'Fleet vessels', description: 'Vessel register and particulars' },
     { href: routes.ships.new.href(), label: 'Register ship', description: 'Register a new vessel in the fleet database' },
     { href: routes.requests.index.href(), label: 'Survey requests', description: 'Requests in your scope' },
@@ -86,6 +89,8 @@ const ROLE_NAV: Record<string, NavItem[]> = {
     { href: routes.session.profile.href(), label: 'Profile', description: 'Sign-in methods and sessions' },
   ],
   int_manager: [
+    { href: routes.admin.orgUnits.index.href(), label: 'Organization units', description: 'Manage regional org units and stations' },
+    { href: routes.orgChart.index.href(), label: 'Org chart', description: 'Internal staff reporting lines and unit directory' },
     { href: routes.ships.index.href(), label: 'Fleet vessels', description: 'Vessel register and particulars' },
     { href: routes.ships.new.href(), label: 'Register ship', description: 'Register a new vessel in the fleet database' },
     { href: routes.requests.index.href(), label: 'Survey requests', description: 'Requests in your scope' },
@@ -114,6 +119,7 @@ const ROLE_NAV: Record<string, NavItem[]> = {
     { href: routes.session.profile.href(), label: 'Profile', description: 'Sign-in methods and sessions' },
   ],
   int_hr: [
+    { href: routes.orgChart.index.href(), label: 'Org chart', description: 'Internal staff reporting lines and unit directory' },
     { href: routes.admin.positions.href(), label: 'Positions', description: 'Staff positions and assignments' },
     { href: routes.admin.proposals.index.href(), label: 'Position proposals', description: 'Review directory-proposed positions' },
     { href: routes.ships.index.href(), label: 'Fleet vessels', description: 'Vessel register and particulars' },
@@ -122,6 +128,8 @@ const ROLE_NAV: Record<string, NavItem[]> = {
     { href: routes.session.profile.href(), label: 'Profile', description: 'Sign-in methods and sessions' },
   ],
   int_sysadmin: [
+    { href: routes.admin.orgUnits.index.href(), label: 'Organization units', description: 'Manage org-unit hierarchy, coverage and routing rules' },
+    { href: routes.orgChart.index.href(), label: 'Org chart', description: 'Internal staff reporting lines and unit directory' },
     { href: routes.admin.assignments.href(), label: 'Role assignments', description: 'Grant and revoke capability roles' },
     { href: routes.admin.proposals.index.href(), label: 'Position proposals', description: 'View directory-proposed positions' },
     { href: routes.admin.externalUsers.index.href(), label: 'External users', description: 'Create and invite external accounts' },

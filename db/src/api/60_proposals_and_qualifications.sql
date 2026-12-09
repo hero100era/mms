@@ -22,11 +22,16 @@ select p.id,
        p.decided_at,
        p.decided_by,
        p.decision_reason,
-       p.staff_position_id
+       p.staff_position_id,
+       p.line_manager_id,
+       lm.display_name as line_manager_name,
+       p.entra_manager_oid,
+       p.proposal_kind
   from iam.position_proposal p
   join iam.app_user u on u.id = p.user_id
   left join iam.job_title t on t.code = p.job_title_code
-  left join core.org_unit o on o.id = p.unit_id;
+  left join core.org_unit o on o.id = p.unit_id
+  left join iam.app_user lm on lm.id = p.line_manager_id;
 
 create function api.position_proposal_confirm(
   p_id uuid,

@@ -12,6 +12,8 @@ export interface EntraUserDirectoryStatus {
   jobTitle?: string
   department?: string
   officeLocation?: string
+  managerObjectId?: string
+  managerDisplayName?: string
 }
 
 export interface EntraDirectoryClient {
@@ -258,7 +260,7 @@ export class DefaultEntraDirectoryClient implements EntraDirectoryClient {
     }
     let token = await this.getAccessToken(tenantId)
     let encodedObjectId = encodeURIComponent(objectId)
-    let userUrl = `${this.graphBaseUrl}/users/${encodedObjectId}?$select=id,accountEnabled,deletedDateTime,userPrincipalName,jobTitle,department,officeLocation`
+    let userUrl = `${this.graphBaseUrl}/users/${encodedObjectId}?$select=id,accountEnabled,deletedDateTime,userPrincipalName,jobTitle,department,officeLocation&$expand=manager($select=id,displayName)`
 
     let userRes = await fetchWithGraphRetry(userUrl, {
       headers: {
@@ -288,7 +290,12 @@ export class DefaultEntraDirectoryClient implements EntraDirectoryClient {
       jobTitle?: string | null
       department?: string | null
       officeLocation?: string | null
+      manager?: { id?: string | null; displayName?: string | null } | null
     }
+    let rawManagerId = userData.manager?.id?.trim()
+    let managerObjectId =
+      rawManagerId && DefaultEntraDirectoryClient.UUID_RE.test(rawManagerId) ? rawManagerId : undefined
+    let managerDisplayName = userData.manager?.displayName?.trim() || undefined
 
     let isDeleted = Boolean(userData.deletedDateTime)
     let isEnabled = userData.accountEnabled !== false && !isDeleted
@@ -303,6 +310,8 @@ export class DefaultEntraDirectoryClient implements EntraDirectoryClient {
         jobTitle: userData.jobTitle ?? undefined,
         department: userData.department ?? undefined,
         officeLocation: userData.officeLocation ?? undefined,
+        managerObjectId,
+        managerDisplayName,
       }
     }
 
@@ -374,6 +383,8 @@ export class DefaultEntraDirectoryClient implements EntraDirectoryClient {
       jobTitle: userData.jobTitle ?? undefined,
       department: userData.department ?? undefined,
       officeLocation: userData.officeLocation ?? undefined,
+        managerObjectId,
+        managerDisplayName,
     }
   }
 }

@@ -24,6 +24,7 @@ export interface EntraSyncResult {
   usersDeprovisioned: number
   deprovisionedUserIds: string[]
   proposalsStaged: string[]
+  driftProposalsStaged: string[]
   details: Record<string, unknown>
   errorMessage?: string
 }
@@ -55,6 +56,7 @@ export async function runEntraDeprovisionSync(options?: EntraSyncOptions): Promi
   let deprovisionedUserIds: string[] = []
   let deprovisionDetails: Record<string, unknown> = {}
   let proposalsStaged: string[] = []
+  let driftProposalsStaged: string[] = []
   let userErrors: Record<string, string> = {}
   let recorded = false
 
@@ -68,7 +70,10 @@ export async function runEntraDeprovisionSync(options?: EntraSyncOptions): Promi
       email: string
       status: string
       has_position: boolean
-    }>('select user_id, entra_tenant_id, entra_object_id, display_name, email, status, has_position from private.entra_sync_list_staff()')
+      current_job_title_code: string | null
+      current_unit_code: string | null
+      current_line_manager_entra_oid: string | null
+    }>('select user_id, entra_tenant_id, entra_object_id, display_name, email, status, has_position, current_job_title_code, current_unit_code, current_line_manager_entra_oid from private.entra_sync_list_staff()')
 
     let staffUsers = staffRes.rows
     usersChecked = staffUsers.length
@@ -138,13 +143,36 @@ export async function runEntraDeprovisionSync(options?: EntraSyncOptions): Promi
         continue
       }
 
-      // Card H-13: a staff member with no position and directory attributes that look
-      // like a title or an office is staged for HR review. This stages a proposal, never
-      // a position: the sync has no authority to place anyone, and HR decides.
-      if (!user.has_position && (status.jobTitle || status.officeLocation)) {
+      // Card H-13 + ADR-0035: stage either an initial position proposal (no active position)
+      // or a transfer_drift proposal when an active staff member's Entra office, title, or
+      // reporting manager diverges from their active iam.staff_position. Sync stages proposals
+      // only — HR always decides.
+      let norm = (v?: string | null) => (v ?? '').trim().toLowerCase()
+      let driftFields: string[] = []
+      if (user.has_position) {
+        if (status.officeLocation && norm(status.officeLocation) !== norm(user.current_unit_code)) {
+          driftFields.push('officeLocation')
+        }
+        if (status.jobTitle && norm(status.jobTitle) !== norm(user.current_job_title_code)) {
+          driftFields.push('jobTitle')
+        }
+        if (
+          status.managerObjectId &&
+          norm(status.managerObjectId) !== norm(user.current_line_manager_entra_oid)
+        ) {
+          driftFields.push('manager')
+        }
+      }
+
+      let shouldStageInitial =
+        !user.has_position && Boolean(status.jobTitle || status.officeLocation || status.managerObjectId)
+      let shouldStageDrift = user.has_position && driftFields.length > 0
+
+      if (shouldStageInitial || shouldStageDrift) {
+        let proposalKind = shouldStageDrift ? 'transfer_drift' : 'initial'
         try {
           await pool.query(
-            'select private.position_proposal_record($1, $2, $3, $4, $5) as proposal_id',
+            'select private.position_proposal_record($1, $2, $3, $4, $5, null, $6, $7) as proposal_id',
             [
               user.user_id,
               status.jobTitle ?? null,
@@ -152,14 +180,23 @@ export async function runEntraDeprovisionSync(options?: EntraSyncOptions): Promi
               status.officeLocation ?? null,
               JSON.stringify({
                 source: 'entra',
+                proposalKind,
+                ...(driftFields.length > 0 ? { driftFields } : {}),
                 userPrincipalName: status.userPrincipalName ?? null,
                 jobTitle: status.jobTitle ?? null,
                 department: status.department ?? null,
                 officeLocation: status.officeLocation ?? null,
+                managerObjectId: status.managerObjectId ?? null,
+                managerDisplayName: status.managerDisplayName ?? null,
               }),
+              status.managerObjectId ?? null,
+              proposalKind,
             ],
           )
           proposalsStaged.push(user.user_id)
+          if (shouldStageDrift) {
+            driftProposalsStaged.push(user.user_id)
+          }
         } catch (proposalErr) {
           // A proposal failure is recorded against the user but must not stop the
           // deprovisioning pass: losing an account revocation to a staging problem
@@ -188,6 +225,7 @@ export async function runEntraDeprovisionSync(options?: EntraSyncOptions): Promi
       ...deprovisionDetails,
       ...(hasErrors ? { errors: userErrors } : {}),
       ...(proposalsStaged.length > 0 ? { proposalsStaged } : {}),
+      ...(driftProposalsStaged.length > 0 ? { driftProposalsStaged } : {}),
     }
 
     // 2. Record synchronization run in audit_trail.entra_sync_run
@@ -216,6 +254,7 @@ export async function runEntraDeprovisionSync(options?: EntraSyncOptions): Promi
       usersDeprovisioned: deprovisionedUserIds.length,
       deprovisionedUserIds,
       proposalsStaged,
+      driftProposalsStaged,
       details: deprovisionDetails,
     }
   } catch (error) {

@@ -7,7 +7,10 @@ returns table (
   display_name text,
   email text,
   status text,
-  has_position boolean
+  has_position boolean,
+  current_job_title_code text,
+  current_unit_code text,
+  current_line_manager_entra_oid uuid
 )
 language plpgsql
 security definer
@@ -20,14 +23,28 @@ begin
   end if;
 
   return query
-  select u.id, u.entra_tenant_id, u.entra_object_id, u.display_name, u.email, u.status,
-         exists (
-           select 1 from iam.staff_position sp
-            where sp.user_id = u.id
-              and not isempty(sp.valid)
-              and upper_inf(sp.valid)
-         ) as has_position
+  select u.id,
+         u.entra_tenant_id,
+         u.entra_object_id,
+         u.display_name,
+         u.email,
+         u.status,
+         (sp.id is not null) as has_position,
+         sp.job_title_code as current_job_title_code,
+         ou.code as current_unit_code,
+         lm.entra_object_id as current_line_manager_entra_oid
     from iam.app_user u
+    left join lateral (
+      select p.id, p.job_title_code, p.unit_id, p.line_manager_id
+        from iam.staff_position p
+       where p.user_id = u.id
+         and not isempty(p.valid)
+         and upper_inf(p.valid)
+       order by lower(p.valid) desc
+       limit 1
+    ) sp on true
+    left join core.org_unit ou on ou.id = sp.unit_id
+    left join iam.app_user lm on lm.id = sp.line_manager_id
    where u.kind = 'internal'
      and u.status in ('active', 'suspended')
      and u.entra_tenant_id is not null
@@ -223,7 +240,9 @@ create function private.position_proposal_record(
   p_entra_department text,
   p_entra_office text,
   p_payload jsonb default '{}'::jsonb,
-  p_proposed_by uuid default null
+  p_proposed_by uuid default null,
+  p_entra_manager_oid uuid default null,
+  p_proposal_kind text default 'initial'
 )
 returns uuid
 language plpgsql
@@ -234,11 +253,17 @@ declare
   v_user iam.app_user;
   v_title text;
   v_unit uuid;
+  v_manager_id uuid;
   v_id uuid;
   v_proposer uuid;
+  v_kind text := coalesce(nullif(btrim(p_proposal_kind), ''), 'initial');
 begin
   if not (private.is_worker_or_admin() or private.caller_role() = 'int_hr') then
     raise exception 'worker_or_admin_role_required' using errcode = '42501';
+  end if;
+
+  if v_kind not in ('initial', 'transfer_drift') then
+    raise exception 'invalid_proposal_kind' using errcode = '22023';
   end if;
 
   select * into v_user from iam.app_user
@@ -252,20 +277,34 @@ begin
   select u.id into v_unit from core.org_unit u
    where u.active and lower(u.code) = lower(btrim(coalesce(p_entra_office, ''))) limit 1;
 
+  if p_entra_manager_oid is not null and v_user.entra_tenant_id is not null then
+    select m.id into v_manager_id
+      from iam.app_user m
+     where m.kind = 'internal'
+       and m.status = 'active'
+       and m.entra_tenant_id = v_user.entra_tenant_id
+       and m.entra_object_id = p_entra_manager_oid
+       and m.id <> v_user.id
+     limit 1;
+  end if;
+
   v_proposer := case
     when private.is_worker() then coalesce(p_proposed_by, nullif(private.uid(), '00000000-0000-0000-0000-000000000001'::uuid))
     else nullif(private.uid(), '00000000-0000-0000-0000-000000000001'::uuid)
   end;
 
   insert into iam.position_proposal (
-    user_id, job_title_code, unit_id, entra_job_title, entra_department, entra_office,
-    source, source_payload, proposed_by
+    user_id, job_title_code, unit_id, line_manager_id,
+    entra_job_title, entra_department, entra_office, entra_manager_oid,
+    proposal_kind, source, source_payload, proposed_by
   )
   values (
-    v_user.id, v_title, v_unit,
+    v_user.id, v_title, v_unit, v_manager_id,
     nullif(btrim(p_entra_job_title), ''),
     nullif(btrim(p_entra_department), ''),
     nullif(btrim(p_entra_office), ''),
+    p_entra_manager_oid,
+    v_kind,
     case when private.is_worker() then 'entra' else 'hr' end,
     coalesce(p_payload, '{}'::jsonb),
     v_proposer
@@ -273,9 +312,12 @@ begin
   on conflict (user_id) where status = 'pending'
   do update set job_title_code = excluded.job_title_code,
                 unit_id = excluded.unit_id,
+                line_manager_id = excluded.line_manager_id,
                 entra_job_title = excluded.entra_job_title,
                 entra_department = excluded.entra_department,
                 entra_office = excluded.entra_office,
+                entra_manager_oid = excluded.entra_manager_oid,
+                proposal_kind = excluded.proposal_kind,
                 source_payload = excluded.source_payload,
                 proposed_by = coalesce(excluded.proposed_by, iam.position_proposal.proposed_by),
                 proposed_at = now()
@@ -283,12 +325,18 @@ begin
 
   perform private.emit_event(
     'iam.position.proposed', 'success', 'staff_user', v_user.id, v_unit,
-    'position proposed from directory attributes',
-    jsonb_build_object('proposal_id', v_id, 'job_title_guess', v_title, 'unit_guess', v_unit)
+    case when v_kind = 'transfer_drift' then 'position drift proposed from directory attributes' else 'position proposed from directory attributes' end,
+    jsonb_build_object(
+      'proposal_id', v_id,
+      'proposal_kind', v_kind,
+      'job_title_guess', v_title,
+      'unit_guess', v_unit,
+      'line_manager_guess', v_manager_id
+    )
   );
   return v_id;
 end;
 $$;
 
-revoke all on function private.position_proposal_record(uuid, text, text, text, jsonb, uuid) from public;
-grant execute on function private.position_proposal_record(uuid, text, text, text, jsonb, uuid) to worker, int_hr, int_sysadmin;
+revoke all on function private.position_proposal_record(uuid, text, text, text, jsonb, uuid, uuid, text) from public;
+grant execute on function private.position_proposal_record(uuid, text, text, text, jsonb, uuid, uuid, text) to worker, int_hr, int_sysadmin;

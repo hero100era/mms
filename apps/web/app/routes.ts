@@ -123,6 +123,20 @@ export const routes = route({
       memberRevoke: post('/admin/organizations/:id/members/revoke'),
       transferAdmin: post('/admin/organizations/:id/transfer-admin'),
     },
+    orgUnits: {
+      index: get('/admin/org-units'),
+      create: post('/admin/org-units/create'),
+      update: post('/admin/org-units/update'),
+      close: post('/admin/org-units/close'),
+      coverageSet: post('/admin/org-units/coverage/set'),
+      coverageEnd: post('/admin/org-units/coverage/end'),
+      routingSet: post('/admin/org-units/routing/set'),
+    },
+  },
+
+  // ADR-0035: Internal organization chart & reporting hierarchy.
+  orgChart: {
+    index: get('/org-chart'),
   },
 
   // External company portal (ADR-0036): company directory, contacts, and delegated org_admin management.

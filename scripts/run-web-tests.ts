@@ -67,6 +67,7 @@ const DB_PARALLEL_FILES = [
   'app/actions/survey.test.ts',
   'app/actions/ships.test.ts',
   'app/actions/jobs.test.ts',
+  'app/actions/org-management.test.ts',
   'app/actions/uploads.test.ts',
   'app/actions/r5-3-admin-controls.test.ts',
   'app/actions/r4-2-response.test.ts',
@@ -94,7 +95,6 @@ const DB_PARALLEL_FILES = [
 const SERIAL_LANES: Record<string, string[]> = {
   outbox_and_worker: [
     'app/actions/reset-logout-sessions.test.ts',
-    'app/jobs/entra-sync.test.ts',
     'app/jobs/poller.test.ts',
     'app/jobs/r7-2-outbox-leasing.test.ts',
   ],
@@ -115,6 +115,7 @@ const SERIAL_LANES: Record<string, string[]> = {
  * (no concurrent transactions advancing tx_id horizons mid-pagination).
  */
 const QUIESCENT_AUDIT_FILES = [
+  'app/jobs/entra-sync.test.ts',
   'app/audit_trail/retention.test.ts',
   'app/audit_trail/seal-readback.test.ts',
   'app/audit_trail/sealer.test.ts',

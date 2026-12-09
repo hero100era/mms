@@ -585,6 +585,10 @@ export interface PositionProposalRow {
   decided_by: string | null
   decision_reason: string | null
   staff_position_id: string | null
+  line_manager_id?: string | null
+  line_manager_name?: string | null
+  entra_manager_oid?: string | null
+  proposal_kind?: 'initial' | 'transfer_drift'
 }
 
 export interface PositionJobTitleRow {
