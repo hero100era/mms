@@ -613,6 +613,28 @@ describe('RO Code Qualifications Administration (/admin/qualifications) & Theore
       ['DD:MODULE=Q', 'IOPP:ANNUAL=Q', 'IOPP:RENEWAL=Q', 'SC:ANNUAL=Q', 'SC:RENEWAL=Q'],
     )
 
+    // PR 7 §5.5: HO Training credits a module via documented prior RO experience
+    let creditCandidate = await pool.query(
+      `select e.id
+         from qual.staff_module_enrollment e
+        where e.plan_id = $1 and e.module_code = 'TM-MOD-DD-IWS'`,
+      [planId],
+    )
+    assert.equal(creditCandidate.rows.length, 1)
+    let creditRes = await router.fetch(
+      postForm(routes.training.moduleCreditPrior.href(), trnSession, {
+        plan_id: planId,
+        enrollment_id: creditCandidate.rows[0].id,
+        exemption_reason: 'Verified 6 years dry-dock survey authorization at IACS member RO',
+      }),
+    )
+    assert.equal(creditRes.status, 302)
+    let creditedRow = await pool.query(
+      `select status, exemption_reason from qual.staff_module_enrollment where id = $1`,
+      [creditCandidate.rows[0].id],
+    )
+    assert.equal(creditedRow.rows[0].status, 'exempted_prior_ro')
+
     // Complete auto-enrolled training_plan courses (simulating verified theoretical records)
     await pool.query(
       `update qual.staff_course_enrollment
@@ -626,7 +648,8 @@ describe('RO Code Qualifications Administration (/admin/qualifications) & Theore
       `select e.id, e.module_code
          from qual.staff_module_enrollment e
          join qual.training_module m on m.code = e.module_code
-        where e.plan_id = $1 and m.module_type = 'T'`,
+        where e.plan_id = $1 and m.module_type = 'T' and e.status not in ('examined_passed', 'exempted_prior_ro')
+        order by m.is_general desc, m.code`,
       [planId],
     )
     assert.ok(tMods.rows.length >= 2)
@@ -649,7 +672,7 @@ describe('RO Code Qualifications Administration (/admin/qualifications) & Theore
       `select e.id, e.module_code
          from qual.staff_module_enrollment e
          join qual.training_module m on m.code = e.module_code
-        where e.plan_id = $1 and m.module_type = 'P'
+        where e.plan_id = $1 and e.module_code = 'PM-STAT-MARPOL'
         limit 1`,
       [planId],
     )

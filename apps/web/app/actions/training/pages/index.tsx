@@ -87,6 +87,7 @@ const compactBtnBase = {
 }
 const verifyBtnStyle = css({ ...compactBtnBase, backgroundColor: 'var(--success-bg)', color: 'var(--success-ink)', borderColor: 'var(--success-line)' })
 const rejectBtnStyle = css({ ...compactBtnBase, backgroundColor: 'var(--danger-bg)', color: 'var(--danger-ink)', borderColor: 'var(--danger-line)' })
+const creditBtnStyle = css({ ...compactBtnBase, backgroundColor: 'var(--surface-2)', color: 'var(--ink)', borderColor: 'var(--line)' })
 const walletGridStyle = css({
   display: 'grid',
   gridTemplateColumns: 'repeat(auto-fit, minmax(16rem, 1fr))',
@@ -763,34 +764,66 @@ export function TrainingPage(handle: Handle<TrainingPageProps>) {
                             <span mix={(m.status === 'examined_passed' || m.status === 'tutor_confirmed') ? badgeToneStyles.success : badgeToneStyles.info}>
                               {m.status}
                             </span>
+                            {m.prerequisite_codes && m.prerequisite_codes.length > 0 ? (
+                              <div mix={metaStyle}>Prerequisites: {m.prerequisite_codes.join(', ')}</div>
+                            ) : null}
                             {m.module_type === 'P' ? (
                               <div mix={metaStyle}>Signed practical jobs: {m.signed_off_practical_count} / {m.min_practical_count}</div>
                             ) : null}
+                            {m.short_term_eval_notes ? (
+                              <div mix={metaStyle}>PR 7 Eval: {m.short_term_eval_notes}</div>
+                            ) : null}
                           </td>
                           <td mix={tableTdStyle}>
-                            {m.module_type === 'T' && m.status !== 'examined_passed' && selectedPlan.plan.user_id !== userId ? (
-                              <form method="post" action={routes.training.moduleExamine.href()} mix={inlineFormStyle}>
-                                <input type="hidden" name="_csrf" value={csrf} />
-                                <input type="hidden" name="plan_id" value={selectedPlan.plan.id} />
-                                <input type="hidden" name="enrollment_id" value={m.id} />
-                                <input type="number" name="exam_score" min="0" max="100" required placeholder="Score" value="85" mix={[compactInputStyle, scoreInputStyle]} />
-                                <select name="exam_method" mix={[compactInputStyle, methodSelectStyle]}>
-                                  <option value="written">Written</option>
-                                  <option value="oral">Oral</option>
-                                  <option value="online">Online</option>
-                                  <option value="combined">Combined</option>
-                                </select>
-                                <input type="text" name="remarks" placeholder="Trainer remarks" mix={compactInputStyle} />
-                                <button type="submit" mix={verifyBtnStyle}>Record Trainer Exam</button>
-                              </form>
+                            {m.status === 'exempted_prior_ro' ? (
+                              <span mix={metaStyle}>Credited (PR 7 §5.5): {m.exemption_reason ?? 'Prior RO experience'}</span>
+                            ) : m.module_type === 'T' && m.status !== 'examined_passed' && selectedPlan.plan.user_id !== userId ? (
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                                <form method="post" action={routes.training.moduleExamine.href()} mix={inlineFormStyle}>
+                                  <input type="hidden" name="_csrf" value={csrf} />
+                                  <input type="hidden" name="plan_id" value={selectedPlan.plan.id} />
+                                  <input type="hidden" name="enrollment_id" value={m.id} />
+                                  <input type="number" name="exam_score" min="0" max="100" required placeholder="Score" value="85" mix={[compactInputStyle, scoreInputStyle]} />
+                                  <select name="exam_method" mix={[compactInputStyle, methodSelectStyle]}>
+                                    <option value="written">Written</option>
+                                    <option value="oral">Oral</option>
+                                    <option value="online">Online</option>
+                                    <option value="combined">Combined</option>
+                                  </select>
+                                  <input type="text" name="remarks" placeholder="Trainer remarks" mix={compactInputStyle} />
+                                  <input type="text" name="short_term_eval_notes" placeholder="Short-term eval (PR 7 §9.3)" mix={compactInputStyle} />
+                                  <button type="submit" mix={verifyBtnStyle}>Record Trainer Exam</button>
+                                </form>
+                                {(role === 'int_training' || role === 'int_compliance') ? (
+                                  <form method="post" action={routes.training.moduleCreditPrior.href()} mix={inlineFormStyle}>
+                                    <input type="hidden" name="_csrf" value={csrf} />
+                                    <input type="hidden" name="plan_id" value={selectedPlan.plan.id} />
+                                    <input type="hidden" name="enrollment_id" value={m.id} />
+                                    <input type="text" name="exemption_reason" required placeholder="Prior RO evidence (PR 7 §5.5)" mix={compactInputStyle} />
+                                    <button type="submit" mix={creditBtnStyle}>Credit Prior RO</button>
+                                  </form>
+                                ) : null}
+                              </div>
                             ) : m.module_type === 'P' && m.status !== 'tutor_confirmed' && selectedPlan.plan.user_id !== userId ? (
-                              <form method="post" action={routes.training.moduleTutorConfirm.href()} mix={inlineFormStyle}>
-                                <input type="hidden" name="_csrf" value={csrf} />
-                                <input type="hidden" name="plan_id" value={selectedPlan.plan.id} />
-                                <input type="hidden" name="enrollment_id" value={m.id} />
-                                <input type="text" name="remarks" placeholder="Tutor confirmation remarks" mix={compactInputStyle} />
-                                <button type="submit" mix={verifyBtnStyle}>Confirm P-Module (Tutor)</button>
-                              </form>
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                                <form method="post" action={routes.training.moduleTutorConfirm.href()} mix={inlineFormStyle}>
+                                  <input type="hidden" name="_csrf" value={csrf} />
+                                  <input type="hidden" name="plan_id" value={selectedPlan.plan.id} />
+                                  <input type="hidden" name="enrollment_id" value={m.id} />
+                                  <input type="text" name="remarks" placeholder="Tutor confirmation remarks" mix={compactInputStyle} />
+                                  <input type="text" name="short_term_eval_notes" placeholder="Short-term eval (PR 7 §9.3)" mix={compactInputStyle} />
+                                  <button type="submit" mix={verifyBtnStyle}>Confirm P-Module (Tutor)</button>
+                                </form>
+                                {(role === 'int_training' || role === 'int_compliance') ? (
+                                  <form method="post" action={routes.training.moduleCreditPrior.href()} mix={inlineFormStyle}>
+                                    <input type="hidden" name="_csrf" value={csrf} />
+                                    <input type="hidden" name="plan_id" value={selectedPlan.plan.id} />
+                                    <input type="hidden" name="enrollment_id" value={m.id} />
+                                    <input type="text" name="exemption_reason" required placeholder="Prior RO evidence (PR 7 §5.5)" mix={compactInputStyle} />
+                                    <button type="submit" mix={creditBtnStyle}>Credit Prior RO</button>
+                                  </form>
+                                ) : null}
+                              </div>
                             ) : (
                               <span mix={metaStyle}>
                                 {m.examined_by_name ? `Examined by ${m.examined_by_name} (${m.exam_score ?? ''}%)` : m.tutor_confirmed_by_name ? `Confirmed by ${m.tutor_confirmed_by_name}` : 'Awaiting trainer/tutor sign-off'}

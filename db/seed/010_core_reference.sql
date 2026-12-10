@@ -186,6 +186,7 @@ insert into audit_trail.event_type (code, description, regulated, reason_require
   ('qual.training_plan.created', 'Surveyor onboarding or expansion training plan created and enrolled', true, true, 'RC-1'),
   ('qual.module.examined', 'Theoretical training module examined by authorized trainer', true, true, 'RC-1'),
   ('qual.module.tutor_confirmed', 'Practical training module confirmed by qualified tutor', true, true, 'RC-1'),
+  ('qual.module.prior_experience_credited', 'Training module credited via prior RO experience (IACS PR 7 §5.5)', true, true, 'RC-1'),
   ('qual.training_plan.target_granted', 'Qualification matrix target granted upon completion of T and P modules', true, true, 'RC-1'),
   ('qual.course.batch_enrolled', 'Mandatory refresher or regulatory update course batch-enrolled', true, true, 'RC-1'),
   ('qual.remedial.opened', 'Corrective action case opened and affected qualifications suspended', true, true, 'RC-1'),

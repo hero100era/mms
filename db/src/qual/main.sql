@@ -522,6 +522,7 @@ create table qual.matrix_row (
   certificate_type_code text,
   survey_catalog_codes text[] not null default '{}',
   reverification_months integer,
+  inactivity_limit_months integer,
   active boolean not null default true,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
@@ -534,6 +535,7 @@ create table qual.matrix_row (
   constraint matrix_row_label_ck check (length(trim(label)) >= 1),
   constraint matrix_row_cert_fk foreign key (certificate_type_code) references core.certificate_type (code),
   constraint matrix_row_reverification_ck check (reverification_months is null or reverification_months > 0),
+  constraint matrix_row_inactivity_ck check (inactivity_limit_months is null or inactivity_limit_months between 6 and 60),
   constraint matrix_row_created_by_fk foreign key (created_by) references iam.app_user (id),
   constraint matrix_row_updated_by_fk foreign key (updated_by) references iam.app_user (id)
 );
@@ -752,6 +754,8 @@ create table qual.staff_competency_profile (
   academic_qualification text,
   prior_maritime_years numeric(4,1),
   prior_ro_name text,
+  english_proficiency_verified boolean not null default false,
+  english_proficiency_note text,
   entry_verified_at timestamptz,
   entry_verified_by uuid,
   is_authorized_trainer boolean not null default false,
@@ -782,6 +786,7 @@ create table qual.training_module (
   title text not null,
   description text,
   ro_code_ref text,
+  evaluation_criteria text,
   is_general boolean not null default false,
   min_exam_score numeric(5,2) not null default 70.00,
   min_practical_count int not null default 0,
@@ -812,14 +817,62 @@ create table qual.module_course_map (
   constraint module_course_map_created_by_fk foreign key (created_by) references iam.app_user (id)
 );
 
--- Mapping of Qualification Matrix rows to required T and P modules
+-- RO Code Appendix 2 & IACS PR 7 module-to-module prerequisite DAG
+create table qual.training_module_dependency (
+  module_code text not null,
+  prerequisite_module_code text not null,
+  dependency_kind text not null default 'strict',
+  created_at timestamptz not null default now(),
+  created_by uuid,
+  constraint training_module_dependency_pk primary key (module_code, prerequisite_module_code),
+  constraint training_module_dependency_mod_fk foreign key (module_code) references qual.training_module (code) on delete cascade,
+  constraint training_module_dependency_pre_fk foreign key (prerequisite_module_code) references qual.training_module (code) on delete cascade,
+  constraint training_module_dependency_kind_ck check (dependency_kind in ('strict', 'recommended')),
+  constraint training_module_dependency_no_self_ck check (module_code <> prerequisite_module_code),
+  constraint training_module_dependency_created_by_fk foreign key (created_by) references iam.app_user (id)
+);
+create index training_module_dependency_pre_ix on qual.training_module_dependency (prerequisite_module_code);
+
+create function qual.trg_training_module_dependency_no_cycle()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_has_cycle boolean;
+begin
+  with recursive chain(code) as (
+    select new.prerequisite_module_code
+    union
+    select d.prerequisite_module_code
+      from qual.training_module_dependency d
+      join chain c on c.code = d.module_code
+  )
+  select exists (select 1 from chain where code = new.module_code)
+    into v_has_cycle;
+
+  if v_has_cycle then
+    raise exception 'cyclic_module_dependency' using errcode = '22023';
+  end if;
+  return new;
+end;
+$$;
+
+revoke all on function qual.trg_training_module_dependency_no_cycle() from public;
+
+create trigger training_module_dependency_no_cycle
+  before insert or update on qual.training_module_dependency
+  for each row execute function qual.trg_training_module_dependency_no_cycle();
+
+-- Mapping of Qualification Matrix rows (and optional survey column, '*' = all columns) to required T and P modules
 create table qual.matrix_row_module_map (
   row_code text not null,
+  col_code text not null default '*',
   module_code text not null,
   min_target_level text not null default 'Q',
   created_at timestamptz not null default now(),
   created_by uuid,
-  constraint matrix_row_module_map_pk primary key (row_code, module_code),
+  constraint matrix_row_module_map_pk primary key (row_code, col_code, module_code),
   constraint matrix_row_module_map_row_fk foreign key (row_code) references qual.matrix_row (code) on delete cascade,
   constraint matrix_row_module_map_module_fk foreign key (module_code) references qual.training_module (code) on delete cascade,
   constraint matrix_row_module_map_level_ck check (min_target_level in ('T', 'Q', 'L')),
@@ -902,7 +955,10 @@ create table qual.staff_module_enrollment (
   tutor_confirmed_by uuid,
   tutor_confirmed_at timestamptz,
   tutor_remarks text,
+  short_term_eval_notes text,
   exemption_reason text,
+  exempted_by uuid,
+  exempted_at timestamptz,
   created_at timestamptz not null default now(),
   created_by uuid,
   updated_at timestamptz not null default now(),
@@ -914,6 +970,8 @@ create table qual.staff_module_enrollment (
   constraint staff_module_enrollment_module_fk foreign key (module_code) references qual.training_module (code),
   constraint staff_module_enrollment_exam_by_fk foreign key (examined_by) references iam.app_user (id),
   constraint staff_module_enrollment_tutor_by_fk foreign key (tutor_confirmed_by) references iam.app_user (id),
+  constraint staff_module_enrollment_exempt_by_fk foreign key (exempted_by) references iam.app_user (id),
+  constraint staff_module_enrollment_exempt_four_eyes_ck check (exempted_by is null or exempted_by <> user_id),
   constraint staff_module_enrollment_created_by_fk foreign key (created_by) references iam.app_user (id),
   constraint staff_module_enrollment_updated_by_fk foreign key (updated_by) references iam.app_user (id),
   constraint staff_module_enrollment_status_ck check (
@@ -1079,6 +1137,7 @@ create trigger remedial_requirement_audit_capture after insert or update or dele
 -- RLS & Grants for Phase 5 tables
 alter table qual.staff_competency_profile enable row level security;
 alter table qual.training_module enable row level security;
+alter table qual.training_module_dependency enable row level security;
 alter table qual.module_course_map enable row level security;
 alter table qual.matrix_row_module_map enable row level security;
 alter table qual.training_plan enable row level security;
@@ -1089,6 +1148,9 @@ alter table qual.remedial_case enable row level security;
 alter table qual.remedial_requirement enable row level security;
 
 create policy training_module_read on qual.training_module
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin using (true);
+create policy training_module_dependency_read on qual.training_module_dependency
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
                 int_compliance, int_hr, int_training, int_finance, int_sysadmin using (true);
 create policy module_course_map_read on qual.module_course_map
@@ -1156,6 +1218,7 @@ create policy remedial_requirement_read on qual.remedial_requirement
 grant select on
   qual.staff_competency_profile,
   qual.training_module,
+  qual.training_module_dependency,
   qual.module_course_map,
   qual.matrix_row_module_map,
   qual.training_plan,
@@ -1183,18 +1246,26 @@ begin
    where t.plan_id = p_plan_id
      and t.status = 'in_progress'
      and not exists (
+       with recursive req_mods(code) as (
+         select mm.module_code
+           from qual.matrix_row_module_map mm
+          where mm.row_code = t.row_code
+            and mm.col_code in ('*', t.col_code)
+         union
+         select m.code
+           from qual.training_module m
+           join qual.training_plan tp on tp.id = t.plan_id
+          where m.active and m.is_general and tp.plan_kind = 'onboarding'
+         union
+         select d.prerequisite_module_code
+           from qual.training_module_dependency d
+           join req_mods rm on rm.code = d.module_code
+          where d.dependency_kind = 'strict'
+       )
        select 1
          from qual.staff_module_enrollment e
-         join qual.training_module m on m.code = e.module_code
         where e.plan_id = p_plan_id
-          and (
-            m.is_general
-            or exists (
-              select 1 from qual.matrix_row_module_map mm
-               where mm.row_code = t.row_code
-                 and mm.module_code = e.module_code
-            )
-          )
+          and e.module_code in (select code from req_mods)
           and e.status not in ('examined_passed', 'tutor_confirmed', 'exempted_prior_ro')
      );
 end;

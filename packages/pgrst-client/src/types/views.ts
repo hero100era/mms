@@ -981,6 +981,7 @@ export interface ApiViews {
   qual_matrix_columns: QualMatrixColumn
   qual_matrix_cell_rules: QualMatrixCellRule
   qual_training_modules: QualTrainingModuleRow
+  qual_training_module_dependencies: QualTrainingModuleDependencyRow
   qual_training_plans: QualTrainingPlanRow
   qual_course_enrollments: QualCourseEnrollmentRow
   qual_remedial_cases: QualRemedialCaseRow
@@ -1336,6 +1337,8 @@ export interface StaffCompetencyProfile {
   is_authorized_monitor: boolean
   monitoring_interval_months: number
   grace_period_months: number
+  english_proficiency_verified?: boolean
+  english_proficiency_note?: string | null
 }
 
 export interface QualTrainingModuleRow {
@@ -1344,12 +1347,24 @@ export interface QualTrainingModuleRow {
   title: string
   description: string | null
   ro_code_ref: string | null
+  evaluation_criteria?: string | null
   is_general: boolean
   min_exam_score: number
   min_practical_count: number
   active: boolean
   course_codes: string[]
   matrix_row_codes: string[]
+  prerequisite_codes?: string[]
+}
+
+export interface QualTrainingModuleDependencyRow {
+  module_code: string
+  module_title: string
+  module_type: 'T' | 'P'
+  prerequisite_module_code: string
+  prerequisite_title: string
+  prerequisite_type: 'T' | 'P'
+  dependency_kind: 'strict' | 'recommended'
 }
 
 export interface QualTrainingPlanRow {
@@ -1453,6 +1468,8 @@ export interface TrainingPlanDetail {
     module_type: 'T' | 'P'
     title: string
     ro_code_ref: string | null
+    evaluation_criteria?: string | null
+    prerequisite_codes?: string[]
     min_exam_score: number
     min_practical_count: number
     status: 'enrolled' | 'in_progress' | 'examined_passed' | 'examined_failed' | 'tutor_confirmed' | 'exempted_prior_ro'
@@ -1465,6 +1482,8 @@ export interface TrainingPlanDetail {
     tutor_confirmed_by_name: string | null
     tutor_confirmed_at: string | null
     tutor_remarks: string | null
+    short_term_eval_notes?: string | null
+    exemption_reason?: string | null
     signed_off_practical_count: number
   }>
   courses: Array<{
@@ -1488,6 +1507,7 @@ export interface RemedialCaseOpenResult {
 export interface QualComplianceSweepResult {
   monitoring_suspended_cells: number
   refresher_suspended_cells: number
-  overdue_enrollments_marked: number
+  inactivity_suspended_cells?: number
+  overdue_enrollments_marked?: number
   total_suspended_cells: number
 }

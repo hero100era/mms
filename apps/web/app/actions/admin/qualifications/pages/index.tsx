@@ -670,6 +670,7 @@ export function AdminQualificationsPage(handle: Handle<AdminQualificationsPagePr
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', marginBottom: '0.85rem', fontSize: '0.85rem' }}>
                 <label><input type="checkbox" name="verify_entry" value="true" /> Entry Requirements Verified</label>
+                <label><input type="checkbox" name="english_proficiency_verified" value="true" /> English Proficiency Verified (IACS PR 7 §3)</label>
                 <label><input type="checkbox" name="is_authorized_trainer" value="true" /> Authorized Trainer (T-Exam)</label>
                 <label><input type="checkbox" name="is_authorized_tutor" value="true" /> Authorized Tutor (P-Confirm)</label>
                 <label><input type="checkbox" name="is_authorized_monitor" value="true" /> Authorized Activity Monitor</label>

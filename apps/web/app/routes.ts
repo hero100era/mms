@@ -163,6 +163,7 @@ export const routes = route({
     planCreate: post('/training/plans/create'),
     moduleExamine: post('/training/plans/examine'),
     moduleTutorConfirm: post('/training/plans/tutor-confirm'),
+    moduleCreditPrior: post('/training/plans/credit-prior'),
     planGrantTarget: post('/training/plans/grant-target'),
     dossier: get('/training/dossier/:userId'),
   },

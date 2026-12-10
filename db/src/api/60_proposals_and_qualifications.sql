@@ -1837,6 +1837,8 @@ begin
         'academic_qualification', cp.academic_qualification,
         'prior_maritime_years', cp.prior_maritime_years,
         'prior_ro_name', cp.prior_ro_name,
+        'english_proficiency_verified', cp.english_proficiency_verified,
+        'english_proficiency_note', cp.english_proficiency_note,
         'entry_verified_at', cp.entry_verified_at,
         'is_authorized_trainer', cp.is_authorized_trainer,
         'is_authorized_tutor', cp.is_authorized_tutor,
@@ -1848,6 +1850,7 @@ begin
       where cp.user_id = p_user_id
     ), jsonb_build_object(
       'is_exclusive', true,
+      'english_proficiency_verified', false,
       'monitoring_interval_months', 24,
       'grace_period_months', 3,
       'is_authorized_trainer', false,
@@ -2457,6 +2460,7 @@ select
   m.title,
   m.description,
   m.ro_code_ref,
+  m.evaluation_criteria,
   m.is_general,
   m.min_exam_score,
   m.min_practical_count,
@@ -2467,14 +2471,38 @@ select
      where mc.module_code = m.code
   ), '{}'::text[]) as course_codes,
   coalesce((
-    select array_agg(mr.row_code order by mr.row_code)
+    select array_agg(distinct mr.row_code order by mr.row_code)
       from qual.matrix_row_module_map mr
      where mr.module_code = m.code
-  ), '{}'::text[]) as matrix_row_codes
+  ), '{}'::text[]) as matrix_row_codes,
+  coalesce((
+    select array_agg(d.prerequisite_module_code order by d.prerequisite_module_code)
+      from qual.training_module_dependency d
+     where d.module_code = m.code
+  ), '{}'::text[]) as prerequisite_codes
 from qual.training_module m
 order by m.module_type desc, m.is_general desc, m.code;
 
 grant select on api.qual_training_modules to
+  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
+
+create view api.qual_training_module_dependencies
+with (security_invoker = true) as
+select
+  d.module_code,
+  m.title as module_title,
+  m.module_type,
+  d.prerequisite_module_code,
+  pm.title as prerequisite_title,
+  pm.module_type as prerequisite_type,
+  d.dependency_kind
+from qual.training_module_dependency d
+join qual.training_module m on m.code = d.module_code
+join qual.training_module pm on pm.code = d.prerequisite_module_code
+order by d.module_code, d.prerequisite_module_code;
+
+grant select on api.qual_training_module_dependencies to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
@@ -2576,7 +2604,9 @@ create function api.staff_competency_profile_upsert(
   p_monitoring_interval_months int default 24,
   p_grace_period_months int default 3,
   p_notes text default null,
-  p_reason text default 'Competency profile updated'
+  p_reason text default 'Competency profile updated',
+  p_english_proficiency_verified boolean default false,
+  p_english_proficiency_note text default null
 )
 returns uuid
 language plpgsql
@@ -2599,6 +2629,7 @@ begin
 
   insert into qual.staff_competency_profile (
     user_id, is_exclusive, academic_qualification, prior_maritime_years, prior_ro_name,
+    english_proficiency_verified, english_proficiency_note,
     entry_verified_at, entry_verified_by,
     is_authorized_trainer, is_authorized_tutor, is_authorized_monitor,
     monitoring_interval_months, grace_period_months, notes
@@ -2608,6 +2639,8 @@ begin
     nullif(trim(coalesce(p_academic_qualification, '')), ''),
     p_prior_maritime_years,
     nullif(trim(coalesce(p_prior_ro_name, '')), ''),
+    coalesce(p_english_proficiency_verified, false),
+    nullif(trim(coalesce(p_english_proficiency_note, '')), ''),
     case when p_verify_entry then now() else null end,
     case when p_verify_entry then v_uid else null end,
     coalesce(p_is_authorized_trainer, false),
@@ -2622,6 +2655,8 @@ begin
     academic_qualification = excluded.academic_qualification,
     prior_maritime_years = excluded.prior_maritime_years,
     prior_ro_name = excluded.prior_ro_name,
+    english_proficiency_verified = excluded.english_proficiency_verified,
+    english_proficiency_note = excluded.english_proficiency_note,
     entry_verified_at = coalesce(excluded.entry_verified_at, qual.staff_competency_profile.entry_verified_at),
     entry_verified_by = coalesce(excluded.entry_verified_by, qual.staff_competency_profile.entry_verified_by),
     is_authorized_trainer = excluded.is_authorized_trainer,
@@ -2648,8 +2683,8 @@ begin
 end;
 $$;
 
-revoke all on function api.staff_competency_profile_upsert(uuid, boolean, text, numeric, text, boolean, boolean, boolean, boolean, int, int, text, text) from public;
-grant execute on function api.staff_competency_profile_upsert(uuid, boolean, text, numeric, text, boolean, boolean, boolean, boolean, int, int, text, text) to
+revoke all on function api.staff_competency_profile_upsert(uuid, boolean, text, numeric, text, boolean, boolean, boolean, boolean, int, int, text, text, boolean, text) from public;
+grant execute on function api.staff_competency_profile_upsert(uuid, boolean, text, numeric, text, boolean, boolean, boolean, boolean, int, int, text, text, boolean, text) to
   int_training, int_compliance, int_hr;
 
 -- 2. Upsert RO Code T/P Training Module + course & matrix row mappings
@@ -2664,7 +2699,9 @@ create function api.training_module_upsert(
   p_min_practical_count int default 0,
   p_course_codes text[] default '{}',
   p_matrix_row_codes text[] default '{}',
-  p_reason text default 'Training module updated'
+  p_reason text default 'Training module updated',
+  p_evaluation_criteria text default null,
+  p_prerequisite_module_codes text[] default '{}'
 )
 returns text
 language plpgsql
@@ -2676,6 +2713,7 @@ declare
   v_code text := upper(trim(coalesce(p_code, '')));
   v_cc text;
   v_rc text;
+  v_pre text;
 begin
   if v_role not in ('int_training', 'int_compliance') then
     raise exception 'insufficient_authority' using errcode = '42501';
@@ -2688,10 +2726,11 @@ begin
   perform private.set_change_context(coalesce(nullif(trim(p_reason), ''), 'Training module updated'));
 
   insert into qual.training_module (
-    code, module_type, title, description, ro_code_ref, is_general, min_exam_score, min_practical_count
+    code, module_type, title, description, ro_code_ref, evaluation_criteria, is_general, min_exam_score, min_practical_count
   ) values (
     v_code, p_module_type, trim(p_title), nullif(trim(coalesce(p_description, '')), ''),
     nullif(trim(coalesce(p_ro_code_ref, '')), ''),
+    nullif(trim(coalesce(p_evaluation_criteria, '')), ''),
     coalesce(p_is_general, false),
     coalesce(p_min_exam_score, 80.00),
     coalesce(p_min_practical_count, 0)
@@ -2701,6 +2740,7 @@ begin
     title = excluded.title,
     description = excluded.description,
     ro_code_ref = excluded.ro_code_ref,
+    evaluation_criteria = coalesce(excluded.evaluation_criteria, qual.training_module.evaluation_criteria),
     is_general = excluded.is_general,
     min_exam_score = excluded.min_exam_score,
     min_practical_count = excluded.min_practical_count,
@@ -2718,11 +2758,22 @@ begin
   delete from qual.matrix_row_module_map where module_code = v_code;
   foreach v_rc in array coalesce(p_matrix_row_codes, '{}') loop
     if trim(v_rc) <> '' then
-      insert into qual.matrix_row_module_map (row_code, module_code, min_target_level)
-      values (upper(trim(v_rc)), v_code, 'Q')
+      insert into qual.matrix_row_module_map (row_code, col_code, module_code, min_target_level)
+      values (upper(trim(v_rc)), '*', v_code, 'Q')
       on conflict do nothing;
     end if;
   end loop;
+
+  if p_prerequisite_module_codes is not null then
+    delete from qual.training_module_dependency where module_code = v_code;
+    foreach v_pre in array p_prerequisite_module_codes loop
+      if trim(v_pre) <> '' then
+        insert into qual.training_module_dependency (module_code, prerequisite_module_code, dependency_kind)
+        values (v_code, upper(trim(v_pre)), 'strict')
+        on conflict do nothing;
+      end if;
+    end loop;
+  end if;
 
   perform private.emit_event(
     'qual.module.upserted', 'success', 'training_module', null, null,
@@ -2734,8 +2785,8 @@ begin
 end;
 $$;
 
-revoke all on function api.training_module_upsert(text, text, text, text, text, boolean, numeric, int, text[], text[], text) from public;
-grant execute on function api.training_module_upsert(text, text, text, text, text, boolean, numeric, int, text[], text[], text) to
+revoke all on function api.training_module_upsert(text, text, text, text, text, boolean, numeric, int, text[], text[], text, text, text[]) from public;
+grant execute on function api.training_module_upsert(text, text, text, text, text, boolean, numeric, int, text[], text[], text, text, text[]) to
   int_training, int_compliance;
 
 -- 3. Create Onboarding / Expansion Training Plan & Auto-Enroll Modules + Courses
@@ -2830,23 +2881,57 @@ begin
   end loop;
 
   for v_mod in
-    select distinct m.code, m.module_type
-      from qual.training_module m
-     where m.active
-       and (
-         (coalesce(p_plan_kind, 'onboarding') = 'onboarding' and m.is_general)
-         or exists (
-           select 1 from qual.matrix_row_module_map mm
-            where mm.module_code = m.code
-              and mm.row_code = any(v_row_codes)
+    with recursive direct_mods(code) as (
+      select distinct m.code
+        from qual.training_module m
+       where m.active
+         and (
+           (coalesce(p_plan_kind, 'onboarding') = 'onboarding' and m.is_general)
+           or exists (
+             select 1
+               from qual.training_plan_target t
+               join qual.matrix_row_module_map mm
+                 on mm.row_code = t.row_code
+                and mm.col_code in ('*', t.col_code)
+              where t.plan_id = v_plan_id
+                and mm.module_code = m.code
+           )
          )
-       )
-     order by m.code
+    ),
+    transitive_mods(code) as (
+      select code from direct_mods
+      union
+      select d.prerequisite_module_code
+        from qual.training_module_dependency d
+        join transitive_mods tm on tm.code = d.module_code
+        join qual.training_module pm on pm.code = d.prerequisite_module_code and pm.active
+       where d.dependency_kind = 'strict'
+    )
+    select distinct m.code, m.module_type,
+      exists (
+        select 1
+          from qual.staff_module_enrollment prev
+         where prev.user_id = p_user_id
+           and prev.module_code = m.code
+           and prev.status in ('examined_passed', 'tutor_confirmed', 'exempted_prior_ro')
+      ) as already_completed
+      from transitive_mods tm
+      join qual.training_module m on m.code = tm.code
+     order by m.module_type desc, m.code
   loop
-    insert into qual.staff_module_enrollment (plan_id, user_id, module_code, status)
-    values (v_plan_id, p_user_id, v_mod.code, 'enrolled')
+    insert into qual.staff_module_enrollment (
+      plan_id, user_id, module_code, status, exemption_reason
+    ) values (
+      v_plan_id, p_user_id, v_mod.code,
+      case when v_mod.already_completed then 'exempted_prior_ro' else 'enrolled' end,
+      case when v_mod.already_completed then 'Carried forward from prior completed module record' else null end
+    )
     on conflict do nothing;
     v_enrolled_modules := v_enrolled_modules + 1;
+
+    if v_mod.already_completed then
+      continue;
+    end if;
 
     for v_course in
       select mc.course_code, tc.id as course_id
@@ -2965,6 +3050,13 @@ begin
         'module_type', m.module_type,
         'title', m.title,
         'ro_code_ref', m.ro_code_ref,
+        'evaluation_criteria', m.evaluation_criteria,
+        'prerequisite_codes', coalesce((
+          select array_agg(d.prerequisite_module_code order by d.prerequisite_module_code)
+            from qual.training_module_dependency d
+           where d.module_code = m.code
+             and d.dependency_kind = 'strict'
+        ), '{}'::text[]),
         'min_exam_score', m.min_exam_score,
         'min_practical_count', m.min_practical_count,
         'status', e.status,
@@ -2977,6 +3069,8 @@ begin
         'tutor_confirmed_by_name', case when e.tutor_confirmed_by is not null then private.user_display_name(e.tutor_confirmed_by) else null end,
         'tutor_confirmed_at', e.tutor_confirmed_at,
         'tutor_remarks', e.tutor_remarks,
+        'short_term_eval_notes', e.short_term_eval_notes,
+        'exemption_reason', e.exemption_reason,
         'signed_off_practical_count', (
           select count(*)::int
             from qual.practical_training_log ptl
@@ -3026,7 +3120,8 @@ create function api.training_module_examine(
   p_exam_score numeric,
   p_exam_method text default 'written',
   p_passed boolean default true,
-  p_remarks text default null
+  p_remarks text default null,
+  p_short_term_eval_notes text default null
 )
 returns text
 language plpgsql
@@ -3040,6 +3135,7 @@ declare
   v_mod qual.training_module;
   v_is_trainer boolean := false;
   v_incomplete_courses int := 0;
+  v_missing_prereqs text;
   v_new_status text;
 begin
   select * into v_enr from qual.staff_module_enrollment where id = p_enrollment_id for update;
@@ -3065,6 +3161,24 @@ begin
   end if;
 
   if coalesce(p_passed, true) then
+    -- RO Code Appendix 2 & IACS PR 7: enforce strict prerequisite modules before examination
+    select string_agg(d.prerequisite_module_code, ', ' order by d.prerequisite_module_code)
+      into v_missing_prereqs
+      from qual.training_module_dependency d
+     where d.module_code = v_enr.module_code
+       and d.dependency_kind = 'strict'
+       and not exists (
+         select 1
+           from qual.staff_module_enrollment pe
+          where pe.user_id = v_enr.user_id
+            and pe.module_code = d.prerequisite_module_code
+            and pe.status in ('examined_passed', 'tutor_confirmed', 'exempted_prior_ro')
+       );
+
+    if v_missing_prereqs is not null then
+      raise exception 'prerequisite_module_incomplete: %', v_missing_prereqs using errcode = '22023';
+    end if;
+
     select count(*)::int into v_incomplete_courses
       from qual.staff_course_enrollment sce
      where sce.plan_id = v_enr.plan_id
@@ -3094,7 +3208,8 @@ begin
          exam_method = coalesce(p_exam_method, 'written'),
          examined_by = v_uid,
          examined_at = now(),
-         exam_remarks = nullif(trim(coalesce(p_remarks, '')), '')
+         exam_remarks = nullif(trim(coalesce(p_remarks, '')), ''),
+         short_term_eval_notes = coalesce(nullif(trim(coalesce(p_short_term_eval_notes, '')), ''), short_term_eval_notes)
    where id = p_enrollment_id;
 
   perform qual.refresh_training_plan_targets(v_enr.plan_id);
@@ -3114,14 +3229,15 @@ begin
 end;
 $$;
 
-revoke all on function api.training_module_examine(uuid, date, numeric, text, boolean, text) from public;
-grant execute on function api.training_module_examine(uuid, date, numeric, text, boolean, text) to
+revoke all on function api.training_module_examine(uuid, date, numeric, text, boolean, text, text) from public;
+grant execute on function api.training_module_examine(uuid, date, numeric, text, boolean, text, text) to
   int_training, int_compliance, int_manager, int_surveyor, int_auditor;
 
 -- 6. Tutor Confirmation of Practical (P) Module
 create function api.training_module_tutor_confirm(
   p_enrollment_id uuid,
-  p_remarks text default null
+  p_remarks text default null,
+  p_short_term_eval_notes text default null
 )
 returns text
 language plpgsql
@@ -3136,6 +3252,7 @@ declare
   v_is_tutor boolean := false;
   v_has_lead_cell boolean := false;
   v_signed_off_count int := 0;
+  v_missing_prereqs text;
 begin
   select * into v_enr from qual.staff_module_enrollment where id = p_enrollment_id for update;
   if not found then
@@ -3174,6 +3291,24 @@ begin
     raise exception 'tutor_authority_required' using errcode = '42501';
   end if;
 
+  -- RO Code Appendix 2 & IACS PR 7: enforce strict prerequisite modules (e.g. paired T-module) before Tutor P-module sign-off
+  select string_agg(d.prerequisite_module_code, ', ' order by d.prerequisite_module_code)
+    into v_missing_prereqs
+    from qual.training_module_dependency d
+   where d.module_code = v_enr.module_code
+     and d.dependency_kind = 'strict'
+     and not exists (
+       select 1
+         from qual.staff_module_enrollment pe
+        where pe.user_id = v_enr.user_id
+          and pe.module_code = d.prerequisite_module_code
+          and pe.status in ('examined_passed', 'tutor_confirmed', 'exempted_prior_ro')
+     );
+
+  if v_missing_prereqs is not null then
+    raise exception 'prerequisite_module_incomplete: %', v_missing_prereqs using errcode = '22023';
+  end if;
+
   select count(*)::int into v_signed_off_count
     from qual.practical_training_log ptl
    where ptl.trainee_user_id = v_enr.user_id
@@ -3196,7 +3331,8 @@ begin
      set status = 'tutor_confirmed',
          tutor_confirmed_by = v_uid,
          tutor_confirmed_at = now(),
-         tutor_remarks = nullif(trim(coalesce(p_remarks, '')), '')
+         tutor_remarks = nullif(trim(coalesce(p_remarks, '')), ''),
+         short_term_eval_notes = coalesce(nullif(trim(coalesce(p_short_term_eval_notes, '')), ''), short_term_eval_notes)
    where id = p_enrollment_id;
 
   perform qual.refresh_training_plan_targets(v_enr.plan_id);
@@ -3215,9 +3351,79 @@ begin
 end;
 $$;
 
-revoke all on function api.training_module_tutor_confirm(uuid, text) from public;
-grant execute on function api.training_module_tutor_confirm(uuid, text) to
+revoke all on function api.training_module_tutor_confirm(uuid, text, text) from public;
+grant execute on function api.training_module_tutor_confirm(uuid, text, text) to
   int_training, int_compliance, int_manager, int_surveyor, int_auditor;
+
+-- 6b. IACS PR 7 §5.5 & §6: Documented Prior-Experience Credit / Plan Reduction
+create function api.training_module_credit_prior_experience(
+  p_enrollment_id uuid,
+  p_exemption_reason text
+)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_role text := private.caller_role();
+  v_uid uuid := private.uid();
+  v_enr qual.staff_module_enrollment;
+begin
+  if v_role not in ('int_training', 'int_compliance') then
+    raise exception 'insufficient_authority' using errcode = '42501';
+  end if;
+
+  if p_exemption_reason is null or length(trim(p_exemption_reason)) < 5 then
+    raise exception 'exemption_reason_required' using errcode = '22023';
+  end if;
+
+  select * into v_enr from qual.staff_module_enrollment where id = p_enrollment_id for update;
+  if not found then
+    raise exception 'module_enrollment_not_found' using errcode = 'P0002';
+  end if;
+
+  if v_uid = v_enr.user_id then
+    raise exception 'four_eyes_violation' using errcode = '42501';
+  end if;
+
+  perform private.set_change_context('IACS PR 7 §5.5 prior-experience credit: ' || trim(p_exemption_reason));
+
+  update qual.staff_module_enrollment
+     set status = 'exempted_prior_ro',
+         exemption_reason = trim(p_exemption_reason),
+         exempted_by = v_uid,
+         exempted_at = now()
+   where id = p_enrollment_id;
+
+  -- Waive pending training_plan course enrollments for the credited module
+  update qual.staff_course_enrollment
+     set status = 'waived',
+         completed_at = now()
+   where plan_id = v_enr.plan_id
+     and user_id = v_enr.user_id
+     and module_code = v_enr.module_code
+     and status in ('enrolled', 'overdue');
+
+  perform qual.refresh_training_plan_targets(v_enr.plan_id);
+
+  perform private.emit_event(
+    'qual.module.prior_experience_credited', 'success', 'staff_module_enrollment', p_enrollment_id, null,
+    trim(p_exemption_reason),
+    jsonb_build_object(
+      'user_id', v_enr.user_id,
+      'module_code', v_enr.module_code,
+      'plan_id', v_enr.plan_id
+    )
+  );
+
+  return 'exempted_prior_ro';
+end;
+$$;
+
+revoke all on function api.training_module_credit_prior_experience(uuid, text) from public;
+grant execute on function api.training_module_credit_prior_experience(uuid, text) to
+  int_training, int_compliance;
 
 -- 7. Grant Qualification Matrix Target upon completed T & P modules
 create function api.training_plan_grant_target(
@@ -3727,6 +3933,7 @@ declare
   v_role text := private.caller_role();
   v_mon_suspended int := 0;
   v_ref_suspended int := 0;
+  v_inact_suspended int := 0;
   v_rec record;
   v_cnt int;
 begin
@@ -3825,10 +4032,74 @@ begin
     end if;
   end loop;
 
+  -- Step 3 (IACS PR 7 §10): Suspend active matrix cells that exceed row inactivity_limit_months
+  -- without recent survey activity, signed-off practical logs, or verified refresher maintenance
+  for v_rec in
+    select sme.id, sme.user_id, sme.row_code, sme.col_code, mr.inactivity_limit_months
+      from qual.staff_matrix_entry sme
+      join qual.matrix_row mr on mr.code = sme.row_code
+     where sme.status = 'active'
+       and sme.revoked_at is null
+       and sme.valid @> now()
+       and mr.inactivity_limit_months is not null
+       and lower(sme.valid) < (now() - make_interval(months => mr.inactivity_limit_months))
+       and not exists (
+         select 1
+           from qual.practical_training_log ptl
+          where ptl.trainee_user_id = sme.user_id
+            and ptl.matrix_row_code = sme.row_code
+            and ptl.signed_off_at is not null
+            and ptl.activity_date >= (current_date - make_interval(months => mr.inactivity_limit_months))::date
+       )
+       and not exists (
+         select 1
+           from qual.staff_training_record str
+           join qual.training_course tc on tc.id = str.course_id
+          where str.user_id = sme.user_id
+            and str.status = 'verified'
+            and tc.training_kind in ('refresher', 'regulatory_update')
+            and str.completed_on >= (current_date - make_interval(months => mr.inactivity_limit_months))::date
+       )
+       and not exists (
+         select 1
+           from survey.job j
+          where j.is_active
+            and j.created_at >= (now() - make_interval(months => mr.inactivity_limit_months))
+            and (
+              j.lead_user_id = sme.user_id
+              or exists (
+                select 1
+                  from survey.job_participant jp
+                 where jp.job_id = j.id
+                   and jp.user_id = sme.user_id
+                   and not jp.is_trainee
+              )
+            )
+       )
+  loop
+    update qual.staff_matrix_entry
+       set status = 'suspended',
+           suspension_reason_code = 'inactivity_lapse',
+           suspended_at = now()
+     where id = v_rec.id
+       and status = 'active';
+    get diagnostics v_cnt = row_count;
+    v_inact_suspended := v_inact_suspended + v_cnt;
+
+    if v_cnt > 0 then
+      perform private.emit_event(
+        'qual.compliance.auto_suspended', 'success', 'app_user', v_rec.user_id, null,
+        format('IACS PR 7 §10 inactivity lapse (>%s months) on %s:%s', v_rec.inactivity_limit_months, v_rec.row_code, v_rec.col_code),
+        jsonb_build_object('reason_code', 'inactivity_lapse', 'row_code', v_rec.row_code, 'col_code', v_rec.col_code)
+      );
+    end if;
+  end loop;
+
   return jsonb_build_object(
     'monitoring_suspended_cells', v_mon_suspended,
     'refresher_suspended_cells', v_ref_suspended,
-    'total_suspended_cells', v_mon_suspended + v_ref_suspended
+    'inactivity_suspended_cells', v_inact_suspended,
+    'total_suspended_cells', v_mon_suspended + v_ref_suspended + v_inact_suspended
   );
 end;
 $$;

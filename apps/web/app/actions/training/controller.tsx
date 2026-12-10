@@ -542,6 +542,7 @@ export default createController(routes.training, {
         let examMethod = (optionalText(form, 'exam_method') ?? 'written') as 'written' | 'oral' | 'online' | 'combined'
         let passed = optionalText(form, 'passed') !== 'false'
         let remarks = optionalText(form, 'remarks')
+        let shortTermEvalNotes = optionalText(form, 'short_term_eval_notes')
 
         let status = await client.rpc('training_module_examine', {
           p_enrollment_id: enrollmentId,
@@ -550,6 +551,7 @@ export default createController(routes.training, {
           p_exam_method: examMethod,
           p_passed: passed,
           p_remarks: remarks,
+          p_short_term_eval_notes: shortTermEvalNotes,
         })
 
         let q = planId ? `plan_id=${encodeURIComponent(planId)}&` : ''
@@ -595,10 +597,12 @@ export default createController(routes.training, {
         let enrollmentId = validateUuid(optionalText(form, 'enrollment_id') ?? '', 'enrollment_id')
         let planId = parseUuidOrNull(optionalText(form, 'plan_id'))
         let remarks = optionalText(form, 'remarks')
+        let shortTermEvalNotes = optionalText(form, 'short_term_eval_notes')
 
         let status = await client.rpc('training_module_tutor_confirm', {
           p_enrollment_id: enrollmentId,
           p_remarks: remarks,
+          p_short_term_eval_notes: shortTermEvalNotes,
         })
 
         let q = planId ? `plan_id=${encodeURIComponent(planId)}&` : ''
@@ -629,6 +633,55 @@ export default createController(routes.training, {
           matrixCellRules={data.matrixCellRules}
             selectedPlan={data.selectedPlan ?? undefined}
             error={safeActionError(error, 'Failed to confirm practical module')}
+          />,
+          { status: actionStatusFor(error) },
+        )
+      }
+    },
+
+    async moduleCreditPrior(context) {
+      let auth = requireRole(context, ['int_training', 'int_compliance'])
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let enrollmentId = validateUuid(optionalText(form, 'enrollment_id') ?? '', 'enrollment_id')
+        let planId = parseUuidOrNull(optionalText(form, 'plan_id'))
+        let exemptionReason = validateReason(optionalText(form, 'exemption_reason') ?? '')
+
+        let status = await client.rpc('training_module_credit_prior_experience', {
+          p_enrollment_id: enrollmentId,
+          p_exemption_reason: exemptionReason,
+        })
+
+        let q = planId ? `plan_id=${encodeURIComponent(planId)}&` : ''
+        return redirect(`${routes.training.index.href()}?${q}message=${encodeURIComponent(`Module credited via prior RO experience (${status}).`)}`)
+      } catch (error: unknown) {
+        let protocolResponse = mutationProtocolResponse(context, error, {
+          privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
+        })
+        if (protocolResponse) return protocolResponse
+        let planId = parseUuidOrNull(optionalText(form, 'plan_id'))
+        let data = await loadTrainingData(context, auth.activeRole, planId)
+        return render(
+          context,
+          <TrainingPage
+            csrf={getCsrfToken(context)}
+            role={auth.activeRole}
+            userId={auth.userId}
+            myQualifications={data.myQualifications}
+            courses={data.courses}
+            records={data.records}
+            practicalLogs={data.practicalLogs}
+            monitoringRecords={data.monitoringRecords}
+            staffDirectory={data.staffDirectory}
+            trainingPlans={data.trainingPlans}
+            courseEnrollments={data.courseEnrollments}
+            matrixRows={data.matrixRows}
+            matrixColumns={data.matrixColumns}
+            matrixCellRules={data.matrixCellRules}
+            selectedPlan={data.selectedPlan ?? undefined}
+            error={safeActionError(error, 'Failed to credit prior RO experience')}
           />,
           { status: actionStatusFor(error) },
         )

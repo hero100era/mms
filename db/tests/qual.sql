@@ -5,7 +5,7 @@ set search_path = extensions, public;
 -- sign-off actions. The full sign-off workflow is not in this card; this file
 -- proves the enforcement exists and behaves at the authority boundary, which is the
 -- only thing H-14 claims.
-select plan(48);
+select plan(56);
 
 \i db/fixtures/org.sql
 
@@ -629,6 +629,134 @@ select is(
   ((api.qual_compliance_sweep())->>'refresher_suspended_cells')::int,
   1,
   'qual_compliance_sweep automatically suspends matrix cell past 3-month refresher grace period'
+);
+
+
+-- 46. RO Code Appendix 2 & IACS PR 7: cycle prevention on qual.training_module_dependency
+reset role;
+select throws_ok(
+  $$
+    insert into qual.training_module_dependency (module_code, prerequisite_module_code, dependency_kind)
+    values ('TM-GEN-RO', 'TM-CLS-HULL', 'strict')
+  $$,
+  '22023',
+  null,
+  'cycle-prevention trigger blocks circular module dependency (TM-GEN-RO -> TM-CLS-HULL)'
+);
+
+-- 47. Transitive recursive auto-enrollment + column-specific New Building (OIL:NB_HULL)
+set role int_training;
+select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000006', 'role', 'int_training')::text, true);
+
+select ok(
+  ((api.training_plan_create(
+    'a6000000-0000-0000-0000-000000000001',
+    'New Building Oil Tanker Hull Plan',
+    'scope_expansion',
+    '[{"row_code":"OIL","col_code":"NB_HULL","target_level":"Q"}]'::jsonb,
+    (current_date + interval '90 days')::date,
+    'a6000000-0000-0000-0000-000000000002',
+    'Transitive dependency & NB_HULL test'
+  ))->>'enrolled_modules')::int >= 6,
+  'training_plan_create transitively auto-enrolls NB_HULL, ESP, core HULL, and GEN-RO modules'
+);
+
+reset role;
+-- Verify TM-CLS-HULL was transitively pulled in even though OIL maps directly to TM-CLS-ESP & TM-NB-HULL
+select ok(
+  exists (
+    select 1
+      from qual.staff_module_enrollment e
+      join qual.training_plan tp on tp.id = e.plan_id
+     where tp.title = 'New Building Oil Tanker Hull Plan'
+       and e.module_code = 'TM-CLS-HULL'
+  ),
+  'transitive prerequisite TM-CLS-HULL is automatically enrolled for OIL:NB_HULL'
+);
+
+-- Complete linked courses for TM-NB-HULL so only prerequisite gate is tested
+update qual.staff_course_enrollment
+   set status = 'completed', completed_at = now()
+ where plan_id = (select id from qual.training_plan where title = 'New Building Oil Tanker Hull Plan' limit 1);
+
+-- 48. Strict prerequisite gate blocks examining TM-NB-HULL before TM-CLS-HULL is completed
+set role int_training;
+select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000006', 'role', 'int_training')::text, true);
+
+select throws_ok(
+  $$
+    select api.training_module_examine(
+      (select e.id from qual.staff_module_enrollment e join qual.training_plan tp on tp.id = e.plan_id where tp.title = 'New Building Oil Tanker Hull Plan' and e.module_code = 'TM-NB-HULL' limit 1),
+      current_date, 90, 'written', true, 'Attempt before prereq'
+    )
+  $$,
+  '22023',
+  null,
+  'training_module_examine blocks TM-NB-HULL while strict prerequisite TM-CLS-HULL is incomplete'
+);
+
+-- 49. Strict prerequisite gate blocks Tutor confirmation of PM-NB-HULL before TM-NB-HULL is passed
+select throws_ok(
+  $$
+    select api.training_module_tutor_confirm(
+      (select e.id from qual.staff_module_enrollment e join qual.training_plan tp on tp.id = e.plan_id where tp.title = 'New Building Oil Tanker Hull Plan' and e.module_code = 'PM-NB-HULL' limit 1),
+      'Attempt before paired T-module'
+    )
+  $$,
+  '22023',
+  null,
+  'training_module_tutor_confirm blocks PM-NB-HULL while strict prerequisite TM-NB-HULL is incomplete'
+);
+
+-- 50. IACS PR 7 §5.5 prior-experience credit marks TM-CLS-HULL exempted_prior_ro and unlocks TM-NB-HULL
+select is(
+  api.training_module_credit_prior_experience(
+    (select e.id from qual.staff_module_enrollment e join qual.training_plan tp on tp.id = e.plan_id where tp.title = 'New Building Oil Tanker Hull Plan' and e.module_code = 'TM-CLS-HULL' limit 1),
+    'Verified 8 years prior IACS RO hull surveyor authorization'
+  ),
+  'exempted_prior_ro',
+  'training_module_credit_prior_experience records PR 7 §5.5 documented reduction'
+);
+
+select is(
+  api.training_module_examine(
+    (select e.id from qual.staff_module_enrollment e join qual.training_plan tp on tp.id = e.plan_id where tp.title = 'New Building Oil Tanker Hull Plan' and e.module_code = 'TM-NB-HULL' limit 1),
+    current_date, 92, 'written', true, 'Passed NB hull exam', 'Short-term evaluation: strong UR Z23 understanding'
+  ),
+  'examined_passed',
+  'TM-NB-HULL examination succeeds once strict prerequisite TM-CLS-HULL is credited'
+);
+
+-- 51. IACS PR 7 §10 survey inactivity lapse (>24 months without OIL activity, even with up-to-date monitoring)
+reset role;
+insert into qual.activity_monitoring_record (
+  monitored_user_id, monitor_user_id, monitoring_kind, monitoring_date, outcome, next_monitoring_due, findings_summary
+) values (
+  'a6000000-0000-0000-0000-000000000003',
+  'a6000000-0000-0000-0000-000000000004',
+  'field_survey',
+  current_date - 30,
+  'satisfactory',
+  current_date + 700,
+  'Up-to-date general monitoring so only PR 7 §10 OIL inactivity triggers'
+);
+insert into qual.staff_matrix_entry (
+  user_id, row_code, col_code, level, status, valid, basis_type, granted_by, grant_reason
+) values (
+  'a6000000-0000-0000-0000-000000000003',
+  'OIL', 'FIS_SPECIAL', 'Q', 'active',
+  tstzrange(now() - interval '30 months', null),
+  'training_and_practical',
+  'a6000000-0000-0000-0000-000000000004',
+  'Seeded historical OIL:FIS_SPECIAL grant for PR 7 §10 inactivity test'
+);
+
+set role int_compliance;
+select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000004', 'role', 'int_compliance')::text, true);
+
+select ok(
+  ((api.qual_compliance_sweep())->>'inactivity_suspended_cells')::int >= 1,
+  'qual_compliance_sweep auto-suspends inactive OIL:FIS_SPECIAL cell past 24-month PR 7 §10 limit'
 );
 
 reset role;

@@ -519,6 +519,8 @@ export default createController(routes.admin.qualifications, {
         let isMonitor = optionalText(form, 'is_authorized_monitor') === 'true'
         let intervalMonths = Number(optionalText(form, 'monitoring_interval_months') ?? '24') || 24
         let graceMonths = Number(optionalText(form, 'grace_period_months') ?? '3') || 3
+        let englishVerified = optionalText(form, 'english_proficiency_verified') === 'true'
+        let englishNote = optionalText(form, 'english_proficiency_note')
         let reason = validateReason(optionalText(form, 'reason') ?? 'Updated surveyor RO Code profile')
 
         await client.rpc('staff_competency_profile_upsert', {
@@ -534,6 +536,8 @@ export default createController(routes.admin.qualifications, {
           p_monitoring_interval_months: intervalMonths,
           p_grace_period_months: graceMonths,
           p_reason: reason,
+          p_english_proficiency_verified: englishVerified,
+          p_english_proficiency_note: englishNote,
         })
 
         return redirect(

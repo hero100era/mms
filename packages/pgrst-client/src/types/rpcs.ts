@@ -1031,6 +1031,8 @@ export interface ApiRpcs {
       p_grace_period_months?: number
       p_notes?: string | null
       p_reason?: string
+      p_english_proficiency_verified?: boolean | null
+      p_english_proficiency_note?: string | null
     }
     result: string
   }
@@ -1047,6 +1049,7 @@ export interface ApiRpcs {
       p_course_codes?: string[]
       p_matrix_row_codes?: string[]
       p_reason?: string
+      p_evaluation_criteria?: string | null
     }
     result: string
   }
@@ -1076,6 +1079,7 @@ export interface ApiRpcs {
       p_exam_method?: 'written' | 'oral' | 'online' | 'combined'
       p_passed?: boolean
       p_remarks?: string | null
+      p_short_term_eval_notes?: string | null
     }
     result: string
   }
@@ -1083,6 +1087,14 @@ export interface ApiRpcs {
     args: {
       p_enrollment_id: string
       p_remarks?: string | null
+      p_short_term_eval_notes?: string | null
+    }
+    result: string
+  }
+  training_module_credit_prior_experience: {
+    args: {
+      p_enrollment_id: string
+      p_exemption_reason: string
     }
     result: string
   }
