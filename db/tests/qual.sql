@@ -5,7 +5,7 @@ set search_path = extensions, public;
 -- sign-off actions. The full sign-off workflow is not in this card; this file
 -- proves the enforcement exists and behaves at the authority boundary, which is the
 -- only thing H-14 claims.
-select plan(56);
+select plan(70);
 
 \i db/fixtures/org.sql
 
@@ -757,6 +757,178 @@ select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-
 select ok(
   ((api.qual_compliance_sweep())->>'inactivity_suspended_cells')::int >= 1,
   'qual_compliance_sweep auto-suspends inactive OIL:FIS_SPECIAL cell past 24-month PR 7 §10 limit'
+);
+
+reset role;
+
+
+-- 57-69. Phase 6: Four-Eyes Workflow Gates & Curriculum Admin RPCs
+set role int_training;
+select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000006', 'role', 'int_training')::text, true);
+
+select ok(
+  (api.training_plan_create(
+    'a6000000-0000-0000-0000-000000000002',
+    'Four-Eyes Approval Plan',
+    'onboarding',
+    jsonb_build_array(jsonb_build_object('row_code', 'DD', 'col_code', 'MODULE', 'target_level', 'Q')),
+    current_date + 120,
+    'a6000000-0000-0000-0000-000000000001',
+    'Testing four-eyes approval gate',
+    true
+  )->>'plan_id') is not null,
+  'training_plan_create with p_require_approval=true creates plan'
+);
+
+select is(
+  (select status from qual.training_plan where title = 'Four-Eyes Approval Plan' limit 1),
+  'pending_approval',
+  'training_plan_create with p_require_approval=true starts plan in pending_approval'
+);
+
+select throws_ok(
+  $$
+    select api.training_plan_approve(
+      (select id from qual.training_plan where title = 'Four-Eyes Approval Plan' limit 1),
+      'Self approval should fail'
+    )
+  $$,
+  '42501',
+  null,
+  'preparer cannot self-approve their own training plan (four-eyes)'
+);
+
+set role int_compliance;
+select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000004', 'role', 'int_compliance')::text, true);
+
+select is(
+  api.training_plan_approve(
+    (select id from qual.training_plan where title = 'Four-Eyes Approval Plan' limit 1),
+    'Independently reviewed and approved'
+  ),
+  'active',
+  'independent second officer approves pending training plan to active'
+);
+
+-- Two-step prior-RO credit (PR 7 §5.5)
+set role int_training;
+select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000006', 'role', 'int_training')::text, true);
+
+select is(
+  api.training_module_credit_request(
+    (select e.id from qual.staff_module_enrollment e join qual.training_plan tp on tp.id = e.plan_id where tp.title = 'Four-Eyes Approval Plan' and e.module_code = 'TM-MOD-DD-IWS' limit 1),
+    'Verified 5 years dry-dock survey authorization at prior IACS member RO'
+  ),
+  'credit_requested',
+  'training_module_credit_request moves module to credit_requested'
+);
+
+select throws_ok(
+  $$
+    select api.training_module_credit_approve(
+      (select e.id from qual.staff_module_enrollment e join qual.training_plan tp on tp.id = e.plan_id where tp.title = 'Four-Eyes Approval Plan' and e.module_code = 'TM-MOD-DD-IWS' limit 1),
+      'Self approval must fail'
+    )
+  $$,
+  '42501',
+  null,
+  'requester cannot self-approve prior-RO credit request (four-eyes)'
+);
+
+set role int_compliance;
+select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000004', 'role', 'int_compliance')::text, true);
+
+select is(
+  api.training_module_credit_approve(
+    (select e.id from qual.staff_module_enrollment e join qual.training_plan tp on tp.id = e.plan_id where tp.title = 'Four-Eyes Approval Plan' and e.module_code = 'TM-MOD-DD-IWS' limit 1),
+    'Verified prior RO authorization letter'
+  ),
+  'exempted_prior_ro',
+  'independent approver approves prior-RO credit request to exempted_prior_ro'
+);
+
+-- Complete remaining modules on Four-Eyes Approval Plan so DD:MODULE becomes ready_for_grant
+reset role;
+update qual.staff_module_enrollment
+   set status = case when module_code like 'PM-%' then 'tutor_confirmed' else 'examined_passed' end
+ where plan_id = (select id from qual.training_plan where title = 'Four-Eyes Approval Plan' limit 1)
+   and status not in ('examined_passed', 'tutor_confirmed', 'exempted_prior_ro');
+select qual.refresh_training_plan_targets((select id from qual.training_plan where title = 'Four-Eyes Approval Plan' limit 1));
+
+set role int_training;
+select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000006', 'role', 'int_training')::text, true);
+
+select is(
+  api.training_plan_recommend_target(
+    (select t.id from qual.training_plan_target t join qual.training_plan tp on tp.id = t.plan_id where tp.title = 'Four-Eyes Approval Plan' and t.row_code = 'DD' limit 1),
+    'All T and P modules satisfied; recommended for DD:MODULE grant'
+  ),
+  'recommended',
+  'training_plan_recommend_target transitions target to recommended'
+);
+
+select throws_ok(
+  $$
+    select api.training_plan_grant_target(
+      (select t.id from qual.training_plan_target t join qual.training_plan tp on tp.id = t.plan_id where tp.title = 'Four-Eyes Approval Plan' and t.row_code = 'DD' limit 1),
+      'Recommender self-grant must fail'
+    )
+  $$,
+  '42501',
+  null,
+  'recommender cannot self-grant a recommended qualification target (four-eyes)'
+);
+
+set role int_compliance;
+select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000004', 'role', 'int_compliance')::text, true);
+
+select ok(
+  api.training_plan_grant_target(
+    (select t.id from qual.training_plan_target t join qual.training_plan tp on tp.id = t.plan_id where tp.title = 'Four-Eyes Approval Plan' and t.row_code = 'DD' limit 1),
+    'Independent four-eyes countersignature granting DD:MODULE'
+  ) is not null,
+  'independent approver grants recommended DD:MODULE target'
+);
+
+-- Four-eyes activity monitoring review
+select throws_ok(
+  $$
+    select api.activity_monitoring_record_review(
+      (select id from qual.activity_monitoring_record where monitor_user_id = 'a6000000-0000-0000-0000-000000000004' limit 1),
+      'verified',
+      'Monitor self-review must fail'
+    )
+  $$,
+  '42501',
+  null,
+  'monitor cannot self-review their own activity monitoring report (four-eyes)'
+);
+
+set role int_training;
+select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000006', 'role', 'int_training')::text, true);
+
+select is(
+  api.activity_monitoring_record_review(
+    (select id from qual.activity_monitoring_record where monitor_user_id = 'a6000000-0000-0000-0000-000000000004' limit 1),
+    'verified',
+    'Independently reviewed and verified monitoring findings'
+  ),
+  'verified',
+  'independent reviewer verifies activity monitoring record'
+);
+
+-- Four-eyes remedial reinstatement proposal -> independent approval
+select ok(
+  ((api.training_path_preview('OIL', 'NB_HULL'))->'modules') @> '[{"code":"TM-NB-HULL"}]'::jsonb
+  and ((api.training_path_preview('OIL', 'NB_HULL'))->'modules') @> '[{"code":"TM-CLS-HULL"}]'::jsonb
+  and ((api.training_path_preview('OIL', 'NB_HULL'))->'modules') @> '[{"code":"TM-GEN-RO"}]'::jsonb,
+  'training_path_preview resolves transitive modules for OIL:NB_HULL'
+);
+
+select is(
+  api.training_module_row_map_upsert('GEN', 'NB_HULL', 'TM-NB-HULL', 'Test mapping'),
+  'GEN:NB_HULL -> TM-NB-HULL',
+  'training_module_row_map_upsert creates column-aware matrix mapping'
 );
 
 reset role;

@@ -982,6 +982,7 @@ export interface ApiViews {
   qual_matrix_cell_rules: QualMatrixCellRule
   qual_training_modules: QualTrainingModuleRow
   qual_training_module_dependencies: QualTrainingModuleDependencyRow
+  qual_matrix_row_module_maps: QualMatrixRowModuleMapRow
   qual_training_plans: QualTrainingPlanRow
   qual_course_enrollments: QualCourseEnrollmentRow
   qual_remedial_cases: QualRemedialCaseRow
@@ -1028,6 +1029,11 @@ export interface ActivityMonitoringRecordRow {
   findings_summary: string
   corrective_action: string | null
   report_document_id: string | null
+  review_status?: 'submitted' | 'verified' | 'remedial_opened'
+  reviewed_by?: string | null
+  reviewed_by_name?: string | null
+  reviewed_at?: string | null
+  review_notes?: string | null
   created_at: string
 }
 
@@ -1372,13 +1378,17 @@ export interface QualTrainingPlanRow {
   user_id: string
   staff_name: string | null
   title: string
-  plan_kind: 'onboarding' | 'upgrade' | 'remedial'
-  status: 'draft' | 'active' | 'completed' | 'cancelled'
+  plan_kind: 'onboarding' | 'scope_expansion' | 'remedial' | 'prior_ro_transfer'
+  status: 'draft' | 'pending_approval' | 'active' | 'completed' | 'cancelled' | 'rejected'
   target_completion_date: string | null
   assigned_tutor_id: string | null
   assigned_tutor_name: string | null
+  prepared_by?: string
   prepared_by_name: string | null
+  approved_by?: string | null
+  approved_by_name?: string | null
   approved_at: string | null
+  rejection_reason?: string | null
   completed_at: string | null
   notes: string | null
   created_at: string
@@ -1416,7 +1426,13 @@ export interface QualRemedialCaseRow {
   job_id: string | null
   affected_row_codes: string[]
   suspend_immediately: boolean
-  status: 'open' | 'in_remediation' | 'ready_for_reinstatement' | 'closed_reinstated' | 'closed_revoked'
+  status: 'open' | 'in_remediation' | 'ready_for_reinstatement' | 'reinstatement_proposed' | 'closed' | 'closed_reinstated' | 'closed_revoked'
+  reinstatement_proposed_by?: string | null
+  reinstatement_proposed_by_name?: string | null
+  reinstatement_proposed_at?: string | null
+  reinstatement_proposal_notes?: string | null
+  closed_by?: string | null
+  closed_by_name?: string | null
   opened_by: string
   opened_by_name: string | null
   opened_by_role: string
@@ -1447,7 +1463,12 @@ export interface TrainingPlanDetail {
     target_completion_date: string | null
     assigned_tutor_id: string | null
     assigned_tutor_name: string | null
+    prepared_by?: string
     prepared_by_name: string | null
+    approved_by?: string | null
+    approved_by_name?: string | null
+    approved_at?: string | null
+    rejection_reason?: string | null
     notes: string | null
     created_at: string
     completed_at: string | null
@@ -1459,7 +1480,13 @@ export interface TrainingPlanDetail {
     section: string
     col_code: string
     target_level: QualMatrixLevel
-    status: 'in_progress' | 'ready_for_grant' | 'granted' | 'cancelled'
+    status: 'in_progress' | 'ready_for_grant' | 'recommended' | 'granted' | 'cancelled'
+    recommended_by?: string | null
+    recommended_by_name?: string | null
+    recommended_at?: string | null
+    recommendation_notes?: string | null
+    granted_by?: string | null
+    granted_by_name?: string | null
     granted_at: string | null
   }>
   modules: Array<{
@@ -1472,7 +1499,7 @@ export interface TrainingPlanDetail {
     prerequisite_codes?: string[]
     min_exam_score: number
     min_practical_count: number
-    status: 'enrolled' | 'in_progress' | 'examined_passed' | 'examined_failed' | 'tutor_confirmed' | 'exempted_prior_ro'
+    status: 'enrolled' | 'in_progress' | 'credit_requested' | 'examined_passed' | 'examined_failed' | 'failed' | 'tutor_confirmed' | 'exempted_prior_ro'
     exam_date: string | null
     exam_score: number | null
     exam_method: string | null
@@ -1484,6 +1511,10 @@ export interface TrainingPlanDetail {
     tutor_remarks: string | null
     short_term_eval_notes?: string | null
     exemption_reason?: string | null
+    exemption_requested_by?: string | null
+    exemption_requested_by_name?: string | null
+    exemption_requested_at?: string | null
+    exempted_by_name?: string | null
     signed_off_practical_count: number
   }>
   courses: Array<{
@@ -1510,4 +1541,35 @@ export interface QualComplianceSweepResult {
   inactivity_suspended_cells?: number
   overdue_enrollments_marked?: number
   total_suspended_cells: number
+}
+
+
+export interface QualMatrixRowModuleMapRow {
+  row_code: string
+  row_label: string
+  section: 'class' | 'class_module' | 'statutory'
+  col_code: string
+  module_code: string
+  module_title: string
+  module_type: 'T' | 'P'
+}
+
+export interface TrainingPathPreviewResult {
+  row_code: string
+  col_code: string
+  modules: Array<{
+    code: string
+    module_type: 'T' | 'P'
+    title: string
+    ro_code_ref: string | null
+    is_general: boolean
+    depth: number
+    prerequisites: string[]
+  }>
+  courses: Array<{
+    course_code: string
+    course_title: string
+    training_kind: string
+    duration_hours: number | null
+  }>
 }

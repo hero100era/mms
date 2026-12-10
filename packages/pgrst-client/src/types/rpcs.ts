@@ -15,6 +15,7 @@ import type {
   StaffMatrixSaveResult,
   TrainingPlanCreateResult,
   TrainingPlanDetail,
+  TrainingPathPreviewResult,
   RemedialCaseOpenResult,
   QualComplianceSweepResult,
   StaffQualificationReadiness,
@@ -1057,11 +1058,12 @@ export interface ApiRpcs {
     args: {
       p_user_id: string
       p_title: string
-      p_plan_kind?: 'onboarding' | 'upgrade' | 'remedial'
+      p_plan_kind?: 'onboarding' | 'scope_expansion' | 'remedial' | 'prior_ro_transfer'
       p_targets?: Array<{ row_code: string; col_code: string; target_level: string }>
       p_target_completion_date?: string | null
       p_assigned_tutor_id?: string | null
       p_notes?: string | null
+      p_require_approval?: boolean
     }
     result: TrainingPlanCreateResult
   }
@@ -1145,5 +1147,97 @@ export interface ApiRpcs {
   qual_compliance_sweep: {
     args: Record<string, never>
     result: QualComplianceSweepResult
+  }
+  training_plan_approve: {
+    args: {
+      p_plan_id: string
+      p_notes?: string | null
+    }
+    result: string
+  }
+  training_plan_reject: {
+    args: {
+      p_plan_id: string
+      p_reason: string
+    }
+    result: string
+  }
+  training_module_credit_request: {
+    args: {
+      p_enrollment_id: string
+      p_exemption_reason: string
+    }
+    result: string
+  }
+  training_module_credit_approve: {
+    args: {
+      p_enrollment_id: string
+      p_approval_notes?: string | null
+    }
+    result: string
+  }
+  training_plan_recommend_target: {
+    args: {
+      p_target_id: string
+      p_notes?: string | null
+    }
+    result: string
+  }
+  activity_monitoring_record_review: {
+    args: {
+      p_record_id: string
+      p_review_status: 'verified' | 'remedial_opened'
+      p_review_notes: string
+    }
+    result: string
+  }
+  remedial_case_propose_reinstatement: {
+    args: {
+      p_case_id: string
+      p_proposal_notes: string
+    }
+    result: string
+  }
+  training_module_dependency_upsert: {
+    args: {
+      p_module_code: string
+      p_prerequisite_module_code: string
+      p_dependency_kind?: 'strict' | 'recommended'
+      p_reason?: string
+    }
+    result: string
+  }
+  training_module_dependency_delete: {
+    args: {
+      p_module_code: string
+      p_prerequisite_module_code: string
+      p_reason?: string
+    }
+    result: boolean
+  }
+  training_module_row_map_upsert: {
+    args: {
+      p_row_code: string
+      p_col_code?: string
+      p_module_code: string
+      p_reason?: string
+    }
+    result: string
+  }
+  training_module_row_map_delete: {
+    args: {
+      p_row_code: string
+      p_col_code?: string
+      p_module_code: string
+      p_reason?: string
+    }
+    result: boolean
+  }
+  training_path_preview: {
+    args: {
+      p_row_code: string
+      p_col_code?: string
+    }
+    result: TrainingPathPreviewResult
   }
 }

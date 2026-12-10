@@ -356,6 +356,10 @@ create table qual.activity_monitoring_record (
   findings_summary text not null,
   corrective_action text,
   report_document_id uuid,
+  review_status text not null default 'submitted',
+  reviewed_by uuid,
+  reviewed_at timestamptz,
+  review_notes text,
   created_at timestamptz not null default now(),
   created_by uuid,
   updated_at timestamptz not null default now(),
@@ -377,7 +381,12 @@ create table qual.activity_monitoring_record (
     outcome in ('satisfactory', 'satisfactory_with_observations', 'unsatisfactory')
   ),
   constraint activity_monitoring_due_ck check (next_monitoring_due >= monitoring_date),
-  constraint activity_monitoring_findings_ck check (length(trim(findings_summary)) >= 5)
+  constraint activity_monitoring_findings_ck check (length(trim(findings_summary)) >= 5),
+  constraint activity_monitoring_reviewed_by_fk foreign key (reviewed_by) references iam.app_user (id),
+  constraint activity_monitoring_review_status_ck check (review_status in ('submitted', 'verified', 'remedial_opened')),
+  constraint activity_monitoring_review_four_eyes_ck check (
+    reviewed_by is null or (reviewed_by <> monitor_user_id and reviewed_by <> monitored_user_id)
+  )
 );
 create index activity_monitoring_monitored_ix on qual.activity_monitoring_record (monitored_user_id, monitoring_date desc);
 create index activity_monitoring_job_ix on qual.activity_monitoring_record (job_id);
@@ -891,6 +900,7 @@ create table qual.training_plan (
   prepared_by uuid not null,
   approved_by uuid,
   approved_at timestamptz,
+  rejection_reason text,
   completed_at timestamptz,
   notes text,
   created_at timestamptz not null default now(),
@@ -906,9 +916,9 @@ create table qual.training_plan (
   constraint training_plan_created_by_fk foreign key (created_by) references iam.app_user (id),
   constraint training_plan_updated_by_fk foreign key (updated_by) references iam.app_user (id),
   constraint training_plan_kind_ck check (plan_kind in ('onboarding', 'scope_expansion', 'remedial', 'prior_ro_transfer')),
-  constraint training_plan_status_ck check (status in ('draft', 'active', 'completed', 'cancelled')),
+  constraint training_plan_status_ck check (status in ('draft', 'pending_approval', 'active', 'completed', 'cancelled', 'rejected')),
   constraint training_plan_tutor_four_eyes_ck check (assigned_tutor_id is null or assigned_tutor_id <> user_id),
-  constraint training_plan_approver_four_eyes_ck check (approved_by is null or approved_by <> user_id)
+  constraint training_plan_approver_four_eyes_ck check (approved_by is null or (approved_by <> user_id and approved_by <> prepared_by))
 );
 create index training_plan_user_ix on qual.training_plan (user_id, created_at desc);
 
@@ -920,6 +930,9 @@ create table qual.training_plan_target (
   col_code text not null,
   target_level text not null default 'Q',
   status text not null default 'in_progress',
+  recommended_by uuid,
+  recommended_at timestamptz,
+  recommendation_notes text,
   granted_at timestamptz,
   granted_by uuid,
   created_at timestamptz not null default now(),
@@ -934,7 +947,9 @@ create table qual.training_plan_target (
   constraint training_plan_target_created_by_fk foreign key (created_by) references iam.app_user (id),
   constraint training_plan_target_updated_by_fk foreign key (updated_by) references iam.app_user (id),
   constraint training_plan_target_level_ck check (target_level in ('T', 'Q', 'L')),
-  constraint training_plan_target_status_ck check (status in ('in_progress', 'ready_for_grant', 'granted')),
+  constraint training_plan_target_recommended_by_fk foreign key (recommended_by) references iam.app_user (id),
+  constraint training_plan_target_status_ck check (status in ('in_progress', 'ready_for_grant', 'recommended', 'granted')),
+  constraint training_plan_target_four_eyes_ck check (granted_by is null or recommended_by is null or granted_by <> recommended_by),
   constraint training_plan_target_uq unique (plan_id, row_code, col_code)
 );
 create index training_plan_target_plan_ix on qual.training_plan_target (plan_id);
@@ -957,8 +972,11 @@ create table qual.staff_module_enrollment (
   tutor_remarks text,
   short_term_eval_notes text,
   exemption_reason text,
+  exemption_requested_by uuid,
+  exemption_requested_at timestamptz,
   exempted_by uuid,
   exempted_at timestamptz,
+  evidence_document_id uuid,
   created_at timestamptz not null default now(),
   created_by uuid,
   updated_at timestamptz not null default now(),
@@ -971,11 +989,14 @@ create table qual.staff_module_enrollment (
   constraint staff_module_enrollment_exam_by_fk foreign key (examined_by) references iam.app_user (id),
   constraint staff_module_enrollment_tutor_by_fk foreign key (tutor_confirmed_by) references iam.app_user (id),
   constraint staff_module_enrollment_exempt_by_fk foreign key (exempted_by) references iam.app_user (id),
+  constraint staff_module_enrollment_exempt_req_fk foreign key (exemption_requested_by) references iam.app_user (id),
+  constraint staff_module_enrollment_evidence_doc_fk foreign key (evidence_document_id) references core.document (id) on delete set null,
   constraint staff_module_enrollment_exempt_four_eyes_ck check (exempted_by is null or exempted_by <> user_id),
+  constraint staff_module_enrollment_exempt_two_step_ck check (exempted_by is null or exemption_requested_by is null or exempted_by <> exemption_requested_by),
   constraint staff_module_enrollment_created_by_fk foreign key (created_by) references iam.app_user (id),
   constraint staff_module_enrollment_updated_by_fk foreign key (updated_by) references iam.app_user (id),
   constraint staff_module_enrollment_status_ck check (
-    status in ('enrolled', 'in_progress', 'examined_passed', 'tutor_confirmed', 'exempted_prior_ro', 'failed')
+    status in ('enrolled', 'in_progress', 'credit_requested', 'examined_passed', 'tutor_confirmed', 'exempted_prior_ro', 'failed')
   ),
   constraint staff_module_enrollment_exam_method_ck check (
     exam_method is null or exam_method in ('written', 'oral', 'case_study', 'practical_demo')
@@ -1001,6 +1022,9 @@ create table qual.remedial_case (
   opened_by_role text not null,
   reason text not null,
   probation_monitoring_months int not null default 6,
+  reinstatement_proposed_by uuid,
+  reinstatement_proposed_at timestamptz,
+  reinstatement_proposal_notes text,
   closed_by uuid,
   closed_at timestamptz,
   closure_notes text,
@@ -1024,7 +1048,9 @@ create table qual.remedial_case (
       'monitoring_unsatisfactory', 'internal_audit', 'monitoring_overdue', 'refresher_overdue'
     )
   ),
-  constraint remedial_case_status_ck check (status in ('open', 'ready_for_reinstatement', 'closed')),
+  constraint remedial_case_reinst_proposed_by_fk foreign key (reinstatement_proposed_by) references iam.app_user (id),
+  constraint remedial_case_reinst_four_eyes_ck check (closed_by is null or reinstatement_proposed_by is null or closed_by <> reinstatement_proposed_by),
+  constraint remedial_case_status_ck check (status in ('open', 'ready_for_reinstatement', 'reinstatement_proposed', 'closed')),
   constraint remedial_case_probation_ck check (probation_monitoring_months between 1 and 24),
   constraint remedial_case_reason_ck check (length(trim(reason)) >= 5)
 );

@@ -690,7 +690,8 @@ export default createController(routes.admin.qualifications, {
         })
 
         let msg = `Remedial case opened (${res.suspended_cells} matrix cell(s) suspended, ${res.requirements_count} remedial requirement(s) assigned).`
-        return redirect(`${routes.admin.qualifications.index.href()}?message=${encodeURIComponent(msg)}`)
+        let dest = optionalText(form, 'return_to') === 'compliance' ? routes.training.complianceIndex.href() : routes.admin.qualifications.index.href()
+        return redirect(`${dest}?message=${encodeURIComponent(msg)}`)
       } catch (error: unknown) {
         let protocolResponse = mutationProtocolResponse(context, error, {
           privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
@@ -729,8 +730,9 @@ export default createController(routes.admin.qualifications, {
           p_requirement_id: requirementId,
           p_notes: notes,
         })
+        let dest = optionalText(form, 'return_to') === 'compliance' ? routes.training.complianceIndex.href() : routes.admin.qualifications.index.href()
         return redirect(
-          `${routes.admin.qualifications.index.href()}?message=${encodeURIComponent(`Remedial requirement completed (case status: ${nextStatus}).`)}`,
+          `${dest}?message=${encodeURIComponent(`Remedial requirement completed (case status: ${nextStatus}).`)}`,
         )
       } catch (error: unknown) {
         let protocolResponse = mutationProtocolResponse(context, error, {
@@ -770,8 +772,9 @@ export default createController(routes.admin.qualifications, {
           p_case_id: caseId,
           p_closure_notes: closureNotes,
         })
+        let dest = optionalText(form, 'return_to') === 'compliance' ? routes.training.complianceIndex.href() : routes.admin.qualifications.index.href()
         return redirect(
-          `${routes.admin.qualifications.index.href()}?message=${encodeURIComponent(`Remedial case closed & reinstated (${restored} matrix cell(s) restored with 6-month probation).`)}`,
+          `${dest}?message=${encodeURIComponent(`Remedial case closed & reinstated (${restored} matrix cell(s) restored with 6-month probation).`)}`,
         )
       } catch (error: unknown) {
         let protocolResponse = mutationProtocolResponse(context, error, {

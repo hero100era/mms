@@ -19,6 +19,7 @@ import adminExternalUsersController from './actions/admin/external-users/control
 import adminOrganizationsController from './actions/admin/organizations/controller.tsx'
 import adminOrgUnitsController from './actions/admin/org-units/controller.tsx'
 import adminQualificationsController from './actions/admin/qualifications/controller.tsx'
+import adminTrainingCatalogController from './actions/admin/training-catalog/controller.tsx'
 import trainingController from './actions/training/controller.tsx'
 import orgChartController from './actions/org-chart/controller.tsx'
 import companyController from './actions/company/controller.tsx'
@@ -169,6 +170,7 @@ router.map(routes.admin.externalUsers, adminExternalUsersController)
 router.map(routes.admin.organizations, adminOrganizationsController)
 router.map(routes.admin.orgUnits, adminOrgUnitsController)
 router.map(routes.admin.qualifications, adminQualificationsController)
+router.map(routes.admin.trainingCatalog, adminTrainingCatalogController)
 router.map(routes.training, trainingController)
 router.map(routes.orgChart, orgChartController)
 router.map(routes.company, companyController)

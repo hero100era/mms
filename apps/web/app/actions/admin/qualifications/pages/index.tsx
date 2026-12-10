@@ -14,6 +14,7 @@ import type {
 
 import { Document } from '../../../document.tsx'
 import { QualificationMatrixGrid } from '../components/matrix-grid.tsx'
+import { TrainingWorkflowNav } from '../../../../components/training-workflow-nav.tsx'
 import { routes } from '../../../../routes.ts'
 import {
   actionGroupStyle,
@@ -147,6 +148,8 @@ export function AdminQualificationsPage(handle: Handle<AdminQualificationsPagePr
               <a href={routes.training.index.href()} mix={secondaryLinkButtonStyle}>Training &amp; Courses &rarr;</a>
             </div>
           </header>
+
+          <TrainingWorkflowNav active="matrix" role={role} />
 
           {message ? <p role="status" mix={successBannerStyle}>{message}</p> : null}
           {error ? <p role="alert" mix={alertBannerStyle}>{error}</p> : null}
