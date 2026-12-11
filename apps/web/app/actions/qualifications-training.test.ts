@@ -332,10 +332,24 @@ describe('RO Code Qualifications Administration (/admin/qualifications) & Theore
     assert.equal(trnPageRes.status, 200)
     let trnHtml = await trnPageRes.text()
     assert.ok(trnHtml.includes(createdCourseCode), 'New theoretical course appears in training selector')
-    assert.ok(trnHtml.includes('CERT-RO-2026-88'), 'Verified training record appears in training table')
+    assert.ok(trnHtml.includes('CERT-RO-2026-88'), 'Own verified training record appears in My Recent Training Submissions')
+    assert.ok(!trnHtml.includes('Mandatory Course Enrollments'), 'Org-wide mandatory course enrollments table removed from /training')
+    assert.ok(!trnHtml.includes('Witnessed Activity Monitoring'), 'Duplicate org-wide monitoring table removed from /training')
+    assert.ok(!trnHtml.includes('Staff Member (Defaults to Self)'), 'Unbounded staff dropdown removed from /training')
     assert.ok(!trnHtml.includes('Training Course Catalog'), 'Legacy course catalog form removed from /training')
     assert.ok(!trnHtml.includes('Prepare Training Plan &amp; Auto-Enroll Modules'), 'Legacy inline plan form removed from /training')
     assert.ok(!trnHtml.includes('Open Progress Board'), 'Legacy inline progress board removed from /training')
+
+    // For HR verifier, already-verified record should NOT appear in Pending Course Verifications queue
+    let hrInboxRes = await router.fetch(
+      new Request(`http://localhost:3000${routes.training.index.href()}`, {
+        headers: { Cookie: hrSession.cookie },
+      }),
+    )
+    assert.equal(hrInboxRes.status, 200)
+    let hrInboxHtml = await hrInboxRes.text()
+    assert.ok(hrInboxHtml.includes('Pending Course Verifications'), 'HR sees action-only Pending Course Verifications queue')
+    assert.ok(!hrInboxHtml.includes('CERT-RO-2026-88'), 'Already-verified record leaves HR Pending Course Verifications queue')
   })
 
   it('supports Phase 3 practical logbook & monitoring and Phase 4 readiness, flag auth, dossier & reminders', async () => {
@@ -651,13 +665,94 @@ describe('RO Code Qualifications Administration (/admin/qualifications) & Theore
         ['DD:MODULE=Q', 'IOPP:ANNUAL=Q', 'IOPP:RENEWAL=Q', 'SC:ANNUAL=Q', 'SC:RENEWAL=Q'],
       )
 
-      // Complete auto-enrolled training_plan courses (simulating verified theoretical records)
+      // Step 2A inline workflow: log a pending mandatory course directly from /training/plans/:planId and verify it inline
+      let pendingCourseRow = await pool.query(
+        `select sce.course_code, tc.id as course_id
+           from qual.staff_course_enrollment sce
+           join qual.training_course tc on tc.code = sce.course_code
+          where sce.plan_id = $1 and sce.status <> 'completed'
+          limit 1`,
+        [planId],
+      )
+      if (pendingCourseRow.rows.length > 0) {
+        let logCourseRes = await router.fetch(
+          postForm(routes.training.submit.href(), trnSession, {
+            plan_id: planId,
+            user_id: survId,
+            course_id: pendingCourseRow.rows[0].course_id,
+            provider_name: 'MMS Maritime Academy',
+            completed_on: '2026-12-05',
+            duration_hours: '16',
+          }),
+        )
+        assert.equal(logCourseRes.status, 302)
+        assert.ok((logCourseRes.headers.get('location') ?? '').includes(`/training/plans/${planId}`))
+
+        let subRecRow = await pool.query(
+          `select id from qual.staff_training_record where user_id = $1 and course_id = $2 and status = 'submitted' order by created_at desc limit 1`,
+          [survId, pendingCourseRow.rows[0].course_id],
+        )
+        assert.equal(subRecRow.rows.length, 1)
+
+        let verifyCourseRes = await router.fetch(
+          postForm(routes.training.verify.href(), trnSession, {
+            plan_id: planId,
+            id: subRecRow.rows[0].id,
+            decision: 'verified',
+            reason: 'Verified academy attendance inline from training plan',
+          }),
+        )
+        assert.equal(verifyCourseRes.status, 302)
+        assert.ok((verifyCourseRes.headers.get('location') ?? '').includes(`/training/plans/${planId}`))
+      }
+
+      // Complete any remaining auto-enrolled training_plan courses so all T-modules unlock
       await pool.query(
         `update qual.staff_course_enrollment
             set status = 'completed', completed_at = now()
           where plan_id = $1`,
         [planId],
       )
+
+      // Non-trainer station manager (int_manager without is_authorized_trainer) sees clear authority notice instead of Record Exam form
+      await pool.query(
+        `insert into iam.role_assignment (user_id, user_kind, db_role, scope_type, source, granted_by, grant_reason)
+         values ($1, 'internal', 'int_manager', 'global', 'manual', $2, 'manager exam check')
+         on conflict do nothing`,
+        [approverId, trnId],
+      )
+      let mgrSession = await createSession(approverId, 'internal', 'int_manager')
+      let mgrDetailRes = await router.fetch(
+        new Request(`http://localhost:3000${routes.training.planDetail.href({ planId })}`, {
+          headers: { Cookie: mgrSession.cookie },
+        }),
+      )
+      assert.equal(mgrDetailRes.status, 200)
+      let mgrDetailHtml = await mgrDetailRes.text()
+      assert.ok(mgrDetailHtml.includes('Step 2A — Mandatory Courses'))
+      assert.ok(mgrDetailHtml.includes('Requires HO Training, HO Compliance, or Authorized Trainer profile'))
+      assert.ok(!mgrDetailHtml.includes('>Record Exam<'))
+
+      // Direct POST to moduleExamine by non-trainer int_manager returns 403 with clear inline reason
+      let firstUnexaminedT = await pool.query(
+        `select e.id from qual.staff_module_enrollment e
+           join qual.training_module m on m.code = e.module_code
+          where e.plan_id = $1 and m.module_type = 'T' and e.status not in ('examined_passed', 'exempted_prior_ro')
+          limit 1`,
+        [planId],
+      )
+      assert.equal(firstUnexaminedT.rows.length, 1)
+      let nonTrainerExamRes = await router.fetch(
+        postForm(routes.training.moduleExamine.href(), mgrSession, {
+          plan_id: planId,
+          enrollment_id: firstUnexaminedT.rows[0].id,
+          exam_score: '85',
+          exam_method: 'written',
+          remarks: 'Unauthorized trainer attempt',
+        }),
+      )
+      assert.equal(nonTrainerExamRes.status, 403)
+      assert.ok((await nonTrainerExamRes.text()).includes('Authorized Trainer authority is required'))
 
       // 3. Trainer examines T-modules (TM-GEN-RO & TM-STAT-MARPOL) via HTTP action
       let tMods = await pool.query(
@@ -1002,7 +1097,7 @@ describe('RO Code Qualifications Administration (/admin/qualifications) & Theore
         }),
       )
       assert.equal(detailRes.status, 200)
-      assert.ok((await detailRes.text()).includes('Stage 2 — Theoretical (T) Modules'))
+      assert.ok((await detailRes.text()).includes('Step 2B — Theoretical (T) Module Examinations'))
 
       // Two-step Prior-RO credit on a module: trnSession requests -> trnSession cannot self-approve -> compSession approves
       let p6Mods = await pool.query(

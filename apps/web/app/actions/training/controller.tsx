@@ -43,57 +43,174 @@ function parseOptionalNumber(raw: string | null, field: string): number | null {
   return n
 }
 
-async function loadTrainingData(context: Parameters<typeof getPgrst>[0], role: string) {
+function trainingPlanActionError(error: unknown, fallback: string): string {
+  safeActionError(error, fallback)
+  let msg = error instanceof Error ? error.message : String(error ?? '')
+  if (msg.includes('trainer_authority_required')) {
+    return 'Authorized Trainer authority is required to record T-module exams (HO Training, HO Compliance, or an Authorized Trainer profile).'
+  }
+  if (msg.includes('tutor_authority_required')) {
+    return 'Authorized Tutor, Lead Surveyor, Manager, HO Training, or HO Compliance authority is required to confirm P-modules.'
+  }
+  if (msg.includes('four_eyes_violation')) {
+    return 'Four-eyes separation of duties: you cannot approve, examine, or confirm your own record.'
+  }
+  if (msg.includes('training_plan_not_approved')) {
+    return 'This training plan must be approved under four-eyes control before examinations or sign-offs can be recorded.'
+  }
+  if (msg.includes('prerequisite_module_incomplete')) {
+    let afterColon = msg.split(':').slice(1).join(':')
+    let codes = (afterColon.match(/[A-Z0-9_-]+/g) ?? []).slice(0, 8)
+    return codes.length > 0
+      ? `Complete strict prerequisite module(s) first: ${codes.join(', ')}.`
+      : 'Complete strict prerequisite module(s) before recording this examination or sign-off.'
+  }
+  if (msg.includes('mandatory_courses_incomplete')) {
+    return 'The trainee still has incomplete mandatory course enrollment(s) for this module. Log and verify the linked course(s) first.'
+  }
+  if (msg.includes('exam_score_below_pass_threshold')) {
+    return 'Exam score is below this module’s minimum passing score.'
+  }
+  if (msg.includes('insufficient_practical_logs')) {
+    return 'Not enough signed-off practical training logs are linked to this P-module yet.'
+  }
+  return fallback
+}
+
+async function loadTrainingData(context: Parameters<typeof getPgrst>[0], role: string, userId: string) {
   let client = getPgrst(context)
-  let canSelectStaff = (TRAINING_VERIFY_ROLES as readonly string[]).includes(role)
+  let canVerify = (TRAINING_VERIFY_ROLES as readonly string[]).includes(role)
   let [
     myQualifications,
     courses,
-    records,
-    practicalLogs,
-    monitoringRecords,
-    staffDirectory,
-    trainingPlans,
-    courseEnrollments,
-    remedialCases,
+    pendingVerifications,
+    myRecentRecords,
+    myPendingCourses,
+    pendingPracticalLogs,
+    pendingMonitoring,
+    activeTrainingPlans,
+    pendingRemedialCases,
   ] = await Promise.all([
     client.rpc('my_qualifications'),
     client.select('training_courses', { active: 'eq.true', order: 'training_kind.asc,code.asc' }),
-    client.select('staff_training_records', { order: 'completed_on.desc,created_at.desc', limit: '200' }),
-    client.select('practical_training_logs', { order: 'activity_date.desc,created_at.desc', limit: '100' }).catch(() => []),
-    client.select('activity_monitoring_records', { order: 'monitoring_date.desc,created_at.desc', limit: '100' }).catch(() => []),
-    canSelectStaff
-      ? client.select('user_directory', { order: 'display_name.asc' }).catch(() => [])
+    canVerify
+      ? client
+          .select('staff_training_records', {
+            status: 'eq.submitted',
+            user_id: `neq.${userId}`,
+            order: 'created_at.asc',
+            limit: '50',
+          })
+          .catch(() => [])
       : Promise.resolve([]),
-    client.select('qual_training_plans', { order: 'created_at.desc', limit: '50' }).catch(() => []),
-    client.select('qual_course_enrollments', { order: 'created_at.desc', limit: '100' }).catch(() => []),
-    client.select('qual_remedial_cases', { order: 'created_at.desc', limit: '50' }).catch(() => []),
+    client
+      .select('staff_training_records', {
+        user_id: `eq.${userId}`,
+        order: 'completed_on.desc,created_at.desc',
+        limit: '10',
+      })
+      .catch(() => []),
+    client
+      .select('qual_course_enrollments', {
+        user_id: `eq.${userId}`,
+        status: 'in.(enrolled,in_progress,overdue)',
+        order: 'due_date.asc.nullslast,created_at.desc',
+        limit: '25',
+      })
+      .catch(() => []),
+    client
+      .select('practical_training_logs', {
+        signed_off_at: 'is.null',
+        order: 'activity_date.asc,created_at.asc',
+        limit: '50',
+      })
+      .catch(() => []),
+    client
+      .select('activity_monitoring_records', {
+        review_status: 'eq.submitted',
+        order: 'monitoring_date.asc,created_at.asc',
+        limit: '50',
+      })
+      .catch(() => []),
+    client
+      .select('qual_training_plans', {
+        status: 'in.(draft,pending_approval,active)',
+        order: 'created_at.desc',
+        limit: '50',
+      })
+      .catch(() => []),
+    client
+      .select('qual_remedial_cases', {
+        status: 'eq.reinstatement_proposed',
+        order: 'created_at.asc',
+        limit: '50',
+      })
+      .catch(() => []),
   ])
   return {
     myQualifications: Array.isArray(myQualifications) ? myQualifications : [],
     courses: courses || [],
-    records: records || [],
-    practicalLogs: practicalLogs || [],
-    monitoringRecords: monitoringRecords || [],
-    staffDirectory: staffDirectory || [],
-    trainingPlans: trainingPlans || [],
-    courseEnrollments: courseEnrollments || [],
-    remedialCases: remedialCases || [],
+    pendingVerifications: pendingVerifications || [],
+    myRecentRecords: myRecentRecords || [],
+    myPendingCourses: myPendingCourses || [],
+    pendingPracticalLogs: pendingPracticalLogs || [],
+    pendingMonitoring: pendingMonitoring || [],
+    activeTrainingPlans: activeTrainingPlans || [],
+    pendingRemedialCases: pendingRemedialCases || [],
   }
 }
 
-async function loadPlanDetailData(context: Parameters<typeof getPgrst>[0], planId: string) {
+async function loadPlanDetailData(
+  context: Parameters<typeof getPgrst>[0],
+  planId: string,
+  callerRole: string,
+  callerUserId: string,
+) {
   let client = getPgrst(context)
-  let detail = await client.rpc<TrainingPlanDetail>('training_plan_get', { p_plan_id: planId }).catch(() => null)
+  let [detail, callerDossier, coursesCatalog] = await Promise.all([
+    client.rpc<TrainingPlanDetail>('training_plan_get', { p_plan_id: planId }).catch(() => null),
+    client.rpc('staff_competency_dossier', { p_user_id: callerUserId }).catch(() => null),
+    client.select('training_courses', { active: 'eq.true', order: 'code.asc' }).catch(() => []),
+  ])
   if (!detail) return null
-  let practicalLogs = await client
-    .select('practical_training_logs', {
-      trainee_user_id: `eq.${detail.plan.user_id}`,
-      order: 'activity_date.desc,created_at.desc',
-      limit: '50',
-    })
-    .catch(() => [])
-  return { detail, practicalLogs: practicalLogs || [] }
+  let [practicalLogs, traineeTrainingRecords] = await Promise.all([
+    client
+      .select('practical_training_logs', {
+        trainee_user_id: `eq.${detail.plan.user_id}`,
+        order: 'activity_date.desc,created_at.desc',
+        limit: '50',
+      })
+      .catch(() => []),
+    client
+      .select('staff_training_records', {
+        user_id: `eq.${detail.plan.user_id}`,
+        order: 'completed_on.desc,created_at.desc',
+        limit: '200',
+      })
+      .catch(() => []),
+  ])
+  let callerProfile = callerDossier?.profile
+  let callerCanExamine =
+    callerRole === 'int_training' ||
+    callerRole === 'int_compliance' ||
+    Boolean(callerProfile?.is_authorized_trainer)
+  let callerHasLeadCell = Boolean(
+    callerDossier?.matrix?.entries?.some((e) => e.level === 'L' && e.status === 'active'),
+  )
+  let callerCanTutor =
+    callerRole === 'int_training' ||
+    callerRole === 'int_compliance' ||
+    callerRole === 'int_manager' ||
+    Boolean(callerProfile?.is_authorized_tutor) ||
+    callerHasLeadCell
+  return {
+    detail,
+    practicalLogs: practicalLogs || [],
+    coursesCatalog: coursesCatalog || [],
+    traineeTrainingRecords: traineeTrainingRecords || [],
+    callerCanExamine,
+    callerCanTutor,
+  }
 }
 
 export default createController(routes.training, {
@@ -102,7 +219,7 @@ export default createController(routes.training, {
       let auth = requireRole(context, INTERNAL_STAFF_ROLES)
       let url = context.url ?? new URL(context.request.url)
       let message = url.searchParams.get('message') ?? undefined
-      let data = await loadTrainingData(context, auth.activeRole)
+      let data = await loadTrainingData(context, auth.activeRole, auth.userId)
 
       return render(
         context,
@@ -112,13 +229,13 @@ export default createController(routes.training, {
           userId={auth.userId}
           myQualifications={data.myQualifications}
           courses={data.courses}
-          records={data.records}
-          practicalLogs={data.practicalLogs}
-          monitoringRecords={data.monitoringRecords}
-          staffDirectory={data.staffDirectory}
-          trainingPlans={data.trainingPlans}
-          courseEnrollments={data.courseEnrollments}
-          remedialCases={data.remedialCases}
+          pendingVerifications={data.pendingVerifications}
+          myRecentRecords={data.myRecentRecords}
+          myPendingCourses={data.myPendingCourses}
+          pendingPracticalLogs={data.pendingPracticalLogs}
+          pendingMonitoring={data.pendingMonitoring}
+          activeTrainingPlans={data.activeTrainingPlans}
+          pendingRemedialCases={data.pendingRemedialCases}
           message={message}
         />,
       )
@@ -152,7 +269,7 @@ export default createController(routes.training, {
       if (!planId) return notFoundResponse(context, 'Training plan not found')
       let url = context.url ?? new URL(context.request.url)
       let message = url.searchParams.get('message') ?? undefined
-      let loaded = await loadPlanDetailData(context, planId)
+      let loaded = await loadPlanDetailData(context, planId, auth.activeRole, auth.userId)
       if (!loaded) return notFoundResponse(context, 'Training plan not found')
 
       return render(
@@ -163,6 +280,10 @@ export default createController(routes.training, {
           userId={auth.userId}
           detail={loaded.detail}
           practicalLogs={loaded.practicalLogs}
+          coursesCatalog={loaded.coursesCatalog}
+          traineeTrainingRecords={loaded.traineeTrainingRecords}
+          callerCanExamine={loaded.callerCanExamine}
+          callerCanTutor={loaded.callerCanTutor}
           message={message}
         />,
       )
@@ -188,7 +309,7 @@ export default createController(routes.training, {
           privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
         })
         if (protocolResponse) return protocolResponse
-        let loaded = await loadPlanDetailData(context, planId)
+        let loaded = await loadPlanDetailData(context, planId, auth.activeRole, auth.userId)
         if (!loaded) return notFoundResponse(context, 'Training plan not found')
         return render(
           context,
@@ -198,6 +319,10 @@ export default createController(routes.training, {
             userId={auth.userId}
             detail={loaded.detail}
             practicalLogs={loaded.practicalLogs}
+            coursesCatalog={loaded.coursesCatalog}
+            traineeTrainingRecords={loaded.traineeTrainingRecords}
+            callerCanExamine={loaded.callerCanExamine}
+            callerCanTutor={loaded.callerCanTutor}
             error={safeActionError(error, 'Failed to approve training plan')}
           />,
           { status: actionStatusFor(error) },
@@ -225,7 +350,7 @@ export default createController(routes.training, {
           privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
         })
         if (protocolResponse) return protocolResponse
-        let loaded = await loadPlanDetailData(context, planId)
+        let loaded = await loadPlanDetailData(context, planId, auth.activeRole, auth.userId)
         if (!loaded) return notFoundResponse(context, 'Training plan not found')
         return render(
           context,
@@ -235,6 +360,10 @@ export default createController(routes.training, {
             userId={auth.userId}
             detail={loaded.detail}
             practicalLogs={loaded.practicalLogs}
+            coursesCatalog={loaded.coursesCatalog}
+            traineeTrainingRecords={loaded.traineeTrainingRecords}
+            callerCanExamine={loaded.callerCanExamine}
+            callerCanTutor={loaded.callerCanTutor}
             error={safeActionError(error, 'Failed to reject training plan')}
           />,
           { status: actionStatusFor(error) },
@@ -263,7 +392,7 @@ export default createController(routes.training, {
           privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
         })
         if (protocolResponse) return protocolResponse
-        let loaded = await loadPlanDetailData(context, planId)
+        let loaded = await loadPlanDetailData(context, planId, auth.activeRole, auth.userId)
         if (!loaded) return notFoundResponse(context, 'Training plan not found')
         return render(
           context,
@@ -273,6 +402,10 @@ export default createController(routes.training, {
             userId={auth.userId}
             detail={loaded.detail}
             practicalLogs={loaded.practicalLogs}
+            coursesCatalog={loaded.coursesCatalog}
+            traineeTrainingRecords={loaded.traineeTrainingRecords}
+            callerCanExamine={loaded.callerCanExamine}
+            callerCanTutor={loaded.callerCanTutor}
             error={safeActionError(error, 'Failed to request prior-RO credit')}
           />,
           { status: actionStatusFor(error) },
@@ -301,7 +434,7 @@ export default createController(routes.training, {
           privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
         })
         if (protocolResponse) return protocolResponse
-        let loaded = await loadPlanDetailData(context, planId)
+        let loaded = await loadPlanDetailData(context, planId, auth.activeRole, auth.userId)
         if (!loaded) return notFoundResponse(context, 'Training plan not found')
         return render(
           context,
@@ -311,6 +444,10 @@ export default createController(routes.training, {
             userId={auth.userId}
             detail={loaded.detail}
             practicalLogs={loaded.practicalLogs}
+            coursesCatalog={loaded.coursesCatalog}
+            traineeTrainingRecords={loaded.traineeTrainingRecords}
+            callerCanExamine={loaded.callerCanExamine}
+            callerCanTutor={loaded.callerCanTutor}
             error={safeActionError(error, 'Failed to approve prior-RO credit')}
           />,
           { status: actionStatusFor(error) },
@@ -339,7 +476,7 @@ export default createController(routes.training, {
           privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
         })
         if (protocolResponse) return protocolResponse
-        let loaded = await loadPlanDetailData(context, planId)
+        let loaded = await loadPlanDetailData(context, planId, auth.activeRole, auth.userId)
         if (!loaded) return notFoundResponse(context, 'Training plan not found')
         return render(
           context,
@@ -349,6 +486,10 @@ export default createController(routes.training, {
             userId={auth.userId}
             detail={loaded.detail}
             practicalLogs={loaded.practicalLogs}
+            coursesCatalog={loaded.coursesCatalog}
+            traineeTrainingRecords={loaded.traineeTrainingRecords}
+            callerCanExamine={loaded.callerCanExamine}
+            callerCanTutor={loaded.callerCanTutor}
             error={safeActionError(error, 'Failed to recommend qualification target')}
           />,
           { status: actionStatusFor(error) },
@@ -493,6 +634,7 @@ export default createController(routes.training, {
       let auth = requireRole(context, INTERNAL_STAFF_ROLES)
       let form = (await context.get(FormData)) as FormData
       let client = getPgrst(context)
+      let returnPlanId = parseUuidOrNull(optionalText(form, 'plan_id'))
 
       try {
         let targetUserId = parseUuidOrNull(optionalText(form, 'user_id')) ?? auth.userId
@@ -521,13 +663,39 @@ export default createController(routes.training, {
           p_notes: notes,
         })
 
+        if (returnPlanId) {
+          return redirect(
+            `${routes.training.planDetail.href({ planId: returnPlanId })}?message=${encodeURIComponent('Course completion logged. Verify it below under four-eyes control to unlock the T-module exam.')}`,
+          )
+        }
         return redirect(`${routes.training.index.href()}?message=${encodeURIComponent('Training record submitted for verification.')}`)
       } catch (error: unknown) {
         let protocolResponse = mutationProtocolResponse(context, error, {
           privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
         })
         if (protocolResponse) return protocolResponse
-        let data = await loadTrainingData(context, auth.activeRole)
+        if (returnPlanId) {
+          let loaded = await loadPlanDetailData(context, returnPlanId, auth.activeRole, auth.userId)
+          if (loaded) {
+            return render(
+              context,
+              <TrainingPlanDetailPage
+                csrf={getCsrfToken(context)}
+                role={auth.activeRole}
+                userId={auth.userId}
+                detail={loaded.detail}
+                practicalLogs={loaded.practicalLogs}
+                coursesCatalog={loaded.coursesCatalog}
+                traineeTrainingRecords={loaded.traineeTrainingRecords}
+                callerCanExamine={loaded.callerCanExamine}
+                callerCanTutor={loaded.callerCanTutor}
+                error={safeActionError(error, 'Failed to submit training record')}
+              />,
+              { status: actionStatusFor(error) },
+            )
+          }
+        }
+        let data = await loadTrainingData(context, auth.activeRole, auth.userId)
         return render(
           context,
           <TrainingPage
@@ -536,10 +704,13 @@ export default createController(routes.training, {
             userId={auth.userId}
             myQualifications={data.myQualifications}
             courses={data.courses}
-            records={data.records}
-            practicalLogs={data.practicalLogs}
-            monitoringRecords={data.monitoringRecords}
-            staffDirectory={data.staffDirectory}
+            pendingVerifications={data.pendingVerifications}
+            myRecentRecords={data.myRecentRecords}
+            myPendingCourses={data.myPendingCourses}
+            pendingPracticalLogs={data.pendingPracticalLogs}
+            pendingMonitoring={data.pendingMonitoring}
+            activeTrainingPlans={data.activeTrainingPlans}
+            pendingRemedialCases={data.pendingRemedialCases}
             error={safeActionError(error, 'Failed to submit training record')}
           />,
           { status: actionStatusFor(error) },
@@ -551,6 +722,7 @@ export default createController(routes.training, {
       let auth = requireRole(context, TRAINING_VERIFY_ROLES)
       let form = (await context.get(FormData)) as FormData
       let client = getPgrst(context)
+      let returnPlanId = parseUuidOrNull(optionalText(form, 'plan_id'))
 
       try {
         let id = validateUuid(optionalText(form, 'id') ?? '', 'id')
@@ -566,13 +738,41 @@ export default createController(routes.training, {
           p_reason: reason,
         })
 
+        if (returnPlanId) {
+          let msg =
+            decision === 'verified'
+              ? 'Course completion verified under four-eyes control; linked T-module exam is now unlocked.'
+              : 'Course completion record rejected.'
+          return redirect(`${routes.training.planDetail.href({ planId: returnPlanId })}?message=${encodeURIComponent(msg)}`)
+        }
         return redirect(`${routes.training.index.href()}?message=${encodeURIComponent(`Training record ${decision}.`)}`)
       } catch (error: unknown) {
         let protocolResponse = mutationProtocolResponse(context, error, {
           privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
         })
         if (protocolResponse) return protocolResponse
-        let data = await loadTrainingData(context, auth.activeRole)
+        if (returnPlanId) {
+          let loaded = await loadPlanDetailData(context, returnPlanId, auth.activeRole, auth.userId)
+          if (loaded) {
+            return render(
+              context,
+              <TrainingPlanDetailPage
+                csrf={getCsrfToken(context)}
+                role={auth.activeRole}
+                userId={auth.userId}
+                detail={loaded.detail}
+                practicalLogs={loaded.practicalLogs}
+                coursesCatalog={loaded.coursesCatalog}
+                traineeTrainingRecords={loaded.traineeTrainingRecords}
+                callerCanExamine={loaded.callerCanExamine}
+                callerCanTutor={loaded.callerCanTutor}
+                error={safeActionError(error, 'Failed to verify training record')}
+              />,
+              { status: actionStatusFor(error) },
+            )
+          }
+        }
+        let data = await loadTrainingData(context, auth.activeRole, auth.userId)
         return render(
           context,
           <TrainingPage
@@ -581,10 +781,13 @@ export default createController(routes.training, {
             userId={auth.userId}
             myQualifications={data.myQualifications}
             courses={data.courses}
-            records={data.records}
-            practicalLogs={data.practicalLogs}
-            monitoringRecords={data.monitoringRecords}
-            staffDirectory={data.staffDirectory}
+            pendingVerifications={data.pendingVerifications}
+            myRecentRecords={data.myRecentRecords}
+            myPendingCourses={data.myPendingCourses}
+            pendingPracticalLogs={data.pendingPracticalLogs}
+            pendingMonitoring={data.pendingMonitoring}
+            activeTrainingPlans={data.activeTrainingPlans}
+            pendingRemedialCases={data.pendingRemedialCases}
             error={safeActionError(error, 'Failed to verify training record')}
           />,
           { status: actionStatusFor(error) },
@@ -615,7 +818,7 @@ export default createController(routes.training, {
           privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
         })
         if (protocolResponse) return protocolResponse
-        let data = await loadTrainingData(context, auth.activeRole)
+        let data = await loadTrainingData(context, auth.activeRole, auth.userId)
         return render(
           context,
           <TrainingPage
@@ -624,10 +827,13 @@ export default createController(routes.training, {
             userId={auth.userId}
             myQualifications={data.myQualifications}
             courses={data.courses}
-            records={data.records}
-            practicalLogs={data.practicalLogs}
-            monitoringRecords={data.monitoringRecords}
-            staffDirectory={data.staffDirectory}
+            pendingVerifications={data.pendingVerifications}
+            myRecentRecords={data.myRecentRecords}
+            myPendingCourses={data.myPendingCourses}
+            pendingPracticalLogs={data.pendingPracticalLogs}
+            pendingMonitoring={data.pendingMonitoring}
+            activeTrainingPlans={data.activeTrainingPlans}
+            pendingRemedialCases={data.pendingRemedialCases}
             error={safeActionError(error, 'Failed to sign off practical training log')}
           />,
           { status: actionStatusFor(error) },
@@ -839,7 +1045,7 @@ export default createController(routes.training, {
     },
 
     async moduleExamine(context) {
-      let auth = requireRole(context, ['int_surveyor', 'int_auditor', 'int_manager', 'int_hr', 'int_training', 'int_compliance'])
+      let auth = requireRole(context, ['int_surveyor', 'int_auditor', 'int_manager', 'int_training', 'int_compliance'])
       let form = (await context.get(FormData)) as FormData
       let client = getPgrst(context)
       let planId = validateUuid(optionalText(form, 'plan_id') ?? '', 'plan_id')
@@ -866,11 +1072,9 @@ export default createController(routes.training, {
         let msg = `Theoretical module examination recorded (${status}).`
         return redirect(`${routes.training.planDetail.href({ planId })}?message=${encodeURIComponent(msg)}`)
       } catch (error: unknown) {
-        let protocolResponse = mutationProtocolResponse(context, error, {
-          privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
-        })
+        let protocolResponse = mutationProtocolResponse(context, error)
         if (protocolResponse) return protocolResponse
-        let loaded = await loadPlanDetailData(context, planId)
+        let loaded = await loadPlanDetailData(context, planId, auth.activeRole, auth.userId)
         if (!loaded) return notFoundResponse(context, 'Training plan not found')
         return render(
           context,
@@ -880,7 +1084,11 @@ export default createController(routes.training, {
             userId={auth.userId}
             detail={loaded.detail}
             practicalLogs={loaded.practicalLogs}
-            error={safeActionError(error, 'Failed to record theoretical module examination')}
+            coursesCatalog={loaded.coursesCatalog}
+            traineeTrainingRecords={loaded.traineeTrainingRecords}
+            callerCanExamine={loaded.callerCanExamine}
+            callerCanTutor={loaded.callerCanTutor}
+            error={trainingPlanActionError(error, 'Failed to record theoretical module examination')}
           />,
           { status: actionStatusFor(error) },
         )
@@ -888,7 +1096,7 @@ export default createController(routes.training, {
     },
 
     async moduleTutorConfirm(context) {
-      let auth = requireRole(context, ['int_surveyor', 'int_auditor', 'int_manager', 'int_hr', 'int_training', 'int_compliance'])
+      let auth = requireRole(context, ['int_surveyor', 'int_auditor', 'int_manager', 'int_training', 'int_compliance'])
       let form = (await context.get(FormData)) as FormData
       let client = getPgrst(context)
       let planId = validateUuid(optionalText(form, 'plan_id') ?? '', 'plan_id')
@@ -907,11 +1115,9 @@ export default createController(routes.training, {
         let msg = `Practical module confirmed by tutor (${status}).`
         return redirect(`${routes.training.planDetail.href({ planId })}?message=${encodeURIComponent(msg)}`)
       } catch (error: unknown) {
-        let protocolResponse = mutationProtocolResponse(context, error, {
-          privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
-        })
+        let protocolResponse = mutationProtocolResponse(context, error)
         if (protocolResponse) return protocolResponse
-        let loaded = await loadPlanDetailData(context, planId)
+        let loaded = await loadPlanDetailData(context, planId, auth.activeRole, auth.userId)
         if (!loaded) return notFoundResponse(context, 'Training plan not found')
         return render(
           context,
@@ -921,7 +1127,11 @@ export default createController(routes.training, {
             userId={auth.userId}
             detail={loaded.detail}
             practicalLogs={loaded.practicalLogs}
-            error={safeActionError(error, 'Failed to confirm practical module')}
+            coursesCatalog={loaded.coursesCatalog}
+            traineeTrainingRecords={loaded.traineeTrainingRecords}
+            callerCanExamine={loaded.callerCanExamine}
+            callerCanTutor={loaded.callerCanTutor}
+            error={trainingPlanActionError(error, 'Failed to confirm practical module')}
           />,
           { status: actionStatusFor(error) },
         )
@@ -950,7 +1160,7 @@ export default createController(routes.training, {
           privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
         })
         if (protocolResponse) return protocolResponse
-        let loaded = await loadPlanDetailData(context, planId)
+        let loaded = await loadPlanDetailData(context, planId, auth.activeRole, auth.userId)
         if (!loaded) return notFoundResponse(context, 'Training plan not found')
         return render(
           context,
@@ -960,6 +1170,10 @@ export default createController(routes.training, {
             userId={auth.userId}
             detail={loaded.detail}
             practicalLogs={loaded.practicalLogs}
+            coursesCatalog={loaded.coursesCatalog}
+            traineeTrainingRecords={loaded.traineeTrainingRecords}
+            callerCanExamine={loaded.callerCanExamine}
+            callerCanTutor={loaded.callerCanTutor}
             error={safeActionError(error, 'Failed to grant training plan target qualification')}
           />,
           { status: actionStatusFor(error) },

@@ -1,6 +1,6 @@
 import type { Handle } from 'remix/component'
 import { css } from 'remix/component'
-import type { PracticalTrainingLogRow, TrainingPlanDetail } from '@mms/pgrst-client'
+import type { PracticalTrainingLogRow, StaffTrainingRecordRow, TrainingCourseRow, TrainingPlanDetail } from '@mms/pgrst-client'
 
 import { Document } from '../../document.tsx'
 import { TrainingWorkflowNav } from '../../../components/training-workflow-nav.tsx'
@@ -92,7 +92,7 @@ const scoreInputStyle = css({
   backgroundColor: 'var(--panel)',
   color: 'var(--ink)',
   fontSize: '0.8rem',
-  width: '4.5rem',
+  width: '5.5rem',
 })
 
 const btnBase = {
@@ -144,12 +144,29 @@ const fourEyesNoteStyle = css({
   fontStyle: 'italic',
 })
 
+const subSectionHeadingStyle = css({
+  fontSize: '0.9rem',
+  fontWeight: 700,
+  margin: '0.9rem 0 0.35rem 0',
+})
+
+const lockNoteStyle = css({
+  fontSize: '0.8rem',
+  color: 'var(--warn-ink, var(--muted))',
+  fontWeight: 600,
+  marginBottom: '0.35rem',
+})
+
 export interface TrainingPlanDetailPageProps {
   csrf: string
   role: string
   userId: string
   detail: TrainingPlanDetail
   practicalLogs: PracticalTrainingLogRow[]
+  coursesCatalog?: TrainingCourseRow[]
+  traineeTrainingRecords?: StaffTrainingRecordRow[]
+  callerCanExamine?: boolean
+  callerCanTutor?: boolean
   message?: string
   error?: string
 }
@@ -176,8 +193,44 @@ function targetStatusBadge(status: string) {
 
 export function TrainingPlanDetailPage(handle: Handle<TrainingPlanDetailPageProps>) {
   return () => {
-    let { csrf, role, userId, detail, practicalLogs, message, error } = handle.props
+    let {
+      csrf,
+      role,
+      userId,
+      detail,
+      practicalLogs,
+      coursesCatalog = [],
+      traineeTrainingRecords = [],
+      callerCanExamine,
+      callerCanTutor,
+      message,
+      error,
+    } = handle.props
     let { plan, targets, modules, courses } = detail
+
+    let courseByCode = new Map(coursesCatalog.map((c) => [c.code, c]))
+    let submittedRecordByCourseCode = new Map<string, StaffTrainingRecordRow>()
+    for (let rec of traineeTrainingRecords) {
+      if (rec.status === 'submitted' && !submittedRecordByCourseCode.has(rec.course_code)) {
+        submittedRecordByCourseCode.set(rec.course_code, rec)
+      }
+    }
+    let completedModuleCodes = new Set(
+      modules
+        .filter((m) => m.status === 'examined_passed' || m.status === 'tutor_confirmed' || m.status === 'exempted_prior_ro')
+        .map((m) => m.module_code),
+    )
+    let todayIso = new Date().toISOString().slice(0, 10)
+    let canVerifyCourse =
+      (role === 'int_hr' || role === 'int_training' || role === 'int_compliance' || role === 'int_manager') &&
+      plan.user_id !== userId
+    let canSubmitCourse =
+      plan.user_id === userId ||
+      role === 'int_hr' ||
+      role === 'int_training' ||
+      role === 'int_compliance' ||
+      role === 'int_manager'
+    let completedCourseCount = courses.filter((c) => c.status === 'completed' || c.status === 'waived').length
 
     let tModules = modules.filter((m) => m.module_type === 'T')
     let pModules = modules.filter((m) => m.module_type === 'P')
@@ -192,7 +245,9 @@ export function TrainingPlanDetailPage(handle: Handle<TrainingPlanDetailPageProp
     let canApprovePlanRole = role === 'int_training' || role === 'int_compliance' || role === 'int_manager'
     let canApprovePlanUser = canApprovePlanRole && plan.user_id !== userId && plan.prepared_by !== userId
 
-    let canExamineOrTutor = ['int_surveyor', 'int_auditor', 'int_manager', 'int_hr', 'int_training', 'int_compliance'].includes(role)
+    let canExamineRole = ['int_surveyor', 'int_auditor', 'int_manager', 'int_training', 'int_compliance'].includes(role)
+    let canExamine = callerCanExamine ?? (role === 'int_training' || role === 'int_compliance')
+    let canTutor = callerCanTutor ?? (role === 'int_training' || role === 'int_compliance' || role === 'int_manager')
     let canCreditRole = role === 'int_training' || role === 'int_compliance' || role === 'int_manager'
     let canRecommendRole = role === 'int_training' || role === 'int_compliance' || role === 'int_manager' || role === 'int_hr'
     let canGrantRole = role === 'int_training' || role === 'int_compliance' || role === 'int_hr'
@@ -223,7 +278,7 @@ export function TrainingPlanDetailPage(handle: Handle<TrainingPlanDetailPageProp
           <TrainingWorkflowNav active="plan-detail" role={role} />
 
           {message ? <div mix={successBannerStyle}>{message}</div> : null}
-          {error ? <div mix={alertBannerStyle}>{error}</div> : null}
+          {error ? <div role="alert" mix={alertBannerStyle}>{error}</div> : null}
 
           <div mix={stepperStyle} aria-label="Training Plan 5-Stage Lifecycle">
             <div mix={stage1Style}>
@@ -298,10 +353,132 @@ export function TrainingPlanDetailPage(handle: Handle<TrainingPlanDetailPageProp
 
           <section mix={panelCardStyle}>
             <div mix={sectionHeaderRowStyle}>
-              <h2 mix={sectionTitleStyle}>Stage 2 — Theoretical (T) Modules, Examinations &amp; Prior-RO Credit</h2>
-              <span mix={countPillStyle}>{tModules.length} T-module(s)</span>
+              <h2 mix={sectionTitleStyle}>Stage 2 — Theoretical (T) Courses, Examinations &amp; Prior-RO Credit</h2>
+              <span mix={countPillStyle}>
+                {completedCourseCount}/{courses.length} course(s) &bull; {tModules.filter((m) => m.status === 'examined_passed' || m.status === 'exempted_prior_ro').length}/{tModules.length} T-module(s)
+              </span>
             </div>
 
+            {courses.length > 0 ? (
+              <div>
+                <h3 mix={subSectionHeadingStyle}>
+                  Step 2A — Mandatory Courses ({completedCourseCount} / {courses.length} completed)
+                </h3>
+                <p mix={mutedNoteStyle}>
+                  Log and verify each mandatory course below (or approve Prior-RO Credit on its T-module) to unlock the module examination in Step 2B.
+                </p>
+                <div mix={tableRegionStyle}>
+                  <table mix={dataTableStyle}>
+                    <thead mix={tableHeadStyle}>
+                      <tr>
+                        <th mix={tableThStyle}>Course</th>
+                        <th mix={tableThStyle}>Linked T-Module</th>
+                        <th mix={tableThStyle}>Status</th>
+                        <th mix={tableThStyle}>Action (Log / 4-Eyes Verify)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {courses.map((ce) => {
+                        let courseDone = ce.status === 'completed' || ce.status === 'waived'
+                        let subRec = !courseDone ? submittedRecordByCourseCode.get(ce.course_code) : undefined
+                        let catalogCourse = courseByCode.get(ce.course_code)
+                        let statusTone = courseDone
+                          ? badgeToneStyles.success
+                          : subRec
+                            ? badgeToneStyles.warn
+                            : ce.status === 'overdue'
+                              ? badgeToneStyles.danger
+                              : badgeToneStyles.neutral
+                        let statusLabel = courseDone
+                          ? ce.status
+                          : subRec
+                            ? 'submitted (awaiting verify)'
+                            : ce.status
+
+                        return (
+                          <tr key={ce.id} mix={tableTrStyle}>
+                            <td mix={tableTdBoldStyle}>
+                              <div><code>{ce.course_code}</code> — {ce.course_title}</div>
+                              {ce.due_date ? <div mix={mutedNoteStyle}>Due: {ce.due_date}</div> : null}
+                            </td>
+                            <td mix={tableTdStyle}>{ce.module_code ?? '—'}</td>
+                            <td mix={tableTdStyle}>
+                              <span mix={statusTone}>{statusLabel}</span>
+                            </td>
+                            <td mix={tableTdStyle}>
+                              {!isActive ? (
+                                <span mix={fourEyesNoteStyle}>Requires plan approval first</span>
+                              ) : courseDone ? (
+                                <span mix={fourEyesNoteStyle}>Ready for exam</span>
+                              ) : subRec ? (
+                                canVerifyCourse ? (
+                                  <form method="post" action={routes.training.verify.href()} mix={inlineFormStyle}>
+                                    <input type="hidden" name="_csrf" value={csrf} />
+                                    <input type="hidden" name="plan_id" value={plan.id} />
+                                    <input type="hidden" name="id" value={subRec.id} />
+                                    <input
+                                      name="reason"
+                                      type="text"
+                                      required
+                                      placeholder="Verification reason"
+                                      mix={compactInputStyle}
+                                    />
+                                    <button type="submit" name="decision" value="verified" mix={approveBtnStyle}>
+                                      Verify Course
+                                    </button>
+                                    <button type="submit" name="decision" value="rejected" mix={rejectBtnStyle}>
+                                      Reject
+                                    </button>
+                                  </form>
+                                ) : (
+                                  <span mix={fourEyesNoteStyle}>Submitted — awaiting independent 4-eyes verification</span>
+                                )
+                              ) : canSubmitCourse && catalogCourse ? (
+                                <form method="post" action={routes.training.submit.href()} mix={inlineFormStyle}>
+                                  <input type="hidden" name="_csrf" value={csrf} />
+                                  <input type="hidden" name="plan_id" value={plan.id} />
+                                  <input type="hidden" name="user_id" value={plan.user_id} />
+                                  <input type="hidden" name="course_id" value={catalogCourse.id} />
+                                  <input type="hidden" name="duration_hours" value={String(catalogCourse.duration_hours)} />
+                                  <input
+                                    name="provider_name"
+                                    type="text"
+                                    required
+                                    placeholder="Training provider"
+                                    mix={compactInputStyle}
+                                  />
+                                  <input
+                                    name="completed_on"
+                                    type="date"
+                                    required
+                                    value={todayIso}
+                                    aria-label="Course completion date"
+                                    mix={compactInputStyle}
+                                  />
+                                  <input
+                                    name="certificate_ref"
+                                    type="text"
+                                    placeholder="Cert ref (optional)"
+                                    mix={compactInputStyle}
+                                  />
+                                  <button type="submit" mix={neutralBtnStyle}>Log Course</button>
+                                </form>
+                              ) : (
+                                <span mix={fourEyesNoteStyle}>Pending course completion</span>
+                              )}
+                            </td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ) : null}
+
+            <h3 mix={subSectionHeadingStyle}>
+              Step 2B — Theoretical (T) Module Examinations &amp; Prior-RO Credit
+            </h3>
             <div mix={tableRegionStyle}>
               <table mix={dataTableStyle}>
                 <thead mix={tableHeadStyle}>
@@ -316,6 +493,10 @@ export function TrainingPlanDetailPage(handle: Handle<TrainingPlanDetailPageProp
                 <tbody>
                   {tModules.map((m) => {
                     let isDone = m.status === 'examined_passed' || m.status === 'exempted_prior_ro'
+                    let missingPrereqs = (m.prerequisite_codes ?? []).filter((code) => !completedModuleCodes.has(code))
+                    let pendingCourses = courses.filter(
+                      (c) => c.module_code === m.module_code && c.status !== 'completed' && c.status !== 'waived',
+                    )
                     let canApproveCredit =
                       m.status === 'credit_requested' &&
                       (role === 'int_training' || role === 'int_compliance') &&
@@ -354,12 +535,29 @@ export function TrainingPlanDetailPage(handle: Handle<TrainingPlanDetailPageProp
                             <span mix={fourEyesNoteStyle}>Completed</span>
                           ) : (
                             <div>
-                              {canExamineOrTutor && plan.user_id !== userId ? (
+                              {missingPrereqs.length > 0 ? (
+                                <div mix={lockNoteStyle}>
+                                  Locked — pass prerequisite(s) first: {missingPrereqs.join(', ')}
+                                </div>
+                              ) : pendingCourses.length > 0 ? (
+                                <div mix={lockNoteStyle}>
+                                  Locked — log &amp; verify course(s) in Step 2A first: {pendingCourses.map((c) => c.course_code).join(', ')}
+                                </div>
+                              ) : canExamine && plan.user_id !== userId ? (
                                 <form method="post" action={routes.training.moduleExamine.href()} mix={inlineFormStyle}>
                                   <input type="hidden" name="_csrf" value={csrf} />
                                   <input type="hidden" name="plan_id" value={plan.id} />
                                   <input type="hidden" name="enrollment_id" value={m.id} />
-                                  <input name="exam_score" type="number" min="0" max="100" required placeholder="Score %" mix={scoreInputStyle} />
+                                  <input
+                                    name="exam_score"
+                                    type="number"
+                                    min="0"
+                                    max="100"
+                                    required
+                                    aria-label="Exam score percentage"
+                                    placeholder="Score %"
+                                    mix={scoreInputStyle}
+                                  />
                                   <select name="exam_method" mix={compactInputStyle}>
                                     <option value="written">Written</option>
                                     <option value="oral">Oral</option>
@@ -369,6 +567,10 @@ export function TrainingPlanDetailPage(handle: Handle<TrainingPlanDetailPageProp
                                   <input name="remarks" type="text" placeholder="Exam remarks" mix={compactInputStyle} />
                                   <button type="submit" mix={approveBtnStyle}>Record Exam</button>
                                 </form>
+                              ) : canExamineRole && plan.user_id !== userId ? (
+                                <div mix={fourEyesNoteStyle}>
+                                  Requires HO Training, HO Compliance, or Authorized Trainer profile
+                                </div>
                               ) : null}
 
                               {m.status === 'credit_requested' ? (
@@ -444,7 +646,7 @@ export function TrainingPlanDetailPage(handle: Handle<TrainingPlanDetailPageProp
                             <span mix={fourEyesNoteStyle}>Requires plan approval first</span>
                           ) : isDone ? (
                             <span mix={fourEyesNoteStyle}>Confirmed</span>
-                          ) : canExamineOrTutor && plan.user_id !== userId ? (
+                          ) : canTutor && plan.user_id !== userId ? (
                             <form method="post" action={routes.training.moduleTutorConfirm.href()} mix={inlineFormStyle}>
                               <input type="hidden" name="_csrf" value={csrf} />
                               <input type="hidden" name="plan_id" value={plan.id} />
@@ -580,37 +782,6 @@ export function TrainingPlanDetailPage(handle: Handle<TrainingPlanDetailPageProp
               </table>
             </div>
           </section>
-
-          {courses.length > 0 ? (
-            <section mix={panelCardStyle}>
-              <div mix={sectionHeaderRowStyle}>
-                <h2 mix={sectionTitleStyle}>Auto-Enrolled Mandatory Courses</h2>
-                <span mix={countPillStyle}>{courses.length} course(s)</span>
-              </div>
-              <div mix={tableRegionStyle}>
-                <table mix={dataTableStyle}>
-                  <thead mix={tableHeadStyle}>
-                    <tr>
-                      <th mix={tableThStyle}>Course</th>
-                      <th mix={tableThStyle}>Module</th>
-                      <th mix={tableThStyle}>Due Date</th>
-                      <th mix={tableThStyle}>Status</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {courses.map((c) => (
-                      <tr key={c.id} mix={tableTrStyle}>
-                        <td mix={tableTdBoldStyle}>{c.course_code} — {c.course_title}</td>
-                        <td mix={tableTdStyle}>{c.module_code ?? '—'}</td>
-                        <td mix={tableTdStyle}>{c.due_date ?? '—'}</td>
-                        <td mix={tableTdStyle}>{c.status}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-          ) : null}
 
           <div>
             <a href={routes.training.dossier.href({ userId: plan.user_id })} mix={primaryLinkButtonStyle}>
