@@ -599,6 +599,9 @@ describe('RO Code Qualifications Administration (/admin/qualifications) & Theore
       assert.equal(planNewRes.status, 200)
       let planNewHtml = await planNewRes.text()
       assert.ok(planNewHtml.includes('name="bulk_row_codes"'))
+      assert.ok(planNewHtml.includes('New Building: Hull'))
+      assert.ok(planNewHtml.includes('Fleet In Service: Annual'))
+      assert.ok(planNewHtml.includes('Intermediate / Periodical'))
 
       // Simulate real browser submitting all ~150+ empty matrix cell selects alongside bulk selections
       let browserMatrixFields: Record<string, string | string[]> = {

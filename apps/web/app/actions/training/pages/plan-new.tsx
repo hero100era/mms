@@ -105,13 +105,38 @@ const checkboxLabelStyle = css({
   cursor: 'pointer',
 })
 
-const colChipRowStyle = css({
+const colGroupGridStyle = css({
+  display: 'grid',
+  gridTemplateColumns: 'repeat(auto-fit, minmax(17rem, 1fr))',
+  gap: '0.75rem',
+  marginTop: '0.5rem',
+})
+
+const colGroupCardStyle = css({
+  padding: '0.7rem 0.85rem',
+  borderRadius: '7px',
+  border: '1px solid var(--line)',
+  backgroundColor: 'var(--panel)',
+})
+
+const colGroupTitleStyle = css({
+  fontSize: '0.76rem',
+  fontWeight: 700,
+  textTransform: 'uppercase',
+  letterSpacing: '0.03em',
+  color: 'var(--muted)',
+  marginBottom: '0.45rem',
+})
+
+const colGroupListStyle = css({
   display: 'flex',
-  flexWrap: 'wrap',
-  gap: '0.5rem 0.9rem',
-  marginBottom: '0.75rem',
-  paddingBottom: '0.55rem',
-  borderBottom: '1px dashed var(--line)',
+  flexDirection: 'column',
+  gap: '0.35rem',
+})
+
+const codeHintStyle = css({
+  fontSize: '0.75rem',
+  color: 'var(--muted)',
 })
 
 const fourEyesCalloutStyle = css({
@@ -150,7 +175,6 @@ export function TrainingPlanNewPage(handle: Handle<TrainingPlanNewPageProps>) {
   return () => {
     let { csrf, role, staffDirectory, matrixRows, matrixColumns, error } = handle.props
     let sections: QualMatrixSection[] = ['class', 'class_module', 'statutory']
-    let uniqueCols = Array.from(new Set(matrixColumns.map((c) => c.code))).sort()
 
     return (
       <Document title="Prepare Training Plan — 4-Step Wizard">
@@ -254,13 +278,33 @@ export function TrainingPlanNewPage(handle: Handle<TrainingPlanNewPageProps>) {
                 </div>
               </div>
               <div mix={sectionSubheadStyle}>Optional Column Filter (leave unchecked for all applicable columns)</div>
-              <div mix={colChipRowStyle}>
-                {uniqueCols.map((col) => (
-                  <label key={col} mix={checkboxLabelStyle}>
-                    <input type="checkbox" name="bulk_col_codes" value={col} />
-                    <span>{col}</span>
-                  </label>
-                ))}
+              <p mix={mutedNoteStyle}>
+                Leave all unchecked to include every applicable survey column for the rows you choose in Step 3.
+                If filtering while mixing grids, check at least one column in each grid you select rows from.
+              </p>
+              <div mix={colGroupGridStyle}>
+                {sections.map((sec) => {
+                  let cols = matrixColumns
+                    .filter((c) => c.section === sec)
+                    .sort((a, b) => a.sort_order - b.sort_order)
+                  if (cols.length === 0) return null
+                  return (
+                    <div key={sec} mix={colGroupCardStyle}>
+                      <div mix={colGroupTitleStyle}>{SECTION_LABELS[sec]}</div>
+                      <div mix={colGroupListStyle}>
+                        {cols.map((col) => (
+                          <label key={`${sec}:${col.code}`} mix={checkboxLabelStyle}>
+                            <input type="checkbox" name="bulk_col_codes" value={col.code} />
+                            <span>
+                              {col.group_label ? `${col.group_label}: ${col.label}` : col.label}{' '}
+                              <span mix={codeHintStyle}>({col.code})</span>
+                            </span>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  )
+                })}
               </div>
             </div>
 
