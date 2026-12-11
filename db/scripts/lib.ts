@@ -449,3 +449,30 @@ export async function probePostgrest(
     clearTimeout(timer)
   }
 }
+
+/**
+ * Advances the EventReconciler baseline past database seed/fixture setup so
+ * runtime reconciliation checks application activity rather than DBA seeding.
+ */
+export function recordReconciliationBaseline(url: string, baseline: string): void {
+  let safeBaseline = baseline.replaceAll("'", "''")
+  psql(url, [
+    '-c',
+    `do $$
+declare
+  v_horizon xid8;
+begin
+  if to_regclass('audit_trail.reconciliation_run') is not null then
+    v_horizon := pg_snapshot_xmax(pg_current_snapshot());
+    set local role audit_sealer;
+    insert into audit_trail.reconciliation_run (
+      window_start, window_end, from_xid, to_xid,
+      checked_change_count, checked_event_count, discrepancy_count, status, detail
+    ) values (
+      clock_timestamp(), clock_timestamp(), v_horizon, v_horizon,
+      0, 0, 0, 'clean', jsonb_build_object('baseline', '${safeBaseline}')
+    );
+  end if;
+end $$;`,
+  ])
+}

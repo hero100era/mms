@@ -126,6 +126,9 @@ export async function reconcileAuditEvents(
         if (lastRunRes.rows[0].to_xid) {
           fromXid = lastRunRes.rows[0].to_xid
           toXid = snapRes.rows[0].horizon_xid
+          if (BigInt(fromXid) > BigInt(toXid)) {
+            toXid = fromXid
+          }
         } else {
           let minRes = await client.query<{ min_xid: string | null }>(
             'SELECT COALESCE(MIN(tx_id), $1::xid8)::text AS min_xid FROM audit_trail.change_log WHERE occurred_at >= $2',

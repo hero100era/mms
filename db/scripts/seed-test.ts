@@ -1,6 +1,6 @@
 import * as path from 'node:path'
 
-import { parseDatabaseUrl, psql, repoRoot, requireDatabaseUrl } from './lib.ts'
+import { parseDatabaseUrl, psql, recordReconciliationBaseline, repoRoot, requireDatabaseUrl } from './lib.ts'
 import {
   isDisposableDatabaseName,
   readDatabaseComment,
@@ -57,7 +57,10 @@ export function seedTestDatabase(databaseUrl?: string): void {
   let testenvSqlPath = path.join(repoRoot, 'db', 'fixtures', 'testenv-fixtures.sql')
   psql(url, ['-f', testenvSqlPath])
 
-  // 3. Notify PostgREST to reload schema cache
+  // 3. Advance reconciliation baseline past seed/fixture setup
+  recordReconciliationBaseline(url, 'db:seed:test')
+
+  // 4. Notify PostgREST to reload schema cache
   psql(url, ['-c', "NOTIFY pgrst, 'reload schema';"], { allowFailure: true })
 
   console.log(`[db:seed:test] Successfully seeded deterministic fixtures into ${database}:`)
