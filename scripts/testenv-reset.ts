@@ -59,7 +59,8 @@ export async function resetAcceptanceEnvironment(
 
   // 5. Mark database with durable disposable marker (R8.6.4)
   console.log(`[5/10] Applying durable disposable environment marker...`)
-  setDisposableMarker(adminUrl, targetUrl, actualTarget, 'acceptance')
+  let markerEnv = actualTarget === 'mms_test' ? 'test' : 'acceptance'
+  setDisposableMarker(adminUrl, targetUrl, actualTarget, markerEnv)
 
   // 6. Bootstrap required roles and extensions
   console.log(`[6/10] Bootstrapping roles, schemas, extensions via normal MMS mechanism...`)

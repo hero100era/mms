@@ -171,7 +171,8 @@ export function recreateDatabase(
   }
   let adminUrl = withDatabase(url, 'postgres')
   psql(adminUrl, ['-c', `drop database if exists "${database}" with (force)`])
-  psql(adminUrl, ['-c', `create database "${database}"`])
+  psql(adminUrl, ['-c', `create database "${database}" encoding 'UTF8' template template0`])
+  psql(adminUrl, ['-c', `alter database "${database}" set timezone to 'UTC'`])
   psql(adminUrl, ['-c', `grant create on database "${database}" to mms_owner`], { allowFailure: true })
 }
 
