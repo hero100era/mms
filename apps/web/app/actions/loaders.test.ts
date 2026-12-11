@@ -89,6 +89,11 @@ describe('ship schedule permission gating', () => {
       canSetClassificationSociety: false,
       canAddCertificate: false,
       canAddSurveyAudit: false,
+      canRequestNotation: false,
+      canAssignNotation: false,
+      canSuspendNotation: false,
+      canReinstateNotation: false,
+      canWithdrawNotation: false,
     })
     assert.equal(called, false)
   })
@@ -123,8 +128,18 @@ describe('ship schedule permission gating', () => {
       canSetClassificationSociety: false,
       canAddCertificate: false,
       canAddSurveyAudit: false,
+      canRequestNotation: false,
+      canAssignNotation: false,
+      canSuspendNotation: false,
+      canReinstateNotation: false,
+      canWithdrawNotation: false,
     })
     assert.deepEqual(seenUnitIds, [
+      '00000000-0000-4000-8000-000000000999',
+      '00000000-0000-4000-8000-000000000999',
+      '00000000-0000-4000-8000-000000000999',
+      '00000000-0000-4000-8000-000000000999',
+      '00000000-0000-4000-8000-000000000999',
       '00000000-0000-4000-8000-000000000999',
       '00000000-0000-4000-8000-000000000999',
       '00000000-0000-4000-8000-000000000999',
@@ -162,6 +177,11 @@ describe('ship schedule permission gating', () => {
       canSetClassificationSociety: false,
       canAddCertificate: false,
       canAddSurveyAudit: false,
+      canRequestNotation: false,
+      canAssignNotation: false,
+      canSuspendNotation: false,
+      canReinstateNotation: false,
+      canWithdrawNotation: false,
     })
 
     let globalScoped = await loadShipSchedulePermissions(
@@ -174,6 +194,11 @@ describe('ship schedule permission gating', () => {
       canSetClassificationSociety: true,
       canAddCertificate: true,
       canAddSurveyAudit: true,
+      canRequestNotation: true,
+      canAssignNotation: true,
+      canSuspendNotation: true,
+      canReinstateNotation: true,
+      canWithdrawNotation: true,
     })
   })
 })

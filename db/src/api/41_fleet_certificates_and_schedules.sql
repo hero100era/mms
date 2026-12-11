@@ -154,6 +154,7 @@ begin
     issue_date,
     expiry_date,
     extended_date,
+    class_notation_text,
     created_by,
     updated_by
   ) values (
@@ -169,6 +170,7 @@ begin
     p_issue_date,
     p_expiry_date,
     p_extended_date,
+    case when p_cert_code = 'CL' then private.compose_ship_class_string(p_ship_id) else null end,
     private.uid(),
     private.uid()
   ) returning id into v_id;

@@ -5,15 +5,20 @@ import type {
   CertificateStatusRow,
   CertificateTypeRow,
   CertificateValidityTypeRow,
+  ClassNotationCatalogRow,
+  ClassNotationParameterRow,
   ClassStatusRow,
   ClassificationSocietyRow,
   FlagRow,
+  NotationStatusReasonRow,
+  NotationSuspensionCandidateRow,
   OrgUnitRow,
   OrganizationRow,
   ShipBreakdownNodeParticularRow,
   ShipBreakdownNodeRow,
   ShipBreakdownRow,
   ShipCertificateRow,
+  ShipClassNotationEventRow,
   ShipClassNotationRow,
   ShipFindingCommentRow,
   ShipPartyRow,
@@ -31,8 +36,16 @@ export interface ShipTypeOption {
   name: string
 }
 
+export interface NotationAdvisory {
+  kind: string
+  message: string
+  groupCode?: string
+  recommendedCode?: string
+}
+
 export type ShipsFilterState = {
   q: string
+  notation?: string
   status: string
   typeIacs: string
   limit: number
@@ -44,6 +57,7 @@ export type ShipsListProps = {
   ships: ShipRow[]
   filters: ShipsFilterState
   availableTypes: ShipTypeOption[]
+  suspensionCandidates?: NotationSuspensionCandidateRow[]
   error?: string
 }
 
@@ -60,15 +74,27 @@ export type ShipScheduleLookups = {
 
 export type ShipDetailProps = {
   role: string
+  currentUserId: string
   csrf: string
   canSetResponsibleOffice: boolean
   canSetClassificationSociety: boolean
   canAddCertificate: boolean
   canAddSurveyAudit: boolean
   canRequestSurvey: boolean
+  canRequestNotation: boolean
+  canAssignNotation: boolean
+  canSuspendNotation: boolean
+  canReinstateNotation: boolean
+  canWithdrawNotation: boolean
   ship: ShipRow
+  composedClassString: string | null
   parties: ShipPartyRow[]
   notations: ShipClassNotationRow[]
+  notationAdvisories: NotationAdvisory[]
+  notationEvents: ShipClassNotationEventRow[]
+  notationCatalog?: ClassNotationCatalogRow[]
+  notationParameters?: ClassNotationParameterRow[]
+  notationReasons?: NotationStatusReasonRow[]
   certificates: ShipCertificateRow[]
   surveyAudits: ShipSurveyAuditRow[]
   findings: ShipFindingCommentRow[]

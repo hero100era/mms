@@ -62,7 +62,8 @@ select
   dc.name as dual_class_name,
   cs.name as class_status_name,
   ss.name as ship_status_name,
-  bt.name as breakdown_template_name
+  bt.name as breakdown_template_name,
+  private.compose_ship_class_string(s.id) as composed_class_string
 from fleet.ship s
 left join core.flag f on f.code = s.flag_code
 left join core.vessel_type_iacs vt on vt.code = s.type_iacs
@@ -102,26 +103,77 @@ select
   cn.notation_code,
   cn.notation_symbol,
   cn.notation_name,
-  scn.society_code,
-  scn.group_id,
+  cn.group_id,
   ng.group_code,
   ng.group_name,
+  ng.display_order as group_display_order,
+  cn.is_parameterized,
+  cn.parameter_template,
+  cn.required_qualification_code,
   scn.status,
+  case
+    when scn.status = 'active' and coalesce(cs.suspends_notations, false) then 'suspended_by_class'
+    else scn.status
+  end as effective_status,
   scn.display_order,
   scn.assigned_date,
   scn.effective_date,
   scn.expiry_date,
-  scn.resolved_notation,
-  scn.last_survey_date,
-  scn.next_survey_due,
-  scn.survey_cycle_months,
+  scn.parameter_values,
+  private.render_notation_token(
+    cn.notation_code,
+    cn.notation_symbol,
+    cn.is_parameterized,
+    cn.parameter_template,
+    scn.parameter_values
+  ) as resolved_notation,
+  scn.approved_by,
+  private.staff_display_name(scn.approved_by) as approved_by_name,
+  scn.approval_reference,
+  scn.survey_request_id,
+  scn.job_id,
   scn.remarks,
   scn.is_current,
+  scn.row_version,
+  scn.created_by,
+  private.staff_display_name(scn.created_by) as created_by_name,
   scn.created_at,
   scn.updated_at
 from fleet.ship_class_notation scn
+join fleet.ship s on s.id = scn.ship_id
 join core.class_notation cn on cn.id = scn.notation_id
-join core.notation_group ng on ng.id = scn.group_id;
+join core.notation_group ng on ng.id = cn.group_id
+left join core.class_status cs on cs.code = s.class_status;
+
+-- Phase 5: Redacted public notation events view (omits internal_note; safe for ext_user)
+create view api.ship_class_notation_public_events
+with (security_invoker = true)
+as
+select
+  e.id,
+  e.ship_class_notation_id,
+  e.ship_id,
+  cn.notation_code,
+  cn.notation_name,
+  e.event_type,
+  e.from_status,
+  e.to_status,
+  e.effective_date,
+  e.reason_code,
+  r.label as reason_label,
+  e.reason_text,
+  e.parameter_values_before,
+  e.parameter_values_after,
+  e.approval_reference,
+  e.occurred_at
+from fleet.ship_class_notation_event e
+join fleet.ship_class_notation scn on scn.id = e.ship_class_notation_id
+join core.class_notation cn on cn.id = scn.notation_id
+left join core.notation_status_reason r on r.code = e.reason_code;
+
+grant select on api.ship_class_notation_public_events to
+  ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 create view api.ship_certificates
 with (security_invoker = true)
@@ -146,6 +198,8 @@ select
   c.expiry_date,
   c.extended_date,
   c.doc_administration,
+  c.class_notation_text,
+  c.notation_reissue_required,
   c.is_active,
   c.created_at,
   c.updated_at
@@ -162,6 +216,7 @@ select
   sa.certificate_type_code,
   sa.certificate_id,
   sa.survey_catalog_id,
+  sa.ship_class_notation_id,
   sac.code as survey_catalog_code,
   sac.name as survey_catalog_name,
   sac.item_kind,
@@ -291,10 +346,17 @@ as $$
           from api.ship_parties p
           where p.ship_id = p_ship_id
         ), '[]'::jsonb),
+        'composedClassString', private.compose_ship_class_string(p_ship_id),
+        'notationAdvisories', private.ship_notation_advisories(p_ship_id),
         'notations', coalesce((
-          select jsonb_agg(to_jsonb(n) order by n.display_order)
+          select jsonb_agg(to_jsonb(n) order by n.group_display_order, n.display_order, n.notation_code)
           from api.ship_class_notations n
           where n.ship_id = p_ship_id
+        ), '[]'::jsonb),
+        'notationEvents', coalesce((
+          select jsonb_agg(to_jsonb(e) order by e.occurred_at desc)
+          from api.ship_class_notation_public_events e
+          where e.ship_id = p_ship_id
         ), '[]'::jsonb),
         'certificates', coalesce((
           select jsonb_agg(to_jsonb(c) order by c.expiry_date)
@@ -381,7 +443,7 @@ select code, name
 create view api.class_statuses
 with (security_invoker = true)
 as
-select code, name
+select code, name, suspends_notations
   from core.class_status
  order by code;
 

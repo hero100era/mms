@@ -26,6 +26,7 @@ import {
   secondaryLinkButtonStyle,
   sectionHeaderRowStyle,
   sectionTitleStyle,
+  subMetaStyle,
   successBannerStyle,
   tableCaptionStyle,
   tableHeadStyle,
@@ -40,6 +41,7 @@ import { InlineSelectDialogEditor } from '../../public/inline-select-dialog-edit
 import { ResponsibleOfficeEditor } from '../../public/responsible-office-editor.tsx'
 import { StatusBadge } from '../../requests/components/status-badge.tsx'
 import { ShipStatusBadge } from '../components/ship-status-badge.tsx'
+import { ShipNotationsSection } from '../components/ship-notations-section.tsx'
 import {
   evaluateSurveyScheduleWindow,
   formatDate,
@@ -172,15 +174,27 @@ const nodeMetaStyle = css({ fontSize: '0.82rem', color: 'var(--muted)', marginBo
 export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
   return () => {
     let {
+      currentUserId,
       csrf,
       canSetResponsibleOffice,
       canSetClassificationSociety,
       canAddCertificate,
       canAddSurveyAudit,
       canRequestSurvey,
+      canRequestNotation,
+      canAssignNotation,
+      canSuspendNotation,
+      canReinstateNotation,
+      canWithdrawNotation,
       ship,
+      composedClassString,
       parties,
       notations,
+      notationAdvisories,
+      notationEvents,
+      notationCatalog,
+      notationParameters,
+      notationReasons,
       certificates,
       surveyAudits,
       findings,
@@ -569,29 +583,23 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
                     ))}
           </DataTableSection>
 
-          <DataTableSection
-            headingId="ship-notations-heading"
-            title={"Class Notations"}
-            count={notations.length}
-            caption={"Assigned classification notations and due dates"}
-            columns={["Notation","Group","Society","Status","Next Survey Due"]}
-            emptyMessage={"No class notations assigned."}
-          >
-{notations.map((n) => (
-                      <tr key={n.id} mix={tableTrStyle}>
-                        <td mix={tableTdBoldStyle}>
-                          <span mix={monoTextStyle}>
-                            {n.resolved_notation ?? n.notation_symbol ?? n.notation_code}
-                          </span>{' '}
-                          &mdash; {n.notation_name}
-                        </td>
-                        <td mix={tableTdStyle}>{n.group_name}</td>
-                        <td mix={tableTdStyle}>{n.society_code}</td>
-                        <td mix={tableTdStyle}>{n.status}</td>
-                        <td mix={tableTdStyle}>{formatDate(n.next_survey_due)}</td>
-                      </tr>
-                    ))}
-          </DataTableSection>
+          <ShipNotationsSection
+            shipId={ship.id}
+            csrf={csrf}
+            currentUserId={currentUserId}
+            composedClassString={composedClassString}
+            notations={notations}
+            advisories={notationAdvisories}
+            events={notationEvents}
+            catalog={notationCatalog}
+            parameters={notationParameters}
+            reasons={notationReasons}
+            canRequest={canRequestNotation}
+            canAssign={canAssignNotation}
+            canSuspend={canSuspendNotation}
+            canReinstate={canReinstateNotation}
+            canWithdraw={canWithdrawNotation}
+          />
 
           {/* Certificates */}
           <section mix={panelCardStyle}>
@@ -724,10 +732,24 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
                         <td mix={tableTdStyle}>
                           <span mix={monoTextStyle}>{c.cert_code}</span>
                         </td>
-                        <td mix={tableTdStyle}>{formatText(c.description)}</td>
+                        <td mix={tableTdStyle}>
+                          {formatText(c.description)}
+                          {c.class_notation_text ? (
+                            <span mix={subMetaStyle}>
+                              Notations: <span mix={monoTextStyle}>{c.class_notation_text}</span>
+                            </span>
+                          ) : null}
+                        </td>
                         <td mix={tableTdStyle}>{formatDate(c.issue_date)}</td>
                         <td mix={tableTdStyle}>{formatDate(c.expiry_date)}</td>
-                        <td mix={tableTdStyle}>{formatText(c.status_name ?? c.status)}</td>
+                        <td mix={tableTdStyle}>
+                          {formatText(c.status_name ?? c.status)}
+                          {c.notation_reissue_required ? (
+                            <span mix={subMetaStyle}>
+                              <span mix={badgeToneStyles.warn}>Reissue Required</span>
+                            </span>
+                          ) : null}
+                        </td>
                       </tr>
                     ))}
                   </tbody>

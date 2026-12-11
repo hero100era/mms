@@ -7,6 +7,7 @@ import { ShipStatusBadge } from '../components/ship-status-badge.tsx'
 import {
   actionGroupStyle,
   alertBannerStyle,
+  badgeToneStyles,
   breadcrumbNavStyle,
   compactActionLinkStyle,
   countPillStyle,
@@ -36,15 +37,17 @@ import {
   tableTrStyle,
 } from '../../theme.ts'
 import { routes } from '../../../routes.ts'
-import { formatNumber, formatText, SHIP_STATUS_LABELS } from '../presenters.ts'
+import { formatDate, formatNumber, formatText, SHIP_STATUS_LABELS } from '../presenters.ts'
 import type { ShipsListProps } from '../types.ts'
+
+const CATALOG_ADMIN_ROLES = new Set(['int_manager', 'int_compliance', 'int_sysadmin'])
 
 const filterFormStyle = css({
   display: 'grid',
-  gridTemplateColumns: 'minmax(14rem, 2fr) repeat(2, minmax(10rem, 1fr)) auto auto',
+  gridTemplateColumns: 'minmax(12rem, 2fr) minmax(10rem, 1.2fr) repeat(2, minmax(9rem, 1fr)) auto auto',
   gap: '0.85rem',
   alignItems: 'end',
-  '@media (max-width: 760px)': {
+  '@media (max-width: 900px)': {
     gridTemplateColumns: '1fr',
   },
 })
@@ -78,12 +81,14 @@ const vesselLinkStyle = css({
 
 export function ShipsListPage(handle: Handle<ShipsListProps>) {
   return () => {
-    let { role, ships, filters, availableTypes, error } = handle.props
+    let { role, ships, filters, availableTypes, suspensionCandidates, error } = handle.props
     let isInternal = role.startsWith('int_')
     let canRegisterShip = FLEET_MANAGER_ROLE_SET.has(role)
     let canCreateSurvey = SURVEY_REQUEST_ROLE_SET.has(role)
+    let canManageCatalog = CATALOG_ADMIN_ROLES.has(role)
     let inServiceCount = ships.filter((s) => s.status === 'in_service').length
     let distinctTypeCount = new Set(ships.map((s) => s.type_iacs).filter(Boolean)).size
+    let candidates = suspensionCandidates ?? []
 
     return (
       <Document title="Fleet Vessels | MMS">
@@ -98,6 +103,12 @@ export function ShipsListPage(handle: Handle<ShipsListProps>) {
               <>
                 <span aria-hidden="true">&middot;</span>
                 <a href={routes.triage.queue.href()}>Triage Queue</a>
+              </>
+            ) : null}
+            {canManageCatalog ? (
+              <>
+                <span aria-hidden="true">&middot;</span>
+                <a href={routes.admin.classNotations.index.href()}>Class Notation Catalog</a>
               </>
             ) : null}
           </nav>
@@ -125,6 +136,11 @@ export function ShipsListPage(handle: Handle<ShipsListProps>) {
                   + New Survey Request
                 </a>
               ) : null}
+              {canManageCatalog ? (
+                <a href={routes.admin.classNotations.index.href()} mix={secondaryLinkButtonStyle}>
+                  Notation Catalog
+                </a>
+              ) : null}
               <a href={routes.requests.index.href()} mix={secondaryLinkButtonStyle}>
                 Survey Requests
               </a>
@@ -150,7 +166,72 @@ export function ShipsListPage(handle: Handle<ShipsListProps>) {
               <p mix={kpiLabelStyle}>Vessel Types</p>
               <p mix={kpiValueStyle}>{distinctTypeCount}</p>
             </div>
+            {isInternal ? (
+              <div mix={kpiCardStyle}>
+                <p mix={kpiLabelStyle}>Notation Suspension Candidates</p>
+                <p mix={kpiValueStyle}>{candidates.length}</p>
+              </div>
+            ) : null}
           </section>
+
+          {isInternal && candidates.length > 0 ? (
+            <section aria-label="Overdue notation suspension candidates" mix={panelCardStyle}>
+              <div mix={sectionHeaderRowStyle}>
+                <h2 id="suspension-candidates-heading" mix={sectionTitleStyle}>
+                  Notation Suspension Candidates <span mix={countPillStyle}>{candidates.length}</span>
+                </h2>
+              </div>
+              <div tabIndex={0} role="region" aria-labelledby="suspension-candidates-heading" mix={tableRegionStyle}>
+                <table mix={dataTableStyle}>
+                  <caption mix={tableCaptionStyle}>
+                    Active class notations with overdue linked periodic surveys or overdue Conditions of Class
+                  </caption>
+                  <thead mix={tableHeadStyle}>
+                    <tr>
+                      <th scope="col" mix={tableThStyle}>Vessel</th>
+                      <th scope="col" mix={tableThStyle}>Notation</th>
+                      <th scope="col" mix={tableThStyle}>Trigger</th>
+                      <th scope="col" mix={tableThStyle}>Reference</th>
+                      <th scope="col" mix={tableThStyle}>Due Date</th>
+                      <th scope="col" mix={tableThStyle}>Overdue</th>
+                      <th scope="col" mix={tableThStyle}>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {candidates.map((c) => (
+                      <tr key={`${c.ship_class_notation_id}-${c.source_id}`} mix={tableTrStyle}>
+                        <td mix={tableTdBoldStyle}>
+                          <a href={routes.ships.detail.href({ id: c.ship_id })} mix={vesselLinkStyle}>
+                            {c.ship_name}
+                          </a>
+                          <span mix={subMetaStyle}>IMO {c.imo_number}</span>
+                        </td>
+                        <td mix={tableTdStyle}>
+                          <span mix={monoTextStyle}>{c.resolved_notation ?? c.notation_code}</span>
+                        </td>
+                        <td mix={tableTdStyle}>
+                          <span mix={badgeToneStyles.warn}>
+                            {c.trigger_kind === 'overdue_survey' ? 'Overdue Survey' : 'Overdue CoC'}
+                          </span>
+                        </td>
+                        <td mix={tableTdStyle}>{c.reference_label}</td>
+                        <td mix={tableTdStyle}>{formatDate(c.due_date)}</td>
+                        <td mix={tableTdStyle}>{c.overdue_days}d</td>
+                        <td mix={tableTdStyle}>
+                          <a
+                            href={`${routes.ships.detail.href({ id: c.ship_id })}#ship-notations-heading`}
+                            mix={compactActionLinkStyle}
+                          >
+                            Review &rarr;
+                          </a>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          ) : null}
 
           <section aria-label="Filter vessels" mix={panelCardStyle}>
             <form method="get" action={routes.ships.index.href()} mix={filterFormStyle}>
@@ -164,6 +245,20 @@ export function ShipsListPage(handle: Handle<ShipsListProps>) {
                   name="q"
                   defaultValue={filters.q}
                   placeholder="Name, IMO, class no., call sign, port..."
+                  mix={inputStyle}
+                />
+              </div>
+
+              <div mix={filterFieldStyle}>
+                <label htmlFor="ship-search-notation" mix={labelStyle}>
+                  Class Notation
+                </label>
+                <input
+                  id="ship-search-notation"
+                  type="search"
+                  name="notation"
+                  defaultValue={filters.notation ?? ''}
+                  placeholder="e.g. ICE, AUT-0, ESP"
                   mix={inputStyle}
                 />
               </div>
@@ -245,46 +340,51 @@ export function ShipsListPage(handle: Handle<ShipsListProps>) {
                   </thead>
                   <tbody>
                     {ships.map((s) => (
-                        <tr key={s.id} mix={tableTrStyle}>
-                          <td mix={tableTdBoldStyle}>
-                            <a href={routes.ships.detail.href({ id: s.id })} mix={vesselLinkStyle}>
-                              {s.name}
-                            </a>
-                            {s.call_sign ? (
-                              <span mix={subMetaStyle}>
-                                Call Sign: <span mix={monoTextStyle}>{s.call_sign}</span>
-                              </span>
-                            ) : null}
-                          </td>
-                          <td mix={tableTdStyle}>
-                            <span mix={monoTextStyle}>IMO {s.imo_number}</span>
-                            {s.class_number != null ? (
-                              <span mix={subMetaStyle}>Class #{s.class_number}</span>
-                            ) : null}
-                          </td>
-                          <td mix={tableTdStyle}>
-                            <span mix={monoTextStyle}>{s.flag_code}</span>
-                            {s.flag_name ? <span mix={subMetaStyle}>{s.flag_name}</span> : null}
-                          </td>
-                          <td mix={tableTdStyle}>
-                            {formatText(s.type_iacs_name ?? s.type_iacs)}
-                            {s.type_mms_name ? <span mix={subMetaStyle}>{s.type_mms_name}</span> : null}
-                          </td>
-                          <td mix={tableTdStyle}>{formatNumber(s.gross_tonnage)}</td>
-                          <td mix={tableTdStyle}>{s.build_year ?? '—'}</td>
-                          <td mix={tableTdStyle}>
-                            <ShipStatusBadge status={s.status} />
-                          </td>
-                          <td mix={tableTdStyle}>
-                            <a
-                              href={routes.ships.detail.href({ id: s.id })}
-                              mix={compactActionLinkStyle}
-                              aria-label={`View particulars for ${s.name}`}
-                            >
-                              Particulars &rarr;
-                            </a>
-                          </td>
-                        </tr>
+                      <tr key={s.id} mix={tableTrStyle}>
+                        <td mix={tableTdBoldStyle}>
+                          <a href={routes.ships.detail.href({ id: s.id })} mix={vesselLinkStyle}>
+                            {s.name}
+                          </a>
+                          {s.composed_class_string ? (
+                            <span mix={subMetaStyle}>
+                              <span mix={monoTextStyle}>{s.composed_class_string}</span>
+                            </span>
+                          ) : null}
+                          {s.call_sign ? (
+                            <span mix={subMetaStyle}>
+                              Call Sign: <span mix={monoTextStyle}>{s.call_sign}</span>
+                            </span>
+                          ) : null}
+                        </td>
+                        <td mix={tableTdStyle}>
+                          <span mix={monoTextStyle}>IMO {s.imo_number}</span>
+                          {s.class_number != null ? (
+                            <span mix={subMetaStyle}>Class #{s.class_number}</span>
+                          ) : null}
+                        </td>
+                        <td mix={tableTdStyle}>
+                          <span mix={monoTextStyle}>{s.flag_code}</span>
+                          {s.flag_name ? <span mix={subMetaStyle}>{s.flag_name}</span> : null}
+                        </td>
+                        <td mix={tableTdStyle}>
+                          {formatText(s.type_iacs_name ?? s.type_iacs)}
+                          {s.type_mms_name ? <span mix={subMetaStyle}>{s.type_mms_name}</span> : null}
+                        </td>
+                        <td mix={tableTdStyle}>{formatNumber(s.gross_tonnage)}</td>
+                        <td mix={tableTdStyle}>{s.build_year ?? '—'}</td>
+                        <td mix={tableTdStyle}>
+                          <ShipStatusBadge status={s.status} />
+                        </td>
+                        <td mix={tableTdStyle}>
+                          <a
+                            href={routes.ships.detail.href({ id: s.id })}
+                            mix={compactActionLinkStyle}
+                            aria-label={`View particulars for ${s.name}`}
+                          >
+                            Particulars &rarr;
+                          </a>
+                        </td>
+                      </tr>
                     ))}
                   </tbody>
                 </table>

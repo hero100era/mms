@@ -194,6 +194,7 @@ export interface ShipRow {
   class_status_name?: string | null
   ship_status_name?: string | null
   breakdown_template_name?: string | null
+  composed_class_string?: string | null
 }
 
 export interface ShipPartyRow {
@@ -216,23 +217,193 @@ export interface ShipClassNotationRow {
   notation_code: string
   notation_symbol: string | null
   notation_name: string
-  society_code: string
   group_id: number
   group_code: string
   group_name: string
-  status: string
+  group_display_order: number
+  is_parameterized: boolean
+  parameter_template: string | null
+  required_qualification_code: string | null
+  status: 'requested' | 'active' | 'suspended' | 'withdrawn' | 'cancelled'
+  effective_status: 'requested' | 'active' | 'suspended' | 'suspended_by_class' | 'withdrawn' | 'cancelled'
   display_order: number
-  assigned_date: string
+  assigned_date: string | null
   effective_date: string | null
   expiry_date: string | null
+  parameter_values: Record<string, string> | null
   resolved_notation: string | null
-  last_survey_date: string | null
-  next_survey_due: string | null
-  survey_cycle_months: number | null
+  approved_by: string | null
+  approved_by_name: string | null
+  approval_reference: string | null
+  survey_request_id: string | null
+  job_id: string | null
   remarks: string | null
   is_current: boolean
+  row_version: number
+  created_by: string | null
+  created_by_name: string | null
   created_at: string
   updated_at: string
+}
+
+export interface NotationGroupRow {
+  id: number
+  group_code: string
+  group_name: string
+  description: string | null
+  display_order: number
+  separator_before: string | null
+  separator_within: string | null
+  min_notations: number
+  max_notations: number | null
+  is_mandatory: boolean
+  allows_multiple: boolean
+  is_prefix: boolean
+  is_active: boolean
+  created_at: string
+}
+
+export interface NotationGroupRenderingRow {
+  id: number
+  group_id: number
+  group_code: string
+  group_name: string
+  separator_before: string | null
+  separator_within: string | null
+  prefix: string | null
+  suffix: string | null
+  display_order: number
+  is_active: boolean
+}
+
+export interface ClassNotationCatalogRow {
+  id: number
+  group_id: number
+  group_code: string
+  group_name: string
+  group_display_order: number
+  notation_code: string
+  notation_symbol: string | null
+  notation_name: string
+  description: string | null
+  is_parameterized: boolean
+  parameter_template: string | null
+  applicable_rules: string | null
+  rule_reference: string | null
+  rule_edition: string | null
+  requires_design_review: boolean
+  requires_assignment_survey: boolean
+  required_qualification_code: string | null
+  effective_from: string | null
+  superseded_date: string | null
+  superseded_by: number | null
+  superseded_by_code: string | null
+  is_active: boolean
+  display_order: number
+  row_version: number
+  created_at: string
+  updated_at: string
+  ship_type_codes: string[]
+  parameter_count: number
+  survey_requirement_count: number
+}
+
+export interface ClassNotationParameterRow {
+  id: number
+  notation_id: number
+  param_key: string
+  label: string
+  data_type: string
+  unit: string | null
+  allowed_values: string[] | null
+  min_value: number | null
+  max_value: number | null
+  regex_pattern: string | null
+  is_required: boolean
+  default_value: string | null
+  display_order: number
+}
+
+export interface ClassNotationShipTypeRow {
+  notation_id: number
+  vessel_type_code: string
+  vessel_type_name: string
+}
+
+export interface ClassNotationSurveyRequirementRow {
+  id: number
+  notation_id: number
+  survey_catalog_id: number
+  survey_catalog_code: string
+  survey_catalog_name: string
+  is_prerequisite_for_assignment: boolean
+  period_months: number | null
+  remarks: string | null
+  is_active: boolean
+}
+
+export interface NotationCompatibilityRow {
+  id: number
+  notation_id: number
+  notation_code: string
+  notation_name: string
+  related_notation_id: number
+  related_notation_code: string
+  related_notation_name: string
+  compatibility_type: 'requires' | 'incompatible' | 'recommended'
+  description: string | null
+  is_active: boolean
+}
+
+export interface NotationStatusReasonRow {
+  code: string
+  applies_to: 'suspend' | 'withdraw' | 'reinstate' | 'cancel' | 'amend' | 'supersede'
+  label: string
+  description: string | null
+  is_active: boolean
+  display_order: number
+}
+
+export interface ShipClassNotationEventRow {
+  id: string
+  ship_class_notation_id: string
+  ship_id: string
+  notation_code: string
+  notation_name: string
+  event_type: string
+  from_status: string | null
+  to_status: string
+  effective_date: string
+  reason_code: string | null
+  reason_label: string | null
+  reason_text: string | null
+  internal_note?: string | null
+  parameter_values_before: Record<string, string> | null
+  parameter_values_after: Record<string, string> | null
+  approval_reference: string | null
+  survey_request_id?: string | null
+  job_id?: string | null
+  finding_id?: string | null
+  actor_id?: string
+  actor_name?: string | null
+  occurred_at: string
+}
+
+export interface NotationSuspensionCandidateRow {
+  ship_class_notation_id: string
+  ship_id: string
+  ship_name: string
+  imo_number: string
+  responsible_office_unit_id: string | null
+  notation_id: number
+  notation_code: string
+  notation_name: string
+  resolved_notation: string | null
+  trigger_kind: 'overdue_survey' | 'overdue_condition_of_class'
+  source_id: string
+  reference_label: string
+  due_date: string
+  overdue_days: number
 }
 
 export interface ShipCertificateRow {
@@ -255,6 +426,8 @@ export interface ShipCertificateRow {
   expiry_date: string | null
   extended_date: string | null
   doc_administration: string | null
+  class_notation_text?: string | null
+  notation_reissue_required?: boolean
   is_active: boolean
   created_at: string
   updated_at: string
@@ -267,6 +440,7 @@ export interface ShipSurveyAuditRow {
   certificate_type_code: string | null
   certificate_id: string | null
   survey_catalog_id: number | null
+  ship_class_notation_id?: string | null
   survey_catalog_code: string | null
   survey_catalog_name: string | null
   item_kind: 'survey' | 'audit' | 'doc' | null
@@ -935,6 +1109,17 @@ export interface ApiViews {
   ships: ShipRow
   ship_parties: ShipPartyRow
   ship_class_notations: ShipClassNotationRow
+  ship_class_notation_events: ShipClassNotationEventRow
+  ship_class_notation_public_events: ShipClassNotationEventRow
+  notation_groups: NotationGroupRow
+  notation_group_renderings: NotationGroupRenderingRow
+  class_notations: ClassNotationCatalogRow
+  class_notation_parameters: ClassNotationParameterRow
+  class_notation_ship_types: ClassNotationShipTypeRow
+  class_notation_survey_requirements: ClassNotationSurveyRequirementRow
+  notation_compatibilities: NotationCompatibilityRow
+  notation_status_reasons: NotationStatusReasonRow
+  notation_suspension_candidates: NotationSuspensionCandidateRow
   ship_certificates: ShipCertificateRow
   ship_survey_audits: ShipSurveyAuditRow
   ship_finding_comments: ShipFindingCommentRow

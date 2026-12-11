@@ -1,11 +1,16 @@
 import type {
+  ClassNotationCatalogRow,
+  ClassNotationParameterRow,
   ClassificationSocietyRow,
+  NotationStatusReasonRow,
+  NotationSuspensionCandidateRow,
   OrgUnitRow,
   PgrstClient,
   ShipBreakdownNodeParticularRow,
   ShipBreakdownNodeRow,
   ShipBreakdownRow,
   ShipCertificateRow,
+  ShipClassNotationEventRow,
   ShipClassNotationRow,
   ShipFindingCommentRow,
   ShipPartyRow,
@@ -16,19 +21,34 @@ import type {
 
 import { getCachedCatalog } from '../catalog-cache.ts'
 import { FLEET_MANAGER_ROLE_SET } from '../roles.ts'
-import type { ShipScheduleLookups, ShipsFilterState } from './types.ts'
+import type { NotationAdvisory, ShipScheduleLookups, ShipsFilterState } from './types.ts'
+
+const NOTATION_OPERATOR_ROLES = new Set([
+  'int_surveyor',
+  'int_coordinator',
+  'int_manager',
+  'int_compliance',
+])
 
 export interface ShipSchedulePermissions {
   canSetResponsibleOffice: boolean
   canSetClassificationSociety: boolean
   canAddCertificate: boolean
   canAddSurveyAudit: boolean
+  canRequestNotation: boolean
+  canAssignNotation: boolean
+  canSuspendNotation: boolean
+  canReinstateNotation: boolean
+  canWithdrawNotation: boolean
 }
 
 export interface ShipDetailData {
   ship: ShipRow
+  composedClassString?: string | null
   parties: ShipPartyRow[]
   notations: ShipClassNotationRow[]
+  notationAdvisories?: NotationAdvisory[]
+  notationEvents?: ShipClassNotationEventRow[]
   certificates: ShipCertificateRow[]
   surveyAudits: ShipSurveyAuditRow[]
   findings: ShipFindingCommentRow[]
@@ -41,12 +61,12 @@ export interface ShipDetailData {
 export async function loadShipsList(
   client: PgrstClient,
   filters: ShipsFilterState,
-): Promise<{ ships: ShipRow[]; availableTypes: Array<{ code: string; name: string }> }> {
-  // Filtering belongs in PostgREST: reading every vessel into the web tier to discard
-  // most of them makes the page linearly more expensive as the fleet grows, and an
-  // unbounded select can exceed the body limit before the browser sees a row.
-  // R-07: append unique `id.asc` tie-breaker so pagination is deterministic across
-  // ships sharing the same name.
+  activeRole?: string,
+): Promise<{
+  ships: ShipRow[]
+  availableTypes: Array<{ code: string; name: string }>
+  suspensionCandidates: NotationSuspensionCandidateRow[]
+}> {
   let params: Record<string, string> = {
     order: 'name.asc,id.asc',
     limit: String(filters.limit),
@@ -55,22 +75,28 @@ export async function loadShipsList(
   if (filters.status !== 'all') params.status = `eq.${filters.status}`
   if (filters.typeIacs !== 'all') params.type_iacs = `eq.${filters.typeIacs}`
   if (filters.q) {
-    // PostgREST's `or` takes one predicate expression; strip delimiters, quotes,
-    // and wildcards so the user's term cannot alter filter structure or trigger full scans.
     let term = filters.q.replace(/[(),\\."*_%]/g, ' ').trim()
     if (term) {
       params.or = `(name.ilike.*${term}*,imo_number.ilike.*${term}*,call_sign.ilike.*${term}*,mmsi_number.ilike.*${term}*,port_of_registry.ilike.*${term}*)`
     }
   }
+  if (filters.notation) {
+    let notationTerm = filters.notation.replace(/[(),\\."*_%]/g, ' ').trim()
+    if (notationTerm) {
+      params.composed_class_string = `ilike.*${notationTerm}*`
+    }
+  }
 
-  // The type dropdown is reference data, not a summary of the current page. Read the
-  // catalogue view instead of deriving it from whichever ships happen to be returned.
-  let [ships, typeRows] = await Promise.all([
+  let isInternal = Boolean(activeRole?.startsWith('int_'))
+  let [ships, typeRows, suspensionCandidates] = await Promise.all([
     client.select('ships', params),
     getCachedCatalog('vessel_types_iacs', () => client.select('vessel_types_iacs', { order: 'code.asc' })),
+    isInternal
+      ? client.select('notation_suspension_candidates', { order: 'overdue_days.desc', limit: '25' }).catch(() => [] as NotationSuspensionCandidateRow[])
+      : Promise.resolve([] as NotationSuspensionCandidateRow[]),
   ])
   let availableTypes = typeRows.map((t) => ({ code: t.code, name: t.name }))
-  return { ships, availableTypes }
+  return { ships, availableTypes, suspensionCandidates }
 }
 
 export async function loadShipDetail(
@@ -126,42 +152,67 @@ export async function loadShipOfficeUnits(client: PgrstClient) {
   })
 }
 
-/**
- * Evaluates ship mutation capabilities against the DB authority and unit-scope rules
- * so the detail page only renders forms the caller can actually submit.
- */
 export async function loadShipSchedulePermissions(
   client: PgrstClient,
   ship: Pick<ShipRow, 'responsible_office_unit_id'>,
   activeRole: string,
 ): Promise<ShipSchedulePermissions> {
-  if (!FLEET_MANAGER_ROLE_SET.has(activeRole)) {
+  let isFleetManager = FLEET_MANAGER_ROLE_SET.has(activeRole)
+  let isNotationOperator = NOTATION_OPERATOR_ROLES.has(activeRole)
+  if (!isFleetManager && !isNotationOperator) {
     return {
       canSetResponsibleOffice: false,
       canSetClassificationSociety: false,
       canAddCertificate: false,
       canAddSurveyAudit: false,
+      canRequestNotation: false,
+      canAssignNotation: false,
+      canSuspendNotation: false,
+      canReinstateNotation: false,
+      canWithdrawNotation: false,
     }
   }
 
   let targetUnitId = ship.responsible_office_unit_id ?? null
-  let [officeAuth, societyAuth, certAuth, surveyAuth, assignments] = await Promise.all([
-    client.rpc('explain_authority', {
-      p_action_code: 'fleet.ship.responsible_office.set',
-      p_unit_id: targetUnitId,
-    }),
-    client.rpc('explain_authority', {
-      p_action_code: 'fleet.ship.classification_society.set',
-      p_unit_id: targetUnitId,
-    }),
-    client.rpc('explain_authority', {
-      p_action_code: 'certificate.issue',
-      p_unit_id: targetUnitId,
-    }),
-    client.rpc('explain_authority', {
-      p_action_code: 'fleet.survey_audit.create',
-      p_unit_id: targetUnitId,
-    }),
+  let [
+    officeAuth,
+    societyAuth,
+    certAuth,
+    surveyAuth,
+    notReqAuth,
+    notAssignAuth,
+    notSuspendAuth,
+    notReinstateAuth,
+    notWithdrawAuth,
+    assignments,
+  ] = await Promise.all([
+    isFleetManager
+      ? client.rpc('explain_authority', { p_action_code: 'fleet.ship.responsible_office.set', p_unit_id: targetUnitId })
+      : Promise.resolve([]),
+    isFleetManager
+      ? client.rpc('explain_authority', { p_action_code: 'fleet.ship.classification_society.set', p_unit_id: targetUnitId })
+      : Promise.resolve([]),
+    isFleetManager
+      ? client.rpc('explain_authority', { p_action_code: 'certificate.issue', p_unit_id: targetUnitId })
+      : Promise.resolve([]),
+    isFleetManager
+      ? client.rpc('explain_authority', { p_action_code: 'fleet.survey_audit.create', p_unit_id: targetUnitId })
+      : Promise.resolve([]),
+    isNotationOperator
+      ? client.rpc('explain_authority', { p_action_code: 'fleet.ship.notation.request', p_unit_id: targetUnitId })
+      : Promise.resolve([]),
+    isNotationOperator
+      ? client.rpc('explain_authority', { p_action_code: 'fleet.ship.notation.assign', p_unit_id: targetUnitId })
+      : Promise.resolve([]),
+    isNotationOperator
+      ? client.rpc('explain_authority', { p_action_code: 'fleet.ship.notation.suspend', p_unit_id: targetUnitId })
+      : Promise.resolve([]),
+    isNotationOperator
+      ? client.rpc('explain_authority', { p_action_code: 'fleet.ship.notation.reinstate', p_unit_id: targetUnitId })
+      : Promise.resolve([]),
+    isNotationOperator
+      ? client.rpc('explain_authority', { p_action_code: 'fleet.ship.notation.withdraw', p_unit_id: targetUnitId })
+      : Promise.resolve([]),
     targetUnitId === null ? client.rpc('my_assignments', {}) : Promise.resolve(null),
   ])
 
@@ -174,6 +225,11 @@ export async function loadShipSchedulePermissions(
     canSetClassificationSociety: Boolean(societyAuth[0]?.allowed) && hasScope,
     canAddCertificate: Boolean(certAuth[0]?.allowed) && hasScope,
     canAddSurveyAudit: Boolean(surveyAuth[0]?.allowed) && hasScope,
+    canRequestNotation: Boolean(notReqAuth[0]?.allowed) && hasScope,
+    canAssignNotation: Boolean(notAssignAuth[0]?.allowed) && hasScope,
+    canSuspendNotation: Boolean(notSuspendAuth[0]?.allowed) && hasScope,
+    canReinstateNotation: Boolean(notReinstateAuth[0]?.allowed) && hasScope,
+    canWithdrawNotation: Boolean(notWithdrawAuth[0]?.allowed) && hasScope,
   }
 }
 
@@ -186,10 +242,27 @@ export async function loadShipDetailViewData(
   lookups?: ShipScheduleLookups
   officeUnits?: OrgUnitRow[]
   classificationSocieties?: ClassificationSocietyRow[]
+  notationCatalog?: ClassNotationCatalogRow[]
+  notationParameters?: ClassNotationParameterRow[]
+  notationReasons?: NotationStatusReasonRow[]
 }> {
   let permissions = await loadShipSchedulePermissions(client, ship, activeRole)
   let needsLookups = permissions.canAddCertificate || permissions.canAddSurveyAudit
-  let [lookups, officeUnits, classificationSocieties] = await Promise.all([
+  let needsNotationLookups =
+    permissions.canRequestNotation ||
+    permissions.canAssignNotation ||
+    permissions.canSuspendNotation ||
+    permissions.canReinstateNotation ||
+    permissions.canWithdrawNotation
+
+  let [
+    lookups,
+    officeUnits,
+    classificationSocieties,
+    notationCatalog,
+    notationParameters,
+    notationReasons,
+  ] = await Promise.all([
     needsLookups ? loadShipScheduleLookups(client) : Promise.resolve(undefined),
     permissions.canSetResponsibleOffice ? loadShipOfficeUnits(client) : Promise.resolve(undefined),
     permissions.canSetClassificationSociety && !needsLookups
@@ -197,18 +270,29 @@ export async function loadShipDetailViewData(
           client.select('classification_societies', { order: 'name.asc,code.asc' }),
         )
       : Promise.resolve(undefined),
+    needsNotationLookups
+      ? client.select('class_notations', { is_active: 'eq.true', order: 'group_display_order.asc,display_order.asc,notation_code.asc' })
+      : Promise.resolve(undefined),
+    needsNotationLookups
+      ? client.select('class_notation_parameters', { order: 'notation_id.asc,display_order.asc' })
+      : Promise.resolve(undefined),
+    needsNotationLookups
+      ? client.select('notation_status_reasons', { is_active: 'eq.true', order: 'applies_to.asc,display_order.asc' })
+      : Promise.resolve(undefined),
   ])
+
   return {
     permissions,
     lookups,
     officeUnits,
     classificationSocieties: lookups?.classificationSocieties ?? classificationSocieties,
+    notationCatalog,
+    notationParameters,
+    notationReasons,
   }
 }
 
 export async function loadShipRegistrationLookups(client: PgrstClient) {
-  // R-05: global immutable reference catalogs share the TTL single-flight cache;
-  // mutable / RLS-scoped datasets (org_units, organizations) are always fetched fresh.
   let [
     flags,
     vesselTypesIacs,

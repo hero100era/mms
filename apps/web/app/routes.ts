@@ -160,6 +160,19 @@ export const routes = route({
       mapUpsert: post('/admin/training-catalog/mappings/upsert'),
       mapDelete: post('/admin/training-catalog/mappings/delete'),
     },
+    classNotations: {
+      index: get('/admin/class-notations'),
+      notationUpsert: post('/admin/class-notations/notations/upsert'),
+      notationDelete: post('/admin/class-notations/notations/delete'),
+      paramUpsert: post('/admin/class-notations/parameters/upsert'),
+      paramDelete: post('/admin/class-notations/parameters/delete'),
+      surveyReqUpsert: post('/admin/class-notations/survey-requirements/upsert'),
+      surveyReqDelete: post('/admin/class-notations/survey-requirements/delete'),
+      compatUpsert: post('/admin/class-notations/compatibilities/upsert'),
+      compatDelete: post('/admin/class-notations/compatibilities/delete'),
+      renderingUpsert: post('/admin/class-notations/renderings/upsert'),
+      renderingDelete: post('/admin/class-notations/renderings/delete'),
+    },
   },
 
   // RO Code / ADR-0030: Qualifications wallet, theoretical training records & course catalog.
@@ -228,6 +241,15 @@ export const routes = route({
     setClassificationSociety: post('/ships/:id/classification-society'),
     addCertificate: post('/ships/:id/certificates'),
     addSurveyAudit: post('/ships/:id/survey-audits'),
+    notationRequest: post('/ships/:id/notations/request'),
+    notationAssign: post('/ships/:id/notations/:notationId/assign'),
+    notationSuspend: post('/ships/:id/notations/:notationId/suspend'),
+    notationReinstate: post('/ships/:id/notations/:notationId/reinstate'),
+    notationWithdraw: post('/ships/:id/notations/:notationId/withdraw'),
+    notationCancel: post('/ships/:id/notations/:notationId/cancel'),
+    notationAmend: post('/ships/:id/notations/:notationId/amend'),
+    notationConvert: post('/ships/:id/notations/:notationId/convert'),
+    notationBulkTransfer: post('/ships/:id/notations/bulk-transfer'),
   },
 
   // SLICE-01: the external survey request and the station triage queue.

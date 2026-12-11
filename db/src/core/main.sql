@@ -405,20 +405,9 @@ create type core.data_type_enum as enum (
   'multi_select'
 );
 
-create type core.notation_status_enum as enum (
-  'active',
-  'suspended',
-  'withdrawn',
-  'reinstated',
-  'expired',
-  'pending',
-  'conditional'
-);
-
 create type core.compatibility_type_enum as enum (
   'requires',
   'incompatible',
-  'supersedes',
   'recommended'
 );
 
@@ -429,7 +418,8 @@ create table core.administration_type (
 
 create table core.class_status (
   code varchar(2) primary key,
-  name varchar(100) not null
+  name varchar(100) not null,
+  suspends_notations boolean not null default false
 );
 
 create table core.ship_status (
@@ -767,9 +757,8 @@ create table core.notation_group (
   created_at timestamptz default current_timestamp
 );
 
-create table core.society_group_rendering (
+create table core.notation_group_rendering (
   id integer generated always as identity primary key,
-  society_code varchar(20) not null references core.classification_society (code),
   group_id int not null references core.notation_group (id),
   separator_before varchar(20),
   separator_within varchar(10),
@@ -777,30 +766,87 @@ create table core.society_group_rendering (
   suffix varchar(20),
   display_order int not null,
   is_active boolean not null default true,
-  constraint uq_society_group_render unique (society_code, group_id)
+  constraint uq_notation_group_render unique (group_id)
 );
 
 create table core.class_notation (
   id integer generated always as identity primary key,
-  society_code varchar(20) not null references core.classification_society (code),
-  group_id integer references core.notation_group (id),
+  group_id integer not null references core.notation_group (id),
   notation_code varchar(100) not null,
   notation_symbol varchar(200),
   notation_name varchar(300) not null,
   description text,
   is_parameterized boolean not null default false,
   parameter_template varchar(200),
-  allowed_parameters jsonb,
-  applicable_ship_types text[],
   applicable_rules varchar(500),
+  rule_reference varchar(200),
+  rule_edition date,
+  requires_design_review boolean not null default false,
+  requires_assignment_survey boolean not null default true,
+  required_qualification_code varchar(60),
   effective_from date,
   superseded_date date,
   superseded_by integer references core.class_notation (id),
   is_active boolean not null default true,
   display_order integer not null default 0,
-  created_at timestamptz default current_timestamp,
-  updated_at timestamptz default current_timestamp,
-  constraint uq_notation_per_society unique (society_code, notation_code)
+  created_at timestamptz not null default now(),
+  created_by uuid,
+  updated_at timestamptz not null default now(),
+  updated_by uuid,
+  row_version int not null default 1,
+  constraint uq_class_notation_code unique (notation_code)
+);
+
+create table core.class_notation_parameter (
+  id integer generated always as identity primary key,
+  notation_id integer not null references core.class_notation (id) on delete cascade,
+  param_key varchar(60) not null,
+  label varchar(120) not null,
+  data_type core.data_type_enum not null default 'text',
+  unit varchar(30),
+  allowed_values text[],
+  min_value numeric,
+  max_value numeric,
+  regex_pattern varchar(200),
+  is_required boolean not null default true,
+  default_value text,
+  display_order int not null default 0,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint uq_class_notation_param unique (notation_id, param_key),
+  constraint chk_class_notation_param_range check (min_value is null or max_value is null or max_value >= min_value)
+);
+
+create table core.class_notation_ship_type (
+  notation_id integer not null references core.class_notation (id) on delete cascade,
+  vessel_type_code varchar(2) not null references core.vessel_type_mms (code),
+  constraint class_notation_ship_type_pk primary key (notation_id, vessel_type_code)
+);
+
+create table core.class_notation_survey_requirement (
+  id integer generated always as identity primary key,
+  notation_id integer not null references core.class_notation (id) on delete cascade,
+  survey_catalog_id integer not null references core.survey_audit_catalog (id),
+  is_prerequisite_for_assignment boolean not null default false,
+  period_months int,
+  remarks text,
+  is_active boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint uq_class_notation_survey_req unique (notation_id, survey_catalog_id),
+  constraint chk_class_notation_survey_period check (period_months is null or period_months > 0)
+);
+
+create table core.notation_status_reason (
+  code varchar(40) primary key,
+  applies_to text not null,
+  label varchar(160) not null,
+  description text,
+  is_active boolean not null default true,
+  display_order int not null default 0,
+  constraint chk_notation_status_reason_applies check (
+    applies_to in ('suspend', 'withdraw', 'reinstate', 'cancel', 'amend', 'supersede')
+  )
 );
 
 create table core.notation_compatibility (
@@ -842,13 +888,15 @@ create index flag_ro_agreement_flag_code_ix on core.flag_ro_agreement (flag_code
 create index survey_prep_section_catalog_id_ix on core.survey_preparation_section (survey_catalog_id);
 create index survey_prep_section_id_ix on core.survey_preparation (section_id);
 create index survey_doc_catalog_id_ix on core.survey_documentation (survey_catalog_id);
-create index society_group_rendering_society_ix on core.society_group_rendering (society_code);
-create index society_group_rendering_group_ix on core.society_group_rendering (group_id);
-create index class_notation_society_ix on core.class_notation (society_code);
+create index notation_group_rendering_group_ix on core.notation_group_rendering (group_id);
 create index class_notation_group_ix on core.class_notation (group_id);
 create index class_notation_superseded_ix on core.class_notation (superseded_by);
 create index notation_compat_notation_ix on core.notation_compatibility (notation_id);
 create index notation_compat_related_ix on core.notation_compatibility (related_notation_id);
+create index class_notation_param_notation_ix on core.class_notation_parameter (notation_id);
+create index class_notation_ship_type_vt_ix on core.class_notation_ship_type (vessel_type_code);
+create index class_notation_survey_req_notation_ix on core.class_notation_survey_requirement (notation_id);
+create index class_notation_survey_req_catalog_ix on core.class_notation_survey_requirement (survey_catalog_id);
 
 -- Wave 2 (H-13): Tier-1 audit capture on regulated core catalogue tables
 create trigger flag_audit_capture
@@ -866,8 +914,32 @@ create trigger flag_survey_authorization_audit_capture
 create trigger survey_audit_catalog_audit_capture
   after insert or update or delete on core.survey_audit_catalog
   for each row execute function private.audit_capture();
+create trigger class_notation_stamp
+  before insert or update on core.class_notation
+  for each row execute function private.stamp();
 create trigger class_notation_audit_capture
   after insert or update or delete on core.class_notation
+  for each row execute function private.audit_capture();
+create trigger class_notation_param_audit_capture
+  after insert or update or delete on core.class_notation_parameter
+  for each row execute function private.audit_capture();
+create trigger class_notation_ship_type_audit_capture
+  after insert or update or delete on core.class_notation_ship_type
+  for each row execute function private.audit_capture();
+create trigger class_notation_survey_req_audit_capture
+  after insert or update or delete on core.class_notation_survey_requirement
+  for each row execute function private.audit_capture();
+create trigger notation_compat_audit_capture
+  after insert or update or delete on core.notation_compatibility
+  for each row execute function private.audit_capture();
+create trigger notation_group_rendering_audit_capture
+  after insert or update or delete on core.notation_group_rendering
+  for each row execute function private.audit_capture();
+create trigger notation_group_audit_capture
+  after insert or update or delete on core.notation_group
+  for each row execute function private.audit_capture();
+create trigger notation_status_reason_audit_capture
+  after insert or update or delete on core.notation_status_reason
   for each row execute function private.audit_capture();
 create trigger breakdown_template_audit_capture
   after insert or update or delete on core.breakdown_template
@@ -911,9 +983,13 @@ alter table core.survey_preparation_section enable row level security;
 alter table core.survey_preparation enable row level security;
 alter table core.survey_documentation enable row level security;
 alter table core.notation_group enable row level security;
-alter table core.society_group_rendering enable row level security;
+alter table core.notation_group_rendering enable row level security;
 alter table core.class_notation enable row level security;
 alter table core.notation_compatibility enable row level security;
+alter table core.class_notation_parameter enable row level security;
+alter table core.class_notation_ship_type enable row level security;
+alter table core.class_notation_survey_requirement enable row level security;
+alter table core.notation_status_reason enable row level security;
 
 create policy administration_type_read on core.administration_type
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
@@ -1051,7 +1127,7 @@ create policy notation_group_read on core.notation_group
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
                 int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
-create policy society_group_rendering_read on core.society_group_rendering
+create policy notation_group_rendering_read on core.notation_group_rendering
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
                 int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
@@ -1060,6 +1136,22 @@ create policy class_notation_read on core.class_notation
                 int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 create policy notation_compatibility_read on core.notation_compatibility
+  for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (true);
+create policy class_notation_parameter_read on core.class_notation_parameter
+  for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (true);
+create policy class_notation_ship_type_read on core.class_notation_ship_type
+  for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (true);
+create policy class_notation_survey_requirement_read on core.class_notation_survey_requirement
+  for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (true);
+create policy notation_status_reason_read on core.notation_status_reason
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
                 int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
@@ -1098,9 +1190,13 @@ grant select on
   core.survey_preparation,
   core.survey_documentation,
   core.notation_group,
-  core.society_group_rendering,
+  core.notation_group_rendering,
   core.class_notation,
-  core.notation_compatibility
+  core.class_notation_parameter,
+  core.class_notation_ship_type,
+  core.class_notation_survey_requirement,
+  core.notation_compatibility,
+  core.notation_status_reason
 to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_training, int_finance, int_sysadmin;

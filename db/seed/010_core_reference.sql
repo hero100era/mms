@@ -213,7 +213,18 @@ insert into audit_trail.event_type (code, description, regulated, reason_require
   ('party.organization.created', 'Company registered in party directory', true, false, 'RC-6'),
   ('party.organization.responsible_office_changed', 'Company responsible office updated', true, false, 'RC-6'),
   ('fleet.certificate.created', 'Vessel certificate recorded', true, false, 'RC-3'),
-  ('fleet.survey_audit.created', 'Vessel survey or audit schedule recorded', true, false, 'RC-3')
+  ('fleet.survey_audit.created', 'Vessel survey or audit schedule recorded', true, false, 'RC-3'),
+  ('fleet.ship_notation.requested', 'Ship class notation requested', true, false, 'RC-3'),
+  ('fleet.ship_notation.assigned', 'Ship class notation assigned (activated)', true, false, 'RC-3'),
+  ('fleet.ship_notation.suspended', 'Ship class notation suspended', true, true, 'RC-3'),
+  ('fleet.ship_notation.reinstated', 'Ship class notation reinstated', true, true, 'RC-3'),
+  ('fleet.ship_notation.withdrawn', 'Ship class notation withdrawn', true, true, 'RC-3'),
+  ('fleet.ship_notation.cancelled', 'Ship class notation request cancelled', true, false, 'RC-3'),
+  ('fleet.ship_notation.amended', 'Ship class notation parameters amended', true, true, 'RC-3'),
+  ('fleet.ship_notation.converted', 'Ship class notation superseded/converted', true, true, 'RC-3'),
+  ('core.class_notation.saved', 'Class notation catalogue entry created or updated', true, false, 'RC-6'),
+  ('core.class_notation.deleted', 'Unreferenced class notation catalogue entry deleted', true, false, 'RC-6'),
+  ('core.notation_group_rendering.deleted', 'Notation group rendering rule deleted', true, false, 'RC-6')
 on conflict (code) do update
   set description = excluded.description,
       regulated = excluded.regulated,
@@ -243,11 +254,13 @@ insert into core.administration_type (code, name) values
   ('U', 'Unknown')
 on conflict (code) do update set name = excluded.name;
 
-insert into core.class_status (code, name) values
-  ('V', 'Valid'),
-  ('S', 'Suspended'),
-  ('W', 'Withdrawn')
-on conflict (code) do update set name = excluded.name;
+insert into core.class_status (code, name, suspends_notations) values
+  ('V', 'Valid', false),
+  ('S', 'Suspended', true),
+  ('W', 'Withdrawn', true)
+on conflict (code) do update
+  set name = excluded.name,
+      suspends_notations = excluded.suspends_notations;
 
 insert into core.ship_status (code, name) values
   ('in_service', 'In Service'),
@@ -660,10 +673,10 @@ insert into core.notation_group (group_code, group_name, description, display_or
   ('SYM', 'Construction Symbol', 'Construction Symbol', 1, true, 1, 1, true),
   ('MAIN', 'Main Class Notation', 'Main Class Notation', 2, false, 1, 1, true),
   ('TYPE', 'Ship Type Notation', 'Ship Type Notation', 3, false, 1, null, true),
-  ('AREA', 'Sevice Area Notation', 'Navigation and service area notation', 4, false, 1, 1, true),
+  ('AREA', 'Service Area Notation', 'Navigation and service area notation', 4, false, 1, 1, true),
   ('ADD', 'Additional Notation', 'Additional Notation', 5, false, 0, null, true),
   ('STR', 'Structural Strength and Integrity', 'Related to structural strength and integrity', 6, false, 0, null, true),
-  ('EFF', 'Energy Efficiency', 'Related to propulsion, power eneration and auxiliary systems', 7, false, 0, null, true),
+  ('EFF', 'Energy Efficiency', 'Related to propulsion, power generation and auxiliary systems', 7, false, 0, null, true),
   ('NAV', 'Navigation', 'Related to navigation and manoeuvring', 8, false, 0, null, true),
   ('CARGO', 'Cargo Operation', 'Related to cargo operation', 9, false, 0, null, true),
   ('EQU', 'Equipment and Design Features', 'Related to equipment and design feature', 10, false, 0, null, true),
@@ -796,3 +809,187 @@ join qual.matrix_column c on c.section = r.section
 on conflict (row_code, col_code) do update set
   is_applicable = excluded.is_applicable,
   note = excluded.note;
+
+
+-- ---------------------------------------------------------------------------
+-- ADR-0037: Class Notation Reference Seeds (Reasons, Rendering, Baseline MMS Catalogue)
+-- ---------------------------------------------------------------------------
+
+insert into core.notation_status_reason (code, applies_to, label, description, display_order) values
+  ('SURVEY_OVERDUE',       'suspend',   'Required survey overdue', 'Notation-specific or class survey exceeded its due window', 10),
+  ('CONDITION_OF_CLASS',   'suspend',   'Overdue Condition of Class', 'Unresolved Condition of Class affecting notation compliance', 20),
+  ('EQUIPMENT_DEFECT',     'suspend',   'Equipment or system defect', 'Equipment required for the notation is inoperative or non-compliant', 30),
+  ('CLASS_SUSPENDED',      'suspend',   'Vessel class suspended', 'Suspended in conjunction with vessel class suspension', 40),
+  ('OWNER_REQUEST_SUSP',   'suspend',   'Owner request (temporary)', 'Temporary suspension requested by owner or manager', 50),
+
+  ('OWNER_REQUEST_WD',     'withdraw',  'Owner request (permanent)', 'Permanent withdrawal requested by owner or manager', 10),
+  ('EQUIPMENT_REMOVED',    'withdraw',  'Equipment permanently removed', 'Required system or arrangement removed from vessel', 20),
+  ('NON_COMPLIANCE_PERM',  'withdraw',  'Permanent non-compliance', 'Vessel no longer meets rule requirements for the notation', 30),
+  ('TRANSFER_OUT',         'withdraw',  'Transfer of Class out', 'Vessel transferred out of society class', 40),
+  ('SCRAPPED_DECOMM',      'withdraw',  'Vessel decommissioned / scrapped', 'Vessel removed from service', 50),
+
+  ('SURVEY_COMPLETED',     'reinstate', 'Required survey completed satisfactorily', 'Verification survey completed and found in order', 10),
+  ('DEFECT_RECTIFIED',     'reinstate', 'Defect or Condition of Class cleared', 'Non-compliance rectified and verified by surveyor', 20),
+  ('CLASS_REINSTATED',     'reinstate', 'Vessel class reinstated', 'Reinstated following vessel class reinstatement', 30),
+
+  ('REQUEST_WITHDRAWN',    'cancel',    'Request withdrawn by applicant', 'Owner or surveyor withdrew notation request before assignment', 10),
+  ('ENTERED_IN_ERROR',     'cancel',    'Entered in error', 'Duplicate or erroneous notation request', 20),
+  ('NOT_APPLICABLE',       'cancel',    'Not applicable to vessel', 'Vessel design or equipment does not qualify', 30),
+
+  ('TECHNICAL_UPDATE',     'amend',     'Technical parameter update', 'Parameter updated following approved modification or re-measurement', 10),
+  ('CORRECTION',           'amend',     'Clerical correction', 'Correction of previously entered parameter value', 20),
+
+  ('SUPERSEDED_BY_RULE',   'supersede', 'Superseded by updated class rules', 'Replaced by newer notation under revised rule edition', 10),
+  ('UPGRADE_CONVERSION',   'supersede', 'Notation upgrade / conversion', 'Vessel upgraded or converted to a higher/different notation', 20)
+on conflict (code) do update
+  set applies_to = excluded.applies_to,
+      label = excluded.label,
+      description = excluded.description,
+      display_order = excluded.display_order,
+      is_active = true;
+
+-- Default MMS group rendering rules
+insert into core.notation_group_rendering (
+  group_id, separator_before, separator_within, prefix, suffix, display_order, is_active
+)
+select
+  ng.id,
+  v.sep_before,
+  v.sep_within,
+  v.prefix,
+  v.suffix,
+  v.disp_order,
+  true
+from (values
+  ('SYM',   '',   ' ',  '', '', 1),
+  ('MAIN',  ' ',  ' ',  '', '', 2),
+  ('TYPE',  ', ', ', ', '', '', 3),
+  ('AREA',  ', ', ', ', '', '', 4),
+  ('ADD',   ', ', ', ', '', '', 5),
+  ('STR',   ', ', ', ', '', '', 6),
+  ('EFF',   ', ', ', ', '', '', 7),
+  ('NAV',   ', ', ', ', '', '', 8),
+  ('CARGO', ', ', ', ', '', '', 9),
+  ('EQU',   ', ', ', ', '', '', 10),
+  ('CLIMA', ', ', ', ', '', '', 11),
+  ('ENV',   ', ', ', ', '', '', 12),
+  ('SURV',  ', ', ', ', '', '', 13)
+) as v(group_code, sep_before, sep_within, prefix, suffix, disp_order)
+join core.notation_group ng on ng.group_code = v.group_code
+on conflict (group_id) do update
+  set separator_before = excluded.separator_before,
+      separator_within = excluded.separator_within,
+      prefix = excluded.prefix,
+      suffix = excluded.suffix,
+      display_order = excluded.display_order,
+      is_active = excluded.is_active;
+
+-- Baseline MMS class notations (representative set across all key groups)
+insert into core.class_notation (
+  group_id, notation_code, notation_symbol, notation_name, description,
+  is_parameterized, parameter_template, rule_reference, requires_design_review, requires_assignment_survey, display_order
+)
+select
+  ng.id, v.code, v.symbol, v.name, v.descr,
+  v.is_param, v.param_tpl, v.rule_ref, v.req_dr, v.req_surv, v.disp_order
+from (values
+  ('SYM',   'MALTESE_CROSS', '★',             'Constructed Under Survey',              'Hull and machinery constructed under MMS supervision', false, null, 'MMS Rules Pt.1 Ch.1 §2', false, true, 10),
+  ('MAIN',  '100A1',         '100A1',         'Main Class Hull & Equipment',           'Vessel built and maintained in accordance with MMS Hull Rules', false, null, 'MMS Rules Pt.1 Ch.1 §3', true, true, 10),
+  ('TYPE',  'BULK_CARRIER',  'Bulk Carrier',  'Bulk Carrier Ship Type',                'Single deck cargo vessel for dry bulk cargoes', false, null, 'MMS Rules Pt.4 Ch.1', true, true, 10),
+  ('TYPE',  'OIL_TANKER',    'Oil Tanker',    'Oil Tanker Ship Type',                  'Vessel constructed for carriage of oil in bulk', false, null, 'MMS Rules Pt.4 Ch.2', true, true, 20),
+  ('TYPE',  'CONTAINER',     'Container Ship','Container Ship Type',                   'Vessel constructed for carriage of ISO containers', false, null, 'MMS Rules Pt.4 Ch.3', true, true, 30),
+  ('TYPE',  'GEN_CARGO',     'General Cargo', 'General Cargo Ship Type',               'General dry cargo vessel', false, null, 'MMS Rules Pt.4 Ch.4', false, true, 40),
+  ('AREA',  'UNRESTRICTED',  'Unrestricted',  'Unrestricted Navigation',               'Unrestricted ocean-going service', false, null, 'MMS Rules Pt.1 Ch.2 §1', false, true, 10),
+  ('AREA',  'COASTAL',       'Coastal ({max_nm} nm)', 'Coastal Service Area',          'Restricted to coastal waters within specified distance from refuge', true, 'Coastal ({max_nm} nm)', 'MMS Rules Pt.1 Ch.2 §2', false, true, 20),
+  ('ADD',   'LMC',           '+LMC',          'Lloyd''s / MMS Machinery Class',        'Propulsion and essential auxiliary machinery built under survey', false, null, 'MMS Rules Pt.5 Ch.1', true, true, 10),
+  ('EQU',   'UMS',           'UMS',           'Unattended Machinery Space',            'Machinery space arranged for periodic unattended operation', false, null, 'MMS Rules Pt.6 Ch.1', true, true, 10),
+  ('EQU',   'DP',            'DP({class_level})', 'Dynamic Positioning System',        'Dynamic positioning redundancy class (DP1/DP2/DP3)', true, 'DP({class_level})', 'MMS Rules Pt.6 Ch.4', true, true, 20),
+  ('STR',   'ESP',           'ESP',           'Enhanced Survey Programme',             'IACS UR Z10 Enhanced Survey Programme for bulk carriers and tankers', false, null, 'IACS UR Z10', false, true, 10),
+  ('CLIMA', 'ICE',           'Ice Class {grade}', 'Ice Class Strengthening',           'Finnish-Swedish / Polar Ice Class strengthening notation', true, 'Ice Class {grade}', 'MMS Rules Pt.7 Ch.2', true, true, 10),
+  ('SURV',  'IWS',           'IWS',           'In-Water Survey',                       'Approved for in-water bottom survey in lieu of intermediate drydocking', false, null, 'MMS Rules Pt.1 Ch.3 §5', false, true, 10),
+  ('SURV',  'CMS',           'CMS',           'Continuous Machinery Survey',           'Continuous 5-year cycle examination of machinery items', false, null, 'IACS UR Z16', false, true, 20)
+) as v(group_code, code, symbol, name, descr, is_param, param_tpl, rule_ref, req_dr, req_surv, disp_order)
+join core.notation_group ng on ng.group_code = v.group_code
+on conflict (notation_code) do update
+  set group_id = excluded.group_id,
+      notation_symbol = excluded.notation_symbol,
+      notation_name = excluded.notation_name,
+      description = excluded.description,
+      is_parameterized = excluded.is_parameterized,
+      parameter_template = excluded.parameter_template,
+      rule_reference = excluded.rule_reference,
+      requires_design_review = excluded.requires_design_review,
+      requires_assignment_survey = excluded.requires_assignment_survey,
+      display_order = excluded.display_order;
+
+-- Parameter definitions for parameterized MMS notations
+insert into core.class_notation_parameter (
+  notation_id, param_key, label, data_type, unit, allowed_values, min_value, max_value, is_required, default_value, display_order
+)
+select cn.id, v.param_key, v.label, v.data_type::core.data_type_enum, v.unit, v.allowed_values, v.min_val, v.max_val, v.is_req, v.def_val, v.disp_order
+from (values
+  ('COASTAL', 'max_nm',      'Max Distance from Refuge', 'integer',   'nm', null,                          1::numeric, 200::numeric, true, '20',  10),
+  ('DP',      'class_level', 'DP Redundancy Class',      'selection', null, array['1', '2', '3'],          null,       null,         true, '2',   10),
+  ('ICE',     'grade',       'Ice Class Grade',          'selection', null, array['1AS', '1A', '1B', '1C'], null,      null,         true, '1A',  10)
+) as v(notation_code, param_key, label, data_type, unit, allowed_values, min_val, max_val, is_req, def_val, disp_order)
+join core.class_notation cn on cn.notation_code = v.notation_code
+on conflict (notation_id, param_key) do update
+  set label = excluded.label,
+      data_type = excluded.data_type,
+      unit = excluded.unit,
+      allowed_values = excluded.allowed_values,
+      min_value = excluded.min_value,
+      max_value = excluded.max_value,
+      is_required = excluded.is_required,
+      default_value = excluded.default_value,
+      display_order = excluded.display_order;
+
+-- Ship type restrictions for ship-type specific notations
+insert into core.class_notation_ship_type (notation_id, vessel_type_code)
+select cn.id, v.vt_code
+from (values
+  ('BULK_CARRIER', 'BC'),
+  ('OIL_TANKER',   'OT'),
+  ('ESP',          'BC'),
+  ('ESP',          'OT'),
+  ('ESP',          'CT')
+) as v(notation_code, vt_code)
+join core.class_notation cn on cn.notation_code = v.notation_code
+on conflict do nothing;
+
+-- Compatibility rules (requires, incompatible, recommended)
+insert into core.notation_compatibility (notation_id, related_notation_id, compatibility_type, description, is_active)
+select cn1.id, cn2.id, v.ctype::core.compatibility_type_enum, v.descr, true
+from (values
+  ('UMS',          'LMC',          'requires',     'Unattended Machinery Space requires active Machinery Class (+LMC)'),
+  ('CMS',          'LMC',          'requires',     'Continuous Machinery Survey requires active Machinery Class (+LMC)'),
+  ('UNRESTRICTED', 'COASTAL',      'incompatible', 'Unrestricted navigation cannot be combined with Coastal service restriction'),
+  ('BULK_CARRIER', 'ESP',          'recommended',  'Bulk Carriers are normally assigned the Enhanced Survey Programme (ESP) notation'),
+  ('OIL_TANKER',   'ESP',          'recommended',  'Oil Tankers are normally assigned the Enhanced Survey Programme (ESP) notation')
+) as v(code1, code2, ctype, descr)
+join core.class_notation cn1 on cn1.notation_code = v.code1
+join core.class_notation cn2 on cn2.notation_code = v.code2
+on conflict (notation_id, related_notation_id, compatibility_type) do update
+  set description = excluded.description,
+      is_active = true;
+
+-- Survey requirements linked to periodic class notations
+insert into core.class_notation_survey_requirement (
+  notation_id, survey_catalog_id, is_prerequisite_for_assignment, period_months, remarks, is_active
+)
+select cn.id, sac.id, v.is_prereq, v.period_m, v.remarks, true
+from (values
+  ('UMS', 'CL-AUT',   true,  12, 'Annual UMS automation verification'),
+  ('DP',  'CL-DP',    true,  12, 'Annual DP trials & 5-year FMEA verification'),
+  ('ICE', 'CL-ICE',   false, 12, 'Annual Ice Class hull & machinery check'),
+  ('ESP', 'CL-ESP',   false, 60, '5-year Enhanced Survey Programme close-up & TM survey'),
+  ('IWS', 'CL-UWILD', true,  60, 'In-Water bottom survey in lieu of intermediate drydocking'),
+  ('CMS', 'CL-CMS',   false, 60, '5-year Continuous Machinery Survey cycle')
+) as v(notation_code, catalog_code, is_prereq, period_m, remarks)
+join core.class_notation cn on cn.notation_code = v.notation_code
+join core.survey_audit_catalog sac on sac.code = v.catalog_code
+on conflict (notation_id, survey_catalog_id) do update
+  set is_prerequisite_for_assignment = excluded.is_prerequisite_for_assignment,
+      period_months = excluded.period_months,
+      remarks = excluded.remarks,
+      is_active = true;

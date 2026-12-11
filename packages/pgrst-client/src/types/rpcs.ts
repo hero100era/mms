@@ -43,6 +43,221 @@ export interface ApiRpcs {
     }
     result: unknown
   }
+  ship_notation_request: {
+    args: {
+      p_ship_id: string
+      p_notation_id: number
+      p_parameter_values?: Record<string, string> | null
+      p_effective_date?: string | null
+      p_expiry_date?: string | null
+      p_display_order?: number
+      p_survey_request_id?: string | null
+      p_remarks?: string | null
+    }
+    result: string
+  }
+  ship_notation_assign: {
+    args: {
+      p_ship_class_notation_id: string
+      p_expected_row_version: number
+      p_assigned_date?: string | null
+      p_effective_date?: string | null
+      p_approval_reference?: string | null
+      p_job_id?: string | null
+      p_remarks?: string | null
+    }
+    result: null
+  }
+  ship_notation_suspend: {
+    args: {
+      p_ship_class_notation_id: string
+      p_expected_row_version: number
+      p_reason_code: string
+      p_reason_text?: string | null
+      p_effective_date?: string | null
+      p_finding_id?: string | null
+      p_internal_note?: string | null
+    }
+    result: null
+  }
+  ship_notation_reinstate: {
+    args: {
+      p_ship_class_notation_id: string
+      p_expected_row_version: number
+      p_reason_code: string
+      p_reason_text?: string | null
+      p_effective_date?: string | null
+      p_approval_reference?: string | null
+      p_job_id?: string | null
+      p_internal_note?: string | null
+    }
+    result: null
+  }
+  ship_notation_withdraw: {
+    args: {
+      p_ship_class_notation_id: string
+      p_expected_row_version: number
+      p_reason_code: string
+      p_reason_text?: string | null
+      p_effective_date?: string | null
+      p_internal_note?: string | null
+    }
+    result: null
+  }
+  ship_notation_cancel: {
+    args: {
+      p_ship_class_notation_id: string
+      p_expected_row_version: number
+      p_reason_code: string
+      p_reason_text?: string | null
+      p_internal_note?: string | null
+    }
+    result: null
+  }
+  ship_notation_amend_parameters: {
+    args: {
+      p_ship_class_notation_id: string
+      p_expected_row_version: number
+      p_parameter_values: Record<string, string>
+      p_reason_code: string
+      p_reason_text?: string | null
+      p_effective_date?: string | null
+      p_internal_note?: string | null
+    }
+    result: null
+  }
+  ship_notation_convert: {
+    args: {
+      p_ship_class_notation_id: string
+      p_expected_row_version: number
+      p_target_notation_id: number
+      p_parameter_values?: Record<string, string> | null
+      p_reason_code?: string
+      p_reason_text?: string | null
+      p_effective_date?: string | null
+      p_approval_reference?: string | null
+    }
+    result: string
+  }
+  ship_notation_preview_string: {
+    args: {
+      p_ship_id: string
+      p_add_notation_id?: number | null
+      p_add_parameter_values?: Record<string, string> | null
+      p_remove_ship_notation_id?: string | null
+    }
+    result: {
+      currentString: string | null
+      previewString: string | null
+      advisories: Array<{ kind: string; message: string; groupCode?: string; recommendedCode?: string }>
+    }
+  }
+  ship_notation_bulk_transfer: {
+    args: {
+      p_ship_id: string
+      p_items: Array<{ notation_id: number; parameter_values?: Record<string, string> | null; display_order?: number; remarks?: string | null }>
+      p_survey_request_id?: string | null
+      p_remarks?: string | null
+    }
+    result: { createdIds: string[]; count: number }
+  }
+  class_notation_upsert: {
+    args: {
+      p_id?: number | null
+      p_expected_row_version?: number | null
+      p_group_id: number
+      p_notation_code: string
+      p_notation_symbol?: string | null
+      p_notation_name: string
+      p_description?: string | null
+      p_is_parameterized?: boolean
+      p_parameter_template?: string | null
+      p_applicable_rules?: string | null
+      p_rule_reference?: string | null
+      p_rule_edition?: string | null
+      p_requires_design_review?: boolean
+      p_requires_assignment_survey?: boolean
+      p_required_qualification_code?: string | null
+      p_effective_from?: string | null
+      p_superseded_date?: string | null
+      p_superseded_by?: number | null
+      p_is_active?: boolean
+      p_display_order?: number
+      p_ship_type_codes?: string[] | null
+    }
+    result: number
+  }
+  class_notation_delete: {
+    args: { p_id: number }
+    result: null
+  }
+  class_notation_parameter_upsert: {
+    args: {
+      p_id?: number | null
+      p_notation_id: number
+      p_param_key: string
+      p_label: string
+      p_data_type?: string
+      p_unit?: string | null
+      p_allowed_values?: string[] | null
+      p_min_value?: number | null
+      p_max_value?: number | null
+      p_regex_pattern?: string | null
+      p_is_required?: boolean
+      p_default_value?: string | null
+      p_display_order?: number
+    }
+    result: number
+  }
+  class_notation_parameter_delete: {
+    args: { p_parameter_id: number }
+    result: null
+  }
+  class_notation_survey_requirement_upsert: {
+    args: {
+      p_notation_id: number
+      p_survey_catalog_id: number
+      p_is_prerequisite_for_assignment?: boolean
+      p_period_months?: number | null
+      p_remarks?: string | null
+      p_is_active?: boolean
+    }
+    result: number
+  }
+  class_notation_survey_requirement_delete: {
+    args: { p_id: number }
+    result: null
+  }
+  notation_compatibility_upsert: {
+    args: {
+      p_notation_id: number
+      p_related_notation_id: number
+      p_compatibility_type: 'requires' | 'incompatible' | 'recommended'
+      p_description?: string | null
+      p_is_active?: boolean
+    }
+    result: number
+  }
+  notation_compatibility_delete: {
+    args: { p_id: number }
+    result: null
+  }
+  notation_group_rendering_upsert: {
+    args: {
+      p_group_id: number
+      p_separator_before?: string | null
+      p_separator_within?: string | null
+      p_prefix?: string | null
+      p_suffix?: string | null
+      p_display_order?: number
+      p_is_active?: boolean
+    }
+    result: number
+  }
+  notation_group_rendering_delete: {
+    args: { p_id: number }
+    result: null
+  }
   survey_request_detail: {
     args: {
       p_request_id: string

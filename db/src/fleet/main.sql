@@ -321,23 +321,16 @@ create table fleet.ship_class_notation (
   id uuid not null default uuidv7(),
   ship_id uuid not null,
   notation_id integer not null,
-  society_code varchar(20) not null,
-  group_id integer not null,
-  status core.notation_status_enum not null default 'pending',
+  status text not null default 'requested',
   display_order integer not null default 0,
-  assigned_date date not null,
+  assigned_date date,
   effective_date date,
   expiry_date date,
-  suspended_date date,
-  withdrawn_date date,
-  reinstated_date date,
   parameter_values jsonb,
-  resolved_notation varchar(200),
-  last_survey_date date,
-  next_survey_due date,
-  survey_cycle_months integer,
   approved_by uuid,
   approval_reference varchar(200),
+  survey_request_id uuid,
+  job_id uuid,
   remarks text,
   is_current boolean not null default true,
   created_at timestamptz not null default now(),
@@ -346,18 +339,62 @@ create table fleet.ship_class_notation (
   updated_by uuid,
   row_version int not null default 1,
   constraint ship_class_notation_pk primary key (id),
-  constraint ship_class_notation_ship_fk foreign key (ship_id) references fleet.ship (id) on delete cascade,
-  constraint ship_class_notation_notation_fk foreign key (notation_id) references core.class_notation (id),
-  constraint ship_class_notation_society_fk foreign key (society_code) references core.classification_society (code),
-  constraint ship_class_notation_group_fk foreign key (group_id) references core.notation_group (id),
-  constraint ship_class_notation_approved_by_fk foreign key (approved_by) references iam.app_user (id),
-  constraint ship_class_notation_cycle_ck check (survey_cycle_months is null or survey_cycle_months > 0)
+  constraint ship_class_notation_status_ck check (
+    status in ('requested', 'active', 'suspended', 'withdrawn', 'cancelled')
+  ),
+  constraint ship_class_notation_assigned_date_ck check (
+    status in ('requested', 'cancelled') or assigned_date is not null
+  ),
+  constraint ship_class_notation_is_current_ck check (
+    (status in ('requested', 'active', 'suspended') and is_current is true)
+    or (status in ('withdrawn', 'cancelled') and is_current is false)
+  ),
+  constraint ship_class_notation_ship_fk foreign key (ship_id) references fleet.ship (id) on delete restrict,
+  constraint ship_class_notation_notation_fk foreign key (notation_id) references core.class_notation (id) on delete restrict,
+  constraint ship_class_notation_approved_by_fk foreign key (approved_by) references iam.app_user (id)
 );
 create index ship_class_notation_ship_ix on fleet.ship_class_notation (ship_id);
 create index ship_class_notation_notation_ix on fleet.ship_class_notation (notation_id);
+create index ship_class_notation_approved_by_ix on fleet.ship_class_notation (approved_by);
+create index ship_class_notation_survey_req_ix on fleet.ship_class_notation (survey_request_id);
+create index ship_class_notation_job_ix on fleet.ship_class_notation (job_id);
 create unique index ship_class_notation_current_uk
-  on fleet.ship_class_notation (ship_id, notation_id, society_code)
+  on fleet.ship_class_notation (ship_id, notation_id)
   where (is_current is true);
+
+create table fleet.ship_class_notation_event (
+  id uuid not null default uuidv7(),
+  ship_class_notation_id uuid not null,
+  ship_id uuid not null,
+  event_type text not null,
+  from_status text,
+  to_status text not null,
+  effective_date date not null,
+  reason_code varchar(40),
+  reason_text text,
+  internal_note text,
+  parameter_values_before jsonb,
+  parameter_values_after jsonb,
+  approval_reference varchar(200),
+  survey_request_id uuid,
+  job_id uuid,
+  finding_id uuid,
+  actor_id uuid not null,
+  occurred_at timestamptz not null default now(),
+  constraint ship_class_notation_event_pk primary key (id),
+  constraint ship_class_notation_event_type_ck check (
+    event_type in ('requested', 'assigned', 'suspended', 'reinstated', 'withdrawn', 'cancelled', 'amended', 'superseded')
+  ),
+  constraint ship_class_notation_event_scn_fk foreign key (ship_class_notation_id) references fleet.ship_class_notation (id) on delete restrict,
+  constraint ship_class_notation_event_ship_fk foreign key (ship_id) references fleet.ship (id) on delete restrict,
+  constraint ship_class_notation_event_reason_fk foreign key (reason_code) references core.notation_status_reason (code),
+  constraint ship_class_notation_event_actor_fk foreign key (actor_id) references iam.app_user (id)
+);
+create index ship_class_notation_event_scn_ix on fleet.ship_class_notation_event (ship_class_notation_id, occurred_at desc);
+create index ship_class_notation_event_ship_ix on fleet.ship_class_notation_event (ship_id, occurred_at desc);
+create index ship_class_notation_event_reason_ix on fleet.ship_class_notation_event (reason_code);
+create index ship_class_notation_event_actor_ix on fleet.ship_class_notation_event (actor_id);
+create index ship_class_notation_event_finding_ix on fleet.ship_class_notation_event (finding_id);
 
 create table fleet.certificate (
   id uuid not null default uuidv7(),
@@ -382,6 +419,8 @@ create table fleet.certificate (
   doc_administration varchar(3),
   cert_document_id uuid,
   draft_document_id uuid,
+  class_notation_text text,
+  notation_reissue_required boolean not null default false,
   is_active boolean not null default true,
   created_at timestamptz not null default now(),
   created_by uuid,
@@ -418,6 +457,7 @@ create table fleet.survey_audit (
   certificate_type_code varchar(10),
   certificate_id uuid,
   survey_catalog_id integer,
+  ship_class_notation_id uuid,
   description varchar(120) not null,
   last_held_date date not null,
   place_held varchar(50) not null,
@@ -441,12 +481,14 @@ create table fleet.survey_audit (
   constraint survey_audit_org_fk foreign key (org_id) references party.organization (id) on delete cascade,
   constraint survey_audit_certificate_type_fk foreign key (certificate_type_code) references core.certificate_type (code) on delete set null,
   constraint survey_audit_certificate_fk foreign key (certificate_id) references fleet.certificate (id) on delete cascade,
-  constraint survey_audit_catalog_fk foreign key (survey_catalog_id) references core.survey_audit_catalog (id) on delete set null
+  constraint survey_audit_catalog_fk foreign key (survey_catalog_id) references core.survey_audit_catalog (id) on delete set null,
+  constraint survey_audit_ship_notation_fk foreign key (ship_class_notation_id) references fleet.ship_class_notation (id) on delete set null
 );
 create index survey_audit_ship_ix on fleet.survey_audit (ship_id);
 create index survey_audit_org_ix on fleet.survey_audit (org_id);
 create index survey_audit_certificate_ix on fleet.survey_audit (certificate_id);
 create index survey_audit_catalog_ix on fleet.survey_audit (survey_catalog_id);
+create index survey_audit_ship_notation_ix on fleet.survey_audit (ship_class_notation_id);
 create index survey_audit_due_ix on fleet.survey_audit (next_due_date) where (is_active is true);
 
 create table fleet.finding_comment (
@@ -513,6 +555,14 @@ create table fleet.finding_comment_survey_audit (
 );
 create index finding_comment_sa_audit_ix on fleet.finding_comment_survey_audit (survey_audit_id);
 
+alter table fleet.ship_class_notation_event
+  add constraint ship_class_notation_event_finding_fk
+  foreign key (finding_id) references fleet.finding_comment (id) on delete set null;
+
+create trigger ship_class_notation_event_append_only
+  before update or delete on fleet.ship_class_notation_event
+  for each row execute function private.notation_event_append_only();
+
 create trigger ship_class_notation_stamp
   before insert or update on fleet.ship_class_notation
   for each row execute function private.stamp();
@@ -554,6 +604,7 @@ create trigger finding_comment_survey_audit_audit_capture
   for each row execute function private.audit_capture();
 
 alter table fleet.ship_class_notation enable row level security;
+alter table fleet.ship_class_notation_event enable row level security;
 alter table fleet.certificate enable row level security;
 alter table fleet.survey_audit enable row level security;
 alter table fleet.finding_comment enable row level security;
@@ -567,13 +618,34 @@ create policy ship_class_notation_staff_read on fleet.ship_class_notation
 
 create policy ship_class_notation_ext_read on fleet.ship_class_notation
   for select to ext_user
-  using (exists (
-    select 1
-    from fleet.ship_party sp
-    where sp.ship_id = fleet.ship_class_notation.ship_id
-      and sp.org_id = any ((select private.my_org_ids())::uuid[])
-      and sp.valid @> now()
-  ));
+  using (
+    status in ('active', 'suspended', 'withdrawn')
+    and exists (
+      select 1
+      from fleet.ship_party sp
+      where sp.ship_id = fleet.ship_class_notation.ship_id
+        and sp.org_id = any ((select private.my_org_ids())::uuid[])
+        and sp.valid @> now()
+    )
+  );
+
+create policy ship_class_notation_event_staff_read on fleet.ship_class_notation_event
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (true);
+
+create policy ship_class_notation_event_ext_read on fleet.ship_class_notation_event
+  for select to ext_user
+  using (
+    event_type in ('assigned', 'suspended', 'reinstated', 'withdrawn', 'amended', 'superseded')
+    and exists (
+      select 1
+      from fleet.ship_party sp
+      where sp.ship_id = fleet.ship_class_notation_event.ship_id
+        and sp.org_id = any ((select private.my_org_ids())::uuid[])
+        and sp.valid @> now()
+    )
+  );
 
 create policy certificate_staff_read on fleet.certificate
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
@@ -664,6 +736,10 @@ create policy finding_comment_survey_audit_ext_read on fleet.finding_comment_sur
   ));
 
 grant select on fleet.ship_class_notation to
+  ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
+
+grant select on fleet.ship_class_notation_event to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 

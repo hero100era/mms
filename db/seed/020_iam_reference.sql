@@ -194,7 +194,23 @@ select v.action_code, v.db_role, v.job_family, v.unit_type, v.min_grade, v.max_a
     ('party.organization.update', 'int_surveyor', null, null, 2, null, null, false),
     ('party.organization.update', 'int_auditor', null, null, 2, null, null, false),
     ('party.organization.update', 'int_coordinator', null, null, 2, null, null, false),
-    ('party.organization.update', 'int_manager', null, null, 4, null, null, false)
+    ('party.organization.update', 'int_manager', null, null, 4, null, null, false),
+    -- ADR-0037: Class Notation lifecycle & catalogue governance
+    ('fleet.ship.notation.request', 'int_surveyor', null, null, 2, null, null, false),
+    ('fleet.ship.notation.request', 'int_coordinator', null, null, 2, null, null, false),
+    ('fleet.ship.notation.request', 'int_manager', null, null, 4, null, null, false),
+    ('fleet.ship.notation.assign', 'int_surveyor', null, null, 2, null, null, false),
+    ('fleet.ship.notation.assign', 'int_manager', null, null, 4, null, null, false),
+    ('fleet.ship.notation.suspend', 'int_surveyor', null, null, 2, null, null, false),
+    ('fleet.ship.notation.suspend', 'int_manager', null, null, 4, null, null, false),
+    ('fleet.ship.notation.suspend', 'int_compliance', null, null, 2, null, null, false),
+    ('fleet.ship.notation.reinstate', 'int_surveyor', null, null, 2, null, null, false),
+    ('fleet.ship.notation.reinstate', 'int_manager', null, null, 4, null, null, false),
+    ('fleet.ship.notation.withdraw', 'int_manager', null, null, 4, null, null, false),
+    ('fleet.ship.notation.withdraw', 'int_compliance', null, null, 2, null, null, false),
+    ('core.class_notation.manage', 'int_manager', null, null, 4, null, null, false),
+    ('core.class_notation.manage', 'int_compliance', null, null, 2, null, null, false),
+    ('core.class_notation.manage', 'int_sysadmin', null, null, 1, null, null, false)
   ) as v(action_code, db_role, job_family, unit_type, min_grade, max_amount, currency, requires_qualification)
  where not exists (
    select 1 from iam.authority_rule r
@@ -230,6 +246,11 @@ select v.action_code, v.description
     ('fleet.ship.create', 'Operational decision: register a vessel'),
     ('fleet.ship.responsible_office.set', 'Operational decision: assign vessel responsible office'),
     ('fleet.ship.classification_society.set', 'Operational decision: update vessel classification society attributes'),
+    ('fleet.ship.notation.request', 'Operational decision: request a vessel class notation'),
+    ('fleet.ship.notation.assign', 'Regulated approval: assign a vessel class notation'),
+    ('fleet.ship.notation.suspend', 'Regulated decision: suspend a vessel class notation'),
+    ('fleet.ship.notation.reinstate', 'Regulated approval: reinstate a vessel class notation'),
+    ('fleet.ship.notation.withdraw', 'Regulated decision: withdraw a vessel class notation'),
     ('fleet.survey_audit.create', 'Operational decision: record vessel survey or audit schedule'),
     ('party.organization.create', 'Operational decision: register a client or DOC company'),
     ('party.organization.update', 'Operational decision: update company profile or addresses'),
