@@ -812,6 +812,7 @@ export interface TrainingCourseRow {
   description: string | null
   active: boolean
   prerequisite_for: string[]
+  module_codes?: string[]
   created_at: string
   updated_at: string
 }

@@ -170,6 +170,8 @@ insert into audit_trail.event_type (code, description, regulated, reason_require
   ('qual.qualification.reinstated', 'Staff qualification reinstated', true, true, 'RC-1'),
   ('qual.qualification.revoked', 'Staff qualification revoked', true, true, 'RC-1'),
   ('qual.training_course.upserted', 'Theoretical or refresher training course created or updated', true, false, 'RC-1'),
+  ('qual.training_course.deleted', 'Unreferenced training course deleted from catalog', true, false, 'RC-1'),
+  ('qual.training_course.deactivated', 'Referenced training course deactivated and unlinked from modules', true, false, 'RC-1'),
   ('qual.training_record.submitted', 'Staff theoretical training record submitted', true, false, 'RC-1'),
   ('qual.training_record.verified', 'Staff theoretical training record verified', true, true, 'RC-1'),
   ('qual.training_record.rejected', 'Staff theoretical training record rejected', true, true, 'RC-1'),

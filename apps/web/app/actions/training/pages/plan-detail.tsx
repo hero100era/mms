@@ -362,10 +362,10 @@ export function TrainingPlanDetailPage(handle: Handle<TrainingPlanDetailPageProp
             {courses.length > 0 ? (
               <div>
                 <h3 mix={subSectionHeadingStyle}>
-                  Step 2A — Mandatory Courses ({completedCourseCount} / {courses.length} completed)
+                  Step 2A — Mandatory Course Examinations ({completedCourseCount} / {courses.length} completed)
                 </h3>
                 <p mix={mutedNoteStyle}>
-                  Log and verify each mandatory course below (or approve Prior-RO Credit on its T-module) to unlock the module examination in Step 2B.
+                  Record each mandatory course examination score and verify under four-eyes control below. Once all courses linked to a theoretical module are verified with a passing score, that RO Code Appendix 2 module automatically passes in Step 2B.
                 </p>
                 <div mix={tableRegionStyle}>
                   <table mix={dataTableStyle}>
@@ -374,7 +374,7 @@ export function TrainingPlanDetailPage(handle: Handle<TrainingPlanDetailPageProp
                         <th mix={tableThStyle}>Course</th>
                         <th mix={tableThStyle}>Linked T-Module</th>
                         <th mix={tableThStyle}>Status</th>
-                        <th mix={tableThStyle}>Action (Log / 4-Eyes Verify)</th>
+                        <th mix={tableThStyle}>Course Exam Action (Log Score / 4-Eyes Verify)</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -392,14 +392,17 @@ export function TrainingPlanDetailPage(handle: Handle<TrainingPlanDetailPageProp
                         let statusLabel = courseDone
                           ? ce.status
                           : subRec
-                            ? 'submitted (awaiting verify)'
+                            ? `submitted${subRec.exam_score != null ? ` (${subRec.exam_score}%)` : ''} — awaiting verify`
                             : ce.status
 
                         return (
                           <tr key={ce.id} mix={tableTrStyle}>
                             <td mix={tableTdBoldStyle}>
                               <div><code>{ce.course_code}</code> — {ce.course_title}</div>
-                              {ce.due_date ? <div mix={mutedNoteStyle}>Due: {ce.due_date}</div> : null}
+                              <div mix={mutedNoteStyle}>
+                                {catalogCourse?.passing_score != null ? `Pass >= ${catalogCourse.passing_score}%` : 'No exam threshold'}
+                                {ce.due_date ? ` · Due: ${ce.due_date}` : ''}
+                              </div>
                             </td>
                             <td mix={tableTdStyle}>{ce.module_code ?? '—'}</td>
                             <td mix={tableTdStyle}>
@@ -409,7 +412,7 @@ export function TrainingPlanDetailPage(handle: Handle<TrainingPlanDetailPageProp
                               {!isActive ? (
                                 <span mix={fourEyesNoteStyle}>Requires plan approval first</span>
                               ) : courseDone ? (
-                                <span mix={fourEyesNoteStyle}>Ready for exam</span>
+                                <span mix={fourEyesNoteStyle}>Course exam verified</span>
                               ) : subRec ? (
                                 canVerifyCourse ? (
                                   <form method="post" action={routes.training.verify.href()} mix={inlineFormStyle}>
@@ -424,7 +427,7 @@ export function TrainingPlanDetailPage(handle: Handle<TrainingPlanDetailPageProp
                                       mix={compactInputStyle}
                                     />
                                     <button type="submit" name="decision" value="verified" mix={approveBtnStyle}>
-                                      Verify Course
+                                      Verify Course Exam
                                     </button>
                                     <button type="submit" name="decision" value="rejected" mix={rejectBtnStyle}>
                                       Reject
@@ -448,6 +451,17 @@ export function TrainingPlanDetailPage(handle: Handle<TrainingPlanDetailPageProp
                                     mix={compactInputStyle}
                                   />
                                   <input
+                                    name="exam_score"
+                                    type="number"
+                                    step="0.1"
+                                    min="0"
+                                    max="100"
+                                    required={catalogCourse.passing_score != null}
+                                    aria-label="Course exam score percentage"
+                                    placeholder={catalogCourse.passing_score != null ? `Score % (>=${catalogCourse.passing_score})` : 'Score %'}
+                                    mix={scoreInputStyle}
+                                  />
+                                  <input
                                     name="completed_on"
                                     type="date"
                                     required
@@ -461,7 +475,7 @@ export function TrainingPlanDetailPage(handle: Handle<TrainingPlanDetailPageProp
                                     placeholder="Cert ref (optional)"
                                     mix={compactInputStyle}
                                   />
-                                  <button type="submit" mix={neutralBtnStyle}>Log Course</button>
+                                  <button type="submit" mix={neutralBtnStyle}>Log Course Exam</button>
                                 </form>
                               ) : (
                                 <span mix={fourEyesNoteStyle}>Pending course completion</span>
@@ -477,7 +491,7 @@ export function TrainingPlanDetailPage(handle: Handle<TrainingPlanDetailPageProp
             ) : null}
 
             <h3 mix={subSectionHeadingStyle}>
-              Step 2B — Theoretical (T) Module Examinations &amp; Prior-RO Credit
+              Step 2B — Theoretical (T) Module Progress &amp; Prior-RO Credit
             </h3>
             <div mix={tableRegionStyle}>
               <table mix={dataTableStyle}>
@@ -486,16 +500,17 @@ export function TrainingPlanDetailPage(handle: Handle<TrainingPlanDetailPageProp
                     <th mix={tableThStyle}>Module</th>
                     <th mix={tableThStyle}>Prerequisites</th>
                     <th mix={tableThStyle}>Status</th>
-                    <th mix={tableThStyle}>Exam / Credit Record</th>
-                    <th mix={tableThStyle}>Actions (Trainer Exam / 4-Eyes Prior-RO Credit)</th>
+                    <th mix={tableThStyle}>Course Exam / Credit Record</th>
+                    <th mix={tableThStyle}>Status Note / 4-Eyes Prior-RO Credit</th>
                   </tr>
                 </thead>
                 <tbody>
                   {tModules.map((m) => {
                     let isDone = m.status === 'examined_passed' || m.status === 'exempted_prior_ro'
                     let missingPrereqs = (m.prerequisite_codes ?? []).filter((code) => !completedModuleCodes.has(code))
-                    let pendingCourses = courses.filter(
-                      (c) => c.module_code === m.module_code && c.status !== 'completed' && c.status !== 'waived',
+                    let moduleCourses = courses.filter((c) => c.module_code === m.module_code)
+                    let pendingCourses = moduleCourses.filter(
+                      (c) => c.status !== 'completed' && c.status !== 'waived',
                     )
                     let canApproveCredit =
                       m.status === 'credit_requested' &&
@@ -506,8 +521,8 @@ export function TrainingPlanDetailPage(handle: Handle<TrainingPlanDetailPageProp
                     return (
                       <tr key={m.id} mix={tableTrStyle}>
                         <td mix={tableTdBoldStyle}>
-                          <div>{m.module_code} — {m.title}</div>
-                          {m.ro_code_ref ? <div mix={mutedNoteStyle}>{m.ro_code_ref} (Pass &ge; {m.min_exam_score}%)</div> : null}
+                          <div><code>{m.module_code}</code> — {m.title}</div>
+                          {m.ro_code_ref ? <div mix={mutedNoteStyle}>{m.ro_code_ref}</div> : null}
                         </td>
                         <td mix={tableTdStyle}>
                           {m.prerequisite_codes && m.prerequisite_codes.length > 0 ? m.prerequisite_codes.join(', ') : '—'}
@@ -517,7 +532,7 @@ export function TrainingPlanDetailPage(handle: Handle<TrainingPlanDetailPageProp
                         </td>
                         <td mix={tableTdStyle}>
                           {m.exam_score != null ? (
-                            <div>Score: {m.exam_score}% ({m.exam_method}) by {m.examined_by_name ?? 'Trainer'}</div>
+                            <div>Course exam: {m.exam_score}% verified by {m.examined_by_name ?? 'Verifier'}</div>
                           ) : m.exemption_reason ? (
                             <div>
                               Prior-RO: {m.exemption_reason}
@@ -525,7 +540,7 @@ export function TrainingPlanDetailPage(handle: Handle<TrainingPlanDetailPageProp
                               {m.exempted_by_name ? ` (Approved: ${m.exempted_by_name})` : ''}
                             </div>
                           ) : (
-                            'Not examined'
+                            'Pending course exam(s)'
                           )}
                         </td>
                         <td mix={tableTdStyle}>
@@ -537,11 +552,13 @@ export function TrainingPlanDetailPage(handle: Handle<TrainingPlanDetailPageProp
                             <div>
                               {missingPrereqs.length > 0 ? (
                                 <div mix={lockNoteStyle}>
-                                  Locked — pass prerequisite(s) first: {missingPrereqs.join(', ')}
+                                  Locked — complete prerequisite module(s) first: {missingPrereqs.join(', ')}
                                 </div>
-                              ) : pendingCourses.length > 0 ? (
+                              ) : moduleCourses.length > 0 ? (
                                 <div mix={lockNoteStyle}>
-                                  Locked — log &amp; verify course(s) in Step 2A first: {pendingCourses.map((c) => c.course_code).join(', ')}
+                                  {pendingCourses.length > 0
+                                    ? `Examined via Step 2A course(s): ${pendingCourses.map((c) => c.course_code).join(', ')} (auto-passes once verified)`
+                                    : 'Linked course(s) verified'}
                                 </div>
                               ) : canExamine && plan.user_id !== userId ? (
                                 <form method="post" action={routes.training.moduleExamine.href()} mix={inlineFormStyle}>

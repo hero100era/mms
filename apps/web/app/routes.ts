@@ -153,6 +153,7 @@ export const routes = route({
     trainingCatalog: {
       index: get('/admin/training-catalog'),
       courseUpsert: post('/admin/training-catalog/courses/upsert'),
+      courseDelete: post('/admin/training-catalog/courses/delete'),
       moduleUpsert: post('/admin/training-catalog/modules/upsert'),
       depUpsert: post('/admin/training-catalog/dependencies/upsert'),
       depDelete: post('/admin/training-catalog/dependencies/delete'),

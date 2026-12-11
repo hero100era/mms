@@ -709,6 +709,12 @@ select
     array_agg(qp.qualification_code order by qp.qualification_code) filter (where qp.qualification_code is not null),
     '{}'::text[]
   ) as prerequisite_for,
+  coalesce(
+    (select array_agg(mcm.module_code order by mcm.module_code)
+       from qual.module_course_map mcm
+      where mcm.course_code = c.code),
+    '{}'::text[]
+  ) as module_codes,
   c.created_at,
   c.updated_at
 from qual.training_course c
@@ -768,7 +774,8 @@ create function api.training_course_upsert(
   p_passing_score numeric default null,
   p_validity_months integer default null,
   p_description text default null,
-  p_active boolean default true
+  p_active boolean default true,
+  p_module_codes text[] default null
 )
 returns uuid
 language plpgsql
@@ -779,6 +786,7 @@ declare
   v_role text := private.caller_role();
   v_code text := upper(btrim(coalesce(p_code, '')));
   v_title text := btrim(coalesce(p_title, ''));
+  v_mc text;
   v_id uuid;
 begin
   if v_role not in ('int_hr', 'int_compliance', 'int_training') then
@@ -817,17 +825,84 @@ begin
         active = excluded.active
   returning id into v_id;
 
+  if p_module_codes is not null then
+    delete from qual.module_course_map where course_code = v_code;
+    foreach v_mc in array p_module_codes loop
+      if btrim(v_mc) <> '' then
+        insert into qual.module_course_map (module_code, course_code, is_mandatory)
+        values (upper(btrim(v_mc)), v_code, true)
+        on conflict do nothing;
+      end if;
+    end loop;
+  end if;
+
   perform private.emit_event(
     'qual.training_course.upserted', 'success', 'training_course', v_id, null, 'Upsert training course ' || v_code,
-    jsonb_build_object('code', v_code, 'title', v_title, 'training_kind', p_training_kind)
+    jsonb_build_object('code', v_code, 'title', v_title, 'training_kind', p_training_kind, 'module_codes', coalesce(p_module_codes, '{}'::text[]))
   );
 
   return v_id;
 end;
 $$;
 
-revoke all on function api.training_course_upsert(text, text, text, text, numeric, numeric, integer, text, boolean) from public;
-grant execute on function api.training_course_upsert(text, text, text, text, numeric, numeric, integer, text, boolean) to
+revoke all on function api.training_course_upsert(text, text, text, text, numeric, numeric, integer, text, boolean, text[]) from public;
+grant execute on function api.training_course_upsert(text, text, text, text, numeric, numeric, integer, text, boolean, text[]) to
+  int_hr, int_compliance, int_training;
+
+create function api.training_course_delete(
+  p_code text
+)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_role text := private.caller_role();
+  v_code text := upper(btrim(coalesce(p_code, '')));
+  v_course qual.training_course;
+  v_in_use boolean := false;
+begin
+  if v_role not in ('int_hr', 'int_compliance', 'int_training') then
+    raise exception 'insufficient_authority' using errcode = '42501';
+  end if;
+
+  select * into v_course from qual.training_course where code = v_code for update;
+  if not found then
+    raise exception 'training_course_not_found' using errcode = 'P0002';
+  end if;
+
+  v_in_use := exists (select 1 from qual.staff_training_record where course_id = v_course.id)
+    or exists (select 1 from qual.staff_course_enrollment where course_code = v_code)
+    or exists (select 1 from qual.remedial_requirement where course_code = v_code);
+
+  perform private.set_change_context('Delete training course ' || v_code);
+
+  if v_in_use then
+    delete from qual.module_course_map where course_code = v_code;
+    update qual.training_course set active = false where id = v_course.id;
+
+    perform private.emit_event(
+      'qual.training_course.deactivated', 'success', 'training_course', v_course.id, null,
+      'Deactivated referenced training course ' || v_code,
+      jsonb_build_object('code', v_code, 'reason', 'historical_records_exist')
+    );
+    return 'deactivated';
+  end if;
+
+  delete from qual.training_course where id = v_course.id;
+
+  perform private.emit_event(
+    'qual.training_course.deleted', 'success', 'training_course', v_course.id, null,
+    'Deleted training course ' || v_code,
+    jsonb_build_object('code', v_code)
+  );
+  return 'deleted';
+end;
+$$;
+
+revoke all on function api.training_course_delete(text) from public;
+grant execute on function api.training_course_delete(text) to
   int_hr, int_compliance, int_training;
 
 create function api.staff_training_record_submit(
@@ -914,7 +989,11 @@ begin
     v_target_user, p_course_id, btrim(p_provider_name), nullif(btrim(p_instructor_name), ''),
     coalesce(p_completed_on, current_date), v_valid_until,
     coalesce(p_duration_hours, v_course.duration_hours), p_exam_score,
-    coalesce(p_passed, true), nullif(btrim(p_certificate_ref), ''), nullif(btrim(p_notes), ''), 'submitted'
+    case
+      when v_course.passing_score is not null and p_exam_score is not null and p_exam_score < v_course.passing_score then false
+      else coalesce(p_passed, true)
+    end,
+    nullif(btrim(p_certificate_ref), ''), nullif(btrim(p_notes), ''), 'submitted'
   ) returning id into v_id;
 
   perform private.emit_event(
@@ -946,8 +1025,11 @@ declare
   v_role text := private.caller_role();
   v_uid uuid := private.uid();
   v_rec qual.staff_training_record;
+  v_course qual.training_course;
   v_target_unit uuid;
   v_event_code text;
+  v_plan_id uuid;
+  v_course_passed boolean := true;
 begin
   if v_role not in ('int_hr', 'int_training', 'int_compliance', 'int_manager') then
     raise exception 'insufficient_authority' using errcode = '42501';
@@ -1003,15 +1085,27 @@ begin
    where id = p_id;
 
   if p_decision = 'verified' and v_rec.course_id is not null then
-    update qual.staff_course_enrollment sce
-       set status = 'completed',
-           completed_record_id = p_id,
-           completed_at = now()
-      from qual.training_course tc
-     where tc.id = v_rec.course_id
-       and sce.course_code = tc.code
-       and sce.user_id = v_rec.user_id
-       and sce.status in ('enrolled', 'overdue');
+    select * into v_course from qual.training_course where id = v_rec.course_id;
+    v_course_passed := coalesce(v_rec.passed, true)
+      and (v_course.passing_score is null or v_rec.exam_score is null or v_rec.exam_score >= v_course.passing_score);
+
+    if v_course_passed then
+      for v_plan_id in
+        with updated as (
+          update qual.staff_course_enrollment sce
+             set status = 'completed',
+                 completed_record_id = p_id,
+                 completed_at = now()
+           where sce.course_code = v_course.code
+             and sce.user_id = v_rec.user_id
+             and sce.status in ('enrolled', 'in_progress', 'overdue')
+          returning sce.plan_id
+        )
+        select distinct plan_id from updated where plan_id is not null
+      loop
+        perform qual.sync_plan_theoretical_modules(v_plan_id, v_uid);
+      end loop;
+    end if;
   end if;
 
   v_event_code := case when p_decision = 'verified' then 'qual.training_record.verified' else 'qual.training_record.rejected' end;
@@ -2731,8 +2825,8 @@ create function api.training_module_upsert(
   p_is_general boolean default false,
   p_min_exam_score numeric default 80.00,
   p_min_practical_count int default 0,
-  p_course_codes text[] default '{}',
-  p_matrix_row_codes text[] default '{}',
+  p_course_codes text[] default null,
+  p_matrix_row_codes text[] default null,
   p_reason text default 'Training module updated',
   p_evaluation_criteria text default null,
   p_prerequisite_module_codes text[] default '{}'
@@ -2780,23 +2874,27 @@ begin
     min_practical_count = excluded.min_practical_count,
     active = true;
 
-  delete from qual.module_course_map where module_code = v_code;
-  foreach v_cc in array coalesce(p_course_codes, '{}') loop
-    if trim(v_cc) <> '' then
-      insert into qual.module_course_map (module_code, course_code, is_mandatory)
-      values (v_code, upper(trim(v_cc)), true)
-      on conflict do nothing;
-    end if;
-  end loop;
+  if p_course_codes is not null then
+    delete from qual.module_course_map where module_code = v_code;
+    foreach v_cc in array p_course_codes loop
+      if trim(v_cc) <> '' then
+        insert into qual.module_course_map (module_code, course_code, is_mandatory)
+        values (v_code, upper(trim(v_cc)), true)
+        on conflict do nothing;
+      end if;
+    end loop;
+  end if;
 
-  delete from qual.matrix_row_module_map where module_code = v_code;
-  foreach v_rc in array coalesce(p_matrix_row_codes, '{}') loop
-    if trim(v_rc) <> '' then
-      insert into qual.matrix_row_module_map (row_code, col_code, module_code, min_target_level)
-      values (upper(trim(v_rc)), '*', v_code, 'Q')
-      on conflict do nothing;
-    end if;
-  end loop;
+  if p_matrix_row_codes is not null then
+    delete from qual.matrix_row_module_map where module_code = v_code;
+    foreach v_rc in array p_matrix_row_codes loop
+      if trim(v_rc) <> '' then
+        insert into qual.matrix_row_module_map (row_code, col_code, module_code, min_target_level)
+        values (upper(trim(v_rc)), '*', v_code, 'Q')
+        on conflict do nothing;
+      end if;
+    end loop;
+  end if;
 
   if p_prerequisite_module_codes is not null then
     delete from qual.training_module_dependency where module_code = v_code;
@@ -2972,7 +3070,7 @@ begin
     for v_course in
       select mc.course_code, tc.id as course_id
         from qual.module_course_map mc
-        join qual.training_course tc on tc.code = mc.course_code
+        join qual.training_course tc on tc.code = mc.course_code and tc.active is true
        where mc.module_code = v_mod.code
     loop
       select str.id into v_existing_rec_id
@@ -4226,6 +4324,8 @@ begin
          rejection_reason = null,
          notes = case when nullif(trim(p_notes), '') is not null then coalesce(notes || E'\n', '') || 'Approval: ' || trim(p_notes) else notes end
    where id = p_plan_id;
+
+  perform qual.sync_plan_theoretical_modules(p_plan_id, v_uid);
 
   perform private.emit_event(
     'qual.plan.approved', 'success', 'training_plan', p_plan_id, null,

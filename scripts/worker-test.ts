@@ -102,7 +102,10 @@ export async function runWorkerTests(): Promise<{
     // 5. Complete job -> verify done
     let workerClient4 = await workerPool.connect()
     try {
-      await workerClient4.query("select private.job_complete($1, 'done')", [jobId])
+      await workerClient4.query("select private.job_complete($1, 'done', null, null, null, $2)", [
+        jobId,
+        'worker-test-instance-1',
+      ])
       let doneCheck = await adminPool.query<{ status: string }>(
         'select status from core.outbox where id = $1',
         [jobId],
@@ -129,7 +132,10 @@ export async function runWorkerTests(): Promise<{
     try {
       // First attempt failure -> status retry with 0 delay so it can be picked up
       await workerClient5.query('select private.job_begin($1, 60, $2)', [deadJobId, 'worker-fail-1'])
-      await workerClient5.query("select private.job_complete($1, 'retry', 'Simulated network timeout 1', 'transient', 0)", [deadJobId])
+      await workerClient5.query(
+        "select private.job_complete($1, 'retry', 'Simulated network timeout 1', 'transient', 0, $2)",
+        [deadJobId, 'worker-fail-1'],
+      )
 
       let retryCheck = await adminPool.query<{ status: string; attempts: number }>(
         'select status, attempts from core.outbox where id = $1',
@@ -139,7 +145,10 @@ export async function runWorkerTests(): Promise<{
 
       // Second attempt failure -> max_attempts (2) reached -> dead_letter
       await workerClient5.query('select private.job_begin($1, 60, $2)', [deadJobId, 'worker-fail-2'])
-      await workerClient5.query("select private.job_complete($1, 'retry', 'Simulated network timeout 2', 'transient', 0)", [deadJobId])
+      await workerClient5.query(
+        "select private.job_complete($1, 'retry', 'Simulated network timeout 2', 'transient', 0, $2)",
+        [deadJobId, 'worker-fail-2'],
+      )
 
       let deadCheck = await adminPool.query<{ status: string; attempts: number }>(
         'select status, attempts from core.outbox where id = $1',

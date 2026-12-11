@@ -741,7 +741,7 @@ export default createController(routes.training, {
         if (returnPlanId) {
           let msg =
             decision === 'verified'
-              ? 'Course completion verified under four-eyes control; linked T-module exam is now unlocked.'
+              ? 'Course examination verified under four-eyes control; linked T-module status updated.'
               : 'Course completion record rejected.'
           return redirect(`${routes.training.planDetail.href({ planId: returnPlanId })}?message=${encodeURIComponent(msg)}`)
         }

@@ -65,7 +65,7 @@ export async function runSuite(
   try {
     pool = new Pool({ connectionString: dbUrl })
     // Ensure test user has password set and clear throttle bucket
-    const pwHash = hashPassword(TEST_PASSWORD)
+    const pwHash = await hashPassword(TEST_PASSWORD)
     await pool.query(
       `insert into iam.password_credential (user_id, user_kind, hash)
        values ($1, 'external', $2)
@@ -171,7 +171,7 @@ export async function runSuite(
            values ('00000000-0000-4000-8000-000000000999', 'external', 'inactive_user_t2@test.mms.local', 'Inactive User', 'invited')
            on conflict (id) do update set status = 'invited'`,
         )
-        const pwHash = hashPassword(TEST_PASSWORD)
+        const pwHash = await hashPassword(TEST_PASSWORD)
         await pool.query(
           `insert into iam.password_credential (user_id, user_kind, hash)
            values ('00000000-0000-4000-8000-000000000999', 'external', $1)
@@ -238,9 +238,9 @@ export async function runSuite(
       const dummyElapsed = Date.now() - dummyStart
       assert.equal(dummyRes, false)
 
-      const realHash = hashPassword('real-baseline-password')
+      const realHash = await hashPassword('real-baseline-password')
       const realStart = Date.now()
-      const realRes = verifyPassword('different-candidate-password', realHash)
+      const realRes = await verifyPassword('different-candidate-password', realHash)
       const realElapsed = Date.now() - realStart
       assert.equal(realRes, false)
 

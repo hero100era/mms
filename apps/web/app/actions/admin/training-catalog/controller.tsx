@@ -32,7 +32,7 @@ async function loadCatalogData(
 ) {
   let client = getPgrst(context)
   let [courses, modules, dependencies, rowModuleMaps, matrixRows, matrixColumns] = await Promise.all([
-    client.select('training_courses', { order: 'training_kind.asc,code.asc' }).catch(() => []),
+    client.select('training_courses', { order: 'active.desc,training_kind.asc,code.asc' }).catch(() => []),
     client.select('qual_training_modules', { order: 'module_type.asc,code.asc' }).catch(() => []),
     client.select('qual_training_module_dependencies', { order: 'module_code.asc,prerequisite_module_code.asc' }).catch(() => []),
     client.select('qual_matrix_row_module_maps', { order: 'section.asc,row_code.asc,col_code.asc,module_code.asc' }).catch(() => []),
@@ -68,6 +68,8 @@ export default createController(routes.admin.trainingCatalog, {
       let url = context.url ?? new URL(context.request.url)
       let tab = parseTab(url.searchParams.get('tab'))
       let message = url.searchParams.get('message') ?? undefined
+      let editCourseCode = url.searchParams.get('edit_course')?.trim().toUpperCase() || undefined
+      let editModuleCode = url.searchParams.get('edit_module')?.trim().toUpperCase() || undefined
       let previewRow = url.searchParams.get('preview_row') ?? undefined
       let previewCol = url.searchParams.get('preview_col') ?? undefined
       let data = await loadCatalogData(context, previewRow, previewCol)
@@ -84,6 +86,8 @@ export default createController(routes.admin.trainingCatalog, {
           rowModuleMaps={data.rowModuleMaps}
           matrixRows={data.matrixRows}
           matrixColumns={data.matrixColumns}
+          editCourseCode={editCourseCode}
+          editModuleCode={editModuleCode}
           previewRow={previewRow}
           previewCol={previewCol}
           pathPreview={data.pathPreview ?? undefined}
@@ -108,6 +112,13 @@ export default createController(routes.admin.trainingCatalog, {
         let validityMonths = validityMonthsRaw !== null ? Math.trunc(validityMonthsRaw) : null
         let description = optionalText(form, 'description')
         let active = optionalText(form, 'active') !== 'false'
+        let syncModules = form.has('sync_modules') || form.has('module_codes')
+        let moduleCodes = syncModules
+          ? form
+              .getAll('module_codes')
+              .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+              .map((v) => v.trim().toUpperCase())
+          : null
 
         await client.rpc('training_course_upsert', {
           p_code: code,
@@ -119,6 +130,7 @@ export default createController(routes.admin.trainingCatalog, {
           p_validity_months: validityMonths,
           p_description: description,
           p_active: active,
+          p_module_codes: moduleCodes,
         })
 
         return redirect(
@@ -149,6 +161,46 @@ export default createController(routes.admin.trainingCatalog, {
       }
     },
 
+    async courseDelete(context) {
+      let auth = requireRole(context, CATALOG_ADMIN_ROLES)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let code = ensureText(form.get('code'), 'code').toUpperCase()
+        let outcome = await client.rpc<'deleted' | 'deactivated'>('training_course_delete', { p_code: code })
+        let msg =
+          outcome === 'deleted'
+            ? `Mandatory course ${code} deleted.`
+            : `Mandatory course ${code} has historical training records — deactivated and unlinked from modules instead of hard-deleting.`
+        return redirect(
+          `${routes.admin.trainingCatalog.index.href()}?tab=courses&message=${encodeURIComponent(msg)}`,
+        )
+      } catch (error: unknown) {
+        let protocolResponse = mutationProtocolResponse(context, error, {
+          privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
+        })
+        if (protocolResponse) return protocolResponse
+        let data = await loadCatalogData(context)
+        return render(
+          context,
+          <TrainingCatalogPage
+            csrf={getCsrfToken(context)}
+            role={auth.activeRole}
+            activeTab="courses"
+            courses={data.courses}
+            modules={data.modules}
+            dependencies={data.dependencies}
+            rowModuleMaps={data.rowModuleMaps}
+            matrixRows={data.matrixRows}
+            matrixColumns={data.matrixColumns}
+            error={safeActionError(error, 'Failed to delete mandatory course')}
+          />,
+          { status: actionStatusFor(error) },
+        )
+      }
+    },
+
     async moduleUpsert(context) {
       let auth = requireRole(context, CATALOG_ADMIN_ROLES)
       let form = (await context.get(FormData)) as FormData
@@ -165,17 +217,8 @@ export default createController(routes.admin.trainingCatalog, {
         let roCodeRef = optionalText(form, 'ro_code_ref')
         let evaluationCriteria = optionalText(form, 'evaluation_criteria')
         let isGeneral = optionalText(form, 'is_general') === 'true'
-        let minExamScore = parseOptionalNumber(optionalText(form, 'min_exam_score'), 'min_exam_score') ?? 70
         let minPracticalRaw = parseOptionalNumber(optionalText(form, 'min_practical_count'), 'min_practical_count')
-        let minPracticalCount = minPracticalRaw !== null ? Math.trunc(minPracticalRaw) : 1
-        let courseCodes = form
-          .getAll('course_codes')
-          .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
-          .map((v) => v.trim().toUpperCase())
-        let matrixRowCodes = form
-          .getAll('matrix_row_codes')
-          .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
-          .map((v) => v.trim().toUpperCase())
+        let minPracticalCount = moduleType === 'P' ? (minPracticalRaw !== null ? Math.trunc(minPracticalRaw) : 1) : 0
         let reason = optionalText(form, 'reason') ?? 'Updated RO Code Appendix 2 training module'
 
         await client.rpc('training_module_upsert', {
@@ -185,10 +228,7 @@ export default createController(routes.admin.trainingCatalog, {
           p_description: description,
           p_ro_code_ref: roCodeRef,
           p_is_general: isGeneral,
-          p_min_exam_score: minExamScore,
           p_min_practical_count: minPracticalCount,
-          p_course_codes: courseCodes,
-          p_matrix_row_codes: matrixRowCodes,
           p_reason: reason,
           p_evaluation_criteria: evaluationCriteria,
         })

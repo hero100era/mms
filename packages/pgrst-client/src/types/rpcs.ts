@@ -359,8 +359,15 @@ export interface ApiRpcs {
       p_validity_months?: number | null
       p_description?: string | null
       p_active?: boolean
+      p_module_codes?: string[] | null
     }
     result: string
+  }
+  training_course_delete: {
+    args: {
+      p_code: string
+    }
+    result: 'deleted' | 'deactivated'
   }
   staff_training_record_submit: {
     args: {

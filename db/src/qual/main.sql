@@ -1297,3 +1297,103 @@ begin
 end;
 $$;
 revoke all on function qual.refresh_training_plan_targets(uuid) from public;
+
+create function qual.sync_plan_theoretical_modules(
+  p_plan_id uuid,
+  p_actor_id uuid default null
+)
+returns int
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_plan_status text;
+  v_updated_total int := 0;
+  v_pass_updated int := 0;
+  v_mod record;
+  v_exam_date date;
+  v_exam_score numeric;
+  v_examined_by uuid;
+begin
+  if p_plan_id is null then
+    return 0;
+  end if;
+
+  select status into v_plan_status from qual.training_plan where id = p_plan_id;
+  if v_plan_status is distinct from 'active' then
+    return 0;
+  end if;
+
+  loop
+    v_pass_updated := 0;
+
+    for v_mod in
+      select e.id as enrollment_id, e.user_id, e.module_code
+        from qual.staff_module_enrollment e
+        join qual.training_module m on m.code = e.module_code
+       where e.plan_id = p_plan_id
+         and m.module_type = 'T'
+         and e.status in ('enrolled', 'in_progress', 'failed')
+         and exists (
+           select 1
+             from qual.staff_course_enrollment sce
+            where sce.plan_id = e.plan_id
+              and sce.user_id = e.user_id
+              and sce.module_code = e.module_code
+         )
+         and not exists (
+           select 1
+             from qual.staff_course_enrollment sce
+            where sce.plan_id = e.plan_id
+              and sce.user_id = e.user_id
+              and sce.module_code = e.module_code
+              and sce.status not in ('completed', 'waived')
+         )
+         and not exists (
+           select 1
+             from qual.training_module_dependency d
+            where d.module_code = e.module_code
+              and d.dependency_kind = 'strict'
+              and not exists (
+                select 1
+                  from qual.staff_module_enrollment pe
+                 where pe.user_id = e.user_id
+                   and pe.module_code = d.prerequisite_module_code
+                   and pe.status in ('examined_passed', 'tutor_confirmed', 'exempted_prior_ro')
+              )
+         )
+    loop
+      select str.completed_on, str.exam_score, str.verified_by
+        into v_exam_date, v_exam_score, v_examined_by
+        from qual.staff_course_enrollment sce
+        left join qual.staff_training_record str on str.id = sce.completed_record_id
+       where sce.plan_id = p_plan_id
+         and sce.user_id = v_mod.user_id
+         and sce.module_code = v_mod.module_code
+       order by str.completed_on desc nulls last, sce.completed_at desc nulls last
+       limit 1;
+
+      update qual.staff_module_enrollment
+         set status = 'examined_passed',
+             exam_date = coalesce(v_exam_date, current_date),
+             exam_score = v_exam_score,
+             exam_method = 'written',
+             examined_by = coalesce(v_examined_by, p_actor_id),
+             examined_at = now(),
+             exam_remarks = 'Passed via verified course examination'
+       where id = v_mod.enrollment_id;
+
+      v_pass_updated := v_pass_updated + 1;
+      v_updated_total := v_updated_total + 1;
+    end loop;
+
+    exit when v_pass_updated = 0;
+  end loop;
+
+  perform qual.refresh_training_plan_targets(p_plan_id);
+  return v_updated_total;
+end;
+$$;
+revoke all on function qual.sync_plan_theoretical_modules(uuid, uuid) from public;
+

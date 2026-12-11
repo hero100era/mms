@@ -665,12 +665,14 @@ describe('RO Code Qualifications Administration (/admin/qualifications) & Theore
         ['DD:MODULE=Q', 'IOPP:ANNUAL=Q', 'IOPP:RENEWAL=Q', 'SC:ANNUAL=Q', 'SC:RENEWAL=Q'],
       )
 
-      // Step 2A inline workflow: log a pending mandatory course directly from /training/plans/:planId and verify it inline
+      // Step 2A inline workflow: log a pending mandatory course exam directly from /training/plans/:planId and verify it inline
       let pendingCourseRow = await pool.query(
-        `select sce.course_code, tc.id as course_id
+        `select sce.course_code, sce.module_code, tc.id as course_id
            from qual.staff_course_enrollment sce
            join qual.training_course tc on tc.code = sce.course_code
+           left join qual.training_module m on m.code = sce.module_code
           where sce.plan_id = $1 and sce.status <> 'completed'
+          order by coalesce(m.is_general, false) desc, sce.module_code
           limit 1`,
         [planId],
       )
@@ -683,6 +685,7 @@ describe('RO Code Qualifications Administration (/admin/qualifications) & Theore
             provider_name: 'MMS Maritime Academy',
             completed_on: '2026-12-05',
             duration_hours: '16',
+            exam_score: '90',
           }),
         )
         assert.equal(logCourseRes.status, 302)
@@ -699,11 +702,22 @@ describe('RO Code Qualifications Administration (/admin/qualifications) & Theore
             plan_id: planId,
             id: subRecRow.rows[0].id,
             decision: 'verified',
-            reason: 'Verified academy attendance inline from training plan',
+            reason: 'Verified course examination inline from training plan',
           }),
         )
         assert.equal(verifyCourseRes.status, 302)
         assert.ok((verifyCourseRes.headers.get('location') ?? '').includes(`/training/plans/${planId}`))
+
+        // Course exam verification automatically passes the linked RO Code T-module (e.g. TM-GEN-RO)
+        if (pendingCourseRow.rows[0].module_code) {
+          let autoPassedMod = await pool.query(
+            `select status, exam_score from qual.staff_module_enrollment
+              where plan_id = $1 and module_code = $2`,
+            [planId, pendingCourseRow.rows[0].module_code],
+          )
+          assert.equal(autoPassedMod.rows[0]?.status, 'examined_passed')
+          assert.equal(Number(autoPassedMod.rows[0]?.exam_score), 90)
+        }
       }
 
       // Complete any remaining auto-enrolled training_plan courses so all T-modules unlock
@@ -729,8 +743,8 @@ describe('RO Code Qualifications Administration (/admin/qualifications) & Theore
       )
       assert.equal(mgrDetailRes.status, 200)
       let mgrDetailHtml = await mgrDetailRes.text()
-      assert.ok(mgrDetailHtml.includes('Step 2A — Mandatory Courses'))
-      assert.ok(mgrDetailHtml.includes('Requires HO Training, HO Compliance, or Authorized Trainer profile'))
+      assert.ok(mgrDetailHtml.includes('Step 2A — Mandatory Course Examinations'))
+      assert.ok(mgrDetailHtml.includes('Step 2B — Theoretical (T) Module Progress'))
       assert.ok(!mgrDetailHtml.includes('>Record Exam<'))
 
       // Direct POST to moduleExamine by non-trainer int_manager returns 403 with clear inline reason
@@ -763,7 +777,7 @@ describe('RO Code Qualifications Administration (/admin/qualifications) & Theore
           order by m.is_general desc, m.code`,
         [planId],
       )
-      assert.ok(tMods.rows.length >= 2)
+      assert.ok(tMods.rows.length >= 1)
       for (let tm of tMods.rows) {
         let exRes = await router.fetch(
           postForm(routes.training.moduleExamine.href(), trnSession, {
@@ -979,14 +993,28 @@ describe('RO Code Qualifications Administration (/admin/qualifications) & Theore
         assert.equal(tabRes.status, 200)
         let html = await tabRes.text()
         assert.ok(html.includes('RO Code Appendix 2 Curriculum'))
+        if (tab === 'modules') {
+          assert.ok(!html.includes('Min Exam Score (%)'), 'Removed module-level Min Exam Score input')
+          assert.ok(!html.includes('Quick Wildcard Matrix Row Mappings'), 'Removed redundant wildcard mapping grid')
+        }
         if (tab === 'dependencies') {
           assert.ok(html.includes('Resolved Path for IOPP'))
         }
       }
 
-      // Upsert mandatory course, RO Code module, row-col mapping, and dependency edge
+      // Upsert RO Code module first, then create/edit/link/delete mandatory course from Tab 1
       let catCourseCode = `TRN-P6-${Date.now().toString().slice(-5)}`
       let catModCode = `TM-P6-${Date.now().toString().slice(-5)}`
+      let catModRes = await router.fetch(
+        postForm(routes.admin.trainingCatalog.moduleUpsert.href(), trnSession, {
+          code: catModCode,
+          module_type: 'T',
+          title: 'Phase 6 Test T-Module',
+          ro_code_ref: 'RO Code App.2 §2.1',
+        }),
+      )
+      assert.equal(catModRes.status, 302)
+
       let catCourseRes = await router.fetch(
         postForm(routes.admin.trainingCatalog.courseUpsert.href(), trnSession, {
           code: catCourseCode,
@@ -995,21 +1023,69 @@ describe('RO Code Qualifications Administration (/admin/qualifications) & Theore
           delivery_mode: 'classroom',
           duration_hours: '12',
           passing_score: '75',
+          sync_modules: '1',
+          module_codes: [catModCode],
         }),
       )
       assert.equal(catCourseRes.status, 302)
 
-      let catModRes = await router.fetch(
-        postForm(routes.admin.trainingCatalog.moduleUpsert.href(), trnSession, {
-          code: catModCode,
-          module_type: 'T',
-          title: 'Phase 6 Test T-Module',
-          ro_code_ref: 'RO Code App.2 §2.1',
-          min_exam_score: '75',
-          course_codes: [catCourseCode],
+      // Verify course-to-module link saved in qual.module_course_map and Edit page pre-populates
+      let linkCheck = await pool.query(
+        `select module_code from qual.module_course_map where course_code = $1`,
+        [catCourseCode],
+      )
+      assert.deepEqual(
+        linkCheck.rows.map((r) => r.module_code),
+        [catModCode],
+      )
+      let editCourseRes = await router.fetch(
+        new Request(
+          `http://localhost:3000${routes.admin.trainingCatalog.index.href()}?tab=courses&edit_course=${catCourseCode}`,
+          { headers: { Cookie: trnSession.cookie } },
+        ),
+      )
+      assert.equal(editCourseRes.status, 200)
+      let editCourseHtml = await editCourseRes.text()
+      assert.ok(editCourseHtml.includes(`Edit Mandatory Course: ${catCourseCode}`))
+      assert.ok(editCourseHtml.includes('Update Mandatory Course'))
+      assert.ok(editCourseHtml.includes('id="course-editor"'))
+
+      let editModRes = await router.fetch(
+        new Request(
+          `http://localhost:3000${routes.admin.trainingCatalog.index.href()}?tab=modules&edit_module=PM-CLS-ESP`,
+          { headers: { Cookie: trnSession.cookie } },
+        ),
+      )
+      assert.equal(editModRes.status, 200)
+      let editModHtml = await editModRes.text()
+      assert.ok(editModHtml.includes('Edit RO Code Module: PM-CLS-ESP'))
+      assert.ok(editModHtml.includes('Update RO Code Module'))
+      assert.ok(editModHtml.includes('id="module-editor"'))
+      assert.ok(editModHtml.includes('#module-editor'))
+
+      // Delete an unused temporary course via courseDelete -> hard deleted
+      let tempCourseCode = `TRN-DEL-${Date.now().toString().slice(-5)}`
+      let tempCreateRes = await router.fetch(
+        postForm(routes.admin.trainingCatalog.courseUpsert.href(), trnSession, {
+          code: tempCourseCode,
+          title: 'Temporary Deletable Course',
+          training_kind: 'theoretical',
+          delivery_mode: 'elearning',
+          duration_hours: '4',
+          passing_score: '70',
+          sync_modules: '1',
+          module_codes: [catModCode],
         }),
       )
-      assert.equal(catModRes.status, 302)
+      assert.equal(tempCreateRes.status, 302)
+      let tempDelRes = await router.fetch(
+        postForm(routes.admin.trainingCatalog.courseDelete.href(), trnSession, {
+          code: tempCourseCode,
+        }),
+      )
+      assert.equal(tempDelRes.status, 302)
+      let afterTempDel = await pool.query(`select id from qual.training_course where code = $1`, [tempCourseCode])
+      assert.equal(afterTempDel.rows.length, 0)
 
       let mapAddRes = await router.fetch(
         postForm(routes.admin.trainingCatalog.mapUpsert.href(), trnSession, {
@@ -1097,7 +1173,7 @@ describe('RO Code Qualifications Administration (/admin/qualifications) & Theore
         }),
       )
       assert.equal(detailRes.status, 200)
-      assert.ok((await detailRes.text()).includes('Step 2B — Theoretical (T) Module Examinations'))
+      assert.ok((await detailRes.text()).includes('Step 2B — Theoretical (T) Module Progress'))
 
       // Two-step Prior-RO credit on a module: trnSession requests -> trnSession cannot self-approve -> compSession approves
       let p6Mods = await pool.query(

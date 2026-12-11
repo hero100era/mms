@@ -67,7 +67,7 @@ export async function runSuite(
   try {
     pool = new Pool({ connectionString: dbUrl })
     // Seed/verify password credential for customer.a to guarantee valid password login succeeds
-    const pwHash = hashPassword(TEST_PASSWORD)
+    const pwHash = await hashPassword(TEST_PASSWORD)
     await pool.query(
       `insert into iam.password_credential (user_id, user_kind, hash)
        values ($1, 'external', $2)

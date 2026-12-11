@@ -56,10 +56,10 @@
     "postgrest:check": "node scripts/postgrest-check.ts",
     "worker:test": "node scripts/worker-test.ts",
     "sealer:test": "node scripts/sealer-test.ts",
-    "test:acceptance": "node --import remix/node-tsx tests/acceptance/run.ts",
-    "test:acceptance:integration": "node --import remix/node-tsx tests/e2e/run-integration.ts",
-    "test:e2e:browser": "node --import remix/node-tsx tests/e2e/run-browser.ts",
-    "test:e2e": "node --import remix/node-tsx tests/e2e/run.ts"
+    "test:acceptance": "node --env-file-if-exists=.env --import remix/node-tsx tests/acceptance/run.ts",
+    "test:acceptance:integration": "node --env-file-if-exists=.env --import remix/node-tsx tests/e2e/run-integration.ts",
+    "test:e2e:browser": "node --env-file-if-exists=.env --import remix/node-tsx tests/e2e/run-browser.ts",
+    "test:e2e": "node --env-file-if-exists=.env --import remix/node-tsx tests/e2e/run.ts"
   },
   "engines": {
     "node": "^24.7.0 || ^26.0.0"
