@@ -65,27 +65,74 @@ export interface JobReportSurveyLine {
   creditPeriodical: boolean
 }
 
+export interface JobChecklistHeader {
+  id: string
+  surveyLineId: string
+  templateVersionId: string | null
+  templateCode: string | null
+  templateVersionNumber: number | null
+  targetFlagCode: string | null
+  applicabilitySnapshot?: Record<string, unknown>
+  generatedAt: string
+}
+
 export interface JobReportChecklistParticular {
+  id?: number
   attrKey: string
   attrTitle: string
+  dataType?: string
   unit: string | null
+  selectionOptions?: string[] | null
+  minValue?: number | null
+  maxValue?: number | null
+  isRequired?: boolean
   attrResult: string | null
+  rowVersion?: number
+}
+
+export interface JobReportChecklistEvidence {
+  id: string
+  documentId: string
+  title: string | null
+  caption: string | null
+  uploadedAt: string
 }
 
 export interface JobReportChecklistEntry {
   id: number
   surveyLineId: string
+  jobChecklistId?: string | null
   itemId: number | null
+  isAdHoc?: boolean
   itemCode: string | null
   itemContent: string | null
+  regReference?: string | null
   sectionCode: string | null
+  sectionNumber?: string | null
   sectionTitle: string | null
+  isMandatory?: boolean
+  completionStage?: 'before_approval' | 'after_approval'
+  isApplicable?: boolean
+  applicableReason?: string | null
   shipBreakdownNodeId: string | null
   breakdownNodeCode: string | null
   breakdownNodeName: string | null
   result: string | null
+  remark?: string | null
+  notApplicableReason?: string | null
+  findingLineId?: string | null
+  completedBy?: string | null
+  completedByName?: string | null
+  completedAt?: string | null
+  carriedFromJobId?: string | null
+  carriedFromJobNumber?: string | null
+  carriedFromLocation?: string | null
+  carriedFromOfficeName?: string | null
+  rowVersion?: number
   metadata: Record<string, unknown>
   particulars: JobReportChecklistParticular[]
+  evidence?: JobReportChecklistEvidence[]
+  evidenceCount?: number
 }
 
 export interface JobReportFindingLine {
@@ -129,6 +176,7 @@ export interface JobReportAttendance {
 
 export interface JobReportContent {
   surveyLines: JobReportSurveyLine[]
+  jobChecklists?: JobChecklistHeader[]
   checklistEntries: JobReportChecklistEntry[]
   findings: JobReportFindingLine[]
   publicFindings: JobReportFindingLine[]

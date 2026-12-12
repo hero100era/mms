@@ -712,17 +712,20 @@ begin
     from survey.attendance_record a
    where a.job_id = p_job_id;
 
-  -- Credit active items whose node has a satisfactory checklist entry ('S' or 'C') on this job
+  -- ADR-0040: Credit active items whose node has a checklist entry with credits_breakdown_item = true
   for v_rec in
     select distinct sbsi.id, sbsi.interval_months
       from survey.checklist_entry ce
+      join core.checklist_result cr
+        on cr.code = ce.result
+       and cr.credits_breakdown_item is true
       join fleet.ship_breakdown_survey_item sbsi
         on sbsi.ship_breakdown_node_id = ce.ship_breakdown_node_id
        and sbsi.status = 'active'
       left join survey.survey_line sl on sl.id = ce.survey_line_id
      where ce.job_id = p_job_id
+       and ce.is_applicable is true
        and ce.ship_breakdown_node_id is not null
-       and ce.result in ('X', 'R', 'S', 'C')
        and (sl.survey_catalog_id is null or sl.survey_catalog_id = sbsi.survey_catalog_id)
   loop
     update fleet.ship_breakdown_survey_item

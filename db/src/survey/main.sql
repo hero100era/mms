@@ -279,28 +279,96 @@ create index survey_line_job_ix on survey.survey_line (job_id);
 create index survey_line_sa_ix on survey.survey_line (survey_audit_id);
 create index survey_line_catalog_ix on survey.survey_line (survey_catalog_id);
 
+-- ADR-0040: Instantiated checklist header per survey line (tracks template version & ship applicability snapshot).
+create table survey.job_checklist (
+  id uuid not null default uuidv7(),
+  job_id uuid not null,
+  survey_line_id uuid not null,
+  template_version_id uuid,
+  template_code varchar(10),
+  template_version_number integer,
+  target_flag_code varchar(3),
+  applicability_snapshot jsonb not null default '{}'::jsonb,
+  generated_by uuid,
+  generated_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  updated_by uuid,
+  row_version integer not null default 1,
+  constraint job_checklist_pk primary key (id),
+  constraint job_checklist_line_uk unique (job_id, survey_line_id),
+  constraint job_checklist_job_fk foreign key (job_id) references survey.job (id) on delete restrict,
+  constraint job_checklist_line_fk foreign key (job_id, survey_line_id) references survey.survey_line (job_id, id) on delete cascade,
+  constraint job_checklist_tpl_ver_fk foreign key (template_version_id) references core.checklist_template_version (id) on delete restrict,
+  constraint job_checklist_target_flag_fk foreign key (target_flag_code) references core.flag (code),
+  constraint job_checklist_generated_by_fk foreign key (generated_by) references iam.app_user (id),
+  constraint job_checklist_updated_by_fk foreign key (updated_by) references iam.app_user (id)
+);
+create index job_checklist_job_ix on survey.job_checklist (job_id);
+create index job_checklist_tpl_ver_ix on survey.job_checklist (template_version_id);
+
 create table survey.checklist_entry (
   id bigint generated always as identity primary key,
   job_id uuid not null,
   survey_line_id uuid not null,
+  job_checklist_id uuid,
   survey_audit_id uuid,
   item_id integer,
   ship_breakdown_node_id uuid,
+  is_ad_hoc boolean not null default false,
+  section_code varchar(50),
+  section_number varchar(20),
+  section_title text,
+  item_code varchar(100),
+  item_content text,
+  reg_reference text,
+  is_mandatory boolean not null default true,
+  completion_stage varchar(20) not null default 'before_approval',
+  sort_order integer not null default 0,
+  is_applicable boolean not null default true,
+  applicable_reason text,
   result varchar(2),
+  remark text,
+  not_applicable_reason text,
+  finding_line_id uuid,
+  completed_by uuid,
+  completed_at timestamptz,
+  carried_from_job_id uuid,
   metadata jsonb not null default '{}'::jsonb,
   report_by uuid,
   report_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  updated_by uuid,
+  row_version integer not null default 1,
   constraint checklist_entry_job_fk foreign key (job_id) references survey.job (id) on delete restrict,
   constraint checklist_entry_line_fk foreign key (job_id, survey_line_id) references survey.survey_line (job_id, id) on delete cascade,
+  constraint checklist_entry_jc_fk foreign key (job_checklist_id) references survey.job_checklist (id) on delete cascade,
   constraint checklist_entry_sa_fk foreign key (survey_audit_id) references fleet.survey_audit (id) on delete set null,
   constraint checklist_entry_item_fk foreign key (item_id) references core.checklist_item (id) on delete set null,
   constraint checklist_entry_node_fk foreign key (ship_breakdown_node_id) references fleet.ship_breakdown_node (id) on delete restrict,
   constraint checklist_entry_result_fk foreign key (result) references core.checklist_result (code),
-  constraint checklist_entry_report_by_fk foreign key (report_by) references iam.app_user (id)
+  constraint checklist_entry_report_by_fk foreign key (report_by) references iam.app_user (id),
+  constraint checklist_entry_updated_by_fk foreign key (updated_by) references iam.app_user (id),
+  constraint checklist_entry_completed_by_fk foreign key (completed_by) references iam.app_user (id),
+  constraint checklist_entry_carried_job_fk foreign key (carried_from_job_id) references survey.job (id) on delete set null,
+  constraint checklist_entry_completion_stage_ck check (completion_stage in ('before_approval', 'after_approval')),
+  constraint checklist_entry_ad_hoc_ck check (
+    (is_ad_hoc is false)
+    or (is_ad_hoc is true and item_id is null and nullif(btrim(coalesce(item_content, '')), '') is not null)
+  )
 );
 create index checklist_entry_job_ix on survey.checklist_entry (job_id);
 create index checklist_entry_line_ix on survey.checklist_entry (survey_line_id);
+create index checklist_entry_jc_ix on survey.checklist_entry (job_checklist_id);
 create index checklist_entry_node_ix on survey.checklist_entry (ship_breakdown_node_id);
+create index checklist_entry_finding_ix on survey.checklist_entry (finding_line_id);
+create index checklist_entry_carried_job_ix on survey.checklist_entry (carried_from_job_id) where carried_from_job_id is not null;
+create unique index checklist_entry_line_item_node_uk
+  on survey.checklist_entry (
+    survey_line_id,
+    item_id,
+    coalesce(ship_breakdown_node_id, '00000000-0000-0000-0000-000000000000'::uuid)
+  )
+  where item_id is not null;
 
 create table survey.checklist_entry_particular (
   id bigint generated always as identity primary key,
@@ -312,18 +380,44 @@ create table survey.checklist_entry_particular (
   data_type core.data_type_enum not null default 'text',
   unit varchar(50),
   selection_options jsonb,
+  min_value numeric,
+  max_value numeric,
   is_required boolean not null default false,
   sort_order integer not null default 0,
   attr_result text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
+  updated_by uuid,
+  row_version integer not null default 1,
   constraint checklist_entry_particular_entry_fk foreign key (checklist_entry_id) references survey.checklist_entry (id) on delete cascade,
   constraint checklist_entry_particular_src_fk foreign key (source_particular_id) references core.checklist_item_particular (id) on delete set null,
   constraint checklist_entry_particular_node_fk foreign key (ship_breakdown_node_id) references fleet.ship_breakdown_node (id) on delete restrict,
+  constraint checklist_entry_particular_updated_by_fk foreign key (updated_by) references iam.app_user (id),
   constraint checklist_entry_particular_uk unique nulls not distinct (checklist_entry_id, attr_key, ship_breakdown_node_id)
 );
 create index checklist_entry_particular_entry_ix on survey.checklist_entry_particular (checklist_entry_id);
 create index checklist_entry_particular_node_ix on survey.checklist_entry_particular (ship_breakdown_node_id);
+
+-- ADR-0040 Phase 3: Multi-attachment evidence linking checklist entries to clean survey_job documents.
+create table survey.checklist_entry_evidence (
+  id uuid not null default uuidv7(),
+  job_id uuid not null,
+  checklist_entry_id bigint not null,
+  document_id uuid not null,
+  caption text,
+  sort_order integer not null default 0,
+  uploaded_by uuid not null,
+  uploaded_at timestamptz not null default now(),
+  constraint checklist_entry_evidence_pk primary key (id),
+  constraint checklist_entry_evidence_entry_doc_uk unique (checklist_entry_id, document_id),
+  constraint checklist_entry_evidence_job_fk foreign key (job_id) references survey.job (id) on delete restrict,
+  constraint checklist_entry_evidence_entry_fk foreign key (checklist_entry_id) references survey.checklist_entry (id) on delete cascade,
+  constraint checklist_entry_evidence_doc_fk foreign key (document_id) references core.document (id) on delete restrict,
+  constraint checklist_entry_evidence_user_fk foreign key (uploaded_by) references iam.app_user (id)
+);
+create index checklist_entry_evidence_job_ix on survey.checklist_entry_evidence (job_id);
+create index checklist_entry_evidence_entry_ix on survey.checklist_entry_evidence (checklist_entry_id);
+create index checklist_entry_evidence_doc_ix on survey.checklist_entry_evidence (document_id);
 
 create table survey.finding_line (
   id uuid not null default uuidv7(),
@@ -545,6 +639,10 @@ create table survey.billing_milestone (
 create index billing_milestone_job_ix on survey.billing_milestone (job_id);
 create index finding_line_job_ix on survey.finding_line (job_id);
 create index finding_line_fc_ix on survey.finding_line (finding_comment_id);
+
+alter table survey.checklist_entry
+  add constraint checklist_entry_finding_fk
+  foreign key (finding_line_id) references survey.finding_line (id) on delete set null;
 create index finding_line_breakdown_node_ix on survey.finding_line (ship_breakdown_node_id);
 
 create trigger survey_request_item_stamp
@@ -599,8 +697,16 @@ create trigger checklist_entry_audit_capture
   after insert or update or delete on survey.checklist_entry
   for each row execute function private.audit_capture();
 
+create trigger job_checklist_audit_capture
+  after insert or update or delete on survey.job_checklist
+  for each row execute function private.audit_capture();
+
 create trigger checklist_entry_particular_audit_capture
   after insert or update or delete on survey.checklist_entry_particular
+  for each row execute function private.audit_capture();
+
+create trigger checklist_entry_evidence_audit_capture
+  after insert or update or delete on survey.checklist_entry_evidence
   for each row execute function private.audit_capture();
 
 create trigger finding_line_stamp
@@ -617,7 +723,9 @@ alter table survey.job_participant enable row level security;
 alter table survey.certificate_line enable row level security;
 alter table survey.survey_line enable row level security;
 alter table survey.checklist_entry enable row level security;
+alter table survey.job_checklist enable row level security;
 alter table survey.checklist_entry_particular enable row level security;
+alter table survey.checklist_entry_evidence enable row level security;
 create trigger job_report_stamp
   before insert or update on survey.job_report
   for each row execute function private.stamp();
@@ -718,7 +826,17 @@ create policy survey_line_staff_read on survey.survey_line
                 int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (private.can_read_job(job_id));
 
+create policy job_checklist_staff_read on survey.job_checklist
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (private.can_read_job(job_id));
+
 create policy checklist_entry_staff_read on survey.checklist_entry
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (private.can_read_job(job_id));
+
+create policy checklist_entry_evidence_staff_read on survey.checklist_entry_evidence
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
                 int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (private.can_read_job(job_id));
@@ -779,7 +897,15 @@ grant select on survey.checklist_entry to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
+grant select on survey.job_checklist to
+  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
+
 grant select on survey.checklist_entry_particular to
+  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
+
+grant select on survey.checklist_entry_evidence to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 

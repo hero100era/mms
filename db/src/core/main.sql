@@ -628,8 +628,44 @@ create table core.report_template (
 
 create table core.checklist_result (
   code varchar(2) primary key,
-  description varchar(200) not null
+  description varchar(200) not null,
+  outcome varchar(20) not null default 'not_examined',
+  requires_remark boolean not null default false,
+  requires_finding boolean not null default false,
+  credits_breakdown_item boolean not null default false,
+  sort_order integer not null default 0,
+  constraint checklist_result_outcome_ck check (
+    outcome in ('satisfactory', 'deficient', 'not_applicable', 'not_examined')
+  )
 );
+
+-- ADR-0040: Immutable versioned snapshots for report/checklist templates.
+create table core.checklist_template_version (
+  id uuid not null default uuidv7() primary key,
+  report_template_code varchar(10) not null references core.report_template (code) on delete cascade,
+  version_number integer not null,
+  status varchar(20) not null default 'draft',
+  effective_from date,
+  change_summary text,
+  created_by uuid,
+  created_at timestamptz not null default now(),
+  published_by uuid,
+  published_at timestamptz,
+  retired_by uuid,
+  retired_at timestamptz,
+  row_version integer not null default 1,
+  constraint checklist_template_version_no_ck check (version_number >= 1),
+  constraint checklist_template_version_status_ck check (status in ('draft', 'published', 'retired')),
+  constraint checklist_template_version_tpl_no_uk unique (report_template_code, version_number)
+);
+create unique index checklist_template_version_one_draft_uk
+  on core.checklist_template_version (report_template_code)
+  where status = 'draft';
+create unique index checklist_template_version_one_published_uk
+  on core.checklist_template_version (report_template_code)
+  where status = 'published';
+create index checklist_template_version_tpl_ix
+  on core.checklist_template_version (report_template_code, version_number desc);
 
 create table core.breakdown_node_kind (
   code varchar(30) primary key,
@@ -746,32 +782,40 @@ create table core.breakdown_template_node_survey_item (
 
 create table core.checklist_section (
   id integer generated always as identity primary key,
-  survey_catalog_id integer references core.survey_audit_catalog (id),
-  report_template_code varchar(10) references core.report_template (code) on delete cascade,
+  template_version_id uuid not null references core.checklist_template_version (id) on delete cascade,
   code varchar(50) not null,
   section_number varchar(20) not null,
   title text not null,
   description text,
-  is_active boolean default true
+  sort_order integer not null default 0,
+  is_active boolean not null default true,
+  constraint checklist_section_ver_code_uk unique (template_version_id, code),
+  constraint checklist_section_ver_num_uk unique (template_version_id, section_number)
 );
+create index checklist_section_ver_ix on core.checklist_section (template_version_id);
 
 create table core.checklist_item (
   id integer generated always as identity primary key,
   code varchar(100),
   item_number integer not null,
-  section_id integer references core.checklist_section (id) on delete cascade,
-  content varchar(1000),
+  section_id integer not null references core.checklist_section (id) on delete cascade,
+  content varchar(1000) not null,
   description text,
   breakdown_template_node_id integer references core.breakdown_template_node (id) on delete set null,
   required_notation_id integer,
   reg_reference text,
-  referenced_item_id integer references core.checklist_item (id) on delete cascade,
+  referenced_item_id integer references core.checklist_item (id) on delete set null,
   is_mandatory boolean not null default true,
+  completion_stage varchar(20) not null default 'before_approval',
   sort_order integer not null default 0,
-  created_at timestamptz default current_timestamp,
-  updated_at timestamptz default current_timestamp,
-  is_active boolean default true
+  created_at timestamptz not null default current_timestamp,
+  updated_at timestamptz not null default current_timestamp,
+  is_active boolean not null default true,
+  constraint checklist_item_completion_stage_ck check (completion_stage in ('before_approval', 'after_approval'))
 );
+create unique index checklist_item_section_code_uk
+  on core.checklist_item (section_id, code)
+  where code is not null;
 
 create table core.checklist_item_particular (
   id integer generated always as identity primary key,
@@ -782,6 +826,8 @@ create table core.checklist_item_particular (
   unit varchar(50),
   default_value text,
   selection_options jsonb,
+  min_value numeric,
+  max_value numeric,
   is_required boolean not null default true,
   sort_order integer not null default 0,
   description text,
@@ -789,6 +835,38 @@ create table core.checklist_item_particular (
   updated_at timestamptz not null default current_timestamp,
   unique (checklist_item_id, attr_key)
 );
+
+-- ADR-0040: Structured ship-particular applicability conditions per checklist item.
+-- Rows sharing condition_group are ANDed; distinct groups are ORed.
+create table core.checklist_item_condition (
+  id integer generated always as identity primary key,
+  checklist_item_id integer not null references core.checklist_item (id) on delete cascade,
+  condition_type varchar(40) not null,
+  condition_operator varchar(10) not null default 'eq',
+  condition_value text not null,
+  condition_group integer not null default 1,
+  created_at timestamptz not null default current_timestamp,
+  constraint checklist_item_condition_type_ck check (
+    condition_type in (
+      'vessel_type_iacs',
+      'vessel_type_mms',
+      'gt_gte',
+      'gt_lt',
+      'length_gte',
+      'length_lt',
+      'keel_laid_on_or_after',
+      'keel_laid_before',
+      'flag_code',
+      'notation_code',
+      'space_type'
+    )
+  ),
+  constraint checklist_item_condition_op_ck check (
+    condition_operator in ('eq', 'neq', 'in', 'not_in')
+  ),
+  constraint checklist_item_condition_group_ck check (condition_group >= 1)
+);
+create index checklist_item_condition_item_ix on core.checklist_item_condition (checklist_item_id);
 
 create table core.flag_cert_authorization (
   id integer generated always as identity primary key,
@@ -991,7 +1069,6 @@ create index report_template_workflow_type_ix on core.report_template (workflow_
 create index report_doc_req_workflow_ix on core.report_document_requirement (workflow_type_code);
 create index report_doc_req_vessel_type_ix on core.report_document_requirement (vessel_type_mms);
 create index report_doc_req_survey_type_ix on core.report_document_requirement (survey_audit_type_code);
-create index checklist_section_template_ix on core.checklist_section (report_template_code);
 create index checklist_item_notation_ix on core.checklist_item (required_notation_id);
 alter table core.breakdown_template_node
   add constraint breakdown_template_node_notation_fk
@@ -1005,7 +1082,6 @@ create index breakdown_template_node_si_cat_ix on core.breakdown_template_node_s
 create index breakdown_template_node_template_ix on core.breakdown_template_node (template_id);
 create index breakdown_template_node_parent_ix on core.breakdown_template_node (template_id, parent_node_id);
 create index breakdown_template_node_part_node_ix on core.breakdown_template_node_particular (template_node_id);
-create index checklist_section_catalog_id_ix on core.checklist_section (survey_catalog_id);
 create index checklist_item_section_id_ix on core.checklist_item (section_id);
 create index checklist_item_tnode_id_ix on core.checklist_item (breakdown_template_node_id);
 create index checklist_item_ref_item_id_ix on core.checklist_item (referenced_item_id);
@@ -1129,7 +1205,9 @@ alter table core.breakdown_template_node enable row level security;
 alter table core.breakdown_template_node_particular enable row level security;
 alter table core.checklist_section enable row level security;
 alter table core.checklist_item enable row level security;
+alter table core.checklist_template_version enable row level security;
 alter table core.checklist_item_particular enable row level security;
+alter table core.checklist_item_condition enable row level security;
 alter table core.flag_cert_authorization enable row level security;
 alter table core.flag_survey_authorization enable row level security;
 alter table core.survey_preparation_section enable row level security;
@@ -1279,6 +1357,14 @@ create policy checklist_item_particular_read on core.checklist_item_particular
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
                 int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
+create policy checklist_template_version_read on core.checklist_template_version
+  for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (true);
+create policy checklist_item_condition_read on core.checklist_item_condition
+  for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (true);
 create policy flag_cert_authorization_read on core.flag_cert_authorization
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
                 int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
@@ -1364,7 +1450,9 @@ grant select on
   core.breakdown_template_node_particular,
   core.checklist_section,
   core.checklist_item,
+  core.checklist_template_version,
   core.checklist_item_particular,
+  core.checklist_item_condition,
   core.flag_cert_authorization,
   core.flag_survey_authorization,
   core.survey_preparation_section,
@@ -1408,6 +1496,50 @@ create trigger report_document_requirement_audit_capture
 create trigger report_amendment_reason_audit_capture
   after insert or update or delete on core.report_amendment_reason
   for each row execute function private.audit_capture();
+
+create trigger report_template_audit_capture
+  after insert or update or delete on core.report_template
+  for each row execute function private.audit_capture();
+
+create trigger checklist_result_audit_capture
+  after insert or update or delete on core.checklist_result
+  for each row execute function private.audit_capture();
+
+create trigger checklist_template_version_audit_capture
+  after insert or update or delete on core.checklist_template_version
+  for each row execute function private.audit_capture();
+
+create trigger checklist_section_audit_capture
+  after insert or update or delete on core.checklist_section
+  for each row execute function private.audit_capture();
+
+create trigger checklist_item_audit_capture
+  after insert or update or delete on core.checklist_item
+  for each row execute function private.audit_capture();
+
+create trigger checklist_item_particular_audit_capture
+  after insert or update or delete on core.checklist_item_particular
+  for each row execute function private.audit_capture();
+
+create trigger checklist_item_condition_audit_capture
+  after insert or update or delete on core.checklist_item_condition
+  for each row execute function private.audit_capture();
+
+create trigger checklist_section_immutable_tr
+  before insert or update or delete on core.checklist_section
+  for each row execute function private.assert_template_version_draft();
+
+create trigger checklist_item_immutable_tr
+  before insert or update or delete on core.checklist_item
+  for each row execute function private.assert_template_version_draft();
+
+create trigger checklist_item_particular_immutable_tr
+  before insert or update or delete on core.checklist_item_particular
+  for each row execute function private.assert_template_version_draft();
+
+create trigger checklist_item_condition_immutable_tr
+  before insert or update or delete on core.checklist_item_condition
+  for each row execute function private.assert_template_version_draft();
 
 grant select on
   core.flag_ro_agreement,

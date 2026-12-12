@@ -159,7 +159,9 @@ as
 select
   rt.code,
   rt.survey_catalog_id,
+  sac.code as survey_catalog_code,
   sac.name as survey_catalog_name,
+  sac.is_periodical as survey_catalog_is_periodical,
   rt.workflow_type_code,
   rt.name,
   rt.version,
@@ -172,14 +174,42 @@ select
   rt.row_version,
   rt.created_at,
   rt.updated_at,
-  (select count(*)::int from core.checklist_section cs where cs.report_template_code = rt.code or (cs.report_template_code is null and cs.survey_catalog_id = rt.survey_catalog_id)) as section_count
+  pub.id as published_version_id,
+  pub.version_number as published_version_number,
+  drf.id as draft_version_id,
+  drf.version_number as draft_version_number,
+  (
+    select count(*)::int
+      from core.checklist_section cs
+     where cs.template_version_id = coalesce(pub.id, drf.id)
+       and cs.is_active is true
+  ) as section_count
 from core.report_template rt
-left join core.survey_audit_catalog sac on sac.id = rt.survey_catalog_id;
+left join core.survey_audit_catalog sac on sac.id = rt.survey_catalog_id
+left join core.checklist_template_version pub
+  on pub.report_template_code = rt.code and pub.status = 'published'
+left join core.checklist_template_version drf
+  on drf.report_template_code = rt.code and drf.status = 'draft';
+
+create view api.checklist_results
+with (security_invoker = true)
+as
+select
+  cr.code,
+  cr.description,
+  cr.outcome,
+  cr.requires_remark,
+  cr.requires_finding,
+  cr.credits_breakdown_item,
+  cr.sort_order
+from core.checklist_result cr
+order by cr.sort_order, cr.code;
 
 grant select on
   api.report_workflow_types,
   api.report_amendment_reasons,
-  api.report_templates
+  api.report_templates,
+  api.checklist_results
 to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_training, int_finance, int_sysadmin;
@@ -567,7 +597,9 @@ $$;
 
 create function api.job_survey_line_initialize(
   p_survey_line_id uuid,
-  p_report_template_code text default null
+  p_report_template_code text default null,
+  p_template_version_id uuid default null,
+  p_target_flag_code text default null
 )
 returns jsonb
 language plpgsql
@@ -577,14 +609,21 @@ as $$
 declare
   v_sl survey.survey_line;
   v_job survey.job;
-  v_tpl_code varchar(10);
+  v_ship fleet.ship;
+  v_ver core.checklist_template_version;
+  v_jc_id uuid;
+  v_app_snap jsonb := '{}'::jsonb;
   v_item record;
   v_node record;
+  v_app record;
   v_entry_id bigint;
   v_entries_created int := 0;
   v_particulars_created int := 0;
   v_part_count int;
   v_has_nodes boolean;
+  v_norm_flag text;
+  v_prior record;
+  v_has_prior boolean;
 begin
   perform private.assert_not_break_glass('survey.report.prepare');
   perform private.assert_authority('survey.report.prepare');
@@ -596,128 +635,320 @@ begin
 
   perform private.assert_report_editable(v_sl.job_id);
   select * into v_job from survey.job where id = v_sl.job_id;
+  if v_job.ship_id is not null then
+    select * into v_ship from fleet.ship where id = v_job.ship_id;
+  end if;
+  v_norm_flag := upper(nullif(btrim(coalesce(p_target_flag_code, '')), ''));
 
-  if v_sl.initialized is true then
+  -- Resolve published checklist_template_version
+  if p_template_version_id is not null then
+    select * into v_ver
+      from core.checklist_template_version
+     where id = p_template_version_id
+       and status = 'published';
+    if not found then
+      raise exception 'report_template_not_found_or_not_published' using errcode = 'P0002';
+    end if;
+  elsif p_report_template_code is not null then
+    select v.* into v_ver
+      from core.checklist_template_version v
+      join core.report_template rt on rt.code = v.report_template_code
+     where rt.code = p_report_template_code
+       and rt.is_active is true
+       and v.status = 'published'
+     limit 1;
+    if not found then
+      raise exception 'report_template_not_found_or_not_published' using errcode = 'P0002';
+    end if;
+  elsif v_sl.survey_audit_id is not null then
+    -- ADR-0040 Phase 5: Pin to the template_version_id used by a prior released job on the same survey_audit_id
+    select v.* into v_ver
+      from survey.job_checklist prev_jc
+      join survey.survey_line prev_sl on prev_sl.id = prev_jc.survey_line_id
+      join survey.job_report prev_jr on prev_jr.job_id = prev_jc.job_id and prev_jr.status = 'released'
+      join core.checklist_template_version v on v.id = prev_jc.template_version_id
+     where prev_sl.survey_audit_id = v_sl.survey_audit_id
+       and prev_jc.job_id <> v_sl.job_id
+     order by prev_jr.released_at desc nulls last
+     limit 1;
+    if v_ver.id is null and v_sl.survey_catalog_id is not null then
+      select v.* into v_ver
+        from core.checklist_template_version v
+        join core.report_template rt on rt.code = v.report_template_code
+       where rt.survey_catalog_id = v_sl.survey_catalog_id
+         and rt.is_active is true
+         and v.status = 'published'
+       order by v.published_at desc nulls last, rt.code
+       limit 1;
+    end if;
+  elsif v_sl.survey_catalog_id is not null then
+    select v.* into v_ver
+      from core.checklist_template_version v
+      join core.report_template rt on rt.code = v.report_template_code
+     where rt.survey_catalog_id = v_sl.survey_catalog_id
+       and rt.is_active is true
+       and v.status = 'published'
+     order by v.published_at desc nulls last, rt.code
+     limit 1;
+  end if;
+
+  if v_ver.id is null then
     return jsonb_build_object(
       'surveyLineId', p_survey_line_id,
-      'alreadyInitialized', true,
+      'alreadyInitialized', v_sl.initialized,
+      'templateCode', null,
+      'templateVersionNumber', null,
       'entriesCreated', 0,
       'particularsCreated', 0
     );
   end if;
 
-  -- Pick explicit template or latest published template matching survey_catalog_id
-  if p_report_template_code is not null then
-    select code into v_tpl_code
-      from core.report_template
-     where code = p_report_template_code
-       and status = 'published'
-       and is_active is true;
-    if v_tpl_code is null then
-      raise exception 'report_template_not_found_or_not_published' using errcode = 'P0002';
-    end if;
-  elsif v_sl.survey_catalog_id is not null then
-    select code into v_tpl_code
-      from core.report_template
-     where survey_catalog_id = v_sl.survey_catalog_id
-       and status = 'published'
-       and is_active is true
-     order by updated_at desc, code
-     limit 1;
+  if v_job.ship_id is not null then
+    v_app_snap := jsonb_build_object(
+      'shipId', v_ship.id,
+      'flagCode', coalesce(v_norm_flag, v_ship.flag_code),
+      'shipFlagCode', v_ship.flag_code,
+      'typeIacs', v_ship.type_iacs,
+      'typeMms', v_ship.type_mms,
+      'grossTonnage', v_ship.gross_tonnage,
+      'length', coalesce(v_ship.length, v_ship.length_bp, v_ship.length_oa),
+      'keelLaidDate', v_ship.keel_laid_date,
+      'activeNotations', coalesce((
+        select jsonb_agg(cn.code order by cn.code)
+          from fleet.ship_class_notation scn
+          join core.class_notation cn on cn.id = scn.notation_id
+         where scn.ship_id = v_job.ship_id
+           and scn.status = 'active'
+      ), '[]'::jsonb)
+    );
   end if;
 
-  perform private.set_change_context('Initialize survey checklist from template', v_job.org_id);
+  perform private.set_change_context('Initialize survey checklist from template ' || v_ver.report_template_code, v_job.org_id);
+
+  insert into survey.job_checklist (
+    job_id, survey_line_id, template_version_id, template_code, template_version_number,
+    target_flag_code, applicability_snapshot, generated_by, generated_at, updated_at, updated_by
+  ) values (
+    v_sl.job_id, v_sl.id, v_ver.id, v_ver.report_template_code, v_ver.version_number,
+    v_norm_flag, v_app_snap, private.uid(), now(), now(), private.uid()
+  )
+  on conflict (job_id, survey_line_id) do update
+     set template_version_id = excluded.template_version_id,
+         template_code = excluded.template_code,
+         template_version_number = excluded.template_version_number,
+         target_flag_code = excluded.target_flag_code,
+         applicability_snapshot = excluded.applicability_snapshot,
+         updated_at = now(),
+         updated_by = private.uid(),
+         row_version = survey.job_checklist.row_version + 1
+  returning id into v_jc_id;
 
   for v_item in
-    select ci.*
+    select
+      ci.*,
+      cs.code as sec_code,
+      cs.section_number as sec_number,
+      cs.title as sec_title,
+      cs.sort_order as sec_sort
       from core.checklist_item ci
       join core.checklist_section cs on cs.id = ci.section_id
-     where ci.is_active is true
+     where cs.template_version_id = v_ver.id
        and cs.is_active is true
-       and (
-         (v_tpl_code is not null and cs.report_template_code = v_tpl_code)
-         or (cs.report_template_code is null and v_sl.survey_catalog_id is not null and cs.survey_catalog_id = v_sl.survey_catalog_id)
-       )
-       and (
-         ci.required_notation_id is null
-         or (
-           v_job.ship_id is not null and exists (
-             select 1
-               from fleet.ship_class_notation scn
-              where scn.ship_id = v_job.ship_id
-                and scn.notation_id = ci.required_notation_id
-                and scn.status = 'active'
-           )
-         )
-       )
-     order by cs.section_number, ci.sort_order, ci.item_number
+       and ci.is_active is true
+     order by cs.sort_order, cs.section_number, ci.sort_order, ci.item_number, ci.id
   loop
+    select * into v_app
+      from private.evaluate_item_applicability(v_item.id, v_job.ship_id, v_norm_flag);
+
     v_has_nodes := false;
+
     if v_item.breakdown_template_node_id is not null and v_job.ship_id is not null then
       for v_node in
         select sbn.id
           from fleet.ship_breakdown_node sbn
-          join fleet.ship_breakdown sb on sb.id = sbn.ship_breakdown_id
-         where sb.ship_id = v_job.ship_id
+         where sbn.ship_id = v_job.ship_id
            and sbn.template_node_id = v_item.breakdown_template_node_id
            and sbn.status = 'active'
          order by sbn.sort_order, sbn.code
       loop
         v_has_nodes := true;
-        insert into survey.checklist_entry (
-          job_id, survey_line_id, survey_audit_id, item_id, ship_breakdown_node_id, result, report_by
-        ) values (
-          v_sl.job_id, v_sl.id, v_sl.survey_audit_id, v_item.id, v_node.id, 'N', private.uid()
-        ) returning id into v_entry_id;
-        v_entries_created := v_entries_created + 1;
+        v_entry_id := null;
+        v_has_prior := false;
+        if v_sl.survey_audit_id is not null then
+          select
+            pce.id as prior_entry_id,
+            pce.result,
+            pce.remark,
+            pce.not_applicable_reason,
+            coalesce(pce.completed_by, pce.report_by) as completed_by,
+            coalesce(pce.completed_at, pce.report_at) as completed_at,
+            coalesce(pce.carried_from_job_id, pce.job_id) as carried_from_job_id
+          into v_prior
+          from survey.checklist_entry pce
+          join survey.survey_line psl on psl.id = pce.survey_line_id
+          join survey.job_report pjr on pjr.job_id = pce.job_id and pjr.status = 'released'
+          join core.checklist_result pcr on pcr.code = pce.result
+          where psl.survey_audit_id = v_sl.survey_audit_id
+            and pce.job_id <> v_sl.job_id
+            and pce.item_id = v_item.id
+            and pce.ship_breakdown_node_id = v_node.id
+            and pcr.outcome in ('satisfactory', 'not_applicable')
+          order by pjr.released_at desc nulls last, pce.id desc
+          limit 1;
+          v_has_prior := found;
+        end if;
 
+        insert into survey.checklist_entry (
+          job_id, survey_line_id, job_checklist_id, survey_audit_id, item_id, ship_breakdown_node_id,
+          is_ad_hoc, section_code, section_number, section_title, item_code, item_content,
+          reg_reference, is_mandatory, completion_stage, sort_order, is_applicable, applicable_reason,
+          result, remark, not_applicable_reason, completed_by, completed_at, carried_from_job_id,
+          report_by, updated_by
+        ) values (
+          v_sl.job_id, v_sl.id, v_jc_id, v_sl.survey_audit_id, v_item.id, v_node.id,
+          false, v_item.sec_code, v_item.sec_number, v_item.sec_title, v_item.code, v_item.content,
+          v_item.reg_reference, v_item.is_mandatory, v_item.completion_stage, v_item.sort_order,
+          coalesce(v_app.is_applicable, true), v_app.reason,
+          case
+            when v_has_prior then v_prior.result
+            when coalesce(v_app.is_applicable, true) then 'N'
+            else 'NA'
+          end,
+          case when v_has_prior then v_prior.remark else null end,
+          case when v_has_prior then v_prior.not_applicable_reason else null end,
+          case when v_has_prior then v_prior.completed_by else null end,
+          case when v_has_prior then v_prior.completed_at else null end,
+          case when v_has_prior then v_prior.carried_from_job_id else null end,
+          private.uid(), private.uid()
+        )
+        on conflict do nothing
+        returning id into v_entry_id;
+
+        if v_entry_id is not null then
+          v_entries_created := v_entries_created + 1;
+          insert into survey.checklist_entry_particular (
+            checklist_entry_id, source_particular_id, ship_breakdown_node_id,
+            attr_key, attr_title, data_type, unit, selection_options,
+            min_value, max_value, is_required, sort_order, attr_result, updated_by
+          )
+          select
+            v_entry_id, p.id, v_node.id,
+            p.attr_key, p.attr_title, p.data_type, p.unit, p.selection_options,
+            p.min_value, p.max_value, p.is_required, p.sort_order,
+            coalesce(
+              case when v_has_prior then (
+                select pp.attr_result from survey.checklist_entry_particular pp
+                 where pp.checklist_entry_id = v_prior.prior_entry_id
+                   and pp.attr_key = p.attr_key
+                 limit 1
+              ) else null end,
+              p.default_value
+            ),
+            private.uid()
+          from core.checklist_item_particular p
+          where p.checklist_item_id = v_item.id
+          order by p.sort_order, p.id;
+          get diagnostics v_part_count = row_count;
+          v_particulars_created := v_particulars_created + v_part_count;
+        end if;
+      end loop;
+    end if;
+
+    if not v_has_nodes then
+      v_entry_id := null;
+      v_has_prior := false;
+      if v_sl.survey_audit_id is not null then
+        select
+          pce.id as prior_entry_id,
+          pce.result,
+          pce.remark,
+          pce.not_applicable_reason,
+          coalesce(pce.completed_by, pce.report_by) as completed_by,
+          coalesce(pce.completed_at, pce.report_at) as completed_at,
+          coalesce(pce.carried_from_job_id, pce.job_id) as carried_from_job_id
+        into v_prior
+        from survey.checklist_entry pce
+        join survey.survey_line psl on psl.id = pce.survey_line_id
+        join survey.job_report pjr on pjr.job_id = pce.job_id and pjr.status = 'released'
+        join core.checklist_result pcr on pcr.code = pce.result
+        where psl.survey_audit_id = v_sl.survey_audit_id
+          and pce.job_id <> v_sl.job_id
+          and pce.item_id = v_item.id
+          and pce.ship_breakdown_node_id is null
+          and pcr.outcome in ('satisfactory', 'not_applicable')
+        order by pjr.released_at desc nulls last, pce.id desc
+        limit 1;
+        v_has_prior := found;
+      end if;
+
+      insert into survey.checklist_entry (
+        job_id, survey_line_id, job_checklist_id, survey_audit_id, item_id, ship_breakdown_node_id,
+        is_ad_hoc, section_code, section_number, section_title, item_code, item_content,
+        reg_reference, is_mandatory, completion_stage, sort_order, is_applicable, applicable_reason,
+        result, remark, not_applicable_reason, completed_by, completed_at, carried_from_job_id,
+        report_by, updated_by
+      ) values (
+        v_sl.job_id, v_sl.id, v_jc_id, v_sl.survey_audit_id, v_item.id, null,
+        false, v_item.sec_code, v_item.sec_number, v_item.sec_title, v_item.code, v_item.content,
+        v_item.reg_reference, v_item.is_mandatory, v_item.completion_stage, v_item.sort_order,
+        coalesce(v_app.is_applicable, true), v_app.reason,
+        case
+          when v_has_prior then v_prior.result
+          when coalesce(v_app.is_applicable, true) then 'N'
+          else 'NA'
+        end,
+        case when v_has_prior then v_prior.remark else null end,
+        case when v_has_prior then v_prior.not_applicable_reason else null end,
+        case when v_has_prior then v_prior.completed_by else null end,
+        case when v_has_prior then v_prior.completed_at else null end,
+        case when v_has_prior then v_prior.carried_from_job_id else null end,
+        private.uid(), private.uid()
+      )
+      on conflict do nothing
+      returning id into v_entry_id;
+
+      if v_entry_id is not null then
+        v_entries_created := v_entries_created + 1;
         insert into survey.checklist_entry_particular (
           checklist_entry_id, source_particular_id, ship_breakdown_node_id,
-          attr_key, attr_title, data_type, unit, selection_options, is_required, sort_order, attr_result
+          attr_key, attr_title, data_type, unit, selection_options,
+          min_value, max_value, is_required, sort_order, attr_result, updated_by
         )
         select
-          v_entry_id, p.id, v_node.id,
-          p.attr_key, p.attr_title, p.data_type, p.unit, p.selection_options, p.is_required, p.sort_order, p.default_value
+          v_entry_id, p.id, null,
+          p.attr_key, p.attr_title, p.data_type, p.unit, p.selection_options,
+          p.min_value, p.max_value, p.is_required, p.sort_order,
+          coalesce(
+            case when v_has_prior then (
+              select pp.attr_result from survey.checklist_entry_particular pp
+               where pp.checklist_entry_id = v_prior.prior_entry_id
+                 and pp.attr_key = p.attr_key
+               limit 1
+            ) else null end,
+            p.default_value
+          ),
+          private.uid()
         from core.checklist_item_particular p
         where p.checklist_item_id = v_item.id
         order by p.sort_order, p.id;
         get diagnostics v_part_count = row_count;
         v_particulars_created := v_particulars_created + v_part_count;
-      end loop;
-    end if;
-
-    if not v_has_nodes then
-      insert into survey.checklist_entry (
-        job_id, survey_line_id, survey_audit_id, item_id, ship_breakdown_node_id, result, report_by
-      ) values (
-        v_sl.job_id, v_sl.id, v_sl.survey_audit_id, v_item.id, null, 'N', private.uid()
-      ) returning id into v_entry_id;
-      v_entries_created := v_entries_created + 1;
-
-      insert into survey.checklist_entry_particular (
-        checklist_entry_id, source_particular_id, ship_breakdown_node_id,
-        attr_key, attr_title, data_type, unit, selection_options, is_required, sort_order, attr_result
-      )
-      select
-        v_entry_id, p.id, null,
-        p.attr_key, p.attr_title, p.data_type, p.unit, p.selection_options, p.is_required, p.sort_order, p.default_value
-      from core.checklist_item_particular p
-      where p.checklist_item_id = v_item.id
-      order by p.sort_order, p.id;
-      get diagnostics v_part_count = row_count;
-      v_particulars_created := v_particulars_created + v_part_count;
+      end if;
     end if;
   end loop;
 
   update survey.survey_line
      set initialized = true,
+         updated_at = now(),
          updated_by = private.uid()
    where id = p_survey_line_id;
 
   return jsonb_build_object(
     'surveyLineId', p_survey_line_id,
-    'templateCode', v_tpl_code,
-    'alreadyInitialized', false,
+    'jobChecklistId', v_jc_id,
+    'templateCode', v_ver.report_template_code,
+    'templateVersionNumber', v_ver.version_number,
+    'alreadyInitialized', v_sl.initialized,
     'entriesCreated', v_entries_created,
     'particularsCreated', v_particulars_created
   );
@@ -852,6 +1083,34 @@ begin
     raise exception 'survey_line_not_found' using errcode = 'P0002';
   end if;
   perform private.assert_job_scope_editable(v_job_id);
+
+  -- ADR-0040: Allow removing a draft survey_line if its checklist entries are untouched,
+  -- but block removal once any result, remark, particular, finding link, or evidence is recorded.
+  if exists (
+    select 1
+      from survey.checklist_entry ce
+     where ce.survey_line_id = p_survey_line_id
+       and (
+         (ce.is_applicable is true and ce.result is distinct from 'N')
+         or nullif(btrim(coalesce(ce.remark, '')), '') is not null
+         or nullif(btrim(coalesce(ce.not_applicable_reason, '')), '') is not null
+         or ce.finding_line_id is not null
+         or ce.is_ad_hoc is true
+         or exists (
+           select 1 from survey.checklist_entry_particular cep
+            where cep.checklist_entry_id = ce.id
+              and nullif(btrim(coalesce(cep.attr_result, '')), '') is not null
+         )
+         or exists (
+           select 1 from survey.checklist_entry_evidence ev
+            where ev.checklist_entry_id = ce.id
+         )
+       )
+  ) then
+    raise exception 'survey_line_has_recorded_checklist_data: cannot remove survey line with recorded checklist results or evidence'
+      using errcode = '23503';
+  end if;
+
   select * into v_job from survey.job where id = v_job_id;
   perform private.set_change_context('Remove job survey scope line', v_job.org_id);
   delete from survey.survey_line where id = p_survey_line_id;
@@ -866,7 +1125,11 @@ create function api.job_report_checklist_entry_upsert(
   p_item_id integer default null,
   p_ship_breakdown_node_id uuid default null,
   p_result text default null,
-  p_metadata jsonb default null
+  p_metadata jsonb default null,
+  p_remark text default null,
+  p_not_applicable_reason text default null,
+  p_finding_line_id uuid default null,
+  p_expected_row_version integer default null
 )
 returns bigint
 language plpgsql
@@ -876,6 +1139,7 @@ as $$
 declare
   v_id bigint;
   v_org_id uuid;
+  v_cur survey.checklist_entry;
 begin
   perform private.assert_not_break_glass('survey.report.prepare');
   perform private.assert_authority('survey.report.prepare');
@@ -885,24 +1149,53 @@ begin
 
   if p_entry_id is null then
     insert into survey.checklist_entry (
-      job_id, survey_line_id, item_id, ship_breakdown_node_id, result, metadata, report_by, report_at
+      job_id, survey_line_id, item_id, ship_breakdown_node_id, result,
+      remark, not_applicable_reason, finding_line_id, metadata,
+      report_by, report_at, updated_at, updated_by
     ) values (
       p_job_id, p_survey_line_id, p_item_id, p_ship_breakdown_node_id,
-      coalesce(p_result, 'N'), coalesce(p_metadata, '{}'::jsonb), private.uid(), now()
+      coalesce(p_result, 'N'), p_remark, p_not_applicable_reason, p_finding_line_id,
+      coalesce(p_metadata, '{}'::jsonb), private.uid(), now(), now(), private.uid()
     ) returning id into v_id;
   else
+    select * into v_cur
+      from survey.checklist_entry
+     where id = p_entry_id
+       and job_id = p_job_id
+       for update;
+    if not found then
+      raise exception 'checklist_entry_not_found' using errcode = 'P0002';
+    end if;
+    if p_expected_row_version is not null and v_cur.row_version <> p_expected_row_version then
+      raise exception 'stale_row_version: checklist entry was modified by another user'
+        using errcode = '40001';
+    end if;
+
     update survey.checklist_entry
        set result = coalesce(p_result, result),
            metadata = coalesce(p_metadata, metadata),
            ship_breakdown_node_id = coalesce(p_ship_breakdown_node_id, ship_breakdown_node_id),
+           remark = case when p_remark is not null then nullif(btrim(p_remark), '') else remark end,
+           not_applicable_reason = case when p_not_applicable_reason is not null then nullif(btrim(p_not_applicable_reason), '') else not_applicable_reason end,
+           finding_line_id = coalesce(p_finding_line_id, finding_line_id),
+           completed_by = case
+             when p_result is null then completed_by
+             when exists (select 1 from core.checklist_result cr where cr.code = p_result and cr.outcome in ('satisfactory', 'not_applicable')) then private.uid()
+             else null
+           end,
+           completed_at = case
+             when p_result is null then completed_at
+             when exists (select 1 from core.checklist_result cr where cr.code = p_result and cr.outcome in ('satisfactory', 'not_applicable')) then now()
+             else null
+           end,
+           carried_from_job_id = case when p_result is not null then null else carried_from_job_id end,
            report_by = private.uid(),
-           report_at = now()
+           report_at = now(),
+           updated_at = now(),
+           updated_by = private.uid(),
+           row_version = row_version + 1
      where id = p_entry_id
-       and job_id = p_job_id
      returning id into v_id;
-    if v_id is null then
-      raise exception 'checklist_entry_not_found' using errcode = 'P0002';
-    end if;
   end if;
 
   return v_id;
@@ -914,7 +1207,10 @@ create function api.job_report_checklist_section_batch_result(
   p_survey_line_id uuid,
   p_result text,
   p_section_id integer default null,
-  p_ship_breakdown_node_id uuid default null
+  p_ship_breakdown_node_id uuid default null,
+  p_section_code text default null,
+  p_only_unexamined boolean default false,
+  p_not_applicable_reason text default null
 )
 returns integer
 language plpgsql
@@ -933,11 +1229,31 @@ begin
 
   update survey.checklist_entry ce
      set result = p_result,
+         not_applicable_reason = coalesce(nullif(btrim(p_not_applicable_reason), ''), ce.not_applicable_reason),
+         completed_by = case
+           when exists (select 1 from core.checklist_result cr where cr.code = p_result and cr.outcome in ('satisfactory', 'not_applicable')) then private.uid()
+           else null
+         end,
+         completed_at = case
+           when exists (select 1 from core.checklist_result cr where cr.code = p_result and cr.outcome in ('satisfactory', 'not_applicable')) then now()
+           else null
+         end,
+         carried_from_job_id = null,
          report_by = private.uid(),
-         report_at = now()
+         report_at = now(),
+         updated_at = now(),
+         updated_by = private.uid(),
+         row_version = ce.row_version + 1
    where ce.job_id = p_job_id
      and ce.survey_line_id = p_survey_line_id
+     and ce.is_applicable is true
      and (p_ship_breakdown_node_id is null or ce.ship_breakdown_node_id = p_ship_breakdown_node_id)
+     and (p_section_code is null or ce.section_code = p_section_code)
+     and (
+       not coalesce(p_only_unexamined, false)
+       or ce.result is null
+       or ce.result = 'N'
+     )
      and (
        p_section_id is null
        or exists (
@@ -953,7 +1269,8 @@ $$;
 
 create function api.job_report_checklist_particular_update(
   p_particular_id bigint,
-  p_attr_result text
+  p_attr_result text,
+  p_expected_row_version integer default null
 )
 returns bigint
 language plpgsql
@@ -961,32 +1278,466 @@ security definer
 set search_path = ''
 as $$
 declare
+  v_cur survey.checklist_entry_particular;
   v_job_id uuid;
   v_org_id uuid;
+  v_validated text;
 begin
   perform private.assert_not_break_glass('survey.report.prepare');
   perform private.assert_authority('survey.report.prepare');
 
-  select ce.job_id into v_job_id
+  select cep.*, ce.job_id
+    into v_cur
     from survey.checklist_entry_particular cep
     join survey.checklist_entry ce on ce.id = cep.checklist_entry_id
-   where cep.id = p_particular_id;
-  if v_job_id is null then
+   where cep.id = p_particular_id
+     for update of cep;
+  if not found then
     raise exception 'checklist_particular_not_found' using errcode = 'P0002';
   end if;
 
+  select ce.job_id into v_job_id
+    from survey.checklist_entry ce
+   where ce.id = v_cur.checklist_entry_id;
+
   perform private.assert_report_editable(v_job_id);
+  if p_expected_row_version is not null and v_cur.row_version <> p_expected_row_version then
+    raise exception 'stale_row_version: checklist particular was modified by another user'
+      using errcode = '40001';
+  end if;
+
+  v_validated := private.validate_particular_value(v_cur.data_type::text, v_cur.selection_options, p_attr_result);
   select org_id into v_org_id from survey.job where id = v_job_id;
   perform private.set_change_context('Update checklist particular value', v_org_id);
 
   update survey.checklist_entry_particular
-     set attr_result = p_attr_result,
-         updated_at = now()
+     set attr_result = v_validated,
+         updated_at = now(),
+         updated_by = private.uid(),
+         row_version = row_version + 1
    where id = p_particular_id;
 
   return p_particular_id;
 end;
 $$;
+
+-- ADR-0040 Tier 3: Add optional ad-hoc checklist entry on a survey line
+create function api.job_checklist_add_ad_hoc_entry(
+  p_job_id uuid,
+  p_survey_line_id uuid,
+  p_item_content text,
+  p_reg_reference text default null,
+  p_ship_breakdown_node_id uuid default null,
+  p_is_mandatory boolean default true,
+  p_section_title text default 'Additional / Ad-Hoc Items'
+)
+returns bigint
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_org_id uuid;
+  v_jc_id uuid;
+  v_id bigint;
+  v_content text := nullif(btrim(coalesce(p_item_content, '')), '');
+begin
+  perform private.assert_not_break_glass('survey.report.prepare');
+  perform private.assert_authority('survey.report.prepare');
+  perform private.assert_report_editable(p_job_id);
+
+  if v_content is null then
+    raise exception 'ad_hoc_item_content_required' using errcode = '22023';
+  end if;
+
+  select org_id into v_org_id from survey.job where id = p_job_id;
+  perform private.set_change_context('Add ad-hoc checklist entry', v_org_id);
+
+  insert into survey.job_checklist (job_id, survey_line_id, generated_by, updated_by)
+  values (p_job_id, p_survey_line_id, private.uid(), private.uid())
+  on conflict (job_id, survey_line_id) do update
+     set updated_at = now(), updated_by = private.uid()
+  returning id into v_jc_id;
+
+  insert into survey.checklist_entry (
+    job_id, survey_line_id, job_checklist_id, item_id, ship_breakdown_node_id,
+    is_ad_hoc, section_code, section_number, section_title,
+    item_code, item_content, reg_reference, is_mandatory, sort_order,
+    is_applicable, result, report_by, updated_by
+  ) values (
+    p_job_id, p_survey_line_id, v_jc_id, null, p_ship_breakdown_node_id,
+    true, 'ADHOC', '99', coalesce(nullif(btrim(p_section_title), ''), 'Additional / Ad-Hoc Items'),
+    null, left(v_content, 1000), nullif(btrim(p_reg_reference), ''), coalesce(p_is_mandatory, true), 999,
+    true, 'N', private.uid(), private.uid()
+  ) returning id into v_id;
+
+  return v_id;
+end;
+$$;
+
+-- ADR-0040 Tier 2: Import specific published catalogue items onto an occasional/hybrid survey line
+create function api.job_checklist_import_catalog_items(
+  p_survey_line_id uuid,
+  p_item_ids integer[],
+  p_target_flag_code text default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_sl survey.survey_line;
+  v_job survey.job;
+  v_jc_id uuid;
+  v_item record;
+  v_app record;
+  v_entry_id bigint;
+  v_created int := 0;
+begin
+  perform private.assert_not_break_glass('survey.report.prepare');
+  perform private.assert_authority('survey.report.prepare');
+
+  select * into v_sl from survey.survey_line where id = p_survey_line_id for update;
+  if not found then
+    raise exception 'survey_line_not_found' using errcode = 'P0002';
+  end if;
+  perform private.assert_report_editable(v_sl.job_id);
+  select * into v_job from survey.job where id = v_sl.job_id;
+  perform private.set_change_context('Import published catalogue checklist items', v_job.org_id);
+
+  insert into survey.job_checklist (job_id, survey_line_id, generated_by, updated_by)
+  values (v_sl.job_id, v_sl.id, private.uid(), private.uid())
+  on conflict (job_id, survey_line_id) do update
+     set updated_at = now(), updated_by = private.uid()
+  returning id into v_jc_id;
+
+  for v_item in
+    select ci.*, cs.code as sec_code, cs.section_number as sec_number, cs.title as sec_title
+      from core.checklist_item ci
+      join core.checklist_section cs on cs.id = ci.section_id
+      join core.checklist_template_version v on v.id = cs.template_version_id
+     where ci.id = any (p_item_ids)
+       and v.status = 'published'
+       and ci.is_active is true
+     order by cs.section_number, ci.sort_order, ci.id
+  loop
+    select * into v_app
+      from private.evaluate_item_applicability(v_item.id, v_job.ship_id, p_target_flag_code);
+
+    v_entry_id := null;
+    insert into survey.checklist_entry (
+      job_id, survey_line_id, job_checklist_id, survey_audit_id, item_id,
+      is_ad_hoc, section_code, section_number, section_title, item_code, item_content,
+      reg_reference, is_mandatory, sort_order, is_applicable, applicable_reason,
+      result, report_by, updated_by
+    ) values (
+      v_sl.job_id, v_sl.id, v_jc_id, v_sl.survey_audit_id, v_item.id,
+      false, v_item.sec_code, v_item.sec_number, v_item.sec_title, v_item.code, v_item.content,
+      v_item.reg_reference, v_item.is_mandatory, v_item.sort_order,
+      coalesce(v_app.is_applicable, true), v_app.reason,
+      case when coalesce(v_app.is_applicable, true) then 'N' else 'NA' end,
+      private.uid(), private.uid()
+    )
+    on conflict do nothing
+    returning id into v_entry_id;
+
+    if v_entry_id is not null then
+      v_created := v_created + 1;
+      insert into survey.checklist_entry_particular (
+        checklist_entry_id, source_particular_id,
+        attr_key, attr_title, data_type, unit, selection_options,
+        min_value, max_value, is_required, sort_order, attr_result, updated_by
+      )
+      select
+        v_entry_id, p.id,
+        p.attr_key, p.attr_title, p.data_type, p.unit, p.selection_options,
+        p.min_value, p.max_value, p.is_required, p.sort_order, p.default_value, private.uid()
+      from core.checklist_item_particular p
+      where p.checklist_item_id = v_item.id
+      order by p.sort_order, p.id;
+    end if;
+  end loop;
+
+  return jsonb_build_object('surveyLineId', p_survey_line_id, 'entriesCreated', v_created);
+end;
+$$;
+
+-- ADR-0040: Atomically create a finding_line from a deficient checklist entry and link it back
+create function api.job_checklist_entry_create_finding(
+  p_entry_id bigint,
+  p_finding_type text default 'C',
+  p_subject text default null,
+  p_body text default null,
+  p_due_date date default null,
+  p_severity text default null,
+  p_is_private boolean default false
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_ce survey.checklist_entry;
+  v_org_id uuid;
+  v_fl_id uuid;
+  v_subj text;
+  v_txt text;
+begin
+  perform private.assert_not_break_glass('survey.report.prepare');
+  perform private.assert_authority('survey.report.prepare');
+
+  select * into v_ce from survey.checklist_entry where id = p_entry_id for update;
+  if not found then
+    raise exception 'checklist_entry_not_found' using errcode = 'P0002';
+  end if;
+  perform private.assert_report_editable(v_ce.job_id);
+  select org_id into v_org_id from survey.job where id = v_ce.job_id;
+  perform private.set_change_context('Create finding from deficient checklist entry', v_org_id);
+
+  v_subj := coalesce(
+    nullif(btrim(p_subject), ''),
+    left(coalesce(v_ce.item_code || ': ', '') || coalesce(v_ce.item_content, 'Checklist deficiency'), 200)
+  );
+  v_txt := coalesce(
+    nullif(btrim(p_body), ''),
+    nullif(btrim(v_ce.remark), ''),
+    coalesce(v_ce.item_content, 'Deficiency recorded during checklist inspection.')
+  );
+
+  insert into survey.finding_line (
+    job_id, finding_type, is_private, due_date, status, severity,
+    subject, body, reference, ship_breakdown_node_id
+  ) values (
+    v_ce.job_id, coalesce(p_finding_type, 'C'), coalesce(p_is_private, false),
+    p_due_date, 'A', p_severity, v_subj, v_txt, v_ce.reg_reference, v_ce.ship_breakdown_node_id
+  ) returning id into v_fl_id;
+
+  update survey.checklist_entry
+     set finding_line_id = v_fl_id,
+         result = coalesce(nullif(result, 'N'), 'D'),
+         remark = coalesce(nullif(btrim(remark), ''), v_txt),
+         updated_at = now(),
+         updated_by = private.uid(),
+         row_version = row_version + 1
+   where id = p_entry_id;
+
+  return v_fl_id;
+end;
+$$;
+
+-- ADR-0040: Previous released survey measurement readings for side-by-side trend comparison
+create function api.job_checklist_previous_particulars(p_job_id uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_ship_id uuid;
+  v_result jsonb;
+begin
+  if private.active_role() = 'ext_user' or not private.can_read_job(p_job_id) then
+    raise exception 'insufficient_privilege' using errcode = '42501';
+  end if;
+  select ship_id into v_ship_id from survey.job where id = p_job_id;
+  if v_ship_id is null then
+    return '[]'::jsonb;
+  end if;
+
+  select coalesce(jsonb_agg(row_to_json(t)), '[]'::jsonb)
+    into v_result
+    from (
+      select distinct on (ce.item_id, ce.ship_breakdown_node_id, cep.attr_key)
+        ce.item_id as "itemId",
+        ce.ship_breakdown_node_id as "shipBreakdownNodeId",
+        cep.attr_key as "attrKey",
+        cep.attr_result as "attrResult",
+        cep.unit as "unit",
+        jr.released_at as "releasedAt",
+        coalesce(sr.request_no, left(j.id::text, 8)) as "jobNumber"
+      from survey.checklist_entry_particular cep
+      join survey.checklist_entry ce on ce.id = cep.checklist_entry_id
+      join survey.job j on j.id = ce.job_id
+      left join survey.survey_request sr on sr.id = j.survey_request_id
+      join survey.job_report jr on jr.job_id = j.id and jr.status = 'released'
+     where j.ship_id = v_ship_id
+       and j.id <> p_job_id
+       and ce.item_id is not null
+       and nullif(btrim(coalesce(cep.attr_result, '')), '') is not null
+     order by ce.item_id, ce.ship_breakdown_node_id, cep.attr_key, jr.released_at desc
+    ) t;
+
+  return v_result;
+end;
+$$;
+
+-- ADR-0040 Phase 3: Attach/remove clean survey_job documents as checklist entry evidence
+create function api.job_checklist_evidence_attach(
+  p_entry_id bigint,
+  p_document_id uuid,
+  p_caption text default null
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_ce survey.checklist_entry;
+  v_doc core.document;
+  v_org_id uuid;
+  v_ev_id uuid;
+begin
+  perform private.assert_not_break_glass('survey.report.prepare');
+  perform private.assert_authority('survey.report.prepare');
+
+  select * into v_ce from survey.checklist_entry where id = p_entry_id;
+  if not found then
+    raise exception 'checklist_entry_not_found' using errcode = 'P0002';
+  end if;
+  perform private.assert_report_editable(v_ce.job_id);
+
+  select * into v_doc from core.document where id = p_document_id;
+  if not found or v_doc.entity_type <> 'survey_job' or v_doc.entity_id <> v_ce.job_id then
+    raise exception 'invalid_evidence_document: document must belong to the same survey job'
+      using errcode = '22023';
+  end if;
+
+  select org_id into v_org_id from survey.job where id = v_ce.job_id;
+  perform private.set_change_context('Attach evidence document to checklist entry', v_org_id);
+
+  insert into survey.checklist_entry_evidence (
+    job_id, checklist_entry_id, document_id, caption, uploaded_by
+  ) values (
+    v_ce.job_id, p_entry_id, p_document_id, nullif(btrim(p_caption), ''), private.uid()
+  )
+  on conflict (checklist_entry_id, document_id) do update
+     set caption = coalesce(excluded.caption, survey.checklist_entry_evidence.caption)
+  returning id into v_ev_id;
+
+  return v_ev_id;
+end;
+$$;
+
+create function api.job_checklist_evidence_remove(p_evidence_id uuid)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_ev survey.checklist_entry_evidence;
+  v_org_id uuid;
+begin
+  perform private.assert_not_break_glass('survey.report.prepare');
+  perform private.assert_authority('survey.report.prepare');
+
+  select * into v_ev from survey.checklist_entry_evidence where id = p_evidence_id;
+  if not found then
+    raise exception 'checklist_evidence_not_found' using errcode = 'P0002';
+  end if;
+  perform private.assert_report_editable(v_ev.job_id);
+  select org_id into v_org_id from survey.job where id = v_ev.job_id;
+  perform private.set_change_context('Remove checklist entry evidence', v_org_id);
+
+  delete from survey.checklist_entry_evidence where id = p_evidence_id;
+  return p_evidence_id;
+end;
+$$;
+
+-- ADR-0040 Phase 5: Complete or update 'after_approval' checklist items on an approved/released job
+create function api.job_checklist_post_approval_update(
+  p_entry_id bigint,
+  p_result text,
+  p_remark text default null,
+  p_not_applicable_reason text default null,
+  p_expected_row_version integer default null
+)
+returns bigint
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_ce survey.checklist_entry;
+  v_job survey.job;
+  v_report_status text;
+  v_uid uuid := private.uid();
+  v_role text := private.active_role();
+  v_is_participant boolean := false;
+  v_is_completed boolean := false;
+begin
+  perform private.assert_not_break_glass('survey.report.prepare');
+  perform private.assert_authority('survey.report.prepare');
+
+  select * into v_ce from survey.checklist_entry where id = p_entry_id for update;
+  if not found then
+    raise exception 'checklist_entry_not_found' using errcode = 'P0002';
+  end if;
+
+  if v_ce.completion_stage <> 'after_approval' then
+    raise exception 'checklist_entry_locked_before_approval: only after_approval items may be updated post-approval'
+      using errcode = '42501';
+  end if;
+
+  if p_expected_row_version is not null and v_ce.row_version <> p_expected_row_version then
+    raise exception 'stale_row_version: checklist entry was modified by another user'
+      using errcode = '40001';
+  end if;
+
+  select * into v_job from survey.job where id = v_ce.job_id;
+  select status into v_report_status
+    from survey.job_report
+   where job_id = v_ce.job_id
+   order by revision_no desc
+   limit 1;
+
+  if v_report_status not in ('approved', 'released') then
+    raise exception 'post_approval_update_requires_approved_or_released_report'
+      using errcode = '22023';
+  end if;
+
+  select exists (
+    select 1 from survey.job_participant jp
+     where jp.job_id = v_ce.job_id
+       and jp.user_id = v_uid
+       and jp.is_monitor is false
+  ) into v_is_participant;
+
+  if v_uid <> coalesce(v_job.lead_user_id, '00000000-0000-0000-0000-000000000000'::uuid)
+     and not v_is_participant
+     and v_role not in ('int_manager', 'int_compliance') then
+    raise exception 'insufficient_privilege' using errcode = '42501';
+  end if;
+
+  select exists (
+    select 1 from core.checklist_result cr
+     where cr.code = p_result
+       and cr.outcome in ('satisfactory', 'not_applicable')
+  ) into v_is_completed;
+
+  perform private.set_change_context('Post-approval checklist item update', v_job.org_id);
+
+  update survey.checklist_entry
+     set result = p_result,
+         remark = case when p_remark is not null then nullif(btrim(p_remark), '') else remark end,
+         not_applicable_reason = case when p_not_applicable_reason is not null then nullif(btrim(p_not_applicable_reason), '') else not_applicable_reason end,
+         completed_by = case when v_is_completed then v_uid else null end,
+         completed_at = case when v_is_completed then now() else null end,
+         report_by = v_uid,
+         report_at = now(),
+         updated_at = now(),
+         updated_by = v_uid,
+         row_version = row_version + 1
+   where id = p_entry_id;
+
+  return p_entry_id;
+end;
+$$;
+
 
 create function api.job_report_finding_line_upsert(
   p_job_id uuid,
@@ -1791,7 +2542,10 @@ $$;
 -- 5. Phase 4: Admin Report Template & Workflow Catalog RPCs (Safe Delete)
 -- =============================================================================
 
-create function api.report_template_detail(p_code text)
+create function api.report_template_detail(
+  p_code text,
+  p_version_id uuid default null
+)
 returns jsonb
 language plpgsql
 stable
@@ -1800,7 +2554,9 @@ set search_path = ''
 as $$
 declare
   v_tpl core.report_template;
-  v_sections jsonb;
+  v_versions jsonb;
+  v_active_ver core.checklist_template_version;
+  v_sections jsonb := '[]'::jsonb;
 begin
   if private.active_role() = 'ext_user' then
     raise exception 'insufficient_privilege' using errcode = '42501';
@@ -1811,51 +2567,102 @@ begin
   end if;
 
   select coalesce(jsonb_agg(jsonb_build_object(
-    'id', cs.id,
-    'code', cs.code,
-    'sectionNumber', cs.section_number,
-    'title', cs.title,
-    'description', cs.description,
-    'isActive', cs.is_active,
-    'items', coalesce((
-      select jsonb_agg(jsonb_build_object(
-        'id', ci.id,
-        'code', ci.code,
-        'itemNumber', ci.item_number,
-        'content', ci.content,
-        'description', ci.description,
-        'breakdownTemplateNodeId', ci.breakdown_template_node_id,
-        'requiredNotationId', ci.required_notation_id,
-        'regReference', ci.reg_reference,
-        'isMandatory', ci.is_mandatory,
-        'sortOrder', ci.sort_order,
-        'isActive', ci.is_active,
-        'particulars', coalesce((
-          select jsonb_agg(jsonb_build_object(
-            'id', cip.id,
-            'attrKey', cip.attr_key,
-            'attrTitle', cip.attr_title,
-            'dataType', cip.data_type,
-            'unit', cip.unit,
-            'defaultValue', cip.default_value,
-            'isRequired', cip.is_required,
-            'sortOrder', cip.sort_order
-          ) order by cip.sort_order, cip.id)
-          from core.checklist_item_particular cip
-          where cip.checklist_item_id = ci.id
-        ), '[]'::jsonb)
-      ) order by ci.sort_order, ci.item_number, ci.id)
-      from core.checklist_item ci
-      where ci.section_id = cs.id
-    ), '[]'::jsonb)
-  ) order by cs.section_number, cs.id), '[]'::jsonb)
-    into v_sections
-    from core.checklist_section cs
-   where cs.report_template_code = v_tpl.code
-      or (cs.report_template_code is null and cs.survey_catalog_id = v_tpl.survey_catalog_id);
+    'id', v.id,
+    'versionNumber', v.version_number,
+    'status', v.status,
+    'effectiveFrom', v.effective_from,
+    'changeSummary', v.change_summary,
+    'createdBy', v.created_by,
+    'createdAt', v.created_at,
+    'publishedBy', v.published_by,
+    'publishedAt', v.published_at,
+    'retiredAt', v.retired_at
+  ) order by v.version_number desc), '[]'::jsonb)
+    into v_versions
+    from core.checklist_template_version v
+   where v.report_template_code = v_tpl.code;
+
+  if p_version_id is not null then
+    select * into v_active_ver
+      from core.checklist_template_version
+     where id = p_version_id
+       and report_template_code = v_tpl.code;
+  else
+    select * into v_active_ver
+      from core.checklist_template_version
+     where report_template_code = v_tpl.code
+     order by
+       case status when 'draft' then 1 when 'published' then 2 else 3 end,
+       version_number desc
+     limit 1;
+  end if;
+
+  if v_active_ver.id is not null then
+    select coalesce(jsonb_agg(jsonb_build_object(
+      'id', cs.id,
+      'templateVersionId', cs.template_version_id,
+      'code', cs.code,
+      'sectionNumber', cs.section_number,
+      'title', cs.title,
+      'description', cs.description,
+      'sortOrder', cs.sort_order,
+      'isActive', cs.is_active,
+      'items', coalesce((
+        select jsonb_agg(jsonb_build_object(
+          'id', ci.id,
+          'code', ci.code,
+          'itemNumber', ci.item_number,
+          'content', ci.content,
+          'description', ci.description,
+          'breakdownTemplateNodeId', ci.breakdown_template_node_id,
+          'requiredNotationId', ci.required_notation_id,
+          'regReference', ci.reg_reference,
+          'isMandatory', ci.is_mandatory,
+          'completionStage', ci.completion_stage,
+          'sortOrder', ci.sort_order,
+          'isActive', ci.is_active,
+          'particulars', coalesce((
+            select jsonb_agg(jsonb_build_object(
+              'id', cip.id,
+              'attrKey', cip.attr_key,
+              'attrTitle', cip.attr_title,
+              'dataType', cip.data_type,
+              'unit', cip.unit,
+              'defaultValue', cip.default_value,
+              'selectionOptions', cip.selection_options,
+              'minValue', cip.min_value,
+              'maxValue', cip.max_value,
+              'isRequired', cip.is_required,
+              'sortOrder', cip.sort_order
+            ) order by cip.sort_order, cip.id)
+            from core.checklist_item_particular cip
+            where cip.checklist_item_id = ci.id
+          ), '[]'::jsonb),
+          'conditions', coalesce((
+            select jsonb_agg(jsonb_build_object(
+              'id', cic.id,
+              'conditionType', cic.condition_type,
+              'conditionOperator', cic.condition_operator,
+              'conditionValue', cic.condition_value,
+              'conditionGroup', cic.condition_group
+            ) order by cic.condition_group, cic.id)
+            from core.checklist_item_condition cic
+            where cic.checklist_item_id = ci.id
+          ), '[]'::jsonb)
+        ) order by ci.sort_order, ci.item_number, ci.id)
+        from core.checklist_item ci
+        where ci.section_id = cs.id
+      ), '[]'::jsonb)
+    ) order by cs.sort_order, cs.section_number, cs.id), '[]'::jsonb)
+      into v_sections
+      from core.checklist_section cs
+     where cs.template_version_id = v_active_ver.id;
+  end if;
 
   return jsonb_build_object(
     'template', to_jsonb(v_tpl),
+    'versions', v_versions,
+    'activeVersion', case when v_active_ver.id is not null then to_jsonb(v_active_ver) else null end,
     'sections', v_sections
   );
 end;
@@ -1875,15 +2682,17 @@ language plpgsql
 security definer
 set search_path = ''
 as $$
+declare
+  v_code text := upper(btrim(p_code));
 begin
   perform private.assert_not_break_glass('core.report_template.manage');
   perform private.assert_authority('core.report_template.manage');
-  perform private.set_change_context('Upsert report template ' || p_code, null);
+  perform private.set_change_context('Upsert report template ' || v_code, null);
 
   insert into core.report_template (
     code, survey_catalog_id, workflow_type_code, name, version, status, file_path_html, description
   ) values (
-    upper(btrim(p_code)), p_survey_catalog_id, p_workflow_type_code, btrim(p_name), btrim(p_version), 'draft', p_file_path_html, p_description
+    v_code, p_survey_catalog_id, p_workflow_type_code, btrim(p_name), btrim(p_version), 'draft', p_file_path_html, p_description
   )
   on conflict (code) do update
      set survey_catalog_id = excluded.survey_catalog_id,
@@ -1895,7 +2704,16 @@ begin
          updated_at = now(),
          row_version = core.report_template.row_version + 1;
 
-  return upper(btrim(p_code));
+  -- Ensure at least one version exists for newly created templates
+  if not exists (select 1 from core.checklist_template_version where report_template_code = v_code) then
+    insert into core.checklist_template_version (
+      report_template_code, version_number, status, change_summary, created_by
+    ) values (
+      v_code, 1, 'draft', 'Initial draft', private.uid()
+    );
+  end if;
+
+  return v_code;
 end;
 $$;
 
@@ -1945,15 +2763,24 @@ begin
   if not found then
     raise exception 'report_template_not_found' using errcode = 'P0002';
   end if;
-  if v_tpl.status = 'published' then
+  if v_tpl.status = 'published' or exists (
+    select 1 from core.checklist_template_version
+     where report_template_code = p_code and status = 'published'
+  ) then
     raise exception 'cannot_delete_published_template' using errcode = '22023';
   end if;
   if exists (
     select 1
+      from survey.job_checklist jc
+      join core.checklist_template_version v on v.id = jc.template_version_id
+     where v.report_template_code = p_code
+  ) or exists (
+    select 1
       from survey.checklist_entry ce
       join core.checklist_item ci on ci.id = ce.item_id
       join core.checklist_section cs on cs.id = ci.section_id
-     where cs.report_template_code = p_code
+      join core.checklist_template_version v on v.id = cs.template_version_id
+     where v.report_template_code = p_code
   ) then
     raise exception 'report_template_in_use' using errcode = '23503';
   end if;
@@ -1964,13 +2791,258 @@ begin
 end;
 $$;
 
+-- ADR-0040: Immutable template version lifecycle RPCs (self-publish permitted per OD-1)
+create function api.checklist_template_version_clone(
+  p_source_version_id uuid,
+  p_change_summary text default null
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_src core.checklist_template_version;
+  v_next_no integer;
+  v_new_ver_id uuid;
+  v_sec record;
+  v_new_sec_id integer;
+  v_item record;
+  v_new_item_id integer;
+begin
+  perform private.assert_not_break_glass('core.report_template.manage');
+  perform private.assert_authority('core.report_template.manage');
+
+  select * into v_src from core.checklist_template_version where id = p_source_version_id;
+  if not found then
+    raise exception 'template_version_not_found' using errcode = 'P0002';
+  end if;
+
+  if exists (
+    select 1 from core.checklist_template_version
+     where report_template_code = v_src.report_template_code
+       and status = 'draft'
+  ) then
+    raise exception 'draft_version_already_exists' using errcode = '23505';
+  end if;
+
+  select coalesce(max(version_number), 0) + 1
+    into v_next_no
+    from core.checklist_template_version
+   where report_template_code = v_src.report_template_code;
+
+  perform private.set_change_context('Clone checklist template version ' || v_src.report_template_code || ' v' || v_next_no, null);
+
+  insert into core.checklist_template_version (
+    report_template_code, version_number, status, change_summary, created_by
+  ) values (
+    v_src.report_template_code, v_next_no, 'draft',
+    coalesce(nullif(btrim(p_change_summary), ''), 'Cloned from v' || v_src.version_number),
+    private.uid()
+  ) returning id into v_new_ver_id;
+
+  for v_sec in
+    select * from core.checklist_section
+     where template_version_id = p_source_version_id
+     order by sort_order, section_number, id
+  loop
+    insert into core.checklist_section (
+      template_version_id, code, section_number, title, description, sort_order, is_active
+    ) values (
+      v_new_ver_id, v_sec.code, v_sec.section_number, v_sec.title, v_sec.description, v_sec.sort_order, v_sec.is_active
+    ) returning id into v_new_sec_id;
+
+    for v_item in
+      select * from core.checklist_item
+       where section_id = v_sec.id
+       order by sort_order, item_number, id
+    loop
+      insert into core.checklist_item (
+        section_id, code, item_number, content, description,
+        breakdown_template_node_id, required_notation_id, reg_reference,
+        is_mandatory, completion_stage, sort_order, is_active
+      ) values (
+        v_new_sec_id, v_item.code, v_item.item_number, v_item.content, v_item.description,
+        v_item.breakdown_template_node_id, v_item.required_notation_id, v_item.reg_reference,
+        v_item.is_mandatory, v_item.completion_stage, v_item.sort_order, v_item.is_active
+      ) returning id into v_new_item_id;
+
+      insert into core.checklist_item_particular (
+        checklist_item_id, attr_key, attr_title, data_type, unit,
+        default_value, selection_options, min_value, max_value,
+        is_required, sort_order, description
+      )
+      select
+        v_new_item_id, attr_key, attr_title, data_type, unit,
+        default_value, selection_options, min_value, max_value,
+        is_required, sort_order, description
+      from core.checklist_item_particular
+      where checklist_item_id = v_item.id
+      order by sort_order, id;
+
+      insert into core.checklist_item_condition (
+        checklist_item_id, condition_type, condition_operator, condition_value, condition_group
+      )
+      select
+        v_new_item_id, condition_type, condition_operator, condition_value, condition_group
+      from core.checklist_item_condition
+      where checklist_item_id = v_item.id
+      order by condition_group, id;
+    end loop;
+  end loop;
+
+  return v_new_ver_id;
+end;
+$$;
+
+create function api.checklist_template_version_publish(
+  p_version_id uuid,
+  p_effective_from date default current_date,
+  p_change_summary text default null
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_ver core.checklist_template_version;
+  v_item_count integer;
+begin
+  perform private.assert_not_break_glass('core.report_template.manage');
+  perform private.assert_authority('core.report_template.manage');
+
+  select * into v_ver from core.checklist_template_version where id = p_version_id for update;
+  if not found then
+    raise exception 'template_version_not_found' using errcode = 'P0002';
+  end if;
+  if v_ver.status <> 'draft' then
+    raise exception 'only_draft_version_can_be_published' using errcode = '22023';
+  end if;
+
+  select count(*)::int into v_item_count
+    from core.checklist_item ci
+    join core.checklist_section cs on cs.id = ci.section_id
+   where cs.template_version_id = p_version_id
+     and cs.is_active is true
+     and ci.is_active is true;
+  if v_item_count = 0 then
+    raise exception 'template_version_has_no_active_items' using errcode = '22023';
+  end if;
+
+  perform private.set_change_context('Publish checklist template version ' || v_ver.report_template_code || ' v' || v_ver.version_number, null);
+
+  -- Retire any existing published version for this template
+  update core.checklist_template_version
+     set status = 'retired',
+         retired_by = private.uid(),
+         retired_at = now(),
+         row_version = row_version + 1
+   where report_template_code = v_ver.report_template_code
+     and status = 'published';
+
+  update core.checklist_template_version
+     set status = 'published',
+         effective_from = coalesce(p_effective_from, current_date),
+         change_summary = coalesce(nullif(btrim(p_change_summary), ''), change_summary),
+         published_by = private.uid(),
+         published_at = now(),
+         row_version = row_version + 1
+   where id = p_version_id;
+
+  update core.report_template
+     set status = 'published',
+         version = v_ver.version_number::text || '.0',
+         is_active = true,
+         updated_at = now(),
+         row_version = row_version + 1
+   where code = v_ver.report_template_code;
+
+  return p_version_id;
+end;
+$$;
+
+create function api.checklist_template_version_retire(p_version_id uuid)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_ver core.checklist_template_version;
+begin
+  perform private.assert_not_break_glass('core.report_template.manage');
+  perform private.assert_authority('core.report_template.manage');
+
+  select * into v_ver from core.checklist_template_version where id = p_version_id for update;
+  if not found then
+    raise exception 'template_version_not_found' using errcode = 'P0002';
+  end if;
+  if v_ver.status <> 'published' then
+    raise exception 'only_published_version_can_be_retired' using errcode = '22023';
+  end if;
+
+  perform private.set_change_context('Retire checklist template version ' || v_ver.report_template_code || ' v' || v_ver.version_number, null);
+
+  update core.checklist_template_version
+     set status = 'retired',
+         retired_by = private.uid(),
+         retired_at = now(),
+         row_version = row_version + 1
+   where id = p_version_id;
+
+  return p_version_id;
+end;
+$$;
+
+create function api.checklist_template_version_preview_ship(
+  p_version_id uuid,
+  p_ship_id uuid,
+  p_target_flag_code text default null
+)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_items jsonb;
+begin
+  if private.active_role() = 'ext_user' then
+    raise exception 'insufficient_privilege' using errcode = '42501';
+  end if;
+
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'itemId', ci.id,
+    'sectionCode', cs.code,
+    'sectionTitle', cs.title,
+    'itemCode', ci.code,
+    'itemContent', ci.content,
+    'isApplicable', app.is_applicable,
+    'reason', app.reason
+  ) order by cs.sort_order, cs.section_number, ci.sort_order, ci.item_number, ci.id), '[]'::jsonb)
+    into v_items
+    from core.checklist_item ci
+    join core.checklist_section cs on cs.id = ci.section_id
+    cross join lateral private.evaluate_item_applicability(ci.id, p_ship_id, p_target_flag_code) app
+   where cs.template_version_id = p_version_id
+     and cs.is_active is true
+     and ci.is_active is true;
+
+  return v_items;
+end;
+$$;
+
 create function api.checklist_section_upsert(
   p_report_template_code text,
   p_code text,
   p_section_number text,
   p_title text,
   p_description text default null,
-  p_section_id integer default null
+  p_section_id integer default null,
+  p_template_version_id uuid default null,
+  p_sort_order integer default 0
 )
 returns integer
 language plpgsql
@@ -1978,29 +3050,40 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_cat_id integer;
+  v_ver_id uuid;
   v_id integer;
 begin
   perform private.assert_not_break_glass('core.report_template.manage');
   perform private.assert_authority('core.report_template.manage');
-  select survey_catalog_id into v_cat_id from core.report_template where code = p_report_template_code;
-  if v_cat_id is null then
-    raise exception 'report_template_not_found' using errcode = 'P0002';
-  end if;
-  perform private.set_change_context('Upsert checklist section', null);
 
   if p_section_id is null then
+    if p_template_version_id is not null then
+      v_ver_id := p_template_version_id;
+    else
+      select id into v_ver_id
+        from core.checklist_template_version
+       where report_template_code = p_report_template_code
+         and status = 'draft'
+       limit 1;
+    end if;
+    if v_ver_id is null then
+      raise exception 'draft_template_version_required: clone published version to draft before editing'
+        using errcode = '22023';
+    end if;
+    perform private.set_change_context('Create checklist section', null);
     insert into core.checklist_section (
-      survey_catalog_id, report_template_code, code, section_number, title, description
+      template_version_id, code, section_number, title, description, sort_order
     ) values (
-      v_cat_id, p_report_template_code, btrim(p_code), btrim(p_section_number), btrim(p_title), p_description
+      v_ver_id, btrim(p_code), btrim(p_section_number), btrim(p_title), p_description, coalesce(p_sort_order, 0)
     ) returning id into v_id;
   else
+    perform private.set_change_context('Update checklist section', null);
     update core.checklist_section
        set code = btrim(p_code),
            section_number = btrim(p_section_number),
            title = btrim(p_title),
-           description = p_description
+           description = p_description,
+           sort_order = coalesce(p_sort_order, sort_order)
      where id = p_section_id
      returning id into v_id;
   end if;
@@ -2041,7 +3124,8 @@ create function api.checklist_item_upsert(
   p_reg_reference text default null,
   p_is_mandatory boolean default true,
   p_sort_order integer default 0,
-  p_item_id integer default null
+  p_item_id integer default null,
+  p_completion_stage text default 'before_approval'
 )
 returns integer
 language plpgsql
@@ -2058,14 +3142,14 @@ begin
   if p_item_id is null then
     insert into core.checklist_item (
       section_id, code, item_number, content, description,
-      breakdown_template_node_id, required_notation_id, reg_reference, is_mandatory, sort_order
+      breakdown_template_node_id, required_notation_id, reg_reference, is_mandatory, completion_stage, sort_order
     ) values (
-      p_section_id, p_code, p_item_number, left(p_content, 1000), p_description,
-      p_breakdown_template_node_id, p_required_notation_id, p_reg_reference, coalesce(p_is_mandatory, true), coalesce(p_sort_order, 0)
+      p_section_id, nullif(btrim(p_code), ''), p_item_number, left(p_content, 1000), p_description,
+      p_breakdown_template_node_id, p_required_notation_id, p_reg_reference, coalesce(p_is_mandatory, true), coalesce(nullif(btrim(p_completion_stage), ''), 'before_approval'), coalesce(p_sort_order, 0)
     ) returning id into v_id;
   else
     update core.checklist_item
-       set code = p_code,
+       set code = nullif(btrim(p_code), ''),
            item_number = p_item_number,
            content = left(p_content, 1000),
            description = p_description,
@@ -2073,6 +3157,7 @@ begin
            required_notation_id = p_required_notation_id,
            reg_reference = p_reg_reference,
            is_mandatory = coalesce(p_is_mandatory, true),
+           completion_stage = coalesce(nullif(btrim(p_completion_stage), ''), completion_stage),
            sort_order = coalesce(p_sort_order, 0),
            updated_at = now()
      where id = p_item_id
@@ -2097,6 +3182,131 @@ begin
   perform private.set_change_context('Delete unreferenced checklist item', null);
   delete from core.checklist_item where id = p_item_id;
   return p_item_id;
+end;
+$$;
+
+create function api.checklist_item_particular_upsert(
+  p_checklist_item_id integer,
+  p_attr_key text,
+  p_attr_title text,
+  p_data_type core.data_type_enum default 'text',
+  p_unit text default null,
+  p_default_value text default null,
+  p_selection_options jsonb default null,
+  p_min_value numeric default null,
+  p_max_value numeric default null,
+  p_is_required boolean default true,
+  p_sort_order integer default 0,
+  p_particular_id integer default null
+)
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_id integer;
+begin
+  perform private.assert_not_break_glass('core.report_template.manage');
+  perform private.assert_authority('core.report_template.manage');
+  perform private.set_change_context('Upsert checklist item particular', null);
+
+  if p_particular_id is null then
+    insert into core.checklist_item_particular (
+      checklist_item_id, attr_key, attr_title, data_type, unit,
+      default_value, selection_options, min_value, max_value, is_required, sort_order
+    ) values (
+      p_checklist_item_id, btrim(p_attr_key), btrim(p_attr_title), coalesce(p_data_type, 'text'),
+      nullif(btrim(p_unit), ''), nullif(btrim(p_default_value), ''), p_selection_options,
+      p_min_value, p_max_value, coalesce(p_is_required, true), coalesce(p_sort_order, 0)
+    ) returning id into v_id;
+  else
+    update core.checklist_item_particular
+       set attr_key = btrim(p_attr_key),
+           attr_title = btrim(p_attr_title),
+           data_type = coalesce(p_data_type, data_type),
+           unit = nullif(btrim(p_unit), ''),
+           default_value = nullif(btrim(p_default_value), ''),
+           selection_options = p_selection_options,
+           min_value = p_min_value,
+           max_value = p_max_value,
+           is_required = coalesce(p_is_required, is_required),
+           sort_order = coalesce(p_sort_order, sort_order),
+           updated_at = now()
+     where id = p_particular_id
+     returning id into v_id;
+  end if;
+  return v_id;
+end;
+$$;
+
+create function api.checklist_item_particular_delete(p_particular_id integer)
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  perform private.assert_not_break_glass('core.report_template.manage');
+  perform private.assert_authority('core.report_template.manage');
+  perform private.set_change_context('Delete checklist item particular', null);
+  delete from core.checklist_item_particular where id = p_particular_id;
+  return p_particular_id;
+end;
+$$;
+
+create function api.checklist_item_condition_upsert(
+  p_checklist_item_id integer,
+  p_condition_type text,
+  p_condition_value text,
+  p_condition_operator text default 'eq',
+  p_condition_group integer default 1,
+  p_condition_id integer default null
+)
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_id integer;
+begin
+  perform private.assert_not_break_glass('core.report_template.manage');
+  perform private.assert_authority('core.report_template.manage');
+  perform private.set_change_context('Upsert checklist item applicability condition', null);
+
+  if p_condition_id is null then
+    insert into core.checklist_item_condition (
+      checklist_item_id, condition_type, condition_operator, condition_value, condition_group
+    ) values (
+      p_checklist_item_id, btrim(p_condition_type), coalesce(nullif(btrim(p_condition_operator), ''), 'eq'),
+      btrim(p_condition_value), coalesce(p_condition_group, 1)
+    ) returning id into v_id;
+  else
+    update core.checklist_item_condition
+       set condition_type = btrim(p_condition_type),
+           condition_operator = coalesce(nullif(btrim(p_condition_operator), ''), condition_operator),
+           condition_value = btrim(p_condition_value),
+           condition_group = coalesce(p_condition_group, condition_group)
+     where id = p_condition_id
+     returning id into v_id;
+  end if;
+  return v_id;
+end;
+$$;
+
+create function api.checklist_item_condition_delete(p_condition_id integer)
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  perform private.assert_not_break_glass('core.report_template.manage');
+  perform private.assert_authority('core.report_template.manage');
+  perform private.set_change_context('Delete checklist item applicability condition', null);
+  delete from core.checklist_item_condition where id = p_condition_id;
+  return p_condition_id;
 end;
 $$;
 
@@ -2192,8 +3402,8 @@ revoke all on function api.job_report_worklist(text) from public;
 grant execute on function api.job_report_worklist(text) to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager, int_compliance, int_sysadmin;
 
-revoke all on function api.job_survey_line_initialize(uuid, text) from public;
-grant execute on function api.job_survey_line_initialize(uuid, text) to
+revoke all on function api.job_survey_line_initialize(uuid, text, uuid, text) from public;
+grant execute on function api.job_survey_line_initialize(uuid, text, uuid, text) to
   int_surveyor, int_auditor, int_manager;
 
 revoke all on function api.job_report_survey_line_upsert(uuid, uuid, uuid, integer, text, text, date, date, date, date, boolean) from public;
@@ -2204,16 +3414,16 @@ revoke all on function api.job_report_survey_line_remove(uuid) from public;
 grant execute on function api.job_report_survey_line_remove(uuid) to
   int_surveyor, int_auditor, int_coordinator, int_manager;
 
-revoke all on function api.job_report_checklist_entry_upsert(uuid, uuid, bigint, integer, uuid, text, jsonb) from public;
-grant execute on function api.job_report_checklist_entry_upsert(uuid, uuid, bigint, integer, uuid, text, jsonb) to
+revoke all on function api.job_report_checklist_entry_upsert(uuid, uuid, bigint, integer, uuid, text, jsonb, text, text, uuid, integer) from public;
+grant execute on function api.job_report_checklist_entry_upsert(uuid, uuid, bigint, integer, uuid, text, jsonb, text, text, uuid, integer) to
   int_surveyor, int_auditor, int_manager;
 
-revoke all on function api.job_report_checklist_section_batch_result(uuid, uuid, text, integer, uuid) from public;
-grant execute on function api.job_report_checklist_section_batch_result(uuid, uuid, text, integer, uuid) to
+revoke all on function api.job_report_checklist_section_batch_result(uuid, uuid, text, integer, uuid, text, boolean, text) from public;
+grant execute on function api.job_report_checklist_section_batch_result(uuid, uuid, text, integer, uuid, text, boolean, text) to
   int_surveyor, int_auditor, int_manager;
 
-revoke all on function api.job_report_checklist_particular_update(bigint, text) from public;
-grant execute on function api.job_report_checklist_particular_update(bigint, text) to
+revoke all on function api.job_report_checklist_particular_update(bigint, text, integer) from public;
+grant execute on function api.job_report_checklist_particular_update(bigint, text, integer) to
   int_surveyor, int_auditor, int_manager;
 
 revoke all on function api.job_report_finding_line_upsert(uuid, uuid, uuid, text, boolean, date, text, date, text, text, text, text, uuid, timestamptz) from public;
@@ -2256,8 +3466,8 @@ revoke all on function api.job_report_void(uuid, int, text, text) from public;
 grant execute on function api.job_report_void(uuid, int, text, text) to
   int_manager, int_compliance;
 
-revoke all on function api.report_template_detail(text) from public;
-grant execute on function api.report_template_detail(text) to
+revoke all on function api.report_template_detail(text, uuid) from public;
+grant execute on function api.report_template_detail(text, uuid) to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager, int_compliance, int_sysadmin;
 
 revoke all on function api.report_template_upsert(text, integer, text, text, text, text, text) from public;
@@ -2272,16 +3482,16 @@ revoke all on function api.report_template_delete(text) from public;
 grant execute on function api.report_template_delete(text) to
   int_manager, int_compliance, int_sysadmin;
 
-revoke all on function api.checklist_section_upsert(text, text, text, text, text, integer) from public;
-grant execute on function api.checklist_section_upsert(text, text, text, text, text, integer) to
+revoke all on function api.checklist_section_upsert(text, text, text, text, text, integer, uuid, integer) from public;
+grant execute on function api.checklist_section_upsert(text, text, text, text, text, integer, uuid, integer) to
   int_manager, int_compliance, int_sysadmin;
 
 revoke all on function api.checklist_section_delete(integer) from public;
 grant execute on function api.checklist_section_delete(integer) to
   int_manager, int_compliance, int_sysadmin;
 
-revoke all on function api.checklist_item_upsert(integer, integer, text, text, text, integer, integer, text, boolean, integer, integer) from public;
-grant execute on function api.checklist_item_upsert(integer, integer, text, text, text, integer, integer, text, boolean, integer, integer) to
+revoke all on function api.checklist_item_upsert(integer, integer, text, text, text, integer, integer, text, boolean, integer, integer, text) from public;
+grant execute on function api.checklist_item_upsert(integer, integer, text, text, text, integer, integer, text, boolean, integer, integer, text) to
   int_manager, int_compliance, int_sysadmin;
 
 revoke all on function api.checklist_item_delete(integer) from public;
@@ -2295,3 +3505,64 @@ grant execute on function api.report_workflow_type_upsert(text, text, text, text
 revoke all on function api.report_workflow_type_delete(text) from public;
 grant execute on function api.report_workflow_type_delete(text) to
   int_manager, int_compliance, int_sysadmin;
+
+-- ADR-0040: Grants for new checklist execution, evidence, and versioned template RPCs
+revoke all on function api.job_checklist_add_ad_hoc_entry(uuid, uuid, text, text, uuid, boolean, text) from public;
+grant execute on function api.job_checklist_add_ad_hoc_entry(uuid, uuid, text, text, uuid, boolean, text) to
+  int_surveyor, int_auditor, int_manager;
+
+revoke all on function api.job_checklist_import_catalog_items(uuid, integer[], text) from public;
+grant execute on function api.job_checklist_import_catalog_items(uuid, integer[], text) to
+  int_surveyor, int_auditor, int_manager;
+
+revoke all on function api.job_checklist_entry_create_finding(bigint, text, text, text, date, text, boolean) from public;
+grant execute on function api.job_checklist_entry_create_finding(bigint, text, text, text, date, text, boolean) to
+  int_surveyor, int_auditor, int_manager;
+
+revoke all on function api.job_checklist_previous_particulars(uuid) from public;
+grant execute on function api.job_checklist_previous_particulars(uuid) to
+  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager, int_compliance, int_sysadmin;
+
+revoke all on function api.job_checklist_evidence_attach(bigint, uuid, text) from public;
+grant execute on function api.job_checklist_evidence_attach(bigint, uuid, text) to
+  int_surveyor, int_auditor, int_manager;
+
+revoke all on function api.job_checklist_evidence_remove(uuid) from public;
+grant execute on function api.job_checklist_evidence_remove(uuid) to
+  int_surveyor, int_auditor, int_manager;
+
+revoke all on function api.checklist_template_version_clone(uuid, text) from public;
+grant execute on function api.checklist_template_version_clone(uuid, text) to
+  int_manager, int_compliance, int_sysadmin;
+
+revoke all on function api.checklist_template_version_publish(uuid, date, text) from public;
+grant execute on function api.checklist_template_version_publish(uuid, date, text) to
+  int_manager, int_compliance, int_sysadmin;
+
+revoke all on function api.checklist_template_version_retire(uuid) from public;
+grant execute on function api.checklist_template_version_retire(uuid) to
+  int_manager, int_compliance, int_sysadmin;
+
+revoke all on function api.checklist_template_version_preview_ship(uuid, uuid, text) from public;
+grant execute on function api.checklist_template_version_preview_ship(uuid, uuid, text) to
+  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager, int_compliance, int_sysadmin;
+
+revoke all on function api.checklist_item_particular_upsert(integer, text, text, core.data_type_enum, text, text, jsonb, numeric, numeric, boolean, integer, integer) from public;
+grant execute on function api.checklist_item_particular_upsert(integer, text, text, core.data_type_enum, text, text, jsonb, numeric, numeric, boolean, integer, integer) to
+  int_manager, int_compliance, int_sysadmin;
+
+revoke all on function api.checklist_item_particular_delete(integer) from public;
+grant execute on function api.checklist_item_particular_delete(integer) to
+  int_manager, int_compliance, int_sysadmin;
+
+revoke all on function api.checklist_item_condition_upsert(integer, text, text, text, integer, integer) from public;
+grant execute on function api.checklist_item_condition_upsert(integer, text, text, text, integer, integer) to
+  int_manager, int_compliance, int_sysadmin;
+
+revoke all on function api.checklist_item_condition_delete(integer) from public;
+grant execute on function api.checklist_item_condition_delete(integer) to
+  int_manager, int_compliance, int_sysadmin;
+
+revoke all on function api.job_checklist_post_approval_update(bigint, text, text, text, integer) from public;
+grant execute on function api.job_checklist_post_approval_update(bigint, text, text, text, integer) to
+  int_surveyor, int_auditor, int_manager, int_compliance;

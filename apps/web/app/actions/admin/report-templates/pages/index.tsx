@@ -75,6 +75,15 @@ const dividerFormStyle = css({
 const subHeadingStyle = css({ margin: '0 0 0.7rem', fontSize: '0.95rem', fontWeight: 700 })
 const fullWidthButtonStyle = css({ width: '100%' })
 
+export interface ChecklistTemplateVersionSummary {
+  id: string
+  versionNumber: number
+  status: 'draft' | 'published' | 'retired'
+  effectiveFrom: string | null
+  changeSummary: string | null
+  publishedAt: string | null
+}
+
 export interface ReportTemplateSectionItem {
   id: number
   code: string
@@ -91,7 +100,25 @@ export interface ReportTemplateSectionItem {
     requiredNotationId: number | null
     regReference: string | null
     isMandatory: boolean
+    completionStage?: 'before_approval' | 'after_approval'
     sortOrder: number
+    particulars?: Array<{
+      id: number
+      attrKey: string
+      attrTitle: string
+      dataType: string
+      unit: string | null
+      minValue: number | null
+      maxValue: number | null
+      isRequired: boolean
+    }>
+    conditions?: Array<{
+      id: number
+      conditionType: string
+      conditionOperator: string
+      conditionValue: string
+      conditionGroup: number
+    }>
   }>
 }
 
@@ -100,6 +127,8 @@ export interface ReportTemplatesAdminPageProps {
   role: string
   templates: ReportTemplateRow[]
   selectedTemplateCode: string | null
+  templateVersions?: ChecklistTemplateVersionSummary[]
+  activeVersion?: ChecklistTemplateVersionSummary | null
   selectedSections: ReportTemplateSectionItem[]
   workflowTypes: ReportWorkflowTypeRow[]
   surveyCatalog: SurveyAuditCatalogRow[]
@@ -120,6 +149,8 @@ export function ReportTemplatesAdminPage(handle: Handle<ReportTemplatesAdminPage
       csrf,
       templates,
       selectedTemplateCode,
+      templateVersions = [],
+      activeVersion = null,
       selectedSections,
       workflowTypes,
       surveyCatalog,
@@ -129,6 +160,8 @@ export function ReportTemplatesAdminPage(handle: Handle<ReportTemplatesAdminPage
     } = handle.props
 
     let selectedTemplate = templates.find((t) => t.code === selectedTemplateCode) ?? templates[0] ?? null
+    let isDraftEditable = activeVersion ? activeVersion.status === 'draft' : true
+    let hasDraftVersion = templateVersions.some((v) => v.status === 'draft')
 
     let templateNavItems: RailNavItem[] = templates.map((t) => ({
       key: t.code,
@@ -265,8 +298,61 @@ export function ReportTemplatesAdminPage(handle: Handle<ReportTemplatesAdminPage
               </div>
             </div>
 
+            {templateVersions.length > 0 ? (
+              <div mix={[sectionBlockStyle]} style={{ marginBottom: '1rem' }}>
+                <div mix={[sectionHeaderRowStyle]}>
+                  <div mix={[inlineFormStyle]}>
+                    <strong>Versions:</strong>
+                    {templateVersions.map((v) => (
+                      <a
+                        key={v.id}
+                        href={`${routes.admin.reportTemplates.index.href()}?template=${encodeURIComponent(selectedTemplate.code)}&version=${encodeURIComponent(v.id)}`}
+                        mix={[activeVersion?.id === v.id ? primaryLinkButtonStyle : secondaryLinkButtonStyle]}
+                      >
+                        v{v.versionNumber} ({v.status})
+                      </a>
+                    ))}
+                  </div>
+                  <div mix={[inlineFormStyle]}>
+                    {activeVersion && activeVersion.status === 'draft' ? (
+                      <form method="post" action={routes.admin.reportTemplates.versionPublish.href()} mix={[inlineFormStyle]}>
+                        <input type="hidden" name="_csrf" value={csrf} />
+                        <input type="hidden" name="template_code" value={selectedTemplate.code} />
+                        <input type="hidden" name="version_id" value={activeVersion.id} />
+                        <button type="submit" mix={[primaryLinkButtonStyle]}>Publish v{activeVersion.versionNumber}</button>
+                      </form>
+                    ) : null}
+                    {activeVersion && activeVersion.status === 'published' ? (
+                      <form method="post" action={routes.admin.reportTemplates.versionRetire.href()} mix={[inlineFormStyle]}>
+                        <input type="hidden" name="_csrf" value={csrf} />
+                        <input type="hidden" name="template_code" value={selectedTemplate.code} />
+                        <input type="hidden" name="version_id" value={activeVersion.id} />
+                        <button type="submit" mix={[compactDangerButtonStyle]}>Retire v{activeVersion.versionNumber}</button>
+                      </form>
+                    ) : null}
+                    {activeVersion && activeVersion.status !== 'draft' && !hasDraftVersion ? (
+                      <form method="post" action={routes.admin.reportTemplates.versionClone.href()} mix={[inlineFormStyle]}>
+                        <input type="hidden" name="_csrf" value={csrf} />
+                        <input type="hidden" name="template_code" value={selectedTemplate.code} />
+                        <input type="hidden" name="source_version_id" value={activeVersion.id} />
+                        <button type="submit" mix={[compactSecondaryButtonStyle]}>Clone to New Draft</button>
+                      </form>
+                    ) : null}
+                  </div>
+                </div>
+                {activeVersion && !isDraftEditable ? (
+                  <p mix={[metaTextStyle]} style={{ margin: '0.45rem 0 0' }}>
+                    Version v{activeVersion.versionNumber} is <strong>{activeVersion.status}</strong> and immutable.
+                    {hasDraftVersion
+                      ? ' Switch to the Draft version above to edit sections, items, particulars, or applicability rules.'
+                      : ' Click "Clone to New Draft" to create an editable next version.'}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+
             {selectedSections.length === 0 ? (
-              <div mix={[emptyStateStyle]}>No sections defined on this template yet. Add a section below.</div>
+              <div mix={[emptyStateStyle]}>No sections defined on this template version yet.</div>
             ) : (
               selectedSections.map((sec) => (
                 <div key={sec.id} mix={[sectionBlockStyle]}>
@@ -275,12 +361,14 @@ export function ReportTemplatesAdminPage(handle: Handle<ReportTemplatesAdminPage
                       <strong>Section {sec.sectionNumber}: {sec.title}</strong>{' '}
                       <span mix={[monoTextStyle]}>({sec.code})</span>
                     </div>
-                    <form method="post" action={routes.admin.reportTemplates.sectionDelete.href()}>
-                      <input type="hidden" name="_csrf" value={csrf} />
-                      <input type="hidden" name="template_code" value={selectedTemplate.code} />
-                      <input type="hidden" name="section_id" value={String(sec.id)} />
-                      <button type="submit" mix={[compactDangerButtonStyle]}>Delete Section</button>
-                    </form>
+                    {isDraftEditable ? (
+                      <form method="post" action={routes.admin.reportTemplates.sectionDelete.href()}>
+                        <input type="hidden" name="_csrf" value={csrf} />
+                        <input type="hidden" name="template_code" value={selectedTemplate.code} />
+                        <input type="hidden" name="section_id" value={String(sec.id)} />
+                        <button type="submit" mix={[compactDangerButtonStyle]}>Delete Section</button>
+                      </form>
+                    ) : null}
                   </div>
 
                   {sec.items.length > 0 ? (
@@ -290,7 +378,7 @@ export function ReportTemplatesAdminPage(handle: Handle<ReportTemplatesAdminPage
                           <tr>
                             <th mix={[tableThStyle]}>#</th>
                             <th mix={[tableThStyle]}>Code</th>
-                            <th mix={[tableThStyle]}>Checklist Content</th>
+                            <th mix={[tableThStyle]}>Checklist Content, Particulars &amp; Applicability Rules</th>
                             <th mix={[tableThStyle]}>Rule Ref</th>
                             <th mix={[tableThStyle]}>Mandatory</th>
                             <th mix={[tableThStyle]}>Actions</th>
@@ -301,16 +389,86 @@ export function ReportTemplatesAdminPage(handle: Handle<ReportTemplatesAdminPage
                             <tr key={it.id} mix={[tableTrStyle]}>
                               <td mix={[tableTdStyle, monoTextStyle]}>{it.itemNumber}</td>
                               <td mix={[tableTdStyle, monoTextStyle]}>{it.code ?? '—'}</td>
-                              <td mix={[tableTdStyle]}>{it.content}</td>
-                              <td mix={[tableTdStyle, monoTextStyle]}>{it.regReference ?? '—'}</td>
-                              <td mix={[tableTdStyle]}>{it.isMandatory ? 'Yes' : 'No'}</td>
                               <td mix={[tableTdStyle]}>
-                                <form method="post" action={routes.admin.reportTemplates.itemDelete.href()}>
-                                  <input type="hidden" name="_csrf" value={csrf} />
-                                  <input type="hidden" name="template_code" value={selectedTemplate.code} />
-                                  <input type="hidden" name="item_id" value={String(it.id)} />
-                                  <button type="submit" mix={[compactDangerButtonStyle]}>Delete</button>
-                                </form>
+                                <div>{it.content}</div>
+                                {(it.particulars ?? []).length > 0 ? (
+                                  <div style={{ marginTop: '0.35rem', display: 'flex', flexWrap: 'wrap', gap: '0.3rem' }}>
+                                    {(it.particulars ?? []).map((pt) => (
+                                      <span key={pt.id} mix={[badgeToneStyles.info]} style={{ fontSize: '0.76rem' }}>
+                                        {pt.attrTitle} ({pt.dataType}{pt.unit ? `, ${pt.unit}` : ''})
+                                        {isDraftEditable ? (
+                                          <form method="post" action={routes.admin.reportTemplates.particularDelete.href()} style={{ display: 'inline', marginLeft: '0.25rem' }}>
+                                            <input type="hidden" name="_csrf" value={csrf} />
+                                            <input type="hidden" name="template_code" value={selectedTemplate.code} />
+                                            {activeVersion ? <input type="hidden" name="version_id" value={activeVersion.id} /> : null}
+                                            <input type="hidden" name="particular_id" value={String(pt.id)} />
+                                            <button type="submit" style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}>×</button>
+                                          </form>
+                                        ) : null}
+                                      </span>
+                                    ))}
+                                  </div>
+                                ) : null}
+                                {(it.conditions ?? []).length > 0 ? (
+                                  <div style={{ marginTop: '0.35rem', display: 'flex', flexWrap: 'wrap', gap: '0.3rem' }}>
+                                    {(it.conditions ?? []).map((cond) => (
+                                      <span key={cond.id} mix={[badgeToneStyles.warn]} style={{ fontSize: '0.76rem' }}>
+                                        Rule G{cond.conditionGroup}: {cond.conditionType} {cond.conditionOperator} {cond.conditionValue}
+                                        {isDraftEditable ? (
+                                          <form method="post" action={routes.admin.reportTemplates.conditionDelete.href()} style={{ display: 'inline', marginLeft: '0.25rem' }}>
+                                            <input type="hidden" name="_csrf" value={csrf} />
+                                            <input type="hidden" name="template_code" value={selectedTemplate.code} />
+                                            {activeVersion ? <input type="hidden" name="version_id" value={activeVersion.id} /> : null}
+                                            <input type="hidden" name="condition_id" value={String(cond.id)} />
+                                            <button type="submit" style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}>×</button>
+                                          </form>
+                                        ) : null}
+                                      </span>
+                                    ))}
+                                  </div>
+                                ) : null}
+                                {isDraftEditable ? (
+                                  <div style={{ marginTop: '0.4rem', display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
+                                    <form method="post" action={routes.admin.reportTemplates.conditionUpsert.href()} mix={[inlineFormStyle]}>
+                                      <input type="hidden" name="_csrf" value={csrf} />
+                                      <input type="hidden" name="template_code" value={selectedTemplate.code} />
+                                      {activeVersion ? <input type="hidden" name="version_id" value={activeVersion.id} /> : null}
+                                      <input type="hidden" name="checklist_item_id" value={String(it.id)} />
+                                      <select name="condition_type" mix={[inputStyle]} style={{ width: 'auto', fontSize: '0.78rem', padding: '0.2rem 0.4rem' }}>
+                                        <option value="flag_code">flag_code</option>
+                                        <option value="vessel_type_iacs">vessel_type_iacs</option>
+                                        <option value="vessel_type_mms">vessel_type_mms</option>
+                                        <option value="notation_code">notation_code</option>
+                                        <option value="gt_gte">gt_gte</option>
+                                        <option value="gt_lt">gt_lt</option>
+                                        <option value="length_gte">length_gte</option>
+                                        <option value="keel_laid_on_or_after">keel_laid_on_or_after</option>
+                                        <option value="space_type">space_type</option>
+                                      </select>
+                                      <input name="condition_value" type="text" required placeholder="e.g. PA or BC" mix={[inputStyle]} style={{ width: '7rem', fontSize: '0.78rem', padding: '0.2rem 0.4rem' }} />
+                                      <button type="submit" mix={[compactSecondaryButtonStyle]}>+ Rule</button>
+                                    </form>
+                                  </div>
+                                ) : null}
+                              </td>
+                              <td mix={[tableTdStyle, monoTextStyle]}>{it.regReference ?? '—'}</td>
+                              <td mix={[tableTdStyle]}>
+                                {it.isMandatory ? 'Yes' : 'No'}
+                                {it.completionStage === 'after_approval' ? (
+                                  <div><span mix={[badgeToneStyles.warn]}>After Approval</span></div>
+                                ) : null}
+                              </td>
+                              <td mix={[tableTdStyle]}>
+                                {isDraftEditable ? (
+                                  <form method="post" action={routes.admin.reportTemplates.itemDelete.href()}>
+                                    <input type="hidden" name="_csrf" value={csrf} />
+                                    <input type="hidden" name="template_code" value={selectedTemplate.code} />
+                                    <input type="hidden" name="item_id" value={String(it.id)} />
+                                    <button type="submit" mix={[compactDangerButtonStyle]}>Delete</button>
+                                  </form>
+                                ) : (
+                                  <span mix={[metaTextStyle]}>Locked</span>
+                                )}
                               </td>
                             </tr>
                           ))}
@@ -321,47 +479,58 @@ export function ReportTemplatesAdminPage(handle: Handle<ReportTemplatesAdminPage
                     <p mix={[metaTextStyle]}>No items in this section yet.</p>
                   )}
 
-                  <form method="post" action={routes.admin.reportTemplates.itemUpsert.href()} mix={[dividerFormStyle]}>
-                    <input type="hidden" name="_csrf" value={csrf} />
-                    <input type="hidden" name="template_code" value={selectedTemplate.code} />
-                    <input type="hidden" name="section_id" value={String(sec.id)} />
-                    <div mix={[formGridStyle]}>
-                      <div>
-                        <label mix={[labelStyle]}>Item # *</label>
-                        <input name="item_number" type="number" min="1" required defaultValue={String(sec.items.length + 1)} mix={[inputStyle]} />
+                  {isDraftEditable ? (
+                    <form method="post" action={routes.admin.reportTemplates.itemUpsert.href()} mix={[dividerFormStyle]}>
+                      <input type="hidden" name="_csrf" value={csrf} />
+                      <input type="hidden" name="template_code" value={selectedTemplate.code} />
+                      <input type="hidden" name="section_id" value={String(sec.id)} />
+                      <div mix={[formGridStyle]}>
+                        <div>
+                          <label mix={[labelStyle]}>Item # *</label>
+                          <input name="item_number" type="number" min="1" required defaultValue={String(sec.items.length + 1)} mix={[inputStyle]} />
+                        </div>
+                        <div>
+                          <label mix={[labelStyle]}>Item Code</label>
+                          <input name="code" type="text" placeholder="HULL-01" mix={[inputStyle]} />
+                        </div>
+                        <div>
+                          <label mix={[labelStyle]}>Content *</label>
+                          <input name="content" type="text" required placeholder="Inspect hatch covers and coamings" mix={[inputStyle]} />
+                        </div>
+                        <div>
+                          <label mix={[labelStyle]}>Required Notation</label>
+                          <select name="required_notation_id" mix={[inputStyle]}>
+                            <option value="">— Any Vessel —</option>
+                            {notations.map((n) => (
+                              <option key={n.id} value={String(n.id)}>{n.notation_code}</option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label mix={[labelStyle]}>Reg Reference</label>
+                          <input name="reg_reference" type="text" placeholder="IACS UR Z7" mix={[inputStyle]} />
+                        </div>
+                        <div>
+                          <label mix={[labelStyle]}>Completion Stage</label>
+                          <select name="completion_stage" mix={[inputStyle]}>
+                            <option value="before_approval">Before Approval</option>
+                            <option value="after_approval">After Approval</option>
+                          </select>
+                        </div>
                       </div>
-                      <div>
-                        <label mix={[labelStyle]}>Item Code</label>
-                        <input name="code" type="text" placeholder="HULL-01" mix={[inputStyle]} />
-                      </div>
-                      <div>
-                        <label mix={[labelStyle]}>Content *</label>
-                        <input name="content" type="text" required placeholder="Inspect hatch covers and coamings" mix={[inputStyle]} />
-                      </div>
-                      <div>
-                        <label mix={[labelStyle]}>Required Notation</label>
-                        <select name="required_notation_id" mix={[inputStyle]}>
-                          <option value="">— Any Vessel —</option>
-                          {notations.map((n) => (
-                            <option key={n.id} value={String(n.id)}>{n.notation_code}</option>
-                          ))}
-                        </select>
-                      </div>
-                      <div>
-                        <label mix={[labelStyle]}>Reg Reference</label>
-                        <input name="reg_reference" type="text" placeholder="IACS UR Z7" mix={[inputStyle]} />
-                      </div>
-                    </div>
-                    <button type="submit" mix={[compactSecondaryButtonStyle]}>Add Item</button>
-                  </form>
+                      <button type="submit" mix={[compactSecondaryButtonStyle]}>Add Item</button>
+                    </form>
+                  ) : null}
                 </div>
               ))
             )}
 
-            <form method="post" action={routes.admin.reportTemplates.sectionUpsert.href()} mix={[dividerFormStyle]}>
-              <input type="hidden" name="_csrf" value={csrf} />
-              <input type="hidden" name="report_template_code" value={selectedTemplate.code} />
-              <h3 mix={[subHeadingStyle]}>Add Section to {selectedTemplate.code}</h3>
+            {isDraftEditable ? (
+              <form method="post" action={routes.admin.reportTemplates.sectionUpsert.href()} mix={[dividerFormStyle]}>
+                <input type="hidden" name="_csrf" value={csrf} />
+                <input type="hidden" name="report_template_code" value={selectedTemplate.code} />
+                {activeVersion ? <input type="hidden" name="template_version_id" value={activeVersion.id} /> : null}
+                <h3 mix={[subHeadingStyle]}>Add Section to {selectedTemplate.code}</h3>
               <div mix={[formGridStyle]}>
                 <div>
                   <label htmlFor="sec-code" mix={[labelStyle]}>Section Code *</label>
@@ -380,8 +549,9 @@ export function ReportTemplatesAdminPage(handle: Handle<ReportTemplatesAdminPage
                   <input id="sec-desc" name="description" type="text" mix={[inputStyle]} />
                 </div>
               </div>
-              <button type="submit" mix={[primaryLinkButtonStyle]}>Add Section</button>
-            </form>
+                <button type="submit" mix={[primaryLinkButtonStyle]}>Add Section</button>
+              </form>
+            ) : null}
           </section>
         ) : (
           <section mix={[panelCardStyle]}>

@@ -588,15 +588,38 @@ export function SurveyLinesPanel(handle: Handle<SurveyLinesPanelProps>) {
   }
 }
 
+export interface PreviousChecklistParticular {
+  itemId: number
+  shipBreakdownNodeId: string | null
+  attrKey: string
+  attrResult: string
+  unit: string | null
+  releasedAt: string | null
+  jobNumber: string | null
+}
+
 export interface ChecklistsPanelProps {
   csrf: string
   reportId: string
   content: JobReportContent
   isEditable: boolean
+  isPostApprovalEditable?: boolean
   selectedNodeFilter: string | null
   nodeFilterHref: (nodeId: string | null) => string
   heading?: string
   returnTo?: string
+  previousParticulars?: PreviousChecklistParticular[]
+  jobDocuments?: Array<{ id: string; title: string; docType?: string | null }>
+}
+
+const RESULT_REQUIRES_REMARK = new Set(['R', 'D', 'PI', 'NA', 'OS'])
+
+function resultBadgeTone(code: string | null) {
+  if (code === 'X' || code === 'R') return badgeToneStyles.success
+  if (code === 'D') return badgeToneStyles.danger
+  if (code === 'PI') return badgeToneStyles.warn
+  if (code === 'NA' || code === 'NS' || code === 'OS') return badgeToneStyles.info
+  return badgeToneStyles.neutral
 }
 
 export function ChecklistsPanel(handle: Handle<ChecklistsPanelProps>) {
@@ -606,10 +629,13 @@ export function ChecklistsPanel(handle: Handle<ChecklistsPanelProps>) {
       reportId,
       content,
       isEditable,
+      isPostApprovalEditable = false,
       selectedNodeFilter,
       nodeFilterHref,
       heading = 'Checklists & Breakdown Verification',
       returnTo,
+      previousParticulars = [],
+      jobDocuments = [],
     } = handle.props
 
     let nodeOptions = Array.from(
@@ -627,11 +653,39 @@ export function ChecklistsPanel(handle: Handle<ChecklistsPanelProps>) {
       ? content.checklistEntries.filter((e) => e.shipBreakdownNodeId === selectedNodeFilter)
       : content.checklistEntries
 
+    let checklistHeadersByLine = new Map(
+      (content.jobChecklists ?? []).map((jc) => [jc.surveyLineId, jc]),
+    )
+
+    let prevMap = new Map<string, PreviousChecklistParticular>()
+    for (let pp of previousParticulars) {
+      prevMap.set(`${pp.itemId}:${pp.shipBreakdownNodeId ?? ''}:${pp.attrKey}`, pp)
+    }
+
+    let entriesByLine = new Map<string, typeof filteredChecklists>()
+    for (let sl of content.surveyLines) {
+      entriesByLine.set(sl.id, [])
+    }
+    for (let ce of filteredChecklists) {
+      let arr = entriesByLine.get(ce.surveyLineId) ?? []
+      arr.push(ce)
+      entriesByLine.set(ce.surveyLineId, arr)
+    }
+
+    let totalApplicable = filteredChecklists.filter((e) => e.isApplicable !== false).length
+    let totalExamined = filteredChecklists.filter(
+      (e) => e.isApplicable !== false && e.result != null && e.result !== 'N' && e.result !== 'PI',
+    ).length
+    let totalDeficient = filteredChecklists.filter((e) => e.result === 'D').length
+
     return (
       <section mix={[panelCardStyle]}>
         <div mix={[sectionHeaderRowStyle]}>
           <h2 mix={[sectionTitleStyle]}>{heading}</h2>
-          <span mix={[countPillStyle]}>{filteredChecklists.length}</span>
+          <div mix={[inlineFormStyle]}>
+            <span mix={[countPillStyle]}>{totalExamined} / {totalApplicable} examined</span>
+            {totalDeficient > 0 ? <span mix={[badgeToneStyles.danger]}>{totalDeficient} deficient</span> : null}
+          </div>
         </div>
 
         {nodeOptions.length > 0 ? (
@@ -654,81 +708,353 @@ export function ChecklistsPanel(handle: Handle<ChecklistsPanelProps>) {
           </div>
         ) : null}
 
-        {isEditable && content.surveyLines.length > 0 && filteredChecklists.length > 0 ? (
-          <div mix={[batchBarStyle]}>
-            <span mix={[metaTextStyle]}>Quick-fill remaining blank checklist entries in current view:</span>
-            <form method="post" action={routes.jobReports.checklistBatch.href({ reportId })} mix={[inlineFormStyle]}>
-              <input type="hidden" name="_csrf" value={csrf} />
-              <input type="hidden" name="survey_line_id" value={content.surveyLines[0].id} />
-              {selectedNodeFilter ? <input type="hidden" name="ship_breakdown_node_id" value={selectedNodeFilter} /> : null}
-              {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
-              <input type="hidden" name="result" value="X" />
-              <button type="submit" mix={[compactSecondaryButtonStyle]}>
-                Mark Unfilled Items Satisfactory (X)
-              </button>
-            </form>
-          </div>
-        ) : null}
-
-        {filteredChecklists.length === 0 ? (
+        {content.surveyLines.length === 0 && filteredChecklists.length === 0 ? (
           <div mix={[emptyStateStyle]}>
-            No checklist entries yet. Use &ldquo;Init Checklists&rdquo; on a Survey Line to generate breakdown-aware items.
+            No survey lines or checklist entries yet. Add a Survey Line in Survey Scope and initialize its checklist.
           </div>
         ) : (
-          <div mix={[tableRegionStyle]}>
-            <table mix={[dataTableStyle]}>
-              <thead mix={[tableHeadStyle]}>
-                <tr>
-                  <th mix={[tableThStyle]}>Section</th>
-                  <th mix={[tableThStyle]}>Item</th>
-                  <th mix={[tableThStyle]}>Breakdown Node</th>
-                  <th mix={[tableThStyle]}>Result</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredChecklists.map((ce) => (
-                  <tr key={ce.id} mix={[tableTrStyle]}>
-                    <td mix={[tableTdStyle]}>
-                      <strong>{ce.sectionCode ?? '—'}</strong>
-                      <div mix={[metaTextStyle]}>{ce.sectionTitle ?? ''}</div>
-                    </td>
-                    <td mix={[tableTdStyle]}>
-                      <div><strong>{ce.itemCode ?? `#${ce.itemId ?? ce.id}`}</strong></div>
-                      <div>{ce.itemContent ?? '—'}</div>
-                    </td>
-                    <td mix={[tableTdStyle]}>
-                      {ce.breakdownNodeCode || ce.breakdownNodeName ? (
-                        <span mix={[badgeToneStyles.info]}>
-                          {ce.breakdownNodeCode} {ce.breakdownNodeName}
-                        </span>
-                      ) : (
-                        '—'
-                      )}
-                    </td>
-                    <td mix={[tableTdStyle]}>
-                      {isEditable ? (
-                        <form method="post" action={routes.jobReports.checklistUpsert.href({ reportId })} mix={[inlineFormStyle]}>
-                          <input type="hidden" name="_csrf" value={csrf} />
-                          <input type="hidden" name="entry_id" value={String(ce.id)} />
-                          <input type="hidden" name="survey_line_id" value={ce.surveyLineId} />
-                          {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
-                          <select name="result" mix={[compactSelectStyle]}>
-                            <option value="">—</option>
-                            {['X', 'D', 'R', 'NA', 'NS', 'OS', 'PI', 'N'].map((code) => (
-                              <option key={code} value={code} selected={ce.result === code}>{code}</option>
-                            ))}
-                          </select>
-                          <button type="submit" mix={[compactSecondaryButtonStyle]}>Save</button>
-                        </form>
-                      ) : (
-                        <span mix={[badgeToneStyles.neutral]}>{ce.result ?? '—'}</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          Array.from(entriesByLine.entries()).map(([lineId, lineEntries]) => {
+            let line = content.surveyLines.find((sl) => sl.id === lineId)
+            let header = checklistHeadersByLine.get(lineId)
+            let lineApplicable = lineEntries.filter((e) => e.isApplicable !== false).length
+            let lineExamined = lineEntries.filter(
+              (e) => e.isApplicable !== false && e.result != null && e.result !== 'N' && e.result !== 'PI',
+            ).length
+
+            return (
+              <div key={lineId} style={{ marginTop: '1rem', paddingTop: '0.75rem', borderTop: '1px solid var(--border)' }}>
+                <div mix={[sectionHeaderRowStyle]}>
+                  <div>
+                    <strong>{line?.description ?? 'Survey Line'}</strong>
+                    {header?.templateCode ? (
+                      <span mix={[badgeToneStyles.info]} style={{ marginLeft: '0.5rem' }}>
+                        {header.templateCode} v{header.templateVersionNumber ?? 1}
+                      </span>
+                    ) : null}
+                    {header?.targetFlagCode ? (
+                      <span mix={[badgeToneStyles.neutral]} style={{ marginLeft: '0.35rem' }}>
+                        Receiving Flag: {header.targetFlagCode}
+                      </span>
+                    ) : null}
+                  </div>
+                  <span mix={[metaTextStyle]}>
+                    {lineExamined} / {lineApplicable} examined
+                  </span>
+                </div>
+
+                {isEditable && lineEntries.length > 0 ? (
+                  <div mix={[batchBarStyle]}>
+                    <span mix={[metaTextStyle]}>Quick-fill remaining unexamined items on this survey line:</span>
+                    <form method="post" action={routes.jobReports.checklistBatch.href({ reportId })} mix={[inlineFormStyle]}>
+                      <input type="hidden" name="_csrf" value={csrf} />
+                      <input type="hidden" name="survey_line_id" value={lineId} />
+                      <input type="hidden" name="only_unexamined" value="true" />
+                      {selectedNodeFilter ? <input type="hidden" name="ship_breakdown_node_id" value={selectedNodeFilter} /> : null}
+                      {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
+                      <input type="hidden" name="result" value="X" />
+                      <button type="submit" mix={[compactSecondaryButtonStyle]}>
+                        Mark Remaining Satisfactory (X)
+                      </button>
+                    </form>
+                  </div>
+                ) : null}
+
+                {lineEntries.length === 0 ? (
+                  <div mix={[emptyStateStyle]}>
+                    No checklist items on this survey line yet. Initialize from a published template in Survey Scope or add an ad-hoc item below.
+                  </div>
+                ) : (
+                  <div mix={[tableRegionStyle]}>
+                    <table mix={[dataTableStyle]}>
+                      <thead mix={[tableHeadStyle]}>
+                        <tr>
+                          <th mix={[tableThStyle]}>Section</th>
+                          <th mix={[tableThStyle]}>Item &amp; Particulars</th>
+                          <th mix={[tableThStyle]}>Node / Evidence</th>
+                          <th mix={[tableThStyle]}>Result &amp; Remarks</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {lineEntries.map((ce) => {
+                          let applicable = ce.isApplicable !== false
+                          let needsRemark = Boolean(ce.result && RESULT_REQUIRES_REMARK.has(ce.result) && !ce.remark && !ce.notApplicableReason)
+                          let needsFinding = ce.result === 'D' && !ce.findingLineId
+
+                          return (
+                            <tr key={ce.id} mix={[tableTrStyle]} style={applicable ? undefined : { opacity: 0.65 }}>
+                              <td mix={[tableTdStyle]}>
+                                <strong>{ce.sectionCode ?? '—'}</strong>
+                                <div mix={[metaTextStyle]}>{ce.sectionTitle ?? ''}</div>
+                                {ce.isAdHoc ? <span mix={[badgeToneStyles.info]}>Ad-Hoc</span> : null}
+                                {ce.completionStage === 'after_approval' ? <span mix={[badgeToneStyles.warn]}>After Approval</span> : null}
+                                {!applicable ? <span mix={[badgeToneStyles.neutral]}>Not Applicable</span> : null}
+                              </td>
+                              <td mix={[tableTdStyle]}>
+                                <div>
+                                  <strong>{ce.itemCode ?? (ce.isAdHoc ? 'AD-HOC' : `#${ce.itemId ?? ce.id}`)}</strong>
+                                  {ce.regReference ? (
+                                    <span mix={[metaTextStyle]} style={{ marginLeft: '0.4rem' }}>[{ce.regReference}]</span>
+                                  ) : null}
+                                </div>
+                                <div>{ce.itemContent ?? '—'}</div>
+                                {!applicable && ce.applicableReason ? (
+                                  <div mix={[metaTextStyle]}>{ce.applicableReason}</div>
+                                ) : null}
+                                {ce.completedAt || ce.carriedFromJobId ? (
+                                  <div mix={[metaTextStyle]} style={{ marginTop: '0.2rem' }}>
+                                    {ce.completedByName ? `Completed by ${ce.completedByName}` : 'Completed'}
+                                    {ce.completedAt ? ` on ${String(ce.completedAt).slice(0, 10)}` : ''}
+                                    {ce.carriedFromJobId
+                                      ? ` · Carried from ${ce.carriedFromJobNumber ?? 'prior job'}${ce.carriedFromLocation ? ` (${ce.carriedFromLocation})` : ''}${ce.carriedFromOfficeName ? ` · ${ce.carriedFromOfficeName}` : ''}`
+                                      : ''}
+                                  </div>
+                                ) : null}
+
+                                {ce.particulars.length > 0 ? (
+                                  <div style={{ marginTop: '0.5rem', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                                    {ce.particulars.map((part) => {
+                                      let prev = ce.itemId
+                                        ? prevMap.get(`${ce.itemId}:${ce.shipBreakdownNodeId ?? ''}:${part.attrKey}`)
+                                        : undefined
+                                      let numVal = part.attrResult != null && part.attrResult !== '' ? Number(part.attrResult) : NaN
+                                      let outOfRange =
+                                        !Number.isNaN(numVal) &&
+                                        ((part.minValue != null && numVal < part.minValue) ||
+                                          (part.maxValue != null && numVal > part.maxValue))
+
+                                      return (
+                                        <div key={part.id ?? part.attrKey} style={{ fontSize: '0.82rem' }}>
+                                          <div mix={[metaTextStyle]}>
+                                            <strong>{part.attrTitle}</strong>
+                                            {part.isRequired ? ' *' : ''}
+                                            {part.unit ? ` (${part.unit})` : ''}
+                                            {prev ? ` · Prev: ${prev.attrResult}${prev.unit ? ` ${prev.unit}` : ''}` : ''}
+                                            {outOfRange ? ' · ⚠ Out of normal range' : ''}
+                                          </div>
+                                          {isEditable && part.id ? (
+                                            <form
+                                              method="post"
+                                              action={routes.jobReports.particularUpdate.href({ reportId })}
+                                              mix={[inlineFormStyle]}
+                                            >
+                                              <input type="hidden" name="_csrf" value={csrf} />
+                                              <input type="hidden" name="particular_id" value={String(part.id)} />
+                                              {part.rowVersion != null ? (
+                                                <input type="hidden" name="expected_row_version" value={String(part.rowVersion)} />
+                                              ) : null}
+                                              {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
+                                              {part.dataType === 'selection' && Array.isArray(part.selectionOptions) ? (
+                                                <select name="attr_result" mix={[compactSelectStyle]}>
+                                                  <option value="">—</option>
+                                                  {part.selectionOptions.map((opt) => (
+                                                    <option key={String(opt)} value={String(opt)} selected={part.attrResult === String(opt)}>
+                                                      {String(opt)}
+                                                    </option>
+                                                  ))}
+                                                </select>
+                                              ) : (
+                                                part.dataType === 'date' ? (
+                                                  <input
+                                                    type="date"
+                                                    name="attr_result"
+                                                    defaultValue={part.attrResult ?? ''}
+                                                    mix={[inputStyle]}
+                                                    style={{ maxWidth: '10rem', padding: '0.2rem 0.4rem' }}
+                                                  />
+                                                ) : part.dataType === 'integer' || part.dataType === 'decimal' ? (
+                                                  <input
+                                                    type="number"
+                                                    step={part.dataType === 'decimal' ? 'any' : '1'}
+                                                    name="attr_result"
+                                                    defaultValue={part.attrResult ?? ''}
+                                                    placeholder={part.unit ? `Value (${part.unit})` : 'Enter number'}
+                                                    mix={[inputStyle]}
+                                                    style={{ maxWidth: '10rem', padding: '0.2rem 0.4rem' }}
+                                                  />
+                                                ) : (
+                                                  <input
+                                                    type="text"
+                                                    name="attr_result"
+                                                    defaultValue={part.attrResult ?? ''}
+                                                    placeholder={part.unit ? `Value (${part.unit})` : 'Enter value'}
+                                                    mix={[inputStyle]}
+                                                    style={{ maxWidth: '10rem', padding: '0.2rem 0.4rem' }}
+                                                  />
+                                                )
+                                              )}
+                                              <button type="submit" mix={[compactSecondaryButtonStyle]}>Save</button>
+                                            </form>
+                                          ) : (
+                                            <span>{part.attrResult ?? '—'}{part.unit ? ` ${part.unit}` : ''}</span>
+                                          )}
+                                        </div>
+                                      )
+                                    })}
+                                  </div>
+                                ) : null}
+                              </td>
+                              <td mix={[tableTdStyle]}>
+                                {ce.breakdownNodeCode || ce.breakdownNodeName ? (
+                                  <span mix={[badgeToneStyles.info]}>
+                                    {ce.breakdownNodeCode} {ce.breakdownNodeName}
+                                  </span>
+                                ) : (
+                                  <span mix={[metaTextStyle]}>—</span>
+                                )}
+                                {(ce.evidence ?? []).length > 0 ? (
+                                  <div style={{ marginTop: '0.35rem', display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
+                                    {(ce.evidence ?? []).map((ev) => (
+                                      <div key={ev.id} mix={[inlineFormStyle]} style={{ fontSize: '0.78rem' }}>
+                                        <span mix={[badgeToneStyles.neutral]}>{ev.caption ?? ev.title ?? 'Evidence'}</span>
+                                        {isEditable ? (
+                                          <form method="post" action={routes.jobReports.checklistEvidenceRemove.href({ reportId })}>
+                                            <input type="hidden" name="_csrf" value={csrf} />
+                                            <input type="hidden" name="evidence_id" value={ev.id} />
+                                            {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
+                                            <button type="submit" mix={[compactSecondaryButtonStyle]}>×</button>
+                                          </form>
+                                        ) : null}
+                                      </div>
+                                    ))}
+                                  </div>
+                                ) : null}
+                                {isEditable && jobDocuments.length > 0 ? (
+                                  <form
+                                    method="post"
+                                    action={routes.jobReports.checklistEvidenceAttach.href({ reportId })}
+                                    mix={[inlineFormStyle]}
+                                    style={{ marginTop: '0.35rem' }}
+                                  >
+                                    <input type="hidden" name="_csrf" value={csrf} />
+                                    <input type="hidden" name="entry_id" value={String(ce.id)} />
+                                    {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
+                                    <select name="document_id" mix={[compactSelectStyle]} style={{ maxWidth: '9rem' }}>
+                                      <option value="">+ Attach doc</option>
+                                      {jobDocuments.map((doc) => (
+                                        <option key={doc.id} value={doc.id}>{doc.title}</option>
+                                      ))}
+                                    </select>
+                                    <button type="submit" mix={[compactSecondaryButtonStyle]}>Link</button>
+                                  </form>
+                                ) : null}
+                              </td>
+                              <td mix={[tableTdStyle]}>
+                                {isEditable ? (
+                                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                                    <form method="post" action={routes.jobReports.checklistUpsert.href({ reportId })} mix={[stackedFormStyle]}>
+                                      <input type="hidden" name="_csrf" value={csrf} />
+                                      <input type="hidden" name="entry_id" value={String(ce.id)} />
+                                      <input type="hidden" name="survey_line_id" value={ce.surveyLineId} />
+                                      {ce.rowVersion != null ? (
+                                        <input type="hidden" name="expected_row_version" value={String(ce.rowVersion)} />
+                                      ) : null}
+                                      {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
+                                      <div mix={[inlineFormStyle]}>
+                                        <select name="result" mix={[compactSelectStyle]}>
+                                          <option value="">—</option>
+                                          {['X', 'R', 'D', 'NA', 'NS', 'OS', 'PI', 'N'].map((code) => (
+                                            <option key={code} value={code} selected={ce.result === code}>{code}</option>
+                                          ))}
+                                        </select>
+                                        <button type="submit" mix={[compactSecondaryButtonStyle]}>Save</button>
+                                      </div>
+                                      <input
+                                        type="text"
+                                        name="remark"
+                                        defaultValue={ce.remark ?? ce.notApplicableReason ?? ''}
+                                        placeholder={needsRemark ? 'Remark / N/A reason required *' : 'Remark or N/A reason'}
+                                        mix={[inputStyle]}
+                                        style={{ fontSize: '0.8rem', padding: '0.25rem 0.45rem' }}
+                                      />
+                                    </form>
+                                    {ce.findingLineId ? (
+                                      <span mix={[badgeToneStyles.warn]}>Finding Linked</span>
+                                    ) : needsFinding ? (
+                                      <form method="post" action={routes.jobReports.checklistCreateFinding.href({ reportId })}>
+                                        <input type="hidden" name="_csrf" value={csrf} />
+                                        <input type="hidden" name="entry_id" value={String(ce.id)} />
+                                        {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
+                                        <button type="submit" mix={[compactSecondaryButtonStyle]}>
+                                          + Raise Finding / Condition
+                                        </button>
+                                      </form>
+                                    ) : null}
+                                  </div>
+                                ) : isPostApprovalEditable && ce.completionStage === 'after_approval' ? (
+                                  <form method="post" action={routes.jobReports.checklistPostApprovalUpdate.href({ reportId })} mix={[stackedFormStyle]}>
+                                    <input type="hidden" name="_csrf" value={csrf} />
+                                    <input type="hidden" name="entry_id" value={String(ce.id)} />
+                                    {ce.rowVersion != null ? (
+                                      <input type="hidden" name="expected_row_version" value={String(ce.rowVersion)} />
+                                    ) : null}
+                                    {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
+                                    <div mix={[inlineFormStyle]}>
+                                      <select name="result" mix={[compactSelectStyle]}>
+                                        <option value="">—</option>
+                                        {['X', 'R', 'D', 'NA', 'NS', 'OS', 'PI', 'N'].map((code) => (
+                                          <option key={code} value={code} selected={ce.result === code}>{code}</option>
+                                        ))}
+                                      </select>
+                                      <button type="submit" mix={[compactSecondaryButtonStyle]}>Save Post-Approval</button>
+                                    </div>
+                                    <input
+                                      type="text"
+                                      name="remark"
+                                      defaultValue={ce.remark ?? ce.notApplicableReason ?? ''}
+                                      placeholder="Post-approval remark"
+                                      mix={[inputStyle]}
+                                      style={{ fontSize: '0.8rem', padding: '0.25rem 0.45rem' }}
+                                    />
+                                  </form>
+                                ) : (
+                                  <div>
+                                    <span mix={[resultBadgeTone(ce.result)]}>{ce.result ?? '—'}</span>
+                                    {ce.remark || ce.notApplicableReason ? (
+                                      <div mix={[metaTextStyle]}>{ce.remark ?? ce.notApplicableReason}</div>
+                                    ) : null}
+                                    {ce.findingLineId ? <span mix={[badgeToneStyles.warn]}>Finding Linked</span> : null}
+                                  </div>
+                                )}
+                              </td>
+                            </tr>
+                          )
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                {isEditable ? (
+                  <form
+                    method="post"
+                    action={routes.jobReports.checklistAdHocAdd.href({ reportId })}
+                    mix={[inlineFormStyle]}
+                    style={{ marginTop: '0.6rem' }}
+                  >
+                    <input type="hidden" name="_csrf" value={csrf} />
+                    <input type="hidden" name="survey_line_id" value={lineId} />
+                    {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
+                    <input
+                      type="text"
+                      name="item_content"
+                      required
+                      placeholder="Add occasional / ad-hoc inspection item…"
+                      mix={[inputStyle]}
+                      style={{ flex: 1, minWidth: '14rem' }}
+                    />
+                    <input
+                      type="text"
+                      name="reg_reference"
+                      placeholder="Ref. (optional)"
+                      mix={[inputStyle]}
+                      style={{ maxWidth: '9rem' }}
+                    />
+                    <button type="submit" mix={[compactSecondaryButtonStyle]}>+ Add Ad-Hoc Item</button>
+                  </form>
+                ) : null}
+              </div>
+            )
+          })
         )}
       </section>
     )

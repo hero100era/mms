@@ -1577,12 +1577,16 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
             reportId={reportDetail.report.id}
             content={reportContent}
             isEditable={isReportEditable}
+            isPostApprovalEditable={reportDetail.report.status === 'approved' || reportDetail.report.status === 'released'}
             selectedNodeFilter={selectedNodeFilter}
             nodeFilterHref={(nodeId) =>
               nodeId ? `${baseHref}?section=checklists&node=${nodeId}` : `${baseHref}?section=checklists`
             }
             heading={stream.sectionLabels.checklists}
             returnTo={sectionHref('checklists')}
+            jobDocuments={versions
+              .filter((v) => v.scan_status === 'clean')
+              .map((v) => ({ id: v.document_id, title: v.file_name }))}
           />
         ) : null}
 

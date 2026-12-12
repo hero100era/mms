@@ -8,6 +8,7 @@ import { safeActionError } from '../../errors.ts'
 import { optionalText, requireText, ValidationError } from '../../validation.ts'
 import {
   ReportTemplatesAdminPage,
+  type ChecklistTemplateVersionSummary,
   type ReportTemplateSectionItem,
 } from './pages/index.tsx'
 
@@ -22,9 +23,19 @@ function parseIntOrNull(raw: FormDataEntryValue | null): number | null {
   return n
 }
 
-function adminRedirect(params: { template?: string | null; message?: string; error?: string }) {
+function parseNumOrNull(raw: FormDataEntryValue | null): number | null {
+  if (typeof raw !== 'string') return null
+  let trimmed = raw.trim()
+  if (!trimmed) return null
+  let n = Number(trimmed)
+  if (!Number.isFinite(n)) throw new ValidationError({ value: `Invalid number: ${trimmed}` })
+  return n
+}
+
+function adminRedirect(params: { template?: string | null; version?: string | null; message?: string; error?: string }) {
   let qs = new URLSearchParams()
   if (params.template) qs.set('template', params.template)
+  if (params.version) qs.set('version', params.version)
   if (params.message) qs.set('message', params.message)
   if (params.error) qs.set('error', params.error)
   let suffix = qs.toString() ? `?${qs.toString()}` : ''
@@ -38,24 +49,63 @@ export default createController(routes.admin.reportTemplates, {
       let client = getPgrst(context)
       let url = context.url ?? new URL(context.request.url)
       let selectedCode = url.searchParams.get('template')
+      let selectedVersionId = url.searchParams.get('version')
       let message = url.searchParams.get('message') ?? undefined
       let error = url.searchParams.get('error') ?? undefined
+      let loadErrors: string[] = []
 
       let [templates, workflowTypes, surveyCatalog, notations] = await Promise.all([
-        client.select('report_templates', { order: 'code.asc' }).catch(() => []),
-        client.select('report_workflow_types', { order: 'code.asc' }).catch(() => []),
-        client.select('survey_audit_catalog', { order: 'code.asc' }).catch(() => []),
-        client.select('class_notations', { order: 'notation_code.asc' }).catch(() => []),
+        client.select('report_templates', { order: 'code.asc' }).catch((err: unknown) => {
+          loadErrors.push(safeActionError(err, 'Failed to load report templates'))
+          return []
+        }),
+        client.select('report_workflow_types', { order: 'code.asc' }).catch((err: unknown) => {
+          loadErrors.push(safeActionError(err, 'Failed to load workflow types'))
+          return []
+        }),
+        client.select('survey_audit_catalog', { order: 'code.asc' }).catch((err: unknown) => {
+          loadErrors.push(safeActionError(err, 'Failed to load survey catalog'))
+          return []
+        }),
+        client.select('class_notations', { order: 'notation_code.asc' }).catch((err: unknown) => {
+          loadErrors.push(safeActionError(err, 'Failed to load class notations'))
+          return []
+        }),
       ])
 
       let targetCode = selectedCode ?? templates[0]?.code ?? null
       let selectedSections: ReportTemplateSectionItem[] = []
+      let templateVersions: ChecklistTemplateVersionSummary[] = []
+      let activeVersion: ChecklistTemplateVersionSummary | null = null
       if (targetCode) {
-        let detail = (await client
-          .rpc('report_template_detail', { p_code: targetCode })
-          .catch(() => null)) as { sections?: ReportTemplateSectionItem[] } | null
-        selectedSections = detail?.sections ?? []
+        try {
+          let detail = (await client.rpc('report_template_detail', {
+            p_code: targetCode,
+            p_version_id: selectedVersionId || null,
+          })) as {
+            versions?: ChecklistTemplateVersionSummary[]
+            activeVersion?: Record<string, unknown> | null
+            sections?: ReportTemplateSectionItem[]
+          } | null
+          templateVersions = detail?.versions ?? []
+          selectedSections = detail?.sections ?? []
+          if (detail?.activeVersion && typeof detail.activeVersion.id === 'string') {
+            activeVersion =
+              templateVersions.find((v) => v.id === detail.activeVersion!.id) ?? {
+                id: String(detail.activeVersion.id),
+                versionNumber: Number(detail.activeVersion.version_number ?? 1),
+                status: String(detail.activeVersion.status ?? 'draft') as ChecklistTemplateVersionSummary['status'],
+                effectiveFrom: (detail.activeVersion.effective_from as string | null) ?? null,
+                changeSummary: (detail.activeVersion.change_summary as string | null) ?? null,
+                publishedAt: (detail.activeVersion.published_at as string | null) ?? null,
+              }
+          }
+        } catch (err: unknown) {
+          loadErrors.push(safeActionError(err, `Failed to load details for ${targetCode}`))
+        }
       }
+
+      let combinedError = [error, ...loadErrors].filter(Boolean).join(' · ') || undefined
 
       return render(
         context,
@@ -64,12 +114,14 @@ export default createController(routes.admin.reportTemplates, {
           role={auth.activeRole}
           templates={templates}
           selectedTemplateCode={targetCode}
+          templateVersions={templateVersions}
+          activeVersion={activeVersion}
           selectedSections={selectedSections}
           workflowTypes={workflowTypes}
           surveyCatalog={surveyCatalog}
           notations={notations}
           message={message}
-          error={error}
+          error={combinedError}
         />,
       )
     },
@@ -125,11 +177,63 @@ export default createController(routes.admin.reportTemplates, {
       }
     },
 
+    async versionClone(context) {
+      requireRole(context, REPORT_TEMPLATE_ADMIN_ROLES)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+      let templateCode = optionalText(form, 'template_code')
+      try {
+        let sourceVersionId = requireText(form, 'source_version_id')
+        let newVersionId = await client.rpc('checklist_template_version_clone', {
+          p_source_version_id: sourceVersionId,
+          p_change_summary: optionalText(form, 'change_summary'),
+        })
+        return adminRedirect({ template: templateCode, version: newVersionId, message: 'Cloned template into new draft version' })
+      } catch (err: unknown) {
+        return adminRedirect({ template: templateCode, error: safeActionError(err, 'Failed to clone template version') })
+      }
+    },
+
+    async versionPublish(context) {
+      requireRole(context, REPORT_TEMPLATE_ADMIN_ROLES)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+      let templateCode = optionalText(form, 'template_code')
+      let versionId = optionalText(form, 'version_id')
+      try {
+        let targetVersionId = requireText(form, 'version_id')
+        await client.rpc('checklist_template_version_publish', {
+          p_version_id: targetVersionId,
+          p_effective_from: optionalText(form, 'effective_from'),
+          p_change_summary: optionalText(form, 'change_summary'),
+        })
+        return adminRedirect({ template: templateCode, version: targetVersionId, message: 'Published checklist template version' })
+      } catch (err: unknown) {
+        return adminRedirect({ template: templateCode, version: versionId, error: safeActionError(err, 'Failed to publish template version') })
+      }
+    },
+
+    async versionRetire(context) {
+      requireRole(context, REPORT_TEMPLATE_ADMIN_ROLES)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+      let templateCode = optionalText(form, 'template_code')
+      let versionId = optionalText(form, 'version_id')
+      try {
+        let targetVersionId = requireText(form, 'version_id')
+        await client.rpc('checklist_template_version_retire', { p_version_id: targetVersionId })
+        return adminRedirect({ template: templateCode, version: targetVersionId, message: 'Retired checklist template version' })
+      } catch (err: unknown) {
+        return adminRedirect({ template: templateCode, version: versionId, error: safeActionError(err, 'Failed to retire template version') })
+      }
+    },
+
     async sectionUpsert(context) {
       requireRole(context, REPORT_TEMPLATE_ADMIN_ROLES)
       let form = (await context.get(FormData)) as FormData
       let client = getPgrst(context)
       let templateCode = optionalText(form, 'report_template_code')
+      let versionId = optionalText(form, 'template_version_id')
       try {
         let rtCode = requireText(form, 'report_template_code')
         let code = requireText(form, 'code')
@@ -142,10 +246,104 @@ export default createController(routes.admin.reportTemplates, {
           p_title: title,
           p_description: optionalText(form, 'description'),
           p_section_id: parseIntOrNull(form.get('section_id')),
+          p_template_version_id: versionId,
+          p_sort_order: parseIntOrNull(form.get('sort_order')) ?? 0,
         })
-        return adminRedirect({ template: rtCode, message: `Saved section ${code}` })
+        return adminRedirect({ template: rtCode, version: versionId, message: `Saved section ${code}` })
       } catch (err: unknown) {
-        return adminRedirect({ template: templateCode, error: safeActionError(err, 'Failed to save section') })
+        return adminRedirect({ template: templateCode, version: versionId, error: safeActionError(err, 'Failed to save section') })
+      }
+    },
+
+    async particularUpsert(context) {
+      requireRole(context, REPORT_TEMPLATE_ADMIN_ROLES)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+      let templateCode = optionalText(form, 'template_code')
+      let versionId = optionalText(form, 'version_id')
+      try {
+        let itemId = parseIntOrNull(form.get('checklist_item_id'))
+        let attrKey = requireText(form, 'attr_key')
+        let attrTitle = requireText(form, 'attr_title')
+        if (!itemId) throw new ValidationError({ checklist_item_id: 'checklist_item_id is required' })
+        let rawOpts = optionalText(form, 'selection_options')
+        let selectionOptions = rawOpts
+          ? rawOpts.split(',').map((v) => v.trim()).filter(Boolean)
+          : null
+        await client.rpc('checklist_item_particular_upsert', {
+          p_checklist_item_id: itemId,
+          p_attr_key: attrKey,
+          p_attr_title: attrTitle,
+          p_data_type: optionalText(form, 'data_type') ?? 'text',
+          p_unit: optionalText(form, 'unit'),
+          p_default_value: optionalText(form, 'default_value'),
+          p_selection_options: selectionOptions,
+          p_min_value: parseNumOrNull(form.get('min_value')),
+          p_max_value: parseNumOrNull(form.get('max_value')),
+          p_is_required: optionalText(form, 'is_required') !== 'false',
+          p_sort_order: parseIntOrNull(form.get('sort_order')) ?? 10,
+          p_particular_id: parseIntOrNull(form.get('particular_id')),
+        })
+        return adminRedirect({ template: templateCode, version: versionId, message: `Saved particular ${attrKey}` })
+      } catch (err: unknown) {
+        return adminRedirect({ template: templateCode, version: versionId, error: safeActionError(err, 'Failed to save particular') })
+      }
+    },
+
+    async particularDelete(context) {
+      requireRole(context, REPORT_TEMPLATE_ADMIN_ROLES)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+      let templateCode = optionalText(form, 'template_code')
+      let versionId = optionalText(form, 'version_id')
+      try {
+        let particularId = parseIntOrNull(form.get('particular_id'))
+        if (!particularId) throw new ValidationError({ particular_id: 'particular_id is required' })
+        await client.rpc('checklist_item_particular_delete', { p_particular_id: particularId })
+        return adminRedirect({ template: templateCode, version: versionId, message: 'Deleted particular' })
+      } catch (err: unknown) {
+        return adminRedirect({ template: templateCode, version: versionId, error: safeActionError(err, 'Failed to delete particular') })
+      }
+    },
+
+    async conditionUpsert(context) {
+      requireRole(context, REPORT_TEMPLATE_ADMIN_ROLES)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+      let templateCode = optionalText(form, 'template_code')
+      let versionId = optionalText(form, 'version_id')
+      try {
+        let itemId = parseIntOrNull(form.get('checklist_item_id'))
+        let condType = requireText(form, 'condition_type')
+        let condVal = requireText(form, 'condition_value')
+        if (!itemId) throw new ValidationError({ checklist_item_id: 'checklist_item_id is required' })
+        await client.rpc('checklist_item_condition_upsert', {
+          p_checklist_item_id: itemId,
+          p_condition_type: condType,
+          p_condition_value: condVal,
+          p_condition_operator: optionalText(form, 'condition_operator') ?? 'eq',
+          p_condition_group: parseIntOrNull(form.get('condition_group')) ?? 1,
+          p_condition_id: parseIntOrNull(form.get('condition_id')),
+        })
+        return adminRedirect({ template: templateCode, version: versionId, message: `Added applicability rule (${condType})` })
+      } catch (err: unknown) {
+        return adminRedirect({ template: templateCode, version: versionId, error: safeActionError(err, 'Failed to save applicability rule') })
+      }
+    },
+
+    async conditionDelete(context) {
+      requireRole(context, REPORT_TEMPLATE_ADMIN_ROLES)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+      let templateCode = optionalText(form, 'template_code')
+      let versionId = optionalText(form, 'version_id')
+      try {
+        let conditionId = parseIntOrNull(form.get('condition_id'))
+        if (!conditionId) throw new ValidationError({ condition_id: 'condition_id is required' })
+        await client.rpc('checklist_item_condition_delete', { p_condition_id: conditionId })
+        return adminRedirect({ template: templateCode, version: versionId, message: 'Deleted applicability rule' })
+      } catch (err: unknown) {
+        return adminRedirect({ template: templateCode, version: versionId, error: safeActionError(err, 'Failed to delete applicability rule') })
       }
     },
 
@@ -188,6 +386,7 @@ export default createController(routes.admin.reportTemplates, {
           p_is_mandatory: optionalText(form, 'is_mandatory') !== 'false',
           p_sort_order: parseIntOrNull(form.get('sort_order')) ?? itemNumber * 10,
           p_item_id: parseIntOrNull(form.get('item_id')),
+          p_completion_stage: optionalText(form, 'completion_stage') ?? 'before_approval',
         })
         return adminRedirect({ template: templateCode, message: 'Saved checklist item' })
       } catch (err: unknown) {

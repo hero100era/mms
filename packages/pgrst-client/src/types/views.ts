@@ -1374,6 +1374,7 @@ export interface ApiViews {
   report_workflow_types: ReportWorkflowTypeRow
   report_amendment_reasons: ReportAmendmentReasonRow
   report_templates: ReportTemplateRow
+  checklist_results: ChecklistResultRow
 }
 
 export interface PracticalTrainingLogRow {
@@ -2025,7 +2026,9 @@ export interface ReportAmendmentReasonRow {
 export interface ReportTemplateRow {
   code: string
   survey_catalog_id: number
+  survey_catalog_code?: string | null
   survey_catalog_name: string | null
+  survey_catalog_is_periodical?: boolean | null
   workflow_type_code: string | null
   name: string
   version: string
@@ -2038,7 +2041,21 @@ export interface ReportTemplateRow {
   row_version: number
   created_at: string
   updated_at: string
+  published_version_id?: string | null
+  published_version_number?: number | null
+  draft_version_id?: string | null
+  draft_version_number?: number | null
   section_count: number
+}
+
+export interface ChecklistResultRow {
+  code: string
+  description: string
+  outcome: 'satisfactory' | 'deficient' | 'not_applicable' | 'not_examined'
+  requires_remark: boolean
+  requires_finding: boolean
+  credits_breakdown_item: boolean
+  sort_order: number
 }
 
 export interface JobReportWorklistRow {

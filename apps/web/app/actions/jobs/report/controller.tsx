@@ -271,6 +271,8 @@ export default createController(routes.jobReports, {
         await client.rpc('job_survey_line_initialize', {
           p_survey_line_id: surveyLineId,
           p_report_template_code: optionalText(form, 'report_template_code'),
+          p_template_version_id: parseUuidOrNull(optionalText(form, 'template_version_id')),
+          p_target_flag_code: optionalText(form, 'target_flag_code'),
         })
         return redirect(safeReturnTo(optionalText(form, 'return_to'), `${routes.jobReports.detail.href({ reportId })}?tab=checklists`))
       } catch (error: unknown) {
@@ -299,6 +301,10 @@ export default createController(routes.jobReports, {
           p_ship_breakdown_node_id: parseUuidOrNull(optionalText(form, 'ship_breakdown_node_id')),
           p_result: optionalText(form, 'result'),
           p_metadata: null,
+          p_remark: optionalText(form, 'remark'),
+          p_not_applicable_reason: optionalText(form, 'not_applicable_reason'),
+          p_finding_line_id: parseUuidOrNull(optionalText(form, 'finding_line_id')),
+          p_expected_row_version: parseOptionalInt(optionalText(form, 'expected_row_version')),
         })
         return redirect(safeReturnTo(optionalText(form, 'return_to'), `${routes.jobReports.detail.href({ reportId })}?tab=checklists`))
       } catch (error: unknown) {
@@ -326,6 +332,9 @@ export default createController(routes.jobReports, {
           p_result: result,
           p_section_id: parseOptionalInt(optionalText(form, 'section_id')),
           p_ship_breakdown_node_id: parseUuidOrNull(optionalText(form, 'ship_breakdown_node_id')),
+          p_section_code: optionalText(form, 'section_code'),
+          p_only_unexamined: optionalText(form, 'only_unexamined') === 'true',
+          p_not_applicable_reason: optionalText(form, 'not_applicable_reason'),
         })
         return redirect(safeReturnTo(optionalText(form, 'return_to'), `${routes.jobReports.detail.href({ reportId })}?tab=checklists`))
       } catch (error: unknown) {
@@ -346,10 +355,127 @@ export default createController(routes.jobReports, {
         await client.rpc('job_report_checklist_particular_update', {
           p_particular_id: particularId,
           p_attr_result: optionalText(form, 'attr_result'),
+          p_expected_row_version: parseOptionalInt(optionalText(form, 'expected_row_version')),
         })
         return redirect(safeReturnTo(optionalText(form, 'return_to'), `${routes.jobReports.detail.href({ reportId })}?tab=checklists`))
       } catch (error: unknown) {
         return reportErrorResponse(context, error, 'Failed to update checklist particular')
+      }
+    },
+
+    async checklistAdHocAdd(context) {
+      requireRole(context, REPORT_WRITE_ROLES)
+      let reportId = parseUuidOrNull(context.params.reportId)
+      if (!reportId) throw notFoundResponse(context)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let jobId = await loadJobIdForReport(client, reportId)
+        if (!jobId) return notFoundResponse(context, 'Report not found')
+        let surveyLineId = parseUuidOrNull(optionalText(form, 'survey_line_id'))
+        if (!surveyLineId) throw new ValidationError({ survey_line_id: 'survey_line_id is required' })
+        let itemContent = ensureText(form.get('item_content'), 'item_content')
+        await client.rpc('job_checklist_add_ad_hoc_entry', {
+          p_job_id: jobId,
+          p_survey_line_id: surveyLineId,
+          p_item_content: itemContent,
+          p_reg_reference: optionalText(form, 'reg_reference'),
+          p_ship_breakdown_node_id: parseUuidOrNull(optionalText(form, 'ship_breakdown_node_id')),
+          p_is_mandatory: optionalText(form, 'is_mandatory') !== 'false',
+          p_section_title: optionalText(form, 'section_title') ?? 'Additional / Ad-Hoc Items',
+        })
+        return redirect(safeReturnTo(optionalText(form, 'return_to'), `${routes.jobReports.detail.href({ reportId })}?tab=checklists`))
+      } catch (error: unknown) {
+        return reportErrorResponse(context, error, 'Failed to add ad-hoc checklist item')
+      }
+    },
+
+    async checklistCreateFinding(context) {
+      requireRole(context, REPORT_WRITE_ROLES)
+      let reportId = parseUuidOrNull(context.params.reportId)
+      if (!reportId) throw notFoundResponse(context)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let entryId = parseOptionalInt(optionalText(form, 'entry_id'))
+        if (!entryId) throw new ValidationError({ entry_id: 'entry_id is required' })
+        await client.rpc('job_checklist_entry_create_finding', {
+          p_entry_id: entryId,
+          p_finding_type: optionalText(form, 'finding_type') ?? 'C',
+          p_subject: optionalText(form, 'subject'),
+          p_body: optionalText(form, 'body'),
+          p_due_date: optionalText(form, 'due_date'),
+          p_severity: optionalText(form, 'severity'),
+          p_is_private: optionalText(form, 'is_private') === 'true',
+        })
+        return redirect(safeReturnTo(optionalText(form, 'return_to'), `${routes.jobReports.detail.href({ reportId })}?tab=checklists`))
+      } catch (error: unknown) {
+        return reportErrorResponse(context, error, 'Failed to create finding from checklist item')
+      }
+    },
+
+    async checklistEvidenceAttach(context) {
+      requireRole(context, REPORT_WRITE_ROLES)
+      let reportId = parseUuidOrNull(context.params.reportId)
+      if (!reportId) throw notFoundResponse(context)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let entryId = parseOptionalInt(optionalText(form, 'entry_id'))
+        let documentId = parseUuidOrNull(optionalText(form, 'document_id'))
+        if (!entryId || !documentId) throw new ValidationError({ document_id: 'entry_id and document_id are required' })
+        await client.rpc('job_checklist_evidence_attach', {
+          p_entry_id: entryId,
+          p_document_id: documentId,
+          p_caption: optionalText(form, 'caption'),
+        })
+        return redirect(safeReturnTo(optionalText(form, 'return_to'), `${routes.jobReports.detail.href({ reportId })}?tab=checklists`))
+      } catch (error: unknown) {
+        return reportErrorResponse(context, error, 'Failed to attach checklist evidence')
+      }
+    },
+
+    async checklistEvidenceRemove(context) {
+      requireRole(context, REPORT_WRITE_ROLES)
+      let reportId = parseUuidOrNull(context.params.reportId)
+      if (!reportId) throw notFoundResponse(context)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let evidenceId = parseUuidOrNull(optionalText(form, 'evidence_id'))
+        if (!evidenceId) throw new ValidationError({ evidence_id: 'evidence_id is required' })
+        await client.rpc('job_checklist_evidence_remove', { p_evidence_id: evidenceId })
+        return redirect(safeReturnTo(optionalText(form, 'return_to'), `${routes.jobReports.detail.href({ reportId })}?tab=checklists`))
+      } catch (error: unknown) {
+        return reportErrorResponse(context, error, 'Failed to remove checklist evidence')
+      }
+    },
+
+    async checklistPostApprovalUpdate(context) {
+      requireRole(context, REPORT_WRITE_ROLES)
+      let reportId = parseUuidOrNull(context.params.reportId)
+      if (!reportId) throw notFoundResponse(context)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let entryId = parseOptionalInt(optionalText(form, 'entry_id'))
+        let result = ensureText(form.get('result'), 'result')
+        if (!entryId) throw new ValidationError({ entry_id: 'entry_id is required' })
+        await client.rpc('job_checklist_post_approval_update', {
+          p_entry_id: entryId,
+          p_result: result,
+          p_remark: optionalText(form, 'remark'),
+          p_not_applicable_reason: optionalText(form, 'not_applicable_reason'),
+          p_expected_row_version: parseOptionalInt(optionalText(form, 'expected_row_version')),
+        })
+        return redirect(safeReturnTo(optionalText(form, 'return_to'), `${routes.jobReports.detail.href({ reportId })}?tab=checklists`))
+      } catch (error: unknown) {
+        return reportErrorResponse(context, error, 'Failed to update post-approval checklist item')
       }
     },
 

@@ -603,11 +603,13 @@ describe('Ship Breakdown Lifecycle, Templates, CMS/CHS & ESP Advisories (Phases 
     let lineId = lineRes.rows[0]!.id
 
     await adminPool.query(`
-      insert into core.checklist_result (code, description) values ('S', 'Satisfactory') on conflict (code) do nothing;
+      insert into core.checklist_result (code, description, outcome, credits_breakdown_item)
+      values ('X', 'Inspected and found in order', 'satisfactory', true)
+      on conflict (code) do update set outcome = excluded.outcome, credits_breakdown_item = excluded.credits_breakdown_item;
       insert into survey.checklist_entry (
         job_id, survey_line_id, ship_breakdown_node_id, result, report_by
       ) values (
-        '${jobId}', '${lineId}', '${meId}', 'S', '${surveyorId}'
+        '${jobId}', '${lineId}', '${meId}', 'X', '${surveyorId}'
       )
     `)
 

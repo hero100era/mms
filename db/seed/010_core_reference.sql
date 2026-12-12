@@ -673,16 +673,24 @@ on conflict (code) do update set
   is_mandatory = excluded.is_mandatory,
   is_periodical = excluded.is_periodical;
 
-insert into core.checklist_result (code, description) values
-  ('N', 'Not inspected (item will be listed as "pending" in the Ship Status)'),
-  ('PI', 'Partially inspected (item will be listed as "partially inspected" in the Ship Status)'),
-  ('X', 'Inspected and found in order (or Yes if the item requires a Yes/No answer)'),
-  ('D', 'Damaged and/or deficient, to be detailed in the narrative form'),
-  ('R', 'Repaired, to be detailed in the narrative form'),
-  ('NA', 'Not Applicable (not required by the rules or considered not necessary by the Surveyor when allowed by rules)'),
-  ('NS', 'Not requested by the rules or not fitted on board'),
-  ('OS', 'Out of Service (not in service)')
-on conflict (code) do update set description = excluded.description;
+insert into core.checklist_result (
+  code, description, outcome, requires_remark, requires_finding, credits_breakdown_item, sort_order
+) values
+  ('N',  'Not inspected (item will be listed as "pending" in the Ship Status)', 'not_examined', false, false, false, 10),
+  ('PI', 'Partially inspected (item will be listed as "partially inspected" in the Ship Status)', 'not_examined', true, false, false, 20),
+  ('X',  'Inspected and found in order (or Yes if the item requires a Yes/No answer)', 'satisfactory', false, false, true, 30),
+  ('R',  'Repaired, to be detailed in the narrative form', 'satisfactory', true, false, true, 40),
+  ('D',  'Damaged and/or deficient, to be detailed in the narrative form', 'deficient', true, true, false, 50),
+  ('NA', 'Not Applicable (not required by the rules or considered not necessary by the Surveyor when allowed by rules)', 'not_applicable', true, false, false, 60),
+  ('NS', 'Not requested by the rules or not fitted on board', 'not_applicable', false, false, false, 70),
+  ('OS', 'Out of Service (not in service)', 'not_applicable', true, false, false, 80)
+on conflict (code) do update set
+  description = excluded.description,
+  outcome = excluded.outcome,
+  requires_remark = excluded.requires_remark,
+  requires_finding = excluded.requires_finding,
+  credits_breakdown_item = excluded.credits_breakdown_item,
+  sort_order = excluded.sort_order;
 
 insert into core.notation_group (group_code, group_name, description, display_order, is_prefix, min_notations, max_notations, is_active) values
   ('SYM', 'Construction Symbol', 'Construction Symbol', 1, true, 1, 1, true),
@@ -1234,12 +1242,31 @@ where exists (select 1 from core.report_workflow_type w where w.code = v.wf)
        and r.survey_audit_type_code is not distinct from v.sat
   );
 
--- Seed starter published report template with breakdown-linked checklist items (if catalog exists)
+-- ADR-0040: Standard occasional / non-periodical survey catalog entries
+insert into core.survey_audit_catalog (
+  code, name, description, item_kind, is_statutory, is_mandatory, is_periodical
+) values
+  ('OCC-COF',   'Change of Flag Survey', 'Occasional survey for transfer of vessel to a receiving Flag Administration', 'survey', true, false, false),
+  ('OCC-TOCA',  'Transfer of Class Survey', 'Occasional survey for transfer of class from another IACS/RO society', 'survey', false, false, false),
+  ('OCC-DMG',   'Damage / Repair Survey', 'Occasional survey for hull, machinery, or equipment damage and repair verification', 'survey', false, false, false),
+  ('OCC-LAYUP', 'Lay-up Survey', 'Occasional survey for vessel lay-up preservation and certification', 'survey', false, false, false),
+  ('OCC-REACT', 'Reactivation Survey', 'Occasional survey for vessel reactivation from lay-up', 'survey', false, false, false)
+on conflict (code) do update set
+  name = excluded.name,
+  description = excluded.description,
+  is_statutory = excluded.is_statutory,
+  is_periodical = excluded.is_periodical;
+
+-- Seed starter published report templates with immutable template versions & breakdown-linked items
 do $$
 declare
   v_cat_id integer;
+  v_cof_cat_id integer;
+  v_ver_id uuid;
   v_sec_hull integer;
   v_sec_mach integer;
+  v_sec_cof_base integer;
+  v_sec_cof_flag integer;
   v_hold_node integer;
   v_me_node integer;
   v_item_id integer;
@@ -1249,12 +1276,18 @@ begin
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('CLS-AS-01', v_cat_id, 'class_periodical', 'Class Annual Survey Report Template', '1.0', 'published', 'Standard hull & machinery annual survey checklist template');
 
-    insert into core.checklist_section (survey_catalog_id, report_template_code, code, section_number, title, description)
-    values (v_cat_id, 'CLS-AS-01', 'HULL', '1', 'Hull Structure & Cargo Spaces', 'General hull, decks, hatch covers, and cargo spaces')
+    insert into core.checklist_template_version (
+      report_template_code, version_number, status, effective_from, change_summary
+    ) values (
+      'CLS-AS-01', 1, 'draft', current_date, 'Initial seeded version'
+    ) returning id into v_ver_id;
+
+    insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
+    values (v_ver_id, 'HULL', '1', 'Hull Structure & Cargo Spaces', 'General hull, decks, hatch covers, and cargo spaces', 10)
     returning id into v_sec_hull;
 
-    insert into core.checklist_section (survey_catalog_id, report_template_code, code, section_number, title, description)
-    values (v_cat_id, 'CLS-AS-01', 'MACH', '2', 'Machinery & Propulsion', 'Main propulsion, auxiliary machinery, and safety alarms')
+    insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
+    values (v_ver_id, 'MACH', '2', 'Machinery & Propulsion', 'Main propulsion, auxiliary machinery, and safety alarms', 20)
     returning id into v_sec_mach;
 
     select id into v_hold_node from core.breakdown_template_node where code = 'HOLD' order by id limit 1;
@@ -1267,15 +1300,57 @@ begin
     values (v_sec_hull, 'HULL-HOLD-01', 2, 'Cargo hold internal structure, bilge wells, and coating condition examined', v_hold_node, 'IACS UR Z10.2', true, 20)
     returning id into v_item_id;
 
-    insert into core.checklist_item_particular (checklist_item_id, attr_key, attr_title, data_type, unit, is_required, sort_order)
-    values (v_item_id, 'coating_condition', 'Coating Condition (Good/Fair/Poor)', 'text', null, false, 10);
+    insert into core.checklist_item_particular (checklist_item_id, attr_key, attr_title, data_type, unit, selection_options, is_required, sort_order)
+    values (v_item_id, 'coating_condition', 'Coating Condition', 'selection', null, '["Good","Fair","Poor"]'::jsonb, false, 10);
 
     insert into core.checklist_item (section_id, code, item_number, content, breakdown_template_node_id, reg_reference, is_mandatory, sort_order)
     values (v_sec_mach, 'MACH-ME-01', 1, 'Main propulsion engine general examination, safety devices, and operational test', v_me_node, 'IACS UR Z7 §3.1', true, 10)
     returning id into v_item_id;
 
-    insert into core.checklist_item_particular (checklist_item_id, attr_key, attr_title, data_type, unit, is_required, sort_order)
-    values (v_item_id, 'running_hours', 'Running Hours at Survey', 'integer', 'hrs', false, 10);
+    insert into core.checklist_item_particular (checklist_item_id, attr_key, attr_title, data_type, unit, min_value, max_value, is_required, sort_order)
+    values (v_item_id, 'running_hours', 'Running Hours at Survey', 'integer', 'hrs', 0, 500000, false, 10);
+
+    update core.checklist_template_version
+       set status = 'published', published_at = now()
+     where id = v_ver_id;
+  end if;
+
+  -- Starter Change of Flag occasional survey template (demonstrating Tier 1 + flag_code layering)
+  select id into v_cof_cat_id from core.survey_audit_catalog where code = 'OCC-COF' limit 1;
+  if v_cof_cat_id is not null and not exists (select 1 from core.report_template where code = 'OCC-COF-01') then
+    insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
+    values ('OCC-COF-01', v_cof_cat_id, 'occasional_damage', 'Change of Flag Survey Checklist', '1.0', 'published', 'Standard Change of Flag survey checklist with receiving-flag national requirements');
+
+    insert into core.checklist_template_version (
+      report_template_code, version_number, status, effective_from, change_summary
+    ) values (
+      'OCC-COF-01', 1, 'draft', current_date, 'Initial Change of Flag checklist'
+    ) returning id into v_ver_id;
+
+    insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
+    values (v_ver_id, 'COF-GEN', '1', 'General Change of Flag Verification', 'Carving & marking, radio reprogramming, statutory certificates, and safety markings', 10)
+    returning id into v_sec_cof_base;
+
+    insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
+    values (v_ver_id, 'COF-FLAG', '2', 'Receiving Flag National Requirements', 'Flag-specific requirements filtered by receiving flag_code', 20)
+    returning id into v_sec_cof_flag;
+
+    insert into core.checklist_item (section_id, code, item_number, content, reg_reference, is_mandatory, sort_order)
+    values
+      (v_sec_cof_base, 'COF-01', 1, 'Vessel name, port of registry, IMO number, and draft/load line markings verified against new Flag registration', 'SOLAS XI-1/3', true, 10),
+      (v_sec_cof_base, 'COF-02', 2, 'EPIRB, AIS, VHF/MF-HF DSC, and SSAS reprogrammed with new MMSI / Call Sign and LRIT conformance test verified', 'SOLAS IV / V', true, 20),
+      (v_sec_cof_base, 'COF-03', 3, 'Existing statutory certificates verified and re-issued under receiving Flag Administration authorization', 'IACS PR28', true, 30);
+
+    insert into core.checklist_item (section_id, code, item_number, content, reg_reference, is_mandatory, sort_order)
+    values (v_sec_cof_flag, 'COF-PA-01', 1, 'Panama Maritime Authority (PMA) medical chest, flag circulars, and crew endorsement compliance verified', 'PMA MMC-133', true, 10)
+    returning id into v_item_id;
+
+    insert into core.checklist_item_condition (checklist_item_id, condition_type, condition_operator, condition_value, condition_group)
+    values (v_item_id, 'flag_code', 'eq', 'PA', 1);
+
+    update core.checklist_template_version
+       set status = 'published', published_at = now()
+     where id = v_ver_id;
   end if;
 end $$;
 
