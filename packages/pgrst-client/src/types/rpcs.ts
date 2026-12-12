@@ -16,6 +16,8 @@ import type {
   TrainingPlanCreateResult,
   TrainingPlanDetail,
   TrainingPathPreviewResult,
+  ClientJobReportRow,
+  JobReportWorklistRow,
   RemedialCaseOpenResult,
   QualComplianceSweepResult,
   StaffQualificationReadiness,
@@ -1738,5 +1740,237 @@ export interface ApiRpcs {
       p_col_code?: string
     }
     result: TrainingPathPreviewResult
+  }
+  client_job_reports: {
+    args: { p_ship_id?: string | null }
+    result: ClientJobReportRow[]
+  }
+  job_report_open: {
+    args: { p_job_id: string; p_workflow_type_code?: string | null; p_reason?: string }
+    result: string
+  }
+  job_report_check: {
+    args: { p_job_report_id: string }
+    result: {
+      jobReportId: string
+      isComplete: boolean
+      countersignRequired: boolean
+      issues: Array<{ code: string; count?: number; docType?: string; message: string }>
+    }
+  }
+  job_report_detail: {
+    args: { p_job_report_id: string }
+    result: Record<string, unknown> | null
+  }
+  job_report_worklist: {
+    args: { p_scope?: string }
+    result: JobReportWorklistRow[]
+  }
+  job_survey_line_initialize: {
+    args: { p_survey_line_id: string; p_report_template_code?: string | null }
+    result: {
+      surveyLineId: string
+      templateCode?: string | null
+      alreadyInitialized: boolean
+      entriesCreated: number
+      particularsCreated: number
+    }
+  }
+  job_report_survey_line_upsert: {
+    args: {
+      p_job_id: string
+      p_survey_line_id?: string | null
+      p_survey_audit_id?: string | null
+      p_survey_catalog_id?: number | null
+      p_description?: string | null
+      p_execution_status?: string | null
+      p_next_due_date?: string | null
+      p_postponement_date?: string | null
+      p_range_from_date?: string | null
+      p_range_to_date?: string | null
+      p_credit_periodical?: boolean
+    }
+    result: string
+  }
+  job_report_survey_line_remove: {
+    args: { p_survey_line_id: string }
+    result: string
+  }
+  job_report_checklist_entry_upsert: {
+    args: {
+      p_job_id: string
+      p_survey_line_id: string
+      p_entry_id?: number | null
+      p_item_id?: number | null
+      p_ship_breakdown_node_id?: string | null
+      p_result?: string | null
+      p_metadata?: Record<string, unknown> | null
+    }
+    result: number
+  }
+  job_report_checklist_section_batch_result: {
+    args: {
+      p_job_id: string
+      p_survey_line_id: string
+      p_result: string
+      p_section_id?: number | null
+      p_ship_breakdown_node_id?: string | null
+    }
+    result: number
+  }
+  job_report_checklist_particular_update: {
+    args: { p_particular_id: number; p_attr_result: string | null }
+    result: number
+  }
+  job_report_finding_line_upsert: {
+    args: {
+      p_job_id: string
+      p_finding_line_id?: string | null
+      p_finding_comment_id?: string | null
+      p_finding_type?: string
+      p_is_private?: boolean
+      p_due_date?: string | null
+      p_status?: string
+      p_postponed_due_date?: string | null
+      p_subject?: string | null
+      p_body?: string | null
+      p_regulatory_reference?: string | null
+      p_severity?: string | null
+      p_ship_breakdown_node_id?: string | null
+      p_issued_onboard_at?: string | null
+    }
+    result: string
+  }
+  job_report_finding_line_remove: {
+    args: { p_finding_line_id: string }
+    result: string
+  }
+  job_report_certificate_line_upsert: {
+    args: {
+      p_job_id: string
+      p_certificate_line_id?: string | null
+      p_ref_certificate_id?: string | null
+      p_action_code?: string
+      p_cert_code?: string | null
+      p_validity_type?: string
+      p_category?: string
+      p_internal_category?: string
+      p_description?: string | null
+      p_expiry_date?: string | null
+      p_extended_date?: string | null
+      p_issued_onboard_at?: string | null
+    }
+    result: string
+  }
+  job_report_certificate_line_remove: {
+    args: { p_certificate_line_id: string }
+    result: string
+  }
+  job_report_submit: {
+    args: { p_job_report_id: string; p_expected_row_version: number; p_reason: string }
+    result: string
+  }
+  job_report_countersign: {
+    args: { p_job_report_id: string; p_expected_row_version: number; p_decision: string; p_notes?: string | null }
+    result: string
+  }
+  job_report_review: {
+    args: { p_job_report_id: string; p_expected_row_version: number; p_decision: string; p_reason: string; p_notes?: string | null }
+    result: string
+  }
+  job_report_release: {
+    args: { p_job_report_id: string; p_expected_row_version: number; p_reason: string }
+    result: {
+      jobReportId: string
+      revisionNo: number
+      status: string
+      posting: Record<string, unknown>
+    }
+  }
+  job_report_open_amendment: {
+    args: { p_job_id: string; p_reason_code: string; p_reason_text?: string | null }
+    result: string
+  }
+  job_report_void: {
+    args: { p_job_report_id: string; p_expected_row_version: number; p_reason_code: string; p_reason_text?: string | null }
+    result: string
+  }
+  report_template_detail: {
+    args: { p_code: string }
+    result: Record<string, unknown> | null
+  }
+  report_template_upsert: {
+    args: {
+      p_code: string
+      p_survey_catalog_id: number
+      p_name: string
+      p_version?: string
+      p_workflow_type_code?: string | null
+      p_description?: string | null
+      p_file_path_html?: string | null
+    }
+    result: string
+  }
+  report_template_set_status: {
+    args: { p_code: string; p_status: string }
+    result: string
+  }
+  report_template_delete: {
+    args: { p_code: string }
+    result: string
+  }
+  checklist_section_upsert: {
+    args: {
+      p_report_template_code: string
+      p_code: string
+      p_section_number: string
+      p_title: string
+      p_description?: string | null
+      p_section_id?: number | null
+    }
+    result: number
+  }
+  checklist_section_delete: {
+    args: { p_section_id: number }
+    result: number
+  }
+  checklist_item_upsert: {
+    args: {
+      p_section_id: number
+      p_item_number: number
+      p_content: string
+      p_code?: string | null
+      p_description?: string | null
+      p_breakdown_template_node_id?: number | null
+      p_required_notation_id?: number | null
+      p_reg_reference?: string | null
+      p_is_mandatory?: boolean
+      p_sort_order?: number
+      p_item_id?: number | null
+    }
+    result: number
+  }
+  checklist_item_delete: {
+    args: { p_item_id: number }
+    result: number
+  }
+  report_workflow_type_upsert: {
+    args: {
+      p_code: string
+      p_name: string
+      p_job_type: string
+      p_countersign_policy: string
+      p_review_policy: string
+      p_release_action_code: string
+      p_countersign_action_code?: string | null
+      p_submit_deadline_days?: number | null
+      p_requires_attendance?: boolean
+      p_is_active?: boolean
+    }
+    result: string
+  }
+  report_workflow_type_delete: {
+    args: { p_code: string }
+    result: string
   }
 }

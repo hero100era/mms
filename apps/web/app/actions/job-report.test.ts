@@ -1,0 +1,547 @@
+import * as assert from 'remix/assert'
+import { after, before, describe, it } from 'remix/test'
+import { Pool } from 'pg'
+import { ensureTestJwtKey, extractFirstCookie, getTestDbUrl } from '@mms/test-utils'
+
+import { sessionStorage } from '../auth/session-cookie.ts'
+import { sessionCreate } from '../auth/service.ts'
+import { router } from '../router.ts'
+import { makeSignedSessionCookie } from './test-helpers.ts'
+import { routes } from '../routes.ts'
+
+const adminUrl = getTestDbUrl()
+
+interface TestUserSession {
+  userId: string
+  cookie: string
+  csrf: string
+}
+
+async function createSession(
+  userId: string,
+  kind: 'internal' | 'external',
+  role: string,
+): Promise<TestUserSession> {
+  let created = await sessionCreate(userId, kind === 'internal' ? 'entra' : 'pwd', role, '127.0.0.1', 'test-agent')
+  let session = await sessionStorage.read(created.session_id)
+  let csrf = 'csrf-' + userId
+  session.set('_csrf', csrf)
+  session.set('auth', {
+    userId,
+    kind,
+    activeRole: role,
+    authMethod: kind === 'internal' ? 'entra' : 'pwd',
+    mfaVerifiedAt: kind === 'internal' ? undefined : new Date().toISOString(),
+    authTime: new Date().toISOString(),
+    assignableRoles: [role],
+  })
+  await sessionStorage.save(session)
+  let cookieVal = await makeSignedSessionCookie(created.session_id)
+  return { userId, cookie: extractFirstCookie(cookieVal) || cookieVal, csrf }
+}
+
+function postForm(
+  path: string,
+  session: TestUserSession,
+  fields: Record<string, string>,
+): Request {
+  let body = new URLSearchParams()
+  body.set('_csrf', session.csrf)
+  for (let [k, v] of Object.entries(fields)) {
+    body.set(k, v)
+  }
+  return new Request(`http://localhost:3000${path}`, {
+    method: 'POST',
+    headers: {
+      Cookie: session.cookie,
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
+    body: body.toString(),
+  })
+}
+
+describe('ADR-0039 Survey Job Reporting Workflow, Workbench, Admin & Client Portal', () => {
+  let adminPool: Pool
+
+  // Disjoint UUID prefix f3950000
+  const orgId = 'f3950000-0000-0000-0000-000000000001'
+  const shipId = 'f3950000-0000-0000-0000-000000000010'
+  const extUserId = 'f3950000-0000-0000-0000-000000000021'
+  const mgrId = 'f3950000-0000-0000-0000-000000000031'
+  const jrLeadId = 'f3950000-0000-0000-0000-000000000032'
+  const countersignerId = 'f3950000-0000-0000-0000-000000000033'
+  const reviewerId = 'f3950000-0000-0000-0000-000000000034'
+  const otherRelId = 'f3950000-0000-0000-0000-000000000035'
+
+  let shaUnitId: string
+  let extSession: TestUserSession
+  let mgrSession: TestUserSession
+  let jrLeadSession: TestUserSession
+  let countersignerSession: TestUserSession
+  let reviewerSession: TestUserSession
+  let otherRelSession: TestUserSession
+
+  let jobId: string
+  let reportId: string
+
+  before(async () => {
+    ensureTestJwtKey(import.meta.url)
+    adminPool = new Pool({ connectionString: adminUrl })
+
+    let uRes = await adminPool.query<{ id: string }>(`select id from core.org_unit where code = 'SHA' limit 1`)
+    shaUnitId = uRes.rows[0]!.id
+
+    let allUsers = [extUserId, mgrId, jrLeadId, countersignerId, reviewerId, otherRelId]
+    {
+      let c = await adminPool.connect()
+      try {
+        await c.query('begin')
+        await c.query("set local session_replication_role = 'replica'")
+        await c.query(`delete from survey.job_report_event where job_report_id in (select id from survey.job_report where job_id in (select id from survey.job where ship_id = $1))`, [shipId])
+        await c.query(`delete from survey.job_review where job_id in (select id from survey.job where ship_id = $1)`, [shipId])
+        await c.query('commit')
+      } finally {
+        c.release()
+      }
+    }
+    await adminPool.query(`delete from survey.job_report where job_id in (select id from survey.job where ship_id = $1)`, [shipId])
+    await adminPool.query(`delete from survey.finding_line where job_id in (select id from survey.job where ship_id = $1)`, [shipId])
+    await adminPool.query(`delete from survey.certificate_line where job_id in (select id from survey.job where ship_id = $1)`, [shipId])
+    await adminPool.query(`delete from survey.survey_line where job_id in (select id from survey.job where ship_id = $1)`, [shipId])
+    await adminPool.query(`delete from survey.attendance_record where job_id in (select id from survey.job where ship_id = $1)`, [shipId])
+    await adminPool.query(`delete from survey.job where ship_id = $1`, [shipId])
+    await adminPool.query(`delete from fleet.finding_comment where ship_id = $1`, [shipId])
+    await adminPool.query(`delete from fleet.certificate where ship_id = $1`, [shipId])
+    await adminPool.query(`delete from fleet.ship_party where ship_id = $1`, [shipId])
+    await adminPool.query(`delete from fleet.ship where id = $1`, [shipId])
+    await adminPool.query(`delete from iam.session where user_id = any($1::uuid[])`, [allUsers])
+    await adminPool.query(`delete from qual.staff_qualification where user_id = any($1::uuid[]) or granted_by = any($1::uuid[])`, [allUsers])
+    await adminPool.query(`delete from iam.role_assignment where user_id = any($1::uuid[]) or granted_by = any($1::uuid[])`, [allUsers])
+    await adminPool.query(`delete from iam.staff_position where user_id = any($1::uuid[]) or set_by = any($1::uuid[])`, [allUsers])
+    await adminPool.query(`delete from iam.org_membership where user_id = any($1::uuid[])`, [allUsers])
+    await adminPool.query(`delete from iam.app_user where id = any($1::uuid[])`, [allUsers])
+    await adminPool.query(`delete from party.organization where id = $1`, [orgId])
+    await adminPool.query(`delete from core.report_workflow_type where code = 'test_web_wf'`)
+
+    await adminPool.query(
+      `insert into party.organization (id, name, org_type, status, responsible_office_unit_id)
+       values ($1, 'ADR0039 Test Shipping Co', 'company', 'active', $2)`,
+      [orgId, shaUnitId],
+    )
+    await adminPool.query(
+      `insert into fleet.ship (id, imo_number, name, flag_code, type_iacs, type_mms, gross_tonnage, build_year, status, responsible_office_unit_id)
+       values ($1, '9939501', 'MV Report Workflow Test', 'PA', 'BC', 'BC', 45000, 2022, 'in_service', $2)`,
+      [shipId, shaUnitId],
+    )
+    await adminPool.query(
+      `insert into fleet.ship_party (ship_id, org_id, party_role, valid)
+       values ($1, $2, 'registered_owner', tstzrange(now() - interval '1 year', null))`,
+      [shipId, orgId],
+    )
+    await adminPool.query(
+      `insert into iam.app_user (id, kind, status, display_name, email, entra_tenant_id, entra_object_id) values
+         ($1, 'external', 'active', 'Report Test Owner', 'adr39-ext@example.test', null, null),
+         ($2, 'internal', 'active', 'Report Test Manager', 'adr39-mgr@mms.test', 'f3950000-0000-0000-0000-0000000000ff', 'f3950000-0000-0000-0000-000000000131'),
+         ($3, 'internal', 'active', 'Report Test Junior Lead', 'adr39-jr@mms.test', 'f3950000-0000-0000-0000-0000000000ff', 'f3950000-0000-0000-0000-000000000132'),
+         ($4, 'internal', 'active', 'Report Test Countersigner', 'adr39-cs@mms.test', 'f3950000-0000-0000-0000-0000000000ff', 'f3950000-0000-0000-0000-000000000133'),
+         ($5, 'internal', 'active', 'Report Test Designated Reviewer', 'adr39-rev@mms.test', 'f3950000-0000-0000-0000-0000000000ff', 'f3950000-0000-0000-0000-000000000134'),
+         ($6, 'internal', 'active', 'Report Test Other Releaser', 'adr39-oth@mms.test', 'f3950000-0000-0000-0000-0000000000ff', 'f3950000-0000-0000-0000-000000000135')`,
+      allUsers,
+    )
+    await adminPool.query(
+      `insert into iam.org_membership (user_id, org_id, member_role, valid, granted_by)
+       values ($1, $2, 'requester', tstzrange(now() - interval '1 day', null), $3)`,
+      [extUserId, orgId, mgrId],
+    )
+    await adminPool.query(
+      `insert into iam.staff_position (user_id, unit_id, job_title_code, job_family, valid, reason, set_by) values
+         ($1, $6, 'managers', 'management', tstzrange(now() - interval '1 day', null), 'ADR-0039 web test', $4),
+         ($2, $6, 'junior_surveyors', 'survey', tstzrange(now() - interval '1 day', null), 'ADR-0039 web test', $1),
+         ($3, $6, 'senior_surveyors', 'survey', tstzrange(now() - interval '1 day', null), 'ADR-0039 web test', $1),
+         ($4, $6, 'senior_surveyors', 'survey', tstzrange(now() - interval '1 day', null), 'ADR-0039 web test', $1),
+         ($5, $6, 'senior_surveyors', 'survey', tstzrange(now() - interval '1 day', null), 'ADR-0039 web test', $1)`,
+      [mgrId, jrLeadId, countersignerId, reviewerId, otherRelId, shaUnitId],
+    )
+    await adminPool.query(
+      `insert into iam.role_assignment (user_id, db_role, scope_type, scope_unit_id, valid, source, granted_by, grant_reason) values
+         ($1, 'int_manager', 'unit', $6, tstzrange(now() - interval '1 day', null), 'manual', $4, 'ADR-0039 web test'),
+         ($2, 'int_surveyor', 'unit', $6, tstzrange(now() - interval '1 day', null), 'manual', $1, 'ADR-0039 web test'),
+         ($3, 'int_surveyor', 'unit', $6, tstzrange(now() - interval '1 day', null), 'manual', $1, 'ADR-0039 web test'),
+         ($4, 'int_surveyor', 'unit', $6, tstzrange(now() - interval '1 day', null), 'manual', $1, 'ADR-0039 web test'),
+         ($5, 'int_surveyor', 'unit', $6, tstzrange(now() - interval '1 day', null), 'manual', $1, 'ADR-0039 web test')`,
+      [mgrId, jrLeadId, countersignerId, reviewerId, otherRelId, shaUnitId],
+    )
+    for (let uid of [countersignerId, reviewerId, otherRelId]) {
+      for (let qcode of ['survey.report.release', 'survey.report.countersign']) {
+        await adminPool.query(
+          `insert into qual.staff_qualification (user_id, qualification_code, status, valid, granted_by, grant_reason)
+           values ($1, $2, 'active', tstzrange(now() - interval '1 day', null), $3, 'ADR-0039 web test')`,
+          [uid, qcode, mgrId],
+        )
+      }
+    }
+
+    extSession = await createSession(extUserId, 'external', 'ext_user')
+    mgrSession = await createSession(mgrId, 'internal', 'int_manager')
+    jrLeadSession = await createSession(jrLeadId, 'internal', 'int_surveyor')
+    countersignerSession = await createSession(countersignerId, 'internal', 'int_surveyor')
+    reviewerSession = await createSession(reviewerId, 'internal', 'int_surveyor')
+    otherRelSession = await createSession(otherRelId, 'internal', 'int_surveyor')
+  })
+
+  after(async () => {
+    {
+      let c = await adminPool.connect()
+      try {
+        await c.query('begin')
+        await c.query("set local session_replication_role = 'replica'")
+        await c.query(`delete from survey.job_report_event where job_report_id in (select id from survey.job_report where job_id in (select id from survey.job where ship_id = $1))`, [shipId])
+        await c.query(`delete from survey.job_review where job_id in (select id from survey.job where ship_id = $1)`, [shipId])
+        await c.query('commit')
+      } finally {
+        c.release()
+      }
+    }
+    await adminPool.query(`delete from survey.job_report where job_id in (select id from survey.job where ship_id = $1)`, [shipId]).catch(() => {})
+    await adminPool.query(`delete from survey.finding_line where job_id in (select id from survey.job where ship_id = $1)`, [shipId]).catch(() => {})
+    await adminPool.query(`delete from survey.certificate_line where job_id in (select id from survey.job where ship_id = $1)`, [shipId]).catch(() => {})
+    await adminPool.query(`delete from survey.survey_line where job_id in (select id from survey.job where ship_id = $1)`, [shipId]).catch(() => {})
+    await adminPool.query(`delete from survey.attendance_record where job_id in (select id from survey.job where ship_id = $1)`, [shipId]).catch(() => {})
+    await adminPool.query(`delete from survey.job where ship_id = $1`, [shipId]).catch(() => {})
+    await adminPool.query(`delete from fleet.finding_comment where ship_id = $1`, [shipId]).catch(() => {})
+    await adminPool.query(`delete from fleet.certificate where ship_id = $1`, [shipId]).catch(() => {})
+    await adminPool.query(`delete from fleet.ship_party where ship_id = $1`, [shipId]).catch(() => {})
+    await adminPool.query(`delete from fleet.ship where id = $1`, [shipId]).catch(() => {})
+    await adminPool.query(`delete from iam.org_membership where org_id = $1`, [orgId]).catch(() => {})
+    await adminPool.query(`delete from party.organization where id = $1`, [orgId]).catch(() => {})
+    await adminPool.query(`delete from core.report_workflow_type where code = 'test_web_wf'`).catch(() => {})
+    await adminPool.query(`delete from qual.staff_qualification where user_id = any($1::uuid[])`, [
+      [jrLeadId, countersignerId, reviewerId, otherRelId],
+    ])
+    await adminPool.query(`delete from iam.role_assignment where user_id = any($1::uuid[])`, [
+      [mgrId, jrLeadId, countersignerId, reviewerId, otherRelId],
+    ])
+    await adminPool.query(`delete from iam.staff_position where user_id = any($1::uuid[])`, [
+      [mgrId, jrLeadId, countersignerId, reviewerId, otherRelId],
+    ])
+    await adminPool.query(`delete from iam.session where user_id = any($1::uuid[])`, [
+      [extUserId, mgrId, jrLeadId, countersignerId, reviewerId, otherRelId],
+    ])
+    await adminPool.query(`delete from iam.app_user where id = any($1::uuid[])`, [
+      [extUserId, mgrId, jrLeadId, countersignerId, reviewerId, otherRelId],
+    ])
+    await adminPool.end()
+  })
+
+  it('Admin can view report templates page and create/delete an unreferenced workflow type', async () => {
+    let pageRes = await router.fetch(
+      new Request(`http://localhost:3000${routes.admin.reportTemplates.index.href()}`, {
+        headers: { Cookie: mgrSession.cookie },
+      }),
+    )
+    assert.equal(pageRes.status, 200)
+    let html = await pageRes.text()
+    assert.ok(html.includes('CLS-AS-01'))
+
+    let createRes = await router.fetch(
+      postForm(routes.admin.reportTemplates.workflowUpsert.href(), mgrSession, {
+        code: 'test_web_wf',
+        name: 'Test Web Workflow',
+        job_type: 'survey',
+        countersign_policy: 'never',
+        review_policy: 'mandatory',
+        release_action_code: 'survey.report.release',
+        submit_deadline_days: '10',
+      }),
+    )
+    assert.equal(createRes.status, 303)
+
+    let delRes = await router.fetch(
+      postForm(routes.admin.reportTemplates.workflowDelete.href(), mgrSession, {
+        code: 'test_web_wf',
+      }),
+    )
+    assert.equal(delRes.status, 303)
+  })
+
+  it('End-to-end report workflow: open, edit, preview HTML, submit -> countersign -> review -> OD-1 release -> client portal', async () => {
+    // 1. Manager creates survey job
+    let createJobRes = await router.fetch(
+      postForm(routes.jobs.create.href(), mgrSession, {
+        job_type: 'survey',
+        office_unit_id: shaUnitId,
+        ship_id: shipId,
+        org_id: orgId,
+        description: 'Annual Class Survey (Web E2E)',
+        reason: 'Open survey job',
+      }),
+    )
+    assert.equal(createJobRes.status, 302)
+    jobId = (createJobRes.headers.get('location') || '').split('/').pop()!
+
+    // 2. Assign junior lead + senior reviewer
+    let assignRes = await router.fetch(
+      postForm(routes.jobs.assign.href({ id: jobId }), mgrSession, {
+        row_version: '1',
+        lead_user_id: jrLeadId,
+        reviewer_user_id: reviewerId,
+        reason: 'Dual assignment',
+      }),
+    )
+    assert.equal(assignRes.status, 302)
+
+    // 3. Lead starts job -> auto-opens rev 1 report
+    let startRes = await router.fetch(
+      postForm(routes.jobs.start.href({ id: jobId }), jrLeadSession, {
+        row_version: '2',
+        reason: 'Start survey',
+      }),
+    )
+    assert.equal(startRes.status, 302)
+
+    let repRow = await adminPool.query<{ id: string }>(
+      `select id from survey.job_report where job_id = $1 and revision_no = 1`,
+      [jobId],
+    )
+    reportId = repRow.rows[0]!.id
+    assert.ok(reportId)
+
+    // 4. Worklist renders open report
+    let wlRes = await router.fetch(
+      new Request(`http://localhost:3000${routes.jobReports.worklist.href()}?scope=all`, {
+        headers: { Cookie: jrLeadSession.cookie },
+      }),
+    )
+    assert.equal(wlRes.status, 200)
+    assert.ok((await wlRes.text()).includes('MV Report Workflow Test'))
+
+    // 5. Add survey line, public + private findings, certificate line, and attendance
+    let slRes = await router.fetch(
+      postForm(routes.jobReports.surveyLineUpsert.href({ reportId }), jrLeadSession, {
+        description: 'Annual Classification Survey',
+        execution_status: 'completed',
+        next_due_date: '2027-12-10',
+      }),
+    )
+    assert.equal(slRes.status, 302)
+
+    let pubFindRes = await router.fetch(
+      postForm(routes.jobReports.findingUpsert.href({ reportId }), jrLeadSession, {
+        finding_type: 'C',
+        is_private: 'false',
+        subject: 'Public Hatch Coaming Wastage',
+        body: 'Renew port coaming bracket',
+        due_date: '2027-03-01',
+        issued_onboard_at: '2026-12-10T10:00',
+      }),
+    )
+    assert.equal(pubFindRes.status, 302)
+
+    let privFindRes = await router.fetch(
+      postForm(routes.jobReports.findingUpsert.href({ reportId }), jrLeadSession, {
+        finding_type: 'M',
+        is_private: 'true',
+        subject: 'Secret Internal Note',
+        body: 'Internal surveyor handover only',
+      }),
+    )
+    assert.equal(privFindRes.status, 302)
+
+    let certRes = await router.fetch(
+      postForm(routes.jobReports.certificateUpsert.href({ reportId }), jrLeadSession, {
+        action_code: 'EN',
+        cert_code: 'CL',
+        validity_type: 'F',
+        category: 'IC',
+        description: 'Annual Endorsement',
+        expiry_date: '2030-12-10',
+        issued_onboard_at: '2026-12-10T11:00',
+      }),
+    )
+    assert.equal(certRes.status, 302)
+
+    let attRes = await router.fetch(
+      postForm(routes.jobs.attendance.href({ id: jobId }), jrLeadSession, {
+        attendance_mode: 'onboard_afloat',
+        attended_from: '2026-12-10T08:00',
+        attended_to: '2026-12-10T16:00',
+        location_detail: 'Shanghai Berth 5',
+      }),
+    )
+    assert.equal(attRes.status, 302)
+
+    // 6. Draft HTML preview has watermark
+    let draftHtmlRes = await router.fetch(
+      new Request(`http://localhost:3000${routes.jobReports.detail.href({ reportId })}?format=html`, {
+        headers: { Cookie: jrLeadSession.cookie },
+      }),
+    )
+    assert.equal(draftHtmlRes.status, 200)
+    let draftHtml = await draftHtmlRes.text()
+    assert.ok(draftHtml.includes('NOT OFFICIAL'))
+    assert.ok(draftHtml.includes('Public Hatch Coaming Wastage'))
+
+    // 7. Submit -> countersign_pending (row_version 1 -> 2)
+    let subRes = await router.fetch(
+      postForm(routes.jobReports.submit.href({ reportId }), jrLeadSession, {
+        row_version: '1',
+        reason: 'Completed onboard survey',
+      }),
+    )
+    assert.equal(subRes.status, 302)
+
+    // 8. Countersign -> under_review (row_version 2 -> 3)
+    let csRes = await router.fetch(
+      postForm(routes.jobReports.countersign.href({ reportId }), countersignerSession, {
+        row_version: '2',
+        decision: 'countersign',
+        notes: 'Countersigned by senior surveyor',
+      }),
+    )
+    assert.equal(csRes.status, 302)
+
+    // 9. Reviewer approves -> approved (row_version 3 -> 4)
+    let revRes = await router.fetch(
+      postForm(routes.jobReports.review.href({ reportId }), reviewerSession, {
+        row_version: '3',
+        decision: 'approve',
+        reason: 'Technical review satisfactory',
+      }),
+    )
+    assert.equal(revRes.status, 302)
+
+    // 10. OD-1: Another qualified releaser is rejected (403)
+    let badRelRes = await router.fetch(
+      postForm(routes.jobReports.release.href({ reportId }), otherRelSession, {
+        row_version: '4',
+        reason: 'Unauthorized release attempt',
+      }),
+    )
+    assert.equal(badRelRes.status, 403)
+
+    // 11. Designated reviewer releases atomically -> released (row_version 4 -> 5)
+    let relRes = await router.fetch(
+      postForm(routes.jobReports.release.href({ reportId }), reviewerSession, {
+        row_version: '4',
+        reason: 'Official release approved',
+      }),
+    )
+    assert.equal(relRes.status, 302)
+
+    // 12. Official HTML report has no watermark and includes Official Released Report
+    let officialHtmlRes = await router.fetch(
+      new Request(`http://localhost:3000${routes.jobReports.detail.href({ reportId })}?format=html`, {
+        headers: { Cookie: reviewerSession.cookie },
+      }),
+    )
+    assert.equal(officialHtmlRes.status, 200)
+    let officialHtml = await officialHtmlRes.text()
+    assert.ok(!officialHtml.includes('NOT OFFICIAL'))
+    assert.ok(officialHtml.includes('Official Released Report'))
+
+    // 13. Client portal shows released report with public finding, hiding private finding
+    let portalRes = await router.fetch(
+      new Request(`http://localhost:3000${routes.jobReports.clientPortal.href()}`, {
+        headers: { Cookie: extSession.cookie },
+      }),
+    )
+    assert.equal(portalRes.status, 200)
+    let portalHtml = await portalRes.text()
+    assert.ok(portalHtml.includes('MV Report Workflow Test'))
+    assert.ok(portalHtml.includes('Public Hatch Coaming Wastage'))
+    assert.ok(!portalHtml.includes('Secret Internal Note'))
+  })
+
+  it('Dedicated stream routes render 2-column workspaces and redirect mismatched streams canonically', async () => {
+    const streamIndexRoutes = [
+      routes.surveys.index.href(),
+      routes.audits.index.href(),
+      routes.testing.index.href(),
+      routes.approvals.index.href(),
+      routes.newbuildings.index.href(),
+      routes.msjobs.index.href(),
+    ]
+    for (let href of streamIndexRoutes) {
+      let res = await router.fetch(
+        new Request(`http://localhost:3000${href}`, {
+          headers: { Cookie: mgrSession.cookie },
+        }),
+      )
+      assert.equal(res.status, 200, `Stream list ${href} should return 200`)
+    }
+
+    // Unified 2-column survey workspace renders workflow stepper + report sections inline
+    let surveyRes = await router.fetch(
+      new Request(`http://localhost:3000${routes.surveys.detail.href({ id: jobId })}?section=findings`, {
+        headers: { Cookie: reviewerSession.cookie },
+      }),
+    )
+    assert.equal(surveyRes.status, 200)
+    let surveyHtml = await surveyRes.text()
+    assert.ok(surveyHtml.includes('Survey Job Workflow'))
+    assert.ok(surveyHtml.includes('Workspace Sections'))
+    assert.ok(surveyHtml.includes('Public Hatch Coaming Wastage'))
+
+    // Mismatched stream route (/audits/:surveyJobId) redirects canonically to /surveys/:surveyJobId
+    let mismatchRes = await router.fetch(
+      new Request(`http://localhost:3000${routes.audits.detail.href({ id: jobId })}?section=findings`, {
+        headers: { Cookie: reviewerSession.cookie },
+      }),
+    )
+    assert.equal(mismatchRes.status, 302)
+    assert.equal(
+      mismatchRes.headers.get('location'),
+      `${routes.surveys.detail.href({ id: jobId })}?section=findings`,
+    )
+  
+    // 2-level left navigation groups & sub-sections render cleanly
+    assert.ok(surveyHtml.includes('Information'))
+    assert.ok(surveyHtml.includes('Survey Preparation'))
+    assert.ok(surveyHtml.includes('Survey Execution'))
+    assert.ok(surveyHtml.includes('Statement'))
+    assert.ok(surveyHtml.includes('Job Conclusion'))
+    assert.ok(surveyHtml.includes('Statement of Fees'))
+
+    // Dedicated sub-sections: statement, ship_info, report_hours
+    let stmtPageRes = await router.fetch(
+      new Request(`http://localhost:3000${routes.surveys.detail.href({ id: jobId })}?section=statement`, {
+        headers: { Cookie: reviewerSession.cookie },
+      }),
+    )
+    assert.equal(stmtPageRes.status, 200)
+    let stmtPageHtml = await stmtPageRes.text()
+    assert.ok(stmtPageHtml.includes('Onboard Survey Statement'))
+    assert.ok(stmtPageHtml.includes('Generate / Print Onboard Statement (HTML)'))
+    assert.ok(stmtPageHtml.includes('Public Hatch Coaming Wastage'))
+    assert.ok(!stmtPageHtml.includes('Secret Internal Note'))
+
+    let shipInfoRes = await router.fetch(
+      new Request(`http://localhost:3000${routes.surveys.detail.href({ id: jobId })}?section=ship_info`, {
+        headers: { Cookie: reviewerSession.cookie },
+      }),
+    )
+    assert.equal(shipInfoRes.status, 200)
+    assert.ok((await shipInfoRes.text()).includes('Vessel Particulars'))
+
+    let hoursRes = await router.fetch(
+      new Request(`http://localhost:3000${routes.surveys.detail.href({ id: jobId })}?section=report_hours`, {
+        headers: { Cookie: reviewerSession.cookie },
+      }),
+    )
+    assert.equal(hoursRes.status, 200)
+    assert.ok((await hoursRes.text()).includes('Total Attended Hours'))
+
+    // Printable Onboard Survey Statement (?format=statement) hides private findings
+    let stmtHtmlRes = await router.fetch(
+      new Request(`http://localhost:3000${routes.jobReports.detail.href({ reportId })}?format=statement`, {
+        headers: { Cookie: reviewerSession.cookie },
+      }),
+    )
+    assert.equal(stmtHtmlRes.status, 200)
+    let stmtHtml = await stmtHtmlRes.text()
+    assert.ok(stmtHtml.includes('Onboard Survey Statement'))
+    assert.ok(stmtHtml.includes('Public Hatch Coaming Wastage'))
+    assert.ok(stmtHtml.includes('Annual Endorsement'))
+    assert.ok(!stmtHtml.includes('Secret Internal Note'))
+  })
+})

@@ -45,27 +45,7 @@ describe('Phase R6: Consolidated Authorization Matrix & Segregation of Duties (S
 
     adminPool = new Pool({ connectionString: adminUrl })
 
-    // Clean up any stale data
-    await adminPool.query(`delete from survey.job where ship_id = $1 or org_id = $2`, [shipId, orgId])
-    await adminPool.query(`delete from survey.survey_request where ship_id = $1`, [shipId])
-    await adminPool.query(`delete from iam.position_proposal where user_id in ($1, $2, $3, $4, $5) or proposed_by in ($1, $2, $3, $4, $5)`, [
-      coord1Id, coord2Id, sysadminId, hrAdminId, candidateId,
-    ])
-    await adminPool.query(`delete from iam.role_assignment where user_id in ($1, $2, $3, $4, $5)`, [
-      coord1Id, coord2Id, sysadminId, hrAdminId, candidateId,
-    ])
-    await adminPool.query(`delete from iam.staff_position where user_id in ($1, $2, $3, $4, $5)`, [
-      coord1Id, coord2Id, sysadminId, hrAdminId, candidateId,
-    ])
-    await adminPool.query(`delete from iam.session where user_id in ($1, $2, $3, $4, $5)`, [
-      coord1Id, coord2Id, sysadminId, hrAdminId, candidateId,
-    ])
-    await adminPool.query(`delete from iam.app_user where id in ($1, $2, $3, $4, $5)`, [
-      coord1Id, coord2Id, sysadminId, hrAdminId, candidateId,
-    ])
-    await adminPool.query(`delete from fleet.ship_party where ship_id = $1`, [shipId])
-    await adminPool.query(`delete from fleet.ship where id = $1`, [shipId])
-    await adminPool.query(`delete from party.organization where id = $1`, [orgId])
+    await cleanup()
 
     // Resolve Shanghai station org_unit id
     let shaRes = await adminPool.query<{ id: string }>(`select id from core.org_unit where code = 'SHA'`)
@@ -177,8 +157,32 @@ describe('Phase R6: Consolidated Authorization Matrix & Segregation of Duties (S
     }
   })
 
-  after(async () => {
-    await adminPool.query(`delete from survey.job where ship_id = $1 or org_id = $2`, [shipId, orgId])
+  async function cleanup() {
+    let jobWhere = `select id from survey.job where ship_id = $1 or org_id = $2`
+    let jobParams = [shipId, orgId]
+    {
+      let c = await adminPool.connect()
+      try {
+        await c.query('begin')
+        await c.query("set local session_replication_role = 'replica'")
+        await c.query(`delete from survey.job_report_event where job_report_id in (select id from survey.job_report where job_id in (${jobWhere}))`, jobParams)
+        await c.query(`delete from survey.job_review where job_id in (${jobWhere})`, jobParams)
+        await c.query('commit')
+      } finally {
+        c.release()
+      }
+    }
+    await adminPool.query(`delete from survey.job_report where job_id in (${jobWhere}) and supersedes_report_id is not null`, jobParams)
+    await adminPool.query(`delete from survey.job_report where job_id in (${jobWhere})`, jobParams)
+    await adminPool.query(`delete from survey.checklist_entry where job_id in (${jobWhere})`, jobParams)
+    await adminPool.query(`delete from survey.survey_line where job_id in (${jobWhere})`, jobParams)
+    await adminPool.query(`delete from survey.finding_line where job_id in (${jobWhere})`, jobParams)
+    await adminPool.query(`delete from survey.certificate_line where job_id in (${jobWhere})`, jobParams)
+    await adminPool.query(`delete from survey.attendance_record where job_id in (${jobWhere})`, jobParams)
+    await adminPool.query(`delete from survey.billing_milestone where job_id in (${jobWhere})`, jobParams)
+    await adminPool.query(`delete from survey.job_participant where job_id in (${jobWhere})`, jobParams)
+    await adminPool.query(`delete from survey.job where parent_job_id in (${jobWhere})`, jobParams)
+    await adminPool.query(`delete from survey.job where ship_id = $1 or org_id = $2`, jobParams)
     await adminPool.query(`delete from survey.survey_request where ship_id = $1`, [shipId])
     await adminPool.query(`delete from iam.position_proposal where user_id in ($1, $2, $3, $4, $5) or proposed_by in ($1, $2, $3, $4, $5)`, [
       coord1Id, coord2Id, sysadminId, hrAdminId, candidateId,
@@ -198,6 +202,10 @@ describe('Phase R6: Consolidated Authorization Matrix & Segregation of Duties (S
     await adminPool.query(`delete from fleet.ship_party where ship_id = $1`, [shipId])
     await adminPool.query(`delete from fleet.ship where id = $1`, [shipId])
     await adminPool.query(`delete from party.organization where id = $1`, [orgId])
+  }
+
+  after(async () => {
+    await cleanup()
     await adminPool.end()
   })
 

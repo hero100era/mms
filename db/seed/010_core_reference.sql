@@ -1176,3 +1176,121 @@ begin
     update core.breakdown_template set status = 'published', published_at = now() where id = v_ot_id;
   end if;
 end $$;
+
+
+-- ADR-0039: Seed survey report workflow types, document requirements, amendment reasons, and starter report template.
+insert into core.report_workflow_type (
+  code, name, job_type, countersign_policy, review_policy,
+  release_action_code, countersign_action_code, submit_deadline_days, requires_attendance, is_active
+) values
+  ('class_periodical', 'Class Periodical Survey Report', 'survey', 'if_lead_lacks_release', 'mandatory', 'survey.report.release', 'survey.report.countersign', 14, true, true),
+  ('statutory', 'Statutory Survey Report', 'survey', 'if_lead_lacks_release', 'mandatory', 'survey.report.release', 'survey.report.countersign', 14, true, true),
+  ('occasional_damage', 'Occasional / Damage Survey Report', 'survey', 'if_lead_lacks_release', 'mandatory', 'survey.report.release', 'survey.report.countersign', 7, true, true),
+  ('audit', 'Management System Audit Report (ISM/ISPS/MLC)', 'audit', 'never', 'mandatory', 'audit_trail.report.release', null, 14, true, true),
+  ('newbuilding_progress', 'Newbuilding Progress Survey Report', 'newbuilding', 'if_lead_lacks_release', 'optional', 'survey.report.release', 'survey.report.countersign', 14, true, true),
+  ('mc_testing', 'Materials & Components Testing Report', 'mc_testing', 'if_lead_lacks_release', 'mandatory', 'survey.report.release', 'survey.report.countersign', 10, true, true),
+  ('pac', 'Plan Approval Centre Technical Report', 'pac', 'never', 'mandatory', 'plan.drawing.approve', null, 14, false, true)
+on conflict (code) do update
+  set name = excluded.name,
+      job_type = excluded.job_type,
+      countersign_policy = excluded.countersign_policy,
+      review_policy = excluded.review_policy,
+      release_action_code = excluded.release_action_code,
+      countersign_action_code = excluded.countersign_action_code,
+      submit_deadline_days = excluded.submit_deadline_days,
+      requires_attendance = excluded.requires_attendance,
+      is_active = excluded.is_active;
+
+insert into core.report_amendment_reason (code, name, allows_void, is_active) values
+  ('clerical_error', 'Clerical or typographical correction', false, true),
+  ('technical_correction', 'Technical finding or calculation correction', false, true),
+  ('late_information', 'Late-arriving test, gauging, or owner documentation', false, true),
+  ('reviewer_post_release_finding', 'Post-release technical review or audit finding', false, true),
+  ('client_request', 'Verified owner or flag administration request', false, true),
+  ('void_issued_in_error', 'Report issued in error — void and reconcile', true, true)
+on conflict (code) do update
+  set name = excluded.name,
+      allows_void = excluded.allows_void,
+      is_active = excluded.is_active;
+
+-- Conditional document requirements (ESP Thickness Measurement Report for Bulk Carriers / Oil Tankers at Special/Intermediate)
+insert into core.report_document_requirement (workflow_type_code, doc_type, vessel_type_mms, survey_audit_type_code, description, is_active)
+select v.wf, v.dt, v.vt, v.sat, v.descr, true
+from (values
+  ('class_periodical', 'esp_thickness_measurement', 'BC', 'SS', 'ESP Thickness Measurement Report (Bulk Carrier Special Survey)'),
+  ('class_periodical', 'esp_thickness_measurement', 'BC', 'IS', 'ESP Thickness Measurement Report (Bulk Carrier Intermediate Survey)'),
+  ('class_periodical', 'esp_thickness_measurement', 'OT', 'SS', 'ESP Thickness Measurement Report (Oil Tanker Special Survey)'),
+  ('class_periodical', 'esp_thickness_measurement', 'OT', 'IS', 'ESP Thickness Measurement Report (Oil Tanker Intermediate Survey)'),
+  ('pac', 'pac_approval_letter', null, null, 'Plan Approval Letter Document')
+) as v(wf, dt, vt, sat, descr)
+where exists (select 1 from core.report_workflow_type w where w.code = v.wf)
+  and (v.vt is null or exists (select 1 from core.vessel_type_mms m where m.code = v.vt))
+  and (v.sat is null or exists (select 1 from core.survey_audit_type t where t.code = v.sat))
+  and not exists (
+    select 1 from core.report_document_requirement r
+     where r.workflow_type_code = v.wf
+       and r.doc_type = v.dt
+       and r.vessel_type_mms is not distinct from v.vt
+       and r.survey_audit_type_code is not distinct from v.sat
+  );
+
+-- Seed starter published report template with breakdown-linked checklist items (if catalog exists)
+do $$
+declare
+  v_cat_id integer;
+  v_sec_hull integer;
+  v_sec_mach integer;
+  v_hold_node integer;
+  v_me_node integer;
+  v_item_id integer;
+begin
+  select id into v_cat_id from core.survey_audit_catalog where is_active is true order by id limit 1;
+  if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'CLS-AS-01') then
+    insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
+    values ('CLS-AS-01', v_cat_id, 'class_periodical', 'Class Annual Survey Report Template', '1.0', 'published', 'Standard hull & machinery annual survey checklist template');
+
+    insert into core.checklist_section (survey_catalog_id, report_template_code, code, section_number, title, description)
+    values (v_cat_id, 'CLS-AS-01', 'HULL', '1', 'Hull Structure & Cargo Spaces', 'General hull, decks, hatch covers, and cargo spaces')
+    returning id into v_sec_hull;
+
+    insert into core.checklist_section (survey_catalog_id, report_template_code, code, section_number, title, description)
+    values (v_cat_id, 'CLS-AS-01', 'MACH', '2', 'Machinery & Propulsion', 'Main propulsion, auxiliary machinery, and safety alarms')
+    returning id into v_sec_mach;
+
+    select id into v_hold_node from core.breakdown_template_node where code = 'HOLD' order by id limit 1;
+    select id into v_me_node from core.breakdown_template_node where code = 'ME' order by id limit 1;
+
+    insert into core.checklist_item (section_id, code, item_number, content, breakdown_template_node_id, reg_reference, is_mandatory, sort_order)
+    values (v_sec_hull, 'HULL-01', 1, 'Weather deck plating, coamings, and hatch cover weathertightness examined', null, 'IACS UR Z7 §2.1', true, 10);
+
+    insert into core.checklist_item (section_id, code, item_number, content, breakdown_template_node_id, reg_reference, is_mandatory, sort_order)
+    values (v_sec_hull, 'HULL-HOLD-01', 2, 'Cargo hold internal structure, bilge wells, and coating condition examined', v_hold_node, 'IACS UR Z10.2', true, 20)
+    returning id into v_item_id;
+
+    insert into core.checklist_item_particular (checklist_item_id, attr_key, attr_title, data_type, unit, is_required, sort_order)
+    values (v_item_id, 'coating_condition', 'Coating Condition (Good/Fair/Poor)', 'text', null, false, 10);
+
+    insert into core.checklist_item (section_id, code, item_number, content, breakdown_template_node_id, reg_reference, is_mandatory, sort_order)
+    values (v_sec_mach, 'MACH-ME-01', 1, 'Main propulsion engine general examination, safety devices, and operational test', v_me_node, 'IACS UR Z7 §3.1', true, 10)
+    returning id into v_item_id;
+
+    insert into core.checklist_item_particular (checklist_item_id, attr_key, attr_title, data_type, unit, is_required, sort_order)
+    values (v_item_id, 'running_hours', 'Running Hours at Survey', 'integer', 'hrs', false, 10);
+  end if;
+end $$;
+
+insert into audit_trail.event_type (code, description, regulated, reason_required, retention_class) values
+  ('survey.report.submitted', 'Survey report revision submitted for countersign or review', true, true, 'RC-2'),
+  ('survey.report.countersigned', 'Survey report revision countersigned', true, false, 'RC-2'),
+  ('survey.report.countersign_returned', 'Survey report revision returned by countersigner', true, false, 'RC-2'),
+  ('survey.report.review_approved', 'Survey report revision approved by technical reviewer', true, true, 'RC-2'),
+  ('survey.report.revision_requested', 'Survey report revision returned for rework', true, true, 'RC-2'),
+  ('survey.report.rejected', 'Survey report revision rejected by technical reviewer', true, true, 'RC-2'),
+  ('survey.report.released', 'Survey report revision officially released and posted to register', true, true, 'RC-2'),
+  ('survey.report.amendment_opened', 'Amendment revision opened for released survey report', true, true, 'RC-2'),
+  ('survey.report.voided', 'Released survey report voided for compliance reconciliation', true, true, 'RC-2'),
+  ('fleet.survey_audit.credited', 'Fleet survey or audit schedule credited from released report', true, false, 'RC-2'),
+  ('fleet.survey_audit.postponed', 'Fleet survey or audit schedule postponed from released report', true, false, 'RC-2'),
+  ('fleet.certificate.issued', 'Fleet certificate issued from released report', true, false, 'RC-2'),
+  ('fleet.certificate.updated', 'Fleet certificate endorsed, extended, or withdrawn from released report', true, false, 'RC-2')
+on conflict (code) do nothing;

@@ -1,0 +1,392 @@
+-- ADR-0039 pgTAP test suite:
+-- Covers Phases 1-4: security/RLS (R7/R8/R9/R10/R12/R15), smart breakdown-linked checklist init,
+-- draft freeze, completeness, countersign, review, OD-1 reviewer-only release, atomic posting,
+-- amendments, void, client portal snapshot isolation, and admin catalog safe-delete.
+
+begin;
+set search_path = extensions, public;
+
+select plan(26);
+
+-- Seed test org units, ship, users, positions, role assignments, qualifications
+do $$
+declare
+  v_hq uuid;
+  v_sha uuid;
+  v_sin uuid;
+  v_org uuid := 'f3900000-0000-0000-0000-000000000001';
+  v_ship uuid := 'f3900000-0000-0000-0000-000000000010';
+  v_ext uuid := 'f3900000-0000-0000-0000-000000000020';
+  v_mgr uuid := 'f3900000-0000-0000-0000-000000000031';
+  v_lead uuid := 'f3900000-0000-0000-0000-000000000032';
+  v_csign uuid := 'f3900000-0000-0000-0000-000000000033';
+  v_rev uuid := 'f3900000-0000-0000-0000-000000000034';
+  v_other_rev uuid := 'f3900000-0000-0000-0000-000000000035';
+  v_q_rel uuid;
+  v_q_cs uuid;
+  v_sa_id uuid;
+  v_cat_id int;
+  v_bd_tpl_id int;
+  v_bd_id uuid;
+  v_hold_tpl_node int;
+begin
+  select id into v_hq from core.org_unit where code = 'HQ' limit 1;
+  select id into v_sha from core.org_unit where code = 'SHA' limit 1;
+  select id into v_sin from core.org_unit where code = 'SIN' limit 1;
+  if v_sin is null then v_sin := v_hq; end if;
+
+  insert into party.organization (id, name, org_type, responsible_office_unit_id, status)
+  values (v_org, 'ADR0039 Test Shipping Co', 'company', v_sha, 'active')
+  on conflict (id) do nothing;
+
+  insert into fleet.ship (id, imo_number, name, flag_code, type_mms, status, responsible_office_unit_id)
+  values (v_ship, '9390001', 'MV Report Workflow', 'PA', 'BC', 'in_service', v_sha)
+  on conflict (id) do nothing;
+
+  insert into fleet.ship_party (ship_id, org_id, party_role, valid)
+  values (v_ship, v_org, 'registered_owner', tstzrange(now() - interval '1 day', null))
+  on conflict do nothing;
+
+  insert into iam.app_user (id, kind, status, display_name, email, entra_tenant_id, entra_object_id) values
+    (v_ext, 'external', 'active', 'Client User', 'client39@example.test', null, null),
+    (v_mgr, 'internal', 'active', 'Station Manager 39', 'mgr39@mms.test', 'f3900000-0000-0000-0000-0000000000ff'::uuid, 'f3900000-0000-0000-0000-000000000131'::uuid),
+    (v_lead, 'internal', 'active', 'Junior Surveyor 39', 'lead39@mms.test', 'f3900000-0000-0000-0000-0000000000ff'::uuid, 'f3900000-0000-0000-0000-000000000132'::uuid),
+    (v_csign, 'internal', 'active', 'Countersigner 39', 'csign39@mms.test', 'f3900000-0000-0000-0000-0000000000ff'::uuid, 'f3900000-0000-0000-0000-000000000133'::uuid),
+    (v_rev, 'internal', 'active', 'Senior Reviewer 39', 'rev39@mms.test', 'f3900000-0000-0000-0000-0000000000ff'::uuid, 'f3900000-0000-0000-0000-000000000134'::uuid),
+    (v_other_rev, 'internal', 'active', 'Other Qualified 39', 'other39@mms.test', 'f3900000-0000-0000-0000-0000000000ff'::uuid, 'f3900000-0000-0000-0000-000000000135'::uuid)
+  on conflict (id) do nothing;
+
+  insert into iam.org_membership (user_id, org_id, member_role, valid, granted_by)
+  values (v_ext, v_org, 'requester', tstzrange(now() - interval '1 day', null), v_mgr)
+  on conflict do nothing;
+
+  -- Notice v_rev is placed in v_sin (handling_unit_id) to prove R9 handling-unit RLS!
+  insert into iam.staff_position (user_id, unit_id, job_title_code, job_family, valid, reason, set_by) values
+    (v_mgr, v_sha, 'managers', 'management', tstzrange(now() - interval '1 day', null), 'test39', v_rev),
+    (v_lead, v_sha, 'junior_surveyors', 'survey', tstzrange(now() - interval '1 day', null), 'test39', v_mgr),
+    (v_csign, v_sha, 'senior_surveyors', 'survey', tstzrange(now() - interval '1 day', null), 'test39', v_mgr),
+    (v_rev, v_sin, 'senior_surveyors', 'survey', tstzrange(now() - interval '1 day', null), 'test39', v_mgr),
+    (v_other_rev, v_sha, 'senior_surveyors', 'survey', tstzrange(now() - interval '1 day', null), 'test39', v_mgr);
+
+  insert into iam.role_assignment (user_id, db_role, scope_type, scope_unit_id, valid, source, granted_by, grant_reason) values
+    (v_mgr, 'int_manager', 'unit', v_sha, tstzrange(now() - interval '1 day', null), 'manual', v_rev, 'test39'),
+    (v_lead, 'int_surveyor', 'unit', v_sha, tstzrange(now() - interval '1 day', null), 'manual', v_mgr, 'test39'),
+    (v_csign, 'int_surveyor', 'unit', v_sha, tstzrange(now() - interval '1 day', null), 'manual', v_mgr, 'test39'),
+    (v_rev, 'int_surveyor', 'unit', v_sin, tstzrange(now() - interval '1 day', null), 'manual', v_mgr, 'test39'),
+    (v_other_rev, 'int_surveyor', 'unit', v_sha, tstzrange(now() - interval '1 day', null), 'manual', v_mgr, 'test39');
+
+  -- Qualifications: v_csign has countersign; v_rev & v_other_rev have release; v_lead has neither (triggers countersign!)
+  insert into qual.staff_qualification (user_id, qualification_code, valid, granted_by, grant_reason) values
+    (v_csign, 'survey.report.countersign', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_mgr, 'test39'),
+    (v_rev, 'survey.report.release', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_mgr, 'test39'),
+    (v_rev, 'survey.report.countersign', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_mgr, 'test39'),
+    (v_other_rev, 'survey.report.release', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_mgr, 'test39');
+
+  -- Instantiate a ship breakdown with 2 HOLD nodes for smart checklist multiplication
+  select id into v_bd_tpl_id from core.breakdown_template where status = 'published' order by id limit 1;
+  select id into v_hold_tpl_node from core.breakdown_template_node where code = 'HOLD' order by id limit 1;
+  if v_bd_tpl_id is not null and v_hold_tpl_node is not null then
+    insert into fleet.ship_breakdown (ship_id, template_id, created_by, updated_by)
+    values (v_ship, v_bd_tpl_id, v_mgr, v_mgr)
+    returning id into v_bd_id;
+
+    insert into fleet.ship_breakdown_node (ship_breakdown_id, ship_id, template_node_id, code, name, node_kind, status, sort_order, created_by, updated_by) values
+      (v_bd_id, v_ship, v_hold_tpl_node, 'HOLD-1', 'Cargo Hold No. 1', 'space', 'active', 10, v_mgr, v_mgr),
+      (v_bd_id, v_ship, v_hold_tpl_node, 'HOLD-2', 'Cargo Hold No. 2', 'space', 'active', 20, v_mgr, v_mgr);
+  end if;
+
+  -- Create a scheduled fleet.survey_audit for release crediting
+  select id into v_cat_id from core.survey_audit_catalog where is_active is true order by id limit 1;
+  insert into fleet.survey_audit (ship_id, survey_catalog_id, description, last_held_date, place_held, next_due_date, schedule_status)
+  values (v_ship, v_cat_id, 'Annual Class Survey', current_date - 365, 'Shanghai', current_date, 'D')
+  returning id into v_sa_id;
+
+  create temp table _t39 (k text primary key, v text);
+  grant all on table _t39 to public;
+  insert into _t39 values ('sa_id', v_sa_id::text), ('cat_id', v_cat_id::text), ('sha', v_sha::text), ('sin', v_sin::text);
+end $$;
+
+-- 1. Manager creates & assigns job (office = SHA, handling = SIN so v_rev tests R9!)
+select set_config('request.jwt.claims', '{"sub":"f3900000-0000-0000-0000-000000000031","role":"int_manager"}', true);
+set local role int_manager;
+
+insert into _t39 (k, v)
+select 'job_id', api.job_create(
+  'survey',
+  (select v::uuid from _t39 where k = 'sha'),
+  'f3900000-0000-0000-0000-000000000010'::uuid,
+  'f3900000-0000-0000-0000-000000000001'::uuid,
+  null,
+  (select v::uuid from _t39 where k = 'sin'),
+  'Annual Survey 2026', 'Shanghai', null, 'Create survey job'
+)::text;
+
+select lives_ok(
+  format($$select api.job_assign(%L::uuid, 1, 'f3900000-0000-0000-0000-000000000032'::uuid, 'f3900000-0000-0000-0000-000000000034'::uuid, '{}'::uuid[], 'Assign team')$$,
+    (select v from _t39 where k = 'job_id')),
+  '1. Manager assigns junior lead + senior handling-unit reviewer'
+);
+
+-- 2. Lead starts job -> automatically opens revision 1 of survey.job_report in draft
+reset role;
+select set_config('request.jwt.claims', '{"sub":"f3900000-0000-0000-0000-000000000032","role":"int_surveyor"}', true);
+set local role int_surveyor;
+
+select lives_ok(
+  format($$select api.job_start(%L::uuid, 2, 'Boarding vessel')$$, (select v from _t39 where k = 'job_id')),
+  '2. Lead starts job and opens report revision 1'
+);
+
+insert into _t39 (k, v)
+select 'rep1_id', id::text from survey.job_report where job_id = (select v::uuid from _t39 where k = 'job_id') and revision_no = 1;
+
+select is(
+  (select status from survey.job_report where id = (select v::uuid from _t39 where k = 'rep1_id')),
+  'draft',
+  '3. Revision 1 starts in draft status'
+);
+
+-- 4. Lead adds survey line, initializes checklist (multiplies across HOLD-1 & HOLD-2), adds public + private finding and certificate line
+insert into _t39 (k, v)
+select 'sl_id', api.job_report_survey_line_upsert(
+  (select v::uuid from _t39 where k = 'job_id'),
+  null,
+  (select v::uuid from _t39 where k = 'sa_id'),
+  (select v::int from _t39 where k = 'cat_id'),
+  'Annual Class Survey',
+  'completed',
+  (current_date + 365)::date,
+  null,
+  (current_date + 275)::date,
+  (current_date + 455)::date,
+  true
+)::text;
+
+select ok(
+  ((api.job_survey_line_initialize((select v::uuid from _t39 where k = 'sl_id'), 'CLS-AS-01'))->>'entriesCreated')::int >= 3,
+  '4. Smart checklist initialization expands template and multiplies breakdown-linked HOLD items'
+);
+
+select ok(
+  api.job_report_checklist_section_batch_result(
+    (select v::uuid from _t39 where k = 'job_id'),
+    (select v::uuid from _t39 where k = 'sl_id'),
+    'X', null, null
+  ) >= 3,
+  '5. Batch checklist update marks initialized entries satisfactory (X)'
+);
+
+insert into _t39 (k, v)
+select 'fl_pub', api.job_report_finding_line_upsert(
+  (select v::uuid from _t39 where k = 'job_id'),
+  null, null, 'C', false, (current_date + 30)::date, 'A', null,
+  'Hatch coaming gasket wear', 'Replace rubber packing on Hold 1 hatch cover', 'IACS UR Z7',
+  'rectify_within_30_days', null, now() - interval '2 hours'
+)::text;
+
+insert into _t39 (k, v)
+select 'fl_priv', api.job_report_finding_line_upsert(
+  (select v::uuid from _t39 where k = 'job_id'),
+  null, null, 'M', true, null, 'A', null,
+  'Internal surveyor note', 'Private office observation not for owner', null,
+  null, null, null
+)::text;
+
+insert into _t39 (k, v)
+select 'cl_id', api.job_report_certificate_line_upsert(
+  (select v::uuid from _t39 where k = 'job_id'),
+  null, null, 'I',
+  (select code from core.certificate_type order by code limit 1),
+  'I', 'IC',
+  (select code from core.certificate_internal_category order by code limit 1),
+  'Interim Class Certificate', (current_date + 150)::date, null, now() - interval '1 hour'
+)::text;
+
+-- 6. R7 & R8: ext_user cannot read api.jobs or survey.finding_line, and sees 0 client_job_reports while draft
+reset role;
+select set_config('request.jwt.claims', '{"sub":"f3900000-0000-0000-0000-000000000020","role":"ext_user"}', true);
+set local role ext_user;
+
+select throws_ok(
+  'select count(*) from api.jobs',
+  '42501',
+  null,
+  '6. R7: ext_user is denied access to api.jobs'
+);
+
+select throws_ok(
+  'select count(*) from survey.finding_line',
+  '42501',
+  null,
+  '7. R8: ext_user is denied direct access to survey.finding_line'
+);
+
+select is(
+  (select count(*)::int from api.client_job_reports('f3900000-0000-0000-0000-000000000010'::uuid)),
+  0,
+  '8. R8: ext_user sees zero client_job_reports while report is still draft'
+);
+
+-- 9. R9: Handling-unit reviewer (v_rev in SIN) can read job children via private.can_read_job
+reset role;
+select set_config('request.jwt.claims', '{"sub":"f3900000-0000-0000-0000-000000000034","role":"int_surveyor"}', true);
+set local role int_surveyor;
+
+select is(
+  (select count(*)::int from survey.finding_line where job_id = (select v::uuid from _t39 where k = 'job_id')),
+  2,
+  '9. R9: handling-unit reviewer can read finding_line children'
+);
+
+-- 10. Submitting without attendance fails completeness check
+reset role;
+select set_config('request.jwt.claims', '{"sub":"f3900000-0000-0000-0000-000000000032","role":"int_surveyor"}', true);
+set local role int_surveyor;
+
+select throws_ok(
+  format($$select api.job_report_submit(%L::uuid, 1, 'Submit without attendance')$$, (select v from _t39 where k = 'rep1_id')),
+  '22023',
+  'report_incomplete',
+  '10. Completeness gate blocks submit when attendance is missing'
+);
+
+-- 11. Add attendance and submit -> junior lead without release qual routes to countersign_pending
+select lives_ok(
+  format($$select api.job_attendance_add(%L::uuid, now() - interval '6 hours', now() - interval '1 hour', 'onboard_afloat', 'CNSHA', 'Berth 4', null, 'Attended onboard')$$,
+    (select v from _t39 where k = 'job_id')),
+  '11. Lead logs onboard attendance'
+);
+
+select lives_ok(
+  format($$select api.job_report_submit(%L::uuid, 1, 'Survey complete, submitting report')$$, (select v from _t39 where k = 'rep1_id')),
+  '12. Lead submits complete report'
+);
+
+select is(
+  (select status from survey.job_report where id = (select v::uuid from _t39 where k = 'rep1_id')),
+  'countersign_pending',
+  '13. Junior lead lacking release qualification routes to countersign_pending'
+);
+
+-- 14. Content freeze: editing finding line while countersign_pending fails
+select throws_ok(
+  format($$select api.job_report_finding_line_upsert(%L::uuid, %L::uuid, null, 'C', false, null, 'A', null, 'Tampered', 'Tampered body')$$,
+    (select v from _t39 where k = 'job_id'), (select v from _t39 where k = 'fl_pub')),
+  '22023',
+  null,
+  '14. Content freeze rejects line edits outside draft'
+);
+
+-- 15. Qualified countersigner countersigns -> under_review
+reset role;
+select set_config('request.jwt.claims', '{"sub":"f3900000-0000-0000-0000-000000000033","role":"int_surveyor"}', true);
+set local role int_surveyor;
+
+select lives_ok(
+  format($$select api.job_report_countersign(%L::uuid, 2, 'countersign', 'Verified by senior surveyor')$$, (select v from _t39 where k = 'rep1_id')),
+  '15. Qualified countersigner moves report to under_review'
+);
+
+-- 16. Designated reviewer approves -> approved
+reset role;
+select set_config('request.jwt.claims', '{"sub":"f3900000-0000-0000-0000-000000000034","role":"int_surveyor"}', true);
+set local role int_surveyor;
+
+select lives_ok(
+  format($$select api.job_report_review(%L::uuid, 3, 'approve', 'Technical review passed', 'All lines verified')$$, (select v from _t39 where k = 'rep1_id')),
+  '16. Designated reviewer approves report'
+);
+
+-- 17. OD-1: Another qualified surveyor (NOT the designated reviewer) cannot release!
+reset role;
+select set_config('request.jwt.claims', '{"sub":"f3900000-0000-0000-0000-000000000035","role":"int_surveyor"}', true);
+set local role int_surveyor;
+
+select throws_ok(
+  format($$select api.job_report_release(%L::uuid, 4, 'Unauthorized release attempt')$$, (select v from _t39 where k = 'rep1_id')),
+  '42501',
+  'only_designated_reviewer_may_release',
+  '17. OD-1: non-reviewer cannot release report even with release qualification'
+);
+
+-- 18. Designated reviewer releases -> atomic posting updates fleet.survey_audit, fleet.finding_comment, fleet.certificate
+reset role;
+select set_config('request.jwt.claims', '{"sub":"f3900000-0000-0000-0000-000000000034","role":"int_surveyor"}', true);
+set local role int_surveyor;
+
+select is(
+  (api.job_report_release((select v::uuid from _t39 where k = 'rep1_id'), 4, 'Official release'))->>'status',
+  'released',
+  '18. Designated reviewer releases report atomically'
+);
+
+select ok(
+  (select count(*)::int from fleet.finding_comment where ship_id = 'f3900000-0000-0000-0000-000000000010'::uuid) = 2
+  and (select count(*)::int from fleet.certificate where ship_id = 'f3900000-0000-0000-0000-000000000010'::uuid) = 1,
+  '19. Release posting created fleet.finding_comment and fleet.certificate records'
+);
+
+-- 20. R15: Non-finance billing milestone blocked after release
+select throws_ok(
+  format($$select api.job_billing_milestone_add(%L::uuid, 'survey_fee', 1500.00, 'USD', 'Late fee')$$, (select v from _t39 where k = 'job_id')),
+  '22023',
+  'billing_locked_after_report_release',
+  '20. R15: billing milestone blocked after report release for non-finance'
+);
+
+-- 21. Client portal now sees 1 released report with ONLY the 1 non-private finding
+reset role;
+select set_config('request.jwt.claims', '{"sub":"f3900000-0000-0000-0000-000000000020","role":"ext_user"}', true);
+set local role ext_user;
+
+select is(
+  (select jsonb_array_length(public_findings) from api.client_job_reports('f3900000-0000-0000-0000-000000000010'::uuid) limit 1),
+  1,
+  '21. Client portal sees released report with only non-private findings'
+);
+
+-- 22. R10 & R12: Append-only job_review & restrict delete on survey.job
+reset role;
+select throws_ok(
+  format($$update survey.job_review set notes = 'tampered' where job_id = %L::uuid$$, (select v from _t39 where k = 'job_id')),
+  '42501',
+  'job_review_append_only',
+  '22. R10: survey.job_review rejects UPDATE (append-only)'
+);
+
+select throws_ok(
+  format($$delete from survey.job where id = %L::uuid$$, (select v from _t39 where k = 'job_id')),
+  '23001',
+  null,
+  '23. R12: deleting survey.job with report children is blocked by ON DELETE RESTRICT'
+);
+
+-- 24. Open amendment (rev 2) & void test
+select set_config('request.jwt.claims', '{"sub":"f3900000-0000-0000-0000-000000000031","role":"int_manager"}', true);
+set local role int_manager;
+
+insert into _t39 (k, v)
+select 'rep2_id', api.job_report_open_amendment((select v::uuid from _t39 where k = 'job_id'), 'clerical_error', 'Fix typo')::text;
+
+select is(
+  (select revision_no from survey.job_report where id = (select v::uuid from _t39 where k = 'rep2_id')),
+  2,
+  '24. Manager opens amendment revision 2 while job stays completed'
+);
+
+-- 25 & 26. Admin workflow type safe-delete (unreferenced succeeds, referenced fails)
+select lives_ok(
+  $$select api.report_workflow_type_upsert('tmp_wf_test', 'Temp WF', 'survey', 'never', 'mandatory', 'survey.report.release', null, 10, true, true);
+    select api.report_workflow_type_delete('tmp_wf_test');$$,
+  '25. Admin can create and safely delete unreferenced report_workflow_type'
+);
+
+select throws_ok(
+  $$select api.report_workflow_type_delete('class_periodical')$$,
+  '23503',
+  'report_workflow_type_in_use',
+  '26. Deleting referenced report_workflow_type is blocked'
+);
+
+select * from finish();
+rollback;

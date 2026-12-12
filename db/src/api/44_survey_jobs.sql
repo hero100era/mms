@@ -7,6 +7,10 @@ as
 select
   j.id,
   j.job_type,
+  j.report_workflow_type_code,
+  (select jr.id from survey.job_report jr where jr.job_id = j.id order by jr.revision_no desc limit 1) as current_report_id,
+  (select jr.revision_no from survey.job_report jr where jr.job_id = j.id order by jr.revision_no desc limit 1) as current_report_revision,
+  (select jr.status from survey.job_report jr where jr.job_id = j.id order by jr.revision_no desc limit 1) as current_report_status,
   j.parent_job_id,
   j.survey_request_id,
   sr.request_no as survey_request_no,
@@ -48,7 +52,7 @@ left join iam.app_user lu on lu.id = j.lead_user_id
 left join iam.app_user ru on ru.id = j.reviewer_user_id;
 
 grant select on api.jobs to
-  ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 create function api.job_detail(p_job_id uuid)
@@ -70,7 +74,11 @@ declare
   v_docs jsonb;
   v_versions jsonb;
   v_audit jsonb;
+  v_reports jsonb;
 begin
+  if private.active_role() = 'ext_user' then
+    return null;
+  end if;
   select to_jsonb(j) into v_job
     from api.jobs j
    where j.id = p_job_id;
@@ -154,6 +162,19 @@ begin
     from api.audit_events e
    where e.subject_id = p_job_id;
 
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'id', jr.id,
+    'revisionNo', jr.revision_no,
+    'workflowTypeCode', jr.workflow_type_code,
+    'status', jr.status,
+    'submittedAt', jr.submitted_at,
+    'releasedAt', jr.released_at,
+    'amendmentReasonCode', jr.amendment_reason_code,
+    'rowVersion', jr.row_version
+  ) order by jr.revision_no desc), '[]'::jsonb) into v_reports
+    from survey.job_report jr
+   where jr.job_id = p_job_id;
+
   return jsonb_build_object(
     'job', v_job,
     'participants', v_participants,
@@ -165,7 +186,8 @@ begin
     'childJobs', v_children,
     'documents', v_docs,
     'versions', v_versions,
-    'auditEvents', v_audit
+    'auditEvents', v_audit,
+    'reports', v_reports
   );
 end;
 $$;
@@ -977,6 +999,12 @@ begin
   if v_changed <> 1 then
     raise exception 'workflow_conflict' using errcode = '40001';
   end if;
+
+  if v_job.job_type <> 'manual_support'
+     and not exists (select 1 from survey.job_report where job_id = p_job_id) then
+    perform api.job_report_open(p_job_id, v_job.report_workflow_type_code, 'Report revision 1 opened on job start');
+  end if;
+
   return p_job_id;
 end;
 $$;
@@ -1339,7 +1367,7 @@ begin
       raise exception 'workflow_conflict' using errcode = '40001';
     end if;
 
-    perform private.credit_ship_breakdown_items_for_job(p_job_id);
+    -- ADR-0039 (R3): breakdown crediting now executes atomically in private.post_released_report at release.
 
     perform private.emit_event(
       'survey.job.review_approved', 'success', 'survey_job', p_job_id, coalesce(v_job.handling_unit_id, v_job.office_unit_id), p_reason,
@@ -1371,12 +1399,16 @@ declare
   v_job survey.job;
   v_id uuid;
 begin
-  select * into v_job from survey.job where id = p_job_id;
+  select * into v_job from survey.job where id = p_job_id for update;
   if not found then
     raise exception 'job_not_found' using errcode = 'P0002';
   end if;
   if v_job.job_type not in ('survey', 'audit', 'mc_testing', 'newbuilding') then
     raise exception 'attendance_not_applicable_for_job_type' using errcode = '22023';
+  end if;
+  if v_job.job_status not in ('assigned', 'executing')
+     and not exists (select 1 from survey.job_report jr where jr.job_id = p_job_id and jr.status = 'draft') then
+    raise exception 'invalid_state_transition: attendance may only be added while assigned, executing, or in open draft report' using errcode = '22023';
   end if;
   if p_attended_to < p_attended_from then
     raise exception 'invalid_dates: attended_to must be >= attended_from' using errcode = '22023';
@@ -1384,7 +1416,14 @@ begin
   if private.active_role() in ('ext_user', 'int_viewer', 'int_compliance') then
     raise exception 'insufficient_privilege' using errcode = '42501';
   end if;
-  perform private.assert_in_scope(v_job.office_unit_id);
+  if not private.can_read_job(p_job_id) then
+    raise exception 'out_of_scope' using errcode = '42501';
+  end if;
+  if private.active_role() not in ('int_manager', 'int_coordinator')
+     and private.uid() <> coalesce(v_job.lead_user_id, '00000000-0000-0000-0000-000000000000'::uuid)
+     and not exists (select 1 from survey.job_participant jp where jp.job_id = p_job_id and jp.user_id = private.uid()) then
+    raise exception 'insufficient_privilege: only lead, participant, coordinator, or manager may log attendance' using errcode = '42501';
+  end if;
 
   insert into survey.attendance_record (
     job_id, user_id, attended_from, attended_to, attendance_mode,
@@ -1429,6 +1468,10 @@ begin
   end if;
   if private.active_role() <> 'int_finance' then
     perform private.assert_in_scope(coalesce(v_job.handling_unit_id, v_job.office_unit_id));
+    if exists (select 1 from survey.job_report jr where jr.job_id = p_job_id and jr.status = 'released')
+       and not exists (select 1 from survey.job_report jr where jr.job_id = p_job_id and jr.status = 'draft') then
+      raise exception 'billing_locked_after_report_release' using errcode = '22023';
+    end if;
   end if;
 
   insert into survey.billing_milestone (
@@ -1600,7 +1643,7 @@ $$;
 
 revoke all on function api.job_detail(uuid) from public;
 grant execute on function api.job_detail(uuid) to
-  ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 revoke all on function api.job_create(text, uuid, uuid, uuid, uuid, uuid, text, text, jsonb, text) from public;

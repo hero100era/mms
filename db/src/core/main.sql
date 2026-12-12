@@ -556,18 +556,74 @@ create table core.survey_audit_catalog (
   constraint survey_audit_catalog_cert_type_kind_uk unique (certificate_type_code, survey_audit_type_code)
 );
 
+-- ADR-0039: Data-driven survey report workflow types, document requirements, and amendment reasons.
+create table core.report_workflow_type (
+  code varchar(30) primary key,
+  name varchar(200) not null,
+  job_type text not null,
+  countersign_policy text not null,
+  review_policy text not null,
+  release_action_code text not null,
+  countersign_action_code text,
+  submit_deadline_days integer,
+  requires_attendance boolean not null default true,
+  is_active boolean not null default true,
+  created_at timestamptz not null default current_timestamp,
+  updated_at timestamptz not null default current_timestamp,
+  constraint report_workflow_type_job_type_ck check (
+    job_type in ('survey', 'audit', 'mc_testing', 'newbuilding', 'pac')
+  ),
+  constraint report_workflow_type_countersign_ck check (
+    countersign_policy in ('never', 'if_lead_lacks_release', 'always')
+  ),
+  constraint report_workflow_type_review_ck check (
+    review_policy in ('mandatory', 'optional')
+  ),
+  constraint report_workflow_type_countersign_code_ck check (
+    countersign_policy = 'never' or countersign_action_code is not null
+  ),
+  constraint report_workflow_type_deadline_ck check (
+    submit_deadline_days is null or submit_deadline_days > 0
+  )
+);
+
+create table core.report_document_requirement (
+  id integer generated always as identity primary key,
+  workflow_type_code varchar(30) not null references core.report_workflow_type (code) on delete cascade,
+  doc_type text not null,
+  vessel_type_mms varchar(2) references core.vessel_type_mms (code),
+  survey_audit_type_code varchar(2) references core.survey_audit_type (code),
+  description text not null,
+  is_active boolean not null default true,
+  created_at timestamptz not null default current_timestamp,
+  updated_at timestamptz not null default current_timestamp
+);
+
+create table core.report_amendment_reason (
+  code varchar(30) primary key,
+  name varchar(200) not null,
+  allows_void boolean not null default false,
+  is_active boolean not null default true,
+  created_at timestamptz not null default current_timestamp,
+  updated_at timestamptz not null default current_timestamp
+);
+
 create table core.report_template (
   code varchar(10) primary key,
   survey_catalog_id integer not null references core.survey_audit_catalog (id) on delete cascade,
+  workflow_type_code varchar(30) references core.report_workflow_type (code) on delete restrict,
   name varchar(100) not null,
   version varchar(20) not null,
+  status varchar(20) not null default 'published',
   file_path_rml varchar(255),
   file_path_html varchar(255),
   file_path_pdf varchar(255),
   description text,
   created_at timestamptz default current_timestamp,
   updated_at timestamptz default current_timestamp,
-  is_active boolean default true
+  is_active boolean default true,
+  row_version integer not null default 1,
+  constraint report_template_status_ck check (status in ('draft', 'published', 'retired'))
 );
 
 create table core.checklist_result (
@@ -691,6 +747,7 @@ create table core.breakdown_template_node_survey_item (
 create table core.checklist_section (
   id integer generated always as identity primary key,
   survey_catalog_id integer references core.survey_audit_catalog (id),
+  report_template_code varchar(10) references core.report_template (code) on delete cascade,
   code varchar(50) not null,
   section_number varchar(20) not null,
   title text not null,
@@ -706,6 +763,7 @@ create table core.checklist_item (
   content varchar(1000),
   description text,
   breakdown_template_node_id integer references core.breakdown_template_node (id) on delete set null,
+  required_notation_id integer,
   reg_reference text,
   referenced_item_id integer references core.checklist_item (id) on delete cascade,
   is_mandatory boolean not null default true,
@@ -924,7 +982,17 @@ create index certificate_template_category_ix on core.certificate_template (cate
 create index certificate_template_internal_cat_ix on core.certificate_template (internal_category);
 create index survey_audit_catalog_cert_type_ix on core.survey_audit_catalog (certificate_type_code);
 create index survey_audit_catalog_type_ix on core.survey_audit_catalog (survey_audit_type_code);
+alter table core.checklist_item
+  add constraint checklist_item_notation_fk
+  foreign key (required_notation_id) references core.class_notation (id) on delete set null;
+
 create index report_template_catalog_id_ix on core.report_template (survey_catalog_id);
+create index report_template_workflow_type_ix on core.report_template (workflow_type_code);
+create index report_doc_req_workflow_ix on core.report_document_requirement (workflow_type_code);
+create index report_doc_req_vessel_type_ix on core.report_document_requirement (vessel_type_mms);
+create index report_doc_req_survey_type_ix on core.report_document_requirement (survey_audit_type_code);
+create index checklist_section_template_ix on core.checklist_section (report_template_code);
+create index checklist_item_notation_ix on core.checklist_item (required_notation_id);
 alter table core.breakdown_template_node
   add constraint breakdown_template_node_notation_fk
   foreign key (class_notation_id) references core.class_notation (id) on delete set null;
@@ -1075,6 +1143,9 @@ alter table core.class_notation_parameter enable row level security;
 alter table core.class_notation_ship_type enable row level security;
 alter table core.class_notation_survey_requirement enable row level security;
 alter table core.notation_status_reason enable row level security;
+alter table core.report_workflow_type enable row level security;
+alter table core.report_document_requirement enable row level security;
+alter table core.report_amendment_reason enable row level security;
 
 create policy administration_type_read on core.administration_type
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
@@ -1311,6 +1382,38 @@ to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
-grant select on core.flag_ro_agreement to
+create policy report_workflow_type_read on core.report_workflow_type
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (true);
+
+create policy report_document_requirement_read on core.report_document_requirement
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (true);
+
+create policy report_amendment_reason_read on core.report_amendment_reason
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (true);
+
+create trigger report_workflow_type_audit_capture
+  after insert or update or delete on core.report_workflow_type
+  for each row execute function private.audit_capture();
+
+create trigger report_document_requirement_audit_capture
+  after insert or update or delete on core.report_document_requirement
+  for each row execute function private.audit_capture();
+
+create trigger report_amendment_reason_audit_capture
+  after insert or update or delete on core.report_amendment_reason
+  for each row execute function private.audit_capture();
+
+grant select on
+  core.flag_ro_agreement,
+  core.report_workflow_type,
+  core.report_document_requirement,
+  core.report_amendment_reason
+to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_training, int_finance, int_sysadmin;

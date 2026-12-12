@@ -1,35 +1,41 @@
 import type { Handle } from 'remix/component'
 import { css } from 'remix/component'
 
-import { Document } from '../../document.tsx'
 import { SURVEY_REQUEST_ROLE_SET } from '../../roles.ts'
+import { streamDetailHref } from '../../../jobs/streams.ts'
 import {
   actionGroupStyle,
-  alertBannerStyle,
-  breadcrumbNavStyle,
+  badgeToneStyles,
+  compactSecondaryButtonStyle,
   countPillStyle,
-  heroHeaderStyle,
-  heroSubtitleStyle,
-  heroTitleStyle,
   monoTextStyle,
-  pageShellStyle,
   panelCardStyle,
   primaryLinkButtonStyle,
   secondaryLinkButtonStyle,
   sectionHeaderRowStyle,
   sectionTitleStyle,
-  successBannerStyle,
 } from '../../theme.ts'
+import {
+  TwoColumnWorkspace,
+  WorkflowStepper,
+  railCardHeaderStyle,
+  railCardHighlightStyle,
+  railCardStyle,
+  railCardTitleStyle,
+  workspaceHeaderStyle,
+  workspaceHeaderTitleRowStyle,
+  workspaceSubtitleStyle,
+  workspaceTitleStyle,
+  type WorkflowStep,
+} from '../../components/two-column-workspace.tsx'
 import { routes } from '../../../routes.ts'
 import { RequestDetailsGrid, RequestDocumentsPanel } from '../components/request-sections.tsx'
 import { StatusBadge } from '../components/status-badge.tsx'
 import type { SurveyDetailProps } from '../types.ts'
 
-const titleRowStyle = css({ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' })
 const notesCalloutClarificationStyle = css({
   padding: '1rem 1.25rem',
   borderRadius: '8px',
-  marginBottom: '1.5rem',
   backgroundColor: 'var(--warn-bg)',
   color: 'var(--warn-ink)',
   border: '1px solid var(--warn-line)',
@@ -37,7 +43,6 @@ const notesCalloutClarificationStyle = css({
 const notesCalloutRejectedStyle = css({
   padding: '1rem 1.25rem',
   borderRadius: '8px',
-  marginBottom: '1.5rem',
   backgroundColor: 'var(--danger-bg)',
   color: 'var(--danger-ink)',
   border: '1px solid var(--danger-line)',
@@ -45,33 +50,43 @@ const notesCalloutRejectedStyle = css({
 const notesCalloutDefaultStyle = css({
   padding: '1rem 1.25rem',
   borderRadius: '8px',
-  marginBottom: '1.5rem',
   backgroundColor: 'var(--success-bg)',
   color: 'var(--success-ink)',
   border: '1px solid var(--success-line)',
 })
 const notesHeadingStyle = css({ margin: '0 0 0.35rem', fontSize: '1rem' })
 const zeroMarginStyle = css({ margin: 0 })
-const submitPanelStyle = css({
-  padding: '1.25rem 1.5rem',
-  border: '1px solid var(--info-line)',
-  borderRadius: '10px',
-  backgroundColor: 'var(--info-bg)',
-  color: 'var(--info-ink)',
-  marginBottom: '1.5rem',
-})
-const submitHeadingStyle = css({ margin: '0 0 0.45rem', fontSize: '1.05rem' })
-const submitDescriptionStyle = css({ fontSize: '0.9rem', margin: '0 0 1rem' })
-const submitFormRowStyle = css({ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'center' })
+const stackedFormStyle = css({ display: 'flex', flexDirection: 'column', gap: '0.6rem' })
+const submitDescriptionStyle = css({ fontSize: '0.84rem', color: 'var(--muted)', margin: '0 0 0.75rem' })
 const submitInputStyle = css({
-  flex: '1 1 16rem',
-  minBlockSize: '38px',
-  padding: '0.5rem 0.7rem',
+  width: '100%',
+  minBlockSize: '36px',
+  padding: '0.42rem 0.65rem',
   borderRadius: '7px',
   border: '1px solid var(--line-strong)',
   backgroundColor: 'var(--panel)',
   color: 'var(--ink)',
+  fontSize: '0.88rem',
 })
+const fullWidthButtonStyle = css({ width: '100%' })
+const dividerFormStyle = css({
+  marginTop: '0.75rem',
+  paddingTop: '0.75rem',
+  borderTop: '1px solid var(--line)',
+  display: 'flex',
+  flexDirection: 'column',
+  gap: '0.5rem',
+})
+const metaListStyle = css({
+  margin: 0,
+  display: 'grid',
+  gridTemplateColumns: 'max-content 1fr',
+  columnGap: '0.75rem',
+  rowGap: '0.35rem',
+  fontSize: '0.84rem',
+})
+const metaTermStyle = css({ margin: 0, color: 'var(--muted)', fontWeight: 600 })
+const metaValStyle = css({ margin: 0, color: 'var(--ink)', wordBreak: 'break-word' })
 const auditListStyle = css({ listStyle: 'none', padding: 0, margin: 0 })
 const auditItemStyle = css({
   marginBottom: '0.75rem',
@@ -86,6 +101,40 @@ const auditHeaderStyle = css({ display: 'flex', justifyContent: 'space-between',
 const auditTimeStyle = css({ color: 'var(--muted)' })
 const auditActorStyle = css({ fontSize: '0.82rem', color: 'var(--muted)', marginTop: '0.2rem' })
 const auditReasonStyle = css({ marginTop: '0.35rem', fontSize: '0.9rem' })
+
+function buildRequestSteps(status: string, jobsCount: number): WorkflowStep[] {
+  let isRejected = status === 'rejected' || status === 'cancelled'
+  return [
+    {
+      key: 'draft',
+      label: 'Request Prepared',
+      detail: status === 'clarification_requested' ? 'Clarification requested by station' : 'Scope & schedule entered',
+      state: status === 'draft' || status === 'clarification_requested' ? 'active' : 'done',
+    },
+    {
+      key: 'submitted',
+      label: 'Submitted to Station',
+      detail: 'Queued for attending office triage',
+      state:
+        status === 'draft' || status === 'clarification_requested'
+          ? 'pending'
+          : status === 'submitted'
+            ? 'active'
+            : 'done',
+    },
+    {
+      key: 'triage',
+      label: isRejected ? (status === 'rejected' ? 'Rejected' : 'Cancelled') : 'Station Triage & Dispatch',
+      detail:
+        status === 'accepted'
+          ? `${jobsCount} operational job${jobsCount === 1 ? '' : 's'} spawned`
+          : isRejected
+            ? `Closed (${status})`
+            : 'Awaiting coordinator review',
+      state: status === 'accepted' ? 'done' : isRejected ? 'blocked' : 'pending',
+    },
+  ]
+}
 
 export function SurveyDetailPage(handle: Handle<SurveyDetailProps>) {
   return () => {
@@ -108,116 +157,79 @@ export function SurveyDetailPage(handle: Handle<SurveyDetailProps>) {
       (request.status === 'draft' || request.status === 'clarification_requested') &&
       SURVEY_REQUEST_ROLE_SET.has(role)
 
-    return (
-      <Document title={`Survey Request ${request.request_no} | MMS`}>
-        <main mix={pageShellStyle}>
-          <nav aria-label="Breadcrumb" mix={breadcrumbNavStyle}>
-            <a href={routes.session.home.href()}>Home</a>
-            <span aria-hidden="true">/</span>
-            <a href={routes.requests.index.href()}>Survey Requests</a>
-            <span aria-hidden="true">/</span>
-            <span aria-current="page">{request.request_no}</span>
-          </nav>
-
-          <header mix={heroHeaderStyle}>
-            <div>
-              <div mix={titleRowStyle}>
-                <h1 mix={heroTitleStyle}>{request.request_no}</h1>
-                <StatusBadge status={request.status} />
-              </div>
-              <p mix={heroSubtitleStyle}>
-                {request.ship_id ? (
-                  <>
-                    Vessel:{' '}
-                    <strong>
-                      <a href={routes.ships.detail.href({ id: request.ship_id })}>{request.ship_name}</a>
-                    </strong>{' '}
-                    (<span mix={monoTextStyle}>IMO {request.ship_imo_number}</span>)
-                  </>
-                ) : (
-                  <>
-                    Scope: <strong>Company DOC Audit</strong> ({request.org_name})
-                  </>
-                )}{' '}
-                | Attending Office: <strong>{request.station_name}</strong>
-              </p>
-            </div>
-            <div mix={actionGroupStyle}>
-              {canEdit ? (
-                <a
-                  href={routes.requests.edit.href({ id: request.id })}
-                  mix={secondaryLinkButtonStyle}
-                >
-                  {request.status === 'submitted' ? 'Update Logistics' : 'Edit Request'}
-                </a>
-              ) : null}
-              {canDuplicate ? (
-                <a
-                  href={`${routes.requests.new.href()}?request_kind=${encodeURIComponent(request.request_kind)}${request.ship_id ? `&ship_id=${encodeURIComponent(request.ship_id)}` : ''}`}
-                  mix={secondaryLinkButtonStyle}
-                >
-                  Duplicate as New Draft
-                </a>
-              ) : null}
-              {role.startsWith('int_') ? (
-                <a
-                  href={routes.triage.detail.href({ id: request.id })}
-                  mix={primaryLinkButtonStyle}
-                >
-                  Open Triage Review &rarr;
-                </a>
-              ) : null}
-              <a href={routes.requests.index.href()} mix={secondaryLinkButtonStyle}>
-                &larr; Back to Survey Requests
-              </a>
-            </div>
-          </header>
-
-          {message ? (
-            <p role="status" mix={successBannerStyle}>
-              {message}
-            </p>
+    let header = (
+      <header mix={[workspaceHeaderStyle]}>
+        <div>
+          <div mix={[workspaceHeaderTitleRowStyle]}>
+            <h1 mix={[workspaceTitleStyle]}>{request.request_no}</h1>
+            <StatusBadge status={request.status} />
+          </div>
+          <p mix={[workspaceSubtitleStyle]}>
+            {request.ship_id ? (
+              <>
+                Vessel:{' '}
+                <strong>
+                  <a href={routes.ships.detail.href({ id: request.ship_id })}>{request.ship_name}</a>
+                </strong>{' '}
+                (<span mix={[monoTextStyle]}>IMO {request.ship_imo_number}</span>)
+              </>
+            ) : (
+              <>
+                Scope: <strong>Company DOC Audit</strong> ({request.org_name})
+              </>
+            )}{' '}
+            · Attending Office: <strong>{request.station_name}</strong>
+          </p>
+        </div>
+        <div mix={[actionGroupStyle]}>
+          {canEdit ? (
+            <a href={routes.requests.edit.href({ id: request.id })} mix={[secondaryLinkButtonStyle]}>
+              {request.status === 'submitted' ? 'Update Logistics' : 'Edit Request'}
+            </a>
           ) : null}
-          {error ? (
-            <p role="alert" mix={alertBannerStyle}>
-              {error}
-            </p>
-          ) : null}
-
-          {request.triage_notes ? (
-            <div
-              mix={
-                request.status === 'clarification_requested'
-                  ? notesCalloutClarificationStyle
-                  : request.status === 'rejected'
-                  ? notesCalloutRejectedStyle
-                  : notesCalloutDefaultStyle
-              }
+          {canDuplicate ? (
+            <a
+              href={`${routes.requests.new.href()}?request_kind=${encodeURIComponent(request.request_kind)}${request.ship_id ? `&ship_id=${encodeURIComponent(request.ship_id)}` : ''}`}
+              mix={[secondaryLinkButtonStyle]}
             >
-              <h2 mix={notesHeadingStyle}>
-                {request.status === 'clarification_requested'
-                  ? 'Station Clarification Required'
-                  : request.status === 'rejected'
-                  ? 'Rejection Justification'
-                  : 'Station Triage Notes'}
-              </h2>
-              <p mix={zeroMarginStyle}>{request.triage_notes}</p>
-            </div>
+              Duplicate as New Draft
+            </a>
           ) : null}
+          {role.startsWith('int_') ? (
+            <a href={routes.triage.detail.href({ id: request.id })} mix={[primaryLinkButtonStyle]}>
+              Open Triage Review &rarr;
+            </a>
+          ) : null}
+          <a href={routes.requests.index.href()} mix={[secondaryLinkButtonStyle]}>
+            &larr; Survey Requests
+          </a>
+        </div>
+      </header>
+    )
 
-          <RequestDetailsGrid request={request} />
+    let rail = (
+      <>
+        <WorkflowStepper
+          title="Request Lifecycle"
+          steps={buildRequestSteps(request.status, jobs.length)}
+        />
 
-          {canSubmit ? (
-            <section mix={submitPanelStyle}>
-              <h2 mix={submitHeadingStyle}>Submit for Station Triage</h2>
-              <p mix={submitDescriptionStyle}>
-                {request.status === 'clarification_requested'
-                  ? 'You have updated information or uploaded requested documents. Submit this request back to the station coordinator.'
-                  : 'Submit this draft request to the attending station to initiate formal review and surveyor assignment.'}
-              </p>
-              <form method="post" action={routes.requests.submit.href({ id: request.id })}>
-                <input type="hidden" name="_csrf" value={csrf} />
-                <div mix={submitFormRowStyle}>
+        {canSubmit || canRecall || canCancel ? (
+          <section mix={[canSubmit ? railCardHighlightStyle : railCardStyle]}>
+            <div mix={[railCardHeaderStyle]}>
+              <h2 mix={[railCardTitleStyle]}>Request Actions</h2>
+              <span mix={[monoTextStyle]}>v{request.row_version ?? 1}</span>
+            </div>
+
+            {canSubmit ? (
+              <>
+                <p mix={[submitDescriptionStyle]}>
+                  {request.status === 'clarification_requested'
+                    ? 'Submit updated details and documents back to the attending station coordinator.'
+                    : 'Submit this draft request to the attending station to initiate formal triage.'}
+                </p>
+                <form method="post" action={routes.requests.submit.href({ id: request.id })} mix={[stackedFormStyle]}>
+                  <input type="hidden" name="_csrf" value={csrf} />
                   <input
                     type="text"
                     name="reason"
@@ -228,112 +240,163 @@ export function SurveyDetailPage(handle: Handle<SurveyDetailProps>) {
                         : 'Submitted for station triage'
                     }
                     placeholder="Submission note / reason..."
-                    mix={submitInputStyle}
+                    mix={[submitInputStyle]}
                   />
-                  <button type="submit" mix={primaryLinkButtonStyle}>
+                  <button type="submit" mix={[primaryLinkButtonStyle, fullWidthButtonStyle]}>
                     Submit Request
                   </button>
-                </div>
+                </form>
+              </>
+            ) : null}
+
+            {canRecall ? (
+              <form method="post" action={routes.requests.recall.href({ id: request.id })} mix={[canSubmit ? dividerFormStyle : stackedFormStyle]}>
+                <input type="hidden" name="_csrf" value={csrf} />
+                <input type="hidden" name="row_version" value={String(request.row_version ?? 1)} />
+                <input
+                  name="reason"
+                  type="text"
+                  required
+                  placeholder="Reason to recall submitted request back to draft"
+                  mix={[submitInputStyle]}
+                />
+                <button type="submit" mix={[compactSecondaryButtonStyle, fullWidthButtonStyle]}>
+                  Recall to Draft
+                </button>
               </form>
-            </section>
-          ) : null}
+            ) : null}
 
-          <RequestDocumentsPanel versions={versions} />
+            {canCancel ? (
+              <form method="post" action={routes.requests.cancel.href({ id: request.id })} mix={[canSubmit || canRecall ? dividerFormStyle : stackedFormStyle]}>
+                <input type="hidden" name="_csrf" value={csrf} />
+                <input type="hidden" name="row_version" value={String(request.row_version ?? 1)} />
+                <input
+                  name="reason"
+                  type="text"
+                  required
+                  placeholder="Reason to cancel this request"
+                  mix={[submitInputStyle]}
+                />
+                <button type="submit" mix={[compactSecondaryButtonStyle, fullWidthButtonStyle]}>
+                  Cancel Request
+                </button>
+              </form>
+            ) : null}
+          </section>
+        ) : null}
 
-          {canRecall || canCancel ? (
-            <section mix={panelCardStyle}>
-              <div mix={sectionHeaderRowStyle}>
-                <h3 mix={sectionTitleStyle}>Request Lifecycle Actions</h3>
-              </div>
-              {canRecall ? (
-                <form method="post" action={routes.requests.recall.href({ id: request.id })} mix={submitFormRowStyle}>
-                  <input type="hidden" name="_csrf" value={csrf} />
-                  <input type="hidden" name="row_version" value={String(request.row_version ?? 1)} />
-                  <input
-                    name="reason"
-                    type="text"
-                    required
-                    placeholder="Reason to recall submitted request back to draft"
-                    mix={submitInputStyle}
-                  />
-                  <button type="submit" mix={secondaryLinkButtonStyle}>
-                    Recall to Draft
-                  </button>
-                </form>
-              ) : null}
-              {canCancel ? (
-                <form method="post" action={routes.requests.cancel.href({ id: request.id })} mix={submitFormRowStyle}>
-                  <input type="hidden" name="_csrf" value={csrf} />
-                  <input type="hidden" name="row_version" value={String(request.row_version ?? 1)} />
-                  <input
-                    name="reason"
-                    type="text"
-                    required
-                    placeholder="Reason to cancel this request"
-                    mix={submitInputStyle}
-                  />
-                  <button type="submit" mix={secondaryLinkButtonStyle}>
-                    Cancel Request
-                  </button>
-                </form>
-              ) : null}
-            </section>
-          ) : null}
+        <section mix={[railCardStyle]} aria-label="Request Summary">
+          <div mix={[railCardHeaderStyle]}>
+            <h2 mix={[railCardTitleStyle]}>Summary</h2>
+            <span mix={[badgeToneStyles.neutral]}>{request.request_kind}</span>
+          </div>
+          <dl mix={[metaListStyle]}>
+            <dt mix={[metaTermStyle]}>Request No</dt>
+            <dd mix={[metaValStyle, monoTextStyle]}>{request.request_no}</dd>
+            <dt mix={[metaTermStyle]}>Station</dt>
+            <dd mix={[metaValStyle]}>{request.station_name}</dd>
+            <dt mix={[metaTermStyle]}>Company</dt>
+            <dd mix={[metaValStyle]}>{request.org_name ?? '—'}</dd>
+            <dt mix={[metaTermStyle]}>Jobs</dt>
+            <dd mix={[metaValStyle]}>{jobs.length}</dd>
+            <dt mix={[metaTermStyle]}>Documents</dt>
+            <dd mix={[metaValStyle]}>{versions.length}</dd>
+          </dl>
+        </section>
+      </>
+    )
 
-          {jobs.length > 0 ? (
-            <section mix={panelCardStyle}>
-              <div mix={sectionHeaderRowStyle}>
-                <h3 mix={sectionTitleStyle}>Linked Operational Jobs</h3>
-                <span mix={countPillStyle}>{jobs.length}</span>
-              </div>
-              <ul mix={auditListStyle}>
-                {jobs.map((job) => (
-                  <li key={job.id} mix={auditItemStyle}>
-                    <div mix={auditHeaderStyle}>
-                      <strong>
-                        <a href={routes.jobs.detail.href({ id: job.id })}>
-                          {job.job_type.toUpperCase()} — {job.description || job.id.slice(0, 8)}
-                        </a>
-                      </strong>
-                      <span>{job.job_status}</span>
+    return (
+      <TwoColumnWorkspace
+        documentTitle={`Survey Request ${request.request_no} | MMS`}
+        breadcrumbs={[
+          { label: 'Home', href: routes.session.home.href() },
+          { label: 'Survey Requests', href: routes.requests.index.href() },
+          { label: request.request_no },
+        ]}
+        header={header}
+        message={message}
+        error={error}
+        rail={rail}
+      >
+        {request.triage_notes ? (
+          <div
+            mix={[
+              request.status === 'clarification_requested'
+                ? notesCalloutClarificationStyle
+                : request.status === 'rejected'
+                  ? notesCalloutRejectedStyle
+                  : notesCalloutDefaultStyle,
+            ]}
+          >
+            <h2 mix={[notesHeadingStyle]}>
+              {request.status === 'clarification_requested'
+                ? 'Station Clarification Required'
+                : request.status === 'rejected'
+                  ? 'Rejection Justification'
+                  : 'Station Triage Notes'}
+            </h2>
+            <p mix={[zeroMarginStyle]}>{request.triage_notes}</p>
+          </div>
+        ) : null}
+
+        <RequestDetailsGrid request={request} />
+
+        <RequestDocumentsPanel versions={versions} />
+
+        {jobs.length > 0 ? (
+          <section mix={[panelCardStyle]}>
+            <div mix={[sectionHeaderRowStyle]}>
+              <h3 mix={[sectionTitleStyle]}>Linked Operational Jobs</h3>
+              <span mix={[countPillStyle]}>{jobs.length}</span>
+            </div>
+            <ul mix={[auditListStyle]}>
+              {jobs.map((job) => (
+                <li key={job.id} mix={[auditItemStyle]}>
+                  <div mix={[auditHeaderStyle]}>
+                    <strong>
+                      <a href={streamDetailHref(job.job_type, job.id)}>
+                        {job.job_type.toUpperCase()} — {job.description || job.id.slice(0, 8)}
+                      </a>
+                    </strong>
+                    <span mix={[badgeToneStyles.info]}>{job.job_status}</span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+
+        {auditEvents && auditEvents.length > 0 ? (
+          <section mix={[panelCardStyle]}>
+            <div mix={[sectionHeaderRowStyle]}>
+              <h2 mix={[sectionTitleStyle]}>
+                Activity &amp; Audit History <span mix={[countPillStyle]}>{auditEvents.length}</span>
+              </h2>
+            </div>
+            <ul mix={[auditListStyle]}>
+              {auditEvents.map((evt) => (
+                <li key={evt.id} mix={[auditItemStyle]}>
+                  <div mix={[auditHeaderStyle]}>
+                    <strong mix={[monoTextStyle]}>{evt.event_type}</strong>
+                    <span mix={[auditTimeStyle]}>{new Date(evt.occurred_at).toLocaleString()}</span>
+                  </div>
+                  {evt.actor_title ? (
+                    <div mix={[auditActorStyle]}>
+                      Actor: {evt.db_role} &bull; Title: {evt.actor_title} (Grade {evt.actor_grade})
                     </div>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ) : null}
-
-          {auditEvents && auditEvents.length > 0 ? (
-            <section mix={panelCardStyle}>
-              <div mix={sectionHeaderRowStyle}>
-                <h2 mix={sectionTitleStyle}>
-                  Activity &amp; Audit History <span mix={countPillStyle}>{auditEvents.length}</span>
-                </h2>
-              </div>
-              <ul mix={auditListStyle}>
-                {auditEvents.map((evt) => (
-                  <li key={evt.id} mix={auditItemStyle}>
-                    <div mix={auditHeaderStyle}>
-                      <strong mix={monoTextStyle}>{evt.event_type}</strong>
-                      <span mix={auditTimeStyle}>{new Date(evt.occurred_at).toLocaleString()}</span>
+                  ) : null}
+                  {evt.reason ? (
+                    <div mix={[auditReasonStyle]}>
+                      <em>Reason:</em> {evt.reason}
                     </div>
-                    {evt.actor_title ? (
-                      <div mix={auditActorStyle}>
-                        Actor: {evt.db_role} &bull; Title: {evt.actor_title} (Grade {evt.actor_grade})
-                      </div>
-                    ) : null}
-                    {evt.reason ? (
-                      <div mix={auditReasonStyle}>
-                        <em>Reason:</em> {evt.reason}
-                      </div>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ) : null}
-        </main>
-      </Document>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+      </TwoColumnWorkspace>
     )
   }
 }

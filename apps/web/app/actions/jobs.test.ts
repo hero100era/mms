@@ -98,6 +98,26 @@ describe('ADR-0029 Phases 1–5: Unified Survey Request, Multi-Stream Jobs, Manu
     shaUnitId = shaRes.rows[0]!.id
 
     let userIds = [extUserId, coordId, mgrId, jrSurvId, srSurvId]
+    {
+      let c = await adminPool.connect()
+      try {
+        await c.query('begin')
+        await c.query("set local session_replication_role = 'replica'")
+        await c.query(`delete from survey.job_report_event where job_report_id in (select id from survey.job_report where job_id in (select id from survey.job where ship_id = $1 or org_id = $2))`, [shipId, orgId])
+        await c.query(`delete from survey.job_review where job_id in (select id from survey.job where ship_id = $1 or org_id = $2)`, [shipId, orgId])
+        await c.query('commit')
+      } finally {
+        c.release()
+      }
+    }
+    await adminPool.query(`delete from survey.job_report where job_id in (select id from survey.job where ship_id = $1 or org_id = $2)`, [shipId, orgId])
+    await adminPool.query(`delete from survey.survey_line where job_id in (select id from survey.job where ship_id = $1 or org_id = $2)`, [shipId, orgId])
+    await adminPool.query(`delete from survey.finding_line where job_id in (select id from survey.job where ship_id = $1 or org_id = $2)`, [shipId, orgId])
+    await adminPool.query(`delete from survey.certificate_line where job_id in (select id from survey.job where ship_id = $1 or org_id = $2)`, [shipId, orgId])
+    await adminPool.query(`delete from survey.attendance_record where job_id in (select id from survey.job where ship_id = $1 or org_id = $2)`, [shipId, orgId])
+    await adminPool.query(`delete from survey.billing_milestone where job_id in (select id from survey.job where ship_id = $1 or org_id = $2)`, [shipId, orgId])
+    await adminPool.query(`delete from survey.job_participant where job_id in (select id from survey.job where ship_id = $1 or org_id = $2)`, [shipId, orgId])
+    await adminPool.query(`delete from survey.job where parent_job_id in (select id from survey.job where ship_id = $1 or org_id = $2)`, [shipId, orgId])
     await adminPool.query(`delete from survey.job where ship_id = $1 or org_id = $2`, [shipId, orgId])
     await adminPool.query(`delete from survey.survey_request where ship_id = $1 or org_id = $2`, [shipId, orgId])
     await adminPool.query(`delete from fleet.finding_comment where ship_id = $1 or org_id = $2`, [shipId, orgId])
@@ -177,6 +197,26 @@ describe('ADR-0029 Phases 1–5: Unified Survey Request, Multi-Stream Jobs, Manu
 
   after(async () => {
     let userIds = [extUserId, coordId, mgrId, jrSurvId, srSurvId]
+    {
+      let c = await adminPool.connect()
+      try {
+        await c.query('begin')
+        await c.query("set local session_replication_role = 'replica'")
+        await c.query(`delete from survey.job_report_event where job_report_id in (select id from survey.job_report where job_id in (select id from survey.job where ship_id = $1 or org_id = $2))`, [shipId, orgId])
+        await c.query(`delete from survey.job_review where job_id in (select id from survey.job where ship_id = $1 or org_id = $2)`, [shipId, orgId])
+        await c.query('commit')
+      } finally {
+        c.release()
+      }
+    }
+    await adminPool.query(`delete from survey.job_report where job_id in (select id from survey.job where ship_id = $1 or org_id = $2)`, [shipId, orgId])
+    await adminPool.query(`delete from survey.survey_line where job_id in (select id from survey.job where ship_id = $1 or org_id = $2)`, [shipId, orgId])
+    await adminPool.query(`delete from survey.finding_line where job_id in (select id from survey.job where ship_id = $1 or org_id = $2)`, [shipId, orgId])
+    await adminPool.query(`delete from survey.certificate_line where job_id in (select id from survey.job where ship_id = $1 or org_id = $2)`, [shipId, orgId])
+    await adminPool.query(`delete from survey.attendance_record where job_id in (select id from survey.job where ship_id = $1 or org_id = $2)`, [shipId, orgId])
+    await adminPool.query(`delete from survey.billing_milestone where job_id in (select id from survey.job where ship_id = $1 or org_id = $2)`, [shipId, orgId])
+    await adminPool.query(`delete from survey.job_participant where job_id in (select id from survey.job where ship_id = $1 or org_id = $2)`, [shipId, orgId])
+    await adminPool.query(`delete from survey.job where parent_job_id in (select id from survey.job where ship_id = $1 or org_id = $2)`, [shipId, orgId])
     await adminPool.query(`delete from survey.job where ship_id = $1 or org_id = $2`, [shipId, orgId]).catch(() => {})
     await adminPool.query(`delete from core.outbox where payload->>'recipient' = 'ops@adr29-web.test'`).catch(() => {})
     await adminPool.query(`delete from survey.survey_request where ship_id = $1 or org_id = $2`, [shipId, orgId]).catch(() => {})
@@ -354,6 +394,17 @@ describe('ADR-0029 Phases 1–5: Unified Survey Request, Multi-Stream Jobs, Manu
     assert.ok(jobDetailHtml.includes(triageHref), 'Job page links back to originating triage request')
     assert.ok(jobDetailHtml.includes('Originating Request — Port &amp; Schedule'), 'Job page displays originating request port & schedule')
 
+    // Lead logs onboard attendance while job is assigned (ADR-0039 R11)
+    let activeAttRes = await router.fetch(
+      postForm(routes.jobs.attendance.href({ id: surveyJobId }), jrSurvSession, {
+        attendance_mode: 'onboard_afloat',
+        attended_from: '2027-02-02T09:00',
+        attended_to: '2027-02-02T14:00',
+        location_detail: 'Shanghai Berth 3',
+      }),
+    )
+    assert.equal(activeAttRes.status, 302)
+
     // Lead submits for review
     let subRes = await router.fetch(
       postForm(routes.jobs.submitReview.href({ id: surveyJobId }), jrSurvSession, {
@@ -472,6 +523,7 @@ describe('ADR-0029 Phases 1–5: Unified Survey Request, Multi-Stream Jobs, Manu
   })
 
   it('Phases 4 & 5: attendance, billing milestone, finding postpone/close, and PAC / Newbuilding / MC Testing streams', async () => {
+    // ADR-0039 R11: attendance cannot be added after job is completed (without open draft report)
     let attRes = await router.fetch(
       postForm(routes.jobs.attendance.href({ id: surveyJobId }), jrSurvSession, {
         attendance_mode: 'onboard_afloat',
@@ -480,7 +532,7 @@ describe('ADR-0029 Phases 1–5: Unified Survey Request, Multi-Stream Jobs, Manu
         location_detail: 'Shanghai Berth 3',
       }),
     )
-    assert.equal(attRes.status, 302)
+    assert.equal(attRes.status, 400)
 
     let billRes = await router.fetch(
       postForm(routes.jobs.billing.href({ id: surveyJobId }), mgrSession, {
@@ -495,7 +547,7 @@ describe('ADR-0029 Phases 1–5: Unified Survey Request, Multi-Stream Jobs, Manu
     // Seed a finding, postpone it, and close it via approved MS job
     let fcRes = await adminPool.query<{ id: string }>(
       `insert into fleet.finding_comment (ship_id, org_id, finding_type, date_issued, due_date, status, subject, body, created_by)
-       values ($1, $2, 'CO', current_date, current_date + 30, 'A', 'Auxiliary pump seal leak', 'Repair within 30 days', $3)
+       values ($1, $2, 'C', current_date, current_date + 30, 'A', 'Auxiliary pump seal leak', 'Repair within 30 days', $3)
        returning id`,
       [shipId, orgId, srSurvId],
     )

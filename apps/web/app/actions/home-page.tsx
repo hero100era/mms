@@ -61,12 +61,23 @@ const ROLE_LABELS: Record<string, string> = {
 // Which navigation entries each capability role may use. This mirrors the
 // database's RLS/authority model; it is a presentation aid only and never the
 // authorization decision — every target page is enforced server-side.
+const STREAM_WORKSPACE_NAV: NavItem[] = [
+  { href: routes.surveys.index.href(), label: 'Surveys', description: 'Classification & statutory vessel surveys and reports' },
+  { href: routes.audits.index.href(), label: 'Audits', description: 'ISM, ISPS, and MLC shipboard & company audits' },
+  { href: routes.testing.index.href(), label: 'MC Testing', description: 'Marine component, material, and factory testing' },
+  { href: routes.approvals.index.href(), label: 'Plan Approvals (PAC)', description: 'Drawing appraisal and plan approval workflows' },
+  { href: routes.newbuildings.index.href(), label: 'Newbuildings', description: 'Shipyard supervision and stage sub-jobs' },
+  { href: routes.msjobs.index.href(), label: 'Manual Support', description: 'Four-eyes controlled register adjustments' },
+  { href: routes.jobReports.worklist.href(), label: 'Report Worklist', description: 'Open report revisions awaiting draft, countersign, review, or release' },
+]
+
 const ROLE_NAV: Record<string, NavItem[]> = {
   ext_user: [
     { href: routes.company.index.href(), label: 'My companies & contacts', description: 'Company profile, addresses, and maritime team contacts' },
     { href: routes.ships.index.href(), label: 'Fleet vessels', description: 'Vessels and particulars in your scope' },
     { href: routes.requests.index.href(), label: 'My survey requests', description: 'Track and submit survey requests' },
     { href: routes.requests.new.href(), label: 'New survey request', description: 'Raise a new request for a vessel' },
+    { href: routes.jobReports.clientPortal.href(), label: 'Released survey reports', description: 'Official released survey and audit reports for your fleet' },
     { href: routes.session.profile.href(), label: 'Profile', description: 'Personal contacts, sign-in methods and sessions' },
   ],
   int_viewer: [
@@ -76,6 +87,7 @@ const ROLE_NAV: Record<string, NavItem[]> = {
     { href: routes.triage.queue.href(), label: 'Triage queue', description: 'Station triage worklist' },
   { href: routes.training.index.href(), label: 'Qualifications & training', description: 'Active qualifications and theoretical/refresher training records' },
     { href: routes.jobs.index.href(), label: 'Operational jobs', description: 'Survey, audit, PAC, newbuilding, and support jobs' },
+    ...STREAM_WORKSPACE_NAV,
     { href: routes.session.profile.href(), label: 'Profile', description: 'Sign-in methods and sessions' },
   ],
   int_coordinator: [
@@ -87,12 +99,14 @@ const ROLE_NAV: Record<string, NavItem[]> = {
     { href: routes.requests.new.href(), label: 'New survey request', description: 'Create a survey request in your station' },
     { href: routes.triage.queue.href(), label: 'Triage queue', description: 'Station triage worklist' },
     { href: routes.jobs.index.href(), label: 'Operational jobs', description: 'Survey, audit, PAC, newbuilding, and support jobs' },
+    ...STREAM_WORKSPACE_NAV,
     { href: routes.admin.externalUsers.index.href(), label: 'External users', description: 'Create and invite external accounts' },
     { href: routes.admin.organizations.index.href(), label: 'Company responsible offices', description: 'Configure responsible offices for DOC companies' },
     { href: routes.admin.organizations.new.href(), label: 'Register company', description: 'Register a new client or DOC company' },
     { href: routes.session.profile.href(), label: 'Profile', description: 'Sign-in methods and sessions' },
   ],
   int_manager: [
+    { href: routes.admin.reportTemplates.index.href(), label: 'Report templates & workflows', description: 'Configure workflow policies and checklist templates' },
     { href: routes.admin.orgUnits.index.href(), label: 'Organization units', description: 'Manage regional org units and stations' },
     { href: routes.orgChart.index.href(), label: 'Org chart', description: 'Internal staff reporting lines and unit directory' },
     { href: routes.ships.index.href(), label: 'Fleet vessels', description: 'Vessel register and particulars' },
@@ -101,6 +115,7 @@ const ROLE_NAV: Record<string, NavItem[]> = {
     { href: routes.requests.new.href(), label: 'New survey request', description: 'Create a survey request in your scope' },
     { href: routes.triage.queue.href(), label: 'Triage queue', description: 'Station triage worklist' },
     { href: routes.jobs.index.href(), label: 'Operational jobs', description: 'Survey, audit, PAC, newbuilding, and support jobs' },
+    ...STREAM_WORKSPACE_NAV,
     { href: routes.training.index.href(), label: 'Qualifications & training', description: 'Active qualifications and theoretical/refresher training records' },
     { href: routes.admin.organizations.index.href(), label: 'Company responsible offices', description: 'Configure responsible offices for DOC companies' },
     { href: routes.admin.organizations.new.href(), label: 'Register company', description: 'Register a new client or DOC company' },
@@ -112,6 +127,7 @@ const ROLE_NAV: Record<string, NavItem[]> = {
     { href: routes.requests.index.href(), label: 'Survey requests', description: 'Requests in your scope' },
     { href: routes.triage.queue.href(), label: 'Triage queue', description: 'Station triage worklist' },
     { href: routes.jobs.index.href(), label: 'Operational jobs', description: 'Survey, audit, PAC, newbuilding, and support jobs' },
+    ...STREAM_WORKSPACE_NAV,
     { href: routes.training.index.href(), label: 'Qualifications & training', description: 'Active qualifications and theoretical/refresher training records' },
     { href: routes.admin.organizations.index.href(), label: 'Company responsible offices', description: 'Configure responsible offices for DOC companies' },
     { href: routes.admin.organizations.new.href(), label: 'Register company', description: 'Register a new client or DOC company' },
@@ -123,6 +139,7 @@ const ROLE_NAV: Record<string, NavItem[]> = {
     { href: routes.requests.index.href(), label: 'Survey requests', description: 'Requests in your scope' },
     { href: routes.triage.queue.href(), label: 'Triage queue', description: 'Station triage worklist' },
     { href: routes.jobs.index.href(), label: 'Operational jobs', description: 'Survey, audit, PAC, newbuilding, and support jobs' },
+    ...STREAM_WORKSPACE_NAV,
     { href: routes.training.index.href(), label: 'Qualifications & training', description: 'Active qualifications and theoretical/refresher training records' },
     { href: routes.admin.organizations.index.href(), label: 'Company responsible offices', description: 'Configure responsible offices for DOC companies' },
     { href: routes.admin.organizations.new.href(), label: 'Register company', description: 'Register a new client or DOC company' },
@@ -138,6 +155,7 @@ const ROLE_NAV: Record<string, NavItem[]> = {
     { href: routes.requests.index.href(), label: 'Survey requests', description: 'Requests in your scope' },
     { href: routes.triage.queue.href(), label: 'Triage queue', description: 'Station triage worklist' },
     { href: routes.jobs.index.href(), label: 'Operational jobs', description: 'Survey, audit, PAC, newbuilding, and support jobs' },
+    ...STREAM_WORKSPACE_NAV,
     { href: routes.session.profile.href(), label: 'Profile', description: 'Sign-in methods and sessions' },
   ],
   int_training: [
@@ -147,6 +165,7 @@ const ROLE_NAV: Record<string, NavItem[]> = {
     { href: routes.ships.index.href(), label: 'Fleet vessels', description: 'Vessel register and particulars' },
     { href: routes.requests.index.href(), label: 'Survey requests', description: 'Requests in your scope' },
     { href: routes.jobs.index.href(), label: 'Operational jobs', description: 'Survey, audit, PAC, newbuilding, and support jobs' },
+    ...STREAM_WORKSPACE_NAV,
     { href: routes.session.profile.href(), label: 'Profile', description: 'Sign-in methods and sessions' },
   ],
   int_compliance: [
@@ -157,9 +176,11 @@ const ROLE_NAV: Record<string, NavItem[]> = {
     { href: routes.requests.index.href(), label: 'Survey requests', description: 'Requests in your scope' },
     { href: routes.triage.queue.href(), label: 'Triage queue', description: 'Station triage worklist' },
     { href: routes.jobs.index.href(), label: 'Operational jobs', description: 'Survey, audit, PAC, newbuilding, and support jobs' },
+    ...STREAM_WORKSPACE_NAV,
     { href: routes.session.profile.href(), label: 'Profile', description: 'Sign-in methods and sessions' },
   ],
   int_sysadmin: [
+    { href: routes.admin.reportTemplates.index.href(), label: 'Report templates & workflows', description: 'Configure workflow policies and checklist templates' },
     { href: routes.admin.orgUnits.index.href(), label: 'Organization units', description: 'Manage org-unit hierarchy, coverage and routing rules' },
     { href: routes.orgChart.index.href(), label: 'Org chart', description: 'Internal staff reporting lines and unit directory' },
     { href: routes.admin.assignments.href(), label: 'Role assignments', description: 'Grant and revoke capability roles' },
@@ -172,6 +193,7 @@ const ROLE_NAV: Record<string, NavItem[]> = {
     { href: routes.requests.new.href(), label: 'New survey request', description: 'Raise a survey request' },
     { href: routes.triage.queue.href(), label: 'Triage queue', description: 'Station triage worklist' },
     { href: routes.jobs.index.href(), label: 'Operational jobs', description: 'Survey, audit, PAC, newbuilding, and support jobs' },
+    ...STREAM_WORKSPACE_NAV,
     { href: routes.breakGlass.index.href(), label: 'Break-glass', description: 'Emergency access status' },
     { href: routes.session.profile.href(), label: 'Profile', description: 'Sign-in methods and sessions' },
   ],

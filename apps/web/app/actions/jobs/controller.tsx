@@ -4,14 +4,14 @@ import { redirect } from 'remix/response/redirect'
 import type { JobType } from '@mms/pgrst-client'
 
 import { routes } from '../../routes.ts'
-import { forbiddenResponse, getPgrst, notFoundResponse, render, requireAuth, requireRole } from '../context.ts'
+import { forbiddenResponse, getPgrst, notFoundResponse, render, requireRole } from '../context.ts'
 import { actionStatusFor, mutationProtocolResponse, safeActionError } from '../errors.ts'
 import { parseUuidOrNull, safeReturnTo } from '../utils.ts'
 import { ensureText, optionalText, validateReason, validateUuid, ValidationError } from '../validation.ts'
 import { JobsListPage } from './pages/list.tsx'
 import { NewJobPage } from './pages/new.tsx'
-import { loadSurveyDetail } from '../requests/loaders.ts'
-import { JobDetailPage } from './pages/detail.tsx'
+import { streamDetailHref } from '../../jobs/streams.ts'
+import { renderUnifiedJobDetail } from './stream-controller.tsx'
 
 const INTERNAL_JOB_ROLES = [
   'int_viewer',
@@ -137,7 +137,7 @@ export default createController(routes.jobs, {
           p_reason: reason,
         })
 
-        return redirect(routes.jobs.detail.href({ id: newJobId }))
+        return redirect(streamDetailHref(rawJobType, newJobId))
       } catch (error: unknown) {
         let protocolResponse = mutationProtocolResponse(context, error, {
           privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
@@ -167,54 +167,9 @@ export default createController(routes.jobs, {
     },
 
     async detail(context) {
-      let auth = requireAuth(context)
       let id = parseUuidOrNull(context.params.id)
       if (!id) throw notFoundResponse(context)
-
-      let client = getPgrst(context)
-      let [detail, assignableStaff, qualificationsCatalog, staffDirectory] = await Promise.all([
-        client.rpc('job_detail', { p_job_id: id }),
-        auth.kind === 'internal'
-          ? client.rpc('job_assignable_staff', { p_job_id: id }).catch(() => [])
-          : Promise.resolve([]),
-        auth.kind === 'internal'
-          ? client.select('qualifications', { active: 'eq.true', order: 'category.asc,code.asc' }).catch(() => [])
-          : Promise.resolve([]),
-        auth.kind === 'internal'
-          ? client.select('user_directory', { order: 'display_name.asc' }).catch(() => [])
-          : Promise.resolve([]),
-      ])
-      if (!detail) return notFoundResponse(context, 'Job not found')
-
-      let sourceRequestDetail = detail.job.survey_request_id
-        ? await loadSurveyDetail(client, detail.job.survey_request_id, {
-            includeStations: false,
-            includeAudit: false,
-          }).catch(() => null)
-        : null
-
-      return render(
-        context,
-        <JobDetailPage
-          csrf={getCsrfToken(context)}
-          role={auth.activeRole}
-          userId={auth.userId}
-          job={detail.job}
-          surveyLines={detail.surveyLines || []}
-          sourceRequest={sourceRequestDetail?.request ?? null}
-          sourceRequestVersions={sourceRequestDetail?.versions ?? []}
-          participants={detail.participants || []}
-          reviews={detail.reviews || []}
-          attendanceRecords={detail.attendanceRecords || []}
-          billingMilestones={detail.billingMilestones || []}
-          childJobs={detail.childJobs || []}
-          versions={detail.versions || []}
-          auditEvents={detail.auditEvents || []}
-          assignableStaff={Array.isArray(assignableStaff) ? assignableStaff : []}
-          qualificationsCatalog={qualificationsCatalog || []}
-          staffDirectory={staffDirectory || []}
-        />,
-      )
+      return renderUnifiedJobDetail(context, id)
     },
 
     async assign(context) {
@@ -277,7 +232,7 @@ export default createController(routes.jobs, {
           p_new_lead_user_id: newLeadUserId,
           p_reason: reason,
         })
-        return redirect(routes.jobs.detail.href({ id }))
+        return redirect(safeReturnTo(optionalText(form, 'return_to'), routes.jobs.detail.href({ id })))
       } catch (error: unknown) {
         let protocolResponse = mutationProtocolResponse(context, error, {
           privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
@@ -307,7 +262,7 @@ export default createController(routes.jobs, {
           p_new_reviewer_user_id: newReviewerUserId,
           p_reason: reason,
         })
-        return redirect(routes.jobs.detail.href({ id }))
+        return redirect(safeReturnTo(optionalText(form, 'return_to'), routes.jobs.detail.href({ id })))
       } catch (error: unknown) {
         let protocolResponse = mutationProtocolResponse(context, error, {
           privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
@@ -335,7 +290,7 @@ export default createController(routes.jobs, {
           p_expected_row_version: rowVersion,
           p_reason: reason,
         })
-        return redirect(routes.jobs.detail.href({ id }))
+        return redirect(safeReturnTo(optionalText(form, 'return_to'), routes.jobs.detail.href({ id })))
       } catch (error: unknown) {
         let protocolResponse = mutationProtocolResponse(context, error, {
           privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
@@ -363,7 +318,7 @@ export default createController(routes.jobs, {
           p_expected_row_version: rowVersion,
           p_reason: reason,
         })
-        return redirect(routes.jobs.detail.href({ id }))
+        return redirect(safeReturnTo(optionalText(form, 'return_to'), routes.jobs.detail.href({ id })))
       } catch (error: unknown) {
         let protocolResponse = mutationProtocolResponse(context, error, {
           privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
@@ -398,7 +353,7 @@ export default createController(routes.jobs, {
           p_reason: reason,
           p_notes: notes,
         })
-        return redirect(routes.jobs.detail.href({ id }))
+        return redirect(safeReturnTo(optionalText(form, 'return_to'), routes.jobs.detail.href({ id })))
       } catch (error: unknown) {
         let protocolResponse = mutationProtocolResponse(context, error, {
           privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
@@ -438,7 +393,7 @@ export default createController(routes.jobs, {
           p_boarding_evidence_doc_id: parseUuidOrNull(optionalText(form, 'boarding_evidence_doc_id')),
           p_notes: optionalText(form, 'notes'),
         })
-        return redirect(routes.jobs.detail.href({ id }))
+        return redirect(safeReturnTo(optionalText(form, 'return_to'), routes.jobs.detail.href({ id })))
       } catch (error: unknown) {
         let protocolResponse = mutationProtocolResponse(context, error, {
           privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
@@ -477,7 +432,7 @@ export default createController(routes.jobs, {
           p_currency: optionalText(form, 'currency') ?? 'USD',
           p_description: optionalText(form, 'description'),
         })
-        return redirect(routes.jobs.detail.href({ id }))
+        return redirect(safeReturnTo(optionalText(form, 'return_to'), routes.jobs.detail.href({ id })))
       } catch (error: unknown) {
         let protocolResponse = mutationProtocolResponse(context, error, {
           privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
@@ -578,7 +533,7 @@ export default createController(routes.jobs, {
           p_is_monitor: isMonitor,
           p_reason: reason,
         })
-        return redirect(routes.jobs.detail.href({ id }))
+        return redirect(safeReturnTo(optionalText(form, 'return_to'), routes.jobs.detail.href({ id })))
       } catch (error: unknown) {
         let protocolResponse = mutationProtocolResponse(context, error, {
           privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
@@ -622,7 +577,7 @@ export default createController(routes.jobs, {
           p_remarks: remarks,
           p_sign_off: signOff,
         })
-        return redirect(routes.jobs.detail.href({ id }))
+        return redirect(safeReturnTo(optionalText(form, 'return_to'), routes.jobs.detail.href({ id })))
       } catch (error: unknown) {
         let protocolResponse = mutationProtocolResponse(context, error, {
           privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
@@ -667,7 +622,7 @@ export default createController(routes.jobs, {
           p_qualification_code: qualCode,
           p_corrective_action: correctiveAction,
         })
-        return redirect(routes.jobs.detail.href({ id }))
+        return redirect(safeReturnTo(optionalText(form, 'return_to'), routes.jobs.detail.href({ id })))
       } catch (error: unknown) {
         let protocolResponse = mutationProtocolResponse(context, error, {
           privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),

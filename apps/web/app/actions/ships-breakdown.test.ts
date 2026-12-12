@@ -65,10 +65,34 @@ describe('Ship Breakdown Lifecycle, Templates, CMS/CHS & ESP Advisories (Phases 
     let userIds = [extUserId, surveyorId, managerId]
     let shipIds = [shipAlphaId, shipSisterId]
 
+    let jobWhere = `select id from survey.job where ship_id = any($1::uuid[])`
+    {
+      let c = await adminPool.connect()
+      try {
+        await c.query('begin')
+        await c.query("set local session_replication_role = 'replica'")
+        await c.query(`delete from survey.job_report_event where job_report_id in (select id from survey.job_report where job_id in (${jobWhere}))`, [shipIds])
+        await c.query(`delete from survey.job_review where job_id in (${jobWhere})`, [shipIds])
+        await c.query('commit')
+      } finally {
+        c.release()
+      }
+    }
+    await adminPool.query(`delete from survey.job_report where job_id in (${jobWhere}) and supersedes_report_id is not null`, [shipIds])
+    await adminPool.query(`delete from survey.job_report where job_id in (${jobWhere})`, [shipIds])
     await adminPool.query(
-      `delete from survey.checklist_entry where ship_breakdown_node_id in (select id from fleet.ship_breakdown_node where ship_id = any($1::uuid[]))`,
+      `delete from survey.checklist_entry
+        where ship_breakdown_node_id in (select id from fleet.ship_breakdown_node where ship_id = any($1::uuid[]))
+           or job_id in (${jobWhere})`,
       [shipIds],
     )
+    await adminPool.query(`delete from survey.survey_line where job_id in (${jobWhere})`, [shipIds])
+    await adminPool.query(`delete from survey.finding_line where job_id in (${jobWhere})`, [shipIds])
+    await adminPool.query(`delete from survey.certificate_line where job_id in (${jobWhere})`, [shipIds])
+    await adminPool.query(`delete from survey.attendance_record where job_id in (${jobWhere})`, [shipIds])
+    await adminPool.query(`delete from survey.billing_milestone where job_id in (${jobWhere})`, [shipIds])
+    await adminPool.query(`delete from survey.job_participant where job_id in (${jobWhere})`, [shipIds])
+    await adminPool.query(`delete from survey.job where parent_job_id in (${jobWhere})`, [shipIds])
     await adminPool.query(`delete from survey.job where ship_id = any($1::uuid[])`, [shipIds])
     await adminPool.query(`delete from fleet.finding_comment where ship_id = any($1::uuid[])`, [shipIds])
     await adminPool.query(

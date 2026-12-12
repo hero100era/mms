@@ -1,0 +1,591 @@
+import { createController } from 'remix/router'
+import { getCsrfToken } from 'remix/middleware/csrf'
+import { redirect } from 'remix/response/redirect'
+
+import { routes } from '../../../routes.ts'
+import { forbiddenResponse, getPgrst, notFoundResponse, render, requireRole } from '../../context.ts'
+import { actionStatusFor, mutationProtocolResponse, safeActionError } from '../../errors.ts'
+import { parseUuidOrNull, safeReturnTo } from '../../utils.ts'
+import { ensureText, optionalText, validateReason, ValidationError } from '../../validation.ts'
+import { renderJobReportHtml, renderOnboardStatementHtml } from '../../../jobs/report-renderer.ts'
+import type { JobReportDetailPayload } from './types.ts'
+import { ReportWorklistPage } from './pages/worklist.tsx'
+import { ClientReportsPage } from './pages/client-reports.tsx'
+import { ReportWorkbenchPage, type ReportWorkbenchTab } from './pages/workbench.tsx'
+
+const INTERNAL_REPORT_ROLES = [
+  'int_viewer',
+  'int_surveyor',
+  'int_auditor',
+  'int_coordinator',
+  'int_manager',
+  'int_compliance',
+  'int_training',
+  'int_finance',
+  'int_sysadmin',
+] as const
+
+const REPORT_WRITE_ROLES = [
+  'int_surveyor',
+  'int_auditor',
+  'int_coordinator',
+  'int_manager',
+] as const
+
+const VALID_SCOPES = new Set([
+  'all',
+  'my_drafts',
+  'awaiting_countersign',
+  'awaiting_review',
+  'awaiting_release',
+  'overdue',
+])
+
+const VALID_TABS = new Set<ReportWorkbenchTab>([
+  'survey_lines',
+  'checklists',
+  'findings',
+  'certificates',
+  'review',
+])
+
+function parseOptionalInt(raw: string | null): number | null {
+  if (!raw) return null
+  let n = Number.parseInt(raw, 10)
+  return Number.isInteger(n) ? n : null
+}
+
+function parseOptionalIsoDateTime(raw: string | null): string | null {
+  if (!raw) return null
+  let trimmed = raw.trim()
+  if (!trimmed) return null
+  let d = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(trimmed)
+    ? new Date(`${trimmed}Z`)
+    : new Date(trimmed)
+  if (Number.isNaN(d.getTime())) {
+    throw new ValidationError({ date: 'Invalid date/time format' })
+  }
+  return d.toISOString()
+}
+
+function reportErrorResponse(context: Parameters<typeof forbiddenResponse>[0], error: unknown, fallback: string) {
+  let protocolResponse = mutationProtocolResponse(context, error, {
+    privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
+    notFoundResponse: () => notFoundResponse(context, 'Report not found'),
+  })
+  if (protocolResponse) return protocolResponse
+  return new Response(safeActionError(error, fallback), {
+    status: actionStatusFor(error),
+    headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
+  })
+}
+
+async function loadJobIdForReport(
+  client: ReturnType<typeof getPgrst>,
+  reportId: string,
+): Promise<string | null> {
+  let detail = (await client.rpc('job_report_detail', {
+    p_job_report_id: reportId,
+  })) as JobReportDetailPayload | null
+  return detail?.job?.id ?? null
+}
+
+export default createController(routes.jobReports, {
+  actions: {
+    async worklist(context) {
+      let auth = requireRole(context, INTERNAL_REPORT_ROLES)
+      let client = getPgrst(context)
+      let url = context.url ?? new URL(context.request.url)
+      let rawScope = url.searchParams.get('scope') ?? 'all'
+      let scope = VALID_SCOPES.has(rawScope) ? rawScope : 'all'
+
+      let rows = await client.rpc('job_report_worklist', { p_scope: scope })
+      return render(
+        context,
+        <ReportWorklistPage scope={scope} rows={rows || []} role={auth.activeRole} />,
+      )
+    },
+
+    async clientPortal(context) {
+      requireRole(context, ['ext_user'])
+      let client = getPgrst(context)
+      let url = context.url ?? new URL(context.request.url)
+      let shipId = parseUuidOrNull(url.searchParams.get('ship_id'))
+
+      let reports = await client.rpc('client_job_reports', { p_ship_id: shipId })
+      return render(context, <ClientReportsPage reports={reports || []} />)
+    },
+
+    async open(context) {
+      requireRole(context, REPORT_WRITE_ROLES)
+      let jobId = parseUuidOrNull(context.params.id)
+      if (!jobId) throw notFoundResponse(context)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let workflowTypeCode = optionalText(form, 'workflow_type_code')
+        let reason = optionalText(form, 'reason') ?? 'Report opened from job detail'
+        let reportId = await client.rpc('job_report_open', {
+          p_job_id: jobId,
+          p_workflow_type_code: workflowTypeCode,
+          p_reason: reason,
+        })
+        return redirect(safeReturnTo(optionalText(form, 'return_to'), routes.jobReports.detail.href({ reportId })))
+      } catch (error: unknown) {
+        return reportErrorResponse(context, error, 'Failed to open job report')
+      }
+    },
+
+    async detail(context) {
+      let auth = requireRole(context, INTERNAL_REPORT_ROLES)
+      let reportId = parseUuidOrNull(context.params.reportId)
+      if (!reportId) throw notFoundResponse(context)
+      let client = getPgrst(context)
+
+      let rawDetail = (await client.rpc('job_report_detail', {
+        p_job_report_id: reportId,
+      })) as JobReportDetailPayload | null
+      if (!rawDetail || !rawDetail.report) {
+        return notFoundResponse(context, 'Report not found')
+      }
+
+      let url = context.url ?? new URL(context.request.url)
+      let rawRev = parseOptionalInt(url.searchParams.get('rev'))
+      let format = url.searchParams.get('format')
+
+      if (format === 'html') {
+        let html = renderJobReportHtml(rawDetail, {
+          revisionNo: rawRev,
+          audience: 'internal',
+        })
+        return new Response(html, {
+          status: 200,
+          headers: {
+            'Content-Type': 'text/html; charset=utf-8',
+            'Cache-Control': 'no-store',
+          },
+        })
+      }
+
+      if (format === 'statement') {
+        let jobDetail = await client.rpc('job_detail', { p_job_id: rawDetail.job.id }).catch(() => null)
+        let html = renderOnboardStatementHtml(rawDetail, jobDetail?.attendanceRecords ?? [], {
+          revisionNo: rawRev,
+        })
+        return new Response(html, {
+          status: 200,
+          headers: {
+            'Content-Type': 'text/html; charset=utf-8',
+            'Cache-Control': 'no-store',
+          },
+        })
+      }
+
+      let rawTab = (url.searchParams.get('tab') ?? 'survey_lines') as ReportWorkbenchTab
+      let activeTab: ReportWorkbenchTab = VALID_TABS.has(rawTab) ? rawTab : 'survey_lines'
+      let selectedNodeFilter = parseUuidOrNull(url.searchParams.get('node'))
+
+      let [amendmentReasons, surveyCatalog, certificateTypes, reportTemplates] = await Promise.all([
+        client.select('report_amendment_reasons', { is_active: 'eq.true', order: 'code.asc' }).catch(() => []),
+        client.select('survey_audit_catalog', { order: 'code.asc' }).catch(() => []),
+        client.select('certificate_types', { order: 'code.asc' }).catch(() => []),
+        client.select('report_templates', { is_active: 'eq.true', order: 'code.asc' }).catch(() => []),
+      ])
+
+      return render(
+        context,
+        <ReportWorkbenchPage
+          csrf={getCsrfToken(context)}
+          userId={auth.userId}
+          role={auth.activeRole}
+          detail={rawDetail}
+          activeTab={activeTab}
+          selectedRevisionNo={rawRev}
+          selectedNodeFilter={selectedNodeFilter}
+          amendmentReasons={amendmentReasons || []}
+          surveyCatalog={surveyCatalog || []}
+          certificateTypes={certificateTypes || []}
+          reportTemplates={reportTemplates || []}
+        />,
+      )
+    },
+
+    async surveyLineUpsert(context) {
+      requireRole(context, REPORT_WRITE_ROLES)
+      let reportId = parseUuidOrNull(context.params.reportId)
+      if (!reportId) throw notFoundResponse(context)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let jobId = await loadJobIdForReport(client, reportId)
+        if (!jobId) return notFoundResponse(context, 'Report not found')
+
+        await client.rpc('job_report_survey_line_upsert', {
+          p_job_id: jobId,
+          p_survey_line_id: parseUuidOrNull(optionalText(form, 'survey_line_id')),
+          p_survey_audit_id: parseUuidOrNull(optionalText(form, 'survey_audit_id')),
+          p_survey_catalog_id: parseOptionalInt(optionalText(form, 'survey_catalog_id')),
+          p_description: ensureText(form.get('description'), 'description'),
+          p_execution_status: optionalText(form, 'execution_status') ?? 'completed',
+          p_next_due_date: optionalText(form, 'next_due_date'),
+          p_postponement_date: optionalText(form, 'postponement_date'),
+          p_range_from_date: optionalText(form, 'range_from_date'),
+          p_range_to_date: optionalText(form, 'range_to_date'),
+          p_credit_periodical: optionalText(form, 'credit_periodical') !== 'false',
+        })
+        return redirect(safeReturnTo(optionalText(form, 'return_to'), `${routes.jobReports.detail.href({ reportId })}?tab=survey_lines`))
+      } catch (error: unknown) {
+        return reportErrorResponse(context, error, 'Failed to save survey line')
+      }
+    },
+
+    async surveyLineRemove(context) {
+      requireRole(context, REPORT_WRITE_ROLES)
+      let reportId = parseUuidOrNull(context.params.reportId)
+      if (!reportId) throw notFoundResponse(context)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let surveyLineId = parseUuidOrNull(optionalText(form, 'survey_line_id'))
+        if (!surveyLineId) throw new ValidationError({ survey_line_id: 'survey_line_id is required' })
+        await client.rpc('job_report_survey_line_remove', { p_survey_line_id: surveyLineId })
+        return redirect(safeReturnTo(optionalText(form, 'return_to'), `${routes.jobReports.detail.href({ reportId })}?tab=survey_lines`))
+      } catch (error: unknown) {
+        return reportErrorResponse(context, error, 'Failed to remove survey line')
+      }
+    },
+
+    async surveyLineInit(context) {
+      requireRole(context, REPORT_WRITE_ROLES)
+      let reportId = parseUuidOrNull(context.params.reportId)
+      if (!reportId) throw notFoundResponse(context)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let surveyLineId = parseUuidOrNull(optionalText(form, 'survey_line_id'))
+        if (!surveyLineId) throw new ValidationError({ survey_line_id: 'survey_line_id is required' })
+        await client.rpc('job_survey_line_initialize', {
+          p_survey_line_id: surveyLineId,
+          p_report_template_code: optionalText(form, 'report_template_code'),
+        })
+        return redirect(safeReturnTo(optionalText(form, 'return_to'), `${routes.jobReports.detail.href({ reportId })}?tab=checklists`))
+      } catch (error: unknown) {
+        return reportErrorResponse(context, error, 'Failed to initialize checklists')
+      }
+    },
+
+    async checklistUpsert(context) {
+      requireRole(context, REPORT_WRITE_ROLES)
+      let reportId = parseUuidOrNull(context.params.reportId)
+      if (!reportId) throw notFoundResponse(context)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let jobId = await loadJobIdForReport(client, reportId)
+        if (!jobId) return notFoundResponse(context, 'Report not found')
+        let surveyLineId = parseUuidOrNull(optionalText(form, 'survey_line_id'))
+        if (!surveyLineId) throw new ValidationError({ survey_line_id: 'survey_line_id is required' })
+
+        await client.rpc('job_report_checklist_entry_upsert', {
+          p_job_id: jobId,
+          p_survey_line_id: surveyLineId,
+          p_entry_id: parseOptionalInt(optionalText(form, 'entry_id')),
+          p_item_id: parseOptionalInt(optionalText(form, 'item_id')),
+          p_ship_breakdown_node_id: parseUuidOrNull(optionalText(form, 'ship_breakdown_node_id')),
+          p_result: optionalText(form, 'result'),
+          p_metadata: null,
+        })
+        return redirect(safeReturnTo(optionalText(form, 'return_to'), `${routes.jobReports.detail.href({ reportId })}?tab=checklists`))
+      } catch (error: unknown) {
+        return reportErrorResponse(context, error, 'Failed to save checklist entry')
+      }
+    },
+
+    async checklistBatch(context) {
+      requireRole(context, REPORT_WRITE_ROLES)
+      let reportId = parseUuidOrNull(context.params.reportId)
+      if (!reportId) throw notFoundResponse(context)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let jobId = await loadJobIdForReport(client, reportId)
+        if (!jobId) return notFoundResponse(context, 'Report not found')
+        let surveyLineId = parseUuidOrNull(optionalText(form, 'survey_line_id'))
+        if (!surveyLineId) throw new ValidationError({ survey_line_id: 'survey_line_id is required' })
+        let result = ensureText(form.get('result'), 'result')
+
+        await client.rpc('job_report_checklist_section_batch_result', {
+          p_job_id: jobId,
+          p_survey_line_id: surveyLineId,
+          p_result: result,
+          p_section_id: parseOptionalInt(optionalText(form, 'section_id')),
+          p_ship_breakdown_node_id: parseUuidOrNull(optionalText(form, 'ship_breakdown_node_id')),
+        })
+        return redirect(safeReturnTo(optionalText(form, 'return_to'), `${routes.jobReports.detail.href({ reportId })}?tab=checklists`))
+      } catch (error: unknown) {
+        return reportErrorResponse(context, error, 'Failed to batch update checklist entries')
+      }
+    },
+
+    async particularUpdate(context) {
+      requireRole(context, REPORT_WRITE_ROLES)
+      let reportId = parseUuidOrNull(context.params.reportId)
+      if (!reportId) throw notFoundResponse(context)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let particularId = parseOptionalInt(optionalText(form, 'particular_id'))
+        if (!particularId) throw new ValidationError({ particular_id: 'particular_id is required' })
+        await client.rpc('job_report_checklist_particular_update', {
+          p_particular_id: particularId,
+          p_attr_result: optionalText(form, 'attr_result'),
+        })
+        return redirect(safeReturnTo(optionalText(form, 'return_to'), `${routes.jobReports.detail.href({ reportId })}?tab=checklists`))
+      } catch (error: unknown) {
+        return reportErrorResponse(context, error, 'Failed to update checklist particular')
+      }
+    },
+
+    async findingUpsert(context) {
+      requireRole(context, REPORT_WRITE_ROLES)
+      let reportId = parseUuidOrNull(context.params.reportId)
+      if (!reportId) throw notFoundResponse(context)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let jobId = await loadJobIdForReport(client, reportId)
+        if (!jobId) return notFoundResponse(context, 'Report not found')
+
+        await client.rpc('job_report_finding_line_upsert', {
+          p_job_id: jobId,
+          p_finding_line_id: parseUuidOrNull(optionalText(form, 'finding_line_id')),
+          p_finding_comment_id: parseUuidOrNull(optionalText(form, 'finding_comment_id')),
+          p_finding_type: optionalText(form, 'finding_type') ?? 'C',
+          p_is_private: optionalText(form, 'is_private') === 'true',
+          p_due_date: optionalText(form, 'due_date'),
+          p_status: optionalText(form, 'status') ?? 'A',
+          p_postponed_due_date: optionalText(form, 'postponed_due_date'),
+          p_subject: ensureText(form.get('subject'), 'subject'),
+          p_body: optionalText(form, 'body'),
+          p_regulatory_reference: optionalText(form, 'regulatory_reference'),
+          p_severity: optionalText(form, 'severity'),
+          p_ship_breakdown_node_id: parseUuidOrNull(optionalText(form, 'ship_breakdown_node_id')),
+          p_issued_onboard_at: parseOptionalIsoDateTime(optionalText(form, 'issued_onboard_at')),
+        })
+        return redirect(safeReturnTo(optionalText(form, 'return_to'), `${routes.jobReports.detail.href({ reportId })}?tab=findings`))
+      } catch (error: unknown) {
+        return reportErrorResponse(context, error, 'Failed to save finding')
+      }
+    },
+
+    async findingRemove(context) {
+      requireRole(context, REPORT_WRITE_ROLES)
+      let reportId = parseUuidOrNull(context.params.reportId)
+      if (!reportId) throw notFoundResponse(context)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let findingLineId = parseUuidOrNull(optionalText(form, 'finding_line_id'))
+        if (!findingLineId) throw new ValidationError({ finding_line_id: 'finding_line_id is required' })
+        await client.rpc('job_report_finding_line_remove', { p_finding_line_id: findingLineId })
+        return redirect(safeReturnTo(optionalText(form, 'return_to'), `${routes.jobReports.detail.href({ reportId })}?tab=findings`))
+      } catch (error: unknown) {
+        return reportErrorResponse(context, error, 'Failed to remove finding')
+      }
+    },
+
+    async certificateUpsert(context) {
+      requireRole(context, REPORT_WRITE_ROLES)
+      let reportId = parseUuidOrNull(context.params.reportId)
+      if (!reportId) throw notFoundResponse(context)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let jobId = await loadJobIdForReport(client, reportId)
+        if (!jobId) return notFoundResponse(context, 'Report not found')
+
+        await client.rpc('job_report_certificate_line_upsert', {
+          p_job_id: jobId,
+          p_certificate_line_id: parseUuidOrNull(optionalText(form, 'certificate_line_id')),
+          p_ref_certificate_id: parseUuidOrNull(optionalText(form, 'ref_certificate_id')),
+          p_action_code: optionalText(form, 'action_code') ?? 'I',
+          p_cert_code: ensureText(form.get('cert_code'), 'cert_code'),
+          p_validity_type: optionalText(form, 'validity_type') ?? 'F',
+          p_category: optionalText(form, 'category') ?? 'IC',
+          p_internal_category: optionalText(form, 'internal_category') ?? 'CL',
+          p_description: optionalText(form, 'description'),
+          p_expiry_date: optionalText(form, 'expiry_date'),
+          p_extended_date: optionalText(form, 'extended_date'),
+          p_issued_onboard_at: parseOptionalIsoDateTime(optionalText(form, 'issued_onboard_at')),
+        })
+        return redirect(safeReturnTo(optionalText(form, 'return_to'), `${routes.jobReports.detail.href({ reportId })}?tab=certificates`))
+      } catch (error: unknown) {
+        return reportErrorResponse(context, error, 'Failed to save certificate action')
+      }
+    },
+
+    async certificateRemove(context) {
+      requireRole(context, REPORT_WRITE_ROLES)
+      let reportId = parseUuidOrNull(context.params.reportId)
+      if (!reportId) throw notFoundResponse(context)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let certLineId = parseUuidOrNull(optionalText(form, 'certificate_line_id'))
+        if (!certLineId) throw new ValidationError({ certificate_line_id: 'certificate_line_id is required' })
+        await client.rpc('job_report_certificate_line_remove', { p_certificate_line_id: certLineId })
+        return redirect(safeReturnTo(optionalText(form, 'return_to'), `${routes.jobReports.detail.href({ reportId })}?tab=certificates`))
+      } catch (error: unknown) {
+        return reportErrorResponse(context, error, 'Failed to remove certificate action')
+      }
+    },
+
+    async submit(context) {
+      requireRole(context, REPORT_WRITE_ROLES)
+      let reportId = parseUuidOrNull(context.params.reportId)
+      if (!reportId) throw notFoundResponse(context)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let rowVersion = parseOptionalInt(optionalText(form, 'row_version'))
+        if (!rowVersion) throw new ValidationError({ row_version: 'Valid row_version is required' })
+        let reason = validateReason(optionalText(form, 'reason') ?? '')
+        await client.rpc('job_report_submit', {
+          p_job_report_id: reportId,
+          p_expected_row_version: rowVersion,
+          p_reason: reason,
+        })
+        return redirect(safeReturnTo(optionalText(form, 'return_to'), `${routes.jobReports.detail.href({ reportId })}?tab=review`))
+      } catch (error: unknown) {
+        return reportErrorResponse(context, error, 'Failed to submit report')
+      }
+    },
+
+    async countersign(context) {
+      requireRole(context, REPORT_WRITE_ROLES)
+      let reportId = parseUuidOrNull(context.params.reportId)
+      if (!reportId) throw notFoundResponse(context)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let rowVersion = parseOptionalInt(optionalText(form, 'row_version'))
+        if (!rowVersion) throw new ValidationError({ row_version: 'Valid row_version is required' })
+        let decision = ensureText(form.get('decision'), 'decision')
+        await client.rpc('job_report_countersign', {
+          p_job_report_id: reportId,
+          p_expected_row_version: rowVersion,
+          p_decision: decision,
+          p_notes: optionalText(form, 'notes'),
+        })
+        return redirect(safeReturnTo(optionalText(form, 'return_to'), `${routes.jobReports.detail.href({ reportId })}?tab=review`))
+      } catch (error: unknown) {
+        return reportErrorResponse(context, error, 'Failed to countersign report')
+      }
+    },
+
+    async review(context) {
+      requireRole(context, REPORT_WRITE_ROLES)
+      let reportId = parseUuidOrNull(context.params.reportId)
+      if (!reportId) throw notFoundResponse(context)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let rowVersion = parseOptionalInt(optionalText(form, 'row_version'))
+        if (!rowVersion) throw new ValidationError({ row_version: 'Valid row_version is required' })
+        let decision = ensureText(form.get('decision'), 'decision')
+        let reason = validateReason(optionalText(form, 'reason') ?? '')
+        await client.rpc('job_report_review', {
+          p_job_report_id: reportId,
+          p_expected_row_version: rowVersion,
+          p_decision: decision,
+          p_reason: reason,
+          p_notes: optionalText(form, 'notes'),
+        })
+        return redirect(safeReturnTo(optionalText(form, 'return_to'), `${routes.jobReports.detail.href({ reportId })}?tab=review`))
+      } catch (error: unknown) {
+        return reportErrorResponse(context, error, 'Failed to review report')
+      }
+    },
+
+    async release(context) {
+      requireRole(context, REPORT_WRITE_ROLES)
+      let reportId = parseUuidOrNull(context.params.reportId)
+      if (!reportId) throw notFoundResponse(context)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let rowVersion = parseOptionalInt(optionalText(form, 'row_version'))
+        if (!rowVersion) throw new ValidationError({ row_version: 'Valid row_version is required' })
+        let reason = validateReason(optionalText(form, 'reason') ?? '')
+        await client.rpc('job_report_release', {
+          p_job_report_id: reportId,
+          p_expected_row_version: rowVersion,
+          p_reason: reason,
+        })
+        return redirect(safeReturnTo(optionalText(form, 'return_to'), `${routes.jobReports.detail.href({ reportId })}?tab=review`))
+      } catch (error: unknown) {
+        return reportErrorResponse(context, error, 'Failed to release report')
+      }
+    },
+
+    async amend(context) {
+      requireRole(context, REPORT_WRITE_ROLES)
+      let reportId = parseUuidOrNull(context.params.reportId)
+      if (!reportId) throw notFoundResponse(context)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let jobId = await loadJobIdForReport(client, reportId)
+        if (!jobId) return notFoundResponse(context, 'Report not found')
+        let reasonCode = ensureText(form.get('reason_code'), 'reason_code')
+        let newReportId = await client.rpc('job_report_open_amendment', {
+          p_job_id: jobId,
+          p_reason_code: reasonCode,
+          p_reason_text: optionalText(form, 'reason_text'),
+        })
+        return redirect(safeReturnTo(optionalText(form, 'return_to'), routes.jobReports.detail.href({ reportId: newReportId })))
+      } catch (error: unknown) {
+        return reportErrorResponse(context, error, 'Failed to open amendment revision')
+      }
+    },
+
+    async void(context) {
+      requireRole(context, REPORT_WRITE_ROLES)
+      let reportId = parseUuidOrNull(context.params.reportId)
+      if (!reportId) throw notFoundResponse(context)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let rowVersion = parseOptionalInt(optionalText(form, 'row_version'))
+        if (!rowVersion) throw new ValidationError({ row_version: 'Valid row_version is required' })
+        let reasonCode = ensureText(form.get('reason_code'), 'reason_code')
+        await client.rpc('job_report_void', {
+          p_job_report_id: reportId,
+          p_expected_row_version: rowVersion,
+          p_reason_code: reasonCode,
+          p_reason_text: optionalText(form, 'reason_text'),
+        })
+        return redirect(safeReturnTo(optionalText(form, 'return_to'), `${routes.jobReports.detail.href({ reportId })}?tab=review`))
+      } catch (error: unknown) {
+        return reportErrorResponse(context, error, 'Failed to void report')
+      }
+    },
+  },
+})

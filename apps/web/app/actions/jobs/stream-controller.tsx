@@ -1,0 +1,281 @@
+import { createController } from 'remix/router'
+import { getCsrfToken } from 'remix/middleware/csrf'
+import { redirect } from 'remix/response/redirect'
+import type { JobType } from '@mms/pgrst-client'
+
+import type { AppContext } from '../../router.ts'
+import { routes } from '../../routes.ts'
+import { getPgrst, notFoundResponse, render, requireAuth, requireRole } from '../context.ts'
+import { parseUuidOrNull } from '../utils.ts'
+import { loadSurveyDetail } from '../requests/loaders.ts'
+import {
+  getStreamConfig,
+  resolveWorkspaceSection,
+  streamDetailHref,
+  type JobWorkspaceSection,
+} from '../../jobs/streams.ts'
+import type { JobReportDetailPayload } from './report/types.ts'
+import { JobsListPage } from './pages/list.tsx'
+import { NewJobPage } from './pages/new.tsx'
+import { JobDetailPage } from './pages/detail.tsx'
+
+const INTERNAL_JOB_ROLES = [
+  'int_viewer',
+  'int_surveyor',
+  'int_auditor',
+  'int_coordinator',
+  'int_manager',
+  'int_compliance',
+  'int_training',
+  'int_finance',
+  'int_sysadmin',
+] as const
+
+const JOB_WRITE_ROLES = ['int_surveyor', 'int_auditor', 'int_coordinator', 'int_manager'] as const
+
+const REPORT_ONLY_SECTIONS = new Set<JobWorkspaceSection>([
+  'checklists',
+  'findings',
+  'surveys',
+  'certificates',
+  'statement',
+])
+
+function parseOptionalInt(raw: string | null): number | null {
+  if (!raw) return null
+  let n = Number.parseInt(raw, 10)
+  return Number.isInteger(n) ? n : null
+}
+
+/**
+ * Shared unified Job + Report 2-column workspace loader used by both `/jobs/:id`
+ * and the dedicated stream routes (`/surveys/:id`, `/audits/:id`, `/testing/:id`,
+ * `/approvals/:id`, `/newbuildings/:id`, `/msjobs/:id`).
+ */
+export async function renderUnifiedJobDetail(
+  context: AppContext,
+  id: string,
+  expectedJobType?: JobType,
+): Promise<Response> {
+  let auth = requireAuth(context)
+  let client = getPgrst(context)
+
+  let [detail, assignableStaff, qualificationsCatalog, staffDirectory] = await Promise.all([
+    client.rpc('job_detail', { p_job_id: id }),
+    auth.kind === 'internal'
+      ? client.rpc('job_assignable_staff', { p_job_id: id }).catch(() => [])
+      : Promise.resolve([]),
+    auth.kind === 'internal'
+      ? client.select('qualifications', { active: 'eq.true', order: 'category.asc,code.asc' }).catch(() => [])
+      : Promise.resolve([]),
+    auth.kind === 'internal'
+      ? client.select('user_directory', { order: 'display_name.asc' }).catch(() => [])
+      : Promise.resolve([]),
+  ])
+  if (!detail) return notFoundResponse(context, 'Job not found')
+
+  // If accessed via a stream-specific URL that doesn't match the job's actual stream,
+  // redirect cleanly to the canonical stream URL preserving query params.
+  if (expectedJobType && detail.job.job_type !== expectedJobType) {
+    let url = context.url ?? new URL(context.request.url)
+    let qs = url.search ? url.search.slice(1) : undefined
+    return redirect(streamDetailHref(detail.job.job_type, id, qs))
+  }
+
+  let url = context.url ?? new URL(context.request.url)
+  let activeSection: JobWorkspaceSection = resolveWorkspaceSection(url.searchParams.get('section'))
+  let selectedRevisionNo = parseOptionalInt(url.searchParams.get('rev'))
+  let selectedNodeFilter = parseUuidOrNull(url.searchParams.get('node'))
+
+  let shipId = detail.job.ship_id
+  let orgId = detail.job.org_id
+
+  let [
+    sourceRequestDetail,
+    reportDetail,
+    shipRows,
+    shipCertificates,
+    openShipFindings,
+    latestJobs,
+    continuousSurveyItems,
+  ] = await Promise.all([
+    detail.job.survey_request_id
+      ? loadSurveyDetail(client, detail.job.survey_request_id, {
+          includeStations: false,
+          includeAudit: false,
+        }).catch(() => null)
+      : Promise.resolve(null),
+    detail.job.current_report_id && auth.kind === 'internal'
+      ? (client
+          .rpc('job_report_detail', { p_job_report_id: detail.job.current_report_id })
+          .catch(() => null) as Promise<JobReportDetailPayload | null>)
+      : Promise.resolve(null),
+    shipId
+      ? client.select('ships', { id: `eq.${shipId}`, limit: '1' }).catch(() => [])
+      : Promise.resolve([]),
+    shipId
+      ? client
+          .select('ship_certificates', {
+            ship_id: `eq.${shipId}`,
+            is_active: 'eq.true',
+            order: 'expiry_date.asc',
+          })
+          .catch(() => [])
+      : Promise.resolve([]),
+    shipId
+      ? client
+          .select('ship_finding_comments', {
+            ship_id: `eq.${shipId}`,
+            is_active: 'eq.true',
+            status: 'in.(A,O,P)',
+            order: 'due_date.asc',
+          })
+          .catch(() => [])
+      : Promise.resolve([]),
+    shipId || orgId
+      ? client
+          .select('jobs', {
+            ...(shipId ? { ship_id: `eq.${shipId}` } : { org_id: `eq.${orgId}` }),
+            id: `neq.${detail.job.id}`,
+            order: 'created_at.desc',
+            limit: '5',
+          })
+          .catch(() => [])
+      : Promise.resolve([]),
+    shipId
+      ? client
+          .select('ship_breakdown_survey_items', {
+            ship_id: `eq.${shipId}`,
+            status: 'eq.active',
+            order: 'effective_due_date.asc',
+          })
+          .catch(() => [])
+      : Promise.resolve([]),
+  ])
+
+  let needsReportCatalogs = Boolean(reportDetail && auth.kind === 'internal')
+  let [amendmentReasons, surveyCatalog, certificateTypes, reportTemplates] = needsReportCatalogs
+    ? await Promise.all([
+        client.select('report_amendment_reasons', { is_active: 'eq.true', order: 'code.asc' }).catch(() => []),
+        client.select('survey_audit_catalog', { order: 'code.asc' }).catch(() => []),
+        client.select('certificate_types', { order: 'code.asc' }).catch(() => []),
+        client.select('report_templates', { is_active: 'eq.true', order: 'code.asc' }).catch(() => []),
+      ])
+    : [[], [], [], []]
+
+  // If user requested a report-only section when no report is open, fall back to job_info
+  if (!reportDetail && REPORT_ONLY_SECTIONS.has(activeSection)) {
+    activeSection = 'job_info'
+  }
+
+  return render(
+    context,
+    <JobDetailPage
+      csrf={getCsrfToken(context)}
+      role={auth.activeRole}
+      userId={auth.userId}
+      job={detail.job}
+      activeSection={activeSection}
+      selectedRevisionNo={selectedRevisionNo}
+      selectedNodeFilter={selectedNodeFilter}
+      shipDetail={shipRows?.[0] ?? null}
+      shipCertificates={shipCertificates || []}
+      openShipFindings={openShipFindings || []}
+      latestJobs={latestJobs || []}
+      continuousSurveyItems={continuousSurveyItems || []}
+      surveyLines={detail.surveyLines || []}
+      sourceRequest={sourceRequestDetail?.request ?? null}
+      sourceRequestVersions={sourceRequestDetail?.versions ?? []}
+      participants={detail.participants || []}
+      reviews={detail.reviews || []}
+      attendanceRecords={detail.attendanceRecords || []}
+      billingMilestones={detail.billingMilestones || []}
+      childJobs={detail.childJobs || []}
+      versions={detail.versions || []}
+      auditEvents={detail.auditEvents || []}
+      assignableStaff={Array.isArray(assignableStaff) ? assignableStaff : []}
+      qualificationsCatalog={qualificationsCatalog || []}
+      staffDirectory={staffDirectory || []}
+      reportDetail={reportDetail}
+      amendmentReasons={amendmentReasons || []}
+      surveyCatalog={surveyCatalog || []}
+      certificateTypes={certificateTypes || []}
+      reportTemplates={reportTemplates || []}
+    />,
+  )
+}
+
+type StreamRouteMap =
+  | typeof routes.surveys
+  | typeof routes.audits
+  | typeof routes.testing
+  | typeof routes.approvals
+  | typeof routes.newbuildings
+  | typeof routes.msjobs
+
+export function createStreamController(routeGroup: StreamRouteMap, jobType: JobType) {
+  let stream = getStreamConfig(jobType)
+
+  return createController(routeGroup, {
+    actions: {
+      async index(context) {
+        let auth = requireRole(context, INTERNAL_JOB_ROLES)
+        let client = getPgrst(context)
+        let jobs = await client.select('jobs', {
+          job_type: `eq.${jobType}`,
+          order: 'created_at.desc',
+          limit: '100',
+        })
+        return render(
+          context,
+          <JobsListPage
+            role={auth.activeRole}
+            jobs={jobs || []}
+            currentType={jobType}
+            stream={stream}
+          />,
+        )
+      },
+
+      async new(context) {
+        requireRole(context, JOB_WRITE_ROLES)
+        let client = getPgrst(context)
+        let url = context.url ?? new URL(context.request.url)
+        let defaultParentJobId = parseUuidOrNull(url.searchParams.get('parent_job_id')) ?? undefined
+
+        let [ships, orgs, units, parentJobs] = await Promise.all([
+          client.select('ships', { order: 'name.asc' }),
+          client.select('organizations', { order: 'name.asc' }),
+          client.select('org_units', { active: 'eq.true', order: 'name.asc' }),
+          client.select('jobs', { job_type: 'eq.newbuilding', order: 'created_at.desc', limit: '50' }),
+        ])
+
+        return render(
+          context,
+          <NewJobPage
+            csrf={getCsrfToken(context)}
+            defaultJobType={jobType}
+            defaultParentJobId={defaultParentJobId}
+            ships={ships || []}
+            orgs={orgs || []}
+            units={units || []}
+            parentJobs={parentJobs || []}
+          />,
+        )
+      },
+
+      async detail(context) {
+        let id = parseUuidOrNull(context.params.id)
+        if (!id) throw notFoundResponse(context)
+        return renderUnifiedJobDetail(context, id, jobType)
+      },
+    },
+  })
+}
+
+export const surveysController = createStreamController(routes.surveys, 'survey')
+export const auditsController = createStreamController(routes.audits, 'audit')
+export const testingController = createStreamController(routes.testing, 'mc_testing')
+export const approvalsController = createStreamController(routes.approvals, 'pac')
+export const newbuildingsController = createStreamController(routes.newbuildings, 'newbuilding')
+export const msjobsController = createStreamController(routes.msjobs, 'manual_support')

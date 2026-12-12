@@ -187,6 +187,18 @@ export const routes = route({
       surveyItemUpsert: post('/admin/breakdown-templates/survey-items/upsert'),
       surveyItemDelete: post('/admin/breakdown-templates/survey-items/delete'),
     },
+    reportTemplates: {
+      index: get('/admin/report-templates'),
+      templateUpsert: post('/admin/report-templates/upsert'),
+      templateStatus: post('/admin/report-templates/status'),
+      templateDelete: post('/admin/report-templates/delete'),
+      sectionUpsert: post('/admin/report-templates/sections/upsert'),
+      sectionDelete: post('/admin/report-templates/sections/delete'),
+      itemUpsert: post('/admin/report-templates/items/upsert'),
+      itemDelete: post('/admin/report-templates/items/delete'),
+      workflowUpsert: post('/admin/report-templates/workflows/upsert'),
+      workflowDelete: post('/admin/report-templates/workflows/delete'),
+    },
   },
 
   // RO Code / ADR-0030: Qualifications wallet, theoretical training records & course catalog.
@@ -293,6 +305,37 @@ export const routes = route({
     recall: post('/requests/:id/recall'),
     cancel: post('/requests/:id/cancel'),
   },
+  // Dedicated per-stream workflow workspaces sharing the 2-column layout.
+  surveys: {
+    index: get('/surveys'),
+    new: get('/surveys/new'),
+    detail: get('/surveys/:id'),
+  },
+  audits: {
+    index: get('/audits'),
+    new: get('/audits/new'),
+    detail: get('/audits/:id'),
+  },
+  testing: {
+    index: get('/testing'),
+    new: get('/testing/new'),
+    detail: get('/testing/:id'),
+  },
+  approvals: {
+    index: get('/approvals'),
+    new: get('/approvals/new'),
+    detail: get('/approvals/:id'),
+  },
+  newbuildings: {
+    index: get('/newbuildings'),
+    new: get('/newbuildings/new'),
+    detail: get('/newbuildings/:id'),
+  },
+  msjobs: {
+    index: get('/msjobs'),
+    new: get('/msjobs/new'),
+    detail: get('/msjobs/:id'),
+  },
   // ADR-0029 Phases 2-5: Multi-stream jobs, dual assignment, technical review, manual_support, attendance & billing.
   jobs: {
     index: get('/jobs'),
@@ -312,6 +355,29 @@ export const routes = route({
     billing: post('/jobs/:id/billing'),
     findingPostpone: post('/jobs/findings/:id/postpone'),
     findingClose: post('/jobs/findings/:id/close'),
+  },
+  // ADR-0039: Survey Job Reporting Workflow, Workbench, Worklist, and Client Portal
+  jobReports: {
+    worklist: get('/reports/worklist'),
+    clientPortal: get('/portal/reports'),
+    open: post('/jobs/:id/reports/open'),
+    detail: get('/reports/:reportId'),
+    surveyLineUpsert: post('/reports/:reportId/survey-lines/upsert'),
+    surveyLineRemove: post('/reports/:reportId/survey-lines/remove'),
+    surveyLineInit: post('/reports/:reportId/survey-lines/initialize'),
+    checklistUpsert: post('/reports/:reportId/checklists/upsert'),
+    checklistBatch: post('/reports/:reportId/checklists/batch'),
+    particularUpdate: post('/reports/:reportId/checklists/particular'),
+    findingUpsert: post('/reports/:reportId/findings/upsert'),
+    findingRemove: post('/reports/:reportId/findings/remove'),
+    certificateUpsert: post('/reports/:reportId/certificates/upsert'),
+    certificateRemove: post('/reports/:reportId/certificates/remove'),
+    submit: post('/reports/:reportId/submit'),
+    countersign: post('/reports/:reportId/countersign'),
+    review: post('/reports/:reportId/review'),
+    release: post('/reports/:reportId/release'),
+    amend: post('/reports/:reportId/amend'),
+    void: post('/reports/:reportId/void'),
   },
   triage: {
     queue: get('/triage'),

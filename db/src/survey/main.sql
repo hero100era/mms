@@ -128,6 +128,7 @@ create unique index survey_request_item_req_sbsi_uk
 create table survey.job (
   id uuid not null default uuidv7(),
   job_type text not null default 'survey',
+  report_workflow_type_code varchar(30),
   parent_job_id uuid,
   survey_request_id uuid,
   ship_id uuid,
@@ -162,7 +163,8 @@ create table survey.job (
   constraint job_target_ck check (ship_id is not null or org_id is not null),
   constraint job_no_self_parent_ck check (parent_job_id is null or parent_job_id <> id),
   constraint job_sod_ck check (lead_user_id is null or reviewer_user_id is null or lead_user_id <> reviewer_user_id),
-  constraint job_parent_fk foreign key (parent_job_id) references survey.job (id) on delete cascade,
+  constraint job_parent_fk foreign key (parent_job_id) references survey.job (id) on delete restrict,
+  constraint job_workflow_type_fk foreign key (report_workflow_type_code) references core.report_workflow_type (code) on delete restrict,
   constraint job_request_fk foreign key (survey_request_id) references survey.survey_request (id) on delete set null,
   constraint job_ship_fk foreign key (ship_id) references fleet.ship (id) on delete restrict,
   constraint job_org_fk foreign key (org_id) references party.organization (id) on delete restrict,
@@ -181,6 +183,7 @@ create index job_org_ix on survey.job (org_id);
 create index job_office_ix on survey.job (office_unit_id);
 create index job_handling_unit_ix on survey.job (handling_unit_id);
 create index job_status_ix on survey.job (job_status);
+create index job_workflow_type_ix on survey.job (report_workflow_type_code);
 
 create table survey.job_participant (
   id uuid not null default uuidv7(),
@@ -213,6 +216,7 @@ create table survey.certificate_line (
   category varchar(3) not null,
   internal_category varchar(3) not null,
   issued_by_user_id uuid,
+  issued_onboard_at timestamptz,
   description varchar(120),
   expiry_date date,
   extended_date date,
@@ -229,7 +233,7 @@ create table survey.certificate_line (
   row_version int not null default 1,
   constraint certificate_line_pk primary key (id),
   constraint certificate_line_version_ck check (version >= 1),
-  constraint certificate_line_job_fk foreign key (job_id) references survey.job (id) on delete cascade,
+  constraint certificate_line_job_fk foreign key (job_id) references survey.job (id) on delete restrict,
   constraint certificate_line_ref_cert_fk foreign key (ref_certificate_id) references fleet.certificate (id) on delete set null,
   constraint certificate_line_action_fk foreign key (action_code) references core.certificate_action (code),
   constraint certificate_line_template_fk foreign key (certificate_template_code) references core.certificate_template (code) on delete set null,
@@ -267,7 +271,7 @@ create table survey.survey_line (
   constraint survey_line_pk primary key (id),
   constraint survey_line_job_id_id_uk unique (job_id, id),
   constraint survey_line_range_ck check (range_from_date is null or range_to_date is null or range_to_date >= range_from_date),
-  constraint survey_line_job_fk foreign key (job_id) references survey.job (id) on delete cascade,
+  constraint survey_line_job_fk foreign key (job_id) references survey.job (id) on delete restrict,
   constraint survey_line_sa_fk foreign key (survey_audit_id) references fleet.survey_audit (id) on delete set null,
   constraint survey_line_catalog_fk foreign key (survey_catalog_id) references core.survey_audit_catalog (id) on delete set null
 );
@@ -286,7 +290,7 @@ create table survey.checklist_entry (
   metadata jsonb not null default '{}'::jsonb,
   report_by uuid,
   report_at timestamptz not null default now(),
-  constraint checklist_entry_job_fk foreign key (job_id) references survey.job (id) on delete cascade,
+  constraint checklist_entry_job_fk foreign key (job_id) references survey.job (id) on delete restrict,
   constraint checklist_entry_line_fk foreign key (job_id, survey_line_id) references survey.survey_line (job_id, id) on delete cascade,
   constraint checklist_entry_sa_fk foreign key (survey_audit_id) references fleet.survey_audit (id) on delete set null,
   constraint checklist_entry_item_fk foreign key (item_id) references core.checklist_item (id) on delete set null,
@@ -339,6 +343,7 @@ create table survey.finding_line (
   closed_by uuid,
   flag_concurrence_doc_id uuid,
   ship_breakdown_node_id uuid,
+  issued_onboard_at timestamptz,
   created_at timestamptz not null default now(),
   created_by uuid,
   updated_at timestamptz not null default now(),
@@ -351,7 +356,7 @@ create table survey.finding_line (
       'rectify_within_14_days', 'rectify_within_30_days', 'next_scheduled_survey'
     )
   ),
-  constraint finding_line_job_fk foreign key (job_id) references survey.job (id) on delete cascade,
+  constraint finding_line_job_fk foreign key (job_id) references survey.job (id) on delete restrict,
   constraint finding_line_fc_fk foreign key (finding_comment_id) references fleet.finding_comment (id) on delete set null,
   constraint finding_line_type_fk foreign key (finding_type) references core.finding_type (code),
   constraint finding_line_status_fk foreign key (status) references core.finding_status (code),
@@ -361,10 +366,103 @@ create table survey.finding_line (
   constraint finding_line_breakdown_node_fk foreign key (ship_breakdown_node_id) references fleet.ship_breakdown_node (id) on delete restrict
 );
 
--- Append-only technical review round log (ADR-0029 §3.5)
+-- ADR-0039: Revisioned survey job report aggregate & immutable event log.
+create table survey.job_report (
+  id uuid not null default uuidv7(),
+  job_id uuid not null,
+  revision_no integer not null,
+  workflow_type_code varchar(30) not null,
+  status text not null default 'draft',
+  supersedes_report_id uuid,
+  amendment_reason_code varchar(30),
+  amendment_reason_text text,
+  prepared_by uuid not null,
+  submitted_at timestamptz,
+  countersign_required boolean not null default false,
+  countersigned_by uuid,
+  countersigned_at timestamptz,
+  reviewed_by uuid,
+  reviewed_at timestamptz,
+  released_by uuid,
+  released_at timestamptz,
+  content_hash text,
+  content_snapshot jsonb,
+  report_document_id uuid,
+  draft_document_id uuid,
+  last_attendance_date date,
+  created_at timestamptz not null default now(),
+  created_by uuid,
+  updated_at timestamptz not null default now(),
+  updated_by uuid,
+  row_version int not null default 1,
+  constraint job_report_pk primary key (id),
+  constraint job_report_job_rev_uk unique (job_id, revision_no),
+  constraint job_report_rev_ck check (revision_no >= 1),
+  constraint job_report_status_ck check (status in (
+    'draft', 'countersign_pending', 'under_review', 'approved', 'released', 'superseded', 'voided'
+  )),
+  constraint job_report_amend_ck check (
+    revision_no = 1 or (supersedes_report_id is not null and amendment_reason_code is not null)
+  ),
+  constraint job_report_released_ck check (
+    (status in ('released', 'superseded')) = (released_at is not null) or status = 'voided'
+  ),
+  constraint job_report_sod_review_ck check (reviewed_by is null or reviewed_by <> prepared_by),
+  constraint job_report_sod_release_ck check (released_by is null or released_by <> prepared_by),
+  constraint job_report_sod_countersign_ck check (countersigned_by is null or countersigned_by <> prepared_by),
+  constraint job_report_job_fk foreign key (job_id) references survey.job (id) on delete restrict,
+  constraint job_report_wf_fk foreign key (workflow_type_code) references core.report_workflow_type (code) on delete restrict,
+  constraint job_report_supersedes_fk foreign key (supersedes_report_id) references survey.job_report (id) on delete restrict,
+  constraint job_report_amend_reason_fk foreign key (amendment_reason_code) references core.report_amendment_reason (code) on delete restrict,
+  constraint job_report_prepared_by_fk foreign key (prepared_by) references iam.app_user (id),
+  constraint job_report_countersigned_by_fk foreign key (countersigned_by) references iam.app_user (id),
+  constraint job_report_reviewed_by_fk foreign key (reviewed_by) references iam.app_user (id),
+  constraint job_report_released_by_fk foreign key (released_by) references iam.app_user (id),
+  constraint job_report_doc_fk foreign key (report_document_id) references core.document (id) on delete restrict,
+  constraint job_report_draft_doc_fk foreign key (draft_document_id) references core.document (id) on delete set null
+);
+create unique index job_report_open_uk on survey.job_report (job_id)
+  where (status in ('draft', 'countersign_pending', 'under_review', 'approved'));
+create unique index job_report_released_uk on survey.job_report (job_id)
+  where (status = 'released');
+create index job_report_job_ix on survey.job_report (job_id);
+create index job_report_status_ix on survey.job_report (status);
+create index job_report_wf_ix on survey.job_report (workflow_type_code);
+create index job_report_supersedes_ix on survey.job_report (supersedes_report_id);
+create index job_report_amend_reason_ix on survey.job_report (amendment_reason_code);
+create index job_report_prepared_by_ix on survey.job_report (prepared_by);
+create index job_report_countersigned_by_ix on survey.job_report (countersigned_by);
+create index job_report_reviewed_by_ix on survey.job_report (reviewed_by);
+create index job_report_released_by_ix on survey.job_report (released_by);
+create index job_report_doc_ix on survey.job_report (report_document_id);
+create index job_report_draft_doc_ix on survey.job_report (draft_document_id);
+
+create table survey.job_report_event (
+  id uuid not null default uuidv7(),
+  job_report_id uuid not null,
+  event_type text not null,
+  from_status text,
+  to_status text not null,
+  reason text,
+  notes text,
+  actor_id uuid not null,
+  occurred_at timestamptz not null default now(),
+  constraint job_report_event_pk primary key (id),
+  constraint job_report_event_type_ck check (event_type in (
+    'created', 'submitted', 'countersigned', 'countersign_returned', 'review_approved',
+    'revision_requested', 'rejected', 'released', 'amendment_opened', 'superseded', 'voided'
+  )),
+  constraint job_report_event_report_fk foreign key (job_report_id) references survey.job_report (id) on delete restrict,
+  constraint job_report_event_actor_fk foreign key (actor_id) references iam.app_user (id)
+);
+create index job_report_event_report_ix on survey.job_report_event (job_report_id, occurred_at);
+create index job_report_event_actor_ix on survey.job_report_event (actor_id);
+
+-- Append-only technical review round log (ADR-0029 §3.5, ADR-0039)
 create table survey.job_review (
   id uuid not null default uuidv7(),
   job_id uuid not null,
+  job_report_id uuid,
   round_no integer not null,
   reviewer_user_id uuid not null,
   decision text not null,
@@ -379,11 +477,13 @@ create table survey.job_review (
   constraint job_review_pk primary key (id),
   constraint job_review_round_uk unique (job_id, round_no),
   constraint job_review_round_ck check (round_no >= 1),
-  constraint job_review_decision_ck check (decision in ('approve', 'request_revision')),
-  constraint job_review_job_fk foreign key (job_id) references survey.job (id) on delete cascade,
+  constraint job_review_decision_ck check (decision in ('approve', 'request_revision', 'reject')),
+  constraint job_review_job_fk foreign key (job_id) references survey.job (id) on delete restrict,
+  constraint job_review_report_fk foreign key (job_report_id) references survey.job_report (id) on delete restrict,
   constraint job_review_reviewer_fk foreign key (reviewer_user_id) references iam.app_user (id)
 );
 create index job_review_job_ix on survey.job_review (job_id);
+create index job_review_report_ix on survey.job_review (job_report_id);
 create index job_review_reviewer_ix on survey.job_review (reviewer_user_id);
 
 -- Physical and remote attendance log for field streams (ADR-0029 §4.1)
@@ -408,7 +508,7 @@ create table survey.attendance_record (
   constraint attendance_record_mode_ck check (
     attendance_mode in ('onboard_afloat', 'drydock', 'in_water', 'yard_site', 'factory', 'remote')
   ),
-  constraint attendance_record_job_fk foreign key (job_id) references survey.job (id) on delete cascade,
+  constraint attendance_record_job_fk foreign key (job_id) references survey.job (id) on delete restrict,
   constraint attendance_record_user_fk foreign key (user_id) references iam.app_user (id),
   constraint attendance_record_doc_fk foreign key (boarding_evidence_doc_id) references core.document (id) on delete set null
 );
@@ -440,7 +540,7 @@ create table survey.billing_milestone (
     )
   ),
   constraint billing_milestone_status_ck check (billed_status in ('unbilled', 'invoiced', 'paid', 'waived')),
-  constraint billing_milestone_job_fk foreign key (job_id) references survey.job (id) on delete cascade
+  constraint billing_milestone_job_fk foreign key (job_id) references survey.job (id) on delete restrict
 );
 create index billing_milestone_job_ix on survey.billing_milestone (job_id);
 create index finding_line_job_ix on survey.finding_line (job_id);
@@ -518,9 +618,25 @@ alter table survey.certificate_line enable row level security;
 alter table survey.survey_line enable row level security;
 alter table survey.checklist_entry enable row level security;
 alter table survey.checklist_entry_particular enable row level security;
+create trigger job_report_stamp
+  before insert or update on survey.job_report
+  for each row execute function private.stamp();
+
+create trigger job_report_audit_capture
+  after insert or update or delete on survey.job_report
+  for each row execute function private.audit_capture();
+
+create trigger job_report_event_append_only
+  before update or delete on survey.job_report_event
+  for each row execute function private.job_report_event_append_only();
+
 create trigger job_review_stamp
   before insert or update on survey.job_review
   for each row execute function private.stamp();
+
+create trigger job_review_append_only
+  before update or delete on survey.job_review
+  for each row execute function private.job_review_append_only();
 
 create trigger job_review_audit_capture
   after insert or update or delete on survey.job_review
@@ -543,6 +659,8 @@ create trigger billing_milestone_audit_capture
   for each row execute function private.audit_capture();
 
 alter table survey.finding_line enable row level security;
+alter table survey.job_report enable row level security;
+alter table survey.job_report_event enable row level security;
 alter table survey.job_review enable row level security;
 alter table survey.attendance_record enable row level security;
 alter table survey.billing_milestone enable row level security;
@@ -588,38 +706,22 @@ create policy job_ext_read on survey.job
 create policy job_participant_staff_read on survey.job_participant
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
                 int_compliance, int_hr, int_training, int_finance, int_sysadmin
-  using (exists (
-    select 1 from survey.job j
-    where j.id = survey.job_participant.job_id
-      and j.office_unit_id = any (private.my_handling_offices())
-  ));
+  using (private.can_read_job(job_id));
 
 create policy certificate_line_staff_read on survey.certificate_line
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
                 int_compliance, int_hr, int_training, int_finance, int_sysadmin
-  using (exists (
-    select 1 from survey.job j
-    where j.id = survey.certificate_line.job_id
-      and j.office_unit_id = any (private.my_handling_offices())
-  ));
+  using (private.can_read_job(job_id));
 
 create policy survey_line_staff_read on survey.survey_line
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
                 int_compliance, int_hr, int_training, int_finance, int_sysadmin
-  using (exists (
-    select 1 from survey.job j
-    where j.id = survey.survey_line.job_id
-      and j.office_unit_id = any (private.my_handling_offices())
-  ));
+  using (private.can_read_job(job_id));
 
 create policy checklist_entry_staff_read on survey.checklist_entry
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
                 int_compliance, int_hr, int_training, int_finance, int_sysadmin
-  using (exists (
-    select 1 from survey.job j
-    where j.id = survey.checklist_entry.job_id
-      and j.office_unit_id = any (private.my_handling_offices())
-  ));
+  using (private.can_read_job(job_id));
 
 create policy checklist_entry_particular_staff_read on survey.checklist_entry_particular
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
@@ -627,29 +729,31 @@ create policy checklist_entry_particular_staff_read on survey.checklist_entry_pa
   using (exists (
     select 1
     from survey.checklist_entry ce
-    join survey.job j on j.id = ce.job_id
     where ce.id = survey.checklist_entry_particular.checklist_entry_id
-      and j.office_unit_id = any (private.my_handling_offices())
+      and private.can_read_job(ce.job_id)
   ));
 
 create policy finding_line_staff_read on survey.finding_line
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
                 int_compliance, int_hr, int_training, int_finance, int_sysadmin
-  using (exists (
-    select 1 from survey.job j
-    where j.id = survey.finding_line.job_id
-      and j.office_unit_id = any (private.my_handling_offices())
-  ));
+  using (private.can_read_job(job_id));
 
-create policy finding_line_ext_read on survey.finding_line
-  for select to ext_user
-  using (
-    is_private is false
-    and exists (
-      select 1 from survey.job j
-      where j.id = survey.finding_line.job_id
-    )
-  );
+-- ADR-0039 (R8): ext_user has no direct access to draft finding_line rows;
+-- clients read non-private released findings exclusively via api.client_job_reports.
+
+create policy job_report_staff_read on survey.job_report
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (private.can_read_job(job_id));
+
+create policy job_report_event_staff_read on survey.job_report_event
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (exists (
+    select 1 from survey.job_report jr
+    where jr.id = survey.job_report_event.job_report_id
+      and private.can_read_job(jr.job_id)
+  ));
 
 grant select on survey.survey_request_item to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
@@ -680,44 +784,31 @@ grant select on survey.checklist_entry_particular to
   int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 grant select on survey.finding_line to
-  ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
+
+grant select on survey.job_report to
+  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
+
+grant select on survey.job_report_event to
+  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 create policy job_review_staff_read on survey.job_review
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
                 int_compliance, int_hr, int_training, int_finance, int_sysadmin
-  using (exists (
-    select 1 from survey.job j
-    where j.id = survey.job_review.job_id
-      and (
-        j.office_unit_id = any (private.my_handling_offices())
-        or (j.handling_unit_id is not null and j.handling_unit_id = any (private.my_handling_offices()))
-      )
-  ));
+  using (private.can_read_job(job_id));
 
 create policy attendance_record_staff_read on survey.attendance_record
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
                 int_compliance, int_hr, int_training, int_finance, int_sysadmin
-  using (exists (
-    select 1 from survey.job j
-    where j.id = survey.attendance_record.job_id
-      and (
-        j.office_unit_id = any (private.my_handling_offices())
-        or (j.handling_unit_id is not null and j.handling_unit_id = any (private.my_handling_offices()))
-      )
-  ));
+  using (private.can_read_job(job_id));
 
 create policy billing_milestone_staff_read on survey.billing_milestone
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
                 int_compliance, int_hr, int_training, int_finance, int_sysadmin
-  using (exists (
-    select 1 from survey.job j
-    where j.id = survey.billing_milestone.job_id
-      and (
-        j.office_unit_id = any (private.my_handling_offices())
-        or (j.handling_unit_id is not null and j.handling_unit_id = any (private.my_handling_offices()))
-      )
-  ));
+  using (private.can_read_job(job_id));
 
 grant select on survey.job_review to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,

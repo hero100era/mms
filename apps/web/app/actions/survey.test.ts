@@ -97,37 +97,7 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
       globalMgrId,
       coordEastAreaId,
     ]
-    await adminPool.query(`delete from iam.session where user_id = any($1::uuid[])`, [testUserIds])
-    await adminPool.query(
-      `delete from iam.role_assignment where user_id = any($1::uuid[]) or granted_by = any($1::uuid[])`,
-      [testUserIds],
-    )
-    await adminPool.query(`delete from iam.staff_position where user_id = any($1::uuid[])`, [testUserIds])
-    await adminPool.query(`delete from iam.org_membership where user_id = any($1::uuid[])`, [testUserIds])
-    await adminPool.query(
-      `delete from core.upload where entity_id in (select id from survey.survey_request where org_id in ($1, $2))`,
-      [orgAId, orgBId],
-    )
-    await adminPool.query(
-      `delete from core.document_version where document_id in (select id from core.document where entity_type = 'survey_request' and entity_id in (select id from survey.survey_request where org_id in ($1, $2)))`,
-      [orgAId, orgBId],
-    )
-    await adminPool.query(
-      `delete from core.document where entity_type = 'survey_request' and entity_id in (select id from survey.survey_request where org_id in ($1, $2))`,
-      [orgAId, orgBId],
-    )
-    await adminPool.query(
-      `delete from core.outbox where kind = 'survey_request_submitted_email'
-        and payload ->> 'request_id' in (select id::text from survey.survey_request where org_id in ($1, $2))`,
-      [orgAId, orgBId],
-    )
-    await adminPool.query(`delete from survey.job where ship_id in ($1, $2) or org_id in ($3, $4)`, [shipAId, shipBId, orgAId, orgBId])
-    await adminPool.query(`delete from survey.survey_request where org_id in ($1, $2)`, [orgAId, orgBId])
-    await adminPool.query(`delete from fleet.survey_audit where ship_id in ($1, $2)`, [shipAId, shipBId])
-    await adminPool.query(`delete from fleet.ship_party where ship_id in ($1, $2)`, [shipAId, shipBId])
-    await adminPool.query(`delete from fleet.ship where id in ($1, $2)`, [shipAId, shipBId])
-    await adminPool.query(`delete from iam.app_user where id = any($1::uuid[])`, [testUserIds])
-    await adminPool.query(`delete from party.organization where id in ($1, $2)`, [orgAId, orgBId])
+    await cleanupSurveyFixtures(testUserIds)
 
     // 3. Seed Organizations
     await adminPool.query(`
@@ -330,41 +300,69 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
         globalMgrId,
         coordEastAreaId,
       ]
-      await adminPool.query(`delete from iam.session where user_id = any($1::uuid[])`, [testUserIds])
-      await adminPool.query(
-        `delete from iam.role_assignment where user_id = any($1::uuid[]) or granted_by = any($1::uuid[])`,
-        [testUserIds],
-      )
-      await adminPool.query(`delete from iam.staff_position where user_id = any($1::uuid[])`, [testUserIds])
-      await adminPool.query(`delete from iam.org_membership where user_id = any($1::uuid[])`, [testUserIds])
-      await adminPool.query(
-        `delete from core.upload where entity_id in (select id from survey.survey_request where org_id in ($1, $2))`,
-        [orgAId, orgBId],
-      )
-      await adminPool.query(
-        `delete from core.document_version where document_id in (select id from core.document where entity_type = 'survey_request' and entity_id in (select id from survey.survey_request where org_id in ($1, $2)))`,
-        [orgAId, orgBId],
-      )
-      await adminPool.query(
-        `delete from core.document where entity_type = 'survey_request' and entity_id in (select id from survey.survey_request where org_id in ($1, $2))`,
-        [orgAId, orgBId],
-      )
-      await adminPool.query(
-        `delete from core.outbox where kind = 'survey_request_submitted_email'
-          and payload ->> 'request_id' in (select id::text from survey.survey_request where org_id in ($1, $2))`,
-        [orgAId, orgBId],
-      )
-    await adminPool.query(`delete from survey.job where ship_id in ($1, $2) or org_id in ($3, $4)`, [shipAId, shipBId, orgAId, orgBId])
-      await adminPool.query(`delete from survey.survey_request where org_id in ($1, $2)`, [orgAId, orgBId])
-      await adminPool.query(`delete from fleet.survey_audit where ship_id in ($1, $2)`, [shipAId, shipBId])
-      await adminPool.query(`delete from fleet.ship_party where ship_id in ($1, $2)`, [shipAId, shipBId])
-      await adminPool.query(`delete from fleet.ship where id in ($1, $2)`, [shipAId, shipBId])
-      await adminPool.query(`delete from iam.app_user where id = any($1::uuid[])`, [testUserIds])
-      await adminPool.query(`delete from party.organization where id in ($1, $2)`, [orgAId, orgBId])
+      await cleanupSurveyFixtures(testUserIds)
       resetStorageForTest()
       await adminPool.end()
     }
   })
+
+  async function cleanupSurveyFixtures(testUserIds: string[]) {
+    await adminPool.query(`delete from iam.session where user_id = any($1::uuid[])`, [testUserIds])
+    await adminPool.query(
+      `delete from iam.role_assignment where user_id = any($1::uuid[]) or granted_by = any($1::uuid[])`,
+      [testUserIds],
+    )
+    await adminPool.query(`delete from iam.staff_position where user_id = any($1::uuid[])`, [testUserIds])
+    await adminPool.query(`delete from iam.org_membership where user_id = any($1::uuid[])`, [testUserIds])
+    await adminPool.query(
+      `delete from core.upload where entity_id in (select id from survey.survey_request where org_id in ($1, $2))`,
+      [orgAId, orgBId],
+    )
+    await adminPool.query(
+      `delete from core.document_version where document_id in (select id from core.document where entity_type = 'survey_request' and entity_id in (select id from survey.survey_request where org_id in ($1, $2)))`,
+      [orgAId, orgBId],
+    )
+    await adminPool.query(
+      `delete from core.document where entity_type = 'survey_request' and entity_id in (select id from survey.survey_request where org_id in ($1, $2))`,
+      [orgAId, orgBId],
+    )
+    await adminPool.query(
+      `delete from core.outbox where kind = 'survey_request_submitted_email'
+        and payload ->> 'request_id' in (select id::text from survey.survey_request where org_id in ($1, $2))`,
+      [orgAId, orgBId],
+    )
+    let jobWhere = `select id from survey.job where ship_id in ($1, $2) or org_id in ($3, $4)`
+    let jobParams = [shipAId, shipBId, orgAId, orgBId]
+    {
+      let c = await adminPool.connect()
+      try {
+        await c.query('begin')
+        await c.query("set local session_replication_role = 'replica'")
+        await c.query(`delete from survey.job_report_event where job_report_id in (select id from survey.job_report where job_id in (${jobWhere}))`, jobParams)
+        await c.query(`delete from survey.job_review where job_id in (${jobWhere})`, jobParams)
+        await c.query('commit')
+      } finally {
+        c.release()
+      }
+    }
+    await adminPool.query(`delete from survey.job_report where job_id in (${jobWhere}) and supersedes_report_id is not null`, jobParams)
+    await adminPool.query(`delete from survey.job_report where job_id in (${jobWhere})`, jobParams)
+    await adminPool.query(`delete from survey.checklist_entry where job_id in (${jobWhere})`, jobParams)
+    await adminPool.query(`delete from survey.survey_line where job_id in (${jobWhere})`, jobParams)
+    await adminPool.query(`delete from survey.finding_line where job_id in (${jobWhere})`, jobParams)
+    await adminPool.query(`delete from survey.certificate_line where job_id in (${jobWhere})`, jobParams)
+    await adminPool.query(`delete from survey.attendance_record where job_id in (${jobWhere})`, jobParams)
+    await adminPool.query(`delete from survey.billing_milestone where job_id in (${jobWhere})`, jobParams)
+    await adminPool.query(`delete from survey.job_participant where job_id in (${jobWhere})`, jobParams)
+    await adminPool.query(`delete from survey.job where parent_job_id in (${jobWhere})`, jobParams)
+    await adminPool.query(`delete from survey.job where ship_id in ($1, $2) or org_id in ($3, $4)`, jobParams)
+    await adminPool.query(`delete from survey.survey_request where org_id in ($1, $2)`, [orgAId, orgBId])
+    await adminPool.query(`delete from fleet.survey_audit where ship_id in ($1, $2)`, [shipAId, shipBId])
+    await adminPool.query(`delete from fleet.ship_party where ship_id in ($1, $2)`, [shipAId, shipBId])
+    await adminPool.query(`delete from fleet.ship where id in ($1, $2)`, [shipAId, shipBId])
+    await adminPool.query(`delete from iam.app_user where id = any($1::uuid[])`, [testUserIds])
+    await adminPool.query(`delete from party.organization where id in ($1, $2)`, [orgAId, orgBId])
+  }
 
   // ----------------------------------------------------
   // 1. Unauthenticated Redirection
@@ -646,7 +644,7 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
     )
     assert.equal(internViewRes.status, 200)
     let internHtml = await internViewRes.text()
-    assert.ok(internHtml.includes('read-only access'), 'intern sees read-only notice')
+    assert.ok(internHtml.includes('Read-only:'), 'intern sees read-only notice')
 
     // Intern denied triageAccept (403)
     let formAccept = new FormData()

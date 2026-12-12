@@ -43,9 +43,22 @@ export type JobStatus =
   | 'cancelled'
   | 'rejected'
 
+export type ReportStatus =
+  | 'draft'
+  | 'countersign_pending'
+  | 'under_review'
+  | 'approved'
+  | 'released'
+  | 'superseded'
+  | 'voided'
+
 export interface JobRow {
   id: string
   job_type: JobType
+  report_workflow_type_code: string | null
+  current_report_id: string | null
+  current_report_revision: number | null
+  current_report_status: ReportStatus | null
   parent_job_id: string | null
   survey_request_id: string | null
   survey_request_no: string | null
@@ -1357,6 +1370,10 @@ export interface ApiViews {
   qual_course_enrollments: QualCourseEnrollmentRow
   qual_remedial_cases: QualRemedialCaseRow
   jobs: JobRow
+  client_jobs: ClientJobRow
+  report_workflow_types: ReportWorkflowTypeRow
+  report_amendment_reasons: ReportAmendmentReasonRow
+  report_templates: ReportTemplateRow
 }
 
 export interface PracticalTrainingLogRow {
@@ -1942,4 +1959,106 @@ export interface TrainingPathPreviewResult {
     training_kind: string
     duration_hours: number | null
   }>
+}
+
+export interface ClientJobRow {
+  id: string
+  job_type: JobType
+  survey_request_id: string | null
+  survey_request_no: string | null
+  ship_id: string | null
+  ship_name: string | null
+  ship_imo_number: string | null
+  org_id: string | null
+  org_name: string | null
+  job_status: JobStatus
+  description: string | null
+  location: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface ClientJobReportRow {
+  report_id: string
+  job_id: string
+  job_type: JobType
+  ship_id: string | null
+  ship_name: string | null
+  ship_imo_number: string | null
+  revision_no: number
+  workflow_type_code: string
+  released_at: string
+  report_document_id: string | null
+  public_findings: Array<Record<string, unknown>>
+  certificate_lines: Array<Record<string, unknown>>
+  survey_lines: Array<Record<string, unknown>>
+}
+
+export interface ReportWorkflowTypeRow {
+  code: string
+  name: string
+  job_type: string
+  countersign_policy: 'never' | 'if_lead_lacks_release' | 'always'
+  review_policy: 'mandatory' | 'optional'
+  release_action_code: string
+  countersign_action_code: string | null
+  submit_deadline_days: number | null
+  requires_attendance: boolean
+  is_active: boolean
+  document_requirements: Array<{
+    id: number
+    docType: string
+    vesselTypeMms: string | null
+    surveyAuditTypeCode: string | null
+    description: string
+    isActive: boolean
+  }>
+}
+
+export interface ReportAmendmentReasonRow {
+  code: string
+  name: string
+  allows_void: boolean
+  is_active: boolean
+}
+
+export interface ReportTemplateRow {
+  code: string
+  survey_catalog_id: number
+  survey_catalog_name: string | null
+  workflow_type_code: string | null
+  name: string
+  version: string
+  status: 'draft' | 'published' | 'retired'
+  file_path_rml: string | null
+  file_path_html: string | null
+  file_path_pdf: string | null
+  description: string | null
+  is_active: boolean
+  row_version: number
+  created_at: string
+  updated_at: string
+  section_count: number
+}
+
+export interface JobReportWorklistRow {
+  job_report_id: string
+  job_id: string
+  revision_no: number
+  workflow_type_code: string
+  workflow_type_name: string
+  status: ReportStatus
+  job_type: JobType
+  ship_id: string | null
+  ship_name: string | null
+  ship_imo_number: string | null
+  prepared_by: string
+  prepared_by_name: string | null
+  reviewer_user_id: string | null
+  reviewer_user_name: string | null
+  last_attendance_date: string | null
+  submit_deadline_days: number | null
+  days_since_attendance: number | null
+  is_overdue: boolean
+  updated_at: string
 }

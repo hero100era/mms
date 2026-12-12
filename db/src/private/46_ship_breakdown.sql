@@ -722,7 +722,7 @@ begin
       left join survey.survey_line sl on sl.id = ce.survey_line_id
      where ce.job_id = p_job_id
        and ce.ship_breakdown_node_id is not null
-       and ce.result in ('S', 'C')
+       and ce.result in ('X', 'R', 'S', 'C')
        and (sl.survey_catalog_id is null or sl.survey_catalog_id = sbsi.survey_catalog_id)
   loop
     update fleet.ship_breakdown_survey_item
