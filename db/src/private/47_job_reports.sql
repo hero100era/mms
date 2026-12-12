@@ -155,6 +155,70 @@ begin
 end;
 $$;
 
+
+create function private.assert_job_scope_editable(p_job_id uuid)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_job survey.job;
+  v_has_any_report boolean := false;
+  v_report survey.job_report;
+  v_uid uuid := private.uid();
+  v_role text := private.active_role();
+  v_is_participant boolean := false;
+begin
+  select * into v_job from survey.job where id = p_job_id;
+  if not found then
+    raise exception 'job_not_found' using errcode = 'P0002';
+  end if;
+
+  if v_job.job_type = 'manual_support' then
+    raise exception 'report_not_applicable_for_manual_support' using errcode = '22023';
+  end if;
+
+  if v_job.job_status in ('approved', 'completed', 'cancelled') then
+    raise exception 'job_scope_locked: job is in % status', v_job.job_status using errcode = '22023';
+  end if;
+
+  select exists (
+    select 1 from survey.job_report where job_id = p_job_id
+  ) into v_has_any_report;
+
+  if v_has_any_report then
+    select * into v_report
+      from survey.job_report
+     where job_id = p_job_id
+       and status in ('draft', 'countersign_pending', 'under_review', 'approved')
+     limit 1;
+
+    if not found then
+      raise exception 'report_not_editable: no open draft report revision' using errcode = '22023';
+    end if;
+
+    if v_report.status <> 'draft' then
+      raise exception 'report_not_editable: report is frozen in status %', v_report.status using errcode = '22023';
+    end if;
+  end if;
+
+  select exists (
+    select 1 from survey.job_participant jp
+     where jp.job_id = p_job_id
+       and jp.user_id = v_uid
+  ) into v_is_participant;
+
+  if v_uid <> coalesce(v_job.lead_user_id, '00000000-0000-0000-0000-000000000000'::uuid)
+     and not v_is_participant
+     and v_role not in ('int_manager', 'int_coordinator') then
+    raise exception 'insufficient_privilege: only lead, participant, coordinator, or manager may edit job survey scope' using errcode = '42501';
+  end if;
+
+  return v_job.org_id;
+end;
+$$;
+
 create function private.report_content_hash(p_job_id uuid)
 returns text
 language plpgsql
@@ -892,6 +956,7 @@ revoke all on function private.job_review_append_only() from public;
 revoke all on function private.job_report_event_append_only() from public;
 revoke all on function private.resolve_report_workflow_type(uuid) from public;
 revoke all on function private.assert_report_editable(uuid) from public;
+revoke all on function private.assert_job_scope_editable(uuid) from public;
 revoke all on function private.report_content_hash(uuid) from public;
 revoke all on function private.report_build_snapshot(uuid, uuid) from public;
 revoke all on function private.report_requires_countersign(uuid) from public;

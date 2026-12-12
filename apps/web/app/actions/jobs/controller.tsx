@@ -514,7 +514,7 @@ export default createController(routes.jobs, {
     },
 
     async participantSet(context) {
-      requireRole(context, ['int_coordinator', 'int_manager', 'int_compliance'])
+      requireRole(context, ['int_coordinator', 'int_manager', 'int_compliance', 'int_surveyor', 'int_auditor'])
       let id = parseUuidOrNull(context.params.id)
       if (!id) throw notFoundResponse(context)
       let form = (await context.get(FormData)) as FormData
@@ -629,6 +629,84 @@ export default createController(routes.jobs, {
         })
         if (protocolResponse) return protocolResponse
         return forbiddenResponse(context, safeActionError(error, 'Failed to record activity monitoring'))
+      }
+    },
+  
+    async scopeUpsert(context) {
+      requireRole(context, ['int_surveyor', 'int_auditor', 'int_coordinator', 'int_manager'])
+      let id = parseUuidOrNull(context.params.id)
+      if (!id) throw notFoundResponse(context)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let surveyLineId = parseUuidOrNull(optionalText(form, 'survey_line_id'))
+        let surveyAuditId = parseUuidOrNull(optionalText(form, 'survey_audit_id'))
+        let rawCatalogId = optionalText(form, 'survey_catalog_id')
+        let parsedCatalogId = rawCatalogId ? Number.parseInt(rawCatalogId, 10) : null
+        let surveyCatalogId = parsedCatalogId !== null && Number.isInteger(parsedCatalogId) ? parsedCatalogId : null
+        let description = optionalText(form, 'description')
+        if (!surveyAuditId && !surveyCatalogId && !description) {
+          throw new ValidationError({ description: 'Select a survey catalog item or provide a description' })
+        }
+
+        let rawCredit = optionalText(form, 'credit_periodical')
+        let creditPeriodical =
+          rawCredit !== null ? rawCredit === 'true' : Boolean(surveyAuditId)
+
+        await client.rpc('job_report_survey_line_upsert', {
+          p_job_id: id,
+          p_survey_line_id: surveyLineId,
+          p_survey_audit_id: surveyAuditId,
+          p_survey_catalog_id: surveyCatalogId,
+          p_description: description,
+          p_execution_status: optionalText(form, 'execution_status') ?? 'scheduled',
+          p_next_due_date: optionalText(form, 'next_due_date'),
+          p_postponement_date: optionalText(form, 'postponement_date'),
+          p_range_from_date: optionalText(form, 'range_from_date'),
+          p_range_to_date: optionalText(form, 'range_to_date'),
+          p_credit_periodical: creditPeriodical,
+        })
+        return redirect(
+          safeReturnTo(optionalText(form, 'return_to'), `${routes.jobs.detail.href({ id })}?section=scope`),
+        )
+      } catch (error: unknown) {
+        let protocolResponse = mutationProtocolResponse(context, error, {
+          privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
+          notFoundResponse: () => notFoundResponse(context, 'Job or survey item not found'),
+        })
+        if (protocolResponse) return protocolResponse
+        return new Response(safeActionError(error, 'Failed to update survey scope'), {
+          status: actionStatusFor(error),
+          headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
+        })
+      }
+    },
+
+    async scopeRemove(context) {
+      requireRole(context, ['int_surveyor', 'int_auditor', 'int_coordinator', 'int_manager'])
+      let id = parseUuidOrNull(context.params.id)
+      if (!id) throw notFoundResponse(context)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let surveyLineId = parseUuidOrNull(optionalText(form, 'survey_line_id'))
+        if (!surveyLineId) throw new ValidationError({ survey_line_id: 'survey_line_id is required' })
+        await client.rpc('job_report_survey_line_remove', { p_survey_line_id: surveyLineId })
+        return redirect(
+          safeReturnTo(optionalText(form, 'return_to'), `${routes.jobs.detail.href({ id })}?section=scope`),
+        )
+      } catch (error: unknown) {
+        let protocolResponse = mutationProtocolResponse(context, error, {
+          privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
+          notFoundResponse: () => notFoundResponse(context, 'Survey scope line not found'),
+        })
+        if (protocolResponse) return protocolResponse
+        return new Response(safeActionError(error, 'Failed to remove survey scope line'), {
+          status: actionStatusFor(error),
+          headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
+        })
       }
     },
   },

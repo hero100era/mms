@@ -1672,7 +1672,7 @@ declare
   v_role text := private.active_role();
   v_id uuid;
 begin
-  if v_role not in ('int_coordinator', 'int_manager', 'int_compliance') then
+  if v_role not in ('int_coordinator', 'int_manager', 'int_compliance', 'int_surveyor', 'int_auditor') then
     raise exception 'insufficient_authority' using errcode = '42501';
   end if;
 
@@ -1685,7 +1685,11 @@ begin
     raise exception 'job_not_found' using errcode = 'P0002';
   end if;
 
-  if v_role <> 'int_compliance' then
+  if v_role in ('int_surveyor', 'int_auditor') then
+    if v_job.lead_user_id is null or v_job.lead_user_id <> private.uid() then
+      raise exception 'insufficient_authority' using errcode = '42501';
+    end if;
+  elsif v_role <> 'int_compliance' then
     if not (
       v_job.office_unit_id = any (private.my_handling_offices())
       or (v_job.handling_unit_id is not null and v_job.handling_unit_id = any (private.my_handling_offices()))
@@ -1733,7 +1737,7 @@ $$;
 
 revoke all on function api.job_participant_set(uuid, uuid, boolean, boolean, text) from public;
 grant execute on function api.job_participant_set(uuid, uuid, boolean, boolean, text) to
-  int_coordinator, int_manager, int_compliance;
+  int_coordinator, int_manager, int_compliance, int_surveyor, int_auditor;
 
 revoke all on function api.job_assign(uuid, int, uuid, uuid, uuid[], text) from public;
 grant execute on function api.job_assign(uuid, int, uuid, uuid, uuid[], text) to

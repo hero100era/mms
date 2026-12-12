@@ -17,6 +17,7 @@ import type {
   ShipCertificateRow,
   ShipFindingCommentRow,
   ShipRow,
+  ShipSurveyAuditRow,
   SurveyAuditCatalogRow,
   SurveyLineRow,
   UserDirectoryRow,
@@ -33,6 +34,7 @@ import {
 import {
   actionGroupStyle,
   badgeToneStyles,
+  compactDangerButtonStyle,
   compactSecondaryButtonStyle,
   countPillStyle,
   dataTableStyle,
@@ -57,19 +59,14 @@ import {
 import {
   RailGroupedNav,
   TwoColumnWorkspace,
-  WorkflowStepper,
-  railCardHeaderStyle,
-  railCardHighlightStyle,
-  railCardStyle,
-  railCardTitleStyle,
   workspaceHeaderStyle,
   workspaceHeaderTitleRowStyle,
   workspaceSubtitleStyle,
   workspaceTitleStyle,
   type RailNavGroup,
   type RailNavItem,
-  type WorkflowStep,
 } from '../../components/two-column-workspace.tsx'
+import { evaluateSurveyScheduleWindow } from '../../ships/presenters.ts'
 import { RequestDetailsGrid, RequestDocumentsPanel } from '../../requests/components/request-sections.tsx'
 import type { DocumentVersionItem, SurveyRequestItem } from '../../requests/types.ts'
 import type { JobReportContent, JobReportDetailPayload } from '../report/types.ts'
@@ -141,18 +138,7 @@ const surveyLineRowStyle = css({
   flexWrap: 'wrap',
 })
 const mutedTextStyle = css({ fontSize: '0.84rem', color: 'var(--muted)' })
-const metaListStyle = css({
-  margin: 0,
-  display: 'grid',
-  gridTemplateColumns: 'max-content 1fr',
-  columnGap: '0.75rem',
-  rowGap: '0.35rem',
-  fontSize: '0.84rem',
-})
-const metaTermStyle = css({ margin: 0, color: 'var(--muted)', fontWeight: 600 })
-const metaValStyle = css({ margin: 0, color: 'var(--ink)', wordBreak: 'break-word' })
-const fullWidthButtonStyle = css({ width: '100%' })
-const inlineFormStyle = css({ display: 'inline-flex', alignItems: 'center' })
+const inlineFormStyle = css({ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' })
 const sectionSubHeadingStyle = css({ margin: '1rem 0 0.65rem', fontSize: '0.96rem', fontWeight: 700 })
 const dividerBlockStyle = css({ marginTop: '0.85rem', paddingTop: '0.85rem', borderTop: '1px solid var(--line)' })
 const notationBoxStyle = css({
@@ -162,6 +148,12 @@ const notationBoxStyle = css({
   backgroundColor: 'var(--panel-subtle)',
   fontFamily: 'var(--font-mono)',
   fontSize: '0.86rem',
+  marginBottom: '1rem',
+})
+const approvalGridStyle = css({
+  display: 'grid',
+  gridTemplateColumns: 'repeat(auto-fit, minmax(18rem, 1fr))',
+  gap: '1rem',
   marginBottom: '1rem',
 })
 
@@ -175,6 +167,7 @@ export interface JobDetailPageProps {
   selectedNodeFilter?: string | null
   shipDetail?: ShipRow | null
   shipCertificates?: ShipCertificateRow[]
+  shipSurveyAudits?: ShipSurveyAuditRow[]
   openShipFindings?: ShipFindingCommentRow[]
   latestJobs?: JobRow[]
   continuousSurveyItems?: ShipBreakdownSurveyItemRow[]
@@ -247,111 +240,8 @@ function formatDateCell(value: string | null | undefined): string {
   return value.length >= 10 ? value.slice(0, 10) : value
 }
 
-function buildStreamWorkflowSteps(
-  job: JobRow,
-  reportDetail: JobReportDetailPayload | null,
-  attendanceCount: number,
-): WorkflowStep[] {
-  let stream = getStreamConfig(job.job_type)
-  let js = job.job_status
-  let isCancelled = js === 'cancelled'
-
-  if (!stream.hasReportWorkflow) {
-    let stage = js === 'draft' ? 0 : js === 'assigned' ? 1 : js === 'executing' ? 2 : js === 'pending_review' ? 3 : 4
-    let st = (i: number): WorkflowStep['state'] =>
-      isCancelled ? (i === 0 ? 'done' : 'blocked') : stage > i ? 'done' : stage === i ? 'active' : 'pending'
-    return [
-      { key: 'draft', label: 'Staged Mutation Created', detail: 'Target register diff captured', state: st(0) },
-      {
-        key: 'assigned',
-        label: 'Dual Assignment',
-        detail: job.lead_user_name ? `Lead: ${job.lead_user_name}` : 'Assign lead & reviewer',
-        state: st(1),
-      },
-      { key: 'executing', label: 'Verification', detail: 'Confirm staged payload accuracy', state: st(2) },
-      {
-        key: 'review',
-        label: 'Independent Review',
-        detail: `Reviewer: ${job.reviewer_user_name ?? 'Unassigned'}`,
-        state: st(3),
-      },
-      {
-        key: 'done',
-        label: 'Executed & Closed',
-        detail: 'Register updated on approval',
-        state: js === 'completed' || js === 'approved' ? 'done' : st(4),
-      },
-    ]
-  }
-
-  let rs = reportDetail?.report.status ?? job.current_report_status ?? null
-  let countersignNeeded = reportDetail?.completeness.countersignRequired ?? false
-
-  let assignedDone = js !== 'draft'
-  let execDone = rs !== null || js === 'pending_review' || js === 'approved' || js === 'completed'
-  let reportDraftDone = rs !== null && rs !== 'draft'
-  let csDone = rs === 'under_review' || rs === 'approved' || rs === 'released'
-  let revDone = rs === 'approved' || rs === 'released' || js === 'approved' || js === 'completed'
-  let relDone = rs === 'released' || js === 'completed'
-
-  let steps: WorkflowStep[] = [
-    {
-      key: 'assign',
-      label: 'Job Dispatch & Assignment',
-      detail: job.lead_user_name ? `Lead: ${job.lead_user_name}` : 'Awaiting Lead & Reviewer',
-      state: isCancelled ? 'blocked' : assignedDone ? 'done' : 'active',
-    },
-    {
-      key: 'execute',
-      label: stream.isFieldStream ? 'Field Attendance & Execution' : 'Technical Execution',
-      detail: stream.isFieldStream
-        ? `${attendanceCount} attendance record${attendanceCount === 1 ? '' : 's'}`
-        : `Status: ${js}`,
-      state: isCancelled ? 'blocked' : !assignedDone ? 'pending' : execDone ? 'done' : 'active',
-    },
-    {
-      key: 'report_draft',
-      label: 'Report Compilation',
-      detail: reportDetail
-        ? `${reportDetail.report.workflowTypeName} · Rev ${reportDetail.report.revisionNo}`
-        : 'Open report workbench to compile results',
-      state: isCancelled ? 'blocked' : !execDone ? 'pending' : reportDraftDone ? 'done' : 'active',
-    },
-  ]
-
-  if (countersignNeeded || rs === 'countersign_pending') {
-    steps.push({
-      key: 'countersign',
-      label: 'Countersignature',
-      detail: rs === 'countersign_pending' ? 'Pending senior countersign' : 'Required by workflow policy',
-      state: isCancelled ? 'blocked' : csDone ? 'done' : rs === 'countersign_pending' ? 'active' : 'pending',
-    })
-  }
-
-  steps.push(
-    {
-      key: 'review',
-      label: 'Technical Review',
-      detail: `Reviewer: ${job.reviewer_user_name ?? 'Unassigned'}`,
-      state: isCancelled
-        ? 'blocked'
-        : revDone
-          ? 'done'
-          : rs === 'under_review' || js === 'pending_review'
-            ? 'active'
-            : 'pending',
-    },
-    {
-      key: 'release',
-      label: 'Approval & Release',
-      detail: reportDetail?.report.releasedAt
-        ? `Released ${reportDetail.report.releasedAt.slice(0, 10)}`
-        : 'Posts findings & certificates to register',
-      state: isCancelled ? 'blocked' : relDone ? 'done' : rs === 'approved' ? 'active' : 'pending',
-    },
-  )
-
-  return steps
+function isAuditStream(jobType: string): boolean {
+  return jobType === 'audit'
 }
 
 export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
@@ -366,6 +256,7 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
       selectedNodeFilter = null,
       shipDetail = null,
       shipCertificates = [],
+      shipSurveyAudits = [],
       openShipFindings = [],
       latestJobs = [],
       continuousSurveyItems = [],
@@ -406,6 +297,11 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
       (job.job_status === 'assigned' || job.job_status === 'executing') &&
       (userId === job.lead_user_id || role === 'int_manager')
     let canReview = job.job_status === 'pending_review' && userId === job.reviewer_user_id
+    let canSetParticipants =
+      role === 'int_coordinator' ||
+      role === 'int_manager' ||
+      role === 'int_compliance' ||
+      ((role === 'int_surveyor' || role === 'int_auditor') && userId === job.lead_user_id)
     let sourceRequestHref = job.survey_request_id
       ? role === 'ext_user'
         ? routes.requests.detail.href({ id: job.survey_request_id })
@@ -425,6 +321,20 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
       : null
     let isReportEditable = Boolean(report && !viewingHistorical && report.status === 'draft')
 
+    let isParticipant = participants.some((p) => p.user_id === userId)
+    let hasScopeWriteActor =
+      userId === job.lead_user_id ||
+      isParticipant ||
+      role === 'int_manager' ||
+      role === 'int_coordinator'
+    let isTerminalJob =
+      job.job_status === 'approved' || job.job_status === 'completed' || job.job_status === 'cancelled'
+    let canEditScope =
+      stream.hasReportWorkflow &&
+      !isTerminalJob &&
+      hasScopeWriteActor &&
+      (!report || isReportEditable)
+
     let onboardStampedCount = reportContent
       ? (reportContent.publicFindings ?? reportContent.findings.filter((f) => !f.isPrivate)).filter((f) =>
           Boolean(f.issuedOnboardAt),
@@ -436,7 +346,7 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
       job_info: surveyLines.length > 0 ? surveyLines.length : undefined,
       latest_job_info: latestJobs.length,
       participants: participants.length,
-      scope: reportContent ? reportContent.surveyLines.length : surveyLines.length,
+      scope: surveyLines.length,
       prep_docs: sourceRequestVersions.length,
       continuous_survey: continuousSurveyItems.length,
       checklists: reportContent?.checklistEntries.length,
@@ -451,18 +361,24 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
       invoices: billingMilestones.length,
     }
 
-    let phaseState = (groupKey: 'information' | 'preparation' | 'execution' | 'conclusion' | 'fees'): RailNavGroup['state'] => {
+    let phaseState = (
+      groupKey: 'information' | 'preparation' | 'execution' | 'conclusion' | 'fees',
+    ): RailNavGroup['state'] => {
       if (job.job_status === 'cancelled') return 'warn'
       switch (groupKey) {
         case 'information':
           return 'done'
         case 'preparation':
-          return job.lead_user_id && job.reviewer_user_id ? 'done' : 'active'
+          return job.lead_user_id && job.reviewer_user_id && surveyLines.length > 0 ? 'done' : 'active'
         case 'execution':
           if (!reportDetail) return 'pending'
           return reportDetail.report.status === 'draft' ? 'active' : 'done'
         case 'conclusion':
-          if (reportDetail?.report.status === 'released' || job.job_status === 'completed' || job.job_status === 'approved') {
+          if (
+            reportDetail?.report.status === 'released' ||
+            job.job_status === 'completed' ||
+            job.job_status === 'approved'
+          ) {
             return 'done'
           }
           if (
@@ -505,6 +421,47 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
       }
     })
 
+    // Domain classification for Survey Scope: Periodical (fleet.survey_audit) vs Non-Periodical (core.survey_audit_catalog)
+    let auditMode = isAuditStream(job.job_type)
+    let catalogById = new Map<number, SurveyAuditCatalogRow>()
+    for (let cat of surveyCatalog) {
+      catalogById.set(cat.id, cat)
+    }
+
+    let scopedAuditIdToLine = new Map<string, SurveyLineRow>()
+    for (let sl of surveyLines) {
+      if (sl.survey_audit_id) scopedAuditIdToLine.set(sl.survey_audit_id, sl)
+    }
+
+    let periodicalCandidates = shipSurveyAudits
+      .filter((sa) => {
+        if (sa.is_active === false) return false
+        if (sa.survey_catalog_is_periodical === false) return false
+        if (auditMode) return sa.item_kind === 'audit' || sa.item_kind === 'doc'
+        return sa.item_kind !== 'audit' && sa.item_kind !== 'doc'
+      })
+      .map((sa) => ({
+        sa,
+        window: evaluateSurveyScheduleWindow(sa),
+        existingLine: scopedAuditIdToLine.get(sa.id) ?? null,
+      }))
+      .sort((a, b) => {
+        let rank = (tone: string) =>
+          tone === 'danger' ? 0 : tone === 'warn' ? 1 : tone === 'info' ? 2 : 3
+        let diff = rank(a.window.tone) - rank(b.window.tone)
+        if (diff !== 0) return diff
+        return (a.sa.next_due_date ?? '9999-12-31').localeCompare(b.sa.next_due_date ?? '9999-12-31')
+      })
+
+    let nonPeriodicalCatalog = surveyCatalog.filter((cat) => {
+      if (cat.is_periodical) return false
+      if (auditMode) return cat.item_kind === 'audit' || cat.item_kind === 'doc'
+      return cat.item_kind === 'survey'
+    })
+
+    let periodicalScopeCount = surveyLines.filter((sl) => Boolean(sl.survey_audit_id)).length
+    let nonPeriodicalScopeCount = surveyLines.length - periodicalScopeCount
+
     let totalAttendedHours = attendanceRecords.reduce(
       (sum, a) => sum + computeDurationHours(a.attended_from, a.attended_to),
       0,
@@ -514,6 +471,200 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
       let cur = bm.currency || 'USD'
       billingByCurrency.set(cur, (billingByCurrency.get(cur) ?? 0) + Number(bm.amount || 0))
     }
+
+    let leadCandidates = assignableStaff.filter((u) => u.can_lead)
+    let reviewerCandidates = assignableStaff.filter((u) => u.can_review)
+
+    let renderLifecycleActionsCard = (returnSection: JobWorkspaceSection) => {
+      if (!canAssign && !canStart && !canSubmitReview && !canReview) return null
+      return (
+        <section mix={[panelCardStyle]}>
+          <div mix={[sectionHeaderRowStyle]}>
+            <h2 mix={[sectionTitleStyle]}>Workflow Actions</h2>
+            <span mix={[badgeToneStyles[jobStatusTone(job.job_status)]]}>{job.job_status}</span>
+          </div>
+
+          {canAssign ? (
+            leadCandidates.length > 0 && reviewerCandidates.length > 0 ? (
+              <form method="post" action={routes.jobs.assign.href({ id: job.id })} mix={[stackedFormStyle]}>
+                <input type="hidden" name="_csrf" value={csrf} />
+                <input type="hidden" name="row_version" value={String(job.row_version)} />
+                <input type="hidden" name="return_to" value={sectionHref(returnSection)} />
+                <div mix={[formRowStyle]}>
+                  <div mix={[fieldStyle]}>
+                    <label htmlFor={`act-lead-${returnSection}`} mix={[labelStyle]}>Lead Executor *</label>
+                    <select id={`act-lead-${returnSection}`} name="lead_user_id" required mix={[inputStyle]}>
+                      <option value="">— Select Qualified Lead —</option>
+                      {leadCandidates.map((u) => (
+                        <option key={u.id} value={u.id} selected={job.lead_user_id === u.id}>
+                          {formatCandidateOption(u)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div mix={[fieldStyle]}>
+                    <label htmlFor={`act-rev-${returnSection}`} mix={[labelStyle]}>Designated Reviewer *</label>
+                    <select id={`act-rev-${returnSection}`} name="reviewer_user_id" required mix={[inputStyle]}>
+                      <option value="">— Select Qualified Reviewer —</option>
+                      {reviewerCandidates.map((u) => (
+                        <option key={u.id} value={u.id} selected={job.reviewer_user_id === u.id}>
+                          {formatCandidateOption(u)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div mix={[fieldStyle]}>
+                    <label htmlFor={`act-reason-${returnSection}`} mix={[labelStyle]}>Reason *</label>
+                    <input
+                      id={`act-reason-${returnSection}`}
+                      name="reason"
+                      type="text"
+                      required
+                      defaultValue="Triage dispatch assignment"
+                      mix={[inputStyle]}
+                    />
+                  </div>
+                  <button type="submit" mix={[primaryLinkButtonStyle]}>Assign Lead &amp; Reviewer</button>
+                </div>
+              </form>
+            ) : (
+              <p mix={[mutedTextStyle]}>
+                No qualified Lead and Reviewer candidates found for this <code>{job.job_type}</code> job stream.
+              </p>
+            )
+          ) : null}
+
+          {canStart ? (
+            <form
+              method="post"
+              action={routes.jobs.start.href({ id: job.id })}
+              mix={[canAssign ? dividerBlockStyle : inlineFormStyle]}
+            >
+              <input type="hidden" name="_csrf" value={csrf} />
+              <input type="hidden" name="row_version" value={String(job.row_version)} />
+              <input type="hidden" name="return_to" value={sectionHref(returnSection)} />
+              <button type="submit" mix={[primaryLinkButtonStyle]}>Start Execution</button>
+            </form>
+          ) : null}
+
+          {canSubmitReview ? (
+            <form
+              method="post"
+              action={routes.jobs.submitReview.href({ id: job.id })}
+              mix={[canAssign || canStart ? dividerBlockStyle : stackedFormStyle]}
+            >
+              <input type="hidden" name="_csrf" value={csrf} />
+              <input type="hidden" name="row_version" value={String(job.row_version)} />
+              <input type="hidden" name="return_to" value={sectionHref('approval')} />
+              <div mix={[formRowStyle]}>
+                <div mix={[fieldStyle]}>
+                  <label htmlFor={`sub-rev-${returnSection}`} mix={[labelStyle]}>Submission Reason *</label>
+                  <input
+                    id={`sub-rev-${returnSection}`}
+                    name="reason"
+                    type="text"
+                    required
+                    placeholder="Ready for independent technical review"
+                    mix={[inputStyle]}
+                  />
+                </div>
+                <button type="submit" mix={[primaryLinkButtonStyle]}>Submit for Technical Review</button>
+              </div>
+            </form>
+          ) : null}
+
+          {canReview ? (
+            <form method="post" action={routes.jobs.review.href({ id: job.id })} mix={[stackedFormStyle]}>
+              <input type="hidden" name="_csrf" value={csrf} />
+              <input type="hidden" name="row_version" value={String(job.row_version)} />
+              <input type="hidden" name="return_to" value={sectionHref('approval')} />
+              <div mix={[formRowStyle]}>
+                <div mix={[fieldStyle]}>
+                  <label htmlFor={`rev-reason-${returnSection}`} mix={[labelStyle]}>Decision Reason *</label>
+                  <input
+                    id={`rev-reason-${returnSection}`}
+                    name="reason"
+                    type="text"
+                    required
+                    placeholder="Verification summary"
+                    mix={[inputStyle]}
+                  />
+                </div>
+                <div mix={[fieldStyle]}>
+                  <label htmlFor={`rev-notes-${returnSection}`} mix={[labelStyle]}>Reviewer Notes</label>
+                  <input
+                    id={`rev-notes-${returnSection}`}
+                    name="notes"
+                    type="text"
+                    placeholder="Required for Request Revision"
+                    mix={[inputStyle]}
+                  />
+                </div>
+              </div>
+              <div mix={[actionGroupStyle]}>
+                <button type="submit" name="decision" value="approve" mix={[primaryLinkButtonStyle]}>
+                  Approve &amp; Sign Off
+                </button>
+                <button type="submit" name="decision" value="request_revision" mix={[secondaryLinkButtonStyle]}>
+                  Request Revision
+                </button>
+              </div>
+            </form>
+          ) : null}
+        </section>
+      )
+    }
+
+    let renderParticipantSetForm = (opts: {
+      idPrefix: string
+      heading: string
+      returnSection: JobWorkspaceSection
+      defaultReason: string
+      buttonLabel: string
+      gridStyle?: typeof formRowStyle | typeof gridStyle
+    }) => (
+      <form method="post" action={routes.jobs.participantSet.href({ id: job.id })} mix={[dividerBlockStyle]}>
+        <input type="hidden" name="_csrf" value={csrf} />
+        <input type="hidden" name="return_to" value={sectionHref(opts.returnSection)} />
+        <h3 mix={[sectionSubHeadingStyle]}>{opts.heading}</h3>
+        <div mix={[opts.gridStyle ?? formRowStyle]}>
+          <div mix={[fieldStyle]}>
+            <label htmlFor={`${opts.idPrefix}-user`} mix={[labelStyle]}>Staff Member</label>
+            <select id={`${opts.idPrefix}-user`} name="user_id" required mix={[inputStyle]}>
+              <option value="">Select staff…</option>
+              {staffDirectory.map((u) => (
+                <option key={u.id} value={u.id}>{u.display_name}</option>
+              ))}
+            </select>
+          </div>
+          <div mix={[fieldStyle]}>
+            <label htmlFor={`${opts.idPrefix}-role`} mix={[labelStyle]}>Role on Job</label>
+            <select id={`${opts.idPrefix}-role`} name="participant_role" mix={[inputStyle]}>
+              <option value="participant">Participant (Co-Surveyor)</option>
+              <option value="trainee">Trainee (Supervised Practical)</option>
+              <option value="monitor">Field Monitor (Activity Monitoring)</option>
+            </select>
+          </div>
+          <div mix={[fieldStyle]}>
+            <label htmlFor={`${opts.idPrefix}-reason`} mix={[labelStyle]}>Reason</label>
+            <input
+              id={`${opts.idPrefix}-reason`}
+              name="reason"
+              type="text"
+              required
+              defaultValue={opts.defaultReason}
+              mix={[inputStyle]}
+            />
+          </div>
+          {opts.gridStyle !== gridStyle ? (
+            <button type="submit" mix={[compactSecondaryButtonStyle]}>{opts.buttonLabel}</button>
+          ) : null}
+        </div>
+        {opts.gridStyle === gridStyle ? (
+          <button type="submit" mix={[compactSecondaryButtonStyle]}>{opts.buttonLabel}</button>
+        ) : null}
+      </form>
+    )
 
     let header = (
       <header mix={[workspaceHeaderStyle]}>
@@ -535,8 +686,9 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
                 {job.ship_imo_number ? ` (IMO ${job.ship_imo_number})` : ''} ·{' '}
               </>
             ) : null}
-            Office: <strong>{job.office_unit_name ?? '—'}</strong>
-            {job.handling_unit_name ? ` · Routed: ${job.handling_unit_name}` : ''}
+            Lead: <strong>{job.lead_user_name ?? 'Unassigned'}</strong> · Reviewer:{' '}
+            <strong>{job.reviewer_user_name ?? 'Unassigned'}</strong> · Office:{' '}
+            <strong>{job.office_unit_name ?? '—'}</strong>
             {job.fee !== null ? ` · Total Fee: $${job.fee}` : ''}
           </p>
         </div>
@@ -545,6 +697,14 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
             <a href={sourceRequestHref} mix={[secondaryLinkButtonStyle]}>
               Source Request: {job.survey_request_no ?? job.survey_request_id?.slice(0, 8)}
             </a>
+          ) : null}
+          {canStart ? (
+            <form method="post" action={routes.jobs.start.href({ id: job.id })} mix={[inlineFormStyle]}>
+              <input type="hidden" name="_csrf" value={csrf} />
+              <input type="hidden" name="row_version" value={String(job.row_version)} />
+              <input type="hidden" name="return_to" value={sectionHref('scope')} />
+              <button type="submit" mix={[primaryLinkButtonStyle]}>Start Execution</button>
+            </form>
           ) : null}
           {report && stream.supportsOnboardStatement ? (
             <a href={sectionHref('statement')} mix={[secondaryLinkButtonStyle]}>
@@ -560,7 +720,7 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
             >
               {report.status === 'released' ? 'Official HTML Report' : 'Draft Preview HTML'}
             </a>
-          ) : stream.hasReportWorkflow && role !== 'ext_user' ? (
+          ) : stream.hasReportWorkflow && role !== 'ext_user' && !canStart ? (
             <form method="post" action={routes.jobReports.open.href({ id: job.id })} mix={[inlineFormStyle]}>
               <input type="hidden" name="_csrf" value={csrf} />
               <input type="hidden" name="return_to" value={sectionHref('surveys')} />
@@ -588,230 +748,8 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
         </>
       ) : undefined
 
-    let leadCandidates = assignableStaff.filter((u) => u.can_lead)
-    let reviewerCandidates = assignableStaff.filter((u) => u.can_review)
-
-    let rail = (
-      <>
-        <WorkflowStepper
-          title={`${stream.singularLabel} Workflow`}
-          steps={buildStreamWorkflowSteps(job, reportDetail, attendanceRecords.length)}
-          statusBadge={{
-            label: report ? report.status : job.job_status,
-            tone: report ? reportStatusTone(report.status) : jobStatusTone(job.job_status),
-          }}
-        />
-
-        <RailGroupedNav title="Workspace Sections" groups={navGroups} />
-
-        {reportDetail ? (
-          <>
-            <ReportWorkflowActionCard
-              csrf={csrf}
-              userId={userId}
-              role={role}
-              detail={reportDetail}
-              amendmentReasons={amendmentReasons}
-              viewingHistorical={viewingHistorical}
-              returnTo={sectionHref('approval')}
-            />
-            <ReportCompletenessRailCard detail={reportDetail} viewingHistorical={viewingHistorical} />
-          </>
-        ) : (
-          <section mix={[canAssign || canStart || canSubmitReview || canReview ? railCardHighlightStyle : railCardStyle]}>
-            <div mix={[railCardHeaderStyle]}>
-              <h2 mix={[railCardTitleStyle]}>Job Actions</h2>
-              <span mix={[monoTextStyle]}>v{job.row_version}</span>
-            </div>
-
-            {canAssign ? (
-              leadCandidates.length > 0 && reviewerCandidates.length > 0 ? (
-                <form method="post" action={routes.jobs.assign.href({ id: job.id })} mix={[stackedFormStyle]}>
-                  <input type="hidden" name="_csrf" value={csrf} />
-                  <input type="hidden" name="row_version" value={String(job.row_version)} />
-                  <input type="hidden" name="return_to" value={baseHref} />
-                  <div>
-                    <label htmlFor="assign-lead" mix={[labelStyle]}>Lead Executor *</label>
-                    <select id="assign-lead" name="lead_user_id" required mix={[inputStyle]}>
-                      <option value="">— Select Qualified Lead —</option>
-                      {leadCandidates.map((u) => (
-                        <option key={u.id} value={u.id} selected={job.lead_user_id === u.id}>
-                          {formatCandidateOption(u)}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label htmlFor="assign-reviewer" mix={[labelStyle]}>Designated Reviewer *</label>
-                    <select id="assign-reviewer" name="reviewer_user_id" required mix={[inputStyle]}>
-                      <option value="">— Select Qualified Reviewer —</option>
-                      {reviewerCandidates.map((u) => (
-                        <option key={u.id} value={u.id} selected={job.reviewer_user_id === u.id}>
-                          {formatCandidateOption(u)}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label htmlFor="assign-reason" mix={[labelStyle]}>Reason *</label>
-                    <input
-                      id="assign-reason"
-                      name="reason"
-                      type="text"
-                      required
-                      defaultValue="Triage dispatch assignment"
-                      mix={[inputStyle]}
-                    />
-                  </div>
-                  <button type="submit" mix={[primaryLinkButtonStyle, fullWidthButtonStyle]}>
-                    Assign Lead &amp; Reviewer
-                  </button>
-                </form>
-              ) : (
-                <p mix={[mutedTextStyle]}>
-                  No qualified Lead and Reviewer candidates found for this <code>{job.job_type}</code> job stream.
-                </p>
-              )
-            ) : null}
-
-            {canStart ? (
-              <form
-                method="post"
-                action={routes.jobs.start.href({ id: job.id })}
-                mix={[canAssign ? dividerBlockStyle : stackedFormStyle]}
-              >
-                <input type="hidden" name="_csrf" value={csrf} />
-                <input type="hidden" name="row_version" value={String(job.row_version)} />
-                <input type="hidden" name="return_to" value={baseHref} />
-                <button type="submit" mix={[secondaryLinkButtonStyle, fullWidthButtonStyle]}>
-                  Start Execution
-                </button>
-              </form>
-            ) : null}
-
-            {stream.hasReportWorkflow && role !== 'ext_user' && job.job_status !== 'draft' ? (
-              <form method="post" action={routes.jobReports.open.href({ id: job.id })} mix={[dividerBlockStyle]}>
-                <input type="hidden" name="_csrf" value={csrf} />
-                <input type="hidden" name="return_to" value={sectionHref('surveys')} />
-                <button type="submit" mix={[primaryLinkButtonStyle, fullWidthButtonStyle]}>
-                  Open Report Workbench
-                </button>
-              </form>
-            ) : null}
-
-            {canSubmitReview ? (
-              <form
-                method="post"
-                action={routes.jobs.submitReview.href({ id: job.id })}
-                mix={[dividerBlockStyle, stackedFormStyle]}
-              >
-                <input type="hidden" name="_csrf" value={csrf} />
-                <input type="hidden" name="row_version" value={String(job.row_version)} />
-                <input type="hidden" name="return_to" value={baseHref} />
-                <div>
-                  <label htmlFor="submit-review-reason" mix={[labelStyle]}>Submission Reason *</label>
-                  <input
-                    id="submit-review-reason"
-                    name="reason"
-                    type="text"
-                    required
-                    placeholder="Ready for independent technical review"
-                    mix={[inputStyle]}
-                  />
-                </div>
-                <button type="submit" mix={[primaryLinkButtonStyle, fullWidthButtonStyle]}>
-                  Submit for Technical Review
-                </button>
-              </form>
-            ) : null}
-
-            {canReview ? (
-              <form method="post" action={routes.jobs.review.href({ id: job.id })} mix={[stackedFormStyle]}>
-                <input type="hidden" name="_csrf" value={csrf} />
-                <input type="hidden" name="row_version" value={String(job.row_version)} />
-                <input type="hidden" name="return_to" value={baseHref} />
-                <div>
-                  <label htmlFor="review-reason" mix={[labelStyle]}>Decision Reason *</label>
-                  <input
-                    id="review-reason"
-                    name="reason"
-                    type="text"
-                    required
-                    placeholder="Verification summary"
-                    mix={[inputStyle]}
-                  />
-                </div>
-                <div>
-                  <label htmlFor="review-notes" mix={[labelStyle]}>Reviewer Notes</label>
-                  <input
-                    id="review-notes"
-                    name="notes"
-                    type="text"
-                    placeholder="Required for Request Revision"
-                    mix={[inputStyle]}
-                  />
-                </div>
-                <div mix={[actionGroupStyle]}>
-                  <button type="submit" name="decision" value="approve" mix={[primaryLinkButtonStyle]}>
-                    Approve &amp; Sign Off
-                  </button>
-                  <button type="submit" name="decision" value="request_revision" mix={[secondaryLinkButtonStyle]}>
-                    Request Revision
-                  </button>
-                </div>
-              </form>
-            ) : null}
-
-            {!canAssign && !canStart && !canSubmitReview && !canReview ? (
-              <p mix={[mutedTextStyle]}>
-                No direct job action pending for your role in <strong>{job.job_status}</strong> state.
-              </p>
-            ) : null}
-          </section>
-        )}
-
-        <section mix={[railCardStyle]} aria-label="Job Key Details">
-          <div mix={[railCardHeaderStyle]}>
-            <h2 mix={[railCardTitleStyle]}>Key Details</h2>
-            <span mix={[monoTextStyle]}>{job.id.slice(0, 8)}</span>
-          </div>
-          <dl mix={[metaListStyle]}>
-            <dt mix={[metaTermStyle]}>Lead</dt>
-            <dd mix={[metaValStyle]}>{job.lead_user_name ?? 'Unassigned'}</dd>
-            <dt mix={[metaTermStyle]}>Reviewer</dt>
-            <dd mix={[metaValStyle]}>{job.reviewer_user_name ?? 'Unassigned'}</dd>
-            <dt mix={[metaTermStyle]}>Vessel</dt>
-            <dd mix={[metaValStyle]}>
-              {job.ship_id && job.ship_name ? (
-                <a href={routes.ships.detail.href({ id: job.ship_id })}>
-                  {job.ship_name} {job.ship_imo_number ? `(${job.ship_imo_number})` : ''}
-                </a>
-              ) : (
-                '—'
-              )}
-            </dd>
-            <dt mix={[metaTermStyle]}>Company</dt>
-            <dd mix={[metaValStyle]}>{job.org_name ?? '—'}</dd>
-            {job.location ? (
-              <>
-                <dt mix={[metaTermStyle]}>Port / Loc</dt>
-                <dd mix={[metaValStyle]}>{job.location}</dd>
-              </>
-            ) : null}
-            {report ? (
-              <>
-                <dt mix={[metaTermStyle]}>Standalone</dt>
-                <dd mix={[metaValStyle]}>
-                  <a href={routes.jobReports.detail.href({ reportId: report.id })}>
-                    Report Rev {report.revisionNo} &rarr;
-                  </a>
-                </dd>
-              </>
-            ) : null}
-          </dl>
-        </section>
-      </>
-    )
+    // Clean, focused left navigation rail — 2-level workflow menu only
+    let rail = <RailGroupedNav title="Workspace Sections" groups={navGroups} />
 
     return (
       <TwoColumnWorkspace
@@ -924,6 +862,8 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
         {/* ── 1. INFORMATION: JOB INFO (DEFAULT) ── */}
         {activeSection === 'job_info' ? (
           <>
+            {!reportDetail ? renderLifecycleActionsCard('job_info') : null}
+
             {job.job_type === 'manual_support' && job.staged_payload ? (
               <section mix={[panelCardStyle]}>
                 <div mix={[sectionHeaderRowStyle]}>
@@ -940,11 +880,18 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
                   <h2 mix={[sectionTitleStyle]}>
                     Requested Scope &amp; Survey Items <span mix={[countPillStyle]}>{surveyLines.length}</span>
                   </h2>
-                  {sourceRequestHref ? (
-                    <a href={sourceRequestHref} mix={[secondaryLinkButtonStyle]}>
-                      View Request {job.survey_request_no ?? job.survey_request_id?.slice(0, 8)} &rarr;
-                    </a>
-                  ) : null}
+                  <div mix={[actionGroupStyle]}>
+                    {stream.hasReportWorkflow ? (
+                      <a href={sectionHref('scope')} mix={[secondaryLinkButtonStyle]}>
+                        Manage Survey Scope &rarr;
+                      </a>
+                    ) : null}
+                    {sourceRequestHref ? (
+                      <a href={sourceRequestHref} mix={[secondaryLinkButtonStyle]}>
+                        View Request {job.survey_request_no ?? job.survey_request_id?.slice(0, 8)} &rarr;
+                      </a>
+                    ) : null}
+                  </div>
                 </div>
 
                 {surveyLines.length > 0 ? (
@@ -952,8 +899,13 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
                     {surveyLines.map((sl) => (
                       <li key={sl.id} mix={[listItemStyle]}>
                         <div mix={[surveyLineRowStyle]}>
-                          <strong>{sl.description || 'Unnamed survey/audit item'}</strong>
-                          <span mix={[badgeToneStyles.info]}>{sl.execution_status ?? 'pending'}</span>
+                          <div>
+                            <strong>{sl.description || 'Unnamed survey/audit item'}</strong>{' '}
+                            <span mix={[sl.survey_audit_id ? badgeToneStyles.info : badgeToneStyles.neutral]}>
+                              {sl.survey_audit_id ? 'Periodical' : 'Non-Periodical'}
+                            </span>
+                          </div>
+                          <span mix={[badgeToneStyles.info]}>{sl.execution_status ?? 'scheduled'}</span>
                         </div>
                         {sl.next_due_date || sl.range_from_date || sl.range_to_date ? (
                           <div mix={[mutedTextStyle]}>
@@ -1193,104 +1145,348 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
               </form>
             ) : null}
 
-            {(role === 'int_coordinator' || role === 'int_manager' || role === 'int_compliance') &&
-            staffDirectory.length > 0 ? (
-              <form method="post" action={routes.jobs.participantSet.href({ id: job.id })} mix={[dividerBlockStyle]}>
-                <input type="hidden" name="_csrf" value={csrf} />
-                <input type="hidden" name="return_to" value={sectionHref('participants')} />
-                <h3 mix={[sectionSubHeadingStyle]}>Add Trainee or Field Monitor</h3>
-                <div mix={[formRowStyle]}>
-                  <div mix={[fieldStyle]}>
-                    <label htmlFor="pp-user" mix={[labelStyle]}>Staff Member</label>
-                    <select id="pp-user" name="user_id" required mix={[inputStyle]}>
-                      <option value="">Select staff…</option>
-                      {staffDirectory.map((u) => (
-                        <option key={u.id} value={u.id}>{u.display_name}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div mix={[fieldStyle]}>
-                    <label htmlFor="pp-role" mix={[labelStyle]}>Role on Job</label>
-                    <select id="pp-role" name="participant_role" mix={[inputStyle]}>
-                      <option value="trainee">Trainee (Supervised Practical)</option>
-                      <option value="monitor">Field Monitor (Activity Monitoring)</option>
-                    </select>
-                  </div>
-                  <div mix={[fieldStyle]}>
-                    <label htmlFor="pp-reason" mix={[labelStyle]}>Reason</label>
-                    <input
-                      id="pp-reason"
-                      name="reason"
-                      type="text"
-                      required
-                      defaultValue="Assigned for supervised survey participation"
-                      mix={[inputStyle]}
-                    />
-                  </div>
-                  <button type="submit" mix={[compactSecondaryButtonStyle]}>Add Participant</button>
-                </div>
-              </form>
-            ) : null}
+            {canSetParticipants && staffDirectory.length > 0
+              ? renderParticipantSetForm({
+                  idPrefix: 'pp',
+                  heading: 'Add Survey Participant / Trainee / Field Monitor',
+                  returnSection: 'participants',
+                  defaultReason: 'Assigned for survey participation',
+                  buttonLabel: 'Add Participant',
+                })
+              : null}
           </section>
         ) : null}
 
-        {/* ── 2. PREPARATION: SURVEY SCOPE ── */}
+        {/* ── 2. PREPARATION: SURVEY SCOPE (PERIODICAL + NON-PERIODICAL) ── */}
         {activeSection === 'scope' ? (
           <>
+            {/* Panel 1: Active Job Survey Scope (survey.survey_line) */}
             <section mix={[panelCardStyle]}>
               <div mix={[sectionHeaderRowStyle]}>
-                <h2 mix={[sectionTitleStyle]}>Requested Scope Lines</h2>
-                <span mix={[countPillStyle]}>{surveyLines.length}</span>
+                <div>
+                  <h2 mix={[sectionTitleStyle]}>
+                    Current Job Survey Scope <span mix={[countPillStyle]}>{surveyLines.length}</span>
+                  </h2>
+                  <p mix={[mutedTextStyle]}>
+                    Manage periodical surveys linked to the vessel&apos;s survey schedule and non-periodical (occasional / damage / repair) surveys in <code>survey.survey_line</code>.
+                  </p>
+                </div>
+                <div mix={[actionGroupStyle]}>
+                  {!canEditScope ? <span mix={[badgeToneStyles.warn]}>Scope Locked</span> : null}
+                  {!reportDetail && stream.hasReportWorkflow && role !== 'ext_user' ? (
+                    <form method="post" action={routes.jobReports.open.href({ id: job.id })} mix={[inlineFormStyle]}>
+                      <input type="hidden" name="_csrf" value={csrf} />
+                      <input type="hidden" name="return_to" value={sectionHref('scope')} />
+                      <button type="submit" mix={[primaryLinkButtonStyle]}>Open Report Workbench</button>
+                    </form>
+                  ) : null}
+                </div>
               </div>
-              {surveyLines.length > 0 ? (
-                <ul mix={[listStyle]}>
-                  {surveyLines.map((sl) => (
-                    <li key={sl.id} mix={[listItemStyle]}>
-                      <div mix={[surveyLineRowStyle]}>
-                        <strong>{sl.description || 'Unnamed survey/audit item'}</strong>
-                        <span mix={[badgeToneStyles.info]}>{sl.execution_status ?? 'pending'}</span>
-                      </div>
-                      {sl.next_due_date || sl.range_from_date || sl.range_to_date ? (
-                        <div mix={[mutedTextStyle]}>
-                          {sl.next_due_date ? `Due: ${sl.next_due_date}` : ''}
-                          {sl.range_from_date || sl.range_to_date
-                            ? `${sl.next_due_date ? ' · ' : ''}Window: ${sl.range_from_date ?? '—'} to ${sl.range_to_date ?? '—'}`
-                            : ''}
-                        </div>
-                      ) : null}
-                    </li>
-                  ))}
-                </ul>
+
+              <div mix={[kpiGridStyle]}>
+                <div mix={[kpiCardStyle]}>
+                  <p mix={[kpiLabelStyle]}>Total Scope Lines</p>
+                  <p mix={[kpiValueStyle]}>{surveyLines.length}</p>
+                </div>
+                <div mix={[kpiCardStyle]}>
+                  <p mix={[kpiLabelStyle]}>Periodical Surveys</p>
+                  <p mix={[kpiValueStyle]}>{periodicalScopeCount}</p>
+                </div>
+                <div mix={[kpiCardStyle]}>
+                  <p mix={[kpiLabelStyle]}>Non-Periodical Surveys</p>
+                  <p mix={[kpiValueStyle]}>{nonPeriodicalScopeCount}</p>
+                </div>
+              </div>
+
+              {surveyLines.length === 0 ? (
+                <div mix={[emptyStateStyle]}>
+                  No survey lines in scope yet. Add periodical surveys from the vessel schedule or non-periodical surveys from the catalog below.
+                </div>
               ) : (
-                <div mix={[emptyStateStyle]}>No requested scope lines were pre-populated from a request.</div>
+                <div mix={[tableRegionStyle]}>
+                  <table mix={[dataTableStyle]}>
+                    <thead mix={[tableHeadStyle]}>
+                      <tr>
+                        <th mix={[tableThStyle]}>Category</th>
+                        <th mix={[tableThStyle]}>Survey / Audit Item</th>
+                        <th mix={[tableThStyle]}>Schedule / Window</th>
+                        <th mix={[tableThStyle]}>Status</th>
+                        <th mix={[tableThStyle]}>Credit Periodical</th>
+                        <th mix={[tableThStyle]}>Checklists</th>
+                        {canEditScope ? <th mix={[tableThStyle]}>Actions</th> : null}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {surveyLines.map((sl) => {
+                        let cat = sl.survey_catalog_id ? catalogById.get(sl.survey_catalog_id) : undefined
+                        let isPeriodical = Boolean(sl.survey_audit_id)
+                        return (
+                          <tr key={sl.id} mix={[tableTrStyle]}>
+                            <td mix={[tableTdStyle]}>
+                              <span mix={[isPeriodical ? badgeToneStyles.info : badgeToneStyles.neutral]}>
+                                {isPeriodical ? 'Periodical' : 'Non-Periodical'}
+                              </span>
+                            </td>
+                            <td mix={[tableTdBoldStyle]}>
+                              {sl.description || cat?.name || 'Unnamed survey item'}
+                              {cat ? (
+                                <div mix={[mutedTextStyle]}>
+                                  <span mix={[monoTextStyle]}>{cat.code}</span>
+                                  {cat.certificate_type_code ? ` · Cert: ${cat.certificate_type_code}` : ''}
+                                </div>
+                              ) : null}
+                            </td>
+                            <td mix={[tableTdStyle]}>
+                              {isPeriodical ? (
+                                <>
+                                  <div>Due: {formatDateCell(sl.next_due_date)}</div>
+                                  {sl.range_from_date || sl.range_to_date ? (
+                                    <div mix={[mutedTextStyle]}>
+                                      {formatDateCell(sl.range_from_date)} &rarr; {formatDateCell(sl.range_to_date)}
+                                    </div>
+                                  ) : null}
+                                  {sl.postponement_date ? (
+                                    <div mix={[mutedTextStyle]}>Postponed: {formatDateCell(sl.postponement_date)}</div>
+                                  ) : null}
+                                </>
+                              ) : (
+                                <span mix={[mutedTextStyle]}>Occasional / Ad-hoc</span>
+                              )}
+                            </td>
+                            <td mix={[tableTdStyle]}>
+                              <span mix={[badgeToneStyles.info]}>{sl.execution_status ?? 'scheduled'}</span>
+                            </td>
+                            <td mix={[tableTdStyle]}>
+                              {isPeriodical ? (
+                                <div mix={[inlineFormStyle]}>
+                                  <span mix={[sl.credit_periodical ? badgeToneStyles.success : badgeToneStyles.neutral]}>
+                                    {sl.credit_periodical ? 'Yes' : 'No'}
+                                  </span>
+                                  {canEditScope ? (
+                                    <form method="post" action={routes.jobs.scopeUpsert.href({ id: job.id })} mix={[inlineFormStyle]}>
+                                      <input type="hidden" name="_csrf" value={csrf} />
+                                      <input type="hidden" name="survey_line_id" value={sl.id} />
+                                      {sl.survey_audit_id ? <input type="hidden" name="survey_audit_id" value={sl.survey_audit_id} /> : null}
+                                      {sl.survey_catalog_id ? <input type="hidden" name="survey_catalog_id" value={String(sl.survey_catalog_id)} /> : null}
+                                      {sl.description ? <input type="hidden" name="description" value={sl.description} /> : null}
+                                      {sl.execution_status ? <input type="hidden" name="execution_status" value={sl.execution_status} /> : null}
+                                      {sl.next_due_date ? <input type="hidden" name="next_due_date" value={sl.next_due_date} /> : null}
+                                      {sl.postponement_date ? <input type="hidden" name="postponement_date" value={sl.postponement_date} /> : null}
+                                      {sl.range_from_date ? <input type="hidden" name="range_from_date" value={sl.range_from_date} /> : null}
+                                      {sl.range_to_date ? <input type="hidden" name="range_to_date" value={sl.range_to_date} /> : null}
+                                      <input type="hidden" name="credit_periodical" value={sl.credit_periodical ? 'false' : 'true'} />
+                                      <input type="hidden" name="return_to" value={sectionHref('scope')} />
+                                      <button type="submit" mix={[compactSecondaryButtonStyle]}>
+                                        {sl.credit_periodical ? 'Set Partial' : 'Set Credit'}
+                                      </button>
+                                    </form>
+                                  ) : null}
+                                </div>
+                              ) : (
+                                <span mix={[mutedTextStyle]}>N/A</span>
+                              )}
+                            </td>
+                            <td mix={[tableTdStyle]}>
+                              {sl.initialized ? (
+                                <span mix={[badgeToneStyles.success]}>Initialized</span>
+                              ) : reportDetail && isReportEditable ? (
+                                <form
+                                  method="post"
+                                  action={routes.jobReports.surveyLineInit.href({ reportId: reportDetail.report.id })}
+                                  mix={[inlineFormStyle]}
+                                >
+                                  <input type="hidden" name="_csrf" value={csrf} />
+                                  <input type="hidden" name="survey_line_id" value={sl.id} />
+                                  <input type="hidden" name="return_to" value={sectionHref('checklists')} />
+                                  {reportTemplates.length > 0 ? (
+                                    <select name="template_code" aria-label="Report Template" mix={[inputStyle]}>
+                                      <option value="">Default checklist</option>
+                                      {reportTemplates.map((t) => (
+                                        <option key={t.code} value={t.code}>{t.code}</option>
+                                      ))}
+                                    </select>
+                                  ) : null}
+                                  <button type="submit" mix={[compactSecondaryButtonStyle]}>Init Checklists</button>
+                                </form>
+                              ) : (
+                                <span mix={[mutedTextStyle]}>Pending Report</span>
+                              )}
+                            </td>
+                            {canEditScope ? (
+                              <td mix={[tableTdStyle]}>
+                                <form method="post" action={routes.jobs.scopeRemove.href({ id: job.id })} mix={[inlineFormStyle]}>
+                                  <input type="hidden" name="_csrf" value={csrf} />
+                                  <input type="hidden" name="survey_line_id" value={sl.id} />
+                                  <input type="hidden" name="return_to" value={sectionHref('scope')} />
+                                  <button type="submit" mix={[compactDangerButtonStyle]}>Remove</button>
+                                </form>
+                              </td>
+                            ) : null}
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
               )}
             </section>
 
-            {reportDetail && reportContent ? (
-              <SurveyLinesPanel
-                csrf={csrf}
-                reportId={reportDetail.report.id}
-                content={reportContent}
-                isEditable={isReportEditable}
-                surveyCatalog={surveyCatalog}
-                reportTemplates={reportTemplates}
-                heading={`Report ${stream.sectionLabels.lines} & Checklist Initialization`}
-                returnTo={sectionHref('scope')}
-                checklistsReturnTo={sectionHref('checklists')}
-              />
-            ) : stream.hasReportWorkflow && role !== 'ext_user' ? (
+            {/* Panel 2: Periodical Surveys from Vessel Schedule (fleet.survey_audit) */}
+            {job.ship_id ? (
               <section mix={[panelCardStyle]}>
                 <div mix={[sectionHeaderRowStyle]}>
-                  <h2 mix={[sectionTitleStyle]}>Report Workbench Not Yet Opened</h2>
+                  <div>
+                    <h2 mix={[sectionTitleStyle]}>
+                      Periodical Surveys — Vessel Survey Schedule{' '}
+                      <span mix={[countPillStyle]}>{periodicalCandidates.length}</span>
+                    </h2>
+                    <p mix={[mutedTextStyle]}>
+                      Active periodical {auditMode ? 'audits' : 'surveys'} from the vessel&apos;s class &amp; statutory schedule. Overdue and in-window items are listed first. Adding a periodical survey links it to <code>fleet.survey_audit</code> for credit at Head Office release.
+                    </p>
+                  </div>
                 </div>
-                <p mix={[mutedTextStyle]}>
-                  Open the Report Workbench to initialize checklists, record findings, stage certificate actions, and
-                  issue the Onboard Statement.
-                </p>
-                <form method="post" action={routes.jobReports.open.href({ id: job.id })}>
+
+                {periodicalCandidates.length === 0 ? (
+                  <div mix={[emptyStateStyle]}>
+                    No active periodical {auditMode ? 'audits' : 'surveys'} found on this vessel&apos;s schedule.
+                  </div>
+                ) : (
+                  <div mix={[tableRegionStyle]}>
+                    <table mix={[dataTableStyle]}>
+                      <thead mix={[tableHeadStyle]}>
+                        <tr>
+                          <th mix={[tableThStyle]}>Survey / Audit</th>
+                          <th mix={[tableThStyle]}>Window Status</th>
+                          <th mix={[tableThStyle]}>Due Date</th>
+                          <th mix={[tableThStyle]}>Window Range</th>
+                          <th mix={[tableThStyle]}>Last Held</th>
+                          <th mix={[tableThStyle]}>Scope Action</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {periodicalCandidates.map(({ sa, window: win, existingLine }) => (
+                          <tr key={sa.id} mix={[tableTrStyle]}>
+                            <td mix={[tableTdBoldStyle]}>
+                              {sa.description}
+                              {sa.survey_catalog_code ? (
+                                <div mix={[mutedTextStyle]}>
+                                  <span mix={[monoTextStyle]}>{sa.survey_catalog_code}</span>
+                                  {sa.certificate_type_code ? ` · Cert: ${sa.certificate_type_code}` : ''}
+                                </div>
+                              ) : null}
+                            </td>
+                            <td mix={[tableTdStyle]}>
+                              <span mix={[badgeToneStyles[win.tone]]}>{win.label}</span>
+                            </td>
+                            <td mix={[tableTdStyle]}>
+                              {formatDateCell(sa.next_due_date)}
+                              {sa.postponement_date ? (
+                                <div mix={[mutedTextStyle]}>Postponed: {formatDateCell(sa.postponement_date)}</div>
+                              ) : null}
+                            </td>
+                            <td mix={[tableTdStyle]}>
+                              {formatDateCell(sa.range_from_date)} &rarr; {formatDateCell(sa.range_to_date)}
+                            </td>
+                            <td mix={[tableTdStyle]}>
+                              {formatDateCell(sa.last_held_date)}
+                              {sa.place_held ? <div mix={[mutedTextStyle]}>{sa.place_held}</div> : null}
+                            </td>
+                            <td mix={[tableTdStyle]}>
+                              {existingLine ? (
+                                <div mix={[inlineFormStyle]}>
+                                  <span mix={[badgeToneStyles.success]}>In Scope</span>
+                                  {canEditScope ? (
+                                    <form method="post" action={routes.jobs.scopeRemove.href({ id: job.id })} mix={[inlineFormStyle]}>
+                                      <input type="hidden" name="_csrf" value={csrf} />
+                                      <input type="hidden" name="survey_line_id" value={existingLine.id} />
+                                      <input type="hidden" name="return_to" value={sectionHref('scope')} />
+                                      <button type="submit" mix={[compactDangerButtonStyle]}>Remove</button>
+                                    </form>
+                                  ) : null}
+                                </div>
+                              ) : canEditScope ? (
+                                <form method="post" action={routes.jobs.scopeUpsert.href({ id: job.id })} mix={[inlineFormStyle]}>
+                                  <input type="hidden" name="_csrf" value={csrf} />
+                                  <input type="hidden" name="survey_audit_id" value={sa.id} />
+                                  {sa.survey_catalog_id ? (
+                                    <input type="hidden" name="survey_catalog_id" value={String(sa.survey_catalog_id)} />
+                                  ) : null}
+                                  <input type="hidden" name="description" value={sa.description} />
+                                  {sa.next_due_date ? <input type="hidden" name="next_due_date" value={sa.next_due_date} /> : null}
+                                  {sa.postponement_date ? (
+                                    <input type="hidden" name="postponement_date" value={sa.postponement_date} />
+                                  ) : null}
+                                  {sa.range_from_date ? (
+                                    <input type="hidden" name="range_from_date" value={sa.range_from_date} />
+                                  ) : null}
+                                  {sa.range_to_date ? <input type="hidden" name="range_to_date" value={sa.range_to_date} /> : null}
+                                  <input type="hidden" name="execution_status" value="scheduled" />
+                                  <input type="hidden" name="credit_periodical" value="true" />
+                                  <input type="hidden" name="return_to" value={sectionHref('scope')} />
+                                  <button type="submit" mix={[compactSecondaryButtonStyle]}>+ Add to Scope</button>
+                                </form>
+                              ) : (
+                                <span mix={[mutedTextStyle]}>Locked</span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+            ) : null}
+
+            {/* Panel 3: Non-Periodical / Occasional Surveys (core.survey_audit_catalog where is_periodical = false) */}
+            {canEditScope ? (
+              <section mix={[panelCardStyle]}>
+                <div mix={[sectionHeaderRowStyle]}>
+                  <div>
+                    <h2 mix={[sectionTitleStyle]}>Add Non-Periodical / Occasional Survey</h2>
+                    <p mix={[mutedTextStyle]}>
+                      Add occasional, damage, repair, modification, condition-verification, or additional {auditMode ? 'audit' : 'survey'} items not tied to a recurring periodical schedule (<code>credit_periodical = false</code>).
+                    </p>
+                  </div>
+                </div>
+
+                <form method="post" action={routes.jobs.scopeUpsert.href({ id: job.id })}>
                   <input type="hidden" name="_csrf" value={csrf} />
-                  <input type="hidden" name="return_to" value={sectionHref('surveys')} />
-                  <button type="submit" mix={[primaryLinkButtonStyle]}>Open Report Workbench</button>
+                  <input type="hidden" name="credit_periodical" value="false" />
+                  <input type="hidden" name="return_to" value={sectionHref('scope')} />
+                  <div mix={[formRowStyle]}>
+                    <div mix={[fieldStyle]}>
+                      <label htmlFor="scope-np-cat" mix={[labelStyle]}>Non-Periodical Catalog Item</label>
+                      <select id="scope-np-cat" name="survey_catalog_id" mix={[inputStyle]}>
+                        <option value="">— Custom / Ad-hoc Item —</option>
+                        {nonPeriodicalCatalog.map((cat) => (
+                          <option key={cat.id} value={String(cat.id)}>
+                            {cat.code} — {cat.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div mix={[fieldStyle]}>
+                      <label htmlFor="scope-np-desc" mix={[labelStyle]}>Description (optional if catalog selected)</label>
+                      <input
+                        id="scope-np-desc"
+                        name="description"
+                        type="text"
+                        placeholder="e.g. Damage Survey — Port Bow Shell Plating"
+                        mix={[inputStyle]}
+                      />
+                    </div>
+                    <div mix={[fieldStyle]}>
+                      <label htmlFor="scope-np-status" mix={[labelStyle]}>Initial Status</label>
+                      <select id="scope-np-status" name="execution_status" mix={[inputStyle]}>
+                        <option value="scheduled">Scheduled</option>
+                        <option value="executing">Executing</option>
+                        <option value="completed">Completed</option>
+                        <option value="partial">Partial</option>
+                      </select>
+                    </div>
+                    <button type="submit" mix={[primaryLinkButtonStyle]}>+ Add Non-Periodical Survey</button>
+                  </div>
                 </form>
               </section>
             ) : null}
@@ -1491,31 +1687,48 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
         {activeSection === 'approval' ? (
           <>
             {reportDetail ? (
-              <ReviewHistoryPanel
-                detail={reportDetail}
-                currentHref={`${baseHref}?section=approval`}
-                snapshotHref={(revNo) => `${baseHref}?section=surveys&rev=${revNo}`}
-              />
-            ) : (
-              <section mix={[panelCardStyle]}>
-                <div mix={[sectionHeaderRowStyle]}>
-                  <h2 mix={[sectionTitleStyle]}>Technical Review Rounds</h2>
-                  <span mix={[countPillStyle]}>{reviews.length}</span>
+              <>
+                <div mix={[approvalGridStyle]}>
+                  <ReportWorkflowActionCard
+                    csrf={csrf}
+                    userId={userId}
+                    role={role}
+                    detail={reportDetail}
+                    amendmentReasons={amendmentReasons}
+                    viewingHistorical={viewingHistorical}
+                    returnTo={sectionHref('approval')}
+                  />
+                  <ReportCompletenessRailCard detail={reportDetail} viewingHistorical={viewingHistorical} />
                 </div>
-                {reviews.length === 0 ? (
-                  <div mix={[emptyStateStyle]}>No technical review rounds recorded yet.</div>
-                ) : (
-                  <ul mix={[listStyle]}>
-                    {reviews.map((r) => (
-                      <li key={r.id} mix={[listItemStyle]}>
-                        <strong>Round {r.round_no}: {r.decision}</strong> by {r.reviewer_name ?? r.reviewer_user_id} —{' '}
-                        {r.reason}
-                        {r.notes ? <div mix={[mutedTextStyle]}>{r.notes}</div> : null}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </section>
+                <ReviewHistoryPanel
+                  detail={reportDetail}
+                  currentHref={`${baseHref}?section=approval`}
+                  snapshotHref={(revNo) => `${baseHref}?section=surveys&rev=${revNo}`}
+                />
+              </>
+            ) : (
+              <>
+                {renderLifecycleActionsCard('approval')}
+                <section mix={[panelCardStyle]}>
+                  <div mix={[sectionHeaderRowStyle]}>
+                    <h2 mix={[sectionTitleStyle]}>Technical Review Rounds</h2>
+                    <span mix={[countPillStyle]}>{reviews.length}</span>
+                  </div>
+                  {reviews.length === 0 ? (
+                    <div mix={[emptyStateStyle]}>No technical review rounds recorded yet.</div>
+                  ) : (
+                    <ul mix={[listStyle]}>
+                      {reviews.map((r) => (
+                        <li key={r.id} mix={[listItemStyle]}>
+                          <strong>Round {r.round_no}: {r.decision}</strong> by {r.reviewer_name ?? r.reviewer_user_id} —{' '}
+                          {r.reason}
+                          {r.notes ? <div mix={[mutedTextStyle]}>{r.notes}</div> : null}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              </>
             )}
           </>
         ) : null}
@@ -1566,43 +1779,16 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
                   </div>
                 ) : null}
 
-                {role === 'int_coordinator' || role === 'int_manager' || role === 'int_compliance' ? (
-                  <form method="post" action={routes.jobs.participantSet.href({ id: job.id })} mix={[dividerBlockStyle]}>
-                    <input type="hidden" name="_csrf" value={csrf} />
-                    <input type="hidden" name="return_to" value={sectionHref('training_audit')} />
-                    <h3 mix={[sectionSubHeadingStyle]}>Assign Trainee or Field Monitor</h3>
-                    <div mix={[gridStyle]}>
-                      <div>
-                        <label htmlFor="part-user" mix={[labelStyle]}>Staff Member</label>
-                        <select id="part-user" name="user_id" required mix={[inputStyle]}>
-                          <option value="">Select staff…</option>
-                          {staffDirectory.map((u) => (
-                            <option key={u.id} value={u.id}>{u.display_name}</option>
-                          ))}
-                        </select>
-                      </div>
-                      <div>
-                        <label htmlFor="part-role" mix={[labelStyle]}>Role on Job</label>
-                        <select id="part-role" name="participant_role" mix={[inputStyle]}>
-                          <option value="trainee">Trainee (Supervised Practical)</option>
-                          <option value="monitor">Field Monitor (Activity Monitoring)</option>
-                        </select>
-                      </div>
-                      <div>
-                        <label htmlFor="part-reason" mix={[labelStyle]}>Reason</label>
-                        <input
-                          id="part-reason"
-                          name="reason"
-                          type="text"
-                          required
-                          defaultValue="Assigned for RO Code practical training / monitoring"
-                          mix={[inputStyle]}
-                        />
-                      </div>
-                    </div>
-                    <button type="submit" mix={[compactSecondaryButtonStyle]}>Save Participant</button>
-                  </form>
-                ) : null}
+                {canSetParticipants
+                  ? renderParticipantSetForm({
+                      idPrefix: 'part',
+                      heading: 'Assign Survey Participant, Trainee, or Field Monitor',
+                      returnSection: 'training_audit',
+                      defaultReason: 'Assigned for RO Code practical training / monitoring',
+                      buttonLabel: 'Save Participant',
+                      gridStyle,
+                    })
+                  : null}
 
                 {role === 'int_surveyor' ||
                 role === 'int_auditor' ||

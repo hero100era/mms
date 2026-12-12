@@ -632,5 +632,91 @@ describe('ADR-0029 Phases 1–5: Unified Survey Request, Multi-Stream Jobs, Manu
       }),
     )
     assert.equal(acceptRes.status, 302)
+
+    let jobRow = await adminPool.query<{ id: string }>(
+      `select id from survey.job where survey_request_id = $1 and job_type = 'survey'`,
+      [mgrReqId],
+    )
+    let jobId = jobRow.rows[0]!.id
+
+    // Dual assign with jrSurv as Lead and srSurv as Designated Reviewer
+    let assignRes = await router.fetch(
+      postForm(routes.jobs.assign.href({ id: jobId }), mgrSession, {
+        row_version: '1',
+        lead_user_id: jrSurvId,
+        reviewer_user_id: srSurvId,
+        reason: 'Assign lead surveyor for participant test',
+      }),
+    )
+    assert.equal(assignRes.status, 302)
+
+    // Lead surveyor sees participant assignment form on ?section=participants
+    let leadPage = await router.fetch(
+      new Request(`http://localhost:3000${routes.surveys.detail.href({ id: jobId })}?section=participants`, {
+        headers: { Cookie: jrSurvSession.cookie },
+      }),
+    )
+    assert.equal(leadPage.status, 200)
+    let leadHtml = await leadPage.text()
+    assert.ok(leadHtml.includes(routes.jobs.participantSet.href({ id: jobId })), 'Lead surveyor sees participant assignment form')
+
+    // Non-lead surveyor (srSurv) does NOT see participant form and is denied POST /jobs/:id/participants (403)
+    let nonLeadPage = await router.fetch(
+      new Request(`http://localhost:3000${routes.surveys.detail.href({ id: jobId })}?section=participants`, {
+        headers: { Cookie: srSurvSession.cookie },
+      }),
+    )
+    assert.equal(nonLeadPage.status, 200)
+    let nonLeadHtml = await nonLeadPage.text()
+    assert.ok(!nonLeadHtml.includes(routes.jobs.participantSet.href({ id: jobId })), 'Non-lead surveyor does not see participant assignment form')
+
+    let nonLeadPost = await router.fetch(
+      postForm(routes.jobs.participantSet.href({ id: jobId }), srSurvSession, {
+        user_id: coordId,
+        participant_role: 'participant',
+        reason: 'Non-lead surveyor attempt',
+      }),
+    )
+    assert.equal(nonLeadPost.status, 403)
+
+    // Lead surveyor CAN assign a Survey Participant (co-surveyor)
+    let leadAddRes = await router.fetch(
+      postForm(routes.jobs.participantSet.href({ id: jobId }), jrSurvSession, {
+        user_id: coordId,
+        participant_role: 'participant',
+        reason: 'Lead surveyor adding co-participant',
+        return_to: `${routes.surveys.detail.href({ id: jobId })}?section=participants`,
+      }),
+    )
+    assert.equal(leadAddRes.status, 302)
+
+    let partCheck = await adminPool.query<{ is_trainee: boolean; is_monitor: boolean }>(
+      `select is_trainee, is_monitor from survey.job_participant where job_id = $1 and user_id = $2`,
+      [jobId, coordId],
+    )
+    assert.equal(partCheck.rows.length, 1)
+    assert.equal(partCheck.rows[0]!.is_trainee, false)
+    assert.equal(partCheck.rows[0]!.is_monitor, false)
+
+    // SoD guards still hold when Lead surveyor calls participantSet:
+    // 1) Reviewer cannot be participant
+    let revAsPart = await router.fetch(
+      postForm(routes.jobs.participantSet.href({ id: jobId }), jrSurvSession, {
+        user_id: srSurvId,
+        participant_role: 'participant',
+        reason: 'Reviewer overlap attempt',
+      }),
+    )
+    assert.equal(revAsPart.status, 403)
+
+    // 2) Lead cannot assign self as monitor
+    let selfMon = await router.fetch(
+      postForm(routes.jobs.participantSet.href({ id: jobId }), jrSurvSession, {
+        user_id: jrSurvId,
+        participant_role: 'monitor',
+        reason: 'Self monitoring attempt',
+      }),
+    )
+    assert.equal(selfMon.status, 403)
   })
 })

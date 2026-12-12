@@ -744,13 +744,54 @@ set search_path = ''
 as $$
 declare
   v_id uuid;
-  v_org_id uuid;
+  v_job survey.job;
+  v_sa fleet.survey_audit;
+  v_cat_name text;
+  v_catalog_id integer := p_survey_catalog_id;
+  v_desc text := nullif(btrim(p_description), '');
+  v_next_due date := p_next_due_date;
+  v_postponed date := p_postponement_date;
+  v_range_from date := p_range_from_date;
+  v_range_to date := p_range_to_date;
 begin
-  perform private.assert_not_break_glass('survey.report.prepare');
-  perform private.assert_authority('survey.report.prepare');
-  perform private.assert_report_editable(p_job_id);
-  select org_id into v_org_id from survey.job where id = p_job_id;
-  perform private.set_change_context('Update report survey line', v_org_id);
+  if private.active_role() = 'int_coordinator' then
+    perform private.assert_not_break_glass('survey.job.assign');
+    perform private.assert_authority('survey.job.assign');
+  else
+    perform private.assert_not_break_glass('survey.report.prepare');
+    perform private.assert_authority('survey.report.prepare');
+  end if;
+
+  perform private.assert_job_scope_editable(p_job_id);
+  select * into v_job from survey.job where id = p_job_id;
+  perform private.set_change_context('Update job survey scope line', v_job.org_id);
+
+  if p_survey_audit_id is not null then
+    select * into v_sa from fleet.survey_audit where id = p_survey_audit_id;
+    if not found then
+      raise exception 'survey_audit_not_found' using errcode = 'P0002';
+    end if;
+    if v_job.ship_id is not null and v_sa.ship_id is not null and v_sa.ship_id <> v_job.ship_id then
+      raise exception 'survey_audit_ship_mismatch' using errcode = '22023';
+    end if;
+    if p_survey_line_id is null and exists (
+      select 1 from survey.survey_line
+       where job_id = p_job_id
+         and survey_audit_id = p_survey_audit_id
+    ) then
+      raise exception 'duplicate_periodical_survey_line' using errcode = '23505';
+    end if;
+
+    v_catalog_id := coalesce(v_catalog_id, v_sa.survey_catalog_id);
+    v_desc := coalesce(v_desc, v_sa.description);
+    v_next_due := coalesce(v_next_due, v_sa.next_due_date);
+    v_postponed := coalesce(v_postponed, v_sa.postponement_date);
+    v_range_from := coalesce(v_range_from, v_sa.range_from_date);
+    v_range_to := coalesce(v_range_to, v_sa.range_to_date);
+  elsif v_catalog_id is not null and v_desc is null then
+    select name into v_cat_name from core.survey_audit_catalog where id = v_catalog_id;
+    v_desc := v_cat_name;
+  end if;
 
   if p_survey_line_id is null then
     insert into survey.survey_line (
@@ -758,21 +799,22 @@ begin
       next_due_date, postponement_date, range_from_date, range_to_date, credit_periodical,
       created_by, updated_by
     ) values (
-      p_job_id, p_survey_audit_id, p_survey_catalog_id, left(p_description, 120),
-      p_execution_status::core.survey_execution_status_enum,
-      p_next_due_date, p_postponement_date, p_range_from_date, p_range_to_date, coalesce(p_credit_periodical, true),
+      p_job_id, p_survey_audit_id, v_catalog_id, left(v_desc, 120),
+      coalesce(p_execution_status, 'scheduled')::core.survey_execution_status_enum,
+      v_next_due, v_postponed, v_range_from, v_range_to,
+      coalesce(p_credit_periodical, p_survey_audit_id is not null),
       private.uid(), private.uid()
     ) returning id into v_id;
   else
     update survey.survey_line
        set survey_audit_id = coalesce(p_survey_audit_id, survey_audit_id),
-           survey_catalog_id = coalesce(p_survey_catalog_id, survey_catalog_id),
-           description = coalesce(left(p_description, 120), description),
+           survey_catalog_id = coalesce(v_catalog_id, survey_catalog_id),
+           description = coalesce(left(v_desc, 120), description),
            execution_status = coalesce(p_execution_status::core.survey_execution_status_enum, execution_status),
-           next_due_date = p_next_due_date,
-           postponement_date = p_postponement_date,
-           range_from_date = p_range_from_date,
-           range_to_date = p_range_to_date,
+           next_due_date = v_next_due,
+           postponement_date = v_postponed,
+           range_from_date = v_range_from,
+           range_to_date = v_range_to,
            credit_periodical = coalesce(p_credit_periodical, credit_periodical),
            updated_by = private.uid()
      where id = p_survey_line_id
@@ -795,17 +837,23 @@ set search_path = ''
 as $$
 declare
   v_job_id uuid;
-  v_org_id uuid;
+  v_job survey.job;
 begin
-  perform private.assert_not_break_glass('survey.report.prepare');
-  perform private.assert_authority('survey.report.prepare');
+  if private.active_role() = 'int_coordinator' then
+    perform private.assert_not_break_glass('survey.job.assign');
+    perform private.assert_authority('survey.job.assign');
+  else
+    perform private.assert_not_break_glass('survey.report.prepare');
+    perform private.assert_authority('survey.report.prepare');
+  end if;
+
   select job_id into v_job_id from survey.survey_line where id = p_survey_line_id;
   if v_job_id is null then
     raise exception 'survey_line_not_found' using errcode = 'P0002';
   end if;
-  perform private.assert_report_editable(v_job_id);
-  select org_id into v_org_id from survey.job where id = v_job_id;
-  perform private.set_change_context('Remove draft report survey line', v_org_id);
+  perform private.assert_job_scope_editable(v_job_id);
+  select * into v_job from survey.job where id = v_job_id;
+  perform private.set_change_context('Remove job survey scope line', v_job.org_id);
   delete from survey.survey_line where id = p_survey_line_id;
   return p_survey_line_id;
 end;
@@ -2150,11 +2198,11 @@ grant execute on function api.job_survey_line_initialize(uuid, text) to
 
 revoke all on function api.job_report_survey_line_upsert(uuid, uuid, uuid, integer, text, text, date, date, date, date, boolean) from public;
 grant execute on function api.job_report_survey_line_upsert(uuid, uuid, uuid, integer, text, text, date, date, date, date, boolean) to
-  int_surveyor, int_auditor, int_manager;
+  int_surveyor, int_auditor, int_coordinator, int_manager;
 
 revoke all on function api.job_report_survey_line_remove(uuid) from public;
 grant execute on function api.job_report_survey_line_remove(uuid) to
-  int_surveyor, int_auditor, int_manager;
+  int_surveyor, int_auditor, int_coordinator, int_manager;
 
 revoke all on function api.job_report_checklist_entry_upsert(uuid, uuid, bigint, integer, uuid, text, jsonb) from public;
 grant execute on function api.job_report_checklist_entry_upsert(uuid, uuid, bigint, integer, uuid, text, jsonb) to

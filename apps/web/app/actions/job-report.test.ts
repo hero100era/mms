@@ -478,7 +478,8 @@ describe('ADR-0039 Survey Job Reporting Workflow, Workbench, Admin & Client Port
     )
     assert.equal(surveyRes.status, 200)
     let surveyHtml = await surveyRes.text()
-    assert.ok(surveyHtml.includes('Survey Job Workflow'))
+    assert.ok(!surveyHtml.includes('Survey Job Workflow'))
+    assert.ok(!surveyHtml.includes('aria-label="Job Key Details"'))
     assert.ok(surveyHtml.includes('Workspace Sections'))
     assert.ok(surveyHtml.includes('Public Hatch Coaming Wastage'))
 
@@ -543,5 +544,119 @@ describe('ADR-0039 Survey Job Reporting Workflow, Workbench, Admin & Client Port
     assert.ok(stmtHtml.includes('Public Hatch Coaming Wastage'))
     assert.ok(stmtHtml.includes('Annual Endorsement'))
     assert.ok(!stmtHtml.includes('Secret Internal Note'))
+  })
+
+  it('Survey Scope manages periodical (fleet.survey_audit) and non-periodical surveys on survey.survey_line before and during draft report', async () => {
+    // Seed a periodical survey_audit on the test vessel
+    let catRow = await adminPool.query<{ id: number }>(
+      `select id from core.survey_audit_catalog where item_kind = 'survey' and is_periodical = true order by id asc limit 1`,
+    )
+    let npCatRow = await adminPool.query<{ id: number }>(
+      `select id from core.survey_audit_catalog where item_kind = 'survey' and is_periodical = false order by id asc limit 1`,
+    )
+    let perCatId = catRow.rows[0]?.id ?? null
+    let npCatId = npCatRow.rows[0]?.id ?? null
+
+    let saInsert = await adminPool.query<{ id: string }>(
+      `insert into fleet.survey_audit (
+         ship_id, org_id, survey_catalog_id, description,
+         last_held_date, place_held, next_due_date, range_from_date, range_to_date,
+         schedule_status, is_active, created_by
+       ) values (
+         $1, $2, $3, 'Annual Hull Periodical Survey',
+         '2025-12-10', 'Singapore', '2026-12-10', '2026-09-10', '2027-03-10',
+         'D', true, $4
+       ) returning id`,
+      [shipId, orgId, perCatId, mgrSession.userId],
+    )
+    let saId = saInsert.rows[0]!.id
+
+    // Create a fresh draft survey job (no report opened yet)
+    let createRes = await router.fetch(
+      postForm(routes.jobs.create.href(), mgrSession, {
+        job_type: 'survey',
+        office_unit_id: shaUnitId,
+        ship_id: shipId,
+        org_id: orgId,
+        description: 'Scope Management Test Job',
+        reason: 'Test survey scope management',
+      }),
+    )
+    assert.equal(createRes.status, 302)
+    let scopeJobId = (createRes.headers.get('location') || '').split('/').pop()!
+
+    // 1. Add Periodical Survey from vessel schedule
+    let addPerRes = await router.fetch(
+      postForm(routes.jobs.scopeUpsert.href({ id: scopeJobId }), mgrSession, {
+        survey_audit_id: saId,
+        execution_status: 'scheduled',
+        credit_periodical: 'true',
+        return_to: `${routes.surveys.detail.href({ id: scopeJobId })}?section=scope`,
+      }),
+    )
+    assert.equal(addPerRes.status, 302)
+
+    // Duplicate periodical survey_audit_id on same job is rejected (409)
+    let dupPerRes = await router.fetch(
+      postForm(routes.jobs.scopeUpsert.href({ id: scopeJobId }), mgrSession, {
+        survey_audit_id: saId,
+        execution_status: 'scheduled',
+        credit_periodical: 'true',
+      }),
+    )
+    assert.equal(dupPerRes.status, 409)
+
+    // 2. Add Non-Periodical Survey from catalog + custom description
+    let addNpRes = await router.fetch(
+      postForm(routes.jobs.scopeUpsert.href({ id: scopeJobId }), mgrSession, {
+        ...(npCatId ? { survey_catalog_id: String(npCatId) } : {}),
+        description: 'Damage Survey — Port Bow Shell Plating',
+        execution_status: 'scheduled',
+        credit_periodical: 'false',
+        return_to: `${routes.surveys.detail.href({ id: scopeJobId })}?section=scope`,
+      }),
+    )
+    assert.equal(addNpRes.status, 302)
+
+    // 3. Render ?section=scope and verify both periodical and non-periodical lines appear
+    let scopePageRes = await router.fetch(
+      new Request(`http://localhost:3000${routes.surveys.detail.href({ id: scopeJobId })}?section=scope`, {
+        headers: { Cookie: mgrSession.cookie },
+      }),
+    )
+    assert.equal(scopePageRes.status, 200)
+    let scopeHtml = await scopePageRes.text()
+    assert.ok(scopeHtml.includes('Current Job Survey Scope'))
+    assert.ok(scopeHtml.includes('Annual Hull Periodical Survey'))
+    assert.ok(scopeHtml.includes('Damage Survey — Port Bow Shell Plating'))
+    assert.ok(scopeHtml.includes('In Scope'))
+    assert.ok(scopeHtml.includes('Add Non-Periodical / Occasional Survey'))
+
+    // 4. Remove the non-periodical survey line
+    let linesRes = await adminPool.query<{ id: string; survey_audit_id: string | null; credit_periodical: boolean }>(
+      `select id, survey_audit_id, credit_periodical from survey.survey_line where job_id = $1`,
+      [scopeJobId],
+    )
+    assert.equal(linesRes.rows.length, 2)
+    let npLine = linesRes.rows.find((r) => r.survey_audit_id === null)!
+    let perLine = linesRes.rows.find((r) => r.survey_audit_id === saId)!
+    assert.ok(npLine && perLine)
+    assert.equal(npLine.credit_periodical, false)
+    assert.equal(perLine.credit_periodical, true)
+
+    let remRes = await router.fetch(
+      postForm(routes.jobs.scopeRemove.href({ id: scopeJobId }), mgrSession, {
+        survey_line_id: npLine.id,
+        return_to: `${routes.surveys.detail.href({ id: scopeJobId })}?section=scope`,
+      }),
+    )
+    assert.equal(remRes.status, 302)
+
+    let afterRem = await adminPool.query<{ id: string }>(
+      `select id from survey.survey_line where job_id = $1`,
+      [scopeJobId],
+    )
+    assert.equal(afterRem.rows.length, 1)
+    assert.equal(afterRem.rows[0]!.id, perLine.id)
   })
 })

@@ -353,6 +353,8 @@ export const routes = route({
     review: post('/jobs/:id/review'),
     attendance: post('/jobs/:id/attendance'),
     billing: post('/jobs/:id/billing'),
+    scopeUpsert: post('/jobs/:id/scope/upsert'),
+    scopeRemove: post('/jobs/:id/scope/remove'),
     findingPostpone: post('/jobs/findings/:id/postpone'),
     findingClose: post('/jobs/findings/:id/close'),
   },

@@ -95,6 +95,7 @@ export async function renderUnifiedJobDetail(
     reportDetail,
     shipRows,
     shipCertificates,
+    shipSurveyAudits,
     openShipFindings,
     latestJobs,
     continuousSurveyItems,
@@ -119,6 +120,15 @@ export async function renderUnifiedJobDetail(
             ship_id: `eq.${shipId}`,
             is_active: 'eq.true',
             order: 'expiry_date.asc',
+          })
+          .catch(() => [])
+      : Promise.resolve([]),
+    shipId
+      ? client
+          .select('ship_survey_audits', {
+            ship_id: `eq.${shipId}`,
+            is_active: 'eq.true',
+            order: 'next_due_date.asc',
           })
           .catch(() => [])
       : Promise.resolve([]),
@@ -154,14 +164,20 @@ export async function renderUnifiedJobDetail(
   ])
 
   let needsReportCatalogs = Boolean(reportDetail && auth.kind === 'internal')
-  let [amendmentReasons, surveyCatalog, certificateTypes, reportTemplates] = needsReportCatalogs
-    ? await Promise.all([
-        client.select('report_amendment_reasons', { is_active: 'eq.true', order: 'code.asc' }).catch(() => []),
-        client.select('survey_audit_catalog', { order: 'code.asc' }).catch(() => []),
-        client.select('certificate_types', { order: 'code.asc' }).catch(() => []),
-        client.select('report_templates', { is_active: 'eq.true', order: 'code.asc' }).catch(() => []),
-      ])
-    : [[], [], [], []]
+  let [surveyCatalog, amendmentReasons, certificateTypes, reportTemplates] = await Promise.all([
+    auth.kind === 'internal'
+      ? client.select('survey_audit_catalog', { order: 'name.asc,code.asc' }).catch(() => [])
+      : Promise.resolve([]),
+    needsReportCatalogs
+      ? client.select('report_amendment_reasons', { is_active: 'eq.true', order: 'code.asc' }).catch(() => [])
+      : Promise.resolve([]),
+    needsReportCatalogs
+      ? client.select('certificate_types', { order: 'code.asc' }).catch(() => [])
+      : Promise.resolve([]),
+    needsReportCatalogs
+      ? client.select('report_templates', { is_active: 'eq.true', order: 'code.asc' }).catch(() => [])
+      : Promise.resolve([]),
+  ])
 
   // If user requested a report-only section when no report is open, fall back to job_info
   if (!reportDetail && REPORT_ONLY_SECTIONS.has(activeSection)) {
@@ -180,6 +196,7 @@ export async function renderUnifiedJobDetail(
       selectedNodeFilter={selectedNodeFilter}
       shipDetail={shipRows?.[0] ?? null}
       shipCertificates={shipCertificates || []}
+      shipSurveyAudits={shipSurveyAudits || []}
       openShipFindings={openShipFindings || []}
       latestJobs={latestJobs || []}
       continuousSurveyItems={continuousSurveyItems || []}
