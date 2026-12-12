@@ -9,6 +9,7 @@ import type {
   ShipBreakdownSurveyItemRow,
   ShipRow,
   SpaceTypeRow,
+  EquipmentTypeRow,
 } from '@mms/pgrst-client'
 
 export interface BreakdownTreeNode {
@@ -160,6 +161,7 @@ export interface ShipBreakdownPageProps {
   upgradeDiff: BreakdownTemplateDiff | null
   nodeKinds: BreakdownNodeKindRow[]
   spaceTypes: SpaceTypeRow[]
+  equipmentTypes?: EquipmentTypeRow[]
   changeReasons: BreakdownChangeReasonRow[]
   message?: string
   error?: string

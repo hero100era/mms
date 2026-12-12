@@ -429,11 +429,11 @@ begin
 
         insert into fleet.ship_breakdown_node (
           ship_breakdown_id, ship_id, parent_node_id, template_node_id,
-          node_kind, space_type, code, instance_no, name, description,
+          node_kind, space_type, equipment_type, code, instance_no, name, description,
           sort_order, status, installed_date, is_from_template
         ) values (
           v_bd_id, p_ship_id, v_parent_ship_id, v_node.id,
-          v_node.node_kind, v_node.space_type, left(v_code, 50),
+          v_node.node_kind, v_node.space_type, v_node.equipment_type, left(v_code, 50),
           case when v_qty > 1 then v_i else null end,
           left(v_name, 200), v_node.description,
           v_node.sort_order * 100 + v_i, 'active', v_base_date, true
@@ -525,13 +525,13 @@ begin
   loop
     insert into fleet.ship_breakdown_node (
       ship_breakdown_id, ship_id, parent_node_id, template_node_id,
-      node_kind, space_type, code, instance_no, name, description,
+      node_kind, space_type, equipment_type, code, instance_no, name, description,
       sort_order, status, installed_date, is_from_template
     ) values (
       v_new_bd_id, p_target_ship_id,
       case when v_node.parent_node_id is null then null else (v_map ->> v_node.parent_node_id::text)::uuid end,
       v_node.template_node_id,
-      v_node.node_kind, v_node.space_type, v_node.code, v_node.instance_no,
+      v_node.node_kind, v_node.space_type, v_node.equipment_type, v_node.code, v_node.instance_no,
       v_node.name, v_node.description, v_node.sort_order, 'active',
       v_base_date, v_node.is_from_template
     )
@@ -599,6 +599,7 @@ begin
     'name', tn.name,
     'nodeKind', tn.node_kind,
     'spaceType', tn.space_type,
+    'equipmentType', tn.equipment_type,
     'parentCode', ptn.code,
     'isMandatory', tn.is_mandatory
   ) order by tn.level, tn.sort_order), '[]'::jsonb)

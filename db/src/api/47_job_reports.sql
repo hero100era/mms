@@ -762,13 +762,17 @@ begin
 
     v_has_nodes := false;
 
-    if v_item.breakdown_template_node_id is not null and v_job.ship_id is not null then
+    if (
+      v_item.target_space_type is not null
+      or v_item.target_equipment_type is not null
+    ) and v_job.ship_id is not null then
       for v_node in
         select sbn.id
           from fleet.ship_breakdown_node sbn
          where sbn.ship_id = v_job.ship_id
-           and sbn.template_node_id = v_item.breakdown_template_node_id
            and sbn.status = 'active'
+           and (v_item.target_space_type is null or sbn.space_type = v_item.target_space_type)
+           and (v_item.target_equipment_type is null or sbn.equipment_type = v_item.target_equipment_type)
          order by sbn.sort_order, sbn.code
       loop
         v_has_nodes := true;
@@ -2561,7 +2565,7 @@ begin
   if private.active_role() = 'ext_user' then
     raise exception 'insufficient_privilege' using errcode = '42501';
   end if;
-  select * into v_tpl from core.report_template where code = p_code;
+  select * into v_tpl from core.report_template where code = upper(btrim(p_code));
   if not found then
     return null;
   end if;
@@ -2607,6 +2611,17 @@ begin
       'description', cs.description,
       'sortOrder', cs.sort_order,
       'isActive', cs.is_active,
+      'conditions', coalesce((
+        select jsonb_agg(jsonb_build_object(
+          'id', csc.id,
+          'conditionType', csc.condition_type,
+          'conditionOperator', csc.condition_operator,
+          'conditionValue', csc.condition_value,
+          'conditionGroup', csc.condition_group
+        ) order by csc.condition_group, csc.id)
+        from core.checklist_section_condition csc
+        where csc.section_id = cs.id
+      ), '[]'::jsonb),
       'items', coalesce((
         select jsonb_agg(jsonb_build_object(
           'id', ci.id,
@@ -2614,7 +2629,8 @@ begin
           'itemNumber', ci.item_number,
           'content', ci.content,
           'description', ci.description,
-          'breakdownTemplateNodeId', ci.breakdown_template_node_id,
+          'targetSpaceType', ci.target_space_type,
+          'targetEquipmentType', ci.target_equipment_type,
           'requiredNotationId', ci.required_notation_id,
           'regReference', ci.reg_reference,
           'isMandatory', ci.is_mandatory,
@@ -2852,6 +2868,15 @@ begin
       v_new_ver_id, v_sec.code, v_sec.section_number, v_sec.title, v_sec.description, v_sec.sort_order, v_sec.is_active
     ) returning id into v_new_sec_id;
 
+    insert into core.checklist_section_condition (
+      section_id, condition_type, condition_operator, condition_value, condition_group
+    )
+    select
+      v_new_sec_id, condition_type, condition_operator, condition_value, condition_group
+    from core.checklist_section_condition
+    where section_id = v_sec.id
+    order by condition_group, id;
+
     for v_item in
       select * from core.checklist_item
        where section_id = v_sec.id
@@ -2859,11 +2884,11 @@ begin
     loop
       insert into core.checklist_item (
         section_id, code, item_number, content, description,
-        breakdown_template_node_id, required_notation_id, reg_reference,
+        target_space_type, target_equipment_type, required_notation_id, reg_reference,
         is_mandatory, completion_stage, sort_order, is_active
       ) values (
         v_new_sec_id, v_item.code, v_item.item_number, v_item.content, v_item.description,
-        v_item.breakdown_template_node_id, v_item.required_notation_id, v_item.reg_reference,
+        v_item.target_space_type, v_item.target_equipment_type, v_item.required_notation_id, v_item.reg_reference,
         v_item.is_mandatory, v_item.completion_stage, v_item.sort_order, v_item.is_active
       ) returning id into v_new_item_id;
 
@@ -3062,9 +3087,25 @@ begin
     else
       select id into v_ver_id
         from core.checklist_template_version
-       where report_template_code = p_report_template_code
+       where report_template_code = upper(btrim(p_report_template_code))
          and status = 'draft'
        limit 1;
+      if v_ver_id is null
+         and not exists (
+           select 1 from core.checklist_template_version
+            where report_template_code = upper(btrim(p_report_template_code))
+         )
+         and exists (
+           select 1 from core.report_template
+            where code = upper(btrim(p_report_template_code))
+              and status = 'draft'
+         ) then
+        insert into core.checklist_template_version (
+          report_template_code, version_number, status, change_summary, created_by
+        ) values (
+          upper(btrim(p_report_template_code)), 1, 'draft', 'Initial draft', private.uid()
+        ) returning id into v_ver_id;
+      end if;
     end if;
     if v_ver_id is null then
       raise exception 'draft_template_version_required: clone published version to draft before editing'
@@ -3119,13 +3160,14 @@ create function api.checklist_item_upsert(
   p_content text,
   p_code text default null,
   p_description text default null,
-  p_breakdown_template_node_id integer default null,
   p_required_notation_id integer default null,
   p_reg_reference text default null,
   p_is_mandatory boolean default true,
   p_sort_order integer default 0,
   p_item_id integer default null,
-  p_completion_stage text default 'before_approval'
+  p_completion_stage text default 'before_approval',
+  p_target_space_type text default null,
+  p_target_equipment_type text default null
 )
 returns integer
 language plpgsql
@@ -3142,10 +3184,12 @@ begin
   if p_item_id is null then
     insert into core.checklist_item (
       section_id, code, item_number, content, description,
-      breakdown_template_node_id, required_notation_id, reg_reference, is_mandatory, completion_stage, sort_order
+      target_space_type, target_equipment_type,
+      required_notation_id, reg_reference, is_mandatory, completion_stage, sort_order
     ) values (
       p_section_id, nullif(btrim(p_code), ''), p_item_number, left(p_content, 1000), p_description,
-      p_breakdown_template_node_id, p_required_notation_id, p_reg_reference, coalesce(p_is_mandatory, true), coalesce(nullif(btrim(p_completion_stage), ''), 'before_approval'), coalesce(p_sort_order, 0)
+      nullif(btrim(p_target_space_type), ''), nullif(btrim(p_target_equipment_type), ''),
+      p_required_notation_id, p_reg_reference, coalesce(p_is_mandatory, true), coalesce(nullif(btrim(p_completion_stage), ''), 'before_approval'), coalesce(p_sort_order, 0)
     ) returning id into v_id;
   else
     update core.checklist_item
@@ -3153,7 +3197,8 @@ begin
            item_number = p_item_number,
            content = left(p_content, 1000),
            description = p_description,
-           breakdown_template_node_id = p_breakdown_template_node_id,
+           target_space_type = nullif(btrim(p_target_space_type), ''),
+           target_equipment_type = nullif(btrim(p_target_equipment_type), ''),
            required_notation_id = p_required_notation_id,
            reg_reference = p_reg_reference,
            is_mandatory = coalesce(p_is_mandatory, true),
@@ -3306,6 +3351,61 @@ begin
   perform private.assert_authority('core.report_template.manage');
   perform private.set_change_context('Delete checklist item applicability condition', null);
   delete from core.checklist_item_condition where id = p_condition_id;
+  return p_condition_id;
+end;
+$$;
+
+create function api.checklist_section_condition_upsert(
+  p_section_id integer,
+  p_condition_type text,
+  p_condition_value text,
+  p_condition_operator text default 'eq',
+  p_condition_group integer default 1,
+  p_condition_id integer default null
+)
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_id integer;
+begin
+  perform private.assert_not_break_glass('core.report_template.manage');
+  perform private.assert_authority('core.report_template.manage');
+  perform private.set_change_context('Upsert checklist section applicability condition', null);
+
+  if p_condition_id is null then
+    insert into core.checklist_section_condition (
+      section_id, condition_type, condition_operator, condition_value, condition_group
+    ) values (
+      p_section_id, btrim(p_condition_type), coalesce(nullif(btrim(p_condition_operator), ''), 'eq'),
+      btrim(p_condition_value), coalesce(p_condition_group, 1)
+    ) returning id into v_id;
+  else
+    update core.checklist_section_condition
+       set condition_type = btrim(p_condition_type),
+           condition_operator = coalesce(nullif(btrim(p_condition_operator), ''), 'eq'),
+           condition_value = btrim(p_condition_value),
+           condition_group = coalesce(p_condition_group, condition_group)
+     where id = p_condition_id
+     returning id into v_id;
+  end if;
+  return v_id;
+end;
+$$;
+
+create function api.checklist_section_condition_delete(p_condition_id integer)
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  perform private.assert_not_break_glass('core.report_template.manage');
+  perform private.assert_authority('core.report_template.manage');
+  perform private.set_change_context('Delete checklist section applicability condition', null);
+  delete from core.checklist_section_condition where id = p_condition_id;
   return p_condition_id;
 end;
 $$;
@@ -3490,8 +3590,8 @@ revoke all on function api.checklist_section_delete(integer) from public;
 grant execute on function api.checklist_section_delete(integer) to
   int_manager, int_compliance, int_sysadmin;
 
-revoke all on function api.checklist_item_upsert(integer, integer, text, text, text, integer, integer, text, boolean, integer, integer, text) from public;
-grant execute on function api.checklist_item_upsert(integer, integer, text, text, text, integer, integer, text, boolean, integer, integer, text) to
+revoke all on function api.checklist_item_upsert(integer, integer, text, text, text, integer, text, boolean, integer, integer, text, text, text) from public;
+grant execute on function api.checklist_item_upsert(integer, integer, text, text, text, integer, text, boolean, integer, integer, text, text, text) to
   int_manager, int_compliance, int_sysadmin;
 
 revoke all on function api.checklist_item_delete(integer) from public;
@@ -3561,6 +3661,14 @@ grant execute on function api.checklist_item_condition_upsert(integer, text, tex
 
 revoke all on function api.checklist_item_condition_delete(integer) from public;
 grant execute on function api.checklist_item_condition_delete(integer) to
+  int_manager, int_compliance, int_sysadmin;
+
+revoke all on function api.checklist_section_condition_upsert(integer, text, text, text, integer, integer) from public;
+grant execute on function api.checklist_section_condition_upsert(integer, text, text, text, integer, integer) to
+  int_manager, int_compliance, int_sysadmin;
+
+revoke all on function api.checklist_section_condition_delete(integer) from public;
+grant execute on function api.checklist_section_condition_delete(integer) to
   int_manager, int_compliance, int_sysadmin;
 
 revoke all on function api.job_checklist_post_approval_update(bigint, text, text, text, integer) from public;

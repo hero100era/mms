@@ -297,6 +297,7 @@ select
   sbn.template_node_id,
   sbn.node_kind,
   sbn.space_type,
+  sbn.equipment_type,
   sbn.code,
   sbn.instance_no,
   sbn.name,

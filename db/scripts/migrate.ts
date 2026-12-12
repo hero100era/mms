@@ -381,4 +381,5 @@ if (process.env.SKIP_SEEDS !== '1' && fs.existsSync(seedDir)) {
   }
 }
 
+psql(databaseUrl, ['-c', "NOTIFY pgrst, 'reload schema';"], { allowFailure: true })
 console.log(count === 0 ? 'no pending migrations' : `applied ${count} migration(s)`)

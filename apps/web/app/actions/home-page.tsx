@@ -106,7 +106,7 @@ const ROLE_NAV: Record<string, NavItem[]> = {
     { href: routes.session.profile.href(), label: 'Profile', description: 'Sign-in methods and sessions' },
   ],
   int_manager: [
-    { href: routes.admin.reportTemplates.index.href(), label: 'Report templates & workflows', description: 'Configure workflow policies and checklist templates' },
+    { href: routes.admin.checklistTemplates.index.href(), label: 'Checklist templates & workflows', description: 'Configure checklist templates, versions, and workflow policies' },
     { href: routes.admin.orgUnits.index.href(), label: 'Organization units', description: 'Manage regional org units and stations' },
     { href: routes.orgChart.index.href(), label: 'Org chart', description: 'Internal staff reporting lines and unit directory' },
     { href: routes.ships.index.href(), label: 'Fleet vessels', description: 'Vessel register and particulars' },
@@ -169,6 +169,7 @@ const ROLE_NAV: Record<string, NavItem[]> = {
     { href: routes.session.profile.href(), label: 'Profile', description: 'Sign-in methods and sessions' },
   ],
   int_compliance: [
+    { href: routes.admin.checklistTemplates.index.href(), label: 'Checklist templates & workflows', description: 'Configure checklist templates, versions, and workflow policies' },
     { href: routes.orgChart.index.href(), label: 'Org chart', description: 'Internal staff reporting lines and unit directory' },
     { href: routes.admin.qualifications.index.href(), label: 'Qualifications admin', description: 'Grant, suspend, reinstate, and revoke RO Code qualifications' },
     { href: routes.training.index.href(), label: 'Qualifications & training', description: 'Active qualifications and theoretical/refresher training records' },
@@ -180,7 +181,7 @@ const ROLE_NAV: Record<string, NavItem[]> = {
     { href: routes.session.profile.href(), label: 'Profile', description: 'Sign-in methods and sessions' },
   ],
   int_sysadmin: [
-    { href: routes.admin.reportTemplates.index.href(), label: 'Report templates & workflows', description: 'Configure workflow policies and checklist templates' },
+    { href: routes.admin.checklistTemplates.index.href(), label: 'Checklist templates & workflows', description: 'Configure checklist templates, versions, and workflow policies' },
     { href: routes.admin.orgUnits.index.href(), label: 'Organization units', description: 'Manage org-unit hierarchy, coverage and routing rules' },
     { href: routes.orgChart.index.href(), label: 'Org chart', description: 'Internal staff reporting lines and unit directory' },
     { href: routes.admin.assignments.href(), label: 'Role assignments', description: 'Grant and revoke capability roles' },

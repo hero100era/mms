@@ -279,6 +279,7 @@ export interface ApiRpcs {
       p_node_kind?: string | null
       p_space_type?: string | null
       p_include_removed?: boolean
+      p_equipment_type?: string | null
     }
     result: unknown
   }
@@ -352,6 +353,7 @@ export interface ApiRpcs {
       p_node_id?: number | null
       p_description?: string | null
       p_space_type?: string | null
+      p_equipment_type?: string | null
       p_instance_code_pattern?: string | null
       p_class_notation_id?: number | null
       p_sort_order?: number
@@ -428,6 +430,7 @@ export interface ApiRpcs {
       p_node_kind?: string
       p_parent_node_id?: string | null
       p_space_type?: string | null
+      p_equipment_type?: string | null
       p_description?: string | null
       p_installed_date?: string | null
       p_sort_order?: number
@@ -446,6 +449,7 @@ export interface ApiRpcs {
       p_description?: string | null
       p_node_kind?: string | null
       p_space_type?: string | null
+      p_equipment_type?: string | null
       p_installed_date?: string | null
       p_sort_order?: number | null
       p_expected_row_version?: number | null
@@ -2045,13 +2049,14 @@ export interface ApiRpcs {
       p_content: string
       p_code?: string | null
       p_description?: string | null
-      p_breakdown_template_node_id?: number | null
       p_required_notation_id?: number | null
       p_reg_reference?: string | null
       p_is_mandatory?: boolean
       p_sort_order?: number
       p_item_id?: number | null
       p_completion_stage?: string | null
+      p_target_space_type?: string | null
+      p_target_equipment_type?: string | null
     }
     result: number
   }
@@ -2092,6 +2097,21 @@ export interface ApiRpcs {
     result: number
   }
   checklist_item_condition_delete: {
+    args: { p_condition_id: number }
+    result: number
+  }
+  checklist_section_condition_upsert: {
+    args: {
+      p_section_id: number
+      p_condition_type: string
+      p_condition_value: string
+      p_condition_operator?: string | null
+      p_condition_group?: number | null
+      p_condition_id?: number | null
+    }
+    result: number
+  }
+  checklist_section_condition_delete: {
     args: { p_condition_id: number }
     result: number
   }

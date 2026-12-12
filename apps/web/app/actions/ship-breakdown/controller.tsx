@@ -76,6 +76,7 @@ export default createController(routes.shipBreakdown, {
         publishedTemplates,
         nodeKinds,
         spaceTypes,
+        equipmentTypes,
         changeReasons,
         recentEvents,
         rootNodesRaw,
@@ -87,6 +88,7 @@ export default createController(routes.shipBreakdown, {
         client.select('breakdown_templates', { status: 'eq.published', is_active: 'eq.true', order: 'code.asc,version.desc' }).catch(() => []),
         client.select('breakdown_node_kinds', { order: 'sort_order.asc' }).catch(() => []),
         client.select('space_types', { order: 'sort_order.asc' }).catch(() => []),
+        client.select('equipment_types', { order: 'sort_order.asc' }).catch(() => []),
         client.select('breakdown_change_reasons', { order: 'sort_order.asc' }).catch(() => []),
         client.select('ship_breakdown_public_events', { ship_id: `eq.${shipId}`, order: 'recorded_at.desc', limit: '50' }).catch(() => []),
         client.rpc('ship_breakdown_tree', { p_ship_id: shipId, p_parent_node_id: null, p_include_removed: includeRemoved }).catch(() => []),
@@ -144,6 +146,7 @@ export default createController(routes.shipBreakdown, {
           upgradeDiff={(upgradeDiffRaw ?? null) as BreakdownTemplateDiff | null}
           nodeKinds={nodeKinds}
           spaceTypes={spaceTypes}
+          equipmentTypes={equipmentTypes}
           changeReasons={changeReasons}
           message={message}
           error={error}
@@ -282,6 +285,7 @@ export default createController(routes.shipBreakdown, {
           p_node_kind: optionalText(form, 'node_kind') ?? 'equipment',
           p_parent_node_id: optionalText(form, 'parent_node_id'),
           p_space_type: optionalText(form, 'space_type'),
+          p_equipment_type: optionalText(form, 'equipment_type'),
           p_description: optionalText(form, 'description'),
           p_installed_date: optionalText(form, 'installed_date'),
           p_reason_code: optionalText(form, 'reason_code') ?? 'retrofit_addition',
@@ -315,6 +319,7 @@ export default createController(routes.shipBreakdown, {
           p_description: optionalText(form, 'description'),
           p_node_kind: optionalText(form, 'node_kind'),
           p_space_type: optionalText(form, 'space_type'),
+          p_equipment_type: optionalText(form, 'equipment_type'),
           p_installed_date: optionalText(form, 'installed_date'),
           p_expected_row_version: parseIntOrNull(form.get('expected_row_version')),
           p_reason_code: optionalText(form, 'reason_code') ?? 'data_correction',

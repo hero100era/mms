@@ -684,6 +684,15 @@ create table core.space_type (
   is_active boolean not null default true
 );
 
+create table core.equipment_type (
+  code varchar(30) primary key,
+  label varchar(100) not null,
+  category varchar(30) not null default 'machinery',
+  cms_eligible boolean not null default false,
+  sort_order integer not null default 0,
+  is_active boolean not null default true
+);
+
 create table core.breakdown_change_reason (
   code varchar(40) primary key,
   label varchar(120) not null,
@@ -729,6 +738,7 @@ create table core.breakdown_template_node (
   category varchar(100),
   node_kind varchar(30) not null default 'system' references core.breakdown_node_kind (code),
   space_type varchar(30) references core.space_type (code),
+  equipment_type varchar(30) references core.equipment_type (code),
   instance_code_pattern varchar(50),
   class_notation_id integer,
   level integer not null default 0,
@@ -794,6 +804,39 @@ create table core.checklist_section (
 );
 create index checklist_section_ver_ix on core.checklist_section (template_version_id);
 
+-- ADR-0040: Section-level ship-particular applicability conditions (inherited by all items in section).
+-- Rows sharing condition_group are ANDed; distinct groups are ORed.
+create table core.checklist_section_condition (
+  id integer generated always as identity primary key,
+  section_id integer not null references core.checklist_section (id) on delete cascade,
+  condition_type varchar(40) not null,
+  condition_operator varchar(10) not null default 'eq',
+  condition_value text not null,
+  condition_group integer not null default 1,
+  created_at timestamptz not null default current_timestamp,
+  constraint checklist_section_condition_type_ck check (
+    condition_type in (
+      'vessel_type_iacs',
+      'vessel_type_mms',
+      'gt_gte',
+      'gt_lt',
+      'length_gte',
+      'length_lt',
+      'keel_laid_on_or_after',
+      'keel_laid_before',
+      'flag_code',
+      'notation_code',
+      'space_type',
+      'equipment_type'
+    )
+  ),
+  constraint checklist_section_condition_op_ck check (
+    condition_operator in ('eq', 'neq', 'in', 'not_in')
+  ),
+  constraint checklist_section_condition_group_ck check (condition_group >= 1)
+);
+create index checklist_section_condition_sec_ix on core.checklist_section_condition (section_id);
+
 create table core.checklist_item (
   id integer generated always as identity primary key,
   code varchar(100),
@@ -801,7 +844,8 @@ create table core.checklist_item (
   section_id integer not null references core.checklist_section (id) on delete cascade,
   content varchar(1000) not null,
   description text,
-  breakdown_template_node_id integer references core.breakdown_template_node (id) on delete set null,
+  target_space_type varchar(30) references core.space_type (code) on delete set null,
+  target_equipment_type varchar(30) references core.equipment_type (code) on delete set null,
   required_notation_id integer,
   reg_reference text,
   referenced_item_id integer references core.checklist_item (id) on delete set null,
@@ -858,7 +902,8 @@ create table core.checklist_item_condition (
       'keel_laid_before',
       'flag_code',
       'notation_code',
-      'space_type'
+      'space_type',
+      'equipment_type'
     )
   ),
   constraint checklist_item_condition_op_ck check (
@@ -1083,7 +1128,8 @@ create index breakdown_template_node_template_ix on core.breakdown_template_node
 create index breakdown_template_node_parent_ix on core.breakdown_template_node (template_id, parent_node_id);
 create index breakdown_template_node_part_node_ix on core.breakdown_template_node_particular (template_node_id);
 create index checklist_item_section_id_ix on core.checklist_item (section_id);
-create index checklist_item_tnode_id_ix on core.checklist_item (breakdown_template_node_id);
+create index checklist_item_space_type_ix on core.checklist_item (target_space_type) where target_space_type is not null;
+create index checklist_item_equipment_type_ix on core.checklist_item (target_equipment_type) where target_equipment_type is not null;
 create index checklist_item_ref_item_id_ix on core.checklist_item (referenced_item_id);
 create index checklist_item_part_item_id_ix on core.checklist_item_particular (checklist_item_id);
 create index flag_cert_auth_flag_code_ix on core.flag_cert_authorization (flag_code);
@@ -1197,6 +1243,7 @@ alter table core.report_template enable row level security;
 alter table core.checklist_result enable row level security;
 alter table core.breakdown_node_kind enable row level security;
 alter table core.space_type enable row level security;
+alter table core.equipment_type enable row level security;
 alter table core.breakdown_change_reason enable row level security;
 alter table core.breakdown_template enable row level security;
 alter table core.breakdown_template_ship_type enable row level security;
@@ -1207,6 +1254,7 @@ alter table core.checklist_section enable row level security;
 alter table core.checklist_item enable row level security;
 alter table core.checklist_template_version enable row level security;
 alter table core.checklist_item_particular enable row level security;
+alter table core.checklist_section_condition enable row level security;
 alter table core.checklist_item_condition enable row level security;
 alter table core.flag_cert_authorization enable row level security;
 alter table core.flag_survey_authorization enable row level security;
@@ -1321,6 +1369,10 @@ create policy space_type_read on core.space_type
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
                 int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
+create policy equipment_type_read on core.equipment_type
+  for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (true);
 create policy breakdown_change_reason_read on core.breakdown_change_reason
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
                 int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
@@ -1358,6 +1410,10 @@ create policy checklist_item_particular_read on core.checklist_item_particular
                 int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 create policy checklist_template_version_read on core.checklist_template_version
+  for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (true);
+create policy checklist_section_condition_read on core.checklist_section_condition
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
                 int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
@@ -1442,6 +1498,7 @@ grant select on
   core.checklist_result,
   core.breakdown_node_kind,
   core.space_type,
+  core.equipment_type,
   core.breakdown_change_reason,
   core.breakdown_template,
   core.breakdown_template_ship_type,
@@ -1452,6 +1509,7 @@ grant select on
   core.checklist_item,
   core.checklist_template_version,
   core.checklist_item_particular,
+  core.checklist_section_condition,
   core.checklist_item_condition,
   core.flag_cert_authorization,
   core.flag_survey_authorization,
@@ -1521,6 +1579,10 @@ create trigger checklist_item_particular_audit_capture
   after insert or update or delete on core.checklist_item_particular
   for each row execute function private.audit_capture();
 
+create trigger checklist_section_condition_audit_capture
+  after insert or update or delete on core.checklist_section_condition
+  for each row execute function private.audit_capture();
+
 create trigger checklist_item_condition_audit_capture
   after insert or update or delete on core.checklist_item_condition
   for each row execute function private.audit_capture();
@@ -1535,6 +1597,10 @@ create trigger checklist_item_immutable_tr
 
 create trigger checklist_item_particular_immutable_tr
   before insert or update or delete on core.checklist_item_particular
+  for each row execute function private.assert_template_version_draft();
+
+create trigger checklist_section_condition_immutable_tr
+  before insert or update or delete on core.checklist_section_condition
   for each row execute function private.assert_template_version_draft();
 
 create trigger checklist_item_condition_immutable_tr

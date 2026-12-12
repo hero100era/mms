@@ -8,6 +8,7 @@ import type {
   BreakdownTemplateRow,
   ClassNotationCatalogRow,
   SpaceTypeRow,
+  EquipmentTypeRow,
   SurveyAuditCatalogRow,
   VesselTypeRow,
 } from '@mms/pgrst-client'
@@ -50,6 +51,7 @@ export interface BreakdownTemplatesAdminProps {
   surveyItems: BreakdownTemplateNodeSurveyItemRow[]
   nodeKinds: BreakdownNodeKindRow[]
   spaceTypes: SpaceTypeRow[]
+  equipmentTypes?: EquipmentTypeRow[]
   vesselTypesMms: VesselTypeRow[]
   surveyCatalog: SurveyAuditCatalogRow[]
   notations: ClassNotationCatalogRow[]
@@ -140,6 +142,7 @@ export function BreakdownTemplatesAdminPage(handle: Handle<BreakdownTemplatesAdm
       surveyItems,
       nodeKinds,
       spaceTypes,
+      equipmentTypes = [],
       vesselTypesMms,
       surveyCatalog,
       notations,
@@ -420,6 +423,13 @@ export function BreakdownTemplatesAdminPage(handle: Handle<BreakdownTemplatesAdm
                               <option key={st.code} value={st.code}>{st.label}</option>
                             ))}
                           </select>
+                          <label for="n_equip" mix={labelStyle}>Equipment Type</label>
+                          <select id="n_equip" name="equipment_type" mix={inputStyle}>
+                            <option value="">— None —</option>
+                            {equipmentTypes.map((et) => (
+                              <option key={et.code} value={et.code}>{et.label}</option>
+                            ))}
+                          </select>
                           <label for="n_pattern" mix={labelStyle}>Instance Pattern</label>
                           <input id="n_pattern" name="instance_code_pattern" placeholder="CH-{n}" mix={inputStyle} />
                           <label for="n_qty" mix={labelStyle}>Default Qty</label>
@@ -456,6 +466,7 @@ export function BreakdownTemplatesAdminPage(handle: Handle<BreakdownTemplatesAdm
                             <p mix={mutedTextStyle}>
                               {selectedNode.node_kind_label}
                               {selectedNode.space_type_label ? ` · ${selectedNode.space_type_label}` : ''}
+                              {selectedNode.equipment_type_label ? ` · ${selectedNode.equipment_type_label}` : ''}
                               {selectedNode.is_instantiable
                                 ? ` · Expandable ×${selectedNode.default_quantity} (${selectedNode.instance_code_pattern || `${selectedNode.code}-{n}`})`
                                 : ' · Single instance'}

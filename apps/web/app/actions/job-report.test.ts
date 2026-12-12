@@ -235,7 +235,7 @@ describe('ADR-0039 Survey Job Reporting Workflow, Workbench, Admin & Client Port
 
   it('Admin can view report templates page and create/delete an unreferenced workflow type', async () => {
     let pageRes = await router.fetch(
-      new Request(`http://localhost:3000${routes.admin.reportTemplates.index.href()}`, {
+      new Request(`http://localhost:3000${routes.admin.checklistTemplates.index.href()}`, {
         headers: { Cookie: mgrSession.cookie },
       }),
     )
@@ -244,7 +244,7 @@ describe('ADR-0039 Survey Job Reporting Workflow, Workbench, Admin & Client Port
     assert.ok(html.includes('CLS-AS-01'))
 
     let createRes = await router.fetch(
-      postForm(routes.admin.reportTemplates.workflowUpsert.href(), mgrSession, {
+      postForm(routes.admin.checklistTemplates.workflowUpsert.href(), mgrSession, {
         code: 'test_web_wf',
         name: 'Test Web Workflow',
         job_type: 'survey',
@@ -257,11 +257,108 @@ describe('ADR-0039 Survey Job Reporting Workflow, Workbench, Admin & Client Port
     assert.equal(createRes.status, 303)
 
     let delRes = await router.fetch(
-      postForm(routes.admin.reportTemplates.workflowDelete.href(), mgrSession, {
+      postForm(routes.admin.checklistTemplates.workflowDelete.href(), mgrSession, {
         code: 'test_web_wf',
       }),
     )
     assert.equal(delRes.status, 303)
+  })
+
+  it('Legacy /admin/report-templates redirects and draft checklist templates accept sections and items', async () => {
+    let legacyRes = await router.fetch(
+      new Request('http://localhost:3000/admin/report-templates?template=CLS-AS-01', {
+        headers: { Cookie: mgrSession.cookie },
+      }),
+    )
+    assert.equal(legacyRes.status, 302)
+    assert.equal(legacyRes.headers.get('location'), '/admin/checklist-templates?template=CLS-AS-01')
+
+    let catRow = await adminPool.query<{ id: number }>(
+      `select id from core.survey_audit_catalog order by id limit 1`,
+    )
+    let catalogId = String(catRow.rows[0]!.id)
+
+    let tplRes = await router.fetch(
+      postForm(routes.admin.checklistTemplates.templateUpsert.href(), mgrSession, {
+        code: 'tst-drf-1',
+        name: 'Draft Checklist Test',
+        survey_catalog_id: catalogId,
+        version: '1.0',
+      }),
+    )
+    assert.equal(tplRes.status, 303)
+    assert.ok((tplRes.headers.get('location') ?? '').includes('template=TST-DRF-1'))
+
+    let secRes = await router.fetch(
+      postForm(routes.admin.checklistTemplates.sectionUpsert.href(), mgrSession, {
+        report_template_code: 'TST-DRF-1',
+        code: 'SEC-1',
+        section_number: '1',
+        title: 'Test Hull Section',
+      }),
+    )
+    assert.equal(secRes.status, 303)
+    assert.ok(!(secRes.headers.get('location') ?? '').includes('error='))
+
+    let secRow = await adminPool.query<{ id: number }>(
+      `select cs.id
+         from core.checklist_section cs
+         join core.checklist_template_version v on v.id = cs.template_version_id
+        where v.report_template_code = 'TST-DRF-1'
+          and cs.code = 'SEC-1'`,
+    )
+    assert.equal(secRow.rows.length, 1)
+
+    let secCondRes = await router.fetch(
+      postForm(routes.admin.checklistTemplates.sectionConditionUpsert.href(), mgrSession, {
+        template_code: 'TST-DRF-1',
+        section_id: String(secRow.rows[0]!.id),
+        condition_type: 'vessel_type_iacs',
+        condition_operator: 'eq',
+        condition_value: 'BC',
+      }),
+    )
+    assert.equal(secCondRes.status, 303)
+    assert.ok(!(secCondRes.headers.get('location') ?? '').includes('error='))
+
+    let spaceRow = await adminPool.query<{ code: string }>(`select code from core.space_type where is_active = true order by sort_order limit 1`)
+    let sampleSpaceType = spaceRow.rows[0]?.code ?? ''
+
+    let itemRes = await router.fetch(
+      postForm(routes.admin.checklistTemplates.itemUpsert.href(), mgrSession, {
+        template_code: 'TST-DRF-1',
+        section_id: String(secRow.rows[0]!.id),
+        item_number: '1',
+        code: 'ITM-1',
+        content: 'Verify draft checklist item creation',
+        completion_stage: 'before_approval',
+        ...(sampleSpaceType ? { target_space_type: sampleSpaceType } : {}),
+      }),
+    )
+    assert.equal(itemRes.status, 303)
+    assert.ok(!(itemRes.headers.get('location') ?? '').includes('error='))
+
+    let viewRes = await router.fetch(
+      new Request(
+        `http://localhost:3000${routes.admin.checklistTemplates.index.href()}?template=TST-DRF-1&preview_ship_id=${encodeURIComponent(shipId)}`,
+        {
+          headers: { Cookie: mgrSession.cookie },
+        },
+      ),
+    )
+    assert.equal(viewRes.status, 200)
+    let viewHtml = await viewRes.text()
+    assert.ok(viewHtml.includes('Test Hull Section'))
+    assert.ok(viewHtml.includes('Verify draft checklist item creation'))
+    assert.ok(viewHtml.includes('vessel_type_iacs eq BC'))
+    assert.ok(viewHtml.includes('Evaluation Reason'))
+
+    let delTplRes = await router.fetch(
+      postForm(routes.admin.checklistTemplates.templateDelete.href(), mgrSession, {
+        code: 'TST-DRF-1',
+      }),
+    )
+    assert.equal(delTplRes.status, 303)
   })
 
   it('End-to-end report workflow: open, edit, preview HTML, submit -> countersign -> review -> OD-1 release -> client portal', async () => {

@@ -136,6 +136,7 @@ create table fleet.ship_breakdown_node (
   template_node_id integer references core.breakdown_template_node (id) on delete set null,
   node_kind varchar(30) not null default 'system' references core.breakdown_node_kind (code),
   space_type varchar(30) references core.space_type (code),
+  equipment_type varchar(30) references core.equipment_type (code),
   code varchar(50) not null,
   instance_no integer,
   name varchar(200) not null,

@@ -512,6 +512,15 @@ export interface SpaceTypeRow {
   is_active: boolean
 }
 
+export interface EquipmentTypeRow {
+  code: string
+  label: string
+  category: string
+  cms_eligible: boolean
+  sort_order: number
+  is_active: boolean
+}
+
 export interface BreakdownChangeReasonRow {
   code: string
   label: string
@@ -553,6 +562,8 @@ export interface BreakdownTemplateNodeRow {
   node_kind_label: string
   space_type: string | null
   space_type_label: string | null
+  equipment_type: string | null
+  equipment_type_label: string | null
   instance_code_pattern: string | null
   class_notation_id: number | null
   class_notation_code: string | null
@@ -621,6 +632,7 @@ export interface ShipBreakdownNodeRow {
   template_node_id: number | null
   node_kind: string
   space_type: string | null
+  equipment_type: string | null
   code: string
   instance_no: number | null
   name: string
@@ -1312,6 +1324,7 @@ export interface ApiViews {
   ship_finding_comments: ShipFindingCommentRow
   breakdown_node_kinds: BreakdownNodeKindRow
   space_types: SpaceTypeRow
+  equipment_types: EquipmentTypeRow
   breakdown_change_reasons: BreakdownChangeReasonRow
   breakdown_templates: BreakdownTemplateRow
   breakdown_template_nodes: BreakdownTemplateNodeRow

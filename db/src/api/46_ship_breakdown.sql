@@ -18,6 +18,13 @@ select code, label, is_ballast, esp_relevant, sort_order, is_active
 from core.space_type
 order by sort_order, code;
 
+create view api.equipment_types
+with (security_invoker = true)
+as
+select code, label, category, cms_eligible, sort_order, is_active
+from core.equipment_type
+order by sort_order, code;
+
 create view api.breakdown_change_reasons
 with (security_invoker = true)
 as
@@ -79,6 +86,8 @@ select
   nk.label as node_kind_label,
   n.space_type,
   st.label as space_type_label,
+  n.equipment_type,
+  et.label as equipment_type_label,
   n.instance_code_pattern,
   n.class_notation_id,
   cn.notation_code as class_notation_code,
@@ -104,6 +113,7 @@ select
 from core.breakdown_template_node n
 join core.breakdown_node_kind nk on nk.code = n.node_kind
 left join core.space_type st on st.code = n.space_type
+left join core.equipment_type et on et.code = n.equipment_type
 left join core.class_notation cn on cn.id = n.class_notation_id;
 
 create view api.breakdown_template_node_particulars
@@ -252,6 +262,8 @@ as $$
       'nodeKindLabel', nk.label,
       'spaceType', n.space_type,
       'spaceTypeLabel', st.label,
+      'equipmentType', n.equipment_type,
+      'equipmentTypeLabel', et.label,
       'code', n.code,
       'instanceNo', n.instance_no,
       'name', n.name,
@@ -309,6 +321,7 @@ as $$
   from fleet.ship_breakdown_node n
   join core.breakdown_node_kind nk on nk.code = n.node_kind
   left join core.space_type st on st.code = n.space_type
+  left join core.equipment_type et on et.code = n.equipment_type
   where n.ship_id = p_ship_id
     and (
       (p_parent_node_id is null and n.parent_node_id is null)
@@ -338,6 +351,8 @@ as $$
             'nodeKindLabel', nk.label,
             'spaceType', n.space_type,
             'spaceTypeLabel', st.label,
+            'equipmentType', n.equipment_type,
+            'equipmentTypeLabel', et.label,
             'espRelevant', coalesce(st.esp_relevant, false),
             'isBallast', coalesce(st.is_ballast, false),
             'code', n.code,
@@ -359,6 +374,7 @@ as $$
           from fleet.ship_breakdown_node n
           join core.breakdown_node_kind nk on nk.code = n.node_kind
           left join core.space_type st on st.code = n.space_type
+          left join core.equipment_type et on et.code = n.equipment_type
           where n.id = p_node_id
         ),
         'path', private.ship_breakdown_path(p_node_id),
@@ -432,7 +448,8 @@ create function api.ship_breakdown_search(
   p_query text default null,
   p_node_kind text default null,
   p_space_type text default null,
-  p_include_removed boolean default false
+  p_include_removed boolean default false,
+  p_equipment_type text default null
 )
 returns jsonb
 language sql
@@ -449,6 +466,7 @@ as $$
       'nodeKind', n.node_kind,
       'nodeKindLabel', nk.label,
       'spaceType', n.space_type,
+      'equipmentType', n.equipment_type,
       'depth', n.depth,
       'status', n.status,
       'path', private.ship_breakdown_path(n.id)
@@ -461,6 +479,7 @@ as $$
     and (p_include_removed or n.status = 'active')
     and (p_node_kind is null or p_node_kind = '' or n.node_kind = p_node_kind)
     and (p_space_type is null or p_space_type = '' or n.space_type = p_space_type)
+    and (p_equipment_type is null or p_equipment_type = '' or n.equipment_type = p_equipment_type)
     and (
       p_query is null or btrim(p_query) = ''
       or n.code ilike '%' || btrim(p_query) || '%'
@@ -595,13 +614,13 @@ begin
     loop
       insert into core.breakdown_template_node (
         template_id, parent_node_id, code, name, description, category,
-        node_kind, space_type, instance_code_pattern, class_notation_id,
+        node_kind, space_type, equipment_type, instance_code_pattern, class_notation_id,
         sort_order, is_instantiable, default_quantity, is_mandatory, is_leaf, is_active
       ) values (
         v_new_id,
         case when v_node.parent_node_id is null then null else (v_map ->> v_node.parent_node_id::text)::integer end,
         v_node.code, v_node.name, v_node.description, v_node.category,
-        v_node.node_kind, v_node.space_type, v_node.instance_code_pattern, v_node.class_notation_id,
+        v_node.node_kind, v_node.space_type, v_node.equipment_type, v_node.instance_code_pattern, v_node.class_notation_id,
         v_node.sort_order, v_node.is_instantiable, v_node.default_quantity, v_node.is_mandatory, v_node.is_leaf, true
       )
       returning id into v_new_node_id;
@@ -839,7 +858,8 @@ create function api.breakdown_template_node_upsert(
   p_is_instantiable boolean default false,
   p_default_quantity integer default 1,
   p_is_mandatory boolean default true,
-  p_is_leaf boolean default false
+  p_is_leaf boolean default false,
+  p_equipment_type text default null
 )
 returns integer
 language plpgsql
@@ -868,12 +888,13 @@ begin
   if p_node_id is null then
     insert into core.breakdown_template_node (
       template_id, parent_node_id, code, name, description, node_kind,
-      space_type, instance_code_pattern, class_notation_id, sort_order,
+      space_type, equipment_type, instance_code_pattern, class_notation_id, sort_order,
       is_instantiable, default_quantity, is_mandatory, is_leaf
     ) values (
       p_template_id, p_parent_node_id, left(v_code, 50), left(v_name, 200),
       nullif(btrim(coalesce(p_description, '')), ''), coalesce(nullif(btrim(p_node_kind), ''), 'system'),
       nullif(btrim(coalesce(p_space_type, '')), ''),
+      nullif(btrim(coalesce(p_equipment_type, '')), ''),
       nullif(btrim(coalesce(p_instance_code_pattern, '')), ''),
       p_class_notation_id, coalesce(p_sort_order, 0),
       coalesce(p_is_instantiable, false), greatest(1, least(50, coalesce(p_default_quantity, 1))),
@@ -888,6 +909,7 @@ begin
            description = nullif(btrim(coalesce(p_description, '')), ''),
            node_kind = coalesce(nullif(btrim(p_node_kind), ''), node_kind),
            space_type = nullif(btrim(coalesce(p_space_type, '')), ''),
+           equipment_type = nullif(btrim(coalesce(p_equipment_type, '')), ''),
            instance_code_pattern = nullif(btrim(coalesce(p_instance_code_pattern, '')), ''),
            class_notation_id = p_class_notation_id,
            sort_order = coalesce(p_sort_order, sort_order),
@@ -934,8 +956,7 @@ begin
   if v_node.tpl_status <> 'draft' then
     raise exception 'published_template_immutable' using errcode = '22023';
   end if;
-  if exists (select 1 from fleet.ship_breakdown_node where template_node_id = p_template_node_id)
-     or exists (select 1 from core.checklist_item where breakdown_template_node_id = p_template_node_id) then
+  if exists (select 1 from fleet.ship_breakdown_node where template_node_id = p_template_node_id) then
     raise exception 'breakdown_template_node_in_use' using errcode = '23503';
   end if;
 
@@ -1242,6 +1263,8 @@ create function api.ship_breakdown_node_add(
   p_internal_note text default null,
   p_reference_no text default null,
   p_job_id uuid default null
+,
+  p_equipment_type text default null
 )
 returns uuid
 language plpgsql
@@ -1266,12 +1289,13 @@ begin
   end if;
 
   insert into fleet.ship_breakdown_node (
-    ship_breakdown_id, ship_id, parent_node_id, node_kind, space_type,
+    ship_breakdown_id, ship_id, parent_node_id, node_kind, space_type, equipment_type,
     code, name, description, sort_order, status, installed_date, is_from_template
   ) values (
     v_bd.id, p_ship_id, p_parent_node_id,
     coalesce(nullif(btrim(p_node_kind), ''), 'equipment'),
     nullif(btrim(coalesce(p_space_type, '')), ''),
+    nullif(btrim(coalesce(p_equipment_type, '')), ''),
     left(v_code, 50), left(v_name, 200),
     nullif(btrim(coalesce(p_description, '')), ''),
     coalesce(p_sort_order, 0), 'active', coalesce(p_installed_date, current_date), false
@@ -1313,6 +1337,8 @@ create function api.ship_breakdown_node_update(
   p_reason_code text default 'data_correction',
   p_public_summary text default null,
   p_internal_note text default null
+,
+  p_equipment_type text default null
 )
 returns uuid
 language plpgsql
@@ -1342,6 +1368,7 @@ begin
          description = nullif(btrim(coalesce(p_description, '')), ''),
          node_kind = coalesce(nullif(btrim(coalesce(p_node_kind, '')), ''), node_kind),
          space_type = case when p_space_type is null then space_type else nullif(btrim(p_space_type), '') end,
+         equipment_type = case when p_equipment_type is null then equipment_type else nullif(btrim(p_equipment_type), '') end,
          installed_date = coalesce(p_installed_date, installed_date),
          sort_order = coalesce(p_sort_order, sort_order),
          is_modified = true
@@ -1360,8 +1387,8 @@ begin
     nullif(btrim(coalesce(p_reason_code, '')), ''),
     coalesce(nullif(btrim(coalesce(p_public_summary, '')), ''), format('Updated %s (%s)', v_name, v_node.code)),
     nullif(btrim(coalesce(p_internal_note, '')), ''),
-    jsonb_build_object('name', v_node.name, 'node_kind', v_node.node_kind, 'space_type', v_node.space_type),
-    jsonb_build_object('name', v_name, 'node_kind', coalesce(p_node_kind, v_node.node_kind), 'space_type', p_space_type),
+    jsonb_build_object('name', v_node.name, 'node_kind', v_node.node_kind, 'space_type', v_node.space_type, 'equipment_type', v_node.equipment_type),
+    jsonb_build_object('name', v_name, 'node_kind', coalesce(p_node_kind, v_node.node_kind), 'space_type', p_space_type, 'equipment_type', p_equipment_type),
     private.uid()
   );
 
@@ -1693,11 +1720,11 @@ begin
   -- Create replacement node linked via replaces_node_id
   insert into fleet.ship_breakdown_node (
     ship_breakdown_id, ship_id, parent_node_id, template_node_id,
-    node_kind, space_type, code, instance_no, name, description,
+    node_kind, space_type, equipment_type, code, instance_no, name, description,
     sort_order, status, installed_date, replaces_node_id, is_from_template, is_modified
   ) values (
     v_old.ship_breakdown_id, v_old.ship_id, v_old.parent_node_id, v_old.template_node_id,
-    v_old.node_kind, v_old.space_type, v_code, v_old.instance_no, v_name, v_old.description,
+    v_old.node_kind, v_old.space_type, v_old.equipment_type, v_code, v_old.instance_no, v_name, v_old.description,
     v_old.sort_order, 'active', v_eff_date, p_old_node_id, v_old.is_from_template, true
   )
   returning id into v_new_id;
@@ -1828,11 +1855,11 @@ begin
 
       insert into fleet.ship_breakdown_node (
         ship_breakdown_id, ship_id, parent_node_id, template_node_id,
-        node_kind, space_type, code, name, description,
+        node_kind, space_type, equipment_type, code, name, description,
         sort_order, status, installed_date, is_from_template
       ) values (
         v_bd.id, p_ship_id, v_parent_ship_id, v_tn.id,
-        v_tn.node_kind, v_tn.space_type, v_tn.code, v_tn.name, v_tn.description,
+        v_tn.node_kind, v_tn.space_type, v_tn.equipment_type, v_tn.code, v_tn.name, v_tn.description,
         v_tn.sort_order * 100, 'active', current_date, true
       )
       returning id into v_new_node_id;
@@ -1968,6 +1995,7 @@ $$;
 grant select on
   api.breakdown_node_kinds,
   api.space_types,
+  api.equipment_types,
   api.breakdown_change_reasons,
   api.breakdown_templates,
   api.breakdown_template_nodes,
@@ -1983,7 +2011,7 @@ to
 grant execute on function
   api.ship_breakdown_tree(uuid, uuid, boolean),
   api.ship_breakdown_node_detail(uuid),
-  api.ship_breakdown_search(uuid, text, text, text, boolean),
+  api.ship_breakdown_search(uuid, text, text, text, boolean, text),
   api.ship_breakdown_items_due(uuid, integer),
   api.ship_breakdown_template_diff(uuid, integer)
 to
@@ -1996,7 +2024,7 @@ grant execute on function
   api.breakdown_template_delete(integer, text),
   api.breakdown_template_publish(integer, integer, text),
   api.breakdown_template_retire(integer, integer, text),
-  api.breakdown_template_node_upsert(integer, text, text, text, integer, integer, text, text, text, integer, integer, boolean, integer, boolean, boolean),
+  api.breakdown_template_node_upsert(integer, text, text, text, integer, integer, text, text, text, integer, integer, boolean, integer, boolean, boolean, text),
   api.breakdown_template_node_delete(integer, text),
   api.breakdown_template_node_particular_upsert(integer, text, text, core.data_type_enum, text, jsonb, text, boolean, boolean, integer, integer),
   api.breakdown_template_node_particular_delete(integer),
@@ -2004,8 +2032,8 @@ grant execute on function
   api.breakdown_template_node_survey_item_delete(integer),
   api.ship_breakdown_instantiate(uuid, integer, jsonb, integer[], text),
   api.ship_breakdown_clone(uuid, uuid, text),
-  api.ship_breakdown_node_add(uuid, text, text, text, uuid, text, text, date, integer, text, text, text, text, uuid),
-  api.ship_breakdown_node_update(uuid, text, text, text, text, date, integer, integer, text, text, text),
+  api.ship_breakdown_node_add(uuid, text, text, text, uuid, text, text, date, integer, text, text, text, text, uuid, text),
+  api.ship_breakdown_node_update(uuid, text, text, text, text, date, integer, integer, text, text, text, text),
   api.ship_breakdown_node_move(uuid, uuid, integer, integer, text, text, text),
   api.ship_breakdown_node_particulars_save(uuid, jsonb, integer, text, text, text),
   api.ship_breakdown_node_remove(uuid, date, text, integer, text, text, text, uuid),
@@ -2019,7 +2047,7 @@ to
 revoke execute on function
   api.ship_breakdown_tree(uuid, uuid, boolean),
   api.ship_breakdown_node_detail(uuid),
-  api.ship_breakdown_search(uuid, text, text, text, boolean),
+  api.ship_breakdown_search(uuid, text, text, text, boolean, text),
   api.ship_breakdown_items_due(uuid, integer),
   api.ship_breakdown_template_diff(uuid, integer),
   api.breakdown_template_create(text, text, text, text, text[], integer, text),
@@ -2027,7 +2055,7 @@ revoke execute on function
   api.breakdown_template_delete(integer, text),
   api.breakdown_template_publish(integer, integer, text),
   api.breakdown_template_retire(integer, integer, text),
-  api.breakdown_template_node_upsert(integer, text, text, text, integer, integer, text, text, text, integer, integer, boolean, integer, boolean, boolean),
+  api.breakdown_template_node_upsert(integer, text, text, text, integer, integer, text, text, text, integer, integer, boolean, integer, boolean, boolean, text),
   api.breakdown_template_node_delete(integer, text),
   api.breakdown_template_node_particular_upsert(integer, text, text, core.data_type_enum, text, jsonb, text, boolean, boolean, integer, integer),
   api.breakdown_template_node_particular_delete(integer),
@@ -2035,8 +2063,8 @@ revoke execute on function
   api.breakdown_template_node_survey_item_delete(integer),
   api.ship_breakdown_instantiate(uuid, integer, jsonb, integer[], text),
   api.ship_breakdown_clone(uuid, uuid, text),
-  api.ship_breakdown_node_add(uuid, text, text, text, uuid, text, text, date, integer, text, text, text, text, uuid),
-  api.ship_breakdown_node_update(uuid, text, text, text, text, date, integer, integer, text, text, text),
+  api.ship_breakdown_node_add(uuid, text, text, text, uuid, text, text, date, integer, text, text, text, text, uuid, text),
+  api.ship_breakdown_node_update(uuid, text, text, text, text, date, integer, integer, text, text, text, text),
   api.ship_breakdown_node_move(uuid, uuid, integer, integer, text, text, text),
   api.ship_breakdown_node_particulars_save(uuid, jsonb, integer, text, text, text),
   api.ship_breakdown_node_remove(uuid, date, text, integer, text, text, text, uuid),

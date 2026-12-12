@@ -160,6 +160,7 @@ export function ShipBreakdownPage(handle: Handle<ShipBreakdownPageProps>) {
       upgradeDiff,
       nodeKinds,
       spaceTypes,
+      equipmentTypes = [],
       changeReasons,
       message,
       error,
@@ -404,6 +405,13 @@ export function ShipBreakdownPage(handle: Handle<ShipBreakdownPageProps>) {
                           <option value="">— None —</option>
                           {spaceTypes.map((st) => (
                             <option key={st.code} value={st.code}>{st.label}</option>
+                          ))}
+                        </select>
+                        <label mix={labelStyle}>Equipment Type (optional)</label>
+                        <select name="equipment_type" mix={inputStyle}>
+                          <option value="">— None —</option>
+                          {equipmentTypes.map((et) => (
+                            <option key={et.code} value={et.code}>{et.label}</option>
                           ))}
                         </select>
                         <label mix={labelStyle}>Change Reason</label>

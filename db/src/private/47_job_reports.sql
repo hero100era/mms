@@ -1124,27 +1124,56 @@ security definer
 set search_path = ''
 as $$
 declare
+  v_ver_ids uuid[] := '{}'::uuid[];
   v_ver_id uuid;
   v_status text;
-  v_sec_id integer;
-  v_item_id integer;
 begin
   if tg_table_name = 'checklist_section' then
-    v_ver_id := coalesce(new.template_version_id, old.template_version_id);
-  elsif tg_table_name = 'checklist_item' then
-    v_sec_id := coalesce(new.section_id, old.section_id);
-    select cs.template_version_id into v_ver_id
-      from core.checklist_section cs
-     where cs.id = v_sec_id;
+    if tg_op in ('INSERT', 'UPDATE') and new.template_version_id is not null then
+      v_ver_ids := array_append(v_ver_ids, new.template_version_id);
+    end if;
+    if tg_op in ('UPDATE', 'DELETE') and old.template_version_id is not null then
+      v_ver_ids := array_append(v_ver_ids, old.template_version_id);
+    end if;
+  elsif tg_table_name in ('checklist_item', 'checklist_section_condition') then
+    if tg_op in ('INSERT', 'UPDATE') and new.section_id is not null then
+      select cs.template_version_id into v_ver_id
+        from core.checklist_section cs
+       where cs.id = new.section_id;
+      if v_ver_id is not null then
+        v_ver_ids := array_append(v_ver_ids, v_ver_id);
+      end if;
+    end if;
+    if tg_op in ('UPDATE', 'DELETE') and old.section_id is not null then
+      select cs.template_version_id into v_ver_id
+        from core.checklist_section cs
+       where cs.id = old.section_id;
+      if v_ver_id is not null then
+        v_ver_ids := array_append(v_ver_ids, v_ver_id);
+      end if;
+    end if;
   elsif tg_table_name in ('checklist_item_particular', 'checklist_item_condition') then
-    v_item_id := coalesce(new.checklist_item_id, old.checklist_item_id);
-    select cs.template_version_id into v_ver_id
-      from core.checklist_item ci
-      join core.checklist_section cs on cs.id = ci.section_id
-     where ci.id = v_item_id;
+    if tg_op in ('INSERT', 'UPDATE') and new.checklist_item_id is not null then
+      select cs.template_version_id into v_ver_id
+        from core.checklist_item ci
+        join core.checklist_section cs on cs.id = ci.section_id
+       where ci.id = new.checklist_item_id;
+      if v_ver_id is not null then
+        v_ver_ids := array_append(v_ver_ids, v_ver_id);
+      end if;
+    end if;
+    if tg_op in ('UPDATE', 'DELETE') and old.checklist_item_id is not null then
+      select cs.template_version_id into v_ver_id
+        from core.checklist_item ci
+        join core.checklist_section cs on cs.id = ci.section_id
+       where ci.id = old.checklist_item_id;
+      if v_ver_id is not null then
+        v_ver_ids := array_append(v_ver_ids, v_ver_id);
+      end if;
+    end if;
   end if;
 
-  if v_ver_id is not null then
+  foreach v_ver_id in array v_ver_ids loop
     select status into v_status
       from core.checklist_template_version
      where id = v_ver_id;
@@ -1152,12 +1181,131 @@ begin
       raise exception 'checklist_template_version_immutable: cannot modify % on % version', tg_table_name, v_status
         using errcode = '42501';
     end if;
-  end if;
+  end loop;
 
   if tg_op = 'DELETE' then
     return old;
   end if;
   return new;
+end;
+$$;
+
+create function private.evaluate_condition_clause(
+  p_ship_id uuid,
+  p_type_iacs text,
+  p_type_mms text,
+  p_gross_tonnage numeric,
+  p_keel_laid_date date,
+  p_eff_flag text,
+  p_eff_len numeric,
+  p_condition_type text,
+  p_condition_operator text,
+  p_condition_value text
+)
+returns boolean
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_vals text[];
+  v_cond_pass boolean := false;
+begin
+  v_vals := array(select upper(btrim(x)) from unnest(string_to_array(p_condition_value, ',')) as x where btrim(x) <> '');
+
+  case p_condition_type
+    when 'vessel_type_iacs' then
+      if p_condition_operator in ('eq', 'in') then
+        v_cond_pass := upper(coalesce(p_type_iacs, '')) = any (v_vals);
+      else
+        v_cond_pass := upper(coalesce(p_type_iacs, '')) <> all (v_vals);
+      end if;
+    when 'vessel_type_mms' then
+      if p_condition_operator in ('eq', 'in') then
+        v_cond_pass := upper(coalesce(p_type_mms, '')) = any (v_vals);
+      else
+        v_cond_pass := upper(coalesce(p_type_mms, '')) <> all (v_vals);
+      end if;
+    when 'flag_code' then
+      if p_condition_operator in ('eq', 'in') then
+        v_cond_pass := coalesce(p_eff_flag, '') = any (v_vals);
+      else
+        v_cond_pass := coalesce(p_eff_flag, '') <> all (v_vals);
+      end if;
+    when 'gt_gte' then
+      v_cond_pass := p_gross_tonnage is not null and p_gross_tonnage >= p_condition_value::numeric;
+    when 'gt_lt' then
+      v_cond_pass := p_gross_tonnage is not null and p_gross_tonnage < p_condition_value::numeric;
+    when 'length_gte' then
+      v_cond_pass := p_eff_len is not null and p_eff_len >= p_condition_value::numeric;
+    when 'length_lt' then
+      v_cond_pass := p_eff_len is not null and p_eff_len < p_condition_value::numeric;
+    when 'keel_laid_on_or_after' then
+      v_cond_pass := p_keel_laid_date is not null and p_keel_laid_date >= p_condition_value::date;
+    when 'keel_laid_before' then
+      v_cond_pass := p_keel_laid_date is not null and p_keel_laid_date < p_condition_value::date;
+    when 'notation_code' then
+      if p_condition_operator in ('eq', 'in') then
+        v_cond_pass := exists (
+          select 1
+            from fleet.ship_class_notation scn
+            join core.class_notation cn on cn.id = scn.notation_id
+           where scn.ship_id = p_ship_id
+             and scn.status = 'active'
+             and upper(cn.notation_code) = any (v_vals)
+        );
+      else
+        v_cond_pass := not exists (
+          select 1
+            from fleet.ship_class_notation scn
+            join core.class_notation cn on cn.id = scn.notation_id
+           where scn.ship_id = p_ship_id
+             and scn.status = 'active'
+             and upper(cn.notation_code) = any (v_vals)
+        );
+      end if;
+    when 'space_type' then
+      if p_condition_operator in ('eq', 'in') then
+        v_cond_pass := exists (
+          select 1
+            from fleet.ship_breakdown_node sbn
+           where sbn.ship_id = p_ship_id
+             and sbn.status = 'active'
+             and upper(coalesce(sbn.space_type, '')) = any (v_vals)
+        );
+      else
+        v_cond_pass := not exists (
+          select 1
+            from fleet.ship_breakdown_node sbn
+           where sbn.ship_id = p_ship_id
+             and sbn.status = 'active'
+             and upper(coalesce(sbn.space_type, '')) = any (v_vals)
+        );
+      end if;
+    when 'equipment_type' then
+      if p_condition_operator in ('eq', 'in') then
+        v_cond_pass := exists (
+          select 1
+            from fleet.ship_breakdown_node sbn
+           where sbn.ship_id = p_ship_id
+             and sbn.status = 'active'
+             and upper(coalesce(sbn.equipment_type, '')) = any (v_vals)
+        );
+      else
+        v_cond_pass := not exists (
+          select 1
+            from fleet.ship_breakdown_node sbn
+           where sbn.ship_id = p_ship_id
+             and sbn.status = 'active'
+             and upper(coalesce(sbn.equipment_type, '')) = any (v_vals)
+        );
+      end if;
+    else
+      v_cond_pass := true;
+  end case;
+
+  return v_cond_pass;
 end;
 $$;
 
@@ -1180,13 +1328,14 @@ declare
   v_item core.checklist_item;
   v_eff_flag text;
   v_eff_len numeric;
+  v_has_sec_conditions boolean := false;
+  v_sec_passed boolean := false;
   v_has_conditions boolean := false;
   v_grp integer;
   v_cond record;
   v_group_pass boolean;
   v_cond_pass boolean;
   v_fail_reasons text[] := array[]::text[];
-  v_vals text[];
 begin
   select * into v_item from core.checklist_item where id = p_item_id;
   if not found then
@@ -1208,7 +1357,52 @@ begin
   v_eff_flag := upper(nullif(btrim(coalesce(p_target_flag_code, v_ship.flag_code, '')), ''));
   v_eff_len := coalesce(v_ship.length, v_ship.length_bp, v_ship.length_oa);
 
-  -- Legacy required_notation_id gate (if set on item)
+  -- 1. Evaluate section-level applicability conditions first (OR across groups, AND within group)
+  select exists (
+    select 1 from core.checklist_section_condition sc where sc.section_id = v_item.section_id
+  ) into v_has_sec_conditions;
+
+  if v_has_sec_conditions then
+    for v_grp in
+      select distinct sc.condition_group
+        from core.checklist_section_condition sc
+       where sc.section_id = v_item.section_id
+       order by sc.condition_group
+    loop
+      v_group_pass := true;
+      for v_cond in
+        select *
+          from core.checklist_section_condition sc
+         where sc.section_id = v_item.section_id
+           and sc.condition_group = v_grp
+         order by sc.id
+      loop
+        v_cond_pass := private.evaluate_condition_clause(
+          p_ship_id, v_ship.type_iacs, v_ship.type_mms, v_ship.gross_tonnage, v_ship.keel_laid_date,
+          v_eff_flag, v_eff_len,
+          v_cond.condition_type, v_cond.condition_operator, v_cond.condition_value
+        );
+        if not v_cond_pass then
+          v_group_pass := false;
+          v_fail_reasons := array_append(
+            v_fail_reasons,
+            format('%s %s %s', v_cond.condition_type, v_cond.condition_operator, v_cond.condition_value)
+          );
+        end if;
+      end loop;
+      if v_group_pass then
+        v_sec_passed := true;
+        exit;
+      end if;
+    end loop;
+
+    if not v_sec_passed then
+      return query select false, 'Section not applicable (' || array_to_string(v_fail_reasons, '; ') || ')';
+      return;
+    end if;
+  end if;
+
+  -- 2. Legacy required_notation_id gate (if set on item)
   if v_item.required_notation_id is not null then
     if not exists (
       select 1
@@ -1222,6 +1416,7 @@ begin
     end if;
   end if;
 
+  -- 3. Evaluate item-level applicability conditions (OR across groups, AND within group)
   select exists (
     select 1 from core.checklist_item_condition c where c.checklist_item_id = p_item_id
   ) into v_has_conditions;
@@ -1231,7 +1426,7 @@ begin
     return;
   end if;
 
-  -- Evaluate condition groups (OR across groups, AND within a group)
+  v_fail_reasons := array[]::text[];
   for v_grp in
     select distinct c.condition_group
       from core.checklist_item_condition c
@@ -1246,82 +1441,11 @@ begin
          and c.condition_group = v_grp
        order by c.id
     loop
-      v_cond_pass := false;
-      v_vals := array(select upper(btrim(x)) from unnest(string_to_array(v_cond.condition_value, ',')) as x where btrim(x) <> '');
-
-      case v_cond.condition_type
-        when 'vessel_type_iacs' then
-          if v_cond.condition_operator in ('eq', 'in') then
-            v_cond_pass := upper(coalesce(v_ship.type_iacs, '')) = any (v_vals);
-          else
-            v_cond_pass := upper(coalesce(v_ship.type_iacs, '')) <> all (v_vals);
-          end if;
-        when 'vessel_type_mms' then
-          if v_cond.condition_operator in ('eq', 'in') then
-            v_cond_pass := upper(coalesce(v_ship.type_mms, '')) = any (v_vals);
-          else
-            v_cond_pass := upper(coalesce(v_ship.type_mms, '')) <> all (v_vals);
-          end if;
-        when 'flag_code' then
-          if v_cond.condition_operator in ('eq', 'in') then
-            v_cond_pass := coalesce(v_eff_flag, '') = any (v_vals);
-          else
-            v_cond_pass := coalesce(v_eff_flag, '') <> all (v_vals);
-          end if;
-        when 'gt_gte' then
-          v_cond_pass := v_ship.gross_tonnage is not null and v_ship.gross_tonnage >= v_cond.condition_value::numeric;
-        when 'gt_lt' then
-          v_cond_pass := v_ship.gross_tonnage is not null and v_ship.gross_tonnage < v_cond.condition_value::numeric;
-        when 'length_gte' then
-          v_cond_pass := v_eff_len is not null and v_eff_len >= v_cond.condition_value::numeric;
-        when 'length_lt' then
-          v_cond_pass := v_eff_len is not null and v_eff_len < v_cond.condition_value::numeric;
-        when 'keel_laid_on_or_after' then
-          v_cond_pass := v_ship.keel_laid_date is not null and v_ship.keel_laid_date >= v_cond.condition_value::date;
-        when 'keel_laid_before' then
-          v_cond_pass := v_ship.keel_laid_date is not null and v_ship.keel_laid_date < v_cond.condition_value::date;
-        when 'notation_code' then
-          if v_cond.condition_operator in ('eq', 'in') then
-            v_cond_pass := exists (
-              select 1
-                from fleet.ship_class_notation scn
-                join core.class_notation cn on cn.id = scn.notation_id
-               where scn.ship_id = p_ship_id
-                 and scn.status = 'active'
-                 and upper(cn.code) = any (v_vals)
-            );
-          else
-            v_cond_pass := not exists (
-              select 1
-                from fleet.ship_class_notation scn
-                join core.class_notation cn on cn.id = scn.notation_id
-               where scn.ship_id = p_ship_id
-                 and scn.status = 'active'
-                 and upper(cn.code) = any (v_vals)
-            );
-          end if;
-        when 'space_type' then
-          if v_cond.condition_operator in ('eq', 'in') then
-            v_cond_pass := exists (
-              select 1
-                from fleet.ship_breakdown_node sbn
-               where sbn.ship_id = p_ship_id
-                 and sbn.status = 'active'
-                 and upper(coalesce(sbn.space_type_code, '')) = any (v_vals)
-            );
-          else
-            v_cond_pass := not exists (
-              select 1
-                from fleet.ship_breakdown_node sbn
-               where sbn.ship_id = p_ship_id
-                 and sbn.status = 'active'
-                 and upper(coalesce(sbn.space_type_code, '')) = any (v_vals)
-            );
-          end if;
-        else
-          v_cond_pass := true;
-      end case;
-
+      v_cond_pass := private.evaluate_condition_clause(
+        p_ship_id, v_ship.type_iacs, v_ship.type_mms, v_ship.gross_tonnage, v_ship.keel_laid_date,
+        v_eff_flag, v_eff_len,
+        v_cond.condition_type, v_cond.condition_operator, v_cond.condition_value
+      );
       if not v_cond_pass then
         v_group_pass := false;
         v_fail_reasons := array_append(
@@ -1406,5 +1530,6 @@ end;
 $$;
 
 revoke all on function private.assert_template_version_draft() from public;
+revoke all on function private.evaluate_condition_clause(uuid, text, text, numeric, date, text, numeric, text, text, text) from public;
 revoke all on function private.evaluate_item_applicability(integer, uuid, text) from public;
 revoke all on function private.validate_particular_value(text, jsonb, text) from public;

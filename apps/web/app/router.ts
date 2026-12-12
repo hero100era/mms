@@ -40,7 +40,7 @@ import shipsController from './actions/ships/controller.tsx'
 import adminBreakdownTemplatesController from './actions/admin/breakdown-templates/controller.tsx'
 import shipBreakdownController from './actions/ship-breakdown/controller.tsx'
 import jobReportsController from './actions/jobs/report/controller.tsx'
-import adminReportTemplatesController from './actions/admin/report-templates/controller.tsx'
+import adminChecklistTemplatesController from './actions/admin/checklist-templates/controller.tsx'
 import { assets } from './assets.ts'
 import { assertDevAuthAllowed } from './auth/dev-stub.ts'
 import { sessionCookie, sessionStorage } from './auth/session-cookie.ts'
@@ -202,4 +202,4 @@ router.map(routes.ships, shipsController)
 router.map(routes.admin.breakdownTemplates, adminBreakdownTemplatesController)
 router.map(routes.shipBreakdown, shipBreakdownController)
 router.map(routes.jobReports, jobReportsController)
-router.map(routes.admin.reportTemplates, adminReportTemplatesController)
+router.map(routes.admin.checklistTemplates, adminChecklistTemplatesController)

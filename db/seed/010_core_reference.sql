@@ -1052,6 +1052,28 @@ on conflict (code) do update
       sort_order = excluded.sort_order,
       is_active = excluded.is_active;
 
+insert into core.equipment_type (code, label, category, cms_eligible, sort_order, is_active) values
+  ('main_engine',         'Main Propulsion Engine',       'propulsion',    true,  10, true),
+  ('aux_generator',       'Auxiliary Diesel Generator',   'power',         true,  20, true),
+  ('boiler',              'Auxiliary / Exhaust Boiler',   'machinery',     false, 30, true),
+  ('steering_gear',       'Steering Gear',                'propulsion',    true,  40, true),
+  ('shafting_propeller',  'Shafting & Propeller',         'propulsion',    true,  50, true),
+  ('main_switchboard',    'Main Switchboard',             'electrical',    false, 60, true),
+  ('emergency_generator', 'Emergency Generator',          'electrical',    false, 70, true),
+  ('fire_pump',           'Fire / Emergency Fire Pump',   'safety',        false, 80, true),
+  ('inert_gas_system',    'Inert Gas System',             'cargo',         false, 90, true),
+  ('cargo_pump',          'Cargo Pump',                   'cargo',         true,  100, true),
+  ('cargo_gear',          'Cargo Crane / Lifting Gear',   'cargo',         false, 110, true),
+  ('lsa_system',          'Life-Saving Appliances',       'safety',        false, 120, true),
+  ('bwts',                'Ballast Water Treatment',      'environmental', false, 130, true),
+  ('scrubber',            'Exhaust Gas Cleaning System',  'environmental', false, 140, true)
+on conflict (code) do update
+  set label = excluded.label,
+      category = excluded.category,
+      cms_eligible = excluded.cms_eligible,
+      sort_order = excluded.sort_order,
+      is_active = excluded.is_active;
+
 insert into core.breakdown_change_reason (code, label, description, requires_reference, sort_order, is_active) values
   ('initial_setup',         'Initial Setup',         'Initial breakdown instantiation from published template', false, 10, true),
   ('sister_ship_clone',     'Sister-Ship Clone',     'Cloned breakdown structure from a sister vessel',         false, 20, true),
@@ -1113,16 +1135,16 @@ begin
     insert into core.breakdown_template_node (template_id, parent_node_id, code, name, node_kind, space_type, sort_order, is_instantiable, default_quantity, is_mandatory, is_leaf)
     values (v_bc_id, v_hull, 'FP-WBT', 'Fore Peak Ballast Tank', 'space', 'fore_peak_wb', 30, false, 1, true, true);
 
-    insert into core.breakdown_template_node (template_id, parent_node_id, code, name, node_kind, sort_order, is_instantiable, default_quantity, is_mandatory, is_leaf)
-    values (v_bc_id, v_mach, 'ME', 'Main Propulsion Engine', 'equipment', 10, false, 1, true, true) returning id into v_me;
-    insert into core.breakdown_template_node (template_id, parent_node_id, code, name, node_kind, instance_code_pattern, sort_order, is_instantiable, default_quantity, is_mandatory, is_leaf)
-    values (v_bc_id, v_mach, 'DG', 'Auxiliary Diesel Generator', 'equipment', 'DG-{n}', 20, true, 3, true, true) returning id into v_dg;
-    insert into core.breakdown_template_node (template_id, parent_node_id, code, name, node_kind, sort_order, is_instantiable, default_quantity, is_mandatory, is_leaf)
-    values (v_bc_id, v_mach, 'SG', 'Steering Gear', 'equipment', 30, false, 1, true, true);
-    insert into core.breakdown_template_node (template_id, parent_node_id, code, name, node_kind, sort_order, is_instantiable, default_quantity, is_mandatory, is_leaf)
-    values (v_bc_id, v_elec, 'MSB', 'Main Switchboard', 'equipment', 10, false, 1, true, true);
-    insert into core.breakdown_template_node (template_id, parent_node_id, code, name, node_kind, sort_order, is_instantiable, default_quantity, is_mandatory, is_leaf)
-    values (v_bc_id, v_safe, 'LSA', 'Life-Saving Appliances', 'system', 10, false, 1, true, true);
+    insert into core.breakdown_template_node (template_id, parent_node_id, code, name, node_kind, equipment_type, sort_order, is_instantiable, default_quantity, is_mandatory, is_leaf)
+    values (v_bc_id, v_mach, 'ME', 'Main Propulsion Engine', 'equipment', 'main_engine', 10, false, 1, true, true) returning id into v_me;
+    insert into core.breakdown_template_node (template_id, parent_node_id, code, name, node_kind, equipment_type, instance_code_pattern, sort_order, is_instantiable, default_quantity, is_mandatory, is_leaf)
+    values (v_bc_id, v_mach, 'DG', 'Auxiliary Diesel Generator', 'equipment', 'aux_generator', 'DG-{n}', 20, true, 3, true, true) returning id into v_dg;
+    insert into core.breakdown_template_node (template_id, parent_node_id, code, name, node_kind, equipment_type, sort_order, is_instantiable, default_quantity, is_mandatory, is_leaf)
+    values (v_bc_id, v_mach, 'SG', 'Steering Gear', 'equipment', 'steering_gear', 30, false, 1, true, true);
+    insert into core.breakdown_template_node (template_id, parent_node_id, code, name, node_kind, equipment_type, sort_order, is_instantiable, default_quantity, is_mandatory, is_leaf)
+    values (v_bc_id, v_elec, 'MSB', 'Main Switchboard', 'equipment', 'main_switchboard', 10, false, 1, true, true);
+    insert into core.breakdown_template_node (template_id, parent_node_id, code, name, node_kind, equipment_type, sort_order, is_instantiable, default_quantity, is_mandatory, is_leaf)
+    values (v_bc_id, v_safe, 'LSA', 'Life-Saving Appliances', 'system', 'lsa_system', 10, false, 1, true, true);
 
     insert into core.breakdown_template_node_particular (template_node_id, attr_key, attr_title, data_type, unit, is_required, is_internal, sort_order) values
       (v_me, 'maker', 'Manufacturer', 'text', null, true, false, 10),
@@ -1165,10 +1187,10 @@ begin
     values (v_ot_id, v_hull, 'COT', 'Cargo Oil Tank', 'space', 'cargo_tank', 'COT-{n}', 10, true, 6, true, true) returning id into v_ct;
     insert into core.breakdown_template_node (template_id, parent_node_id, code, name, node_kind, space_type, instance_code_pattern, sort_order, is_instantiable, default_quantity, is_mandatory, is_leaf)
     values (v_ot_id, v_hull, 'WBT', 'Water Ballast Tank', 'space', 'water_ballast_tank', 'WBT-{n}', 20, true, 6, true, true);
-    insert into core.breakdown_template_node (template_id, parent_node_id, code, name, node_kind, sort_order, is_instantiable, default_quantity, is_mandatory, is_leaf)
-    values (v_ot_id, v_mach, 'ME', 'Main Propulsion Engine', 'equipment', 10, false, 1, true, true) returning id into v_me;
-    insert into core.breakdown_template_node (template_id, parent_node_id, code, name, node_kind, sort_order, is_instantiable, default_quantity, is_mandatory, is_leaf)
-    values (v_ot_id, v_mach, 'IGS', 'Inert Gas System', 'system', 20, false, 1, true, true);
+    insert into core.breakdown_template_node (template_id, parent_node_id, code, name, node_kind, equipment_type, sort_order, is_instantiable, default_quantity, is_mandatory, is_leaf)
+    values (v_ot_id, v_mach, 'ME', 'Main Propulsion Engine', 'equipment', 'main_engine', 10, false, 1, true, true) returning id into v_me;
+    insert into core.breakdown_template_node (template_id, parent_node_id, code, name, node_kind, equipment_type, sort_order, is_instantiable, default_quantity, is_mandatory, is_leaf)
+    values (v_ot_id, v_mach, 'IGS', 'Inert Gas System', 'system', 'inert_gas_system', 20, false, 1, true, true);
 
     insert into core.breakdown_template_node_particular (template_node_id, attr_key, attr_title, data_type, unit, is_required, is_internal, sort_order) values
       (v_ct, 'capacity_m3', 'Tank Capacity', 'decimal', 'm3', false, false, 10),
@@ -1267,8 +1289,6 @@ declare
   v_sec_mach integer;
   v_sec_cof_base integer;
   v_sec_cof_flag integer;
-  v_hold_node integer;
-  v_me_node integer;
   v_item_id integer;
 begin
   select id into v_cat_id from core.survey_audit_catalog where is_active is true order by id limit 1;
@@ -1290,21 +1310,18 @@ begin
     values (v_ver_id, 'MACH', '2', 'Machinery & Propulsion', 'Main propulsion, auxiliary machinery, and safety alarms', 20)
     returning id into v_sec_mach;
 
-    select id into v_hold_node from core.breakdown_template_node where code = 'HOLD' order by id limit 1;
-    select id into v_me_node from core.breakdown_template_node where code = 'ME' order by id limit 1;
+    insert into core.checklist_item (section_id, code, item_number, content, reg_reference, is_mandatory, sort_order)
+    values (v_sec_hull, 'HULL-01', 1, 'Weather deck plating, coamings, and hatch cover weathertightness examined', 'IACS UR Z7 §2.1', true, 10);
 
-    insert into core.checklist_item (section_id, code, item_number, content, breakdown_template_node_id, reg_reference, is_mandatory, sort_order)
-    values (v_sec_hull, 'HULL-01', 1, 'Weather deck plating, coamings, and hatch cover weathertightness examined', null, 'IACS UR Z7 §2.1', true, 10);
-
-    insert into core.checklist_item (section_id, code, item_number, content, breakdown_template_node_id, reg_reference, is_mandatory, sort_order)
-    values (v_sec_hull, 'HULL-HOLD-01', 2, 'Cargo hold internal structure, bilge wells, and coating condition examined', v_hold_node, 'IACS UR Z10.2', true, 20)
+    insert into core.checklist_item (section_id, code, item_number, content, target_space_type, reg_reference, is_mandatory, sort_order)
+    values (v_sec_hull, 'HULL-HOLD-01', 2, 'Cargo hold internal structure, bilge wells, and coating condition examined', 'cargo_hold', 'IACS UR Z10.2', true, 20)
     returning id into v_item_id;
 
     insert into core.checklist_item_particular (checklist_item_id, attr_key, attr_title, data_type, unit, selection_options, is_required, sort_order)
     values (v_item_id, 'coating_condition', 'Coating Condition', 'selection', null, '["Good","Fair","Poor"]'::jsonb, false, 10);
 
-    insert into core.checklist_item (section_id, code, item_number, content, breakdown_template_node_id, reg_reference, is_mandatory, sort_order)
-    values (v_sec_mach, 'MACH-ME-01', 1, 'Main propulsion engine general examination, safety devices, and operational test', v_me_node, 'IACS UR Z7 §3.1', true, 10)
+    insert into core.checklist_item (section_id, code, item_number, content, target_equipment_type, reg_reference, is_mandatory, sort_order)
+    values (v_sec_mach, 'MACH-ME-01', 1, 'Main propulsion engine general examination, safety devices, and operational test', 'main_engine', 'IACS UR Z7 §3.1', true, 10)
     returning id into v_item_id;
 
     insert into core.checklist_item_particular (checklist_item_id, attr_key, attr_title, data_type, unit, min_value, max_value, is_required, sort_order)

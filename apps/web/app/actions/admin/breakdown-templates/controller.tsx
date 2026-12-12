@@ -48,10 +48,11 @@ export default createController(routes.admin.breakdownTemplates, {
       let message = url.searchParams.get('message') ?? undefined
       let error = url.searchParams.get('error') ?? undefined
 
-      let [templates, nodeKinds, spaceTypes, vesselTypesMms, surveyCatalog, notations] = await Promise.all([
+      let [templates, nodeKinds, spaceTypes, equipmentTypes, vesselTypesMms, surveyCatalog, notations] = await Promise.all([
         client.select('breakdown_templates', { order: 'code.asc,version.desc' }).catch(() => []),
         client.select('breakdown_node_kinds', { order: 'sort_order.asc' }).catch(() => []),
         client.select('space_types', { order: 'sort_order.asc' }).catch(() => []),
+        client.select('equipment_types', { order: 'sort_order.asc' }).catch(() => []),
         client.select('vessel_types_mms', { order: 'code.asc' }).catch(() => []),
         client.select('survey_audit_catalog', { order: 'code.asc' }).catch(() => []),
         client.select('class_notations', { order: 'notation_code.asc' }).catch(() => []),
@@ -97,6 +98,7 @@ export default createController(routes.admin.breakdownTemplates, {
           surveyItems={surveyItems}
           nodeKinds={nodeKinds}
           spaceTypes={spaceTypes}
+          equipmentTypes={equipmentTypes}
           vesselTypesMms={vesselTypesMms}
           surveyCatalog={surveyCatalog}
           notations={notations}
@@ -256,6 +258,7 @@ export default createController(routes.admin.breakdownTemplates, {
           p_node_id: parseIntOrNull(form.get('node_id')),
           p_description: optionalText(form, 'description'),
           p_space_type: optionalText(form, 'space_type'),
+          p_equipment_type: optionalText(form, 'equipment_type'),
           p_instance_code_pattern: optionalText(form, 'instance_code_pattern'),
           p_class_notation_id: parseIntOrNull(form.get('class_notation_id')),
           p_sort_order: parseIntOrNull(form.get('sort_order')) ?? 0,
