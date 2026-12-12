@@ -575,20 +575,56 @@ create table core.checklist_result (
   description varchar(200) not null
 );
 
+create table core.breakdown_node_kind (
+  code varchar(30) primary key,
+  label varchar(100) not null,
+  description text,
+  sort_order integer not null default 0,
+  is_active boolean not null default true
+);
+
+create table core.space_type (
+  code varchar(30) primary key,
+  label varchar(100) not null,
+  is_ballast boolean not null default false,
+  esp_relevant boolean not null default false,
+  sort_order integer not null default 0,
+  is_active boolean not null default true
+);
+
+create table core.breakdown_change_reason (
+  code varchar(40) primary key,
+  label varchar(120) not null,
+  description text,
+  requires_reference boolean not null default false,
+  sort_order integer not null default 0,
+  is_active boolean not null default true
+);
+
 create table core.breakdown_template (
   id integer generated always as identity primary key,
   code varchar(50) not null,
   name varchar(200) not null,
   description text,
-  vessel_type varchar(100),
   version varchar(20) not null default '1.0',
+  status varchar(20) not null default 'draft',
   is_active boolean not null default true,
   parent_template_id integer references core.breakdown_template (id) on delete set null,
+  published_at timestamptz,
+  published_by uuid,
   created_by uuid,
   updated_by uuid,
   created_at timestamptz not null default current_timestamp,
   updated_at timestamptz not null default current_timestamp,
-  constraint uq_template_code_version unique (code, version)
+  row_version integer not null default 1,
+  constraint uq_template_code_version unique (code, version),
+  constraint breakdown_template_status_ck check (status in ('draft', 'published', 'retired'))
+);
+
+create table core.breakdown_template_ship_type (
+  template_id integer not null references core.breakdown_template (id) on delete cascade,
+  vessel_type_mms varchar(2) not null references core.vessel_type_mms (code),
+  constraint breakdown_template_ship_type_pk primary key (template_id, vessel_type_mms)
 );
 
 create table core.breakdown_template_node (
@@ -599,10 +635,13 @@ create table core.breakdown_template_node (
   name varchar(200) not null,
   description text,
   category varchar(100),
-  node_type varchar(50),
+  node_kind varchar(30) not null default 'system' references core.breakdown_node_kind (code),
+  space_type varchar(30) references core.space_type (code),
+  instance_code_pattern varchar(50),
+  class_notation_id integer,
   level integer not null default 0,
   sort_order integer not null default 0,
-  is_instantiable boolean not null default true,
+  is_instantiable boolean not null default false,
   default_quantity integer not null default 1,
   is_active boolean not null default true,
   metadata jsonb default '{}'::jsonb,
@@ -615,7 +654,8 @@ create table core.breakdown_template_node (
   constraint fk_template_node_parent_same_template
     foreign key (template_id, parent_node_id)
     references core.breakdown_template_node (template_id, id) on delete cascade,
-  constraint chk_no_self_parent check (id != parent_node_id)
+  constraint chk_no_self_parent check (id != parent_node_id),
+  constraint chk_template_node_default_qty check (default_quantity between 1 and 50)
 );
 
 create table core.breakdown_template_node_particular (
@@ -628,10 +668,24 @@ create table core.breakdown_template_node_particular (
   selection_options jsonb,
   unit varchar(20),
   is_required boolean not null default false,
+  is_internal boolean not null default false,
   sort_order integer not null default 0,
   created_at timestamptz not null default current_timestamp,
   updated_at timestamptz not null default current_timestamp,
   constraint uq_tnode_attr unique (template_node_id, attr_key)
+);
+
+create table core.breakdown_template_node_survey_item (
+  id integer generated always as identity primary key,
+  template_node_id integer not null references core.breakdown_template_node (id) on delete cascade,
+  survey_catalog_id integer not null references core.survey_audit_catalog (id) on delete restrict,
+  scheme varchar(20) not null default 'CMS',
+  interval_months integer not null default 60,
+  created_at timestamptz not null default current_timestamp,
+  updated_at timestamptz not null default current_timestamp,
+  constraint uq_tnode_survey_item unique (template_node_id, survey_catalog_id, scheme),
+  constraint chk_tnode_survey_scheme check (scheme in ('CMS', 'CHS', 'PERIODIC')),
+  constraint chk_tnode_survey_interval check (interval_months between 1 and 120)
 );
 
 create table core.checklist_section (
@@ -871,7 +925,15 @@ create index certificate_template_internal_cat_ix on core.certificate_template (
 create index survey_audit_catalog_cert_type_ix on core.survey_audit_catalog (certificate_type_code);
 create index survey_audit_catalog_type_ix on core.survey_audit_catalog (survey_audit_type_code);
 create index report_template_catalog_id_ix on core.report_template (survey_catalog_id);
+alter table core.breakdown_template_node
+  add constraint breakdown_template_node_notation_fk
+  foreign key (class_notation_id) references core.class_notation (id) on delete set null;
+
 create index breakdown_template_parent_ix on core.breakdown_template (parent_template_id);
+create index breakdown_template_ship_type_vt_ix on core.breakdown_template_ship_type (vessel_type_mms);
+create index breakdown_template_node_notation_ix on core.breakdown_template_node (class_notation_id);
+create index breakdown_template_node_si_node_ix on core.breakdown_template_node_survey_item (template_node_id);
+create index breakdown_template_node_si_cat_ix on core.breakdown_template_node_survey_item (survey_catalog_id);
 create index breakdown_template_node_template_ix on core.breakdown_template_node (template_id);
 create index breakdown_template_node_parent_ix on core.breakdown_template_node (template_id, parent_node_id);
 create index breakdown_template_node_part_node_ix on core.breakdown_template_node_particular (template_node_id);
@@ -941,11 +1003,29 @@ create trigger notation_group_audit_capture
 create trigger notation_status_reason_audit_capture
   after insert or update or delete on core.notation_status_reason
   for each row execute function private.audit_capture();
+create trigger breakdown_template_stamp
+  before insert or update on core.breakdown_template
+  for each row execute function private.stamp();
+create trigger breakdown_template_immutable
+  before update or delete on core.breakdown_template
+  for each row execute function private.breakdown_template_immutable();
 create trigger breakdown_template_audit_capture
   after insert or update or delete on core.breakdown_template
   for each row execute function private.audit_capture();
+create trigger breakdown_template_ship_type_audit_capture
+  after insert or update or delete on core.breakdown_template_ship_type
+  for each row execute function private.audit_capture();
+create trigger breakdown_template_node_tree_check
+  before insert or update on core.breakdown_template_node
+  for each row execute function private.breakdown_template_node_tree_check();
 create trigger breakdown_template_node_audit_capture
   after insert or update or delete on core.breakdown_template_node
+  for each row execute function private.audit_capture();
+create trigger breakdown_template_node_part_audit_capture
+  after insert or update or delete on core.breakdown_template_node_particular
+  for each row execute function private.audit_capture();
+create trigger breakdown_template_node_si_audit_capture
+  after insert or update or delete on core.breakdown_template_node_survey_item
   for each row execute function private.audit_capture();
 
 -- Wave 2 (H-12): Enable RLS and read policies on all 37 core catalogue tables
@@ -971,7 +1051,12 @@ alter table core.certificate_template enable row level security;
 alter table core.survey_audit_catalog enable row level security;
 alter table core.report_template enable row level security;
 alter table core.checklist_result enable row level security;
+alter table core.breakdown_node_kind enable row level security;
+alter table core.space_type enable row level security;
+alter table core.breakdown_change_reason enable row level security;
 alter table core.breakdown_template enable row level security;
+alter table core.breakdown_template_ship_type enable row level security;
+alter table core.breakdown_template_node_survey_item enable row level security;
 alter table core.breakdown_template_node enable row level security;
 alter table core.breakdown_template_node_particular enable row level security;
 alter table core.checklist_section enable row level security;
@@ -1079,7 +1164,27 @@ create policy checklist_result_read on core.checklist_result
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
                 int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
+create policy breakdown_node_kind_read on core.breakdown_node_kind
+  for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (true);
+create policy space_type_read on core.space_type
+  for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (true);
+create policy breakdown_change_reason_read on core.breakdown_change_reason
+  for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (true);
 create policy breakdown_template_read on core.breakdown_template
+  for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (true);
+create policy breakdown_template_ship_type_read on core.breakdown_template_ship_type
+  for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (true);
+create policy breakdown_template_node_survey_item_read on core.breakdown_template_node_survey_item
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
                 int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
@@ -1178,7 +1283,12 @@ grant select on
   core.survey_audit_catalog,
   core.report_template,
   core.checklist_result,
+  core.breakdown_node_kind,
+  core.space_type,
+  core.breakdown_change_reason,
   core.breakdown_template,
+  core.breakdown_template_ship_type,
+  core.breakdown_template_node_survey_item,
   core.breakdown_template_node,
   core.breakdown_template_node_particular,
   core.checklist_section,

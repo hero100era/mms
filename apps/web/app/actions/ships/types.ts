@@ -14,9 +14,6 @@ import type {
   NotationSuspensionCandidateRow,
   OrgUnitRow,
   OrganizationRow,
-  ShipBreakdownNodeParticularRow,
-  ShipBreakdownNodeRow,
-  ShipBreakdownRow,
   ShipCertificateRow,
   ShipClassNotationEventRow,
   ShipClassNotationRow,
@@ -41,6 +38,32 @@ export interface NotationAdvisory {
   message: string
   groupCode?: string
   recommendedCode?: string
+}
+
+export interface ShipBreakdownSummary {
+  id: string
+  templateId: number | null
+  templateCode: string | null
+  templateName: string | null
+  templateVersion: string | null
+  instantiatedAt: string
+  instantiatedByName: string | null
+  rowVersion: number
+  activeNodeCount: number
+  removedNodeCount: number
+  dueSurveyItemCount: number
+}
+
+export interface ShipEspAdvisory {
+  kind: string
+  nodeId: string
+  code: string
+  name: string
+  assessedDate: string
+  coatingCondition: string | null
+  coatingType: string | null
+  corrosionLevel: string | null
+  message: string
 }
 
 export type ShipsFilterState = {
@@ -98,9 +121,8 @@ export type ShipDetailProps = {
   certificates: ShipCertificateRow[]
   surveyAudits: ShipSurveyAuditRow[]
   findings: ShipFindingCommentRow[]
-  breakdowns: ShipBreakdownRow[]
-  breakdownNodes: ShipBreakdownNodeRow[]
-  breakdownParticulars: ShipBreakdownNodeParticularRow[]
+  breakdownSummary: ShipBreakdownSummary | null
+  espAdvisories: ShipEspAdvisory[]
   surveyRequests: SurveyRequestRow[]
   lookups?: ShipScheduleLookups
   officeUnits?: OrgUnitRow[]

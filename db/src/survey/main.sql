@@ -89,6 +89,7 @@ create table survey.survey_request_item (
   survey_audit_id uuid,
   finding_comment_id uuid,
   survey_catalog_id integer,
+  ship_breakdown_survey_item_id uuid,
   created_at timestamptz not null default now(),
   created_by uuid,
   updated_at timestamptz not null default now(),
@@ -99,7 +100,8 @@ create table survey.survey_request_item (
   constraint survey_request_item_sa_fk foreign key (survey_audit_id) references fleet.survey_audit (id) on delete restrict,
   constraint survey_request_item_fc_fk foreign key (finding_comment_id) references fleet.finding_comment (id) on delete restrict,
   constraint survey_request_item_catalog_fk foreign key (survey_catalog_id) references core.survey_audit_catalog (id) on delete restrict,
-  constraint survey_request_item_target_ck check (num_nonnulls(survey_audit_id, finding_comment_id, survey_catalog_id) = 1)
+  constraint survey_request_item_sbsi_fk foreign key (ship_breakdown_survey_item_id) references fleet.ship_breakdown_survey_item (id) on delete restrict,
+  constraint survey_request_item_target_ck check (num_nonnulls(survey_audit_id, finding_comment_id, survey_catalog_id, ship_breakdown_survey_item_id) = 1)
 );
 create index survey_request_item_req_ix on survey.survey_request_item (survey_request_id);
 create index survey_request_item_sa_ix on survey.survey_request_item (survey_audit_id);
@@ -114,6 +116,10 @@ create unique index survey_request_item_req_fc_uk
 create unique index survey_request_item_req_cat_uk
   on survey.survey_request_item (survey_request_id, survey_catalog_id)
   where (survey_catalog_id is not null);
+create index survey_request_item_sbsi_ix on survey.survey_request_item (ship_breakdown_survey_item_id);
+create unique index survey_request_item_req_sbsi_uk
+  on survey.survey_request_item (survey_request_id, ship_breakdown_survey_item_id)
+  where (ship_breakdown_survey_item_id is not null);
 
 -- ---------------------------------------------------------------------------
 -- Unified job execution, checklists, certificate lines, and comment lines
@@ -275,7 +281,7 @@ create table survey.checklist_entry (
   survey_line_id uuid not null,
   survey_audit_id uuid,
   item_id integer,
-  ship_breakdown_node_id integer,
+  ship_breakdown_node_id uuid,
   result varchar(2),
   metadata jsonb not null default '{}'::jsonb,
   report_by uuid,
@@ -284,7 +290,7 @@ create table survey.checklist_entry (
   constraint checklist_entry_line_fk foreign key (job_id, survey_line_id) references survey.survey_line (job_id, id) on delete cascade,
   constraint checklist_entry_sa_fk foreign key (survey_audit_id) references fleet.survey_audit (id) on delete set null,
   constraint checklist_entry_item_fk foreign key (item_id) references core.checklist_item (id) on delete set null,
-  constraint checklist_entry_node_fk foreign key (ship_breakdown_node_id) references fleet.ship_breakdown_node (id) on delete cascade,
+  constraint checklist_entry_node_fk foreign key (ship_breakdown_node_id) references fleet.ship_breakdown_node (id) on delete restrict,
   constraint checklist_entry_result_fk foreign key (result) references core.checklist_result (code),
   constraint checklist_entry_report_by_fk foreign key (report_by) references iam.app_user (id)
 );
@@ -296,7 +302,7 @@ create table survey.checklist_entry_particular (
   id bigint generated always as identity primary key,
   checklist_entry_id bigint not null,
   source_particular_id integer,
-  ship_breakdown_node_id integer,
+  ship_breakdown_node_id uuid,
   attr_key varchar(100) not null,
   attr_title varchar(300) not null,
   data_type core.data_type_enum not null default 'text',
@@ -309,7 +315,7 @@ create table survey.checklist_entry_particular (
   updated_at timestamptz not null default now(),
   constraint checklist_entry_particular_entry_fk foreign key (checklist_entry_id) references survey.checklist_entry (id) on delete cascade,
   constraint checklist_entry_particular_src_fk foreign key (source_particular_id) references core.checklist_item_particular (id) on delete set null,
-  constraint checklist_entry_particular_node_fk foreign key (ship_breakdown_node_id) references fleet.ship_breakdown_node (id) on delete cascade,
+  constraint checklist_entry_particular_node_fk foreign key (ship_breakdown_node_id) references fleet.ship_breakdown_node (id) on delete restrict,
   constraint checklist_entry_particular_uk unique nulls not distinct (checklist_entry_id, attr_key, ship_breakdown_node_id)
 );
 create index checklist_entry_particular_entry_ix on survey.checklist_entry_particular (checklist_entry_id);
@@ -332,6 +338,7 @@ create table survey.finding_line (
   raised_by uuid,
   closed_by uuid,
   flag_concurrence_doc_id uuid,
+  ship_breakdown_node_id uuid,
   created_at timestamptz not null default now(),
   created_by uuid,
   updated_at timestamptz not null default now(),
@@ -350,7 +357,8 @@ create table survey.finding_line (
   constraint finding_line_status_fk foreign key (status) references core.finding_status (code),
   constraint finding_line_raised_by_fk foreign key (raised_by) references iam.app_user (id),
   constraint finding_line_closed_by_fk foreign key (closed_by) references iam.app_user (id),
-  constraint finding_line_flag_doc_fk foreign key (flag_concurrence_doc_id) references core.document (id) on delete set null
+  constraint finding_line_flag_doc_fk foreign key (flag_concurrence_doc_id) references core.document (id) on delete set null,
+  constraint finding_line_breakdown_node_fk foreign key (ship_breakdown_node_id) references fleet.ship_breakdown_node (id) on delete restrict
 );
 
 -- Append-only technical review round log (ADR-0029 §3.5)
@@ -437,6 +445,7 @@ create table survey.billing_milestone (
 create index billing_milestone_job_ix on survey.billing_milestone (job_id);
 create index finding_line_job_ix on survey.finding_line (job_id);
 create index finding_line_fc_ix on survey.finding_line (finding_comment_id);
+create index finding_line_breakdown_node_ix on survey.finding_line (ship_breakdown_node_id);
 
 create trigger survey_request_item_stamp
   before insert or update on survey.survey_request_item
@@ -721,3 +730,4 @@ grant select on survey.attendance_record to
 grant select on survey.billing_milestone to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_training, int_finance, int_sysadmin;
+

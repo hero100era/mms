@@ -198,9 +198,8 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
       certificates,
       surveyAudits,
       findings,
-      breakdowns,
-      breakdownNodes,
-      breakdownParticulars,
+      breakdownSummary,
+      espAdvisories,
       surveyRequests,
       lookups,
       officeUnits,
@@ -239,20 +238,6 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
         name: ship.dual_class_name,
       },
     ]
-
-    let particularsByNode = new Map<number, typeof breakdownParticulars>()
-    for (let p of breakdownParticulars) {
-      let existing = particularsByNode.get(p.ship_breakdown_node_id) ?? []
-      existing.push(p)
-      particularsByNode.set(p.ship_breakdown_node_id, existing)
-    }
-
-    let nodesByBreakdown = new Map<number, typeof breakdownNodes>()
-    for (let node of breakdownNodes) {
-      let existing = nodesByBreakdown.get(node.ship_breakdown_id) ?? []
-      existing.push(node)
-      nodesByBreakdown.set(node.ship_breakdown_id, existing)
-    }
 
     return (
       <Document title={`${ship.name} (IMO ${ship.imo_number}) | Vessel Particulars`}>
@@ -483,81 +468,38 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
             </div>
           </section>
 
-          {/* Ship Breakdown & Technical Particulars */}
+          {/* Ship Breakdown & Technical Particulars Summary */}
           <section mix={panelCardStyle}>
             <div mix={sectionHeaderRowStyle}>
               <h2 mix={sectionTitleStyle}>
-                Technical Breakdown &amp; Node Particulars{' '}
-                <span mix={countPillStyle}>{breakdowns.length}</span>
+                Technical Breakdown{' '}
+                {breakdownSummary ? (
+                  <span mix={countPillStyle}>{breakdownSummary.activeNodeCount} active</span>
+                ) : null}
               </h2>
+              <a href={routes.shipBreakdown.index.href({ id: ship.id })} mix={secondaryLinkButtonStyle}>
+                {breakdownSummary ? 'Open Breakdown Workspace' : 'Initialize Breakdown'}
+              </a>
             </div>
-            {ship.breakdown_template_name ? (
-              <p mix={mutedNoteStyle}>Breakdown Template: {ship.breakdown_template_name}</p>
-            ) : null}
-            {breakdowns.length === 0 ? (
-              <p mix={mutedNoteStyle}>No ship technical breakdown recorded.</p>
+            {!breakdownSummary ? (
+              <p mix={mutedNoteStyle}>No ship technical breakdown instantiated yet.</p>
             ) : (
-              breakdowns.map((bd) => {
-                let nodes = nodesByBreakdown.get(bd.id) ?? []
-                return (
-                  <div key={bd.id} mix={breakdownCardStyle}>
-                    <h3 mix={breakdownTitleStyle}>
-                      {bd.name} (Rev. {bd.revision}) {bd.is_active ? '— Active' : ''}
-                    </h3>
-                    {bd.description ? <p mix={breakdownDescStyle}>{bd.description}</p> : null}
-                    {nodes.length === 0 ? (
-                      <p mix={mutedNoteStyle}>No breakdown nodes defined.</p>
-                    ) : (
-                      nodes.map((node) => {
-                        let nodeParticulars = particularsByNode.get(node.id) ?? []
-                        return (
-                          <div key={node.id} mix={nodeCardStyle}>
-                            <div mix={nodeTitleStyle}>
-                              <span mix={monoTextStyle}>{node.code}</span> &mdash; {node.name}
-                            </div>
-                            <div mix={nodeMetaStyle}>
-                              Level {node.level}
-                              {node.category ? ` · Category: ${node.category}` : ''}
-                              {node.node_type ? ` · Type: ${node.node_type}` : ''}
-                            </div>
-                            {nodeParticulars.length > 0 ? (
-                              <div
-                                tabIndex={0}
-                                role="region"
-                                aria-label={`Particulars for ${node.name}`}
-                                mix={tableRegionStyle}
-                              >
-                                <table mix={dataTableStyle}>
-                                  <thead mix={tableHeadStyle}>
-                                    <tr>
-                                      <th scope="col" mix={tableThStyle}>Particular</th>
-                                      <th scope="col" mix={tableThStyle}>Key</th>
-                                      <th scope="col" mix={tableThStyle}>Value</th>
-                                      <th scope="col" mix={tableThStyle}>Unit</th>
-                                    </tr>
-                                  </thead>
-                                  <tbody>
-                                    {nodeParticulars.map((p) => (
-                                      <tr key={p.id} mix={tableTrStyle}>
-                                        <td mix={tableTdBoldStyle}>{p.attr_title}</td>
-                                        <td mix={tableTdStyle}>
-                                          <span mix={monoTextStyle}>{p.attr_key}</span>
-                                        </td>
-                                        <td mix={tableTdStyle}>{formatText(p.attr_value)}</td>
-                                        <td mix={tableTdStyle}>{formatText(p.unit)}</td>
-                                      </tr>
-                                    ))}
-                                  </tbody>
-                                </table>
-                              </div>
-                            ) : null}
-                          </div>
-                        )
-                      })
-                    )}
-                  </div>
-                )
-              })
+              <div mix={breakdownCardStyle}>
+                <p mix={breakdownTitleStyle}>
+                  Template:{' '}
+                  {breakdownSummary.templateName
+                    ? `${breakdownSummary.templateName} (${breakdownSummary.templateCode ?? ''} v${breakdownSummary.templateVersion ?? ''})`
+                    : 'Custom Structure'}
+                </p>
+                <p mix={breakdownDescStyle}>
+                  Active nodes: {breakdownSummary.activeNodeCount} &middot; Removed: {breakdownSummary.removedNodeCount} &middot; CMS/CHS items due (180d): {breakdownSummary.dueSurveyItemCount}
+                </p>
+                {espAdvisories.length > 0 ? (
+                  <p mix={mutedNoteStyle}>
+                    ESP advisories: {espAdvisories.map((a) => `${a.code} (${a.coatingCondition ?? a.corrosionLevel ?? 'attention'})`).join(', ')}
+                  </p>
+                ) : null}
+              </div>
             )}
           </section>
 

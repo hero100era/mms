@@ -241,9 +241,8 @@ async function handleScheduleMutationError(
       certificates={detail.certificates}
       surveyAudits={detail.surveyAudits}
       findings={detail.findings}
-      breakdowns={detail.breakdowns}
-      breakdownNodes={detail.breakdownNodes}
-      breakdownParticulars={detail.breakdownParticulars}
+      breakdownSummary={detail.breakdownSummary ?? null}
+      espAdvisories={detail.espAdvisories ?? []}
       surveyRequests={detail.surveyRequests}
       lookups={lookups}
       officeUnits={officeUnits}
@@ -619,9 +618,8 @@ export default createController(routes.ships, {
           certificates={detail.certificates}
           surveyAudits={detail.surveyAudits}
           findings={detail.findings}
-          breakdowns={detail.breakdowns}
-          breakdownNodes={detail.breakdownNodes}
-          breakdownParticulars={detail.breakdownParticulars}
+          breakdownSummary={detail.breakdownSummary ?? null}
+          espAdvisories={detail.espAdvisories ?? []}
           surveyRequests={detail.surveyRequests}
           lookups={lookups}
           officeUnits={officeUnits}

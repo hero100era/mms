@@ -222,6 +222,21 @@ insert into audit_trail.event_type (code, description, regulated, reason_require
   ('fleet.ship_notation.cancelled', 'Ship class notation request cancelled', true, false, 'RC-3'),
   ('fleet.ship_notation.amended', 'Ship class notation parameters amended', true, true, 'RC-3'),
   ('fleet.ship_notation.converted', 'Ship class notation superseded/converted', true, true, 'RC-3'),
+  ('core.breakdown_template.created', 'Breakdown template draft created', true, false, 'RC-3'),
+  ('core.breakdown_template.updated', 'Breakdown template draft updated', true, false, 'RC-3'),
+  ('core.breakdown_template.deleted', 'Breakdown template draft deleted', true, false, 'RC-3'),
+  ('core.breakdown_template.published', 'Breakdown template published', true, false, 'RC-3'),
+  ('core.breakdown_template.retired', 'Breakdown template retired', true, true, 'RC-3'),
+  ('fleet.ship.breakdown.instantiated', 'Ship breakdown instantiated from template', true, false, 'RC-3'),
+  ('fleet.ship.breakdown.cloned', 'Ship breakdown cloned from sister vessel', true, false, 'RC-3'),
+  ('fleet.ship.breakdown.node_added', 'Ship breakdown node added', true, false, 'RC-3'),
+  ('fleet.ship.breakdown.node_updated', 'Ship breakdown node updated', true, false, 'RC-3'),
+  ('fleet.ship.breakdown.node_moved', 'Ship breakdown node moved', true, false, 'RC-3'),
+  ('fleet.ship.breakdown.particulars_updated', 'Ship breakdown node particulars updated', true, false, 'RC-3'),
+  ('fleet.ship.breakdown.node_removed', 'Ship breakdown node removed', true, true, 'RC-3'),
+  ('fleet.ship.breakdown.node_replaced', 'Ship breakdown node replaced', true, true, 'RC-3'),
+  ('fleet.ship.breakdown.template_upgraded', 'Ship breakdown template upgraded', true, false, 'RC-3'),
+  ('fleet.ship.breakdown.condition_recorded', 'Ship breakdown ESP condition recorded', true, false, 'RC-3'),
   ('core.class_notation.saved', 'Class notation catalogue entry created or updated', true, false, 'RC-6'),
   ('core.class_notation.deleted', 'Unreferenced class notation catalogue entry deleted', true, false, 'RC-6'),
   ('core.notation_group_rendering.deleted', 'Notation group rendering rule deleted', true, false, 'RC-6')
@@ -993,3 +1008,171 @@ on conflict (notation_id, survey_catalog_id) do update
       period_months = excluded.period_months,
       remarks = excluded.remarks,
       is_active = true;
+
+-- ---------------------------------------------------------------------------
+-- ADR-0038: Ship Breakdown Controlled Vocabularies & Reference Templates
+-- ---------------------------------------------------------------------------
+
+insert into core.breakdown_node_kind (code, label, description, sort_order, is_active) values
+  ('group',      'Group',      'Top-level SFI-style functional group (e.g. Hull, Machinery, Electrical)', 10, true),
+  ('system',     'System',     'Functional shipboard system or subsystem',                                 20, true),
+  ('space',      'Space',      'Structural hull compartment, cargo hold, ballast tank, or void space',     30, true),
+  ('equipment',  'Equipment',  'Surveyable machinery, boiler, crane, pump, or safety equipment item',      40, true),
+  ('component',  'Component',  'Sub-assembly or replaceable component (e.g. turbocharger, shaft)',         50, true)
+on conflict (code) do update
+  set label = excluded.label,
+      description = excluded.description,
+      sort_order = excluded.sort_order,
+      is_active = excluded.is_active;
+
+insert into core.space_type (code, label, is_ballast, esp_relevant, sort_order, is_active) values
+  ('cargo_hold',        'Cargo Hold',                 false, true,  10, true),
+  ('cargo_tank',        'Cargo Tank',                 false, true,  20, true),
+  ('water_ballast_tank','Water Ballast Tank',         true,  true,  30, true),
+  ('double_bottom_wb',  'Double Bottom Ballast Tank', true,  true,  40, true),
+  ('topside_wb',        'Topside Ballast Tank',       true,  true,  50, true),
+  ('fore_peak_wb',      'Fore Peak Ballast Tank',     true,  true,  60, true),
+  ('aft_peak_wb',       'Aft Peak Ballast Tank',      true,  true,  70, true),
+  ('fuel_oil_tank',     'Fuel Oil Tank',              false, false, 80, true),
+  ('fresh_water_tank',  'Fresh Water Tank',           false, false, 90, true),
+  ('void_space',        'Void Space / Cofferdam',     false, true,  100, true),
+  ('machinery_space',   'Machinery Space',            false, false, 110, true)
+on conflict (code) do update
+  set label = excluded.label,
+      is_ballast = excluded.is_ballast,
+      esp_relevant = excluded.esp_relevant,
+      sort_order = excluded.sort_order,
+      is_active = excluded.is_active;
+
+insert into core.breakdown_change_reason (code, label, description, requires_reference, sort_order, is_active) values
+  ('initial_setup',         'Initial Setup',         'Initial breakdown instantiation from published template', false, 10, true),
+  ('sister_ship_clone',     'Sister-Ship Clone',     'Cloned breakdown structure from a sister vessel',         false, 20, true),
+  ('retrofit_addition',     'Retrofit / Addition',   'New equipment or space fitted during service or drydock', true,  30, true),
+  ('equipment_replacement', 'Equipment Replacement', 'In-kind or upgraded replacement of surveyable equipment', true,  40, true),
+  ('decommissioned',        'Decommissioned',        'Equipment permanently removed or isolated from service',  true,  50, true),
+  ('conversion',            'Vessel Conversion',     'Major structural or functional conversion',               true,  60, true),
+  ('template_upgrade',      'Template Upgrade',      'Additive synchronization from newer template version',    false, 70, true),
+  ('survey_inspection',     'Survey Inspection',     'Condition assessment or verification during survey',      false, 80, true),
+  ('data_correction',       'Data Correction',       'Correction of technical particulars or classification',   false, 90, true)
+on conflict (code) do update
+  set label = excluded.label,
+      description = excluded.description,
+      requires_reference = excluded.requires_reference,
+      sort_order = excluded.sort_order,
+      is_active = excluded.is_active;
+
+-- Seed two published reference templates (Bulk Carrier & Oil Tanker) idempotently.
+do $$
+declare
+  v_bc_id integer;
+  v_ot_id integer;
+  v_hull integer;
+  v_mach integer;
+  v_elec integer;
+  v_safe integer;
+  v_me integer;
+  v_dg integer;
+  v_ch integer;
+  v_wb integer;
+  v_ct integer;
+  v_cms_cat integer;
+begin
+  select id into v_cms_cat from core.survey_audit_catalog where code = 'CL-CMS' limit 1;
+
+  -- 1) Bulk Carrier Template (BC-STD v1.0)
+  select id into v_bc_id from core.breakdown_template where code = 'BC-STD' and version = '1.0';
+  if v_bc_id is null then
+    insert into core.breakdown_template (code, name, description, version, status, is_active)
+    values ('BC-STD', 'Bulk Carrier Standard Breakdown', 'Standard SFI-aligned hull, cargo hold, ballast tank, and machinery breakdown for Bulk Carriers.', '1.0', 'draft', true)
+    returning id into v_bc_id;
+
+    insert into core.breakdown_template_ship_type (template_id, vessel_type_mms)
+    values (v_bc_id, 'BC') on conflict do nothing;
+
+    insert into core.breakdown_template_node (template_id, code, name, node_kind, sort_order, is_mandatory)
+    values (v_bc_id, 'HULL', 'Hull & Spaces', 'group', 10, true) returning id into v_hull;
+    insert into core.breakdown_template_node (template_id, code, name, node_kind, sort_order, is_mandatory)
+    values (v_bc_id, 'MACH', 'Machinery & Propulsion', 'group', 20, true) returning id into v_mach;
+    insert into core.breakdown_template_node (template_id, code, name, node_kind, sort_order, is_mandatory)
+    values (v_bc_id, 'ELEC', 'Electrical & Automation', 'group', 30, true) returning id into v_elec;
+    insert into core.breakdown_template_node (template_id, code, name, node_kind, sort_order, is_mandatory)
+    values (v_bc_id, 'SAFE', 'Safety & Navigation', 'group', 40, true) returning id into v_safe;
+
+    insert into core.breakdown_template_node (template_id, parent_node_id, code, name, node_kind, space_type, instance_code_pattern, sort_order, is_instantiable, default_quantity, is_mandatory, is_leaf)
+    values (v_bc_id, v_hull, 'CH', 'Cargo Hold', 'space', 'cargo_hold', 'CH-{n}', 10, true, 5, true, true) returning id into v_ch;
+    insert into core.breakdown_template_node (template_id, parent_node_id, code, name, node_kind, space_type, instance_code_pattern, sort_order, is_instantiable, default_quantity, is_mandatory, is_leaf)
+    values (v_bc_id, v_hull, 'WBT', 'Water Ballast Tank', 'space', 'water_ballast_tank', 'WBT-{n}', 20, true, 4, true, true) returning id into v_wb;
+    insert into core.breakdown_template_node (template_id, parent_node_id, code, name, node_kind, space_type, sort_order, is_instantiable, default_quantity, is_mandatory, is_leaf)
+    values (v_bc_id, v_hull, 'FP-WBT', 'Fore Peak Ballast Tank', 'space', 'fore_peak_wb', 30, false, 1, true, true);
+
+    insert into core.breakdown_template_node (template_id, parent_node_id, code, name, node_kind, sort_order, is_instantiable, default_quantity, is_mandatory, is_leaf)
+    values (v_bc_id, v_mach, 'ME', 'Main Propulsion Engine', 'equipment', 10, false, 1, true, true) returning id into v_me;
+    insert into core.breakdown_template_node (template_id, parent_node_id, code, name, node_kind, instance_code_pattern, sort_order, is_instantiable, default_quantity, is_mandatory, is_leaf)
+    values (v_bc_id, v_mach, 'DG', 'Auxiliary Diesel Generator', 'equipment', 'DG-{n}', 20, true, 3, true, true) returning id into v_dg;
+    insert into core.breakdown_template_node (template_id, parent_node_id, code, name, node_kind, sort_order, is_instantiable, default_quantity, is_mandatory, is_leaf)
+    values (v_bc_id, v_mach, 'SG', 'Steering Gear', 'equipment', 30, false, 1, true, true);
+    insert into core.breakdown_template_node (template_id, parent_node_id, code, name, node_kind, sort_order, is_instantiable, default_quantity, is_mandatory, is_leaf)
+    values (v_bc_id, v_elec, 'MSB', 'Main Switchboard', 'equipment', 10, false, 1, true, true);
+    insert into core.breakdown_template_node (template_id, parent_node_id, code, name, node_kind, sort_order, is_instantiable, default_quantity, is_mandatory, is_leaf)
+    values (v_bc_id, v_safe, 'LSA', 'Life-Saving Appliances', 'system', 10, false, 1, true, true);
+
+    insert into core.breakdown_template_node_particular (template_node_id, attr_key, attr_title, data_type, unit, is_required, is_internal, sort_order) values
+      (v_me, 'maker', 'Manufacturer', 'text', null, true, false, 10),
+      (v_me, 'model', 'Model / Type', 'text', null, true, false, 20),
+      (v_me, 'mcr_kw', 'MCR Output', 'decimal', 'kW', true, false, 30),
+      (v_me, 'serial_no', 'Serial Number', 'text', null, false, false, 40),
+      (v_me, 'surveyor_note', 'Internal Surveyor Note', 'text', null, false, true, 50),
+      (v_dg, 'maker', 'Manufacturer', 'text', null, false, false, 10),
+      (v_dg, 'rated_kw', 'Rated Power', 'decimal', 'kW', false, false, 20),
+      (v_dg, 'serial_no', 'Serial Number', 'text', null, false, false, 30),
+      (v_ch, 'capacity_m3', 'Grain Capacity', 'decimal', 'm3', false, false, 10),
+      (v_wb, 'capacity_m3', 'Tank Capacity', 'decimal', 'm3', false, false, 10);
+
+    if v_cms_cat is not null then
+      insert into core.breakdown_template_node_survey_item (template_node_id, survey_catalog_id, scheme, interval_months) values
+        (v_me, v_cms_cat, 'CMS', 60),
+        (v_dg, v_cms_cat, 'CMS', 60)
+      on conflict do nothing;
+    end if;
+
+    update core.breakdown_template set status = 'published', published_at = now() where id = v_bc_id;
+  end if;
+
+  -- 2) Oil Tanker Template (OT-STD v1.0)
+  select id into v_ot_id from core.breakdown_template where code = 'OT-STD' and version = '1.0';
+  if v_ot_id is null then
+    insert into core.breakdown_template (code, name, description, version, status, is_active)
+    values ('OT-STD', 'Oil Tanker Standard Breakdown', 'Standard hull, cargo tank, ballast tank, and machinery breakdown for Oil Tankers.', '1.0', 'draft', true)
+    returning id into v_ot_id;
+
+    insert into core.breakdown_template_ship_type (template_id, vessel_type_mms)
+    values (v_ot_id, 'OT') on conflict do nothing;
+
+    insert into core.breakdown_template_node (template_id, code, name, node_kind, sort_order, is_mandatory)
+    values (v_ot_id, 'HULL', 'Hull & Cargo Tanks', 'group', 10, true) returning id into v_hull;
+    insert into core.breakdown_template_node (template_id, code, name, node_kind, sort_order, is_mandatory)
+    values (v_ot_id, 'MACH', 'Machinery & Propulsion', 'group', 20, true) returning id into v_mach;
+
+    insert into core.breakdown_template_node (template_id, parent_node_id, code, name, node_kind, space_type, instance_code_pattern, sort_order, is_instantiable, default_quantity, is_mandatory, is_leaf)
+    values (v_ot_id, v_hull, 'COT', 'Cargo Oil Tank', 'space', 'cargo_tank', 'COT-{n}', 10, true, 6, true, true) returning id into v_ct;
+    insert into core.breakdown_template_node (template_id, parent_node_id, code, name, node_kind, space_type, instance_code_pattern, sort_order, is_instantiable, default_quantity, is_mandatory, is_leaf)
+    values (v_ot_id, v_hull, 'WBT', 'Water Ballast Tank', 'space', 'water_ballast_tank', 'WBT-{n}', 20, true, 6, true, true);
+    insert into core.breakdown_template_node (template_id, parent_node_id, code, name, node_kind, sort_order, is_instantiable, default_quantity, is_mandatory, is_leaf)
+    values (v_ot_id, v_mach, 'ME', 'Main Propulsion Engine', 'equipment', 10, false, 1, true, true) returning id into v_me;
+    insert into core.breakdown_template_node (template_id, parent_node_id, code, name, node_kind, sort_order, is_instantiable, default_quantity, is_mandatory, is_leaf)
+    values (v_ot_id, v_mach, 'IGS', 'Inert Gas System', 'system', 20, false, 1, true, true);
+
+    insert into core.breakdown_template_node_particular (template_node_id, attr_key, attr_title, data_type, unit, is_required, is_internal, sort_order) values
+      (v_ct, 'capacity_m3', 'Tank Capacity', 'decimal', 'm3', false, false, 10),
+      (v_me, 'maker', 'Manufacturer', 'text', null, true, false, 10),
+      (v_me, 'mcr_kw', 'MCR Output', 'decimal', 'kW', true, false, 20);
+
+    if v_cms_cat is not null then
+      insert into core.breakdown_template_node_survey_item (template_node_id, survey_catalog_id, scheme, interval_months) values
+        (v_me, v_cms_cat, 'CMS', 60)
+      on conflict do nothing;
+    end if;
+
+    update core.breakdown_template set status = 'published', published_at = now() where id = v_ot_id;
+  end if;
+end $$;

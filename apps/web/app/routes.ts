@@ -173,6 +173,20 @@ export const routes = route({
       renderingUpsert: post('/admin/class-notations/renderings/upsert'),
       renderingDelete: post('/admin/class-notations/renderings/delete'),
     },
+    breakdownTemplates: {
+      index: get('/admin/breakdown-templates'),
+      templateCreate: post('/admin/breakdown-templates/create'),
+      templateUpdate: post('/admin/breakdown-templates/update'),
+      templateDelete: post('/admin/breakdown-templates/delete'),
+      templatePublish: post('/admin/breakdown-templates/publish'),
+      templateRetire: post('/admin/breakdown-templates/retire'),
+      nodeUpsert: post('/admin/breakdown-templates/nodes/upsert'),
+      nodeDelete: post('/admin/breakdown-templates/nodes/delete'),
+      particularUpsert: post('/admin/breakdown-templates/particulars/upsert'),
+      particularDelete: post('/admin/breakdown-templates/particulars/delete'),
+      surveyItemUpsert: post('/admin/breakdown-templates/survey-items/upsert'),
+      surveyItemDelete: post('/admin/breakdown-templates/survey-items/delete'),
+    },
   },
 
   // RO Code / ADR-0030: Qualifications wallet, theoretical training records & course catalog.
@@ -250,6 +264,21 @@ export const routes = route({
     notationAmend: post('/ships/:id/notations/:notationId/amend'),
     notationConvert: post('/ships/:id/notations/:notationId/convert'),
     notationBulkTransfer: post('/ships/:id/notations/bulk-transfer'),
+  },
+
+  shipBreakdown: {
+    index: get('/ships/:id/breakdown'),
+    tree: get('/ships/:id/breakdown/tree'),
+    instantiate: post('/ships/:id/breakdown/instantiate'),
+    clone: post('/ships/:id/breakdown/clone'),
+    nodeAdd: post('/ships/:id/breakdown/nodes/add'),
+    nodeUpdate: post('/ships/:id/breakdown/nodes/:nodeId/update'),
+    nodeMove: post('/ships/:id/breakdown/nodes/:nodeId/move'),
+    nodeParticularsSave: post('/ships/:id/breakdown/nodes/:nodeId/particulars'),
+    nodeRemove: post('/ships/:id/breakdown/nodes/:nodeId/remove'),
+    nodeReplace: post('/ships/:id/breakdown/nodes/:nodeId/replace'),
+    templateUpgrade: post('/ships/:id/breakdown/upgrade'),
+    conditionRecord: post('/ships/:id/breakdown/nodes/:nodeId/condition'),
   },
 
   // SLICE-01: the external survey request and the station triage queue.

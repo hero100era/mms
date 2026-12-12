@@ -50,7 +50,6 @@ create table fleet.ship (
   design_draft decimal(9, 2),
   dual_class varchar(20) references core.classification_society (code),
   signal_letter varchar(10),
-  breakdown_template_id integer references core.breakdown_template (id) on delete set null,
   status varchar(20) not null default 'in_service',
   responsible_office_unit_id uuid,
   is_active boolean not null default true,
@@ -78,7 +77,6 @@ create index ship_search_fts_ix on fleet.ship
       coalesce(port_of_registry, '')
     )
   );
-create index ship_breakdown_template_ix on fleet.ship (breakdown_template_id);
 
 create table fleet.ship_party (
   id uuid not null default uuidv7(),
@@ -116,69 +114,174 @@ create index ship_party_ship_ix on fleet.ship_party (ship_id);
 create index ship_party_org_ix on fleet.ship_party (org_id);
 
 create table fleet.ship_breakdown (
-  id integer generated always as identity primary key,
+  id uuid not null default uuidv7() primary key,
   ship_id uuid not null references fleet.ship (id) on delete cascade,
   template_id integer references core.breakdown_template (id) on delete set null,
-  name varchar(200) not null,
-  description text,
-  revision integer not null default 1,
-  is_active boolean not null default true,
-  applied_at timestamptz,
-  applied_by uuid references iam.app_user (id),
-  created_at timestamptz not null default current_timestamp,
-  updated_at timestamptz not null default current_timestamp
+  instantiated_at timestamptz not null default now(),
+  instantiated_by uuid references iam.app_user (id),
+  created_at timestamptz not null default now(),
+  created_by uuid,
+  updated_at timestamptz not null default now(),
+  updated_by uuid,
+  row_version integer not null default 1,
+  constraint ship_breakdown_ship_uk unique (ship_id)
 );
-create index ship_breakdown_ship_ix on fleet.ship_breakdown (ship_id);
 create index ship_breakdown_template_fk_ix on fleet.ship_breakdown (template_id);
-create unique index ship_breakdown_active_uk on fleet.ship_breakdown (ship_id) where (is_active is true);
 
 create table fleet.ship_breakdown_node (
-  id integer generated always as identity primary key,
-  ship_breakdown_id integer not null references fleet.ship_breakdown (id) on delete cascade,
-  parent_node_id integer,
+  id uuid not null default uuidv7() primary key,
+  ship_breakdown_id uuid not null references fleet.ship_breakdown (id) on delete cascade,
+  ship_id uuid not null references fleet.ship (id) on delete cascade,
+  parent_node_id uuid,
   template_node_id integer references core.breakdown_template_node (id) on delete set null,
+  node_kind varchar(30) not null default 'system' references core.breakdown_node_kind (code),
+  space_type varchar(30) references core.space_type (code),
   code varchar(50) not null,
+  instance_no integer,
   name varchar(200) not null,
   description text,
-  category varchar(100),
-  node_type varchar(50),
-  level integer not null default 0,
+  depth integer not null default 0,
   sort_order integer not null default 0,
+  status varchar(20) not null default 'active',
+  installed_date date,
+  removed_date date,
+  replaces_node_id uuid references fleet.ship_breakdown_node (id) on delete set null,
   is_from_template boolean not null default true,
   is_modified boolean not null default false,
-  is_active boolean not null default true,
-  metadata jsonb default '{}'::jsonb,
-  created_at timestamptz not null default current_timestamp,
-  updated_at timestamptz not null default current_timestamp,
-  constraint uq_ship_node_code unique (ship_breakdown_id, code),
+  metadata jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now(),
+  created_by uuid,
+  updated_at timestamptz not null default now(),
+  updated_by uuid,
+  row_version integer not null default 1,
   constraint uq_ship_node_breakdown_id_id unique (ship_breakdown_id, id),
   constraint fk_ship_node_parent_same_breakdown
     foreign key (ship_breakdown_id, parent_node_id)
-    references fleet.ship_breakdown_node (ship_breakdown_id, id) on delete cascade,
-  constraint chk_no_self_parent_ship check (id != parent_node_id)
+    references fleet.ship_breakdown_node (ship_breakdown_id, id) on delete restrict,
+  constraint chk_no_self_parent_ship check (parent_node_id is null or id <> parent_node_id),
+  constraint chk_ship_node_status check (status in ('active', 'removed')),
+  constraint chk_ship_node_removed_date check (
+    (status = 'removed' and removed_date is not null)
+    or (status = 'active' and removed_date is null)
+  )
 );
+create unique index uq_ship_node_live_code on fleet.ship_breakdown_node (ship_breakdown_id, code) where (status = 'active');
 create index ship_breakdown_node_breakdown_ix on fleet.ship_breakdown_node (ship_breakdown_id);
+create index ship_breakdown_node_ship_ix on fleet.ship_breakdown_node (ship_id, status);
 create index ship_breakdown_node_parent_ix on fleet.ship_breakdown_node (parent_node_id);
 create index ship_breakdown_node_template_ix on fleet.ship_breakdown_node (template_node_id);
+create index ship_breakdown_node_replaces_ix on fleet.ship_breakdown_node (replaces_node_id);
 
 create table fleet.ship_breakdown_node_particular (
-  id integer generated always as identity primary key,
-  ship_breakdown_node_id integer not null references fleet.ship_breakdown_node (id) on delete cascade,
+  id uuid not null default uuidv7() primary key,
+  ship_breakdown_node_id uuid not null references fleet.ship_breakdown_node (id) on delete cascade,
   template_particular_id integer references core.breakdown_template_node_particular (id) on delete set null,
   attr_key varchar(100) not null,
   attr_title varchar(200) not null,
   attr_value text,
-  selection_options jsonb,
   data_type core.data_type_enum not null default 'text',
   unit varchar(20),
+  selection_options jsonb,
+  is_internal boolean not null default false,
   is_modified boolean not null default false,
   sort_order integer not null default 0,
-  created_at timestamptz not null default current_timestamp,
-  updated_at timestamptz not null default current_timestamp,
+  created_at timestamptz not null default now(),
+  created_by uuid,
+  updated_at timestamptz not null default now(),
+  updated_by uuid,
+  row_version integer not null default 1,
   constraint uq_snode_attr unique (ship_breakdown_node_id, attr_key)
 );
 create index ship_breakdown_node_part_node_ix on fleet.ship_breakdown_node_particular (ship_breakdown_node_id);
 create index ship_breakdown_node_part_tmpl_ix on fleet.ship_breakdown_node_particular (template_particular_id);
+
+create table fleet.ship_breakdown_event (
+  id uuid not null default uuidv7() primary key,
+  ship_id uuid not null references fleet.ship (id) on delete cascade,
+  ship_breakdown_id uuid not null references fleet.ship_breakdown (id) on delete cascade,
+  ship_breakdown_node_id uuid references fleet.ship_breakdown_node (id) on delete set null,
+  event_type varchar(40) not null,
+  reason_code varchar(40) references core.breakdown_change_reason (code),
+  public_summary text,
+  internal_note text,
+  reference_no varchar(100),
+  job_id uuid,
+  old_values jsonb,
+  new_values jsonb,
+  recorded_by uuid references iam.app_user (id),
+  recorded_at timestamptz not null default now(),
+  constraint ship_breakdown_event_type_ck check (
+    event_type in (
+      'instantiated', 'cloned', 'node_added', 'node_updated', 'node_moved',
+      'particulars_updated', 'node_removed', 'node_replaced',
+      'template_upgraded', 'condition_recorded'
+    )
+  )
+);
+create index ship_breakdown_event_ship_ix on fleet.ship_breakdown_event (ship_id, recorded_at desc);
+create index ship_breakdown_event_node_ix on fleet.ship_breakdown_event (ship_breakdown_node_id);
+create index ship_breakdown_event_job_ix on fleet.ship_breakdown_event (job_id);
+
+create table fleet.ship_breakdown_survey_item (
+  id uuid not null default uuidv7() primary key,
+  ship_id uuid not null references fleet.ship (id) on delete cascade,
+  ship_breakdown_node_id uuid not null references fleet.ship_breakdown_node (id) on delete cascade,
+  survey_catalog_id integer not null references core.survey_audit_catalog (id) on delete restrict,
+  scheme varchar(20) not null default 'CMS',
+  interval_months integer not null default 60,
+  last_credited_date date,
+  last_credited_job_id uuid,
+  next_due_date date,
+  postponed_to date,
+  status varchar(20) not null default 'active',
+  created_at timestamptz not null default now(),
+  created_by uuid,
+  updated_at timestamptz not null default now(),
+  updated_by uuid,
+  row_version integer not null default 1,
+  constraint uq_ship_breakdown_survey_item unique (ship_breakdown_node_id, survey_catalog_id, scheme),
+  constraint chk_sbsi_scheme check (scheme in ('CMS', 'CHS', 'PERIODIC')),
+  constraint chk_sbsi_interval check (interval_months between 1 and 120),
+  constraint chk_sbsi_status check (status in ('active', 'retired'))
+);
+create index ship_breakdown_survey_item_ship_ix on fleet.ship_breakdown_survey_item (ship_id, status, next_due_date);
+create index ship_breakdown_survey_item_node_ix on fleet.ship_breakdown_survey_item (ship_breakdown_node_id);
+create index ship_breakdown_survey_item_cat_ix on fleet.ship_breakdown_survey_item (survey_catalog_id);
+create index ship_breakdown_survey_item_job_ix on fleet.ship_breakdown_survey_item (last_credited_job_id);
+
+create table fleet.ship_breakdown_condition (
+  id uuid not null default uuidv7() primary key,
+  ship_id uuid not null references fleet.ship (id) on delete cascade,
+  ship_breakdown_node_id uuid not null references fleet.ship_breakdown_node (id) on delete cascade,
+  assessed_date date not null,
+  coating_condition varchar(20),
+  coating_type varchar(20),
+  corrosion_level varchar(20),
+  wastage_pct numeric(5, 2),
+  job_id uuid,
+  assessed_by uuid references iam.app_user (id),
+  remarks text,
+  created_at timestamptz not null default now(),
+  created_by uuid,
+  updated_at timestamptz not null default now(),
+  updated_by uuid,
+  row_version integer not null default 1,
+  constraint chk_sbc_coating_condition check (
+    coating_condition is null or coating_condition in ('good', 'fair', 'poor', 'not_coated')
+  ),
+  constraint chk_sbc_coating_type check (
+    coating_type is null or coating_type in ('hard', 'soft', 'semi_hard', 'none')
+  ),
+  constraint chk_sbc_corrosion_level check (
+    corrosion_level is null or corrosion_level in ('none', 'slight', 'moderate', 'substantial', 'excessive')
+  ),
+  constraint chk_sbc_wastage_pct check (
+    wastage_pct is null or (wastage_pct >= 0 and wastage_pct <= 100)
+  )
+);
+create index ship_breakdown_condition_ship_ix on fleet.ship_breakdown_condition (ship_id, assessed_date desc);
+create index ship_breakdown_condition_node_ix on fleet.ship_breakdown_condition (ship_breakdown_node_id, assessed_date desc);
+create index ship_breakdown_condition_job_ix on fleet.ship_breakdown_condition (job_id);
 
 create trigger ship_stamp
   before insert or update on fleet.ship
@@ -196,16 +299,52 @@ create trigger ship_party_audit_capture
   after insert or update or delete on fleet.ship_party
   for each row execute function private.audit_capture();
 
+create trigger ship_breakdown_stamp
+  before insert or update on fleet.ship_breakdown
+  for each row execute function private.stamp();
+
 create trigger ship_breakdown_audit_capture
   after insert or update or delete on fleet.ship_breakdown
   for each row execute function private.audit_capture();
+
+create trigger ship_breakdown_node_tree_check
+  before insert or update on fleet.ship_breakdown_node
+  for each row execute function private.ship_breakdown_node_tree_check();
+
+create trigger ship_breakdown_node_stamp
+  before insert or update on fleet.ship_breakdown_node
+  for each row execute function private.stamp();
 
 create trigger ship_breakdown_node_audit_capture
   after insert or update or delete on fleet.ship_breakdown_node
   for each row execute function private.audit_capture();
 
+create trigger ship_breakdown_node_particular_stamp
+  before insert or update on fleet.ship_breakdown_node_particular
+  for each row execute function private.stamp();
+
 create trigger ship_breakdown_node_particular_audit_capture
   after insert or update or delete on fleet.ship_breakdown_node_particular
+  for each row execute function private.audit_capture();
+
+create trigger ship_breakdown_event_append_only
+  before update or delete on fleet.ship_breakdown_event
+  for each row execute function private.breakdown_event_append_only();
+
+create trigger ship_breakdown_survey_item_stamp
+  before insert or update on fleet.ship_breakdown_survey_item
+  for each row execute function private.stamp();
+
+create trigger ship_breakdown_survey_item_audit_capture
+  after insert or update or delete on fleet.ship_breakdown_survey_item
+  for each row execute function private.audit_capture();
+
+create trigger ship_breakdown_condition_stamp
+  before insert or update on fleet.ship_breakdown_condition
+  for each row execute function private.stamp();
+
+create trigger ship_breakdown_condition_audit_capture
+  after insert or update or delete on fleet.ship_breakdown_condition
   for each row execute function private.audit_capture();
 
 alter table fleet.ship enable row level security;
@@ -213,6 +352,9 @@ alter table fleet.ship_party enable row level security;
 alter table fleet.ship_breakdown enable row level security;
 alter table fleet.ship_breakdown_node enable row level security;
 alter table fleet.ship_breakdown_node_particular enable row level security;
+alter table fleet.ship_breakdown_event enable row level security;
+alter table fleet.ship_breakdown_survey_item enable row level security;
+alter table fleet.ship_breakdown_condition enable row level security;
 
 create policy ship_staff_read on fleet.ship
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
@@ -276,12 +418,60 @@ create policy ship_breakdown_node_particular_staff_read on fleet.ship_breakdown_
 
 create policy ship_breakdown_node_particular_ext_read on fleet.ship_breakdown_node_particular
   for select to ext_user
+  using (
+    is_internal is false
+    and exists (
+      select 1
+      from fleet.ship_breakdown_node sbn
+      join fleet.ship_breakdown sb on sb.id = sbn.ship_breakdown_id
+      join fleet.ship_party sp on sp.ship_id = sb.ship_id
+      where sbn.id = fleet.ship_breakdown_node_particular.ship_breakdown_node_id
+        and sp.org_id = any ((select private.my_org_ids())::uuid[])
+        and sp.valid @> now()
+    )
+  );
+
+create policy ship_breakdown_event_staff_read on fleet.ship_breakdown_event
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (true);
+
+create policy ship_breakdown_event_ext_read on fleet.ship_breakdown_event
+  for select to ext_user
   using (exists (
     select 1
-    from fleet.ship_breakdown_node sbn
-    join fleet.ship_breakdown sb on sb.id = sbn.ship_breakdown_id
-    join fleet.ship_party sp on sp.ship_id = sb.ship_id
-    where sbn.id = fleet.ship_breakdown_node_particular.ship_breakdown_node_id
+    from fleet.ship_party sp
+    where sp.ship_id = fleet.ship_breakdown_event.ship_id
+      and sp.org_id = any ((select private.my_org_ids())::uuid[])
+      and sp.valid @> now()
+  ));
+
+create policy ship_breakdown_survey_item_staff_read on fleet.ship_breakdown_survey_item
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (true);
+
+create policy ship_breakdown_survey_item_ext_read on fleet.ship_breakdown_survey_item
+  for select to ext_user
+  using (exists (
+    select 1
+    from fleet.ship_party sp
+    where sp.ship_id = fleet.ship_breakdown_survey_item.ship_id
+      and sp.org_id = any ((select private.my_org_ids())::uuid[])
+      and sp.valid @> now()
+  ));
+
+create policy ship_breakdown_condition_staff_read on fleet.ship_breakdown_condition
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (true);
+
+create policy ship_breakdown_condition_ext_read on fleet.ship_breakdown_condition
+  for select to ext_user
+  using (exists (
+    select 1
+    from fleet.ship_party sp
+    where sp.ship_id = fleet.ship_breakdown_condition.ship_id
       and sp.org_id = any ((select private.my_org_ids())::uuid[])
       and sp.valid @> now()
   ));
@@ -303,6 +493,18 @@ grant select on fleet.ship_breakdown_node to
   int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 grant select on fleet.ship_breakdown_node_particular to
+  ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
+
+grant select on fleet.ship_breakdown_event to
+  ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
+
+grant select on fleet.ship_breakdown_survey_item to
+  ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
+
+grant select on fleet.ship_breakdown_condition to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
@@ -512,6 +714,7 @@ create table fleet.finding_comment (
   closed_at timestamptz,
   closing_job_id uuid,
   flag_concurrence_doc_id uuid,
+  ship_breakdown_node_id uuid,
   is_active boolean not null default true,
   created_at timestamptz not null default now(),
   created_by uuid,
@@ -532,11 +735,13 @@ create table fleet.finding_comment (
   constraint finding_comment_status_fk foreign key (status) references core.finding_status (code),
   constraint finding_comment_raised_by_fk foreign key (raised_by) references iam.app_user (id),
   constraint finding_comment_closed_by_fk foreign key (closed_by) references iam.app_user (id),
-  constraint finding_comment_flag_doc_fk foreign key (flag_concurrence_doc_id) references core.document (id) on delete set null
+  constraint finding_comment_flag_doc_fk foreign key (flag_concurrence_doc_id) references core.document (id) on delete set null,
+  constraint finding_comment_breakdown_node_fk foreign key (ship_breakdown_node_id) references fleet.ship_breakdown_node (id) on delete restrict
 );
 create index finding_comment_ship_ix on fleet.finding_comment (ship_id);
 create index finding_comment_org_ix on fleet.finding_comment (org_id);
 create index finding_comment_status_ix on fleet.finding_comment (status) where (is_active is true);
+create index finding_comment_breakdown_node_ix on fleet.finding_comment (ship_breakdown_node_id);
 
 create table fleet.finding_comment_certificate (
   finding_comment_id uuid not null references fleet.finding_comment (id) on delete cascade,

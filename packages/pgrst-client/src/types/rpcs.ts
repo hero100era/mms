@@ -258,6 +258,283 @@ export interface ApiRpcs {
     args: { p_id: number }
     result: null
   }
+  ship_breakdown_tree: {
+    args: {
+      p_ship_id: string
+      p_parent_node_id?: string | null
+      p_include_removed?: boolean
+    }
+    result: unknown
+  }
+  ship_breakdown_node_detail: {
+    args: { p_node_id: string }
+    result: unknown
+  }
+  ship_breakdown_search: {
+    args: {
+      p_ship_id: string
+      p_query?: string | null
+      p_node_kind?: string | null
+      p_space_type?: string | null
+      p_include_removed?: boolean
+    }
+    result: unknown
+  }
+  ship_breakdown_items_due: {
+    args: {
+      p_ship_id: string
+      p_horizon_days?: number
+    }
+    result: unknown
+  }
+  ship_breakdown_template_diff: {
+    args: {
+      p_ship_id: string
+      p_new_template_id: number
+    }
+    result: unknown
+  }
+  breakdown_template_create: {
+    args: {
+      p_code: string
+      p_name: string
+      p_version?: string
+      p_description?: string | null
+      p_vessel_type_codes?: string[] | null
+      p_clone_from_template_id?: number | null
+      p_reason?: string | null
+    }
+    result: number
+  }
+  breakdown_template_update: {
+    args: {
+      p_template_id: number
+      p_name: string
+      p_description?: string | null
+      p_vessel_type_codes?: string[] | null
+      p_expected_row_version?: number | null
+      p_reason?: string | null
+    }
+    result: number
+  }
+  breakdown_template_delete: {
+    args: {
+      p_template_id: number
+      p_reason?: string | null
+    }
+    result: number
+  }
+  breakdown_template_publish: {
+    args: {
+      p_template_id: number
+      p_expected_row_version?: number | null
+      p_reason?: string | null
+    }
+    result: number
+  }
+  breakdown_template_retire: {
+    args: {
+      p_template_id: number
+      p_expected_row_version?: number | null
+      p_reason?: string | null
+    }
+    result: number
+  }
+  breakdown_template_node_upsert: {
+    args: {
+      p_template_id: number
+      p_code: string
+      p_name: string
+      p_node_kind?: string
+      p_parent_node_id?: number | null
+      p_node_id?: number | null
+      p_description?: string | null
+      p_space_type?: string | null
+      p_instance_code_pattern?: string | null
+      p_class_notation_id?: number | null
+      p_sort_order?: number
+      p_is_instantiable?: boolean
+      p_default_quantity?: number
+      p_is_mandatory?: boolean
+      p_is_leaf?: boolean
+    }
+    result: number
+  }
+  breakdown_template_node_delete: {
+    args: {
+      p_template_node_id: number
+      p_reason?: string | null
+    }
+    result: number
+  }
+  breakdown_template_node_particular_upsert: {
+    args: {
+      p_template_node_id: number
+      p_attr_key: string
+      p_attr_title: string
+      p_data_type?: string
+      p_default_value?: string | null
+      p_selection_options?: unknown
+      p_unit?: string | null
+      p_is_required?: boolean
+      p_is_internal?: boolean
+      p_sort_order?: number
+      p_particular_id?: number | null
+    }
+    result: number
+  }
+  breakdown_template_node_particular_delete: {
+    args: { p_particular_id: number }
+    result: number
+  }
+  breakdown_template_node_survey_item_upsert: {
+    args: {
+      p_template_node_id: number
+      p_survey_catalog_id: number
+      p_scheme?: string
+      p_interval_months?: number
+    }
+    result: number
+  }
+  breakdown_template_node_survey_item_delete: {
+    args: { p_survey_item_id: number }
+    result: number
+  }
+  ship_breakdown_instantiate: {
+    args: {
+      p_ship_id: string
+      p_template_id: number
+      p_quantities?: Record<string, number>
+      p_excluded_template_node_ids?: number[]
+      p_reason?: string | null
+    }
+    result: string
+  }
+  ship_breakdown_clone: {
+    args: {
+      p_target_ship_id: string
+      p_source_ship_id: string
+      p_reason?: string | null
+    }
+    result: string
+  }
+  ship_breakdown_node_add: {
+    args: {
+      p_ship_id: string
+      p_code: string
+      p_name: string
+      p_node_kind?: string
+      p_parent_node_id?: string | null
+      p_space_type?: string | null
+      p_description?: string | null
+      p_installed_date?: string | null
+      p_sort_order?: number
+      p_reason_code?: string | null
+      p_public_summary?: string | null
+      p_internal_note?: string | null
+      p_reference_no?: string | null
+      p_job_id?: string | null
+    }
+    result: string
+  }
+  ship_breakdown_node_update: {
+    args: {
+      p_node_id: string
+      p_name: string
+      p_description?: string | null
+      p_node_kind?: string | null
+      p_space_type?: string | null
+      p_installed_date?: string | null
+      p_sort_order?: number | null
+      p_expected_row_version?: number | null
+      p_reason_code?: string | null
+      p_public_summary?: string | null
+      p_internal_note?: string | null
+    }
+    result: string
+  }
+  ship_breakdown_node_move: {
+    args: {
+      p_node_id: string
+      p_new_parent_node_id?: string | null
+      p_sort_order?: number | null
+      p_expected_row_version?: number | null
+      p_reason_code?: string | null
+      p_public_summary?: string | null
+      p_internal_note?: string | null
+    }
+    result: string
+  }
+  ship_breakdown_node_particulars_save: {
+    args: {
+      p_node_id: string
+      p_particulars: Array<{
+        attrKey: string
+        attrTitle?: string
+        attrValue: string | null
+        dataType?: string
+        unit?: string | null
+        isInternal?: boolean
+        sortOrder?: number
+      }>
+      p_expected_row_version?: number | null
+      p_reason_code?: string | null
+      p_public_summary?: string | null
+      p_internal_note?: string | null
+    }
+    result: string
+  }
+  ship_breakdown_node_remove: {
+    args: {
+      p_node_id: string
+      p_removed_date?: string | null
+      p_reason_code?: string | null
+      p_expected_row_version?: number | null
+      p_public_summary?: string | null
+      p_internal_note?: string | null
+      p_reference_no?: string | null
+      p_job_id?: string | null
+    }
+    result: string
+  }
+  ship_breakdown_node_replace: {
+    args: {
+      p_old_node_id: string
+      p_new_name?: string | null
+      p_new_code?: string | null
+      p_installed_date?: string | null
+      p_expected_row_version?: number | null
+      p_reason_code?: string | null
+      p_public_summary?: string | null
+      p_internal_note?: string | null
+      p_reference_no?: string | null
+      p_job_id?: string | null
+    }
+    result: string
+  }
+  ship_breakdown_apply_template_upgrade: {
+    args: {
+      p_ship_id: string
+      p_new_template_id: number
+      p_add_template_node_ids?: number[]
+      p_expected_row_version?: number | null
+      p_reason?: string | null
+    }
+    result: string
+  }
+  ship_breakdown_condition_record: {
+    args: {
+      p_node_id: string
+      p_assessed_date?: string | null
+      p_coating_condition?: string | null
+      p_coating_type?: string | null
+      p_corrosion_level?: string | null
+      p_wastage_pct?: number | null
+      p_job_id?: string | null
+      p_remarks?: string | null
+    }
+    result: string
+  }
   survey_request_detail: {
     args: {
       p_request_id: string

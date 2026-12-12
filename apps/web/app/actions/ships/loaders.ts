@@ -6,9 +6,6 @@ import type {
   NotationSuspensionCandidateRow,
   OrgUnitRow,
   PgrstClient,
-  ShipBreakdownNodeParticularRow,
-  ShipBreakdownNodeRow,
-  ShipBreakdownRow,
   ShipCertificateRow,
   ShipClassNotationEventRow,
   ShipClassNotationRow,
@@ -21,7 +18,7 @@ import type {
 
 import { getCachedCatalog } from '../catalog-cache.ts'
 import { FLEET_MANAGER_ROLE_SET } from '../roles.ts'
-import type { NotationAdvisory, ShipScheduleLookups, ShipsFilterState } from './types.ts'
+import type { NotationAdvisory, ShipScheduleLookups, ShipsFilterState , ShipBreakdownSummary, ShipEspAdvisory} from './types.ts'
 
 const NOTATION_OPERATOR_ROLES = new Set([
   'int_surveyor',
@@ -52,9 +49,8 @@ export interface ShipDetailData {
   certificates: ShipCertificateRow[]
   surveyAudits: ShipSurveyAuditRow[]
   findings: ShipFindingCommentRow[]
-  breakdowns: ShipBreakdownRow[]
-  breakdownNodes: ShipBreakdownNodeRow[]
-  breakdownParticulars: ShipBreakdownNodeParticularRow[]
+  breakdownSummary: ShipBreakdownSummary | null
+  espAdvisories?: ShipEspAdvisory[]
   surveyRequests: SurveyRequestRow[]
 }
 

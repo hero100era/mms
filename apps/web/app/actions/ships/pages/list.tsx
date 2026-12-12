@@ -109,6 +109,8 @@ export function ShipsListPage(handle: Handle<ShipsListProps>) {
               <>
                 <span aria-hidden="true">&middot;</span>
                 <a href={routes.admin.classNotations.index.href()}>Class Notation Catalog</a>
+                <span aria-hidden="true">&middot;</span>
+                <a href={routes.admin.breakdownTemplates.index.href()}>Breakdown Templates</a>
               </>
             ) : null}
           </nav>

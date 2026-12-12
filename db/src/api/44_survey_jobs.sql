@@ -1339,6 +1339,8 @@ begin
       raise exception 'workflow_conflict' using errcode = '40001';
     end if;
 
+    perform private.credit_ship_breakdown_items_for_job(p_job_id);
+
     perform private.emit_event(
       'survey.job.review_approved', 'success', 'survey_job', p_job_id, coalesce(v_job.handling_unit_id, v_job.office_unit_id), p_reason,
       jsonb_build_object('round_no', v_round_no, 'notes', p_notes)

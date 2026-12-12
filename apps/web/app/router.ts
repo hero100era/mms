@@ -29,6 +29,8 @@ import requestsController from './actions/requests/controller.tsx'
 import triageController from './actions/triage/controller.tsx'
 import jobsController from './actions/jobs/controller.tsx'
 import shipsController from './actions/ships/controller.tsx'
+import adminBreakdownTemplatesController from './actions/admin/breakdown-templates/controller.tsx'
+import shipBreakdownController from './actions/ship-breakdown/controller.tsx'
 import { assets } from './assets.ts'
 import { assertDevAuthAllowed } from './auth/dev-stub.ts'
 import { sessionCookie, sessionStorage } from './auth/session-cookie.ts'
@@ -181,3 +183,5 @@ router.map(routes.requests, requestsController)
 router.map(routes.triage, triageController)
 router.map(routes.jobs, jobsController)
 router.map(routes.ships, shipsController)
+router.map(routes.admin.breakdownTemplates, adminBreakdownTemplatesController)
+router.map(routes.shipBreakdown, shipBreakdownController)

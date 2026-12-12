@@ -49,7 +49,7 @@ select
   s.moulded_breadth,
   s.moulded_draft,
   s.design_draft,
-  s.breakdown_template_id,
+  sb.template_id as breakdown_template_id,
   s.is_active,
   private.org_unit_name(private.mts_unit_for_office(s.responsible_office_unit_id)) as responsible_mts_unit_name,
   private.org_unit_name(s.responsible_office_unit_id) as responsible_office_unit_name,
@@ -74,7 +74,8 @@ left join core.classification_society ps on ps.code = s.previous_society
 left join core.classification_society dc on dc.code = s.dual_class
 left join core.class_status cs on cs.code = s.class_status
 left join core.ship_status ss on ss.code = s.status
-left join core.breakdown_template bt on bt.id = s.breakdown_template_id;
+left join fleet.ship_breakdown sb on sb.ship_id = s.id
+left join core.breakdown_template bt on bt.id = sb.template_id;
 
 create view api.ship_parties
 with (security_invoker = true)
@@ -258,6 +259,8 @@ select
   fc.mms_reference,
   fc.subject,
   fc.body,
+  fc.ship_breakdown_node_id,
+  private.ship_breakdown_path(fc.ship_breakdown_node_id) as ship_breakdown_node_path,
   fc.is_active,
   fc.created_at,
   fc.updated_at
@@ -272,15 +275,16 @@ select
   sb.id,
   sb.ship_id,
   sb.template_id,
-  sb.name,
-  sb.description,
-  sb.revision,
-  sb.is_active,
-  sb.applied_at,
-  sb.applied_by,
+  bt.code as template_code,
+  bt.name as template_name,
+  bt.version as template_version,
+  sb.instantiated_at,
+  private.staff_display_name(sb.instantiated_by) as instantiated_by_name,
   sb.created_at,
-  sb.updated_at
-from fleet.ship_breakdown sb;
+  sb.updated_at,
+  sb.row_version
+from fleet.ship_breakdown sb
+left join core.breakdown_template bt on bt.id = sb.template_id;
 
 create view api.ship_breakdown_nodes
 with (security_invoker = true)
@@ -288,24 +292,28 @@ as
 select
   sbn.id,
   sbn.ship_breakdown_id,
-  sb.ship_id,
+  sbn.ship_id,
   sbn.parent_node_id,
   sbn.template_node_id,
+  sbn.node_kind,
+  sbn.space_type,
   sbn.code,
+  sbn.instance_no,
   sbn.name,
   sbn.description,
-  sbn.category,
-  sbn.node_type,
-  sbn.level,
+  sbn.depth,
   sbn.sort_order,
+  sbn.status,
+  sbn.installed_date,
+  sbn.removed_date,
+  sbn.replaces_node_id,
   sbn.is_from_template,
   sbn.is_modified,
-  sbn.is_active,
   sbn.metadata,
   sbn.created_at,
-  sbn.updated_at
-from fleet.ship_breakdown_node sbn
-join fleet.ship_breakdown sb on sb.id = sbn.ship_breakdown_id;
+  sbn.updated_at,
+  sbn.row_version
+from fleet.ship_breakdown_node sbn;
 
 create view api.ship_breakdown_node_particulars
 with (security_invoker = true)
@@ -314,7 +322,7 @@ select
   sbnp.id,
   sbnp.ship_breakdown_node_id,
   sbn.ship_breakdown_id,
-  sb.ship_id,
+  sbn.ship_id,
   sbnp.template_particular_id,
   sbnp.attr_key,
   sbnp.attr_title,
@@ -322,13 +330,14 @@ select
   sbnp.selection_options,
   sbnp.data_type,
   sbnp.unit,
+  sbnp.is_internal,
   sbnp.is_modified,
   sbnp.sort_order,
   sbnp.created_at,
-  sbnp.updated_at
+  sbnp.updated_at,
+  sbnp.row_version
 from fleet.ship_breakdown_node_particular sbnp
-join fleet.ship_breakdown_node sbn on sbn.id = sbnp.ship_breakdown_node_id
-join fleet.ship_breakdown sb on sb.id = sbn.ship_breakdown_id;
+join fleet.ship_breakdown_node sbn on sbn.id = sbnp.ship_breakdown_node_id;
 
 create function api.ship_detail(p_ship_id uuid)
 returns jsonb
@@ -373,21 +382,39 @@ as $$
           from api.ship_finding_comments f
           where f.ship_id = p_ship_id
         ), '[]'::jsonb),
-        'breakdowns', coalesce((
-          select jsonb_agg(to_jsonb(b) order by b.revision desc)
+        'breakdownSummary', (
+          select jsonb_build_object(
+            'id', b.id,
+            'templateId', b.template_id,
+            'templateCode', b.template_code,
+            'templateName', b.template_name,
+            'templateVersion', b.template_version,
+            'instantiatedAt', b.instantiated_at,
+            'instantiatedByName', b.instantiated_by_name,
+            'rowVersion', b.row_version,
+            'activeNodeCount', (
+              select count(*)::integer
+              from fleet.ship_breakdown_node n
+              where n.ship_breakdown_id = b.id and n.status = 'active'
+            ),
+            'removedNodeCount', (
+              select count(*)::integer
+              from fleet.ship_breakdown_node n
+              where n.ship_breakdown_id = b.id and n.status = 'removed'
+            ),
+            'dueSurveyItemCount', (
+              select count(*)::integer
+              from fleet.ship_breakdown_survey_item si
+              where si.ship_id = b.ship_id
+                and si.status = 'active'
+                and coalesce(si.postponed_to, si.next_due_date) <= (current_date + interval '180 days')::date
+            )
+          )
           from api.ship_breakdowns b
           where b.ship_id = p_ship_id
-        ), '[]'::jsonb),
-        'breakdownNodes', coalesce((
-          select jsonb_agg(to_jsonb(n) order by n.level, n.sort_order)
-          from api.ship_breakdown_nodes n
-          where n.ship_id = p_ship_id
-        ), '[]'::jsonb),
-        'breakdownParticulars', coalesce((
-          select jsonb_agg(to_jsonb(p) order by p.sort_order)
-          from api.ship_breakdown_node_particulars p
-          where p.ship_id = p_ship_id
-        ), '[]'::jsonb),
+          limit 1
+        ),
+        'espAdvisories', private.ship_esp_advisories(p_ship_id),
         'surveyRequests', coalesce((
           select jsonb_agg(to_jsonb(r) order by r.created_at desc)
           from api.survey_requests r

@@ -33,6 +33,7 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
   let userA: TestUserSession
   let surveyor: TestUserSession
   let fleetMgr: TestUserSession
+  let nodeResId: string
 
   before(async () => {
     ensureTestJwtKey(import.meta.url)
@@ -90,18 +91,19 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
     `)
 
     // Breakdown + node + particulars for Ship A
-    let bdRes = await adminPool.query<{ id: number }>(
-      `insert into fleet.ship_breakdown (ship_id, name, description, revision, is_active)
-       values ($1, 'Hull & Machinery Breakdown', 'Primary vessel breakdown', 1, true)
+    let bdRes = await adminPool.query<{ id: string }>(
+      `insert into fleet.ship_breakdown (ship_id)
+       values ($1)
        returning id`,
       [shipAId],
     )
-    let nodeRes = await adminPool.query<{ id: number }>(
-      `insert into fleet.ship_breakdown_node (ship_breakdown_id, code, name, category, node_type, level, sort_order)
-       values ($1, 'ME-01', 'Main Propulsion Engine', 'Machinery', 'equipment', 1, 1)
+    let nodeRes = await adminPool.query<{ id: string }>(
+      `insert into fleet.ship_breakdown_node (ship_breakdown_id, ship_id, code, name, node_kind, depth, sort_order)
+       values ($1, $2, 'ME-01', 'Main Propulsion Engine', 'equipment', 0, 1)
        returning id`,
-      [bdRes.rows[0]!.id],
+      [bdRes.rows[0]!.id, shipAId],
     )
+    nodeResId = nodeRes.rows[0]!.id
     await adminPool.query(
       `insert into fleet.ship_breakdown_node_particular (
         ship_breakdown_node_id, attr_key, attr_title, attr_value, data_type, unit, sort_order
@@ -262,11 +264,22 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
     assert.ok(html.includes('3EST1'), 'Should display call sign')
     assert.ok(html.includes('Panama'), 'Should display port of registry')
     assert.ok(html.includes('75,000 t'), 'Should display deadweight')
-    assert.ok(html.includes('Main Propulsion Engine'), 'Should display breakdown node')
-    assert.ok(html.includes('14200'), 'Should display breakdown node particular value')
+    assert.ok(html.includes('Technical Breakdown'), 'Should display breakdown summary card')
+    assert.ok(html.includes('Open Breakdown Workspace'), 'Should link to breakdown workspace')
     assert.ok(html.includes('Public Hold Note'), 'Should display non-private finding')
     assert.ok(!html.includes('Internal Surveyor Note'), 'External user must not see private findings')
     assert.ok(!/\sstyle\s*=/i.test(html), 'Rendered /ships/:id HTML must not contain inline style attributes')
+
+    // Breakdown workspace displays node and particular
+    let bdPageRes = await router.fetch(
+      new URL(`${routes.shipBreakdown.index.href({ id: shipAId })}?node=${nodeResId}`, 'http://localhost'),
+      { headers: { cookie: userA.cookie } },
+    )
+    assert.equal(bdPageRes.status, 200)
+    let bdHtml = await bdPageRes.text()
+    assert.ok(bdHtml.includes('Main Propulsion Engine'), 'Should display breakdown node on breakdown workspace')
+    assert.ok(bdHtml.includes('14200'), 'Should display breakdown node particular value on breakdown workspace')
+    assert.ok(!/\sstyle\s*=/i.test(bdHtml), 'Rendered /ships/:id/breakdown HTML must not contain inline style attributes')
 
     // JSON detail negotiation
     let jsonRes = await router.fetch(new URL(routes.ships.detail.href({ id: shipAId }), 'http://localhost'), {
@@ -275,12 +288,12 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
     assert.equal(jsonRes.status, 200)
     let detail = (await jsonRes.json()) as {
       ship: { id: string; call_sign: string }
-      breakdownParticulars: Array<{ attr_key: string; attr_value: string }>
+      breakdownSummary: { activeNodeCount: number } | null
       findings: Array<{ subject: string }>
     }
     assert.equal(detail.ship.id, shipAId)
     assert.equal(detail.ship.call_sign, '3EST1')
-    assert.equal(detail.breakdownParticulars[0]?.attr_key, 'MCR_KW')
+    assert.equal(detail.breakdownSummary?.activeNodeCount, 1)
     assert.equal(detail.findings.length, 1)
     assert.equal(detail.findings[0]?.subject, 'Public Hold Note')
   })

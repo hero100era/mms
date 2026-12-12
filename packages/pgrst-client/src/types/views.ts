@@ -482,45 +482,154 @@ export interface ShipFindingCommentRow {
   updated_at: string
 }
 
-export interface ShipBreakdownRow {
-  id: number
-  ship_id: string
-  template_id: number | null
-  name: string
+export interface BreakdownNodeKindRow {
+  code: string
+  label: string
   description: string | null
-  revision: number
+  sort_order: number
   is_active: boolean
-  applied_at: string | null
-  applied_by: string | null
-  created_at: string
-  updated_at: string
 }
 
-export interface ShipBreakdownNodeRow {
+export interface SpaceTypeRow {
+  code: string
+  label: string
+  is_ballast: boolean
+  esp_relevant: boolean
+  sort_order: number
+  is_active: boolean
+}
+
+export interface BreakdownChangeReasonRow {
+  code: string
+  label: string
+  description: string | null
+  requires_reference: boolean
+  sort_order: number
+  is_active: boolean
+}
+
+export interface BreakdownTemplateRow {
   id: number
-  ship_breakdown_id: number
-  ship_id: string
+  code: string
+  name: string
+  description: string | null
+  version: string
+  status: 'draft' | 'published' | 'retired'
+  is_active: boolean
+  parent_template_id: number | null
+  published_at: string | null
+  published_by_name: string | null
+  created_at: string
+  updated_at: string
+  row_version: number
+  vessel_type_codes: string[]
+  node_count: number
+  in_use_ship_count: number
+  can_delete: boolean
+}
+
+export interface BreakdownTemplateNodeRow {
+  id: number
+  template_id: number
   parent_node_id: number | null
-  template_node_id: number | null
   code: string
   name: string
   description: string | null
   category: string | null
-  node_type: string | null
+  node_kind: string
+  node_kind_label: string
+  space_type: string | null
+  space_type_label: string | null
+  instance_code_pattern: string | null
+  class_notation_id: number | null
+  class_notation_code: string | null
   level: number
   sort_order: number
-  is_from_template: boolean
-  is_modified: boolean
+  is_instantiable: boolean
+  default_quantity: number
+  is_mandatory: boolean
+  is_leaf: boolean
   is_active: boolean
-  metadata: Record<string, unknown> | null
+  created_at: string
+  updated_at: string
+  particular_count: number
+  survey_item_count: number
+}
+
+export interface BreakdownTemplateNodeParticularRow {
+  id: number
+  template_node_id: number
+  template_id: number
+  attr_key: string
+  attr_title: string
+  data_type: string
+  default_value: string | null
+  selection_options: unknown
+  unit: string | null
+  is_required: boolean
+  is_internal: boolean
+  sort_order: number
   created_at: string
   updated_at: string
 }
 
-export interface ShipBreakdownNodeParticularRow {
+export interface BreakdownTemplateNodeSurveyItemRow {
   id: number
-  ship_breakdown_node_id: number
-  ship_breakdown_id: number
+  template_node_id: number
+  template_id: number
+  survey_catalog_id: number
+  survey_catalog_code: string
+  survey_catalog_name: string
+  scheme: 'CMS' | 'CHS' | 'PERIODIC'
+  interval_months: number
+  created_at: string
+  updated_at: string
+}
+
+export interface ShipBreakdownRow {
+  id: string
+  ship_id: string
+  template_id: number | null
+  template_code: string | null
+  template_name: string | null
+  template_version: string | null
+  instantiated_at: string
+  instantiated_by_name: string | null
+  created_at: string
+  updated_at: string
+  row_version: number
+}
+
+export interface ShipBreakdownNodeRow {
+  id: string
+  ship_breakdown_id: string
+  ship_id: string
+  parent_node_id: string | null
+  template_node_id: number | null
+  node_kind: string
+  space_type: string | null
+  code: string
+  instance_no: number | null
+  name: string
+  description: string | null
+  depth: number
+  sort_order: number
+  status: 'active' | 'removed'
+  installed_date: string | null
+  removed_date: string | null
+  replaces_node_id: string | null
+  is_from_template: boolean
+  is_modified: boolean
+  metadata: Record<string, unknown> | null
+  created_at: string
+  updated_at: string
+  row_version: number
+}
+
+export interface ShipBreakdownNodeParticularRow {
+  id: string
+  ship_breakdown_node_id: string
+  ship_breakdown_id: string
   ship_id: string
   template_particular_id: number | null
   attr_key: string
@@ -529,10 +638,75 @@ export interface ShipBreakdownNodeParticularRow {
   selection_options: unknown
   data_type: string
   unit: string | null
+  is_internal: boolean
   is_modified: boolean
   sort_order: number
   created_at: string
   updated_at: string
+  row_version: number
+}
+
+export interface ShipBreakdownEventRow {
+  id: string
+  ship_id: string
+  ship_breakdown_id: string
+  ship_breakdown_node_id: string | null
+  node_code: string | null
+  node_name: string | null
+  event_type: string
+  reason_code: string | null
+  reason_label: string | null
+  public_summary: string | null
+  internal_note: string | null
+  reference_no: string | null
+  job_id: string | null
+  old_values: Record<string, unknown> | null
+  new_values: Record<string, unknown> | null
+  recorded_by_name: string | null
+  recorded_at: string
+}
+
+export interface ShipBreakdownSurveyItemRow {
+  id: string
+  ship_id: string
+  ship_breakdown_node_id: string
+  node_code: string
+  node_name: string
+  node_status: 'active' | 'removed'
+  survey_catalog_id: number
+  survey_catalog_code: string
+  survey_catalog_name: string
+  scheme: 'CMS' | 'CHS' | 'PERIODIC'
+  interval_months: number
+  last_credited_date: string | null
+  last_credited_job_id: string | null
+  next_due_date: string | null
+  postponed_to: string | null
+  effective_due_date: string | null
+  status: 'active' | 'retired'
+  created_at: string
+  updated_at: string
+  row_version: number
+}
+
+export interface ShipBreakdownConditionRow {
+  id: string
+  ship_id: string
+  ship_breakdown_node_id: string
+  node_code: string
+  node_name: string
+  space_type: string | null
+  assessed_date: string
+  coating_condition: string | null
+  coating_type: string | null
+  corrosion_level: string | null
+  wastage_pct: number | null
+  job_id: string | null
+  assessed_by_name: string | null
+  remarks: string | null
+  created_at: string
+  updated_at: string
+  row_version: number
 }
 
 export interface OrgUnitRow {
@@ -1123,9 +1297,19 @@ export interface ApiViews {
   ship_certificates: ShipCertificateRow
   ship_survey_audits: ShipSurveyAuditRow
   ship_finding_comments: ShipFindingCommentRow
+  breakdown_node_kinds: BreakdownNodeKindRow
+  space_types: SpaceTypeRow
+  breakdown_change_reasons: BreakdownChangeReasonRow
+  breakdown_templates: BreakdownTemplateRow
+  breakdown_template_nodes: BreakdownTemplateNodeRow
+  breakdown_template_node_particulars: BreakdownTemplateNodeParticularRow
+  breakdown_template_node_survey_items: BreakdownTemplateNodeSurveyItemRow
   ship_breakdowns: ShipBreakdownRow
   ship_breakdown_nodes: ShipBreakdownNodeRow
   ship_breakdown_node_particulars: ShipBreakdownNodeParticularRow
+  ship_breakdown_public_events: ShipBreakdownEventRow
+  ship_breakdown_survey_items: ShipBreakdownSurveyItemRow
+  ship_breakdown_conditions: ShipBreakdownConditionRow
   certificate_types: CertificateTypeRow
   classification_societies: ClassificationSocietyRow
   certificate_statuses: CertificateStatusRow
