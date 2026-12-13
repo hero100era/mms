@@ -63,8 +63,8 @@ export function renderJobReportHtml(
             (sl) => `<tr>
   <td>${escapeHtml(sl.description ?? '—')}</td>
   <td>${escapeHtml(sl.executionStatus ?? '—')}</td>
-  <td>${escapeHtml(fmtDate(sl.nextDueDate))}</td>
-  <td>${escapeHtml(sl.rangeFromDate || sl.rangeToDate ? `${fmtDate(sl.rangeFromDate)} to ${fmtDate(sl.rangeToDate)}` : '—')}</td>
+  <td>${escapeHtml(fmtDate(sl.dueDate))}</td>
+  <td>${escapeHtml(sl.windowFrom || sl.windowTo ? `${fmtDate(sl.windowFrom)} to ${fmtDate(sl.windowTo)}` : '—')}</td>
   <td>${sl.creditPeriodical ? 'Yes' : 'No'}</td>
 </tr>`,
           )
@@ -288,8 +288,8 @@ export function renderOnboardStatementHtml(
             (sl) => `<tr>
   <td><strong>${escapeHtml(sl.description ?? '—')}</strong></td>
   <td>${escapeHtml(sl.executionStatus ?? '—')}</td>
-  <td>${escapeHtml(fmtDate(sl.nextDueDate))}</td>
-  <td>${escapeHtml(sl.rangeFromDate || sl.rangeToDate ? `${fmtDate(sl.rangeFromDate)} to ${fmtDate(sl.rangeToDate)}` : '—')}</td>
+  <td>${escapeHtml(fmtDate(sl.dueDate))}</td>
+  <td>${escapeHtml(sl.windowFrom || sl.windowTo ? `${fmtDate(sl.windowFrom)} to ${fmtDate(sl.windowTo)}` : '—')}</td>
   <td>${sl.creditPeriodical ? 'Credited' : 'Not Credited'}</td>
 </tr>`,
           )

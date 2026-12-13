@@ -67,7 +67,13 @@ describe('Class Notation Lifecycle, Catalog Admin, Integration & Governance (Pha
 
   async function cleanup() {
     let userIds = [extUserId, surveyorId, managerId]
+    await adminPool.query(`
+      alter table fleet.survey_schedule_event disable trigger user;
+      delete from fleet.survey_schedule_event where ship_id in ('${shipId}', '${shipBulkId}');
+      alter table fleet.survey_schedule_event enable trigger user;
+    `)
     await adminPool.query(`delete from fleet.survey_audit where ship_id in ($1, $2)`, [shipId, shipBulkId])
+    await adminPool.query(`delete from fleet.survey_cycle where ship_id in ($1, $2)`, [shipId, shipBulkId])
     await adminPool.query(`delete from fleet.certificate where ship_id in ($1, $2)`, [shipId, shipBulkId])
     await adminPool.query(`delete from fleet.finding_comment where ship_id in ($1, $2)`, [shipId, shipBulkId])
     await adminPool.query(`
@@ -437,9 +443,13 @@ describe('Class Notation Lifecycle, Catalog Admin, Integration & Governance (Pha
     )
     assert.ok(blockedWithdraw.status === 409 || blockedWithdraw.status === 400, `Expected 409/400 for dependency guard, got ${blockedWithdraw.status}`)
 
-    // 10. Make UMS's linked survey_audit overdue and verify suspension candidate appears on /ships
+    // 10. Make UMS's linked survey_audit overdue (past window_to as well as due_date) and verify suspension candidate appears on /ships
     await adminPool.query(
-      `update fleet.survey_audit set next_due_date = current_date - interval '15 days' where ship_class_notation_id = $1`,
+      `update fleet.survey_audit
+          set window_from = current_date - interval '105 days',
+              due_date = current_date - interval '15 days',
+              window_to = current_date - interval '15 days'
+        where ship_class_notation_id = $1`,
       [umsShipNotId],
     )
     let listRes = await router.fetch(`http://localhost${routes.ships.index.href()}?notation=Ice`, {

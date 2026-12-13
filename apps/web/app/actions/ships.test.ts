@@ -35,12 +35,9 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
   let fleetMgr: TestUserSession
   let nodeResId: string
 
-  before(async () => {
-    ensureTestJwtKey(import.meta.url)
-
-    adminPool = new Pool({ connectionString: adminUrl })
-
+  async function cleanup() {
     let testUserIds = [userAId, surveyorId, fleetMgrId]
+    let shipFilter = `id in ($1, $2) or imo_number in ('9777099', '9777098', '9777097')`
     await adminPool.query(`delete from iam.session where user_id = any($1::uuid[])`, [testUserIds])
     await adminPool.query(
       `delete from iam.role_assignment where user_id = any($1::uuid[]) or granted_by = any($1::uuid[])`,
@@ -48,20 +45,40 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
     )
     await adminPool.query(`delete from iam.staff_position where user_id = any($1::uuid[])`, [testUserIds])
     await adminPool.query(`delete from iam.org_membership where user_id = any($1::uuid[])`, [testUserIds])
-    await adminPool.query(`delete from fleet.survey_audit where ship_id in ($1, $2)`, [shipAId, shipBId])
-    await adminPool.query(`delete from fleet.certificate where ship_id in ($1, $2)`, [shipAId, shipBId])
-    await adminPool.query(`delete from fleet.finding_comment where ship_id in ($1, $2)`, [shipAId, shipBId])
-    await adminPool.query(`delete from fleet.ship_breakdown where ship_id in ($1, $2)`, [shipAId, shipBId])
+    {
+      let c = await adminPool.connect()
+      try {
+        await c.query('begin')
+        await c.query("set local session_replication_role = 'replica'")
+        await c.query(`delete from fleet.survey_schedule_event where ship_id in (select id from fleet.ship where ${shipFilter})`, [shipAId, shipBId])
+        await c.query('commit')
+      } finally {
+        c.release()
+      }
+    }
+    await adminPool.query(`delete from fleet.survey_audit where ship_id in (select id from fleet.ship where ${shipFilter})`, [shipAId, shipBId])
+    await adminPool.query(`delete from fleet.survey_cycle where ship_id in (select id from fleet.ship where ${shipFilter})`, [shipAId, shipBId])
+    await adminPool.query(`delete from fleet.certificate where ship_id in (select id from fleet.ship where ${shipFilter})`, [shipAId, shipBId])
+    await adminPool.query(`delete from fleet.finding_comment where ship_id in (select id from fleet.ship where ${shipFilter})`, [shipAId, shipBId])
+    await adminPool.query(`delete from fleet.ship_breakdown where ship_id in (select id from fleet.ship where ${shipFilter})`, [shipAId, shipBId])
     await adminPool.query(
       `delete from fleet.ship_party where ship_id in (select id from fleet.ship where imo_number in ('9777099', '9777098', '9777097')) or ship_id in ($1, $2)`,
       [shipAId, shipBId],
     )
     await adminPool.query(
-      `delete from fleet.ship where id in ($1, $2) or imo_number in ('9777099', '9777098', '9777097')`,
+      `delete from fleet.ship where ${shipFilter}`,
       [shipAId, shipBId],
     )
     await adminPool.query(`delete from iam.app_user where id = any($1::uuid[])`, [testUserIds])
     await adminPool.query(`delete from party.organization where id in ($1, $2)`, [orgAId, orgBId])
+  }
+
+  before(async () => {
+    ensureTestJwtKey(import.meta.url)
+
+    adminPool = new Pool({ connectionString: adminUrl })
+
+    await cleanup()
 
     await adminPool.query(`
       insert into party.organization (id, name, org_type, status, responsible_office_unit_id) values
@@ -169,28 +186,7 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
   })
 
   after(async () => {
-    let testUserIds = [userAId, surveyorId, fleetMgrId]
-    await adminPool.query(`delete from iam.session where user_id = any($1::uuid[])`, [testUserIds])
-    await adminPool.query(
-      `delete from iam.role_assignment where user_id = any($1::uuid[]) or granted_by = any($1::uuid[])`,
-      [testUserIds],
-    )
-    await adminPool.query(`delete from iam.staff_position where user_id = any($1::uuid[])`, [testUserIds])
-    await adminPool.query(`delete from iam.org_membership where user_id = any($1::uuid[])`, [testUserIds])
-    await adminPool.query(`delete from fleet.survey_audit where ship_id in ($1, $2)`, [shipAId, shipBId])
-    await adminPool.query(`delete from fleet.certificate where ship_id in ($1, $2)`, [shipAId, shipBId])
-    await adminPool.query(`delete from fleet.finding_comment where ship_id in ($1, $2)`, [shipAId, shipBId])
-    await adminPool.query(`delete from fleet.ship_breakdown where ship_id in ($1, $2)`, [shipAId, shipBId])
-    await adminPool.query(
-      `delete from fleet.ship_party where ship_id in (select id from fleet.ship where imo_number in ('9777099', '9777098', '9777097')) or ship_id in ($1, $2)`,
-      [shipAId, shipBId],
-    )
-    await adminPool.query(
-      `delete from fleet.ship where id in ($1, $2) or imo_number in ('9777099', '9777098', '9777097')`,
-      [shipAId, shipBId],
-    )
-    await adminPool.query(`delete from iam.app_user where id = any($1::uuid[])`, [testUserIds])
-    await adminPool.query(`delete from party.organization where id in ($1, $2)`, [orgAId, orgBId])
+    await cleanup()
     await adminPool.end()
   })
 
@@ -462,9 +458,9 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
           survey_catalog_id: String(catalogItem.id),
           last_held_date: isoDay(-360),
           place_held: 'Shanghai',
-          range_from_date: isoDay(-10),
-          next_due_date: isoDay(20),
-          range_to_date: isoDay(50),
+          window_from: isoDay(-10),
+          due_date: isoDay(20),
+          window_to: isoDay(50),
         }),
       },
     )
@@ -484,9 +480,9 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
           description: 'Future Special Survey 2028',
           last_held_date: isoDay(-30),
           place_held: 'Singapore',
-          range_from_date: isoDay(90),
-          next_due_date: isoDay(120),
-          range_to_date: isoDay(150),
+          window_from: isoDay(90),
+          due_date: isoDay(120),
+          window_to: isoDay(150),
         }),
       },
     )

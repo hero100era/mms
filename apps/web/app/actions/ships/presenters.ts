@@ -65,9 +65,9 @@ export function evaluateSurveyScheduleWindow(
   sa: {
     schedule_status?: string | null
     schedule_status_name?: string | null
-    range_from_date?: string | null
-    next_due_date?: string | null
-    range_to_date?: string | null
+    window_from?: string | null
+    due_date?: string | null
+    window_to?: string | null
     postponement_date?: string | null
   },
   now: Date = new Date(),
@@ -83,9 +83,9 @@ export function evaluateSurveyScheduleWindow(
   }
 
   let today = now.toISOString().slice(0, 10)
-  let rangeTo = formatIsoDate(sa.range_to_date)
-  let nextDue = formatIsoDate(sa.next_due_date)
-  let rangeFrom = formatIsoDate(sa.range_from_date)
+  let rangeTo = formatIsoDate(sa.window_to)
+  let nextDue = formatIsoDate(sa.due_date)
+  let rangeFrom = formatIsoDate(sa.window_from)
   let postponed = formatIsoDate(sa.postponement_date)
 
   let baseCutoff = rangeTo ?? nextDue

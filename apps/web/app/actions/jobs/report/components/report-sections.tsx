@@ -576,10 +576,10 @@ export function SurveyLinesPanel(handle: Handle<SurveyLinesPanelProps>) {
                       <span mix={[badgeToneStyles.info]}>{sl.executionStatus ?? 'pending'}</span>
                       {sl.onboardLockedAt ? <div><span mix={[badgeToneStyles.warn]}>Onboard Locked</span></div> : null}
                     </td>
-                    <td mix={[tableTdStyle]}>{sl.nextDueDate ?? '—'}</td>
+                    <td mix={[tableTdStyle]}>{sl.dueDate ?? '—'}</td>
                     <td mix={[tableTdStyle]}>
-                      {sl.rangeFromDate || sl.rangeToDate
-                        ? `${sl.rangeFromDate ?? '—'} → ${sl.rangeToDate ?? '—'}`
+                      {sl.windowFrom || sl.windowTo
+                        ? `${sl.windowFrom ?? '—'} → ${sl.windowTo ?? '—'}`
                         : '—'}
                     </td>
                     <td mix={[tableTdStyle]}>{sl.creditPeriodical ? 'Yes' : 'No'}</td>
@@ -648,8 +648,8 @@ export function SurveyLinesPanel(handle: Handle<SurveyLinesPanelProps>) {
                 </select>
               </div>
               <div>
-                <label htmlFor="sl-due" mix={[labelStyle]}>Next Due Date</label>
-                <input id="sl-due" name="next_due_date" type="date" mix={[inputStyle]} />
+                <label htmlFor="sl-completed" mix={[labelStyle]}>Completed Date (optional)</label>
+                <input id="sl-completed" name="completed_date" type="date" mix={[inputStyle]} />
               </div>
             </div>
             <button type="submit" mix={[primaryLinkButtonStyle]}>Save Survey Line</button>
@@ -1691,7 +1691,7 @@ export function OnboardStatementPanel(handle: Handle<OnboardStatementPanelProps>
                     <tr key={sl.id} mix={[tableTrStyle]}>
                       <td mix={[tableTdStyle]}><strong>{sl.description ?? '—'}</strong></td>
                       <td mix={[tableTdStyle]}><span mix={[badgeToneStyles.info]}>{sl.executionStatus ?? 'pending'}</span></td>
-                      <td mix={[tableTdStyle]}>{sl.nextDueDate ?? '—'}</td>
+                      <td mix={[tableTdStyle]}>{sl.dueDate ?? '—'}</td>
                       <td mix={[tableTdStyle]}>{sl.creditPeriodical ? 'Credited' : 'Not Credited'}</td>
                     </tr>
                   ))}

@@ -230,17 +230,18 @@ select
   'overdue_survey'::text as trigger_kind,
   sa.id as source_id,
   sa.description::text as reference_label,
-  coalesce(sa.postponement_date, sa.next_due_date) as due_date,
-  (current_date - coalesce(sa.postponement_date, sa.next_due_date))::int as overdue_days
+  coalesce(sa.extension_until, sa.postponement_date, sa.window_to, sa.due_date) as due_date,
+  (current_date - coalesce(sa.extension_until, sa.postponement_date, sa.window_to, sa.due_date))::int as overdue_days
 from fleet.ship_class_notation scn
 join fleet.ship s on s.id = scn.ship_id
 join core.class_notation cn on cn.id = scn.notation_id
 join fleet.survey_audit sa
   on sa.ship_class_notation_id = scn.id
  and sa.is_active is true
+ and sa.satisfied_by_survey_audit_id is null
  and (
    sa.schedule_status = 'O'
-   or coalesce(sa.postponement_date, sa.next_due_date) < current_date
+   or coalesce(sa.extension_until, sa.postponement_date, sa.window_to, sa.due_date) < current_date
  )
 where scn.status = 'active'
 union all

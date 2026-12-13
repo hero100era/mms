@@ -788,11 +788,10 @@ export default createController(routes.ships, {
             description: 'Select a catalog item or enter a schedule description',
           })
         }
-        let nextDueDate = validateOptionalIsoDate(optionalText(formData, 'next_due_date', 20), 'next_due_date')
-        let rangeFromDate = validateOptionalIsoDate(optionalText(formData, 'range_from_date', 20), 'range_from_date')
-        let rangeToDate = validateOptionalIsoDate(optionalText(formData, 'range_to_date', 20), 'range_to_date')
         let postponementDate = validateOptionalIsoDate(optionalText(formData, 'postponement_date', 20), 'postponement_date')
         let scheduleStatus = optionalText(formData, 'schedule_status', 10)
+        let annivRaw = optionalText(formData, 'anniversary_index', 4)
+        let anniversaryIndex = annivRaw ? Number.parseInt(annivRaw, 10) : null
 
         let saId = await createShipSurveyAudit(client, {
           shipId: id,
@@ -801,11 +800,9 @@ export default createController(routes.ships, {
           certificateId,
           surveyCatalogId,
           description,
-          nextDueDate,
-          rangeFromDate,
-          rangeToDate,
           postponementDate,
           scheduleStatus,
+          anniversaryIndex: Number.isFinite(anniversaryIndex) ? anniversaryIndex : null,
         })
 
         if (isJsonOrProblemRequest(context.request)) {

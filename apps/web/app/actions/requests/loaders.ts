@@ -81,7 +81,7 @@ export function buildSurveyTypeOptions(
     if (!sa.ship_id || sa.is_active === false) continue
     if (sa.item_kind === 'audit' || sa.item_kind === 'doc') continue
     if (sa.survey_catalog_is_periodical === false) continue
-    if (!sa.next_due_date || (!sa.range_from_date && !sa.range_to_date)) continue
+    if (!sa.due_date || (!sa.window_from && !sa.window_to)) continue
 
     let win = evaluateSurveyScheduleWindow(sa, now)
     if (!win.requestable || win.tone === 'neutral') continue
@@ -103,9 +103,9 @@ export function buildSurveyTypeOptions(
       shipId: sa.ship_id,
       code,
       description: sa.description,
-      nextDueDate: formatDate(sa.next_due_date),
-      rangeFromDate: sa.range_from_date ? formatDate(sa.range_from_date) : null,
-      rangeToDate: sa.range_to_date ? formatDate(sa.range_to_date) : null,
+      nextDueDate: formatDate(sa.due_date),
+      rangeFromDate: sa.window_from ? formatDate(sa.window_from) : null,
+      rangeToDate: sa.window_to ? formatDate(sa.window_to) : null,
       statusLabel: win.label,
       tone: win.tone,
     })
@@ -146,7 +146,7 @@ export async function loadSurveyFormLookups(client: PgrstClient) {
     }),
     client.select('ship_survey_audits', {
       is_active: 'eq.true',
-      order: 'next_due_date.asc',
+      order: 'due_date.asc',
     }),
   ])
 

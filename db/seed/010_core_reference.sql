@@ -1415,3 +1415,23 @@ insert into audit_trail.event_type (code, description, regulated, reason_require
   ('fleet.certificate.issued', 'Fleet certificate issued from released report', true, false, 'RC-2'),
   ('fleet.certificate.updated', 'Fleet certificate endorsed, extended, or withdrawn from released report', true, false, 'RC-2')
 on conflict (code) do nothing;
+
+-- HSSC Survey Guidelines baseline (IMO Resolution A.1207(34), effective 1 Jan 2026)
+-- and obligation_kind classification for private.survey_window(...).
+update core.survey_audit_catalog
+   set hssc_resolution = case when is_statutory is true and item_kind = 'survey' then 'A.1207(34)' else hssc_resolution end,
+       obligation_kind = coalesce(
+         obligation_kind,
+         case
+           when code in ('CL-DS', 'CL-UWILD') or survey_audit_type_code in ('B', 'W', 'BOT') then 'bottom'
+           when item_kind = 'audit' and survey_audit_type_code = 'I' then 'audit_initial'
+           when item_kind = 'audit' and survey_audit_type_code in ('In', 'P') then 'audit_intermediate'
+           when item_kind = 'audit' and survey_audit_type_code = 'R' then 'audit_renewal'
+           when survey_audit_type_code = 'A' then 'annual'
+           when survey_audit_type_code = 'In' then 'intermediate'
+           when survey_audit_type_code = 'P' then 'periodical'
+           when survey_audit_type_code = 'R' then 'renewal'
+           when is_periodical is true then 'other'
+           else 'other'
+         end
+       );

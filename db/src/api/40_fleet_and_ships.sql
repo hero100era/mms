@@ -218,27 +218,204 @@ select
   sa.certificate_id,
   sa.survey_catalog_id,
   sa.ship_class_notation_id,
+  sa.survey_cycle_id,
+  sa.obligation_kind,
+  sa.cycle_anniversary_index,
   sac.code as survey_catalog_code,
   sac.name as survey_catalog_name,
   sac.item_kind,
   sa.description,
   sa.last_held_date,
   sa.place_held,
-  sa.next_due_date,
+  sa.commenced_date,
+  sa.commenced_job_id,
+  sa.last_completed_job_id,
+  sa.due_date,
   sa.postponement_date,
+  sa.extension_until,
+  sa.extension_basis,
+  sa.extension_document_id,
+  sa.satisfied_by_survey_audit_id,
   sa.schedule_status,
   sas.name as schedule_status_name,
-  sa.range_from_date,
-  sa.range_to_date,
+  sa.window_from,
+  sa.window_to,
   sa.fee,
   sa.is_ordered,
   sa.is_active,
   sa.created_at,
   sa.updated_at,
-  sac.is_periodical as survey_catalog_is_periodical
+  sac.is_periodical as survey_catalog_is_periodical,
+  case
+    when sa.is_active is not true then 'inactive'
+    when sa.satisfied_by_survey_audit_id is not null then 'waived'
+    when sa.commenced_date is not null and (sa.last_held_date is null or sa.commenced_date > sa.last_held_date) then 'in_progress'
+    when coalesce(sa.extension_until, sa.postponement_date) is not null
+         and current_date <= coalesce(sa.extension_until, sa.postponement_date)
+         and coalesce(sa.window_to, sa.due_date) is not null
+         and current_date > coalesce(sa.window_to, sa.due_date) then 'extended'
+    when coalesce(sa.extension_until, sa.postponement_date, sa.window_to, sa.due_date) is not null
+         and current_date > coalesce(sa.extension_until, sa.postponement_date, sa.window_to, sa.due_date) then 'overdue'
+    when sa.due_date is not null and current_date >= sa.due_date then 'due'
+    when sa.window_from is not null and current_date >= sa.window_from then 'in_window'
+    else 'not_due'
+  end as derived_status
 from fleet.survey_audit sa
 left join core.survey_audit_catalog sac on sac.id = sa.survey_catalog_id
 left join core.survey_audit_status sas on sas.code = sa.schedule_status;
+
+create view api.survey_schedule
+with (security_invoker = true)
+as
+select
+  sa.id,
+  sa.ship_id,
+  s.name as ship_name,
+  s.imo_number,
+  s.flag_code,
+  coalesce(fl.is_hssc, true) as flag_is_hssc,
+  coalesce(fl.amend_expiry_on_advance, false) as flag_amend_expiry_on_advance,
+  sa.org_id,
+  sa.certificate_id,
+  sa.certificate_type_code,
+  c.expiry_date as certificate_expiry_date,
+  sa.survey_catalog_id,
+  sac.code as survey_catalog_code,
+  sac.name as survey_catalog_name,
+  sac.hssc_resolution,
+  sa.survey_cycle_id,
+  sc.cycle_kind,
+  sc.anniversary_month,
+  sc.anniversary_day,
+  sc.cycle_start_date,
+  sc.cycle_expiry_date,
+  sc.harmonised_with_id,
+  sa.obligation_kind,
+  sa.cycle_anniversary_index,
+  sa.description,
+  sa.last_held_date,
+  sa.place_held,
+  sa.commenced_date,
+  sa.due_date,
+  sa.window_from,
+  sa.window_to,
+  sa.extension_until,
+  sa.extension_basis,
+  sa.extension_document_id,
+  sa.postponement_date,
+  sa.satisfied_by_survey_audit_id,
+  sa.is_ordered,
+  sa.is_active,
+  case
+    when sa.is_active is not true then 'inactive'
+    when sa.satisfied_by_survey_audit_id is not null then 'waived'
+    when sa.commenced_date is not null and (sa.last_held_date is null or sa.commenced_date > sa.last_held_date) then 'in_progress'
+    when coalesce(sa.extension_until, sa.postponement_date) is not null
+         and current_date <= coalesce(sa.extension_until, sa.postponement_date)
+         and coalesce(sa.window_to, sa.due_date) is not null
+         and current_date > coalesce(sa.window_to, sa.due_date) then 'extended'
+    when coalesce(sa.extension_until, sa.postponement_date, sa.window_to, sa.due_date) is not null
+         and current_date > coalesce(sa.extension_until, sa.postponement_date, sa.window_to, sa.due_date) then 'overdue'
+    when sa.due_date is not null and current_date >= sa.due_date then 'due'
+    when sa.window_from is not null and current_date >= sa.window_from then 'in_window'
+    else 'not_due'
+  end as derived_status,
+  case
+    when coalesce(sa.extension_until, sa.postponement_date, sa.window_to, sa.due_date) is not null
+      then (coalesce(sa.extension_until, sa.postponement_date, sa.window_to, sa.due_date) - current_date)::integer
+    else null
+  end as days_to_window_end,
+  case
+    when c.id is null then null
+    when c.expiry_date is not null and current_date > coalesce(c.extended_date, c.expiry_date) then 'expired'
+    when sa.is_active is true
+         and sa.satisfied_by_survey_audit_id is null
+         and coalesce(sa.extension_until, sa.postponement_date, sa.window_to, sa.due_date) is not null
+         and current_date > coalesce(sa.extension_until, sa.postponement_date, sa.window_to, sa.due_date) then 'invalid_overdue'
+    else 'valid'
+  end as certificate_validity_status
+from fleet.survey_audit sa
+left join fleet.ship s on s.id = sa.ship_id
+left join core.flag fl on fl.code = s.flag_code
+left join fleet.certificate c on c.id = sa.certificate_id
+left join fleet.survey_cycle sc on sc.id = sa.survey_cycle_id
+left join core.survey_audit_catalog sac on sac.id = sa.survey_catalog_id;
+
+create view api.ship_survey_cycles
+with (security_invoker = true)
+as
+select
+  sc.id,
+  sc.ship_id,
+  sc.cycle_kind,
+  sc.certificate_id,
+  sc.anniversary_month,
+  sc.anniversary_day,
+  sc.cycle_start_date,
+  sc.cycle_expiry_date,
+  sc.harmonised_with_id,
+  sc.status,
+  sc.supersedes_id,
+  sc.basis_note,
+  sc.created_at,
+  sc.updated_at
+from fleet.survey_cycle sc;
+
+create view api.ship_survey_schedule_events
+with (security_invoker = true)
+as
+select
+  e.id,
+  e.ship_id,
+  e.survey_cycle_id,
+  e.survey_audit_id,
+  e.event_type,
+  e.legal_basis,
+  e.before_values,
+  e.after_values,
+  e.job_id,
+  e.job_report_id,
+  e.authorisation_document_id,
+  e.actor_id,
+  e.occurred_at
+from fleet.survey_schedule_event e;
+
+-- Unified overdue & suspension review worklist (D3: human decision in v1, no auto-suspension).
+create view api.survey_overdue_worklist
+with (security_invoker = true)
+as
+select
+  ss.id as survey_audit_id,
+  ss.ship_id,
+  ss.ship_name,
+  ss.imo_number,
+  ss.flag_code,
+  ss.flag_is_hssc,
+  s.responsible_office_unit_id,
+  ss.certificate_id,
+  ss.certificate_type_code,
+  ss.survey_catalog_id,
+  ss.survey_catalog_code,
+  ss.survey_catalog_name,
+  ss.cycle_kind,
+  ss.obligation_kind,
+  ss.description,
+  ss.due_date,
+  ss.window_from,
+  ss.window_to,
+  ss.extension_until,
+  ss.postponement_date,
+  ss.derived_status,
+  (-ss.days_to_window_end)::integer as overdue_days,
+  ss.certificate_validity_status,
+  case
+    when ss.cycle_kind = 'class' then 'class_suspension_review'
+    when ss.cycle_kind in ('ism', 'isps', 'mlc') then 'audit_overdue_review'
+    else 'flag_notification_invalid_cert'
+  end as recommended_action
+from api.survey_schedule ss
+join fleet.ship s on s.id = ss.ship_id
+where ss.derived_status = 'overdue';
 
 create view api.ship_finding_comments
 with (security_invoker = true)
@@ -374,7 +551,7 @@ as $$
           where c.ship_id = p_ship_id
         ), '[]'::jsonb),
         'surveyAudits', coalesce((
-          select jsonb_agg(to_jsonb(a) order by a.next_due_date)
+          select jsonb_agg(to_jsonb(a) order by a.due_date)
           from api.ship_survey_audits a
           where a.ship_id = p_ship_id
         ), '[]'::jsonb),

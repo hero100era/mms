@@ -164,11 +164,9 @@ export async function createShipSurveyAudit(
     certificateId: string | null
     surveyCatalogId: number | null
     description: string | null
-    nextDueDate: string | null
-    rangeFromDate: string | null
-    rangeToDate: string | null
     postponementDate: string | null
     scheduleStatus: string | null
+    anniversaryIndex?: number | null
   },
 ): Promise<string> {
   return client.rpc('ship_survey_audit_create', {
@@ -178,10 +176,8 @@ export async function createShipSurveyAudit(
     p_certificate_id: input.certificateId,
     p_survey_catalog_id: input.surveyCatalogId,
     p_description: input.description,
-    p_next_due_date: input.nextDueDate,
-    p_range_from_date: input.rangeFromDate,
-    p_range_to_date: input.rangeToDate,
     p_postponement_date: input.postponementDate,
     p_schedule_status: input.scheduleStatus,
+    p_anniversary_index: input.anniversaryIndex ?? null,
   })
 }

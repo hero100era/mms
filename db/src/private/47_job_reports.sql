@@ -346,10 +346,12 @@ begin
         'survey_catalog_id', sl.survey_catalog_id,
         'description', sl.description,
         'execution_status', sl.execution_status,
-        'next_due_date', sl.next_due_date,
+        'due_date', sl.due_date,
         'postponement_date', sl.postponement_date,
-        'range_from_date', sl.range_from_date,
-        'range_to_date', sl.range_to_date,
+        'window_from', sl.window_from,
+        'window_to', sl.window_to,
+        'completed_date', sl.completed_date,
+        'advance_mode', sl.advance_mode,
         'credit_periodical', sl.credit_periodical,
         'is_advance_survey', sl.is_advance_survey,
         'amended_anniversary_date', sl.amended_anniversary_date,
@@ -485,10 +487,12 @@ begin
         'surveyCatalogId', sl.survey_catalog_id,
         'description', sl.description,
         'executionStatus', sl.execution_status,
-        'nextDueDate', sl.next_due_date,
+        'dueDate', sl.due_date,
         'postponementDate', sl.postponement_date,
-        'rangeFromDate', sl.range_from_date,
-        'rangeToDate', sl.range_to_date,
+        'windowFrom', sl.window_from,
+        'windowTo', sl.window_to,
+        'completedDate', sl.completed_date,
+        'advanceMode', sl.advance_mode,
         'creditPeriodical', sl.credit_periodical,
         'isAdvanceSurvey', sl.is_advance_survey,
         'amendedAnniversaryDate', sl.amended_anniversary_date,
@@ -1110,11 +1114,22 @@ declare
   v_sl record;
   v_sa fleet.survey_audit;
   v_cat core.survey_audit_catalog;
+  v_cycle fleet.survey_cycle;
+  v_cycle_id uuid;
+  v_new_cycle_id uuid;
+  v_obligation_kind text;
+  v_next_anniv_idx smallint;
+  v_line_done_date date;
   v_completed_advance boolean;
-  v_anchor_date date;
-  v_calc_next_due date;
-  v_calc_range_from date;
-  v_calc_range_to date;
+  v_advance_mode text;
+  v_new_anniv date;
+  v_new_expiry date;
+  v_legal_basis text;
+  v_flag_is_hssc boolean := true;
+  v_flag_amend_expiry boolean := false;
+  v_win record;
+  v_sibling record;
+  v_before jsonb;
   v_fl record;
   v_cl record;
   v_new_fc_id uuid;
@@ -1140,7 +1155,15 @@ begin
 
   v_place := left(coalesce(nullif(btrim(v_job.location), ''), 'At Sea'), 50);
 
-  -- 1. Survey lines -> fleet.survey_audit (HSSC Res. A.1207(34) / SOLAS I/14(h) / IACS UR Z7)
+  if v_job.ship_id is not null then
+    select coalesce(f.is_hssc, true), coalesce(f.amend_expiry_on_advance, false)
+      into v_flag_is_hssc, v_flag_amend_expiry
+      from fleet.ship s
+      left join core.flag f on f.code = s.flag_code
+     where s.id = v_job.ship_id;
+  end if;
+
+  -- 1. Survey lines -> fleet.survey_audit (HSSC Res. A.1207(34) / SOLAS I/14 / IACS UR Z7)
   for v_sl in
     select sl.*
       from survey.survey_line sl
@@ -1156,55 +1179,244 @@ begin
        where id = coalesce(v_sl.survey_catalog_id, v_sa.survey_catalog_id);
     end if;
 
-    if v_sl.execution_status = 'completed' and v_sl.credit_periodical is true then
-      v_completed_advance :=
-        coalesce(v_sl.is_advance_survey, false)
-        or (v_sa.range_from_date is not null and v_done_date < v_sa.range_from_date);
+    v_line_done_date := coalesce(v_sl.completed_date, v_done_date);
+    v_obligation_kind := coalesce(
+      v_sa.obligation_kind,
+      v_cat.obligation_kind,
+      case when v_cat.id is not null then private.infer_obligation_kind(v_cat.code, v_cat.survey_audit_type_code, v_cat.item_kind) else 'other' end
+    );
+    v_cycle_id := coalesce(
+      v_sa.survey_cycle_id,
+      private.ensure_ship_survey_cycle(v_job.ship_id, v_sa.certificate_id, v_cat.id, null, v_sa.last_held_date)
+    );
+    v_cycle := null;
+    if v_cycle_id is not null then
+      select * into v_cycle from fleet.survey_cycle where id = v_cycle_id;
+    end if;
 
-      -- Preserve explicit surveyor override if next_due_date was changed from the prior schedule;
-      -- otherwise compute HSSC next due / window dates automatically.
-      if v_sl.next_due_date is not null and v_sl.next_due_date is distinct from v_sa.next_due_date then
-        v_calc_next_due := v_sl.next_due_date;
-        v_calc_range_from := coalesce(v_sl.range_from_date, v_sa.range_from_date);
-        v_calc_range_to := coalesce(v_sl.range_to_date, v_sa.range_to_date);
-      elsif v_cat.id is not null and v_cat.default_interval is not null then
+    v_before := jsonb_build_object(
+      'survey_cycle_id', v_sa.survey_cycle_id,
+      'last_held_date', v_sa.last_held_date,
+      'commenced_date', v_sa.commenced_date,
+      'due_date', v_sa.due_date,
+      'window_from', v_sa.window_from,
+      'window_to', v_sa.window_to,
+      'cycle_anniversary_index', v_sa.cycle_anniversary_index
+    );
+
+    if v_sl.execution_status = 'completed' and v_sl.credit_periodical is true then
+      v_legal_basis := 'HSSC Res. A.1207(34)';
+      if v_obligation_kind in ('renewal', 'audit_renewal') and v_cycle.id is not null then
+        -- SOLAS I/14(b): explicit threshold against cycle_expiry_date - 3 months
+        v_completed_advance := v_line_done_date < (v_cycle.cycle_expiry_date - interval '3 months')::date;
         if v_completed_advance then
-          if v_cat.survey_audit_type_code = 'R' then
-            -- SOLAS I/14(b)/(d): Renewal completed >3 months early resets 5-year cycle to completion date
-            v_anchor_date := v_done_date;
-          else
-            -- SOLAS I/14(h): Annual/Intermediate/Periodical completed before window amends anniversary date
-            v_anchor_date := coalesce(v_sl.amended_anniversary_date, v_done_date);
-          end if;
+          v_new_expiry := (v_line_done_date + interval '5 years')::date;
+          v_legal_basis := 'SOLAS I/14(b)(iii)';
+        elsif v_line_done_date <= v_cycle.cycle_expiry_date then
+          v_new_expiry := (v_cycle.cycle_expiry_date + interval '5 years')::date;
+          v_legal_basis := 'SOLAS I/14(b)(i)';
         else
-          v_anchor_date := coalesce(v_sa.next_due_date, v_done_date);
+          v_new_expiry := (v_cycle.cycle_expiry_date + interval '5 years')::date;
+          v_legal_basis := 'SOLAS I/14(b)(ii)';
         end if;
-        v_calc_next_due := (v_anchor_date + v_cat.default_interval)::date;
-        v_calc_range_from := case
-          when v_cat.window_before is not null then (v_calc_next_due - v_cat.window_before)::date
-          else coalesce(v_sl.range_from_date, v_sa.range_from_date)
-        end;
-        v_calc_range_to := case
-          when v_cat.window_after is not null then (v_calc_next_due + v_cat.window_after)::date
-          else coalesce(v_sl.range_to_date, v_sa.range_to_date)
-        end;
+
+        update fleet.survey_cycle
+           set status = 'superseded',
+               updated_by = private.uid()
+         where id = v_cycle.id;
+
+        insert into fleet.survey_cycle (
+          ship_id, cycle_kind, certificate_id,
+          anniversary_month, anniversary_day,
+          cycle_start_date, cycle_expiry_date,
+          harmonised_with_id, status, supersedes_id, basis_note,
+          created_by, updated_by
+        ) values (
+          v_cycle.ship_id, v_cycle.cycle_kind, v_cycle.certificate_id,
+          extract(month from v_new_expiry)::smallint,
+          extract(day from v_new_expiry)::smallint,
+          v_line_done_date, v_new_expiry,
+          v_cycle.harmonised_with_id, 'active', v_cycle.id,
+          format('Re-based by renewal survey (%s)', v_legal_basis),
+          private.uid(), private.uid()
+        ) returning id into v_new_cycle_id;
+
+        update fleet.survey_audit
+           set survey_cycle_id = v_new_cycle_id,
+               cycle_anniversary_index = case
+                 when obligation_kind = 'annual' then 1::smallint
+                 when obligation_kind in ('intermediate', 'periodical', 'audit_intermediate') then 3::smallint
+                 when obligation_kind in ('renewal', 'audit_renewal') then 5::smallint
+                 else cycle_anniversary_index
+               end,
+               satisfied_by_survey_audit_id = null,
+               updated_by = private.uid()
+         where survey_cycle_id = v_cycle.id
+           and is_active is true;
+
+        if v_cycle.certificate_id is not null then
+          update fleet.certificate
+             set expiry_date = v_new_expiry,
+                 updated_by = private.uid()
+           where id = v_cycle.certificate_id;
+        elsif v_sa.certificate_id is not null then
+          update fleet.certificate
+             set expiry_date = v_new_expiry,
+                 updated_by = private.uid()
+           where id = v_sa.certificate_id;
+        end if;
+
+        v_cycle_id := v_new_cycle_id;
+        perform private.recompute_cycle_survey_windows(v_new_cycle_id, true);
+
+        select w.due_date, w.window_from, w.window_to
+          into v_win
+          from private.survey_window(v_new_cycle_id, v_obligation_kind, 5::smallint, v_line_done_date, v_cat.id) w;
+
+        update fleet.survey_audit
+           set survey_cycle_id = v_new_cycle_id,
+               obligation_kind = v_obligation_kind,
+               cycle_anniversary_index = 5::smallint,
+               last_held_date = v_line_done_date,
+               last_completed_job_id = v_job.id,
+               commenced_date = null,
+               commenced_job_id = null,
+               place_held = v_place,
+               due_date = v_win.due_date,
+               window_from = v_win.window_from,
+               window_to = v_win.window_to,
+               schedule_status = 'D',
+               is_ordered = false,
+               updated_by = private.uid()
+         where id = v_sl.survey_audit_id;
+
+        perform private.record_survey_schedule_event(
+          v_job.ship_id, 'cycle_rebased', v_new_cycle_id, v_sl.survey_audit_id, v_legal_basis,
+          v_before,
+          jsonb_build_object(
+            'survey_cycle_id', v_new_cycle_id,
+            'cycle_expiry_date', v_new_expiry,
+            'due_date', v_win.due_date,
+            'window_from', v_win.window_from,
+            'window_to', v_win.window_to
+          ),
+          v_job.id, p_job_report_id, null
+        );
       else
-        v_calc_next_due := coalesce(v_sl.next_due_date, v_sa.next_due_date);
-        v_calc_range_from := coalesce(v_sl.range_from_date, v_sa.range_from_date);
-        v_calc_range_to := coalesce(v_sl.range_to_date, v_sa.range_to_date);
+        v_completed_advance :=
+          coalesce(v_sl.is_advance_survey, false)
+          or (v_sa.window_from is not null and v_line_done_date < v_sa.window_from);
+
+        v_next_anniv_idx := case
+          when v_obligation_kind = 'annual' then least(coalesce(v_sa.cycle_anniversary_index, 1) + 1, 4)::smallint
+          else v_sa.cycle_anniversary_index
+        end;
+
+        if v_completed_advance and v_obligation_kind in ('annual', 'intermediate', 'periodical') and v_cycle.id is not null then
+          v_advance_mode := coalesce(v_sl.advance_mode, 'amend_anniversary');
+          if v_advance_mode = 'amend_anniversary' then
+            v_legal_basis := 'SOLAS I/14(h)(i)';
+            v_new_anniv := coalesce(v_sl.amended_anniversary_date, v_line_done_date);
+            v_new_expiry := v_cycle.cycle_expiry_date;
+            if v_flag_amend_expiry is true then
+              v_new_expiry := least(
+                v_cycle.cycle_expiry_date,
+                private.anniversary_in_year(
+                  extract(month from v_new_anniv)::smallint,
+                  extract(day from v_new_anniv)::smallint,
+                  extract(year from v_cycle.cycle_expiry_date)::integer
+                )
+              );
+            end if;
+
+            update fleet.survey_cycle
+               set anniversary_month = extract(month from v_new_anniv)::smallint,
+                   anniversary_day = extract(day from v_new_anniv)::smallint,
+                   cycle_expiry_date = v_new_expiry,
+                   basis_note = format('Anniversary amended on advance survey (%s)', v_legal_basis),
+                   updated_by = private.uid()
+             where id = v_cycle.id;
+
+            perform private.recompute_cycle_survey_windows(v_cycle.id, true);
+
+            perform private.record_survey_schedule_event(
+              v_job.ship_id, 'anniversary_amended', v_cycle.id, v_sl.survey_audit_id, v_legal_basis,
+              v_before,
+              jsonb_build_object(
+                'anniversary_month', extract(month from v_new_anniv)::smallint,
+                'anniversary_day', extract(day from v_new_anniv)::smallint,
+                'cycle_expiry_date', v_new_expiry,
+                'flag_amend_expiry_on_advance', v_flag_amend_expiry
+              ),
+              v_job.id, p_job_report_id, null
+            );
+          else
+            v_legal_basis := 'SOLAS I/14(h)(ii)';
+          end if;
+        end if;
+
+        select w.due_date, w.window_from, w.window_to
+          into v_win
+          from private.survey_window(v_cycle_id, v_obligation_kind, v_next_anniv_idx, v_line_done_date, v_cat.id) w;
+
+        update fleet.survey_audit
+           set survey_cycle_id = v_cycle_id,
+               obligation_kind = v_obligation_kind,
+               cycle_anniversary_index = v_next_anniv_idx,
+               last_held_date = v_line_done_date,
+               last_completed_job_id = v_job.id,
+               commenced_date = null,
+               commenced_job_id = null,
+               place_held = v_place,
+               due_date = v_win.due_date,
+               window_from = v_win.window_from,
+               window_to = v_win.window_to,
+               schedule_status = 'D',
+               is_ordered = false,
+               updated_by = private.uid()
+         where id = v_sl.survey_audit_id;
+
+        if v_obligation_kind in ('intermediate', 'periodical') and v_cycle_id is not null then
+          for v_sibling in
+            select id
+              from fleet.survey_audit
+             where survey_cycle_id = v_cycle_id
+               and obligation_kind = 'annual'
+               and is_active is true
+               and id <> v_sl.survey_audit_id
+               and (v_sa.certificate_id is null or certificate_id = v_sa.certificate_id)
+          loop
+            update fleet.survey_audit
+               set satisfied_by_survey_audit_id = v_sl.survey_audit_id,
+                   cycle_anniversary_index = least(coalesce(cycle_anniversary_index, 2) + 1, 4)::smallint,
+                   updated_by = private.uid()
+             where id = v_sibling.id;
+
+            perform private.record_survey_schedule_event(
+              v_job.ship_id, 'obligation_waived_by_intermediate', v_cycle_id, v_sibling.id, 'HSSC Res. A.1207(34)',
+              null,
+              jsonb_build_object('satisfied_by_survey_audit_id', v_sl.survey_audit_id),
+              v_job.id, p_job_report_id, null
+            );
+          end loop;
+          perform private.recompute_cycle_survey_windows(v_cycle_id, false);
+        end if;
       end if;
 
-      update fleet.survey_audit
-         set last_held_date = v_done_date,
-             place_held = v_place,
-             next_due_date = v_calc_next_due,
-             range_from_date = v_calc_range_from,
-             range_to_date = v_calc_range_to,
-             schedule_status = 'D',
-             is_ordered = false,
-             updated_by = private.uid()
-       where id = v_sl.survey_audit_id;
       v_posted_surveys := v_posted_surveys + 1;
+      perform private.record_survey_schedule_event(
+        v_job.ship_id, 'credited', v_cycle_id, v_sl.survey_audit_id, v_legal_basis,
+        v_before,
+        jsonb_build_object(
+          'last_held_date', v_line_done_date,
+          'due_date', v_win.due_date,
+          'window_from', v_win.window_from,
+          'window_to', v_win.window_to,
+          'advance_survey', v_completed_advance,
+          'advance_mode', v_sl.advance_mode
+        ),
+        v_job.id, p_job_report_id, null
+      );
       perform private.emit_event(
         'fleet.survey_audit.credited', 'success', 'survey_audit', v_sl.survey_audit_id, v_unit_id,
         format(
@@ -1215,29 +1427,41 @@ begin
         jsonb_build_object(
           'job_id', v_job.id,
           'job_report_id', p_job_report_id,
-          'done_date', v_done_date,
+          'done_date', v_line_done_date,
           'advance_survey', v_completed_advance,
+          'advance_mode', v_sl.advance_mode,
           'amended_anniversary_date', v_sl.amended_anniversary_date,
           'advance_reason', v_sl.advance_reason,
-          'next_due_date', v_calc_next_due
+          'due_date', v_win.due_date,
+          'window_from', v_win.window_from,
+          'window_to', v_win.window_to
         )
       );
     elsif v_sl.execution_status = 'partial' then
-      -- Advance / split-attendance commencement: record partial progress without advancing cycle due date
+      -- Split-attendance commencement: record commenced_date without overwriting last_held_date (W9)
       update fleet.survey_audit
-         set last_held_date = v_done_date,
+         set commenced_date = coalesce(commenced_date, v_line_done_date),
+             commenced_job_id = coalesce(commenced_job_id, v_job.id),
              place_held = v_place,
              schedule_status = 'P',
              updated_by = private.uid()
        where id = v_sl.survey_audit_id;
       v_posted_surveys := v_posted_surveys + 1;
+      perform private.record_survey_schedule_event(
+        v_job.ship_id,
+        case when v_obligation_kind in ('renewal', 'audit_renewal') then 'renewal_commenced' else 'partial_credited' end,
+        v_cycle_id, v_sl.survey_audit_id, 'IACS UR Z7',
+        v_before,
+        jsonb_build_object('commenced_date', coalesce(v_sa.commenced_date, v_line_done_date), 'commenced_job_id', coalesce(v_sa.commenced_job_id, v_job.id)),
+        v_job.id, p_job_report_id, null
+      );
       perform private.emit_event(
         'fleet.survey_audit.credited', 'success', 'survey_audit', v_sl.survey_audit_id, v_unit_id,
         format('Partially held (commenced) by released report rev %s', v_report.revision_no),
         jsonb_build_object(
           'job_id', v_job.id,
           'job_report_id', p_job_report_id,
-          'done_date', v_done_date,
+          'done_date', v_line_done_date,
           'partial', true,
           'advance_survey', coalesce(v_sl.is_advance_survey, false),
           'advance_reason', v_sl.advance_reason
@@ -1246,10 +1470,17 @@ begin
     elsif v_sl.execution_status = 'postponed' and v_sl.postponement_date is not null then
       update fleet.survey_audit
          set postponement_date = v_sl.postponement_date,
+             extension_until = coalesce(extension_until, v_sl.postponement_date),
              schedule_status = 'PP',
              updated_by = private.uid()
        where id = v_sl.survey_audit_id;
       v_posted_surveys := v_posted_surveys + 1;
+      perform private.record_survey_schedule_event(
+        v_job.ship_id, 'postponement_granted', v_cycle_id, v_sl.survey_audit_id, null,
+        v_before,
+        jsonb_build_object('postponement_date', v_sl.postponement_date),
+        v_job.id, p_job_report_id, null
+      );
       perform private.emit_event(
         'fleet.survey_audit.postponed', 'success', 'survey_audit', v_sl.survey_audit_id, v_unit_id,
         format('Postponed by released report rev %s', v_report.revision_no),

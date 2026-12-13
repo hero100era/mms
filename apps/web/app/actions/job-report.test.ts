@@ -99,6 +99,7 @@ describe('ADR-0039 Survey Job Reporting Workflow, Workbench, Admin & Client Port
         await c.query("set local session_replication_role = 'replica'")
         await c.query(`delete from survey.job_report_event where job_report_id in (select id from survey.job_report where job_id in (select id from survey.job where ship_id = $1))`, [shipId])
         await c.query(`delete from survey.job_review where job_id in (select id from survey.job where ship_id = $1)`, [shipId])
+        await c.query(`delete from fleet.survey_schedule_event where ship_id = $1`, [shipId])
         await c.query('commit')
       } finally {
         c.release()
@@ -110,6 +111,8 @@ describe('ADR-0039 Survey Job Reporting Workflow, Workbench, Admin & Client Port
     await adminPool.query(`delete from survey.survey_line where job_id in (select id from survey.job where ship_id = $1)`, [shipId])
     await adminPool.query(`delete from survey.attendance_record where job_id in (select id from survey.job where ship_id = $1)`, [shipId])
     await adminPool.query(`delete from survey.job where ship_id = $1`, [shipId])
+    await adminPool.query(`delete from fleet.survey_audit where ship_id = $1`, [shipId])
+    await adminPool.query(`delete from fleet.survey_cycle where ship_id = $1`, [shipId])
     await adminPool.query(`delete from fleet.finding_comment where ship_id = $1`, [shipId])
     await adminPool.query(`delete from fleet.certificate where ship_id = $1`, [shipId])
     await adminPool.query(`delete from fleet.ship_party where ship_id = $1`, [shipId])
@@ -197,6 +200,7 @@ describe('ADR-0039 Survey Job Reporting Workflow, Workbench, Admin & Client Port
         await c.query("set local session_replication_role = 'replica'")
         await c.query(`delete from survey.job_report_event where job_report_id in (select id from survey.job_report where job_id in (select id from survey.job where ship_id = $1))`, [shipId])
         await c.query(`delete from survey.job_review where job_id in (select id from survey.job where ship_id = $1)`, [shipId])
+        await c.query(`delete from fleet.survey_schedule_event where ship_id = $1`, [shipId])
         await c.query('commit')
       } finally {
         c.release()
@@ -208,6 +212,8 @@ describe('ADR-0039 Survey Job Reporting Workflow, Workbench, Admin & Client Port
     await adminPool.query(`delete from survey.survey_line where job_id in (select id from survey.job where ship_id = $1)`, [shipId]).catch(() => {})
     await adminPool.query(`delete from survey.attendance_record where job_id in (select id from survey.job where ship_id = $1)`, [shipId]).catch(() => {})
     await adminPool.query(`delete from survey.job where ship_id = $1`, [shipId]).catch(() => {})
+    await adminPool.query(`delete from fleet.survey_audit where ship_id = $1`, [shipId]).catch(() => {})
+    await adminPool.query(`delete from fleet.survey_cycle where ship_id = $1`, [shipId]).catch(() => {})
     await adminPool.query(`delete from fleet.finding_comment where ship_id = $1`, [shipId]).catch(() => {})
     await adminPool.query(`delete from fleet.certificate where ship_id = $1`, [shipId]).catch(() => {})
     await adminPool.query(`delete from fleet.ship_party where ship_id = $1`, [shipId]).catch(() => {})
@@ -417,7 +423,7 @@ describe('ADR-0039 Survey Job Reporting Workflow, Workbench, Admin & Client Port
       postForm(routes.jobReports.surveyLineUpsert.href({ reportId }), jrLeadSession, {
         description: 'Annual Classification Survey',
         execution_status: 'completed',
-        next_due_date: '2027-12-10',
+        due_date: '2027-12-10',
       }),
     )
     assert.equal(slRes.status, 302)
@@ -657,7 +663,7 @@ describe('ADR-0039 Survey Job Reporting Workflow, Workbench, Admin & Client Port
     let saInsert = await adminPool.query<{ id: string }>(
       `insert into fleet.survey_audit (
          ship_id, org_id, survey_catalog_id, description,
-         last_held_date, place_held, next_due_date, range_from_date, range_to_date,
+         last_held_date, place_held, due_date, window_from, window_to,
          schedule_status, is_active, created_by
        ) values (
          $1, $2, $3, 'Annual Hull Periodical Survey',

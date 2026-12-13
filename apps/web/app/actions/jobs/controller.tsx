@@ -658,15 +658,20 @@ export default createController(routes.jobs, {
           rawCredit !== null ? rawCredit === 'true' : Boolean(surveyAuditId)
         let isAdvanceSurvey: boolean | null =
           rawAdvance !== null ? rawAdvance === 'true' : null
+        let dbAdvanceMode: string | null = advanceMode
 
         // Resolve advance survey mode (HSSC Res. A.1207(34) / SOLAS I/14(h) / IACS UR Z7)
         if (advanceMode === 'partial') {
           executionStatus = 'partial'
           creditPeriodical = false
           isAdvanceSurvey = true
+          dbAdvanceMode = null
         } else if (advanceMode === 'advance_complete') {
           executionStatus = 'scheduled'
           creditPeriodical = true
+          isAdvanceSurvey = true
+          dbAdvanceMode = 'amend_anniversary'
+        } else if (advanceMode === 'amend_anniversary' || advanceMode === 'keep_dates_add_survey') {
           isAdvanceSurvey = true
         }
 
@@ -677,14 +682,13 @@ export default createController(routes.jobs, {
           p_survey_catalog_id: surveyCatalogId,
           p_description: description,
           p_execution_status: executionStatus,
-          p_next_due_date: optionalText(form, 'next_due_date'),
           p_postponement_date: optionalText(form, 'postponement_date'),
-          p_range_from_date: optionalText(form, 'range_from_date'),
-          p_range_to_date: optionalText(form, 'range_to_date'),
           p_credit_periodical: creditPeriodical,
           p_is_advance_survey: isAdvanceSurvey,
           p_amended_anniversary_date: optionalText(form, 'amended_anniversary_date'),
           p_advance_reason: optionalText(form, 'advance_reason'),
+          p_completed_date: optionalText(form, 'completed_date'),
+          p_advance_mode: dbAdvanceMode,
         })
         return redirect(
           safeReturnTo(optionalText(form, 'return_to'), `${routes.jobs.detail.href({ id })}?section=scope`),

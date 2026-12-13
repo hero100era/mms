@@ -980,3 +980,116 @@ revoke all on function api.survey_request_detail(uuid, boolean, boolean) from pu
 grant execute on function api.survey_request_detail(uuid, boolean, boolean) to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_training, int_finance, int_sysadmin;
+
+-- Server-side request-time window classification & advance/overdue warnings (W11).
+create function api.survey_request_window_check(
+  p_ship_id uuid,
+  p_survey_audit_ids uuid[],
+  p_requested_date date default current_date
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_ship fleet.ship;
+  v_flag_is_hssc boolean := true;
+  v_flag_amend_expiry boolean := false;
+  v_req_date date := coalesce(p_requested_date, current_date);
+  v_items jsonb := '[]'::jsonb;
+  v_has_advance boolean := false;
+  v_has_overdue boolean := false;
+  v_rec record;
+  v_eff_end date;
+  v_classification text;
+  v_warning text;
+  v_days_early int;
+  v_days_overdue int;
+begin
+  select * into v_ship from fleet.ship where id = p_ship_id;
+  if not found then
+    raise exception 'ship_not_found' using errcode = 'P0002';
+  end if;
+
+  select coalesce(f.is_hssc, true), coalesce(f.amend_expiry_on_advance, false)
+    into v_flag_is_hssc, v_flag_amend_expiry
+    from core.flag f
+   where f.code = v_ship.flag_code;
+
+  for v_rec in
+    select sa.id, sa.description, sa.obligation_kind, sa.due_date, sa.window_from, sa.window_to,
+           sa.extension_until, sa.postponement_date
+      from fleet.survey_audit sa
+     where sa.ship_id = p_ship_id
+       and sa.id = any(coalesce(p_survey_audit_ids, array[]::uuid[]))
+       and sa.is_active is true
+     order by sa.due_date nulls last, sa.description
+  loop
+    v_eff_end := coalesce(v_rec.extension_until, v_rec.postponement_date, v_rec.window_to, v_rec.due_date);
+    v_days_early := null;
+    v_days_overdue := null;
+    v_warning := null;
+
+    if v_eff_end is not null and v_req_date > v_eff_end then
+      v_classification := 'overdue_escalation';
+      v_days_overdue := (v_req_date - v_eff_end)::integer;
+      v_has_overdue := true;
+      v_warning := format(
+        'Overdue by %s day(s) past window end %s; statutory certificate may cease to be valid under SOLAS I/14(i).',
+        v_days_overdue, v_eff_end
+      );
+    elsif v_rec.window_from is not null and v_req_date < v_rec.window_from then
+      v_classification := 'advance_warning';
+      v_days_early := (v_rec.window_from - v_req_date)::integer;
+      v_has_advance := true;
+      if v_rec.obligation_kind in ('renewal', 'audit_renewal') then
+        v_warning := format(
+          'Requested %s day(s) before renewal window (%s); completing >3 months early resets 5-year expiry to completion date under SOLAS I/14(b)(iii).',
+          v_days_early, v_rec.window_from
+        );
+      else
+        v_warning := format(
+          'Requested %s day(s) before window (%s); completing in advance requires amending the anniversary date under SOLAS I/14(h)(i)%s or adding subsequent surveys under I/14(h)(ii).',
+          v_days_early, v_rec.window_from,
+          case when v_flag_amend_expiry then ' (flag also amends expiry)' else '' end
+        );
+      end if;
+    elsif coalesce(v_rec.extension_until, v_rec.postponement_date) is not null
+          and v_rec.window_to is not null and v_req_date > v_rec.window_to then
+      v_classification := 'extended';
+    elsif v_rec.due_date is not null and v_req_date >= v_rec.due_date then
+      v_classification := 'due';
+    else
+      v_classification := 'in_window';
+    end if;
+
+    v_items := v_items || jsonb_build_array(jsonb_build_object(
+      'surveyAuditId', v_rec.id,
+      'description', v_rec.description,
+      'obligationKind', v_rec.obligation_kind,
+      'dueDate', v_rec.due_date,
+      'windowFrom', v_rec.window_from,
+      'windowTo', v_rec.window_to,
+      'classification', v_classification,
+      'daysEarly', v_days_early,
+      'daysOverdue', v_days_overdue,
+      'warning', v_warning
+    ));
+  end loop;
+
+  return jsonb_build_object(
+    'shipId', p_ship_id,
+    'requestedDate', v_req_date,
+    'flagIsHssc', v_flag_is_hssc,
+    'flagAmendExpiryOnAdvance', v_flag_amend_expiry,
+    'hasAdvanceWarnings', v_has_advance,
+    'hasOverdueEscalations', v_has_overdue,
+    'items', v_items
+  );
+end;
+$$;
+
+revoke all on function api.survey_request_window_check(uuid, uuid[], date) from public;
+grant execute on function api.survey_request_window_check(uuid, uuid[], date) to
+  ext_user, int_surveyor, int_auditor, int_coordinator, int_manager, int_compliance, int_sysadmin;

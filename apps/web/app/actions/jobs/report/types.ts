@@ -64,10 +64,12 @@ export interface JobReportSurveyLine {
   surveyCatalogId: number | null
   description: string | null
   executionStatus: string | null
-  nextDueDate: string | null
+  dueDate: string | null
   postponementDate: string | null
-  rangeFromDate: string | null
-  rangeToDate: string | null
+  windowFrom: string | null
+  windowTo: string | null
+  completedDate?: string | null
+  advanceMode?: string | null
   creditPeriodical: boolean
   onboardLockedAt?: string | null
 }

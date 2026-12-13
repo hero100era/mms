@@ -229,11 +229,10 @@ export default createController(routes.jobReports, {
           p_survey_catalog_id: parseOptionalInt(optionalText(form, 'survey_catalog_id')),
           p_description: ensureText(form.get('description'), 'description'),
           p_execution_status: optionalText(form, 'execution_status') ?? 'completed',
-          p_next_due_date: optionalText(form, 'next_due_date'),
           p_postponement_date: optionalText(form, 'postponement_date'),
-          p_range_from_date: optionalText(form, 'range_from_date'),
-          p_range_to_date: optionalText(form, 'range_to_date'),
           p_credit_periodical: optionalText(form, 'credit_periodical') !== 'false',
+          p_completed_date: optionalText(form, 'completed_date'),
+          p_advance_mode: optionalText(form, 'advance_mode'),
           p_is_advance_survey:
             optionalText(form, 'is_advance_survey') !== null
               ? optionalText(form, 'is_advance_survey') === 'true'

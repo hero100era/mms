@@ -1,0 +1,525 @@
+-- Survey cycle, HSSC window calculation engine, and schedule event helpers.
+-- Regulatory baseline: IMO Resolution A.1207(34) (HSSC 2025), SOLAS I/14, IACS UR Z7.
+
+create function private.survey_schedule_event_append_only()
+returns trigger
+language plpgsql
+as $$
+begin
+  raise exception 'survey_schedule_event_append_only: fleet.survey_schedule_event is append-only'
+    using errcode = '42501';
+end;
+$$;
+
+revoke all on function private.survey_schedule_event_append_only() from public;
+
+-- Compute the anniversary date for a given month/day in a target year without
+-- month-end or leap-year drift (e.g. 29 Feb -> 28 Feb in non-leap years, 29 Feb in leap years).
+create function private.anniversary_in_year(
+  p_month smallint,
+  p_day smallint,
+  p_year integer
+)
+returns date
+language plpgsql
+immutable
+strict
+as $$
+declare
+  v_month_end date;
+  v_day integer;
+begin
+  if p_month < 1 or p_month > 12 or p_day < 1 or p_day > 31 then
+    raise exception 'invalid_anniversary_date: month=% day=%', p_month, p_day using errcode = '22023';
+  end if;
+  v_month_end := (make_date(p_year, p_month, 1) + interval '1 month' - interval '1 day')::date;
+  v_day := least(p_day::integer, extract(day from v_month_end)::integer);
+  return make_date(p_year, p_month, v_day);
+end;
+$$;
+
+revoke all on function private.anniversary_in_year(smallint, smallint, integer) from public;
+
+create function private.infer_obligation_kind(
+  p_catalog_code text,
+  p_type_code text,
+  p_item_kind text
+)
+returns text
+language sql
+immutable
+as $$
+  select case
+    when p_catalog_code in ('CL-DS', 'CL-UWILD') or p_type_code in ('B', 'W', 'BOT') then 'bottom'
+    when p_item_kind = 'audit' and p_type_code = 'I' then 'audit_initial'
+    when p_item_kind = 'audit' and p_type_code in ('In', 'P') then 'audit_intermediate'
+    when p_item_kind = 'audit' and p_type_code = 'R' then 'audit_renewal'
+    when p_type_code = 'A' then 'annual'
+    when p_type_code = 'In' then 'intermediate'
+    when p_type_code = 'P' then 'periodical'
+    when p_type_code = 'R' then 'renewal'
+    else 'other'
+  end;
+$$;
+
+revoke all on function private.infer_obligation_kind(text, text, text) from public;
+
+-- Resolve cycle kind taking into account whether the ship's flag State implements HSSC.
+create function private.infer_cycle_kind(
+  p_cert_code text,
+  p_catalog_code text,
+  p_item_kind text,
+  p_flag_is_hssc boolean
+)
+returns text
+language sql
+immutable
+as $$
+  select case
+    when p_cert_code in ('CL', 'CLASS') or p_catalog_code like 'CL-%' then 'class'
+    when p_cert_code in ('SMC', 'DOC') or p_catalog_code like 'ISM-%' then 'ism'
+    when p_cert_code in ('ISSC') or p_catalog_code like 'ISPS-%' then 'isps'
+    when p_cert_code in ('MLC') or p_catalog_code like 'MLC-%' then 'mlc'
+    when p_item_kind = 'audit' then 'ism'
+    when coalesce(p_flag_is_hssc, true) is true then 'hssc'
+    else 'certificate'
+  end;
+$$;
+
+revoke all on function private.infer_cycle_kind(text, text, text, boolean) from public;
+
+-- Single authoritative window calculation function.
+-- Computes (due_date, window_from, window_to) from a survey_cycle anchor and obligation kind.
+create function private.survey_window(
+  p_cycle_id uuid,
+  p_obligation_kind text,
+  p_anniversary_index smallint default null,
+  p_last_completed_date date default null,
+  p_catalog_id integer default null
+)
+returns table (
+  due_date date,
+  window_from date,
+  window_to date
+)
+language plpgsql
+stable
+set search_path = ''
+as $$
+declare
+  v_cycle fleet.survey_cycle;
+  v_cat core.survey_audit_catalog;
+  v_kind text := nullif(btrim(p_obligation_kind), '');
+  v_exp_year integer;
+  v_anniv5 date;
+  v_anniv_n date;
+  v_anniv2 date;
+  v_anniv3 date;
+  v_idx integer;
+  v_due date;
+  v_from date;
+  v_to date;
+  v_max_36m date;
+begin
+  if p_catalog_id is not null then
+    select * into v_cat from core.survey_audit_catalog where id = p_catalog_id;
+    if v_kind is null and found then
+      v_kind := coalesce(
+        v_cat.obligation_kind,
+        private.infer_obligation_kind(v_cat.code, v_cat.survey_audit_type_code, v_cat.item_kind)
+      );
+    end if;
+  end if;
+
+  if p_cycle_id is not null then
+    select * into v_cycle from fleet.survey_cycle where id = p_cycle_id;
+  end if;
+
+  if v_cycle.id is not null then
+    v_exp_year := extract(year from v_cycle.cycle_expiry_date)::integer;
+    v_anniv5 := private.anniversary_in_year(v_cycle.anniversary_month, v_cycle.anniversary_day, v_exp_year);
+    if v_anniv5 > v_cycle.cycle_expiry_date then
+      v_exp_year := v_exp_year - 1;
+    end if;
+
+    if v_kind = 'annual' then
+      v_idx := least(greatest(coalesce(p_anniversary_index::integer, 1), 1), 4);
+      v_anniv_n := private.anniversary_in_year(
+        v_cycle.anniversary_month, v_cycle.anniversary_day, v_exp_year - (5 - v_idx)
+      );
+      v_due := v_anniv_n;
+      v_from := (v_anniv_n - interval '3 months')::date;
+      v_to := (v_anniv_n + interval '3 months')::date;
+      return query select v_due, v_from, v_to;
+      return;
+
+    elsif v_kind in ('intermediate', 'periodical') then
+      -- HSSC Res. A.1207(34): 2nd anniversary - 3 months through 3rd anniversary + 3 months (18 months)
+      v_anniv2 := private.anniversary_in_year(v_cycle.anniversary_month, v_cycle.anniversary_day, v_exp_year - 3);
+      v_anniv3 := private.anniversary_in_year(v_cycle.anniversary_month, v_cycle.anniversary_day, v_exp_year - 2);
+      v_due := case when p_anniversary_index = 2 then v_anniv2 else v_anniv3 end;
+      v_from := (v_anniv2 - interval '3 months')::date;
+      v_to := (v_anniv3 + interval '3 months')::date;
+      return query select v_due, v_from, v_to;
+      return;
+
+    elsif v_kind in ('renewal', 'audit_renewal') then
+      -- SOLAS I/14(b): within 3 months before expiry
+      v_due := v_cycle.cycle_expiry_date;
+      v_from := (v_cycle.cycle_expiry_date - interval '3 months')::date;
+      v_to := v_cycle.cycle_expiry_date;
+      return query select v_due, v_from, v_to;
+      return;
+
+    elsif v_kind = 'bottom' then
+      -- SOLAS I/10(a)(v) / IACS UR Z7: 2 in 5 years, max 36 months between inspections
+      v_anniv3 := private.anniversary_in_year(v_cycle.anniversary_month, v_cycle.anniversary_day, v_exp_year - 2);
+      v_max_36m := case
+        when p_last_completed_date is not null then (p_last_completed_date + interval '36 months')::date
+        else v_anniv3
+      end;
+      v_due := least(v_cycle.cycle_expiry_date, v_max_36m);
+      v_from := (v_due - interval '3 months')::date;
+      v_to := v_due;
+      return query select v_due, v_from, v_to;
+      return;
+
+    elsif v_kind = 'audit_intermediate' then
+      -- ISM / ISPS / MLC: between 2nd and 3rd anniversary
+      v_anniv2 := private.anniversary_in_year(v_cycle.anniversary_month, v_cycle.anniversary_day, v_exp_year - 3);
+      v_anniv3 := private.anniversary_in_year(v_cycle.anniversary_month, v_cycle.anniversary_day, v_exp_year - 2);
+      v_due := v_anniv3;
+      v_from := v_anniv2;
+      v_to := v_anniv3;
+      return query select v_due, v_from, v_to;
+      return;
+    end if;
+  end if;
+
+  -- Fallback for non-cycle items (tailshaft, boiler, continuous items, custom catalog entries)
+  if v_cat.id is not null and v_cat.period is not null then
+    v_due := (coalesce(p_last_completed_date, current_date) + v_cat.period)::date;
+    v_from := case
+      when v_cat.window_before is not null then (v_due - v_cat.window_before)::date
+      else null
+    end;
+    v_to := case
+      when v_cat.window_after is not null then (v_due + v_cat.window_after)::date
+      else v_due
+    end;
+    return query select v_due, v_from, v_to;
+    return;
+  end if;
+
+  return query select null::date, null::date, null::date;
+end;
+$$;
+
+revoke all on function private.survey_window(uuid, text, smallint, date, integer) from public;
+
+create function private.record_survey_schedule_event(
+  p_ship_id uuid,
+  p_event_type text,
+  p_survey_cycle_id uuid default null,
+  p_survey_audit_id uuid default null,
+  p_legal_basis text default null,
+  p_before_values jsonb default null,
+  p_after_values jsonb default null,
+  p_job_id uuid default null,
+  p_job_report_id uuid default null,
+  p_authorisation_document_id uuid default null
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_id uuid;
+begin
+  if p_ship_id is null then
+    return null;
+  end if;
+
+  insert into fleet.survey_schedule_event (
+    ship_id,
+    survey_cycle_id,
+    survey_audit_id,
+    event_type,
+    legal_basis,
+    before_values,
+    after_values,
+    job_id,
+    job_report_id,
+    authorisation_document_id,
+    actor_id
+  ) values (
+    p_ship_id,
+    p_survey_cycle_id,
+    p_survey_audit_id,
+    p_event_type,
+    p_legal_basis,
+    p_before_values,
+    p_after_values,
+    p_job_id,
+    p_job_report_id,
+    p_authorisation_document_id,
+    private.uid()
+  ) returning id into v_id;
+
+  return v_id;
+end;
+$$;
+
+revoke all on function private.record_survey_schedule_event(uuid, text, uuid, uuid, text, jsonb, jsonb, uuid, uuid, uuid) from public;
+
+-- Ensure an active survey_cycle exists for the ship/certificate/catalog,
+-- respecting core.flag.is_hssc (harmonise statutory certs only when flag implements HSSC).
+create function private.ensure_ship_survey_cycle(
+  p_ship_id uuid,
+  p_certificate_id uuid default null,
+  p_catalog_id integer default null,
+  p_expiry_date date default null,
+  p_last_held_date date default null
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_ship fleet.ship;
+  v_flag_is_hssc boolean := true;
+  v_cert fleet.certificate;
+  v_cat core.survey_audit_catalog;
+  v_cycle_kind text;
+  v_cycle_id uuid;
+  v_hssc_cycle_id uuid;
+  v_expiry date;
+  v_start date;
+  v_anniv_month smallint;
+  v_anniv_day smallint;
+  v_cert_scope_id uuid := null;
+begin
+  if p_ship_id is null then
+    return null;
+  end if;
+
+  select * into v_ship from fleet.ship where id = p_ship_id;
+  if not found then
+    return null;
+  end if;
+
+  select coalesce(f.is_hssc, true)
+    into v_flag_is_hssc
+    from core.flag f
+   where f.code = v_ship.flag_code;
+
+  if p_certificate_id is not null then
+    select * into v_cert from fleet.certificate where id = p_certificate_id;
+  end if;
+  if p_catalog_id is not null then
+    select * into v_cat from core.survey_audit_catalog where id = p_catalog_id;
+  end if;
+
+  v_cycle_kind := private.infer_cycle_kind(
+    coalesce(v_cert.cert_code, v_cat.certificate_type_code),
+    v_cat.code,
+    v_cat.item_kind,
+    v_flag_is_hssc
+  );
+
+  -- Non-HSSC flag statutory certificates track per-certificate cycles when a certificate is linked;
+  -- if no certificate is linked yet, fall back to a ship-level 'hssc' cycle until linked.
+  if v_cycle_kind = 'certificate' then
+    if p_certificate_id is not null then
+      v_cert_scope_id := p_certificate_id;
+    else
+      v_cycle_kind := 'hssc';
+    end if;
+  end if;
+
+  if v_cert_scope_id is not null then
+    select id into v_cycle_id
+      from fleet.survey_cycle
+     where certificate_id = v_cert_scope_id
+       and status = 'active'
+     limit 1;
+  else
+    select id into v_cycle_id
+      from fleet.survey_cycle
+     where ship_id = p_ship_id
+       and cycle_kind = v_cycle_kind
+       and certificate_id is null
+       and status = 'active'
+     limit 1;
+  end if;
+
+  if v_cycle_id is not null then
+    return v_cycle_id;
+  end if;
+
+  -- If creating a class cycle on an HSSC-flag vessel, link to active HSSC cycle when present.
+  if v_cycle_kind = 'class' and v_flag_is_hssc is true then
+    select id, cycle_expiry_date, cycle_start_date, anniversary_month, anniversary_day
+      into v_hssc_cycle_id, v_expiry, v_start, v_anniv_month, v_anniv_day
+      from fleet.survey_cycle
+     where ship_id = p_ship_id
+       and cycle_kind = 'hssc'
+       and certificate_id is null
+       and status = 'active'
+     limit 1;
+  end if;
+
+  if v_expiry is null then
+    v_expiry := coalesce(
+      p_expiry_date,
+      v_cert.expiry_date,
+      (coalesce(p_last_held_date, current_date) + interval '5 years')::date
+    );
+    v_start := coalesce(v_cert.issue_date, (v_expiry - interval '5 years')::date);
+    if v_start >= v_expiry then
+      v_start := (v_expiry - interval '5 years')::date;
+    end if;
+    v_anniv_month := extract(month from v_expiry)::smallint;
+    v_anniv_day := extract(day from v_expiry)::smallint;
+  end if;
+
+  insert into fleet.survey_cycle (
+    ship_id,
+    cycle_kind,
+    certificate_id,
+    anniversary_month,
+    anniversary_day,
+    cycle_start_date,
+    cycle_expiry_date,
+    harmonised_with_id,
+    status,
+    basis_note,
+    created_by,
+    updated_by
+  ) values (
+    p_ship_id,
+    v_cycle_kind,
+    v_cert_scope_id,
+    v_anniv_month,
+    v_anniv_day,
+    v_start,
+    v_expiry,
+    v_hssc_cycle_id,
+    'active',
+    case
+      when v_hssc_cycle_id is not null then 'Initialised harmonised with active HSSC cycle'
+      when v_cert_scope_id is not null then 'Initialised per-certificate cycle (flag non-HSSC)'
+      else 'Initialised from vessel/certificate schedule'
+    end,
+    private.uid(),
+    private.uid()
+  ) returning id into v_cycle_id;
+
+  perform private.record_survey_schedule_event(
+    p_ship_id,
+    'cycle_created',
+    v_cycle_id,
+    null,
+    case when v_flag_is_hssc then 'HSSC Res. A.1207(34)' else 'Flag non-HSSC' end,
+    null,
+    jsonb_build_object(
+      'cycle_kind', v_cycle_kind,
+      'certificate_id', v_cert_scope_id,
+      'anniversary_month', v_anniv_month,
+      'anniversary_day', v_anniv_day,
+      'cycle_start_date', v_start,
+      'cycle_expiry_date', v_expiry,
+      'harmonised_with_id', v_hssc_cycle_id
+    )
+  );
+
+  return v_cycle_id;
+end;
+$$;
+
+revoke all on function private.ensure_ship_survey_cycle(uuid, uuid, integer, date, date) from public;
+
+-- Recompute due_date, window_from, window_to for all active survey_audit rows attached to a cycle
+-- (and linked harmonised cycles when the vessel's flag implements HSSC).
+create function private.recompute_cycle_survey_windows(
+  p_cycle_id uuid,
+  p_include_harmonised boolean default true
+)
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_cycle fleet.survey_cycle;
+  v_flag_is_hssc boolean := true;
+  v_sa record;
+  v_win record;
+  v_linked record;
+  v_updated integer := 0;
+begin
+  select * into v_cycle from fleet.survey_cycle where id = p_cycle_id;
+  if not found then
+    return 0;
+  end if;
+
+  for v_sa in
+    select sa.id, sa.obligation_kind, sa.cycle_anniversary_index, sa.last_held_date, sa.survey_catalog_id
+      from fleet.survey_audit sa
+     where sa.survey_cycle_id = p_cycle_id
+       and sa.is_active is true
+  loop
+    select w.due_date, w.window_from, w.window_to
+      into v_win
+      from private.survey_window(
+        p_cycle_id,
+        v_sa.obligation_kind,
+        v_sa.cycle_anniversary_index,
+        v_sa.last_held_date,
+        v_sa.survey_catalog_id
+      ) w;
+
+    update fleet.survey_audit
+       set due_date = v_win.due_date,
+           window_from = v_win.window_from,
+           window_to = v_win.window_to,
+           updated_by = private.uid()
+     where id = v_sa.id;
+    v_updated := v_updated + 1;
+  end loop;
+
+  if p_include_harmonised is true then
+    select coalesce(f.is_hssc, true)
+      into v_flag_is_hssc
+      from fleet.ship s
+      join core.flag f on f.code = s.flag_code
+     where s.id = v_cycle.ship_id;
+
+    if v_flag_is_hssc is true then
+      for v_linked in
+        select id
+          from fleet.survey_cycle
+         where status = 'active'
+           and id <> p_cycle_id
+           and (harmonised_with_id = p_cycle_id or id = v_cycle.harmonised_with_id)
+      loop
+        update fleet.survey_cycle
+           set anniversary_month = v_cycle.anniversary_month,
+               anniversary_day = v_cycle.anniversary_day,
+               cycle_start_date = v_cycle.cycle_start_date,
+               cycle_expiry_date = v_cycle.cycle_expiry_date,
+               updated_by = private.uid()
+         where id = v_linked.id;
+
+        v_updated := v_updated + private.recompute_cycle_survey_windows(v_linked.id, false);
+      end loop;
+    end if;
+  end if;
+
+  return v_updated;
+end;
+$$;
+
+revoke all on function private.recompute_cycle_survey_windows(uuid, boolean) from public;

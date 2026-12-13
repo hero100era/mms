@@ -653,6 +653,45 @@ create index certificate_cert_code_ix on fleet.certificate (cert_code);
 create index certificate_doc_admin_ix on fleet.certificate (doc_administration);
 create unique index certificate_active_no_uk on fleet.certificate (certificate_no) where (is_active is true);
 
+create table fleet.survey_cycle (
+  id uuid not null default uuidv7(),
+  ship_id uuid not null,
+  cycle_kind text not null,
+  certificate_id uuid,
+  anniversary_month smallint not null,
+  anniversary_day smallint not null,
+  cycle_start_date date not null,
+  cycle_expiry_date date not null,
+  harmonised_with_id uuid,
+  status text not null default 'active',
+  supersedes_id uuid,
+  basis_note text,
+  created_at timestamptz not null default now(),
+  created_by uuid,
+  updated_at timestamptz not null default now(),
+  updated_by uuid,
+  row_version int not null default 1,
+  constraint survey_cycle_pk primary key (id),
+  constraint survey_cycle_ship_fk foreign key (ship_id) references fleet.ship (id) on delete restrict,
+  constraint survey_cycle_certificate_fk foreign key (certificate_id) references fleet.certificate (id) on delete restrict,
+  constraint survey_cycle_harmonised_fk foreign key (harmonised_with_id) references fleet.survey_cycle (id) on delete set null,
+  constraint survey_cycle_supersedes_fk foreign key (supersedes_id) references fleet.survey_cycle (id) on delete set null,
+  constraint survey_cycle_kind_ck check (cycle_kind in ('hssc', 'class', 'certificate', 'ism', 'isps', 'mlc', 'tailshaft', 'boiler')),
+  constraint survey_cycle_cert_scope_ck check (
+    (cycle_kind = 'certificate' and certificate_id is not null)
+    or (cycle_kind <> 'certificate' and certificate_id is null)
+  ),
+  constraint survey_cycle_anniv_ck check (anniversary_month between 1 and 12 and anniversary_day between 1 and 31),
+  constraint survey_cycle_dates_ck check (cycle_expiry_date > cycle_start_date),
+  constraint survey_cycle_status_ck check (status in ('active', 'superseded'))
+);
+create index survey_cycle_ship_ix on fleet.survey_cycle (ship_id);
+create index survey_cycle_harmonised_ix on fleet.survey_cycle (harmonised_with_id);
+create unique index survey_cycle_active_ship_kind_uk on fleet.survey_cycle (ship_id, cycle_kind)
+  where (status = 'active' and certificate_id is null);
+create unique index survey_cycle_active_cert_uk on fleet.survey_cycle (certificate_id)
+  where (status = 'active' and certificate_id is not null);
+
 create table fleet.survey_audit (
   id uuid not null default uuidv7(),
   ship_id uuid,
@@ -661,14 +700,24 @@ create table fleet.survey_audit (
   certificate_id uuid,
   survey_catalog_id integer,
   ship_class_notation_id uuid,
+  survey_cycle_id uuid,
+  obligation_kind text,
+  cycle_anniversary_index smallint,
   description varchar(120) not null,
   last_held_date date not null,
   place_held varchar(50) not null,
-  next_due_date date,
+  commenced_date date,
+  commenced_job_id uuid,
+  last_completed_job_id uuid,
+  due_date date,
   postponement_date date,
+  extension_until date,
+  extension_basis text,
+  extension_document_id uuid,
+  satisfied_by_survey_audit_id uuid,
   schedule_status varchar(2) references core.survey_audit_status (code),
-  range_from_date date,
-  range_to_date date,
+  window_from date,
+  window_to date,
   fee decimal(9, 2),
   is_ordered boolean not null default false,
   is_active boolean not null default true,
@@ -679,20 +728,71 @@ create table fleet.survey_audit (
   row_version int not null default 1,
   constraint survey_audit_pk primary key (id),
   constraint survey_audit_target_ck check (ship_id is not null or org_id is not null or certificate_id is not null),
-  constraint survey_audit_range_ck check (range_from_date is null or range_to_date is null or range_to_date >= range_from_date),
-  constraint survey_audit_ship_fk foreign key (ship_id) references fleet.ship (id) on delete cascade,
-  constraint survey_audit_org_fk foreign key (org_id) references party.organization (id) on delete cascade,
+  constraint survey_audit_range_ck check (window_from is null or window_to is null or window_to >= window_from),
+  constraint survey_audit_obligation_kind_ck check (
+    obligation_kind is null
+    or obligation_kind in (
+      'annual', 'intermediate', 'periodical', 'renewal', 'bottom',
+      'continuous_item', 'audit_initial', 'audit_intermediate', 'audit_renewal',
+      'tailshaft', 'boiler', 'other'
+    )
+  ),
+  constraint survey_audit_anniv_idx_ck check (cycle_anniversary_index is null or cycle_anniversary_index between 1 and 5),
+  constraint survey_audit_extension_basis_ck check (
+    extension_basis is null
+    or extension_basis in ('solas_i_14_e', 'solas_i_14_f', 'solas_i_14_g', 'class_postponement', 'other')
+  ),
+  constraint survey_audit_ship_fk foreign key (ship_id) references fleet.ship (id) on delete restrict,
+  constraint survey_audit_org_fk foreign key (org_id) references party.organization (id) on delete restrict,
   constraint survey_audit_certificate_type_fk foreign key (certificate_type_code) references core.certificate_type (code) on delete set null,
-  constraint survey_audit_certificate_fk foreign key (certificate_id) references fleet.certificate (id) on delete cascade,
+  constraint survey_audit_certificate_fk foreign key (certificate_id) references fleet.certificate (id) on delete restrict,
   constraint survey_audit_catalog_fk foreign key (survey_catalog_id) references core.survey_audit_catalog (id) on delete set null,
-  constraint survey_audit_ship_notation_fk foreign key (ship_class_notation_id) references fleet.ship_class_notation (id) on delete set null
+  constraint survey_audit_ship_notation_fk foreign key (ship_class_notation_id) references fleet.ship_class_notation (id) on delete set null,
+  constraint survey_audit_cycle_fk foreign key (survey_cycle_id) references fleet.survey_cycle (id) on delete restrict,
+  constraint survey_audit_extension_doc_fk foreign key (extension_document_id) references core.document (id) on delete set null,
+  constraint survey_audit_satisfied_by_fk foreign key (satisfied_by_survey_audit_id) references fleet.survey_audit (id) on delete set null
 );
+create index survey_audit_cycle_ix on fleet.survey_audit (survey_cycle_id);
+create index survey_audit_satisfied_by_ix on fleet.survey_audit (satisfied_by_survey_audit_id);
+
+create table fleet.survey_schedule_event (
+  id uuid not null default uuidv7(),
+  ship_id uuid not null,
+  survey_cycle_id uuid,
+  survey_audit_id uuid,
+  event_type text not null,
+  legal_basis text,
+  before_values jsonb,
+  after_values jsonb,
+  job_id uuid,
+  job_report_id uuid,
+  authorisation_document_id uuid,
+  actor_id uuid,
+  occurred_at timestamptz not null default now(),
+  constraint survey_schedule_event_pk primary key (id),
+  constraint survey_schedule_event_type_ck check (
+    event_type in (
+      'credited', 'partial_credited', 'renewal_commenced', 'cycle_created',
+      'cycle_rebased', 'anniversary_amended', 'extension_granted',
+      'postponement_granted', 'became_overdue', 'overdue_cleared',
+      'obligation_waived_by_intermediate', 'manual_correction'
+    )
+  ),
+  constraint survey_schedule_event_ship_fk foreign key (ship_id) references fleet.ship (id) on delete restrict,
+  constraint survey_schedule_event_cycle_fk foreign key (survey_cycle_id) references fleet.survey_cycle (id) on delete restrict,
+  constraint survey_schedule_event_sa_fk foreign key (survey_audit_id) references fleet.survey_audit (id) on delete restrict,
+  constraint survey_schedule_event_auth_doc_fk foreign key (authorisation_document_id) references core.document (id) on delete set null,
+  constraint survey_schedule_event_actor_fk foreign key (actor_id) references iam.app_user (id)
+);
+create index survey_schedule_event_ship_ix on fleet.survey_schedule_event (ship_id, occurred_at desc);
+create index survey_schedule_event_cycle_ix on fleet.survey_schedule_event (survey_cycle_id, occurred_at desc);
+create index survey_schedule_event_sa_ix on fleet.survey_schedule_event (survey_audit_id, occurred_at desc);
 create index survey_audit_ship_ix on fleet.survey_audit (ship_id);
 create index survey_audit_org_ix on fleet.survey_audit (org_id);
 create index survey_audit_certificate_ix on fleet.survey_audit (certificate_id);
 create index survey_audit_catalog_ix on fleet.survey_audit (survey_catalog_id);
 create index survey_audit_ship_notation_ix on fleet.survey_audit (ship_class_notation_id);
-create index survey_audit_due_ix on fleet.survey_audit (next_due_date) where (is_active is true);
+create index survey_audit_due_ix on fleet.survey_audit (due_date) where (is_active is true);
 
 create table fleet.finding_comment (
   id uuid not null default uuidv7(),
@@ -785,6 +885,18 @@ create trigger certificate_audit_capture
   after insert or update or delete on fleet.certificate
   for each row execute function private.audit_capture();
 
+create trigger survey_cycle_stamp
+  before insert or update on fleet.survey_cycle
+  for each row execute function private.stamp();
+
+create trigger survey_cycle_audit_capture
+  after insert or update or delete on fleet.survey_cycle
+  for each row execute function private.audit_capture();
+
+create trigger survey_schedule_event_append_only
+  before update or delete on fleet.survey_schedule_event
+  for each row execute function private.survey_schedule_event_append_only();
+
 create trigger survey_audit_stamp
   before insert or update on fleet.survey_audit
   for each row execute function private.stamp();
@@ -812,6 +924,8 @@ create trigger finding_comment_survey_audit_audit_capture
 alter table fleet.ship_class_notation enable row level security;
 alter table fleet.ship_class_notation_event enable row level security;
 alter table fleet.certificate enable row level security;
+alter table fleet.survey_cycle enable row level security;
+alter table fleet.survey_schedule_event enable row level security;
 alter table fleet.survey_audit enable row level security;
 alter table fleet.finding_comment enable row level security;
 alter table fleet.finding_comment_certificate enable row level security;
@@ -866,6 +980,40 @@ create policy certificate_ext_read on fleet.certificate
       select 1
       from fleet.ship_party sp
       where sp.ship_id = fleet.certificate.ship_id
+        and sp.org_id = any ((select private.my_org_ids())::uuid[])
+        and sp.valid @> now()
+    )
+  );
+
+create policy survey_cycle_staff_read on fleet.survey_cycle
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (true);
+
+create policy survey_cycle_ext_read on fleet.survey_cycle
+  for select to ext_user
+  using (
+    exists (
+      select 1
+      from fleet.ship_party sp
+      where sp.ship_id = fleet.survey_cycle.ship_id
+        and sp.org_id = any ((select private.my_org_ids())::uuid[])
+        and sp.valid @> now()
+    )
+  );
+
+create policy survey_schedule_event_staff_read on fleet.survey_schedule_event
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (true);
+
+create policy survey_schedule_event_ext_read on fleet.survey_schedule_event
+  for select to ext_user
+  using (
+    exists (
+      select 1
+      from fleet.ship_party sp
+      where sp.ship_id = fleet.survey_schedule_event.ship_id
         and sp.org_id = any ((select private.my_org_ids())::uuid[])
         and sp.valid @> now()
     )
@@ -950,6 +1098,14 @@ grant select on fleet.ship_class_notation_event to
   int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 grant select on fleet.certificate to
+  ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
+
+grant select on fleet.survey_cycle to
+  ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
+
+grant select on fleet.survey_schedule_event to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 

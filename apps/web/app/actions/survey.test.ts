@@ -121,7 +121,7 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
 
       insert into fleet.survey_audit (
         ship_id, survey_catalog_id, description, last_held_date, place_held,
-        next_due_date, range_from_date, range_to_date, schedule_status, is_active
+        due_date, window_from, window_to, schedule_status, is_active
       )
       select '${shipAId}'::uuid, id, name, current_date - 350, 'Shanghai',
              current_date + 15, current_date - 15, current_date + 45, 'D', true
@@ -340,6 +340,7 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
         await c.query("set local session_replication_role = 'replica'")
         await c.query(`delete from survey.job_report_event where job_report_id in (select id from survey.job_report where job_id in (${jobWhere}))`, jobParams)
         await c.query(`delete from survey.job_review where job_id in (${jobWhere})`, jobParams)
+        await c.query(`delete from fleet.survey_schedule_event where ship_id in ($1, $2)`, [shipAId, shipBId])
         await c.query('commit')
       } finally {
         c.release()
@@ -358,6 +359,7 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
     await adminPool.query(`delete from survey.job where ship_id in ($1, $2) or org_id in ($3, $4)`, jobParams)
     await adminPool.query(`delete from survey.survey_request where org_id in ($1, $2)`, [orgAId, orgBId])
     await adminPool.query(`delete from fleet.survey_audit where ship_id in ($1, $2)`, [shipAId, shipBId])
+    await adminPool.query(`delete from fleet.survey_cycle where ship_id in ($1, $2)`, [shipAId, shipBId])
     await adminPool.query(`delete from fleet.ship_party where ship_id in ($1, $2)`, [shipAId, shipBId])
     await adminPool.query(`delete from fleet.ship where id in ($1, $2)`, [shipAId, shipBId])
     await adminPool.query(`delete from iam.app_user where id = any($1::uuid[])`, [testUserIds])

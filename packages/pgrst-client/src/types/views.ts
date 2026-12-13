@@ -459,14 +459,25 @@ export interface ShipSurveyAuditRow {
   survey_catalog_name: string | null
   item_kind: 'survey' | 'audit' | 'doc' | null
   description: string
+  survey_cycle_id?: string | null
+  obligation_kind?: string | null
+  cycle_anniversary_index?: number | null
   last_held_date: string
   place_held: string
-  next_due_date: string | null
+  commenced_date?: string | null
+  commenced_job_id?: string | null
+  last_completed_job_id?: string | null
+  due_date: string | null
   postponement_date: string | null
+  extension_until?: string | null
+  extension_basis?: string | null
+  extension_document_id?: string | null
+  satisfied_by_survey_audit_id?: string | null
   schedule_status: string | null
   schedule_status_name: string | null
-  range_from_date: string | null
-  range_to_date: string | null
+  window_from: string | null
+  window_to: string | null
+  derived_status?: string | null
   fee: number | null
   is_ordered: boolean
   is_active: boolean
@@ -1334,6 +1345,10 @@ export interface ApiViews {
   notation_suspension_candidates: NotationSuspensionCandidateRow
   ship_certificates: ShipCertificateRow
   ship_survey_audits: ShipSurveyAuditRow
+  survey_schedule: SurveyScheduleRow
+  ship_survey_cycles: ShipSurveyCycleRow
+  ship_survey_schedule_events: ShipSurveyScheduleEventRow
+  survey_overdue_worklist: SurveyOverdueWorklistRow
   ship_finding_comments: ShipFindingCommentRow
   breakdown_node_kinds: BreakdownNodeKindRow
   space_types: SpaceTypeRow
@@ -1648,14 +1663,16 @@ export interface SurveyLineRow {
   survey_audit_id: string | null
   survey_catalog_id: number | null
   description: string | null
-  next_due_date: string | null
+  due_date: string | null
   postponement_date: string | null
   execution_status: string | null
-  range_from_date: string | null
-  range_to_date: string | null
+  window_from: string | null
+  window_to: string | null
+  completed_date?: string | null
   initialized: boolean
   credit_periodical: boolean
   is_advance_survey?: boolean
+  advance_mode?: 'amend_anniversary' | 'keep_dates_add_survey' | null
   amended_anniversary_date?: string | null
   advance_reason?: string | null
   created_at: string
@@ -2109,4 +2126,108 @@ export interface JobReportWorklistRow {
   days_since_attendance: number | null
   is_overdue: boolean
   updated_at: string
+}
+
+export interface SurveyScheduleRow {
+  id: string
+  ship_id: string | null
+  ship_name: string | null
+  imo_number: string | null
+  flag_code: string | null
+  flag_is_hssc: boolean
+  flag_amend_expiry_on_advance: boolean
+  org_id: string | null
+  certificate_id: string | null
+  certificate_type_code: string | null
+  certificate_expiry_date: string | null
+  survey_catalog_id: number | null
+  survey_catalog_code: string | null
+  survey_catalog_name: string | null
+  hssc_resolution: string | null
+  survey_cycle_id: string | null
+  cycle_kind: string | null
+  anniversary_month: number | null
+  anniversary_day: number | null
+  cycle_start_date: string | null
+  cycle_expiry_date: string | null
+  harmonised_with_id: string | null
+  obligation_kind: string | null
+  cycle_anniversary_index: number | null
+  description: string
+  last_held_date: string
+  place_held: string
+  commenced_date: string | null
+  due_date: string | null
+  window_from: string | null
+  window_to: string | null
+  extension_until: string | null
+  extension_basis: string | null
+  extension_document_id: string | null
+  postponement_date: string | null
+  satisfied_by_survey_audit_id: string | null
+  is_ordered: boolean
+  is_active: boolean
+  derived_status: 'not_due' | 'in_window' | 'due' | 'overdue' | 'extended' | 'in_progress' | 'waived' | 'inactive'
+  days_to_window_end: number | null
+  certificate_validity_status: 'valid' | 'expired' | 'invalid_overdue' | null
+}
+
+export interface ShipSurveyCycleRow {
+  id: string
+  ship_id: string
+  cycle_kind: 'hssc' | 'class' | 'certificate' | 'ism' | 'isps' | 'mlc' | 'tailshaft' | 'boiler'
+  certificate_id: string | null
+  anniversary_month: number
+  anniversary_day: number
+  cycle_start_date: string
+  cycle_expiry_date: string
+  harmonised_with_id: string | null
+  status: 'active' | 'superseded'
+  supersedes_id: string | null
+  basis_note: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface ShipSurveyScheduleEventRow {
+  id: string
+  ship_id: string
+  survey_cycle_id: string | null
+  survey_audit_id: string | null
+  event_type: string
+  legal_basis: string | null
+  before_values: Record<string, unknown> | null
+  after_values: Record<string, unknown> | null
+  job_id: string | null
+  job_report_id: string | null
+  authorisation_document_id: string | null
+  actor_id: string | null
+  occurred_at: string
+}
+
+export interface SurveyOverdueWorklistRow {
+  survey_audit_id: string
+  ship_id: string
+  ship_name: string
+  imo_number: string | null
+  flag_code: string
+  flag_is_hssc: boolean
+  responsible_office_unit_id: string | null
+  certificate_id: string | null
+  certificate_type_code: string | null
+  survey_catalog_id: number | null
+  survey_catalog_code: string | null
+  survey_catalog_name: string | null
+  cycle_kind: string | null
+  obligation_kind: string | null
+  description: string
+  due_date: string | null
+  window_from: string | null
+  window_to: string | null
+  extension_until: string | null
+  postponement_date: string | null
+  derived_status: string
+  overdue_days: number
+  certificate_validity_status: 'valid' | 'expired' | 'invalid_overdue' | null
+  recommended_action: 'class_suspension_review' | 'flag_notification_invalid_cert' | 'audit_overdue_review'
 }

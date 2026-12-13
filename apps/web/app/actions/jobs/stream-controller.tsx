@@ -128,7 +128,7 @@ export async function renderUnifiedJobDetail(
           .select('ship_survey_audits', {
             ship_id: `eq.${shipId}`,
             is_active: 'eq.true',
-            order: 'next_due_date.asc',
+            order: 'due_date.asc',
           })
           .catch(() => [])
       : Promise.resolve([]),

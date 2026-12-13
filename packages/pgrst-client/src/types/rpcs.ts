@@ -1002,11 +1002,9 @@ export interface ApiRpcs {
       p_certificate_id?: string | null
       p_survey_catalog_id?: number | null
       p_description?: string | null
-      p_next_due_date?: string | null
-      p_range_from_date?: string | null
-      p_range_to_date?: string | null
       p_postponement_date?: string | null
       p_schedule_status?: string | null
+      p_anniversary_index?: number | null
     }
     result: string
   }
@@ -1866,14 +1864,13 @@ export interface ApiRpcs {
       p_survey_catalog_id?: number | null
       p_description?: string | null
       p_execution_status?: string | null
-      p_next_due_date?: string | null
       p_postponement_date?: string | null
-      p_range_from_date?: string | null
-      p_range_to_date?: string | null
       p_credit_periodical?: boolean
       p_is_advance_survey?: boolean | null
       p_amended_anniversary_date?: string | null
       p_advance_reason?: string | null
+      p_completed_date?: string | null
+      p_advance_mode?: string | null
     }
     result: string
   }
@@ -2307,6 +2304,93 @@ export interface ApiRpcs {
       confirmed_count: number
       skipped_count: number
       skipped: Array<{ id: string; reason: string }>
+    }
+  }
+  survey_extension_grant: {
+    args: {
+      p_survey_audit_id: string
+      p_extension_until: string
+      p_extension_basis: 'solas_i_14_e' | 'solas_i_14_f' | 'solas_i_14_g' | 'class_postponement' | 'other'
+      p_authorisation_document_id?: string | null
+      p_reason?: string | null
+    }
+    result: {
+      surveyAuditId: string
+      extensionUntil: string
+      extensionBasis: string
+      legalBasis: string
+      maxAllowedUntil: string
+    }
+  }
+  survey_cycle_harmonise_preview: {
+    args: {
+      p_ship_id: string
+      p_target_expiry_date?: string | null
+    }
+    result: {
+      eligible: boolean
+      reason?: string
+      shipId: string
+      flagCode: string
+      flagName?: string
+      flagIsHssc?: boolean
+      targetExpiryDate?: string
+      targetAnniversaryMonth?: number
+      targetAnniversaryDay?: number
+      items: Array<{
+        surveyAuditId: string
+        description: string
+        certificateTypeCode: string | null
+        obligationKind: string | null
+        currentDueDate: string | null
+        currentWindowFrom: string | null
+        currentWindowTo: string | null
+        proposedAnniversaryMonth: number
+        proposedAnniversaryDay: number
+        proposedCycleExpiryDate: string
+      }>
+    }
+  }
+  survey_cycle_harmonise_apply: {
+    args: {
+      p_ship_id: string
+      p_target_expiry_date: string
+      p_include_class?: boolean
+      p_basis_note?: string | null
+    }
+    result: {
+      shipId: string
+      hsscCycleId: string
+      classCycleId: string | null
+      targetExpiryDate: string
+      recomputedCount: number
+    }
+  }
+  survey_request_window_check: {
+    args: {
+      p_ship_id: string
+      p_survey_audit_ids: string[]
+      p_requested_date?: string | null
+    }
+    result: {
+      shipId: string
+      requestedDate: string
+      flagIsHssc: boolean
+      flagAmendExpiryOnAdvance: boolean
+      hasAdvanceWarnings: boolean
+      hasOverdueEscalations: boolean
+      items: Array<{
+        surveyAuditId: string
+        description: string
+        obligationKind: string | null
+        dueDate: string | null
+        windowFrom: string | null
+        windowTo: string | null
+        classification: 'in_window' | 'due' | 'extended' | 'advance_warning' | 'overdue_escalation'
+        daysEarly: number | null
+        daysOverdue: number | null
+        warning: string | null
+      }>
     }
   }
 }

@@ -532,6 +532,7 @@ create table core.flag (
   name varchar(20) not null,
   fullname varchar(100) not null,
   is_hssc boolean default true,
+  amend_expiry_on_advance boolean not null default false,
   is_active boolean default true
 );
 
@@ -583,6 +584,15 @@ create table core.survey_audit_catalog (
   is_statutory boolean not null default false,
   is_mandatory boolean not null default false,
   is_periodical boolean not null default true,
+  hssc_resolution varchar(30),
+  obligation_kind text check (
+    obligation_kind is null
+    or obligation_kind in (
+      'annual', 'intermediate', 'periodical', 'renewal', 'bottom',
+      'continuous_item', 'audit_initial', 'audit_intermediate', 'audit_renewal',
+      'tailshaft', 'boiler', 'other'
+    )
+  ),
   created_at timestamptz default current_timestamp,
   updated_at timestamptz default current_timestamp,
   is_active boolean not null default true,

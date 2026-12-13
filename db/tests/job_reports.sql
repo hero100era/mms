@@ -105,7 +105,7 @@ begin
 
   -- Create a scheduled fleet.survey_audit for release crediting
   select id into v_cat_id from core.survey_audit_catalog where is_active is true order by id limit 1;
-  insert into fleet.survey_audit (ship_id, survey_catalog_id, description, last_held_date, place_held, next_due_date, schedule_status)
+  insert into fleet.survey_audit (ship_id, survey_catalog_id, description, last_held_date, place_held, due_date, schedule_status)
   values (v_ship, v_cat_id, 'Annual Class Survey', current_date - 365, 'Shanghai', current_date, 'D')
   returning id into v_sa_id;
 
@@ -163,10 +163,7 @@ select 'sl_id', api.job_report_survey_line_upsert(
   (select v::int from _t39 where k = 'cat_id'),
   'Annual Class Survey',
   'completed',
-  (current_date + 365)::date,
   null,
-  (current_date + 275)::date,
-  (current_date + 455)::date,
   true
 )::text;
 

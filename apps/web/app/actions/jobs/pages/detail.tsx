@@ -453,7 +453,7 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
           tone === 'danger' ? 0 : tone === 'warn' ? 1 : tone === 'info' ? 2 : 3
         let diff = rank(a.window.tone) - rank(b.window.tone)
         if (diff !== 0) return diff
-        return (a.sa.next_due_date ?? '9999-12-31').localeCompare(b.sa.next_due_date ?? '9999-12-31')
+        return (a.sa.due_date ?? '9999-12-31').localeCompare(b.sa.due_date ?? '9999-12-31')
       })
 
     let scheduledCatalogIds = new Set<number>()
@@ -933,11 +933,11 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
                           </div>
                           <span mix={[badgeToneStyles.info]}>{sl.execution_status ?? 'scheduled'}</span>
                         </div>
-                        {sl.next_due_date || sl.range_from_date || sl.range_to_date ? (
+                        {sl.due_date || sl.window_from || sl.window_to ? (
                           <div mix={[mutedTextStyle]}>
-                            {sl.next_due_date ? `Due: ${sl.next_due_date}` : ''}
-                            {sl.range_from_date || sl.range_to_date
-                              ? `${sl.next_due_date ? ' · ' : ''}Window: ${sl.range_from_date ?? '—'} to ${sl.range_to_date ?? '—'}`
+                            {sl.due_date ? `Due: ${sl.due_date}` : ''}
+                            {sl.window_from || sl.window_to
+                              ? `${sl.due_date ? ' · ' : ''}Window: ${sl.window_from ?? '—'} to ${sl.window_to ?? '—'}`
                               : ''}
                           </div>
                         ) : null}
@@ -1273,10 +1273,10 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
                             <td mix={[tableTdStyle]}>
                               {isPeriodical ? (
                                 <>
-                                  <div>Due: {formatDateCell(sl.next_due_date)}</div>
-                                  {sl.range_from_date || sl.range_to_date ? (
+                                  <div>Due: {formatDateCell(sl.due_date)}</div>
+                                  {sl.window_from || sl.window_to ? (
                                     <div mix={[mutedTextStyle]}>
-                                      {formatDateCell(sl.range_from_date)} &rarr; {formatDateCell(sl.range_to_date)}
+                                      {formatDateCell(sl.window_from)} &rarr; {formatDateCell(sl.window_to)}
                                     </div>
                                   ) : null}
                                   {sl.amended_anniversary_date ? (
@@ -1295,10 +1295,7 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
                                       {sl.survey_catalog_id ? <input type="hidden" name="survey_catalog_id" value={String(sl.survey_catalog_id)} /> : null}
                                       {sl.description ? <input type="hidden" name="description" value={sl.description} /> : null}
                                       {sl.execution_status ? <input type="hidden" name="execution_status" value={sl.execution_status} /> : null}
-                                      {sl.next_due_date ? <input type="hidden" name="next_due_date" value={sl.next_due_date} /> : null}
                                       {sl.postponement_date ? <input type="hidden" name="postponement_date" value={sl.postponement_date} /> : null}
-                                      {sl.range_from_date ? <input type="hidden" name="range_from_date" value={sl.range_from_date} /> : null}
-                                      {sl.range_to_date ? <input type="hidden" name="range_to_date" value={sl.range_to_date} /> : null}
                                       <input type="hidden" name="credit_periodical" value="true" />
                                       <input type="hidden" name="is_advance_survey" value="true" />
                                       <input
@@ -1340,10 +1337,7 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
                                         name="execution_status"
                                         value={sl.credit_periodical ? 'partial' : (sl.execution_status === 'partial' ? 'scheduled' : (sl.execution_status ?? 'scheduled'))}
                                       />
-                                      {sl.next_due_date ? <input type="hidden" name="next_due_date" value={sl.next_due_date} /> : null}
                                       {sl.postponement_date ? <input type="hidden" name="postponement_date" value={sl.postponement_date} /> : null}
-                                      {sl.range_from_date ? <input type="hidden" name="range_from_date" value={sl.range_from_date} /> : null}
-                                      {sl.range_to_date ? <input type="hidden" name="range_to_date" value={sl.range_to_date} /> : null}
                                       {sl.is_advance_survey ? <input type="hidden" name="is_advance_survey" value="true" /> : null}
                                       {sl.amended_anniversary_date ? <input type="hidden" name="amended_anniversary_date" value={sl.amended_anniversary_date} /> : null}
                                       {sl.advance_reason ? <input type="hidden" name="advance_reason" value={sl.advance_reason} /> : null}
@@ -1440,7 +1434,7 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
                         {periodicalCandidates.map(({ sa, window: win, existingLine }) => {
                           let cat = sa.survey_catalog_id ? catalogById.get(sa.survey_catalog_id) : undefined
                           let isAdvanceCandidate = win.state === 'scheduled'
-                          let daysEarly = isAdvanceCandidate ? daysBeforeWindow(sa.range_from_date) : null
+                          let daysEarly = isAdvanceCandidate ? daysBeforeWindow(sa.window_from) : null
                           let defaultAdvanceMode =
                             cat?.survey_audit_type_code === 'R' ? 'partial' : 'advance_complete'
                           return (
@@ -1463,13 +1457,13 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
                                 ) : null}
                               </td>
                               <td mix={[tableTdStyle]}>
-                                {formatDateCell(sa.next_due_date)}
+                                {formatDateCell(sa.due_date)}
                                 {sa.postponement_date ? (
                                   <div mix={[mutedTextStyle]}>Postponed: {formatDateCell(sa.postponement_date)}</div>
                                 ) : null}
                               </td>
                               <td mix={[tableTdStyle]}>
-                                {formatDateCell(sa.range_from_date)} &rarr; {formatDateCell(sa.range_to_date)}
+                                {formatDateCell(sa.window_from)} &rarr; {formatDateCell(sa.window_to)}
                               </td>
                               <td mix={[tableTdStyle]}>
                                 {formatDateCell(sa.last_held_date)}
@@ -1496,14 +1490,9 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
                                       <input type="hidden" name="survey_catalog_id" value={String(sa.survey_catalog_id)} />
                                     ) : null}
                                     <input type="hidden" name="description" value={sa.description} />
-                                    {sa.next_due_date ? <input type="hidden" name="next_due_date" value={sa.next_due_date} /> : null}
                                     {sa.postponement_date ? (
                                       <input type="hidden" name="postponement_date" value={sa.postponement_date} />
                                     ) : null}
-                                    {sa.range_from_date ? (
-                                      <input type="hidden" name="range_from_date" value={sa.range_from_date} />
-                                    ) : null}
-                                    {sa.range_to_date ? <input type="hidden" name="range_to_date" value={sa.range_to_date} /> : null}
                                     {isAdvanceCandidate ? (
                                       <>
                                         <select

@@ -754,16 +754,14 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
                       <input type="text" name="place_held" required maxLength={200} placeholder="e.g. Singapore" mix={fieldInputStyle} />
                     </label>
                     <label mix={fieldLabelStyle}>
-                      Next Due Date
-                      <input type="date" name="next_due_date" mix={fieldInputStyle} />
-                    </label>
-                    <label mix={fieldLabelStyle}>
-                      Window From
-                      <input type="date" name="range_from_date" mix={fieldInputStyle} />
-                    </label>
-                    <label mix={fieldLabelStyle}>
-                      Window To
-                      <input type="date" name="range_to_date" mix={fieldInputStyle} />
+                      Cycle Anniversary #
+                      <select name="anniversary_index" mix={fieldInputStyle}>
+                        <option value="">Auto (from cycle)</option>
+                        <option value="1">1st Anniversary</option>
+                        <option value="2">2nd Anniversary</option>
+                        <option value="3">3rd Anniversary</option>
+                        <option value="4">4th Anniversary</option>
+                      </select>
                     </label>
                     <label mix={fieldLabelStyle}>
                       Postponement Date
@@ -817,9 +815,9 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
                           <td mix={tableTdBoldStyle}>{sa.description}</td>
                           <td mix={tableTdStyle}>{formatDate(sa.last_held_date)}</td>
                           <td mix={tableTdStyle}>{sa.place_held}</td>
-                          <td mix={tableTdStyle}>{formatDate(sa.next_due_date)}</td>
+                          <td mix={tableTdStyle}>{formatDate(sa.due_date)}</td>
                           <td mix={tableTdStyle}>
-                            {formatDate(sa.range_from_date)} &ndash; {formatDate(sa.range_to_date)}
+                            {formatDate(sa.window_from)} &ndash; {formatDate(sa.window_to)}
                           </td>
                           <td mix={tableTdStyle}>
                             <span mix={badgeToneStyles[win.tone]}>{win.label}</span>
