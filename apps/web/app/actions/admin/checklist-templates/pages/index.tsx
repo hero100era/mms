@@ -3,7 +3,7 @@ import { css } from 'remix/component'
 import type {
   ClassNotationCatalogRow,
   EquipmentTypeRow,
-  ReportTemplateRow,
+  ChecklistTemplateRow,
   ReportWorkflowTypeRow,
   ShipRow,
   SpaceTypeRow,
@@ -830,7 +830,7 @@ export interface ChecklistConditionSummary {
   conditionGroup: number
 }
 
-export interface ReportTemplateSectionItem {
+export interface ChecklistTemplateSectionItem {
   id: number
   code: string
   sectionNumber: string
@@ -868,11 +868,11 @@ export interface ChecklistTemplatesAdminPageProps {
   csrf: string
   role: string
   currentUserId?: string | null
-  templates: ReportTemplateRow[]
+  templates: ChecklistTemplateRow[]
   selectedTemplateCode: string | null
   templateVersions?: ChecklistTemplateVersionSummary[]
   activeVersion?: ChecklistTemplateVersionSummary | null
-  selectedSections: ReportTemplateSectionItem[]
+  selectedSections: ChecklistTemplateSectionItem[]
   workflowTypes: ReportWorkflowTypeRow[]
   surveyCatalog: SurveyAuditCatalogRow[]
   notations: ClassNotationCatalogRow[]
@@ -911,7 +911,7 @@ function ChevronIcon() {
   )
 }
 
-function formatParticularText(pt: NonNullable<ReportTemplateSectionItem['items'][number]['particulars']>[number]): string {
+function formatParticularText(pt: NonNullable<ChecklistTemplateSectionItem['items'][number]['particulars']>[number]): string {
   let details: string[] = [pt.dataType]
   if (pt.unit) details.push(pt.unit)
   if (pt.minValue !== null || pt.maxValue !== null) {

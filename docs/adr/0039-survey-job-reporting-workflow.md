@@ -11,7 +11,7 @@ In classification society operations, the **survey job** (`survey.job`) is the o
 
 1. **No revisioned report aggregate:** Only `report_document_id` / `draft_document_id` exist on `survey.job`, with no revision history, amendment reason tracking, content freeze, or release record.
 2. **Incomplete & mis-timed register posting:** Approving a job credits `fleet.ship_breakdown_survey_item`, but never updates `fleet.survey_audit`, `fleet.finding_comment`, or `fleet.certificate`—and breakdown crediting runs at *approval* rather than *release*.
-3. **No draft-locked content write APIs or smart checklist initialization:** `survey_line`, `checklist_entry(_particular)`, `finding_line`, and `certificate_line` have no write RPCs and no breakdown-aware initialization from `core.report_template` / `core.checklist_*`.
+3. **No draft-locked content write APIs or smart checklist initialization:** `survey_line`, `checklist_entry(_particular)`, `finding_line`, and `certificate_line` have no write RPCs and no breakdown-aware initialization from `core.checklist_template` / `core.checklist_*`.
 4. **Missing countersign and release gates:** `survey.job_review` only supports `approve` / `request_revision` with no trainee/junior countersign step, no `reject` decision, and no separate release step.
 5. **Security & RLS defects:**
    - `api.jobs` is granted to `ext_user`, exposing internal `review_notes`, `staged_payload`, `comments`, `fee`, and reviewer identity.
@@ -34,10 +34,10 @@ In classification society operations, the **survey job** (`survey.job`) is the o
 - Data-driven `core.report_workflow_type` (`class_periodical`, `statutory`, `occasional_damage`, `audit`, `newbuilding_progress`, `mc_testing`, `pac`) controls `countersign_policy` (`never` | `if_lead_lacks_release` | `always`), `review_policy` (`mandatory` | `optional`), `release_action_code` (`survey.report.release`, `audit_trail.report.release`, `plan.drawing.approve`), `countersign_action_code` (`survey.report.countersign`), `submit_deadline_days`, and `requires_attendance`.
 - `core.report_document_requirement` defines conditional clean-document requirements (`doc_type` matching `core.document.doc_type`, optional `vessel_type_mms`, optional `survey_audit_type_code` FK to `core.survey_audit_type`).
 - `core.report_amendment_reason` governs amendment and void reason codes (`allows_void`).
-- Unreferenced catalog rows (`core.report_template`, `core.checklist_*`, `core.report_workflow_type`, `core.report_document_requirement`, `core.report_amendment_reason`) may be safely deleted; referenced or published records are protected.
+- Unreferenced catalog rows (`core.checklist_template`, `core.checklist_*`, `core.report_workflow_type`, `core.report_document_requirement`, `core.report_amendment_reason`) may be safely deleted; referenced or published records are protected.
 
 ### 2.3 Breakdown-Linked Smart Checklist Initialization
-- Extend `core.report_template` with `status` (`draft` / `published` / `retired`) and `workflow_type_code`.
+- Extend `core.checklist_template` with `status` (`draft` / `published` / `retired`) and `workflow_type_code`.
 - Extend `core.checklist_item` with optional `breakdown_template_node_id` (FK to `core.breakdown_template_node`) and `required_notation_code` (FK to `core.class_notation` via code or id).
 - `api.job_survey_line_initialize` expands a `survey_line`'s published template into `survey.checklist_entry` + `survey.checklist_entry_particular`, filtering notation-gated items against active `fleet.ship_class_notation` and multiplying breakdown-linked items across active `fleet.ship_breakdown_node` instances.
 

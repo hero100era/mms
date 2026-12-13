@@ -3,7 +3,7 @@ import { css } from 'remix/component'
 import type {
   CertificateTypeRow,
   ReportAmendmentReasonRow,
-  ReportTemplateRow,
+  ChecklistTemplateRow,
   SurveyAuditCatalogRow,
 } from '@mms/pgrst-client'
 
@@ -526,7 +526,7 @@ export interface SurveyLinesPanelProps {
   content: JobReportContent
   isEditable: boolean
   surveyCatalog: SurveyAuditCatalogRow[]
-  reportTemplates: ReportTemplateRow[]
+  checklistTemplates: ChecklistTemplateRow[]
   heading?: string
   returnTo?: string
   checklistsReturnTo?: string
@@ -540,7 +540,7 @@ export function SurveyLinesPanel(handle: Handle<SurveyLinesPanelProps>) {
       content,
       isEditable,
       surveyCatalog,
-      reportTemplates,
+      checklistTemplates,
       heading = 'Survey / Audit Lines',
       returnTo,
       checklistsReturnTo,
@@ -590,10 +590,10 @@ export function SurveyLinesPanel(handle: Handle<SurveyLinesPanelProps>) {
                             <input type="hidden" name="_csrf" value={csrf} />
                             <input type="hidden" name="survey_line_id" value={sl.id} />
                             {checklistsReturnTo ? <input type="hidden" name="return_to" value={checklistsReturnTo} /> : null}
-                            {reportTemplates.length > 0 ? (
+                            {checklistTemplates.length > 0 ? (
                               <select name="checklist_template_code" mix={[compactSelectStyle]}>
                                 <option value="">Auto template</option>
-                                {reportTemplates
+                                {checklistTemplates
                                   .filter((rt) => rt.status === 'published')
                                   .map((rt) => (
                                     <option key={rt.code} value={rt.code}>{rt.code}</option>

@@ -11,7 +11,7 @@ import {
   ChecklistTemplatesAdminPage,
   type ChecklistPreviewItem,
   type ChecklistTemplateVersionSummary,
-  type ReportTemplateSectionItem,
+  type ChecklistTemplateSectionItem,
 } from './pages/index.tsx'
 
 const CHECKLIST_TEMPLATE_ADMIN_ROLES = ['int_manager', 'int_compliance', 'int_sysadmin'] as const
@@ -65,7 +65,7 @@ export default createController(routes.admin.checklistTemplates, {
         equipmentTypes,
         ships,
       ] = await Promise.all([
-        client.select('report_templates', { order: 'code.asc' }).catch((err: unknown) => {
+        client.select('checklist_templates', { order: 'code.asc' }).catch((err: unknown) => {
           loadErrors.push(safeActionError(err, 'Failed to load checklist templates'))
           return []
         }),
@@ -100,18 +100,18 @@ export default createController(routes.admin.checklistTemplates, {
         ? templates.find((t) => t.code.toUpperCase() === normalizedSelectedCode) ?? null
         : templates[0] ?? null
       let targetCode = matchedTemplate?.code ?? normalizedSelectedCode ?? null
-      let selectedSections: ReportTemplateSectionItem[] = []
+      let selectedSections: ChecklistTemplateSectionItem[] = []
       let templateVersions: ChecklistTemplateVersionSummary[] = []
       let activeVersion: ChecklistTemplateVersionSummary | null = null
       if (targetCode) {
         try {
-          let detail = (await client.rpc('report_template_detail', {
+          let detail = (await client.rpc('checklist_template_detail', {
             p_code: targetCode,
             p_version_id: selectedVersionId || null,
           })) as {
             versions?: ChecklistTemplateVersionSummary[]
             activeVersion?: Record<string, unknown> | null
-            sections?: ReportTemplateSectionItem[]
+            sections?: ChecklistTemplateSectionItem[]
           } | null
           templateVersions = detail?.versions ?? []
           selectedSections = detail?.sections ?? []
@@ -185,14 +185,13 @@ export default createController(routes.admin.checklistTemplates, {
         let surveyCatalogId = parseIntOrNull(form.get('survey_catalog_id'))
         if (!surveyCatalogId) throw new ValidationError({ survey_catalog_id: 'survey_catalog_id is required' })
         let savedCode =
-          (await client.rpc('report_template_upsert', {
+          (await client.rpc('checklist_template_upsert', {
             p_code: code,
             p_survey_catalog_id: surveyCatalogId,
             p_name: name,
             p_version: optionalText(form, 'version') ?? '1.0',
             p_workflow_type_code: optionalText(form, 'workflow_type_code'),
             p_description: optionalText(form, 'description'),
-            p_file_path_html: optionalText(form, 'file_path_html'),
           })) || code.trim().toUpperCase()
         return adminRedirect({ template: savedCode, message: `Saved checklist template ${savedCode}` })
       } catch (err: unknown) {
@@ -207,7 +206,7 @@ export default createController(routes.admin.checklistTemplates, {
       try {
         let code = requireText(form, 'code')
         let status = requireText(form, 'status')
-        await client.rpc('report_template_set_status', { p_code: code, p_status: status })
+        await client.rpc('checklist_template_set_status', { p_code: code, p_status: status })
         return adminRedirect({ template: code, message: `Updated ${code} to ${status}` })
       } catch (err: unknown) {
         return adminRedirect({ error: safeActionError(err, 'Failed to update template status') })
@@ -220,7 +219,7 @@ export default createController(routes.admin.checklistTemplates, {
       let client = getPgrst(context)
       try {
         let code = requireText(form, 'code')
-        await client.rpc('report_template_delete', { p_code: code })
+        await client.rpc('checklist_template_delete', { p_code: code })
         return adminRedirect({ message: `Deleted template ${code}` })
       } catch (err: unknown) {
         return adminRedirect({ error: safeActionError(err, 'Failed to delete template') })

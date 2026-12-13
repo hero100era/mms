@@ -659,22 +659,19 @@ create table core.report_amendment_reason (
   updated_at timestamptz not null default current_timestamp
 );
 
-create table core.report_template (
+create table core.checklist_template (
   code varchar(10) primary key,
   survey_catalog_id integer not null references core.survey_audit_catalog (id) on delete cascade,
   workflow_type_code varchar(30) references core.report_workflow_type (code) on delete restrict,
   name varchar(100) not null,
   version varchar(20) not null,
   status varchar(20) not null default 'published',
-  file_path_rml varchar(255),
-  file_path_html varchar(255),
-  file_path_pdf varchar(255),
   description text,
   created_at timestamptz default current_timestamp,
   updated_at timestamptz default current_timestamp,
   is_active boolean default true,
   row_version integer not null default 1,
-  constraint report_template_status_ck check (status in ('draft', 'published', 'retired'))
+  constraint checklist_template_status_ck check (status in ('draft', 'published', 'retired'))
 );
 
 create table core.checklist_result (
@@ -690,10 +687,10 @@ create table core.checklist_result (
   )
 );
 
--- ADR-0040: Immutable versioned snapshots for report/checklist templates.
+-- ADR-0040: Immutable versioned snapshots for checklist templates.
 create table core.checklist_template_version (
   id uuid not null default uuidv7() primary key,
-  checklist_template_code varchar(10) not null references core.report_template (code) on delete cascade,
+  checklist_template_code varchar(10) not null references core.checklist_template (code) on delete cascade,
   version_number integer not null,
   status varchar(20) not null default 'draft',
   effective_from date,
@@ -1162,8 +1159,8 @@ alter table core.checklist_item
   add constraint checklist_item_notation_fk
   foreign key (required_notation_id) references core.class_notation (id) on delete set null;
 
-create index report_template_catalog_id_ix on core.report_template (survey_catalog_id);
-create index report_template_workflow_type_ix on core.report_template (workflow_type_code);
+create index checklist_template_catalog_id_ix on core.checklist_template (survey_catalog_id);
+create index checklist_template_workflow_type_ix on core.checklist_template (workflow_type_code);
 create index report_doc_req_workflow_ix on core.report_document_requirement (workflow_type_code);
 create index report_doc_req_vessel_type_ix on core.report_document_requirement (vessel_type_mms);
 create index report_doc_req_survey_type_ix on core.report_document_requirement (survey_audit_type_code);
@@ -1292,7 +1289,7 @@ alter table core.flag enable row level security;
 alter table core.flag_ro_agreement enable row level security;
 alter table core.certificate_template enable row level security;
 alter table core.survey_audit_catalog enable row level security;
-alter table core.report_template enable row level security;
+alter table core.checklist_template enable row level security;
 alter table core.checklist_result enable row level security;
 alter table core.breakdown_node_kind enable row level security;
 alter table core.space_type enable row level security;
@@ -1406,7 +1403,7 @@ create policy survey_audit_catalog_read on core.survey_audit_catalog
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
                 int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
-create policy report_template_read on core.report_template
+create policy checklist_template_read on core.checklist_template
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
                 int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
@@ -1547,7 +1544,7 @@ grant select on
   core.flag,
   core.certificate_template,
   core.survey_audit_catalog,
-  core.report_template,
+  core.checklist_template,
   core.checklist_result,
   core.breakdown_node_kind,
   core.space_type,
@@ -1608,8 +1605,8 @@ create trigger report_amendment_reason_audit_capture
   after insert or update or delete on core.report_amendment_reason
   for each row execute function private.audit_capture();
 
-create trigger report_template_audit_capture
-  after insert or update or delete on core.report_template
+create trigger checklist_template_audit_capture
+  after insert or update or delete on core.checklist_template
   for each row execute function private.audit_capture();
 
 create trigger checklist_result_audit_capture

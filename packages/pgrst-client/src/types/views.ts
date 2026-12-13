@@ -1416,7 +1416,7 @@ export interface ApiViews {
   client_jobs: ClientJobRow
   report_workflow_types: ReportWorkflowTypeRow
   report_amendment_reasons: ReportAmendmentReasonRow
-  report_templates: ReportTemplateRow
+  checklist_templates: ChecklistTemplateRow
   checklist_results: ChecklistResultRow
 }
 
@@ -2073,7 +2073,7 @@ export interface ReportAmendmentReasonRow {
   is_active: boolean
 }
 
-export interface ReportTemplateRow {
+export interface ChecklistTemplateRow {
   code: string
   survey_catalog_id: number
   survey_catalog_code?: string | null
@@ -2083,9 +2083,6 @@ export interface ReportTemplateRow {
   name: string
   version: string
   status: 'draft' | 'published' | 'retired'
-  file_path_rml: string | null
-  file_path_html: string | null
-  file_path_pdf: string | null
   description: string | null
   is_active: boolean
   row_version: number

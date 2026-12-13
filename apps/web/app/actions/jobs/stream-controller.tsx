@@ -164,7 +164,7 @@ export async function renderUnifiedJobDetail(
   ])
 
   let needsReportCatalogs = Boolean(reportDetail && auth.kind === 'internal')
-  let [surveyCatalog, amendmentReasons, certificateTypes, reportTemplates] = await Promise.all([
+  let [surveyCatalog, amendmentReasons, certificateTypes, checklistTemplates] = await Promise.all([
     auth.kind === 'internal'
       ? client.select('survey_audit_catalog', { order: 'name.asc,code.asc' }).catch(() => [])
       : Promise.resolve([]),
@@ -175,7 +175,7 @@ export async function renderUnifiedJobDetail(
       ? client.select('certificate_types', { order: 'code.asc' }).catch(() => [])
       : Promise.resolve([]),
     needsReportCatalogs
-      ? client.select('report_templates', { is_active: 'eq.true', order: 'code.asc' }).catch(() => [])
+      ? client.select('checklist_templates', { is_active: 'eq.true', order: 'code.asc' }).catch(() => [])
       : Promise.resolve([]),
   ])
 
@@ -217,7 +217,7 @@ export async function renderUnifiedJobDetail(
       amendmentReasons={amendmentReasons || []}
       surveyCatalog={surveyCatalog || []}
       certificateTypes={certificateTypes || []}
-      reportTemplates={reportTemplates || []}
+      checklistTemplates={checklistTemplates || []}
     />,
   )
 }

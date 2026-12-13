@@ -1878,7 +1878,7 @@ export interface ApiRpcs {
     args: { p_survey_line_id: string }
     result: string
   }
-  job_report_checklist_entry_upsert: {
+  job_checklist_entry_upsert: {
     args: {
       p_job_id: string
       p_survey_line_id: string
@@ -1894,7 +1894,7 @@ export interface ApiRpcs {
     }
     result: number
   }
-  job_report_checklist_section_batch_result: {
+  job_checklist_section_batch_result: {
     args: {
       p_job_id: string
       p_survey_line_id: string
@@ -1907,7 +1907,7 @@ export interface ApiRpcs {
     }
     result: number
   }
-  job_report_checklist_particular_update: {
+  job_checklist_particular_update: {
     args: {
       p_particular_id: number
       p_attr_result: string | null
@@ -2077,11 +2077,11 @@ export interface ApiRpcs {
     args: { p_job_report_id: string; p_expected_row_version: number; p_reason_code: string; p_reason_text?: string | null }
     result: string
   }
-  report_template_detail: {
+  checklist_template_detail: {
     args: { p_code: string; p_version_id?: string | null }
     result: Record<string, unknown> | null
   }
-  report_template_upsert: {
+  checklist_template_upsert: {
     args: {
       p_code: string
       p_survey_catalog_id: number
@@ -2089,15 +2089,14 @@ export interface ApiRpcs {
       p_version?: string
       p_workflow_type_code?: string | null
       p_description?: string | null
-      p_file_path_html?: string | null
     }
     result: string
   }
-  report_template_set_status: {
+  checklist_template_set_status: {
     args: { p_code: string; p_status: string }
     result: string
   }
-  report_template_delete: {
+  checklist_template_delete: {
     args: { p_code: string }
     result: string
   }

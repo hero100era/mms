@@ -154,7 +154,7 @@ as
 select code, name, allows_void, is_active
 from core.report_amendment_reason;
 
-create view api.report_templates
+create view api.checklist_templates
 with (security_invoker = true)
 as
 select
@@ -167,9 +167,6 @@ select
   rt.name,
   rt.version,
   rt.status,
-  rt.file_path_rml,
-  rt.file_path_html,
-  rt.file_path_pdf,
   rt.description,
   rt.is_active,
   rt.row_version,
@@ -185,7 +182,7 @@ select
      where cs.template_version_id = coalesce(pub.id, drf.id)
        and cs.is_active is true
   ) as section_count
-from core.report_template rt
+from core.checklist_template rt
 left join core.survey_audit_catalog sac on sac.id = rt.survey_catalog_id
 left join lateral (
   select v.id, v.version_number
@@ -216,7 +213,7 @@ order by cr.sort_order, cr.code;
 grant select on
   api.report_workflow_types,
   api.report_amendment_reasons,
-  api.report_templates,
+  api.checklist_templates,
   api.checklist_results
 to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
@@ -679,19 +676,19 @@ begin
      where id = p_template_version_id
        and status = 'published';
     if not found then
-      raise exception 'report_template_not_found_or_not_published' using errcode = 'P0002';
+      raise exception 'checklist_template_not_found_or_not_published' using errcode = 'P0002';
     end if;
   elsif p_checklist_template_code is not null then
     select v.* into v_ver
       from core.checklist_template_version v
-      join core.report_template rt on rt.code = v.checklist_template_code
+      join core.checklist_template rt on rt.code = v.checklist_template_code
      where rt.code = p_checklist_template_code
        and rt.is_active is true
        and v.status = 'published'
        and (v.effective_from is null or v.effective_from <= current_date)
      limit 1;
     if not found then
-      raise exception 'report_template_not_found_or_not_published' using errcode = 'P0002';
+      raise exception 'checklist_template_not_found_or_not_published' using errcode = 'P0002';
     end if;
   elsif v_sl.survey_audit_id is not null then
     -- ADR-0040 Phase 5: Pin to template_version_id ONLY from a prior released PARTIAL attendance in the same open cycle
@@ -709,7 +706,7 @@ begin
     if v_ver.id is null and v_sl.survey_catalog_id is not null then
       select v.* into v_ver
         from core.checklist_template_version v
-        join core.report_template rt on rt.code = v.checklist_template_code
+        join core.checklist_template rt on rt.code = v.checklist_template_code
        where rt.survey_catalog_id = v_sl.survey_catalog_id
          and rt.is_active is true
          and v.status = 'published'
@@ -720,7 +717,7 @@ begin
   elsif v_sl.survey_catalog_id is not null then
     select v.* into v_ver
       from core.checklist_template_version v
-      join core.report_template rt on rt.code = v.checklist_template_code
+      join core.checklist_template rt on rt.code = v.checklist_template_code
      where rt.survey_catalog_id = v_sl.survey_catalog_id
        and rt.is_active is true
        and v.status = 'published'
@@ -1165,7 +1162,7 @@ begin
 end;
 $$;
 
-create function api.job_report_checklist_entry_upsert(
+create function api.job_checklist_entry_upsert(
   p_job_id uuid,
   p_survey_line_id uuid,
   p_entry_id bigint default null,
@@ -1266,8 +1263,8 @@ begin
            else null
          end,
          carried_from_job_id = case when p_result is not null then null else carried_from_job_id end,
-         report_by = private.uid(),
-         report_at = now(),
+         recorded_by = private.uid(),
+         recorded_at = now(),
          updated_at = now(),
          updated_by = private.uid(),
          row_version = row_version + 1
@@ -1334,7 +1331,7 @@ begin
 end;
 $$;
 
-create function api.job_report_checklist_section_batch_result(
+create function api.job_checklist_section_batch_result(
   p_job_id uuid,
   p_survey_line_id uuid,
   p_result text,
@@ -1387,8 +1384,8 @@ begin
          completed_by = private.uid(),
          completed_at = now(),
          carried_from_job_id = null,
-         report_by = private.uid(),
-         report_at = now(),
+         recorded_by = private.uid(),
+         recorded_at = now(),
          updated_at = now(),
          updated_by = private.uid(),
          row_version = ce.row_version + 1
@@ -1421,7 +1418,7 @@ begin
 end;
 $$;
 
-create function api.job_report_checklist_particular_update(
+create function api.job_checklist_particular_update(
   p_particular_id bigint,
   p_attr_result text,
   p_expected_row_version integer default null
@@ -1517,7 +1514,7 @@ begin
     job_id, survey_line_id, job_checklist_id, item_id, ship_breakdown_node_id,
     is_ad_hoc, section_code, section_number, section_title,
     item_code, item_content, reg_reference, is_mandatory, sort_order,
-    is_applicable, result, report_by, updated_by
+    is_applicable, result, recorded_by, updated_by
   ) values (
     p_job_id, p_survey_line_id, v_jc_id, null, p_ship_breakdown_node_id,
     true, 'ADHOC', '99', coalesce(nullif(btrim(p_section_title), ''), 'Additional / Ad-Hoc Items'),
@@ -1924,8 +1921,8 @@ begin
          not_applicable_reason = case when p_not_applicable_reason is not null then nullif(btrim(p_not_applicable_reason), '') else not_applicable_reason end,
          completed_by = case when v_res.outcome in ('satisfactory', 'not_applicable') then v_uid else null end,
          completed_at = case when v_res.outcome in ('satisfactory', 'not_applicable') then now() else null end,
-         report_by = v_uid,
-         report_at = now(),
+         recorded_by = v_uid,
+         recorded_at = now(),
          updated_at = now(),
          updated_by = v_uid,
          row_version = row_version + 1
@@ -3284,10 +3281,10 @@ end;
 $$;
 
 -- =============================================================================
--- 5. Phase 4: Admin Report Template & Workflow Catalog RPCs (Safe Delete)
+-- 5. Phase 4: Admin Checklist Template & Workflow Catalog RPCs (Safe Delete)
 -- =============================================================================
 
-create function api.report_template_detail(
+create function api.checklist_template_detail(
   p_code text,
   p_version_id uuid default null
 )
@@ -3298,7 +3295,7 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_tpl core.report_template;
+  v_tpl core.checklist_template;
   v_versions jsonb;
   v_active_ver core.checklist_template_version;
   v_sections jsonb := '[]'::jsonb;
@@ -3306,7 +3303,7 @@ begin
   if private.active_role() = 'ext_user' then
     raise exception 'insufficient_privilege' using errcode = '42501';
   end if;
-  select * into v_tpl from core.report_template where code = upper(btrim(p_code));
+  select * into v_tpl from core.checklist_template where code = upper(btrim(p_code));
   if not found then
     return null;
   end if;
@@ -3427,14 +3424,13 @@ begin
 end;
 $$;
 
-create function api.report_template_upsert(
+create function api.checklist_template_upsert(
   p_code text,
   p_survey_catalog_id integer,
   p_name text,
   p_version text default '1.0',
   p_workflow_type_code text default null,
-  p_description text default null,
-  p_file_path_html text default null
+  p_description text default null
 )
 returns text
 language plpgsql
@@ -3443,12 +3439,12 @@ set search_path = ''
 as $$
 declare
   v_code text := upper(btrim(p_code));
-  v_existing core.report_template;
+  v_existing core.checklist_template;
 begin
-  perform private.assert_not_break_glass('core.report_template.manage');
-  perform private.assert_authority('core.report_template.manage');
+  perform private.assert_not_break_glass('core.checklist_template.manage');
+  perform private.assert_authority('core.checklist_template.manage');
 
-  select * into v_existing from core.report_template where code = v_code;
+  select * into v_existing from core.checklist_template where code = v_code;
   if found and v_existing.survey_catalog_id is distinct from p_survey_catalog_id and exists (
     select 1 from core.checklist_template_version
      where checklist_template_code = v_code
@@ -3458,22 +3454,21 @@ begin
       using errcode = '22023';
   end if;
 
-  perform private.set_change_context('Upsert report template ' || v_code, null);
+  perform private.set_change_context('Upsert checklist template ' || v_code, null);
 
-  insert into core.report_template (
-    code, survey_catalog_id, workflow_type_code, name, version, status, file_path_html, description
+  insert into core.checklist_template (
+    code, survey_catalog_id, workflow_type_code, name, version, status, description
   ) values (
-    v_code, p_survey_catalog_id, p_workflow_type_code, btrim(p_name), btrim(p_version), 'draft', p_file_path_html, p_description
+    v_code, p_survey_catalog_id, p_workflow_type_code, btrim(p_name), btrim(p_version), 'draft', p_description
   )
   on conflict (code) do update
      set survey_catalog_id = excluded.survey_catalog_id,
          workflow_type_code = excluded.workflow_type_code,
          name = excluded.name,
          version = excluded.version,
-         file_path_html = excluded.file_path_html,
          description = excluded.description,
          updated_at = now(),
-         row_version = core.report_template.row_version + 1;
+         row_version = core.checklist_template.row_version + 1;
 
   -- Ensure at least one version exists for newly created templates
   if not exists (select 1 from core.checklist_template_version where checklist_template_code = v_code) then
@@ -3488,7 +3483,7 @@ begin
 end;
 $$;
 
-create function api.report_template_set_status(
+create function api.checklist_template_set_status(
   p_code text,
   p_status text
 )
@@ -3501,8 +3496,8 @@ begin
   if p_status not in ('draft', 'published', 'retired') then
     raise exception 'invalid_template_status' using errcode = '22023';
   end if;
-  perform private.assert_not_break_glass('core.report_template.manage');
-  perform private.assert_authority('core.report_template.manage');
+  perform private.assert_not_break_glass('core.checklist_template.manage');
+  perform private.assert_authority('core.checklist_template.manage');
   if p_status = 'published' and not exists (
     select 1 from core.checklist_template_version
      where checklist_template_code = p_code
@@ -3511,36 +3506,36 @@ begin
     raise exception 'published_template_version_required: publish a checklist template version instead of setting template status directly'
       using errcode = '22023';
   end if;
-  perform private.set_change_context('Set report template status ' || p_code || ' -> ' || p_status, null);
+  perform private.set_change_context('Set checklist template status ' || p_code || ' -> ' || p_status, null);
 
-  update core.report_template
+  update core.checklist_template
      set status = p_status,
          is_active = (p_status <> 'retired'),
          updated_at = now(),
          row_version = row_version + 1
    where code = p_code;
   if not found then
-    raise exception 'report_template_not_found' using errcode = 'P0002';
+    raise exception 'checklist_template_not_found' using errcode = 'P0002';
   end if;
   return p_code;
 end;
 $$;
 
-create function api.report_template_delete(p_code text)
+create function api.checklist_template_delete(p_code text)
 returns text
 language plpgsql
 security definer
 set search_path = ''
 as $$
 declare
-  v_tpl core.report_template;
+  v_tpl core.checklist_template;
 begin
-  perform private.assert_not_break_glass('core.report_template.manage');
-  perform private.assert_authority('core.report_template.manage');
+  perform private.assert_not_break_glass('core.checklist_template.manage');
+  perform private.assert_authority('core.checklist_template.manage');
 
-  select * into v_tpl from core.report_template where code = p_code for update;
+  select * into v_tpl from core.checklist_template where code = p_code for update;
   if not found then
-    raise exception 'report_template_not_found' using errcode = 'P0002';
+    raise exception 'checklist_template_not_found' using errcode = 'P0002';
   end if;
   if v_tpl.status = 'published' or exists (
     select 1 from core.checklist_template_version
@@ -3561,11 +3556,11 @@ begin
       join core.checklist_template_version v on v.id = cs.template_version_id
      where v.checklist_template_code = p_code
   ) then
-    raise exception 'report_template_in_use' using errcode = '23503';
+    raise exception 'checklist_template_in_use' using errcode = '23503';
   end if;
 
-  perform private.set_change_context('Delete unreferenced report template ' || p_code, null);
-  delete from core.report_template where code = p_code;
+  perform private.set_change_context('Delete unreferenced checklist template ' || p_code, null);
+  delete from core.checklist_template where code = p_code;
   return p_code;
 end;
 $$;
@@ -3589,8 +3584,8 @@ declare
   v_item record;
   v_new_item_id integer;
 begin
-  perform private.assert_not_break_glass('core.report_template.manage');
-  perform private.assert_authority('core.report_template.manage');
+  perform private.assert_not_break_glass('core.checklist_template.manage');
+  perform private.assert_authority('core.checklist_template.manage');
 
   select * into v_src from core.checklist_template_version where id = p_source_version_id;
   if not found then
@@ -3697,8 +3692,8 @@ declare
   v_ver core.checklist_template_version;
   v_item_count integer;
 begin
-  perform private.assert_not_break_glass('core.report_template.manage');
-  perform private.assert_authority('core.report_template.manage');
+  perform private.assert_not_break_glass('core.checklist_template.manage');
+  perform private.assert_authority('core.checklist_template.manage');
 
   select * into v_ver from core.checklist_template_version where id = p_version_id for update;
   if not found then
@@ -3783,7 +3778,7 @@ begin
          row_version = row_version + 1
    where id = p_version_id;
 
-  update core.report_template
+  update core.checklist_template
      set status = 'published',
          version = v_ver.version_number::text || '.0',
          is_active = true,
@@ -3804,8 +3799,8 @@ as $$
 declare
   v_ver core.checklist_template_version;
 begin
-  perform private.assert_not_break_glass('core.report_template.manage');
-  perform private.assert_authority('core.report_template.manage');
+  perform private.assert_not_break_glass('core.checklist_template.manage');
+  perform private.assert_authority('core.checklist_template.manage');
 
   select * into v_ver from core.checklist_template_version where id = p_version_id for update;
   if not found then
@@ -3886,8 +3881,8 @@ declare
   v_ver_id uuid;
   v_id integer;
 begin
-  perform private.assert_not_break_glass('core.report_template.manage');
-  perform private.assert_authority('core.report_template.manage');
+  perform private.assert_not_break_glass('core.checklist_template.manage');
+  perform private.assert_authority('core.checklist_template.manage');
 
   if p_section_id is null then
     if p_template_version_id is not null then
@@ -3904,7 +3899,7 @@ begin
             where checklist_template_code = upper(btrim(p_checklist_template_code))
          )
          and exists (
-           select 1 from core.report_template
+           select 1 from core.checklist_template
             where code = upper(btrim(p_checklist_template_code))
               and status = 'draft'
          ) then
@@ -3947,8 +3942,8 @@ security definer
 set search_path = ''
 as $$
 begin
-  perform private.assert_not_break_glass('core.report_template.manage');
-  perform private.assert_authority('core.report_template.manage');
+  perform private.assert_not_break_glass('core.checklist_template.manage');
+  perform private.assert_authority('core.checklist_template.manage');
   if exists (
     select 1 from survey.checklist_entry ce
     join core.checklist_item ci on ci.id = ce.item_id
@@ -3985,8 +3980,8 @@ as $$
 declare
   v_id integer;
 begin
-  perform private.assert_not_break_glass('core.report_template.manage');
-  perform private.assert_authority('core.report_template.manage');
+  perform private.assert_not_break_glass('core.checklist_template.manage');
+  perform private.assert_authority('core.checklist_template.manage');
   perform private.set_change_context('Upsert checklist item', null);
 
   if p_item_id is null then
@@ -4027,8 +4022,8 @@ security definer
 set search_path = ''
 as $$
 begin
-  perform private.assert_not_break_glass('core.report_template.manage');
-  perform private.assert_authority('core.report_template.manage');
+  perform private.assert_not_break_glass('core.checklist_template.manage');
+  perform private.assert_authority('core.checklist_template.manage');
   if exists (select 1 from survey.checklist_entry where item_id = p_item_id) then
     raise exception 'checklist_item_in_use' using errcode = '23503';
   end if;
@@ -4060,8 +4055,8 @@ as $$
 declare
   v_id integer;
 begin
-  perform private.assert_not_break_glass('core.report_template.manage');
-  perform private.assert_authority('core.report_template.manage');
+  perform private.assert_not_break_glass('core.checklist_template.manage');
+  perform private.assert_authority('core.checklist_template.manage');
   perform private.set_change_context('Upsert checklist item particular', null);
 
   if p_particular_id is null then
@@ -4100,8 +4095,8 @@ security definer
 set search_path = ''
 as $$
 begin
-  perform private.assert_not_break_glass('core.report_template.manage');
-  perform private.assert_authority('core.report_template.manage');
+  perform private.assert_not_break_glass('core.checklist_template.manage');
+  perform private.assert_authority('core.checklist_template.manage');
   perform private.set_change_context('Delete checklist item particular', null);
   delete from core.checklist_item_particular where id = p_particular_id;
   return p_particular_id;
@@ -4124,8 +4119,8 @@ as $$
 declare
   v_id integer;
 begin
-  perform private.assert_not_break_glass('core.report_template.manage');
-  perform private.assert_authority('core.report_template.manage');
+  perform private.assert_not_break_glass('core.checklist_template.manage');
+  perform private.assert_authority('core.checklist_template.manage');
   perform private.validate_condition_definition(p_condition_type, p_condition_operator, p_condition_value);
   perform private.set_change_context('Upsert checklist item applicability condition', null);
 
@@ -4156,8 +4151,8 @@ security definer
 set search_path = ''
 as $$
 begin
-  perform private.assert_not_break_glass('core.report_template.manage');
-  perform private.assert_authority('core.report_template.manage');
+  perform private.assert_not_break_glass('core.checklist_template.manage');
+  perform private.assert_authority('core.checklist_template.manage');
   perform private.set_change_context('Delete checklist item applicability condition', null);
   delete from core.checklist_item_condition where id = p_condition_id;
   return p_condition_id;
@@ -4180,8 +4175,8 @@ as $$
 declare
   v_id integer;
 begin
-  perform private.assert_not_break_glass('core.report_template.manage');
-  perform private.assert_authority('core.report_template.manage');
+  perform private.assert_not_break_glass('core.checklist_template.manage');
+  perform private.assert_authority('core.checklist_template.manage');
   perform private.validate_condition_definition(p_condition_type, p_condition_operator, p_condition_value);
   perform private.set_change_context('Upsert checklist section applicability condition', null);
 
@@ -4212,8 +4207,8 @@ security definer
 set search_path = ''
 as $$
 begin
-  perform private.assert_not_break_glass('core.report_template.manage');
-  perform private.assert_authority('core.report_template.manage');
+  perform private.assert_not_break_glass('core.checklist_template.manage');
+  perform private.assert_authority('core.checklist_template.manage');
   perform private.set_change_context('Delete checklist section applicability condition', null);
   delete from core.checklist_section_condition where id = p_condition_id;
   return p_condition_id;
@@ -4238,8 +4233,8 @@ security definer
 set search_path = ''
 as $$
 begin
-  perform private.assert_not_break_glass('core.report_template.manage');
-  perform private.assert_authority('core.report_template.manage');
+  perform private.assert_not_break_glass('core.checklist_template.manage');
+  perform private.assert_authority('core.checklist_template.manage');
   perform private.set_change_context('Upsert report workflow type ' || p_code, null);
 
   insert into core.report_workflow_type (
@@ -4274,11 +4269,11 @@ security definer
 set search_path = ''
 as $$
 begin
-  perform private.assert_not_break_glass('core.report_template.manage');
-  perform private.assert_authority('core.report_template.manage');
+  perform private.assert_not_break_glass('core.checklist_template.manage');
+  perform private.assert_authority('core.checklist_template.manage');
   if exists (select 1 from survey.job where report_workflow_type_code = p_code)
      or exists (select 1 from survey.job_report where workflow_type_code = p_code)
-     or exists (select 1 from core.report_template where workflow_type_code = p_code) then
+     or exists (select 1 from core.checklist_template where workflow_type_code = p_code) then
     raise exception 'report_workflow_type_in_use' using errcode = '23503';
   end if;
   perform private.set_change_context('Delete unreferenced report workflow type ' || p_code, null);
@@ -4324,20 +4319,20 @@ revoke all on function api.job_report_survey_line_remove(uuid) from public;
 grant execute on function api.job_report_survey_line_remove(uuid) to
   int_surveyor, int_auditor, int_coordinator, int_manager;
 
-revoke all on function api.job_report_checklist_entry_upsert(uuid, uuid, bigint, integer, uuid, text, jsonb, text, text, uuid, integer, boolean) from public;
-grant execute on function api.job_report_checklist_entry_upsert(uuid, uuid, bigint, integer, uuid, text, jsonb, text, text, uuid, integer, boolean) to
+revoke all on function api.job_checklist_entry_upsert(uuid, uuid, bigint, integer, uuid, text, jsonb, text, text, uuid, integer, boolean) from public;
+grant execute on function api.job_checklist_entry_upsert(uuid, uuid, bigint, integer, uuid, text, jsonb, text, text, uuid, integer, boolean) to
   int_surveyor, int_auditor, int_manager;
 
 revoke all on function api.checklist_entry_set_applicability(bigint, boolean, text, integer) from public;
 grant execute on function api.checklist_entry_set_applicability(bigint, boolean, text, integer) to
   int_surveyor, int_auditor, int_manager;
 
-revoke all on function api.job_report_checklist_section_batch_result(uuid, uuid, text, integer, uuid, text, boolean, text) from public;
-grant execute on function api.job_report_checklist_section_batch_result(uuid, uuid, text, integer, uuid, text, boolean, text) to
+revoke all on function api.job_checklist_section_batch_result(uuid, uuid, text, integer, uuid, text, boolean, text) from public;
+grant execute on function api.job_checklist_section_batch_result(uuid, uuid, text, integer, uuid, text, boolean, text) to
   int_surveyor, int_auditor, int_manager;
 
-revoke all on function api.job_report_checklist_particular_update(bigint, text, integer) from public;
-grant execute on function api.job_report_checklist_particular_update(bigint, text, integer) to
+revoke all on function api.job_checklist_particular_update(bigint, text, integer) from public;
+grant execute on function api.job_checklist_particular_update(bigint, text, integer) to
   int_surveyor, int_auditor, int_manager;
 
 revoke all on function api.job_report_finding_line_upsert(uuid, uuid, uuid, text, boolean, date, text, date, text, text, text, text, uuid, timestamptz) from public;
@@ -4392,20 +4387,20 @@ revoke all on function api.job_report_void(uuid, int, text, text) from public;
 grant execute on function api.job_report_void(uuid, int, text, text) to
   int_manager, int_compliance;
 
-revoke all on function api.report_template_detail(text, uuid) from public;
-grant execute on function api.report_template_detail(text, uuid) to
+revoke all on function api.checklist_template_detail(text, uuid) from public;
+grant execute on function api.checklist_template_detail(text, uuid) to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager, int_compliance, int_sysadmin;
 
-revoke all on function api.report_template_upsert(text, integer, text, text, text, text, text) from public;
-grant execute on function api.report_template_upsert(text, integer, text, text, text, text, text) to
+revoke all on function api.checklist_template_upsert(text, integer, text, text, text, text) from public;
+grant execute on function api.checklist_template_upsert(text, integer, text, text, text, text) to
   int_manager, int_compliance, int_sysadmin;
 
-revoke all on function api.report_template_set_status(text, text) from public;
-grant execute on function api.report_template_set_status(text, text) to
+revoke all on function api.checklist_template_set_status(text, text) from public;
+grant execute on function api.checklist_template_set_status(text, text) to
   int_manager, int_compliance, int_sysadmin;
 
-revoke all on function api.report_template_delete(text) from public;
-grant execute on function api.report_template_delete(text) to
+revoke all on function api.checklist_template_delete(text) from public;
+grant execute on function api.checklist_template_delete(text) to
   int_manager, int_compliance, int_sysadmin;
 
 revoke all on function api.checklist_section_upsert(text, text, text, text, text, integer, uuid, integer) from public;

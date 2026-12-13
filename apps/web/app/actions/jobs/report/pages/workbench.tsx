@@ -3,7 +3,7 @@ import { css } from 'remix/component'
 import type {
   CertificateTypeRow,
   ReportAmendmentReasonRow,
-  ReportTemplateRow,
+  ChecklistTemplateRow,
   SurveyAuditCatalogRow,
 } from '@mms/pgrst-client'
 
@@ -65,7 +65,7 @@ export interface ReportWorkbenchPageProps {
   amendmentReasons: ReportAmendmentReasonRow[]
   surveyCatalog: SurveyAuditCatalogRow[]
   certificateTypes: CertificateTypeRow[]
-  reportTemplates: ReportTemplateRow[]
+  checklistTemplates: ChecklistTemplateRow[]
   message?: string
   error?: string
 }
@@ -83,7 +83,7 @@ export function ReportWorkbenchPage(handle: Handle<ReportWorkbenchPageProps>) {
       amendmentReasons,
       surveyCatalog,
       certificateTypes,
-      reportTemplates,
+      checklistTemplates,
       message,
       error,
     } = handle.props
@@ -248,7 +248,7 @@ export function ReportWorkbenchPage(handle: Handle<ReportWorkbenchPageProps>) {
             content={content}
             isEditable={isEditable}
             surveyCatalog={surveyCatalog}
-            reportTemplates={reportTemplates}
+            checklistTemplates={checklistTemplates}
             heading={stream.sectionLabels.lines}
           />
         ) : null}

@@ -12,7 +12,7 @@ import type {
   JobRow,
   QualificationRow,
   ReportAmendmentReasonRow,
-  ReportTemplateRow,
+  ChecklistTemplateRow,
   ShipBreakdownSurveyItemRow,
   ShipCertificateRow,
   ShipFindingCommentRow,
@@ -188,7 +188,7 @@ export interface JobDetailPageProps {
   amendmentReasons?: ReportAmendmentReasonRow[]
   surveyCatalog?: SurveyAuditCatalogRow[]
   certificateTypes?: CertificateTypeRow[]
-  reportTemplates?: ReportTemplateRow[]
+  checklistTemplates?: ChecklistTemplateRow[]
   message?: string
   error?: string
 }
@@ -277,7 +277,7 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
       amendmentReasons = [],
       surveyCatalog = [],
       certificateTypes = [],
-      reportTemplates = [],
+      checklistTemplates = [],
       message,
       error,
     } = handle.props
@@ -1365,10 +1365,10 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
                                   <input type="hidden" name="_csrf" value={csrf} />
                                   <input type="hidden" name="survey_line_id" value={sl.id} />
                                   <input type="hidden" name="return_to" value={sectionHref('checklists')} />
-                                  {reportTemplates.length > 0 ? (
-                                    <select name="checklist_template_code" aria-label="Report Template" mix={[inputStyle]}>
+                                  {checklistTemplates.length > 0 ? (
+                                    <select name="checklist_template_code" aria-label="Checklist Template" mix={[inputStyle]}>
                                       <option value="">Default checklist</option>
-                                      {reportTemplates
+                                      {checklistTemplates
                                         .filter((t) => t.status === 'published')
                                         .map((t) => (
                                           <option key={t.code} value={t.code}>{t.code}</option>
@@ -1806,7 +1806,7 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
             content={reportContent}
             isEditable={isReportEditable}
             surveyCatalog={surveyCatalog}
-            reportTemplates={reportTemplates}
+            checklistTemplates={checklistTemplates}
             heading={stream.sectionLabels.lines}
             returnTo={sectionHref('surveys')}
             checklistsReturnTo={sectionHref('checklists')}

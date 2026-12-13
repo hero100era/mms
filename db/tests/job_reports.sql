@@ -33,7 +33,7 @@ begin
   select id into v_hq from core.org_unit where code = 'HQ' limit 1;
 
   -- Ensure CLS-AS-01 is published within this rolled-back test transaction (seed defaults to draft)
-  update core.report_template
+  update core.checklist_template
      set status = 'published'
    where code = 'CLS-AS-01' and status = 'draft';
   update core.checklist_template_version
@@ -173,7 +173,7 @@ select ok(
 );
 
 select ok(
-  api.job_report_checklist_section_batch_result(
+  api.job_checklist_section_batch_result(
     (select v::uuid from _t39 where k = 'job_id'),
     (select v::uuid from _t39 where k = 'sl_id'),
     'X', null, null
@@ -410,7 +410,7 @@ select set_config('request.jwt.claims', '{"sub":"f3900000-0000-0000-0000-0000000
 set local role int_manager;
 select throws_ok(
   format(
-    $$select api.job_report_checklist_section_batch_result(%L::uuid, %L::uuid, 'X', null, null)$$,
+    $$select api.job_checklist_section_batch_result(%L::uuid, %L::uuid, 'X', null, null)$$,
     (select v from _t39 where k = 'job_id'),
     (select v from _t39 where k = 'sl_id')
   ),
@@ -425,7 +425,7 @@ select set_config('request.jwt.claims', '{"sub":"f3900000-0000-0000-0000-0000000
 set local role int_surveyor;
 select throws_ok(
   format(
-    $$select api.job_report_checklist_section_batch_result(%L::uuid, %L::uuid, 'D', null, null)$$,
+    $$select api.job_checklist_section_batch_result(%L::uuid, %L::uuid, 'D', null, null)$$,
     (select v from _t39 where k = 'job_id'),
     (select v from _t39 where k = 'sl_id')
   ),
@@ -437,7 +437,7 @@ select throws_ok(
 -- 30. F9: Checklist entry update requires expected_row_version
 select throws_ok(
   format(
-    $$select api.job_report_checklist_entry_upsert(%L::uuid, %L::uuid, (select id from survey.checklist_entry where survey_line_id = %L::uuid limit 1), null, null, 'X', null, null, null, null, null)$$,
+    $$select api.job_checklist_entry_upsert(%L::uuid, %L::uuid, (select id from survey.checklist_entry where survey_line_id = %L::uuid limit 1), null, null, 'X', null, null, null, null, null)$$,
     (select v from _t39 where k = 'job_id'),
     (select v from _t39 where k = 'sl_id'),
     (select v from _t39 where k = 'sl_id')

@@ -988,7 +988,7 @@ begin
      and sl.survey_catalog_id is not null
      and exists (
        select 1
-         from core.report_template rt
+         from core.checklist_template rt
          join core.checklist_template_version v
            on v.checklist_template_code = rt.code
           and v.status = 'published'
@@ -2489,8 +2489,8 @@ begin
       pcr.outcome as result_outcome,
       pce.remark,
       pce.not_applicable_reason,
-      coalesce(pce.completed_by, pce.report_by) as completed_by,
-      coalesce(pce.completed_at, pce.report_at) as completed_at,
+      coalesce(pce.completed_by, pce.recorded_by) as completed_by,
+      coalesce(pce.completed_at, pce.recorded_at) as completed_at,
       coalesce(pce.carried_from_job_id, pce.job_id) as carried_from_job_id
     into v_prior
     from survey.checklist_entry pce
@@ -2528,7 +2528,7 @@ begin
     is_ad_hoc, section_code, section_number, section_title, item_code, item_content,
     reg_reference, is_mandatory, completion_stage, sort_order, is_applicable, applicable_reason,
     result, result_outcome, remark, not_applicable_reason, completed_by, completed_at, carried_from_job_id,
-    report_by, updated_by
+    recorded_by, updated_by
   ) values (
     p_job_id, p_survey_line_id, p_job_checklist_id, p_survey_audit_id, p_item_id, p_ship_breakdown_node_id,
     false, p_sec_code, p_sec_number, p_sec_title, p_item_code, p_item_content,

@@ -1219,7 +1219,7 @@ begin
 end $$;
 
 
--- ADR-0039: Seed survey report workflow types, document requirements, amendment reasons, and starter report template.
+-- ADR-0039: Seed survey report workflow types, document requirements, amendment reasons, and starter checklist template.
 insert into core.report_workflow_type (
   code, name, job_type, countersign_policy, review_policy,
   release_action_code, countersign_action_code, submit_deadline_days, requires_attendance, is_active
@@ -1290,7 +1290,7 @@ on conflict (code) do update set
   is_statutory = excluded.is_statutory,
   is_periodical = excluded.is_periodical;
 
--- Seed starter published report templates with immutable template versions & breakdown-linked items
+-- Seed starter published checklist templates with immutable template versions & breakdown-linked items
 do $$
 declare
   v_cat_id integer;
@@ -1303,9 +1303,9 @@ declare
   v_item_id integer;
 begin
   select id into v_cat_id from core.survey_audit_catalog where is_active is true order by id limit 1;
-  if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'CLS-AS-01') then
-    insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
-    values ('CLS-AS-01', v_cat_id, 'class_periodical', 'Class Annual Survey Report Template', '1.0', 'draft', 'Standard hull & machinery annual survey checklist template');
+  if v_cat_id is not null and not exists (select 1 from core.checklist_template where code = 'CLS-AS-01') then
+    insert into core.checklist_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
+    values ('CLS-AS-01', v_cat_id, 'class_periodical', 'Class Annual Survey Checklist Template', '1.0', 'draft', 'Standard hull & machinery annual survey checklist template');
 
     insert into core.checklist_template_version (
       checklist_template_code, version_number, status, effective_from, change_summary
@@ -1341,8 +1341,8 @@ begin
 
   -- Starter Change of Flag occasional survey template (demonstrating Tier 1 + flag_code layering)
   select id into v_cof_cat_id from core.survey_audit_catalog where code = 'OCC-COF' limit 1;
-  if v_cof_cat_id is not null and not exists (select 1 from core.report_template where code = 'OCC-COF-01') then
-    insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
+  if v_cof_cat_id is not null and not exists (select 1 from core.checklist_template where code = 'OCC-COF-01') then
+    insert into core.checklist_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('OCC-COF-01', v_cof_cat_id, 'occasional_damage', 'Change of Flag Survey Checklist', '1.0', 'draft', 'Standard Change of Flag survey checklist with receiving-flag national requirements');
 
     insert into core.checklist_template_version (
@@ -1391,7 +1391,7 @@ begin
         where jc.template_version_id = v.id
      );
 
-  update core.report_template t
+  update core.checklist_template t
      set status = 'draft'
    where t.code in ('CLS-AS-01', 'OCC-COF-01')
      and t.status = 'published'

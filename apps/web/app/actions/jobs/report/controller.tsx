@@ -186,11 +186,11 @@ export default createController(routes.jobReports, {
       let activeTab: ReportWorkbenchTab = VALID_TABS.has(rawTab) ? rawTab : 'survey_lines'
       let selectedNodeFilter = parseUuidOrNull(url.searchParams.get('node'))
 
-      let [amendmentReasons, surveyCatalog, certificateTypes, reportTemplates] = await Promise.all([
+      let [amendmentReasons, surveyCatalog, certificateTypes, checklistTemplates] = await Promise.all([
         client.select('report_amendment_reasons', { is_active: 'eq.true', order: 'code.asc' }).catch(() => []),
         client.select('survey_audit_catalog', { order: 'code.asc' }).catch(() => []),
         client.select('certificate_types', { order: 'code.asc' }).catch(() => []),
-        client.select('report_templates', { is_active: 'eq.true', order: 'code.asc' }).catch(() => []),
+        client.select('checklist_templates', { is_active: 'eq.true', order: 'code.asc' }).catch(() => []),
       ])
 
       return render(
@@ -206,7 +206,7 @@ export default createController(routes.jobReports, {
           amendmentReasons={amendmentReasons || []}
           surveyCatalog={surveyCatalog || []}
           certificateTypes={certificateTypes || []}
-          reportTemplates={reportTemplates || []}
+          checklistTemplates={checklistTemplates || []}
         />,
       )
     },
@@ -302,7 +302,7 @@ export default createController(routes.jobReports, {
         let surveyLineId = parseUuidOrNull(optionalText(form, 'survey_line_id'))
         if (!surveyLineId) throw new ValidationError({ survey_line_id: 'survey_line_id is required' })
 
-        await client.rpc('job_report_checklist_entry_upsert', {
+        await client.rpc('job_checklist_entry_upsert', {
           p_job_id: jobId,
           p_survey_line_id: surveyLineId,
           p_entry_id: parseOptionalInt(optionalText(form, 'entry_id')),
@@ -335,7 +335,7 @@ export default createController(routes.jobReports, {
         if (!surveyLineId) throw new ValidationError({ survey_line_id: 'survey_line_id is required' })
         let result = ensureText(form.get('result'), 'result')
 
-        await client.rpc('job_report_checklist_section_batch_result', {
+        await client.rpc('job_checklist_section_batch_result', {
           p_job_id: jobId,
           p_survey_line_id: surveyLineId,
           p_result: result,
@@ -361,7 +361,7 @@ export default createController(routes.jobReports, {
       try {
         let particularId = parseOptionalInt(optionalText(form, 'particular_id'))
         if (!particularId) throw new ValidationError({ particular_id: 'particular_id is required' })
-        await client.rpc('job_report_checklist_particular_update', {
+        await client.rpc('job_checklist_particular_update', {
           p_particular_id: particularId,
           p_attr_result: optionalText(form, 'attr_result'),
           p_expected_row_version: parseOptionalInt(optionalText(form, 'expected_row_version')),

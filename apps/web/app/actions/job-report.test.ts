@@ -221,7 +221,7 @@ describe('ADR-0039 Survey Job Reporting Workflow, Workbench, Admin & Client Port
     await adminPool.query(`delete from iam.org_membership where org_id = $1`, [orgId]).catch(() => {})
     await adminPool.query(`delete from party.organization where id = $1`, [orgId]).catch(() => {})
     await adminPool.query(`delete from core.checklist_template_version where checklist_template_code = 'TST-DRF-1'`).catch(() => {})
-    await adminPool.query(`delete from core.report_template where code = 'TST-DRF-1'`).catch(() => {})
+    await adminPool.query(`delete from core.checklist_template where code = 'TST-DRF-1'`).catch(() => {})
     await adminPool.query(`delete from core.report_workflow_type where code = 'test_web_wf'`).catch(() => {})
     await adminPool.query(`delete from qual.staff_qualification where user_id = any($1::uuid[])`, [
       [jrLeadId, countersignerId, reviewerId, otherRelId],
@@ -241,7 +241,7 @@ describe('ADR-0039 Survey Job Reporting Workflow, Workbench, Admin & Client Port
     await adminPool.end()
   })
 
-  it('Admin can view report templates page and create/delete an unreferenced workflow type', async () => {
+  it('Admin can view checklist templates page and create/delete an unreferenced workflow type', async () => {
     let pageRes = await router.fetch(
       new Request(`http://localhost:3000${routes.admin.checklistTemplates.index.href()}`, {
         headers: { Cookie: mgrSession.cookie },
