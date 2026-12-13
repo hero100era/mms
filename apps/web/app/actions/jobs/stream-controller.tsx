@@ -86,6 +86,8 @@ export async function renderUnifiedJobDetail(
   let activeSection: JobWorkspaceSection = resolveWorkspaceSection(url.searchParams.get('section'))
   let selectedRevisionNo = parseOptionalInt(url.searchParams.get('rev'))
   let selectedNodeFilter = parseUuidOrNull(url.searchParams.get('node'))
+  let message = url.searchParams.get('message') ?? undefined
+  let error = url.searchParams.get('error') ?? undefined
 
   let shipId = detail.job.ship_id
   let orgId = detail.job.org_id
@@ -218,6 +220,8 @@ export async function renderUnifiedJobDetail(
       surveyCatalog={surveyCatalog || []}
       certificateTypes={certificateTypes || []}
       checklistTemplates={checklistTemplates || []}
+      message={message}
+      error={error}
     />,
   )
 }

@@ -79,6 +79,7 @@ import {
   reportStatusTone,
   ReportWorkflowActionCard,
   ReviewHistoryPanel,
+  SurveyLineInitForm,
   SurveyLinesPanel,
 } from '../report/components/report-sections.tsx'
 
@@ -1357,26 +1358,15 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
                               {sl.initialized ? (
                                 <span mix={[badgeToneStyles.success]}>Initialized</span>
                               ) : reportDetail && isReportEditable ? (
-                                <form
-                                  method="post"
-                                  action={routes.jobReports.surveyLineInit.href({ reportId: reportDetail.report.id })}
-                                  mix={[inlineFormStyle]}
-                                >
-                                  <input type="hidden" name="_csrf" value={csrf} />
-                                  <input type="hidden" name="survey_line_id" value={sl.id} />
-                                  <input type="hidden" name="return_to" value={sectionHref('checklists')} />
-                                  {checklistTemplates.length > 0 ? (
-                                    <select name="checklist_template_code" aria-label="Checklist Template" mix={[inputStyle]}>
-                                      <option value="">Default checklist</option>
-                                      {checklistTemplates
-                                        .filter((t) => t.status === 'published')
-                                        .map((t) => (
-                                          <option key={t.code} value={t.code}>{t.code}</option>
-                                        ))}
-                                    </select>
-                                  ) : null}
-                                  <button type="submit" mix={[compactSecondaryButtonStyle]}>Init Checklists</button>
-                                </form>
+                                <SurveyLineInitForm
+                                  csrf={csrf}
+                                  reportId={reportDetail.report.id}
+                                  surveyLineId={sl.id}
+                                  surveyCatalogId={sl.survey_catalog_id}
+                                  checklistTemplates={checklistTemplates}
+                                  returnTo={sectionHref('checklists')}
+                                  errorReturnTo={sectionHref('scope')}
+                                />
                               ) : (
                                 <span mix={[mutedTextStyle]}>Pending Report</span>
                               )}

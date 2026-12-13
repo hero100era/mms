@@ -520,6 +520,67 @@ export function ReportWorkflowActionCard(handle: Handle<ReportWorkflowActionCard
   }
 }
 
+export interface SurveyLineInitFormProps {
+  csrf: string
+  reportId: string
+  surveyLineId: string
+  surveyCatalogId: number | null | undefined
+  checklistTemplates: ChecklistTemplateRow[]
+  returnTo?: string
+  errorReturnTo?: string
+}
+
+/** Inline checklist initialization form shared by Job Scope and Report Survey Lines views. */
+export function SurveyLineInitForm(handle: Handle<SurveyLineInitFormProps>) {
+  return () => {
+    let {
+      csrf,
+      reportId,
+      surveyLineId,
+      surveyCatalogId,
+      checklistTemplates,
+      returnTo,
+      errorReturnTo,
+    } = handle.props
+
+    let publishedTemplates = checklistTemplates.filter((t) => t.status === 'published')
+    let defaultPublished = surveyCatalogId
+      ? publishedTemplates.find((t) => t.survey_catalog_id === surveyCatalogId)
+      : undefined
+    let matchingNonPublished =
+      !defaultPublished && surveyCatalogId
+        ? checklistTemplates.find((t) => t.survey_catalog_id === surveyCatalogId)
+        : undefined
+    let defaultOptionLabel = defaultPublished
+      ? `Default (${defaultPublished.code})`
+      : matchingNonPublished
+        ? `No published default (${matchingNonPublished.code} is ${matchingNonPublished.status})`
+        : 'Default checklist (none linked)'
+
+    return (
+      <form
+        method="post"
+        action={routes.jobReports.surveyLineInit.href({ reportId })}
+        mix={[inlineFormStyle]}
+      >
+        <input type="hidden" name="_csrf" value={csrf} />
+        <input type="hidden" name="survey_line_id" value={surveyLineId} />
+        {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
+        {errorReturnTo ? <input type="hidden" name="error_return_to" value={errorReturnTo} /> : null}
+        {checklistTemplates.length > 0 ? (
+          <select name="checklist_template_code" aria-label="Checklist Template" mix={[compactSelectStyle]}>
+            <option value="">{defaultOptionLabel}</option>
+            {publishedTemplates.map((t) => (
+              <option key={t.code} value={t.code}>{t.code}</option>
+            ))}
+          </select>
+        ) : null}
+        <button type="submit" mix={[compactSecondaryButtonStyle]}>Init Checklists</button>
+      </form>
+    )
+  }
+}
+
 export interface SurveyLinesPanelProps {
   csrf: string
   reportId: string
@@ -586,22 +647,15 @@ export function SurveyLinesPanel(handle: Handle<SurveyLinesPanelProps>) {
                     {isEditable ? (
                       <td mix={[tableTdStyle]}>
                         <div mix={[inlineFormStyle]}>
-                          <form method="post" action={routes.jobReports.surveyLineInit.href({ reportId })} mix={[inlineFormStyle]}>
-                            <input type="hidden" name="_csrf" value={csrf} />
-                            <input type="hidden" name="survey_line_id" value={sl.id} />
-                            {checklistsReturnTo ? <input type="hidden" name="return_to" value={checklistsReturnTo} /> : null}
-                            {checklistTemplates.length > 0 ? (
-                              <select name="checklist_template_code" mix={[compactSelectStyle]}>
-                                <option value="">Auto template</option>
-                                {checklistTemplates
-                                  .filter((rt) => rt.status === 'published')
-                                  .map((rt) => (
-                                    <option key={rt.code} value={rt.code}>{rt.code}</option>
-                                  ))}
-                              </select>
-                            ) : null}
-                            <button type="submit" mix={[compactSecondaryButtonStyle]}>Init Checklists</button>
-                          </form>
+                          <SurveyLineInitForm
+                            csrf={csrf}
+                            reportId={reportId}
+                            surveyLineId={sl.id}
+                            surveyCatalogId={sl.surveyCatalogId}
+                            checklistTemplates={checklistTemplates}
+                            returnTo={checklistsReturnTo}
+                            errorReturnTo={returnTo}
+                          />
                           <form method="post" action={routes.jobReports.surveyLineRemove.href({ reportId })}>
                             <input type="hidden" name="_csrf" value={csrf} />
                             <input type="hidden" name="survey_line_id" value={sl.id} />

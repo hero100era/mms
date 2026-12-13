@@ -4,7 +4,7 @@ import { redirect } from 'remix/response/redirect'
 
 import { routes } from '../../../routes.ts'
 import { forbiddenResponse, getPgrst, notFoundResponse, render, requireRole } from '../../context.ts'
-import { actionStatusFor, mutationProtocolResponse, safeActionError } from '../../errors.ts'
+import { actionStatusFor, isJsonOrProblemRequest, mutationProtocolResponse, safeActionError } from '../../errors.ts'
 import { parseUuidOrNull, safeReturnTo } from '../../utils.ts'
 import { ensureText, optionalText, validateReason, ValidationError } from '../../validation.ts'
 import { renderJobReportHtml, renderOnboardStatementHtml } from '../../../jobs/report-renderer.ts'
@@ -53,6 +53,12 @@ function parseOptionalInt(raw: string | null): number | null {
   if (!raw) return null
   let n = Number.parseInt(raw, 10)
   return Number.isInteger(n) ? n : null
+}
+
+function appendQueryParam(path: string, key: 'message' | 'error', value: string): string {
+  let url = new URL(path, 'http://localhost')
+  url.searchParams.set(key, value)
+  return `${url.pathname}${url.search}${url.hash}`
 }
 
 function parseOptionalIsoDateTime(raw: string | null): string | null {
@@ -185,6 +191,8 @@ export default createController(routes.jobReports, {
       let rawTab = (url.searchParams.get('tab') ?? 'survey_lines') as ReportWorkbenchTab
       let activeTab: ReportWorkbenchTab = VALID_TABS.has(rawTab) ? rawTab : 'survey_lines'
       let selectedNodeFilter = parseUuidOrNull(url.searchParams.get('node'))
+      let message = url.searchParams.get('message') ?? undefined
+      let error = url.searchParams.get('error') ?? undefined
 
       let [amendmentReasons, surveyCatalog, certificateTypes, checklistTemplates] = await Promise.all([
         client.select('report_amendment_reasons', { is_active: 'eq.true', order: 'code.asc' }).catch(() => []),
@@ -207,6 +215,8 @@ export default createController(routes.jobReports, {
           surveyCatalog={surveyCatalog || []}
           certificateTypes={certificateTypes || []}
           checklistTemplates={checklistTemplates || []}
+          message={message}
+          error={error}
         />,
       )
     },
@@ -273,18 +283,49 @@ export default createController(routes.jobReports, {
       if (!reportId) throw notFoundResponse(context)
       let form = (await context.get(FormData)) as FormData
       let client = getPgrst(context)
+      let defaultReturn = `${routes.jobReports.detail.href({ reportId })}?tab=checklists`
+      let returnTo = safeReturnTo(optionalText(form, 'return_to'), defaultReturn)
+      let errorReturnTo = safeReturnTo(optionalText(form, 'error_return_to'), returnTo)
 
       try {
         let surveyLineId = parseUuidOrNull(optionalText(form, 'survey_line_id'))
         if (!surveyLineId) throw new ValidationError({ survey_line_id: 'survey_line_id is required' })
-        await client.rpc('job_survey_line_initialize', {
+        let result = await client.rpc('job_survey_line_initialize', {
           p_survey_line_id: surveyLineId,
           p_checklist_template_code: optionalText(form, 'checklist_template_code'),
           p_template_version_id: parseUuidOrNull(optionalText(form, 'template_version_id')),
           p_target_flag_code: optionalText(form, 'target_flag_code'),
         })
-        return redirect(safeReturnTo(optionalText(form, 'return_to'), `${routes.jobReports.detail.href({ reportId })}?tab=checklists`))
+        if (!result?.templateCode) {
+          return redirect(
+            appendQueryParam(
+              errorReturnTo,
+              'error',
+              'No published checklist template matches this survey item. Publish its catalog template in Admin or select a published template from the dropdown.',
+            ),
+            303,
+          )
+        }
+        return redirect(
+          appendQueryParam(
+            returnTo,
+            'message',
+            `Initialized checklist from ${result.templateCode} (${result.entriesCreated} item${result.entriesCreated === 1 ? '' : 's'}).`,
+          ),
+          303,
+        )
       } catch (error: unknown) {
+        let msg = error instanceof Error ? error.message : ''
+        if (!isJsonOrProblemRequest(context.request) && msg.includes('checklist_template_not_found_or_not_published')) {
+          return redirect(
+            appendQueryParam(
+              errorReturnTo,
+              'error',
+              'Selected checklist template was not found or has no published version.',
+            ),
+            303,
+          )
+        }
         return reportErrorResponse(context, error, 'Failed to initialize checklists')
       }
     },

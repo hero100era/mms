@@ -1302,7 +1302,7 @@ declare
   v_sec_cof_flag integer;
   v_item_id integer;
 begin
-  select id into v_cat_id from core.survey_audit_catalog where is_active is true order by id limit 1;
+  select id into v_cat_id from core.survey_audit_catalog where code = 'CL-A' and is_active is true limit 1;
   if v_cat_id is not null and not exists (select 1 from core.checklist_template where code = 'CLS-AS-01') then
     insert into core.checklist_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('CLS-AS-01', v_cat_id, 'class_periodical', 'Class Annual Survey Checklist Template', '1.0', 'draft', 'Standard hull & machinery annual survey checklist template');

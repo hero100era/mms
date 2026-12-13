@@ -206,6 +206,8 @@ describe('ADR-0039 Survey Job Reporting Workflow, Workbench, Admin & Client Port
         c.release()
       }
     }
+    await adminPool.query(`delete from survey.checklist_entry where job_id in (select id from survey.job where ship_id = $1)`, [shipId]).catch(() => {})
+    await adminPool.query(`delete from survey.job_checklist where job_id in (select id from survey.job where ship_id = $1)`, [shipId]).catch(() => {})
     await adminPool.query(`delete from survey.job_report where job_id in (select id from survey.job where ship_id = $1)`, [shipId]).catch(() => {})
     await adminPool.query(`delete from survey.finding_line where job_id in (select id from survey.job where ship_id = $1)`, [shipId]).catch(() => {})
     await adminPool.query(`delete from survey.certificate_line where job_id in (select id from survey.job where ship_id = $1)`, [shipId]).catch(() => {})
@@ -468,6 +470,71 @@ describe('ADR-0039 Survey Job Reporting Workflow, Workbench, Admin & Client Port
       }),
     )
     assert.equal(slRes.status, 302)
+
+    // Unlinked survey line with Default checklist surfaces a clear error back on scope instead of silent redirect
+    let slRowRes = await adminPool.query<{ id: string }>(
+      `select id from survey.survey_line where job_id = $1 order by created_at desc limit 1`,
+      [jobId],
+    )
+    let unlinkedSlId = slRowRes.rows[0]!.id
+    let scopeErrUrl = `${routes.surveys.detail.href({ id: jobId })}?section=scope`
+    let emptyInitRes = await router.fetch(
+      postForm(routes.jobReports.surveyLineInit.href({ reportId }), jrLeadSession, {
+        survey_line_id: unlinkedSlId,
+        checklist_template_code: '',
+        return_to: `${routes.surveys.detail.href({ id: jobId })}?section=checklists`,
+        error_return_to: scopeErrUrl,
+      }),
+    )
+    assert.equal(emptyInitRes.status, 303)
+    let emptyInitLoc = new URL(emptyInitRes.headers.get('location') ?? '/', 'http://localhost:3000')
+    assert.equal(emptyInitLoc.pathname, routes.surveys.detail.href({ id: jobId }))
+    assert.equal(emptyInitLoc.searchParams.get('section'), 'scope')
+    assert.ok(emptyInitLoc.searchParams.get('error')?.includes('No published checklist template'))
+
+    let errPageRes = await router.fetch(
+      new Request(emptyInitLoc.toString(), { headers: { Cookie: jrLeadSession.cookie } }),
+    )
+    assert.equal(errPageRes.status, 200)
+    assert.ok((await errPageRes.text()).includes('No published checklist template matches this survey item'))
+
+    // Non-existent explicit template redirects with error for HTML form and 404 Problem Details for JSON
+    let badTplRes = await router.fetch(
+      postForm(routes.jobReports.surveyLineInit.href({ reportId }), jrLeadSession, {
+        survey_line_id: unlinkedSlId,
+        checklist_template_code: 'NO-SUCH-TEMPLATE',
+        error_return_to: scopeErrUrl,
+      }),
+    )
+    assert.equal(badTplRes.status, 303)
+    let badTplLoc = new URL(badTplRes.headers.get('location') ?? '/', 'http://localhost:3000')
+    assert.ok(badTplLoc.searchParams.get('error')?.includes('not found or has no published version'))
+
+    let badTplJsonRes = await router.fetch(
+      new Request(`http://localhost:3000${routes.jobReports.surveyLineInit.href({ reportId })}`, {
+        method: 'POST',
+        headers: {
+          Cookie: jrLeadSession.cookie,
+          Accept: 'application/json',
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: new URLSearchParams({
+          _csrf: jrLeadSession.csrf,
+          survey_line_id: unlinkedSlId,
+          checklist_template_code: 'NO-SUCH-TEMPLATE',
+        }),
+      }),
+    )
+    assert.equal(badTplJsonRes.status, 404)
+
+    // Verify CLS-AS-01 is mapped to CL-A (not B) in seeded templates
+    let clsCatRes = await adminPool.query<{ code: string }>(
+      `select sc.code
+         from core.checklist_template ct
+         join core.survey_audit_catalog sc on sc.id = ct.survey_catalog_id
+        where ct.code = 'CLS-AS-01'`,
+    )
+    assert.equal(clsCatRes.rows[0]?.code, 'CL-A')
 
     let pubFindRes = await router.fetch(
       postForm(routes.jobReports.findingUpsert.href({ reportId }), jrLeadSession, {
@@ -852,6 +919,118 @@ describe('ADR-0039 Survey Job Reporting Workflow, Workbench, Admin & Client Port
       let advScopeHtml = await advScopeRes.text()
       assert.ok(advScopeHtml.includes('Advance (Early)'))
       assert.ok(advScopeHtml.includes('Owner request — aligned with dry-docking'))
+    }
+  })
+
+  it('CL-A scope Default checklist option shows CLS-AS-01 and initializes checklist entries when published', async () => {
+    let prevTpl = await adminPool.query<{ status: string }>(
+      `select status::text from core.checklist_template where code = 'CLS-AS-01'`,
+    )
+    let prevVer = await adminPool.query<{ id: string; status: string; published_at: string | null }>(
+      `select id, status::text, published_at::text from core.checklist_template_version where checklist_template_code = 'CLS-AS-01' and version_number = 1`,
+    )
+    let claCatRes = await adminPool.query<{ id: number }>(
+      `select id from core.survey_audit_catalog where code = 'CL-A' limit 1`,
+    )
+    let claCatId = claCatRes.rows[0]!.id
+
+    try {
+      await adminPool.query(`update core.checklist_template set status = 'published' where code = 'CLS-AS-01'`)
+      await adminPool.query(
+        `update core.checklist_template_version set status = 'published', published_at = coalesce(published_at, now()) where checklist_template_code = 'CLS-AS-01' and version_number = 1`,
+      )
+
+      let createRes = await router.fetch(
+        postForm(routes.jobs.create.href(), mgrSession, {
+          job_type: 'survey',
+          office_unit_id: shaUnitId,
+          ship_id: shipId,
+          org_id: orgId,
+          description: 'CL-A Default Init Test Job',
+          reason: 'Verify CL-A default checklist initialization',
+        }),
+      )
+      assert.equal(createRes.status, 302)
+      let claJobId = (createRes.headers.get('location') || '').split('/').pop()!
+
+      let assignRes = await router.fetch(
+        postForm(routes.jobs.assign.href({ id: claJobId }), mgrSession, {
+          row_version: '1',
+          lead_user_id: jrLeadId,
+          reviewer_user_id: reviewerId,
+          reason: 'Assign CL-A test',
+        }),
+      )
+      assert.equal(assignRes.status, 302)
+
+      let startRes = await router.fetch(
+        postForm(routes.jobs.start.href({ id: claJobId }), jrLeadSession, {
+          row_version: '2',
+          reason: 'Start CL-A test',
+        }),
+      )
+      assert.equal(startRes.status, 302)
+
+      let repRow = await adminPool.query<{ id: string }>(
+        `select id from survey.job_report where job_id = $1 and revision_no = 1`,
+        [claJobId],
+      )
+      let claReportId = repRow.rows[0]!.id
+
+      let addClaRes = await router.fetch(
+        postForm(routes.jobs.scopeUpsert.href({ id: claJobId }), jrLeadSession, {
+          survey_catalog_id: String(claCatId),
+          execution_status: 'scheduled',
+          return_to: `${routes.surveys.detail.href({ id: claJobId })}?section=scope`,
+        }),
+      )
+      assert.equal(addClaRes.status, 302)
+
+      let scopeRes = await router.fetch(
+        new Request(`http://localhost:3000${routes.surveys.detail.href({ id: claJobId })}?section=scope`, {
+          headers: { Cookie: jrLeadSession.cookie },
+        }),
+      )
+      assert.equal(scopeRes.status, 200)
+      let scopeHtml = await scopeRes.text()
+      assert.ok(scopeHtml.includes('Default (CLS-AS-01)'), 'Scope dropdown should show Default (CLS-AS-01) for CL-A')
+
+      let slRow = await adminPool.query<{ id: string }>(
+        `select id from survey.survey_line where job_id = $1 and survey_catalog_id = $2`,
+        [claJobId, claCatId],
+      )
+      let claSlId = slRow.rows[0]!.id
+
+      let initRes = await router.fetch(
+        postForm(routes.jobReports.surveyLineInit.href({ reportId: claReportId }), jrLeadSession, {
+          survey_line_id: claSlId,
+          checklist_template_code: '',
+          return_to: `${routes.surveys.detail.href({ id: claJobId })}?section=checklists`,
+          error_return_to: `${routes.surveys.detail.href({ id: claJobId })}?section=scope`,
+        }),
+      )
+      assert.equal(initRes.status, 303)
+      let initLoc = new URL(initRes.headers.get('location') ?? '/', 'http://localhost:3000')
+      assert.equal(initLoc.searchParams.get('section'), 'checklists')
+      assert.ok(initLoc.searchParams.get('message')?.includes('Initialized checklist from CLS-AS-01'))
+
+      let jcRes = await adminPool.query<{ template_code: string }>(
+        `select template_code from survey.job_checklist where survey_line_id = $1`,
+        [claSlId],
+      )
+      assert.equal(jcRes.rows[0]?.template_code, 'CLS-AS-01')
+    } finally {
+      if (prevTpl.rows[0]) {
+        await adminPool.query(`update core.checklist_template set status = $1 where code = 'CLS-AS-01'`, [
+          prevTpl.rows[0].status,
+        ])
+      }
+      if (prevVer.rows[0]) {
+        await adminPool.query(
+          `update core.checklist_template_version set status = $1, published_at = $2::timestamptz where id = $3`,
+          [prevVer.rows[0].status, prevVer.rows[0].published_at, prevVer.rows[0].id],
+        )
+      }
     }
   })
 })
