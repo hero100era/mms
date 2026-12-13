@@ -237,7 +237,12 @@ export const routes = route({
     monitoringIndex: get('/training/monitoring'),
     monitoringReview: post('/training/monitoring/review'),
     complianceIndex: get('/training/compliance'),
+    remedialOpen: post('/training/compliance/remedial/open'),
+    remedialRequirementComplete: post('/training/compliance/remedial/requirement-complete'),
     remedialProposeReinstatement: post('/training/compliance/propose-reinstatement'),
+    remedialReinstate: post('/training/compliance/remedial/reinstate'),
+    qualificationSuspend: post('/training/compliance/qualifications/suspend'),
+    qualificationReinstate: post('/training/compliance/qualifications/reinstate'),
     dossier: get('/training/dossier/:userId'),
   },
 

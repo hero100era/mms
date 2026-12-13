@@ -78,7 +78,7 @@ export const ADMIN_NAV_GROUPS: readonly AdminNavGroup[] = [
         href: routes.admin.qualifications.index.href(),
         label: 'Qualifications & matrix',
         shortLabel: 'Qualifications',
-        description: 'Grant, suspend, reinstate, or revoke RO Code qualifications and remedial holds.',
+        description: 'Manage staff qualification registry, matrix rows, flag delegations, and refresher sweeps.',
         roles: ['int_hr', 'int_training', 'int_compliance'],
       },
       {

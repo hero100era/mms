@@ -581,7 +581,8 @@ describe('RO Code Qualifications Administration (/admin/qualifications) & Theore
       assert.equal(adminRes.status, 200)
       let adminHtml = await adminRes.text()
       assert.ok(adminHtml.includes('Surveyor RO Code Profile'))
-      assert.ok(adminHtml.includes('Corrective Remedial Cases'))
+      assert.ok(adminHtml.includes('Operational Suspensions, Remedial Cases'))
+      assert.ok(!adminHtml.includes('Training Operations Workflows'))
 
       let profRes = await router.fetch(
         postForm(routes.admin.qualifications.profileSave.href(), trnSession, {

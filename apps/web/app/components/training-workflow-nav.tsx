@@ -8,8 +8,6 @@ export type TrainingWorkflowTab =
   | 'plan-detail'
   | 'monitoring'
   | 'compliance'
-  | 'catalog'
-  | 'matrix'
 
 export interface TrainingWorkflowNavProps {
   active: TrainingWorkflowTab
@@ -54,10 +52,9 @@ export function TrainingWorkflowNav(handle: Handle<TrainingWorkflowNavProps>) {
     let { active, role } = handle.props
     let canPlan = role === 'int_training' || role === 'int_compliance' || role === 'int_manager' || role === 'int_hr'
     let canCompliance = role === 'int_training' || role === 'int_compliance' || role === 'int_manager' || role === 'int_hr'
-    let canAdmin = role === 'int_training' || role === 'int_compliance' || role === 'int_hr' || role === 'int_sysadmin'
 
     return (
-      <nav aria-label="Training & Qualification Workflows" mix={navBarStyle}>
+      <nav aria-label="Training Operations Workflows" mix={navBarStyle}>
         <a
           href={routes.training.index.href()}
           mix={active === 'inbox' ? [navLinkStyle, navLinkActiveStyle] : navLinkStyle}
@@ -69,7 +66,7 @@ export function TrainingWorkflowNav(handle: Handle<TrainingWorkflowNavProps>) {
             href={routes.training.planNew.href()}
             mix={active === 'plan-new' ? [navLinkStyle, navLinkActiveStyle] : navLinkStyle}
           >
-            New Training Plan
+            Prepare Training Plan
           </a>
         ) : null}
         <a
@@ -83,23 +80,7 @@ export function TrainingWorkflowNav(handle: Handle<TrainingWorkflowNavProps>) {
             href={routes.training.complianceIndex.href()}
             mix={active === 'compliance' ? [navLinkStyle, navLinkActiveStyle] : navLinkStyle}
           >
-            Suspensions &amp; Remedial
-          </a>
-        ) : null}
-        {canAdmin ? (
-          <a
-            href={routes.admin.trainingCatalog.index.href()}
-            mix={active === 'catalog' ? [navLinkStyle, navLinkActiveStyle] : navLinkStyle}
-          >
-            RO Code Curriculum
-          </a>
-        ) : null}
-        {canAdmin ? (
-          <a
-            href={routes.admin.qualifications.index.href()}
-            mix={active === 'matrix' ? [navLinkStyle, navLinkActiveStyle] : navLinkStyle}
-          >
-            Qualification Matrix
+            Suspensions &amp; Reinstatement
           </a>
         ) : null}
       </nav>

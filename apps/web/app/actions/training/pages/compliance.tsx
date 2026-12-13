@@ -1,6 +1,11 @@
 import type { Handle } from 'remix/component'
 import { css } from 'remix/component'
-import type { QualRemedialCaseRow, TrainingCourseRow, UserDirectoryRow } from '@mms/pgrst-client'
+import type {
+  QualRemedialCaseRow,
+  StaffQualificationRow,
+  TrainingCourseRow,
+  UserDirectoryRow,
+} from '@mms/pgrst-client'
 
 import { Document } from '../../document.tsx'
 import { TrainingWorkflowNav } from '../../../components/training-workflow-nav.tsx'
@@ -104,6 +109,7 @@ export interface ComplianceWorkflowPageProps {
   role: string
   userId: string
   remedialCases: QualRemedialCaseRow[]
+  staffQualifications: StaffQualificationRow[]
   staffDirectory: UserDirectoryRow[]
   courses: TrainingCourseRow[]
   message?: string
@@ -117,25 +123,40 @@ function caseStatusBadge(status: string) {
   return badgeToneStyles.danger
 }
 
+function qualStatusBadge(status: string) {
+  if (status === 'active') return badgeToneStyles.success
+  if (status === 'suspended') return badgeToneStyles.warn
+  return badgeToneStyles.danger
+}
+
+function formatDateShort(iso: string | null | undefined): string {
+  if (!iso) return 'No expiry'
+  return iso.slice(0, 10)
+}
+
 export function ComplianceWorkflowPage(handle: Handle<ComplianceWorkflowPageProps>) {
   return () => {
-    let { csrf, role, userId, remedialCases, staffDirectory, courses, message, error } = handle.props
+    let { csrf, role, userId, remedialCases, staffQualifications, staffDirectory, courses, message, error } =
+      handle.props
     let canManageRemedial = ['int_training', 'int_compliance', 'int_manager', 'int_hr'].includes(role)
+    let canDirectSuspend = role === 'int_hr' || role === 'int_compliance'
+    let actionableQualifications = staffQualifications.filter((q) => q.status === 'active' || q.status === 'suspended')
 
     return (
       <Document title="Qualification Suspensions, Remedial & Four-Eyes Reinstatement">
         <div mix={pageShellStyle}>
           <nav aria-label="Breadcrumb" mix={breadcrumbNavStyle}>
             <a href={routes.session.home.href()}>Home</a> /{' '}
-            <a href={routes.training.index.href()}>Training &amp; Qualifications</a> /{' '}
-            <span>Suspensions &amp; Remedial</span>
+            <a href={routes.training.index.href()}>Training Operations</a> /{' '}
+            <span>Suspensions &amp; Reinstatement</span>
           </nav>
 
           <header mix={heroHeaderStyle}>
             <h1 mix={heroTitleStyle}>Qualification Suspension, Remedial &amp; Four-Eyes Reinstatement</h1>
             <p mix={heroSubtitleStyle}>
-              Immediately suspend affected qualification cells upon PSC detention, unsatisfactory monitoring, or audit
-              findings, track remedial requirements, and require two-officer four-eyes sign-off for reinstatement.
+              Immediately suspend affected qualification cells or scope authorizations upon PSC detention,
+              unsatisfactory monitoring, or audit findings, track remedial requirements, and complete independent
+              four-eyes reinstatement.
             </p>
           </header>
 
@@ -149,9 +170,8 @@ export function ComplianceWorkflowPage(handle: Handle<ComplianceWorkflowPageProp
               <div mix={sectionHeaderRowStyle}>
                 <h2 mix={sectionTitleStyle}>Step 1 — Open Suspension / Remedial Case</h2>
               </div>
-              <form method="post" action={routes.admin.qualifications.remedialOpen.href()}>
+              <form method="post" action={routes.training.remedialOpen.href()}>
                 <input type="hidden" name="_csrf" value={csrf} />
-                <input type="hidden" name="return_to" value="compliance" />
                 <div mix={formGridStyle}>
                   <div>
                     <label for="rem-user" mix={labelStyle}>Surveyor / Auditor</label>
@@ -212,9 +232,9 @@ export function ComplianceWorkflowPage(handle: Handle<ComplianceWorkflowPageProp
               <span mix={countPillStyle}>{remedialCases.length} case(s)</span>
             </div>
             <p mix={mutedNoteStyle}>
-              Once remedial requirements are satisfied, Officer 1 proposes reinstatement (`reinstatement_proposed`), and a
-              second independent Officer 2 approves reinstatement (`closed_reinstated`), restoring suspended matrix cells
-              with shortened probation monitoring.
+              Once remedial requirements are satisfied, Officer 1 proposes reinstatement (<code>reinstatement_proposed</code>),
+              and a second independent Officer 2 approves reinstatement (<code>closed_reinstated</code>), restoring suspended
+              matrix cells with shortened probation monitoring.
             </p>
 
             <div mix={tableRegionStyle}>
@@ -270,10 +290,9 @@ export function ComplianceWorkflowPage(handle: Handle<ComplianceWorkflowPageProp
                             <span mix={fourEyesNoteStyle}>{rc.closure_notes ?? 'Closed'}</span>
                           ) : rc.status === 'reinstatement_proposed' ? (
                             canApproveReinstatement ? (
-                              <form method="post" action={routes.admin.qualifications.remedialReinstate.href()} mix={inlineFormStyle}>
+                              <form method="post" action={routes.training.remedialReinstate.href()} mix={inlineFormStyle}>
                                 <input type="hidden" name="_csrf" value={csrf} />
                                 <input type="hidden" name="case_id" value={rc.id} />
-                                <input type="hidden" name="return_to" value="compliance" />
                                 <input name="closure_notes" type="text" required placeholder="Independent reinstatement approval" mix={compactInputStyle} />
                                 <button type="submit" mix={approveBtnStyle}>Approve Reinstatement (4-Eyes)</button>
                               </form>
@@ -299,6 +318,83 @@ export function ComplianceWorkflowPage(handle: Handle<ComplianceWorkflowPageProp
                 </tbody>
               </table>
             </div>
+          </section>
+
+          <section mix={panelCardStyle}>
+            <div mix={sectionHeaderRowStyle}>
+              <h2 mix={sectionTitleStyle}>Direct Qualification Suspensions &amp; Reinstatements</h2>
+              <span mix={countPillStyle}>{actionableQualifications.length} active / suspended</span>
+            </div>
+            <p mix={mutedNoteStyle}>
+              Suspend or reinstate individual staff scope qualifications operationally with a mandatory audit reason.
+              Permanent revocation and initial qualification registry setup remain under Administration.
+            </p>
+            {actionableQualifications.length === 0 ? (
+              <p mix={mutedNoteStyle}>No active or suspended staff qualifications recorded.</p>
+            ) : (
+              <div mix={tableRegionStyle}>
+                <table mix={dataTableStyle}>
+                  <thead mix={tableHeadStyle}>
+                    <tr>
+                      <th mix={tableThStyle}>Staff</th>
+                      <th mix={tableThStyle}>Qualification</th>
+                      <th mix={tableThStyle}>Status</th>
+                      <th mix={tableThStyle}>Validity</th>
+                      <th mix={tableThStyle}>Operational Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {actionableQualifications.map((sq) => {
+                      let canAct = canDirectSuspend && sq.user_id !== userId
+                      return (
+                        <tr key={sq.id} mix={tableTrStyle}>
+                          <td mix={tableTdBoldStyle}>{sq.user_name ?? sq.user_id.slice(0, 8)}</td>
+                          <td mix={tableTdStyle}>
+                            <strong>{sq.qualification_name}</strong>
+                            <div mix={mutedNoteStyle}>
+                              <code>{sq.qualification_code}</code>
+                              {sq.flag_codes.length > 0 ? ` · Flags: ${sq.flag_codes.join(', ')}` : ''}
+                            </div>
+                          </td>
+                          <td mix={tableTdStyle}>
+                            <span mix={qualStatusBadge(sq.status)}>{sq.status}</span>
+                            {sq.suspend_reason ? (
+                              <div mix={mutedNoteStyle}>Suspended: {sq.suspend_reason}</div>
+                            ) : null}
+                          </td>
+                          <td mix={tableTdStyle}>
+                            {formatDateShort(sq.valid_from)} &rarr; {formatDateShort(sq.valid_until)}
+                          </td>
+                          <td mix={tableTdStyle}>
+                            {canAct ? (
+                              sq.status === 'active' ? (
+                                <form method="post" action={routes.training.qualificationSuspend.href()} mix={inlineFormStyle}>
+                                  <input type="hidden" name="_csrf" value={csrf} />
+                                  <input type="hidden" name="id" value={sq.id} />
+                                  <input name="reason" type="text" required placeholder="Suspend reason" mix={compactInputStyle} />
+                                  <button type="submit" mix={proposeBtnStyle}>Suspend</button>
+                                </form>
+                              ) : (
+                                <form method="post" action={routes.training.qualificationReinstate.href()} mix={inlineFormStyle}>
+                                  <input type="hidden" name="_csrf" value={csrf} />
+                                  <input type="hidden" name="id" value={sq.id} />
+                                  <input name="reason" type="text" required placeholder="Reinstate reason" mix={compactInputStyle} />
+                                  <button type="submit" mix={approveBtnStyle}>Reinstate</button>
+                                </form>
+                              )
+                            ) : (
+                              <span mix={fourEyesNoteStyle}>
+                                {sq.user_id === userId ? 'Self (SoD)' : 'Compliance / HR authority required'}
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </section>
         </div>
       </Document>

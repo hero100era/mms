@@ -14,7 +14,6 @@ import type {
 
 import { AdminShell } from '../../components/admin-shell.tsx'
 import { QualificationMatrixGrid } from '../components/matrix-grid.tsx'
-import { TrainingWorkflowNav } from '../../../../components/training-workflow-nav.tsx'
 import { routes } from '../../../../routes.ts'
 import {
   actionGroupStyle,
@@ -81,8 +80,6 @@ const compactBtnBase = {
   borderStyle: 'solid',
   borderWidth: '1px',
 }
-const warnBtnStyle = css({ ...compactBtnBase, backgroundColor: 'var(--warn-bg)', color: 'var(--warn-ink)', borderColor: 'var(--warn-line)' })
-const successBtnStyle = css({ ...compactBtnBase, backgroundColor: 'var(--success-bg)', color: 'var(--success-ink)', borderColor: 'var(--success-line)' })
 const dangerBtnStyle = css({ ...compactBtnBase, backgroundColor: 'var(--danger-bg)', color: 'var(--danger-ink)', borderColor: 'var(--danger-line)' })
 const scopeMetaStyle = css({ fontSize: '0.8rem', color: 'var(--muted)' })
 
@@ -133,7 +130,7 @@ export function AdminQualificationsPage(handle: Handle<AdminQualificationsPagePr
             <div>
               <h1 mix={heroTitleStyle}>Staff Qualifications &amp; Authorizations</h1>
               <p mix={heroSubtitleStyle}>
-                RO Code Part 2 §3 &amp; ADR-0030 competence governance — grant, suspend, reinstate, or revoke scope-specific qualifications with four-eyes audit trails.
+                RO Code Part 2 §3 &amp; ADR-0030 competence administration — manage the qualification registry, matrix rows, flag delegations, and mandatory refresher sweeps.
               </p>
             </div>
             <div mix={actionGroupStyle}>
@@ -142,11 +139,8 @@ export function AdminQualificationsPage(handle: Handle<AdminQualificationsPagePr
                 <input type="hidden" name="within_days" value="60" />
                 <button type="submit" mix={secondaryLinkButtonStyle}>Run 60-Day Expiry Reminders</button>
               </form>
-              <a href={routes.training.index.href()} mix={secondaryLinkButtonStyle}>Training &amp; Courses &rarr;</a>
             </div>
           </header>
-
-          <TrainingWorkflowNav active="matrix" role={role} />
 
           {message ? <p role="status" mix={successBannerStyle}>{message}</p> : null}
           {error ? <p role="alert" mix={alertBannerStyle}>{error}</p> : null}
@@ -298,22 +292,6 @@ export function AdminQualificationsPage(handle: Handle<AdminQualificationsPagePr
                           <td mix={tableTdStyle}>
                             {canManageRow ? (
                               <div>
-                                {sq.status === 'active' ? (
-                                  <form method="post" action={routes.admin.qualifications.suspend.href()} mix={inlineFormStyle}>
-                                    <input type="hidden" name="_csrf" value={csrf} />
-                                    <input type="hidden" name="id" value={sq.id} />
-                                    <input name="reason" type="text" required placeholder="Suspend reason" mix={compactInputStyle} />
-                                    <button type="submit" mix={warnBtnStyle}>Suspend</button>
-                                  </form>
-                                ) : null}
-                                {sq.status === 'suspended' ? (
-                                  <form method="post" action={routes.admin.qualifications.reinstate.href()} mix={inlineFormStyle}>
-                                    <input type="hidden" name="_csrf" value={csrf} />
-                                    <input type="hidden" name="id" value={sq.id} />
-                                    <input name="reason" type="text" required placeholder="Reinstate reason" mix={compactInputStyle} />
-                                    <button type="submit" mix={successBtnStyle}>Reinstate</button>
-                                  </form>
-                                ) : null}
                                 <form method="post" action={routes.admin.qualifications.revoke.href()} mix={inlineFormStyle}>
                                   <input type="hidden" name="_csrf" value={csrf} />
                                   <input type="hidden" name="id" value={sq.id} />
@@ -740,114 +718,19 @@ export function AdminQualificationsPage(handle: Handle<AdminQualificationsPagePr
             </form>
           </section>
 
-          {/* Phase 5: Corrective Remedial Cases & Suspension Holds */}
-          {(role === 'int_training' || role === 'int_compliance') ? (
-            <section mix={panelCardStyle}>
-              <div mix={sectionHeaderRowStyle}>
-                <h2 mix={sectionTitleStyle}>Corrective Remedial Cases &amp; Qualification Suspensions</h2>
-                <span mix={countPillStyle}>{remedialCases.length} cases</span>
-              </div>
-              <p mix={mutedNoteStyle}>
-                HO Training and Compliance can suspend affected qualifications immediately upon identifying an unqualified survey or audit finding, enroll mandatory remedial courses, and gate reinstatement until all conditions are verified (Compliance holds require Compliance sign-off).
-              </p>
-              <form method="post" action={routes.admin.qualifications.remedialOpen.href()} mix={mb125Style}>
-                <input type="hidden" name="_csrf" value={csrf} />
-                <div mix={formGridStyle}>
-                  <div>
-                    <label mix={labelStyle} htmlFor="rem-user">Surveyor *</label>
-                    <select id="rem-user" name="user_id" required mix={inputStyle}>
-                      <option value="">Select surveyor…</option>
-                      {staffDirectory.filter((u) => u.id !== userId).map((u) => (
-                        <option key={u.id} value={u.id}>{u.display_name}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label mix={labelStyle} htmlFor="rem-src">Trigger Source *</label>
-                    <select id="rem-src" name="source_type" mix={inputStyle}>
-                      <option value="unqualified_survey">Unqualified Survey Identified</option>
-                      <option value="psc_detention">PSC Detention / Deficiency</option>
-                      <option value="internal_audit">Internal Audit Non-Conformity</option>
-                      <option value="monitoring_unsatisfactory">Unsatisfactory Activity Monitoring</option>
-                      <option value="flag_feedback">Flag Administration Feedback</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label mix={labelStyle} htmlFor="rem-rows">Affected Matrix Row Codes *</label>
-                    <input id="rem-rows" name="affected_row_codes" type="text" required placeholder="e.g. IOPP, SC" mix={inputStyle} />
-                  </div>
-                  <div>
-                    <label mix={labelStyle} htmlFor="rem-course">Mandatory Remedial Course (optional)</label>
-                    <select id="rem-course" name="remedial_course_code" mix={inputStyle}>
-                      <option value="">None / Supervised Survey Only</option>
-                      {trainingCourses.map((c) => (
-                        <option key={c.code} value={c.code}>{c.code} — {c.title}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label mix={labelStyle} htmlFor="rem-desc">Remedial Requirement Description</label>
-                    <input id="rem-desc" name="remedial_requirement_desc" type="text" placeholder="e.g. Complete remedial refresher & witnessed survey" mix={inputStyle} />
-                  </div>
-                  <div>
-                    <label mix={labelStyle} htmlFor="rem-reason">Case Reason / Finding *</label>
-                    <input id="rem-reason" name="reason" type="text" required placeholder="e.g. Unqualified IOPP deficiency during PSC inspection" mix={inputStyle} />
-                  </div>
-                </div>
-                <button type="submit" mix={primaryLinkButtonStyle}>Open Remedial Case &amp; Suspend Affected Qualifications</button>
-              </form>
-
-              {remedialCases.length > 0 ? (
-                <div mix={tableRegionStyle}>
-                  <table mix={dataTableStyle}>
-                    <thead mix={tableHeadStyle}>
-                      <tr>
-                        <th mix={tableThStyle}>Surveyor</th>
-                        <th mix={tableThStyle}>Source &amp; Rows</th>
-                        <th mix={tableThStyle}>Opened By</th>
-                        <th mix={tableThStyle}>Requirements</th>
-                        <th mix={tableThStyle}>Status</th>
-                        <th mix={tableThStyle}>Action</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {remedialCases.map((rc) => (
-                        <tr key={rc.id} mix={tableTrStyle}>
-                          <td mix={tableTdBoldStyle}>{rc.staff_name ?? rc.user_id.slice(0, 8)}</td>
-                          <td mix={tableTdStyle}>
-                            <div>{rc.source_type}</div>
-                            <div mix={mutedNoteStyle}>Rows: {rc.affected_row_codes.join(', ') || 'All'}</div>
-                          </td>
-                          <td mix={tableTdStyle}>{rc.opened_by_name ?? '—'} ({rc.opened_by_role})</td>
-                          <td mix={tableTdStyle}>{rc.completed_requirements} / {rc.total_requirements}</td>
-                          <td mix={tableTdStyle}>
-                            <span mix={rc.status === 'closed_reinstated' ? badgeToneStyles.success : badgeToneStyles.warn}>
-                              {rc.status}
-                            </span>
-                          </td>
-                          <td mix={tableTdStyle}>
-                            {rc.status === 'ready_for_reinstatement' ? (
-                              <form method="post" action={routes.admin.qualifications.remedialReinstate.href()} mix={inlineFormStyle}>
-                                <input type="hidden" name="_csrf" value={csrf} />
-                                <input type="hidden" name="case_id" value={rc.id} />
-                                <input type="text" name="closure_notes" required placeholder="Reinstatement notes" mix={compactInputStyle} />
-                                <button type="submit" mix={secondaryLinkButtonStyle}>Reinstate</button>
-                              </form>
-                            ) : (
-                              <span mix={mutedNoteStyle}>{rc.reason}</span>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <p mix={mutedNoteStyle}>No remedial cases recorded.</p>
-              )}
-            </section>
-          ) : null}
-
+          <section mix={panelCardStyle}>
+            <div mix={sectionHeaderRowStyle}>
+              <h2 mix={sectionTitleStyle}>Operational Suspensions, Remedial Cases &amp; Reinstatement</h2>
+              <span mix={countPillStyle}>{remedialCases.length} case(s)</span>
+            </div>
+            <p mix={mutedNoteStyle}>
+              Day-to-day qualification suspensions, corrective remedial holds, and four-eyes reinstatements are handled
+              in Training Operations to keep operational compliance workflows distinct from registry administration.
+            </p>
+            <a href={routes.training.complianceIndex.href()} mix={secondaryLinkButtonStyle}>
+              Open Suspensions &amp; Reinstatement &rarr;
+            </a>
+          </section>
         </AdminShell>
     )
   }
@@ -856,7 +739,6 @@ export function AdminQualificationsPage(handle: Handle<AdminQualificationsPagePr
 const mt1Style = css({ marginTop: '1rem' })
 const mt125Style = css({ marginTop: '1.25rem' })
 const mt075Style = css({ marginTop: '0.75rem' })
-const mb125Style = css({ marginBottom: '1.25rem' })
 const disclosureSummaryStyle = css({ cursor: 'pointer', fontWeight: 600, fontSize: '0.88rem' })
 const metaWrapRowStyle = css({
   display: 'flex',

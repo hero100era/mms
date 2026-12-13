@@ -11,7 +11,6 @@ import type {
 } from '@mms/pgrst-client'
 
 import { AdminShell } from '../../components/admin-shell.tsx'
-import { TrainingWorkflowNav } from '../../../../components/training-workflow-nav.tsx'
 import { routes } from '../../../../routes.ts'
 import {
   actionGroupStyle,
@@ -234,8 +233,6 @@ export function TrainingCatalogPage(handle: Handle<TrainingCatalogPageProps>) {
               modules for auto-enrollment, and govern matrix mappings and prerequisites.
             </p>
           </header>
-
-          <TrainingWorkflowNav active="catalog" role={role} />
 
           {message ? <div mix={successBannerStyle}>{message}</div> : null}
           {error ? <div mix={alertBannerStyle}>{error}</div> : null}

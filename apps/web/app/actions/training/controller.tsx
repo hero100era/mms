@@ -1,4 +1,4 @@
-import type { TrainingPlanCreateResult, TrainingPlanDetail } from '@mms/pgrst-client'
+import type { RemedialCaseOpenResult, TrainingPlanCreateResult, TrainingPlanDetail } from '@mms/pgrst-client'
 import { createController } from 'remix/router'
 import { getCsrfToken } from 'remix/middleware/csrf'
 import { redirect } from 'remix/response/redirect'
@@ -33,6 +33,32 @@ const PLAN_PREPARE_ROLES = ['int_training', 'int_manager', 'int_compliance', 'in
 const PLAN_APPROVE_ROLES = ['int_training', 'int_compliance', 'int_manager'] as const
 const PLAN_GRANT_ROLES = ['int_training', 'int_compliance', 'int_hr'] as const
 const COMPLIANCE_ROLES = ['int_training', 'int_compliance', 'int_manager', 'int_hr'] as const
+const REMEDIAL_ROLES = ['int_training', 'int_compliance'] as const
+const QUAL_SUSPEND_ROLES = ['int_hr', 'int_compliance'] as const
+
+function parseCodeList(raw: string | null): string[] {
+  if (!raw) return []
+  return raw
+    .split(/[,;\n]+/)
+    .map((s) => s.trim().toUpperCase())
+    .filter((s) => s.length > 0)
+}
+
+async function loadComplianceData(context: Parameters<typeof getPgrst>[0]) {
+  let client = getPgrst(context)
+  let [remedialCases, staffQualifications, staffDirectory, courses] = await Promise.all([
+    client.select('qual_remedial_cases', { order: 'created_at.desc', limit: '100' }).catch(() => []),
+    client.select('staff_qualifications', { order: 'created_at.desc', limit: '200' }).catch(() => []),
+    client.select('user_directory', { order: 'display_name.asc' }).catch(() => []),
+    client.select('training_courses', { active: 'eq.true', order: 'code.asc' }).catch(() => []),
+  ])
+  return {
+    remedialCases: remedialCases || [],
+    staffQualifications: staffQualifications || [],
+    staffDirectory: staffDirectory || [],
+    courses: courses || [],
+  }
+}
 
 function parseOptionalNumber(raw: string | null, field: string): number | null {
   if (!raw) return null
@@ -569,24 +595,119 @@ export default createController(routes.training, {
       let auth = requireRole(context, COMPLIANCE_ROLES)
       let url = context.url ?? new URL(context.request.url)
       let message = url.searchParams.get('message') ?? undefined
-      let client = getPgrst(context)
-      let [remedialCases, staffDirectory, courses] = await Promise.all([
-        client.select('qual_remedial_cases', { order: 'created_at.desc', limit: '100' }).catch(() => []),
-        client.select('user_directory', { order: 'display_name.asc' }).catch(() => []),
-        client.select('training_courses', { active: 'eq.true', order: 'code.asc' }).catch(() => []),
-      ])
+      let data = await loadComplianceData(context)
       return render(
         context,
         <ComplianceWorkflowPage
           csrf={getCsrfToken(context)}
           role={auth.activeRole}
           userId={auth.userId}
-          remedialCases={remedialCases || []}
-          staffDirectory={staffDirectory || []}
-          courses={courses || []}
+          remedialCases={data.remedialCases}
+          staffQualifications={data.staffQualifications}
+          staffDirectory={data.staffDirectory}
+          courses={data.courses}
           message={message}
         />,
       )
+    },
+
+    async remedialOpen(context) {
+      let auth = requireRole(context, REMEDIAL_ROLES)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let targetUserId = validateUuid(optionalText(form, 'user_id') ?? '', 'user_id')
+        let sourceType = (optionalText(form, 'source_type') ?? 'unqualified_survey') as
+          | 'unqualified_survey'
+          | 'psc_detention'
+          | 'internal_audit'
+          | 'monitoring_unsatisfactory'
+          | 'flag_feedback'
+        let affectedRows = parseCodeList(optionalText(form, 'affected_row_codes'))
+        let suspendImmediately = optionalText(form, 'suspend_immediately') !== 'false'
+        let reason = validateReason(optionalText(form, 'reason') ?? '')
+        let reqCourseCode = optionalText(form, 'remedial_course_code')?.toUpperCase() || null
+        let reqDesc =
+          optionalText(form, 'remedial_requirement_desc') ||
+          (reqCourseCode ? `Complete mandatory remedial course ${reqCourseCode}` : null)
+        let probationMonths = Number(optionalText(form, 'probation_months') ?? '6') || 6
+
+        let requirements = reqDesc
+          ? [{ requirement_type: reqCourseCode ? 'course' : 'supervised_survey', course_code: reqCourseCode, description: reqDesc }]
+          : []
+
+        let res = await client.rpc<RemedialCaseOpenResult>('remedial_case_open', {
+          p_user_id: targetUserId,
+          p_source_type: sourceType,
+          p_affected_row_codes: affectedRows,
+          p_suspend_immediately: suspendImmediately,
+          p_reason: reason,
+          p_requirements: requirements,
+          p_probation_months: probationMonths,
+        })
+
+        let msg = `Remedial case opened (${res.suspended_cells} matrix cell(s) suspended, ${res.requirements_count} remedial requirement(s) assigned).`
+        return redirect(`${routes.training.complianceIndex.href()}?message=${encodeURIComponent(msg)}`)
+      } catch (error: unknown) {
+        let protocolResponse = mutationProtocolResponse(context, error, {
+          privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
+        })
+        if (protocolResponse) return protocolResponse
+        let data = await loadComplianceData(context)
+        return render(
+          context,
+          <ComplianceWorkflowPage
+            csrf={getCsrfToken(context)}
+            role={auth.activeRole}
+            userId={auth.userId}
+            remedialCases={data.remedialCases}
+            staffQualifications={data.staffQualifications}
+            staffDirectory={data.staffDirectory}
+            courses={data.courses}
+            error={safeActionError(error, 'Failed to open remedial case')}
+          />,
+          { status: actionStatusFor(error) },
+        )
+      }
+    },
+
+    async remedialRequirementComplete(context) {
+      let auth = requireRole(context, REMEDIAL_ROLES)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let requirementId = validateUuid(optionalText(form, 'requirement_id') ?? '', 'requirement_id')
+        let notes = optionalText(form, 'notes')
+        let nextStatus = await client.rpc('remedial_requirement_complete', {
+          p_requirement_id: requirementId,
+          p_notes: notes,
+        })
+        return redirect(
+          `${routes.training.complianceIndex.href()}?message=${encodeURIComponent(`Remedial requirement completed (case status: ${nextStatus}).`)}`,
+        )
+      } catch (error: unknown) {
+        let protocolResponse = mutationProtocolResponse(context, error, {
+          privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
+        })
+        if (protocolResponse) return protocolResponse
+        let data = await loadComplianceData(context)
+        return render(
+          context,
+          <ComplianceWorkflowPage
+            csrf={getCsrfToken(context)}
+            role={auth.activeRole}
+            userId={auth.userId}
+            remedialCases={data.remedialCases}
+            staffQualifications={data.staffQualifications}
+            staffDirectory={data.staffDirectory}
+            courses={data.courses}
+            error={safeActionError(error, 'Failed to complete remedial requirement')}
+          />,
+          { status: actionStatusFor(error) },
+        )
+      }
     },
 
     async remedialProposeReinstatement(context) {
@@ -609,21 +730,122 @@ export default createController(routes.training, {
           privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
         })
         if (protocolResponse) return protocolResponse
-        let [remedialCases, staffDirectory, courses] = await Promise.all([
-          client.select('qual_remedial_cases', { order: 'created_at.desc', limit: '100' }).catch(() => []),
-          client.select('user_directory', { order: 'display_name.asc' }).catch(() => []),
-          client.select('training_courses', { active: 'eq.true', order: 'code.asc' }).catch(() => []),
-        ])
+        let data = await loadComplianceData(context)
         return render(
           context,
           <ComplianceWorkflowPage
             csrf={getCsrfToken(context)}
             role={auth.activeRole}
             userId={auth.userId}
-            remedialCases={remedialCases || []}
-            staffDirectory={staffDirectory || []}
-            courses={courses || []}
+            remedialCases={data.remedialCases}
+            staffQualifications={data.staffQualifications}
+            staffDirectory={data.staffDirectory}
+            courses={data.courses}
             error={safeActionError(error, 'Failed to propose reinstatement')}
+          />,
+          { status: actionStatusFor(error) },
+        )
+      }
+    },
+
+    async remedialReinstate(context) {
+      let auth = requireRole(context, REMEDIAL_ROLES)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let caseId = validateUuid(optionalText(form, 'case_id') ?? '', 'case_id')
+        let closureNotes = validateReason(optionalText(form, 'closure_notes') ?? '')
+        let restored = await client.rpc('remedial_case_reinstate', {
+          p_case_id: caseId,
+          p_closure_notes: closureNotes,
+        })
+        return redirect(
+          `${routes.training.complianceIndex.href()}?message=${encodeURIComponent(`Remedial case closed & reinstated (${restored} matrix cell(s) restored with 6-month probation).`)}`,
+        )
+      } catch (error: unknown) {
+        let protocolResponse = mutationProtocolResponse(context, error, {
+          privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
+        })
+        if (protocolResponse) return protocolResponse
+        let data = await loadComplianceData(context)
+        return render(
+          context,
+          <ComplianceWorkflowPage
+            csrf={getCsrfToken(context)}
+            role={auth.activeRole}
+            userId={auth.userId}
+            remedialCases={data.remedialCases}
+            staffQualifications={data.staffQualifications}
+            staffDirectory={data.staffDirectory}
+            courses={data.courses}
+            error={safeActionError(error, 'Failed to reinstate remedial case')}
+          />,
+          { status: actionStatusFor(error) },
+        )
+      }
+    },
+
+    async qualificationSuspend(context) {
+      let auth = requireRole(context, QUAL_SUSPEND_ROLES)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let id = validateUuid(optionalText(form, 'id') ?? '', 'id')
+        let reason = validateReason(optionalText(form, 'reason') ?? '')
+        await client.rpc('staff_qualification_suspend', { p_id: id, p_reason: reason })
+        return redirect(`${routes.training.complianceIndex.href()}?message=${encodeURIComponent('Qualification suspended.')}`)
+      } catch (error: unknown) {
+        let protocolResponse = mutationProtocolResponse(context, error, {
+          privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
+        })
+        if (protocolResponse) return protocolResponse
+        let data = await loadComplianceData(context)
+        return render(
+          context,
+          <ComplianceWorkflowPage
+            csrf={getCsrfToken(context)}
+            role={auth.activeRole}
+            userId={auth.userId}
+            remedialCases={data.remedialCases}
+            staffQualifications={data.staffQualifications}
+            staffDirectory={data.staffDirectory}
+            courses={data.courses}
+            error={safeActionError(error, 'Failed to suspend qualification')}
+          />,
+          { status: actionStatusFor(error) },
+        )
+      }
+    },
+
+    async qualificationReinstate(context) {
+      let auth = requireRole(context, QUAL_SUSPEND_ROLES)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let id = validateUuid(optionalText(form, 'id') ?? '', 'id')
+        let reason = validateReason(optionalText(form, 'reason') ?? '')
+        await client.rpc('staff_qualification_reinstate', { p_id: id, p_reason: reason })
+        return redirect(`${routes.training.complianceIndex.href()}?message=${encodeURIComponent('Qualification reinstated.')}`)
+      } catch (error: unknown) {
+        let protocolResponse = mutationProtocolResponse(context, error, {
+          privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
+        })
+        if (protocolResponse) return protocolResponse
+        let data = await loadComplianceData(context)
+        return render(
+          context,
+          <ComplianceWorkflowPage
+            csrf={getCsrfToken(context)}
+            role={auth.activeRole}
+            userId={auth.userId}
+            remedialCases={data.remedialCases}
+            staffQualifications={data.staffQualifications}
+            staffDirectory={data.staffDirectory}
+            courses={data.courses}
+            error={safeActionError(error, 'Failed to reinstate qualification')}
           />,
           { status: actionStatusFor(error) },
         )

@@ -131,7 +131,6 @@ export function TrainingPage(handle: Handle<TrainingPageProps>) {
       error,
     } = handle.props
     let canVerify = role === 'int_hr' || role === 'int_training' || role === 'int_compliance' || role === 'int_manager'
-    let canManageCourses = role === 'int_hr' || role === 'int_training' || role === 'int_compliance'
     let canPreparePlan = role === 'int_training' || role === 'int_manager' || role === 'int_compliance' || role === 'int_hr'
 
     let actionablePlans = activeTrainingPlans.filter(
@@ -165,11 +164,6 @@ export function TrainingPage(handle: Handle<TrainingPageProps>) {
               <a href={routes.training.dossier.href({ userId })} mix={secondaryLinkButtonStyle}>
                 My RO Code Dossier
               </a>
-              {canManageCourses ? (
-                <a href={routes.admin.qualifications.index.href()} mix={secondaryLinkButtonStyle}>
-                  Qualifications Administration &rarr;
-                </a>
-              ) : null}
             </div>
           </header>
 
@@ -184,7 +178,7 @@ export function TrainingPage(handle: Handle<TrainingPageProps>) {
                 ) : null}
                 <a href={routes.training.monitoringIndex.href()} mix={secondaryLinkButtonStyle}>Activity Monitoring</a>
                 {canVerify ? (
-                  <a href={routes.training.complianceIndex.href()} mix={secondaryLinkButtonStyle}>Suspensions &amp; Remedial</a>
+                  <a href={routes.training.complianceIndex.href()} mix={secondaryLinkButtonStyle}>Suspensions &amp; Reinstatement</a>
                 ) : null}
               </div>
             </div>
@@ -220,7 +214,7 @@ export function TrainingPage(handle: Handle<TrainingPageProps>) {
                 <strong>Reinstatements Awaiting 4-Eyes Approval</strong>
                 <div mix={metaStyle}>{actionableRemedials.length} actionable</div>
                 <div mix={metaStyle}>
-                  <a href={routes.training.complianceIndex.href()}>Open Suspensions &amp; Remedial &rarr;</a>
+                  <a href={routes.training.complianceIndex.href()}>Open Suspensions &amp; Reinstatement &rarr;</a>
                 </div>
               </div>
             </div>
