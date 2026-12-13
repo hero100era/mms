@@ -456,11 +456,34 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
         return (a.sa.next_due_date ?? '9999-12-31').localeCompare(b.sa.next_due_date ?? '9999-12-31')
       })
 
+    let scheduledCatalogIds = new Set<number>()
+    for (let sa of shipSurveyAudits) {
+      if (sa.is_active !== false && sa.survey_catalog_id != null) {
+        scheduledCatalogIds.add(sa.survey_catalog_id)
+      }
+    }
+
+    let unscheduledPeriodicalCatalog = surveyCatalog.filter((cat) => {
+      if (!cat.is_periodical) return false
+      if (scheduledCatalogIds.has(cat.id)) return false
+      if (auditMode) return cat.item_kind === 'audit' || cat.item_kind === 'doc'
+      return cat.item_kind === 'survey'
+    })
+
     let nonPeriodicalCatalog = surveyCatalog.filter((cat) => {
       if (cat.is_periodical) return false
       if (auditMode) return cat.item_kind === 'audit' || cat.item_kind === 'doc'
       return cat.item_kind === 'survey'
     })
+
+    let daysBeforeWindow = (rangeFrom: string | null | undefined): number | null => {
+      if (!rangeFrom) return null
+      let target = Date.parse(rangeFrom.slice(0, 10) + 'T00:00:00Z')
+      if (Number.isNaN(target)) return null
+      let todayMs = Date.parse(new Date().toISOString().slice(0, 10) + 'T00:00:00Z')
+      let diff = Math.ceil((target - todayMs) / 86_400_000)
+      return diff > 0 ? diff : null
+    }
 
     let periodicalScopeCount = surveyLines.filter((sl) => Boolean(sl.survey_audit_id)).length
     let nonPeriodicalScopeCount = surveyLines.length - periodicalScopeCount
@@ -1226,9 +1249,14 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
                         return (
                           <tr key={sl.id} mix={[tableTrStyle]}>
                             <td mix={[tableTdStyle]}>
-                              <span mix={[isPeriodical ? badgeToneStyles.info : badgeToneStyles.neutral]}>
-                                {isPeriodical ? 'Periodical' : 'Non-Periodical'}
-                              </span>
+                              <div mix={[inlineFormStyle]}>
+                                <span mix={[isPeriodical ? badgeToneStyles.info : badgeToneStyles.neutral]}>
+                                  {isPeriodical ? 'Periodical' : 'Non-Periodical'}
+                                </span>
+                                {sl.is_advance_survey ? (
+                                  <span mix={[badgeToneStyles.warn]}>Advance (Early)</span>
+                                ) : null}
+                              </div>
                             </td>
                             <td mix={[tableTdBoldStyle]}>
                               {sl.description || cat?.name || 'Unnamed survey item'}
@@ -1237,6 +1265,9 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
                                   <span mix={[monoTextStyle]}>{cat.code}</span>
                                   {cat.certificate_type_code ? ` · Cert: ${cat.certificate_type_code}` : ''}
                                 </div>
+                              ) : null}
+                              {sl.advance_reason ? (
+                                <div mix={[mutedTextStyle]}>Advance reason: {sl.advance_reason}</div>
                               ) : null}
                             </td>
                             <td mix={[tableTdStyle]}>
@@ -1248,24 +1279,15 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
                                       {formatDateCell(sl.range_from_date)} &rarr; {formatDateCell(sl.range_to_date)}
                                     </div>
                                   ) : null}
+                                  {sl.amended_anniversary_date ? (
+                                    <div mix={[mutedTextStyle]}>
+                                      Amended Anniversary: <strong>{formatDateCell(sl.amended_anniversary_date)}</strong>
+                                    </div>
+                                  ) : null}
                                   {sl.postponement_date ? (
                                     <div mix={[mutedTextStyle]}>Postponed: {formatDateCell(sl.postponement_date)}</div>
                                   ) : null}
-                                </>
-                              ) : (
-                                <span mix={[mutedTextStyle]}>Occasional / Ad-hoc</span>
-                              )}
-                            </td>
-                            <td mix={[tableTdStyle]}>
-                              <span mix={[badgeToneStyles.info]}>{sl.execution_status ?? 'scheduled'}</span>
-                            </td>
-                            <td mix={[tableTdStyle]}>
-                              {isPeriodical ? (
-                                <div mix={[inlineFormStyle]}>
-                                  <span mix={[sl.credit_periodical ? badgeToneStyles.success : badgeToneStyles.neutral]}>
-                                    {sl.credit_periodical ? 'Yes' : 'No'}
-                                  </span>
-                                  {canEditScope ? (
+                                  {canEditScope && sl.is_advance_survey && sl.credit_periodical ? (
                                     <form method="post" action={routes.jobs.scopeUpsert.href({ id: job.id })} mix={[inlineFormStyle]}>
                                       <input type="hidden" name="_csrf" value={csrf} />
                                       <input type="hidden" name="survey_line_id" value={sl.id} />
@@ -1277,6 +1299,54 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
                                       {sl.postponement_date ? <input type="hidden" name="postponement_date" value={sl.postponement_date} /> : null}
                                       {sl.range_from_date ? <input type="hidden" name="range_from_date" value={sl.range_from_date} /> : null}
                                       {sl.range_to_date ? <input type="hidden" name="range_to_date" value={sl.range_to_date} /> : null}
+                                      <input type="hidden" name="credit_periodical" value="true" />
+                                      <input type="hidden" name="is_advance_survey" value="true" />
+                                      <input
+                                        type="date"
+                                        name="amended_anniversary_date"
+                                        aria-label="Amended Anniversary Date (SOLAS I/14(h))"
+                                        defaultValue={sl.amended_anniversary_date?.slice(0, 10) ?? ''}
+                                        mix={[inputStyle]}
+                                      />
+                                      <input type="hidden" name="return_to" value={sectionHref('scope')} />
+                                      <button type="submit" mix={[compactSecondaryButtonStyle]}>Save Anniv.</button>
+                                    </form>
+                                  ) : null}
+                                </>
+                              ) : (
+                                <span mix={[mutedTextStyle]}>Occasional / Ad-hoc</span>
+                              )}
+                            </td>
+                            <td mix={[tableTdStyle]}>
+                              <span mix={[sl.execution_status === 'partial' ? badgeToneStyles.warn : badgeToneStyles.info]}>
+                                {sl.execution_status ?? 'scheduled'}
+                              </span>
+                            </td>
+                            <td mix={[tableTdStyle]}>
+                              {isPeriodical ? (
+                                <div mix={[inlineFormStyle]}>
+                                  <span mix={[sl.credit_periodical ? badgeToneStyles.success : badgeToneStyles.neutral]}>
+                                    {sl.credit_periodical ? 'Yes' : 'No (Partial)'}
+                                  </span>
+                                  {canEditScope ? (
+                                    <form method="post" action={routes.jobs.scopeUpsert.href({ id: job.id })} mix={[inlineFormStyle]}>
+                                      <input type="hidden" name="_csrf" value={csrf} />
+                                      <input type="hidden" name="survey_line_id" value={sl.id} />
+                                      {sl.survey_audit_id ? <input type="hidden" name="survey_audit_id" value={sl.survey_audit_id} /> : null}
+                                      {sl.survey_catalog_id ? <input type="hidden" name="survey_catalog_id" value={String(sl.survey_catalog_id)} /> : null}
+                                      {sl.description ? <input type="hidden" name="description" value={sl.description} /> : null}
+                                      <input
+                                        type="hidden"
+                                        name="execution_status"
+                                        value={sl.credit_periodical ? 'partial' : (sl.execution_status === 'partial' ? 'scheduled' : (sl.execution_status ?? 'scheduled'))}
+                                      />
+                                      {sl.next_due_date ? <input type="hidden" name="next_due_date" value={sl.next_due_date} /> : null}
+                                      {sl.postponement_date ? <input type="hidden" name="postponement_date" value={sl.postponement_date} /> : null}
+                                      {sl.range_from_date ? <input type="hidden" name="range_from_date" value={sl.range_from_date} /> : null}
+                                      {sl.range_to_date ? <input type="hidden" name="range_to_date" value={sl.range_to_date} /> : null}
+                                      {sl.is_advance_survey ? <input type="hidden" name="is_advance_survey" value="true" /> : null}
+                                      {sl.amended_anniversary_date ? <input type="hidden" name="amended_anniversary_date" value={sl.amended_anniversary_date} /> : null}
+                                      {sl.advance_reason ? <input type="hidden" name="advance_reason" value={sl.advance_reason} /> : null}
                                       <input type="hidden" name="credit_periodical" value={sl.credit_periodical ? 'false' : 'true'} />
                                       <input type="hidden" name="return_to" value={sectionHref('scope')} />
                                       <button type="submit" mix={[compactSecondaryButtonStyle]}>
@@ -1344,7 +1414,7 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
                       <span mix={[countPillStyle]}>{periodicalCandidates.length}</span>
                     </h2>
                     <p mix={[mutedTextStyle]}>
-                      Active periodical {auditMode ? 'audits' : 'surveys'} from the vessel&apos;s class &amp; statutory schedule. Overdue and in-window items are listed first. Adding a periodical survey links it to <code>fleet.survey_audit</code> for credit at Head Office release.
+                      Active periodical {auditMode ? 'audits' : 'surveys'} from the vessel&apos;s class &amp; statutory schedule. Overdue and in-window items are listed first. Items not yet in window may be added <strong>in advance</strong> per IMO HSSC Res. A.1207(34) / SOLAS Reg. I/14(h) &amp; IACS UR Z7 either as <em>Advance Commencement (Part-Held)</em> without shifting the cycle or as <em>Advance Completion</em> (which amends the anniversary date or resets a 5-year renewal cycle upon release).
                     </p>
                   </div>
                 </div>
@@ -1367,77 +1437,165 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
                         </tr>
                       </thead>
                       <tbody>
-                        {periodicalCandidates.map(({ sa, window: win, existingLine }) => (
-                          <tr key={sa.id} mix={[tableTrStyle]}>
-                            <td mix={[tableTdBoldStyle]}>
-                              {sa.description}
-                              {sa.survey_catalog_code ? (
-                                <div mix={[mutedTextStyle]}>
-                                  <span mix={[monoTextStyle]}>{sa.survey_catalog_code}</span>
-                                  {sa.certificate_type_code ? ` · Cert: ${sa.certificate_type_code}` : ''}
-                                </div>
-                              ) : null}
-                            </td>
-                            <td mix={[tableTdStyle]}>
-                              <span mix={[badgeToneStyles[win.tone]]}>{win.label}</span>
-                            </td>
-                            <td mix={[tableTdStyle]}>
-                              {formatDateCell(sa.next_due_date)}
-                              {sa.postponement_date ? (
-                                <div mix={[mutedTextStyle]}>Postponed: {formatDateCell(sa.postponement_date)}</div>
-                              ) : null}
-                            </td>
-                            <td mix={[tableTdStyle]}>
-                              {formatDateCell(sa.range_from_date)} &rarr; {formatDateCell(sa.range_to_date)}
-                            </td>
-                            <td mix={[tableTdStyle]}>
-                              {formatDateCell(sa.last_held_date)}
-                              {sa.place_held ? <div mix={[mutedTextStyle]}>{sa.place_held}</div> : null}
-                            </td>
-                            <td mix={[tableTdStyle]}>
-                              {existingLine ? (
-                                <div mix={[inlineFormStyle]}>
-                                  <span mix={[badgeToneStyles.success]}>In Scope</span>
-                                  {canEditScope ? (
-                                    <form method="post" action={routes.jobs.scopeRemove.href({ id: job.id })} mix={[inlineFormStyle]}>
-                                      <input type="hidden" name="_csrf" value={csrf} />
-                                      <input type="hidden" name="survey_line_id" value={existingLine.id} />
-                                      <input type="hidden" name="return_to" value={sectionHref('scope')} />
-                                      <button type="submit" mix={[compactDangerButtonStyle]}>Remove</button>
-                                    </form>
-                                  ) : null}
-                                </div>
-                              ) : canEditScope ? (
-                                <form method="post" action={routes.jobs.scopeUpsert.href({ id: job.id })} mix={[inlineFormStyle]}>
-                                  <input type="hidden" name="_csrf" value={csrf} />
-                                  <input type="hidden" name="survey_audit_id" value={sa.id} />
-                                  {sa.survey_catalog_id ? (
-                                    <input type="hidden" name="survey_catalog_id" value={String(sa.survey_catalog_id)} />
-                                  ) : null}
-                                  <input type="hidden" name="description" value={sa.description} />
-                                  {sa.next_due_date ? <input type="hidden" name="next_due_date" value={sa.next_due_date} /> : null}
-                                  {sa.postponement_date ? (
-                                    <input type="hidden" name="postponement_date" value={sa.postponement_date} />
-                                  ) : null}
-                                  {sa.range_from_date ? (
-                                    <input type="hidden" name="range_from_date" value={sa.range_from_date} />
-                                  ) : null}
-                                  {sa.range_to_date ? <input type="hidden" name="range_to_date" value={sa.range_to_date} /> : null}
-                                  <input type="hidden" name="execution_status" value="scheduled" />
-                                  <input type="hidden" name="credit_periodical" value="true" />
-                                  <input type="hidden" name="return_to" value={sectionHref('scope')} />
-                                  <button type="submit" mix={[compactSecondaryButtonStyle]}>+ Add to Scope</button>
-                                </form>
-                              ) : (
-                                <span mix={[mutedTextStyle]}>Locked</span>
-                              )}
-                            </td>
-                          </tr>
-                        ))}
+                        {periodicalCandidates.map(({ sa, window: win, existingLine }) => {
+                          let cat = sa.survey_catalog_id ? catalogById.get(sa.survey_catalog_id) : undefined
+                          let isAdvanceCandidate = win.state === 'scheduled'
+                          let daysEarly = isAdvanceCandidate ? daysBeforeWindow(sa.range_from_date) : null
+                          let defaultAdvanceMode =
+                            cat?.survey_audit_type_code === 'R' ? 'partial' : 'advance_complete'
+                          return (
+                            <tr key={sa.id} mix={[tableTrStyle]}>
+                              <td mix={[tableTdBoldStyle]}>
+                                {sa.description}
+                                {sa.survey_catalog_code ? (
+                                  <div mix={[mutedTextStyle]}>
+                                    <span mix={[monoTextStyle]}>{sa.survey_catalog_code}</span>
+                                    {sa.certificate_type_code ? ` · Cert: ${sa.certificate_type_code}` : ''}
+                                  </div>
+                                ) : null}
+                              </td>
+                              <td mix={[tableTdStyle]}>
+                                <span mix={[badgeToneStyles[win.tone]]}>{win.label}</span>
+                                {isAdvanceCandidate ? (
+                                  <div mix={[mutedTextStyle]}>
+                                    {daysEarly !== null ? `${daysEarly}d before window` : 'Before window (Advance)'}
+                                  </div>
+                                ) : null}
+                              </td>
+                              <td mix={[tableTdStyle]}>
+                                {formatDateCell(sa.next_due_date)}
+                                {sa.postponement_date ? (
+                                  <div mix={[mutedTextStyle]}>Postponed: {formatDateCell(sa.postponement_date)}</div>
+                                ) : null}
+                              </td>
+                              <td mix={[tableTdStyle]}>
+                                {formatDateCell(sa.range_from_date)} &rarr; {formatDateCell(sa.range_to_date)}
+                              </td>
+                              <td mix={[tableTdStyle]}>
+                                {formatDateCell(sa.last_held_date)}
+                                {sa.place_held ? <div mix={[mutedTextStyle]}>{sa.place_held}</div> : null}
+                              </td>
+                              <td mix={[tableTdStyle]}>
+                                {existingLine ? (
+                                  <div mix={[inlineFormStyle]}>
+                                    <span mix={[badgeToneStyles.success]}>In Scope</span>
+                                    {canEditScope ? (
+                                      <form method="post" action={routes.jobs.scopeRemove.href({ id: job.id })} mix={[inlineFormStyle]}>
+                                        <input type="hidden" name="_csrf" value={csrf} />
+                                        <input type="hidden" name="survey_line_id" value={existingLine.id} />
+                                        <input type="hidden" name="return_to" value={sectionHref('scope')} />
+                                        <button type="submit" mix={[compactDangerButtonStyle]}>Remove</button>
+                                      </form>
+                                    ) : null}
+                                  </div>
+                                ) : canEditScope ? (
+                                  <form method="post" action={routes.jobs.scopeUpsert.href({ id: job.id })} mix={[inlineFormStyle]}>
+                                    <input type="hidden" name="_csrf" value={csrf} />
+                                    <input type="hidden" name="survey_audit_id" value={sa.id} />
+                                    {sa.survey_catalog_id ? (
+                                      <input type="hidden" name="survey_catalog_id" value={String(sa.survey_catalog_id)} />
+                                    ) : null}
+                                    <input type="hidden" name="description" value={sa.description} />
+                                    {sa.next_due_date ? <input type="hidden" name="next_due_date" value={sa.next_due_date} /> : null}
+                                    {sa.postponement_date ? (
+                                      <input type="hidden" name="postponement_date" value={sa.postponement_date} />
+                                    ) : null}
+                                    {sa.range_from_date ? (
+                                      <input type="hidden" name="range_from_date" value={sa.range_from_date} />
+                                    ) : null}
+                                    {sa.range_to_date ? <input type="hidden" name="range_to_date" value={sa.range_to_date} /> : null}
+                                    {isAdvanceCandidate ? (
+                                      <>
+                                        <select
+                                          name="advance_mode"
+                                          aria-label="Advance Survey Mode"
+                                          defaultValue={defaultAdvanceMode}
+                                          mix={[inputStyle]}
+                                        >
+                                          <option value="partial">Advance Commencement (Part-Held)</option>
+                                          <option value="advance_complete">Advance Completion (Amend Anniv./Cycle)</option>
+                                        </select>
+                                        <input
+                                          type="text"
+                                          name="advance_reason"
+                                          placeholder="Advance reason (optional)"
+                                          mix={[inputStyle]}
+                                        />
+                                        <input type="hidden" name="return_to" value={sectionHref('scope')} />
+                                        <button type="submit" mix={[compactSecondaryButtonStyle]}>+ Add in Advance</button>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <input type="hidden" name="execution_status" value="scheduled" />
+                                        <input type="hidden" name="credit_periodical" value="true" />
+                                        <input type="hidden" name="return_to" value={sectionHref('scope')} />
+                                        <button type="submit" mix={[compactSecondaryButtonStyle]}>+ Add to Scope</button>
+                                      </>
+                                    )}
+                                  </form>
+                                ) : (
+                                  <span mix={[mutedTextStyle]}>Locked</span>
+                                )}
+                              </td>
+                            </tr>
+                          )
+                        })}
                       </tbody>
                     </table>
                   </div>
                 )}
+              </section>
+            ) : null}
+
+            {/* Panel 2b: Unscheduled Periodical Surveys from Catalog (auto-creates fleet.survey_audit) */}
+            {canEditScope && job.ship_id && unscheduledPeriodicalCatalog.length > 0 ? (
+              <section mix={[panelCardStyle]}>
+                <div mix={[sectionHeaderRowStyle]}>
+                  <div>
+                    <h2 mix={[sectionTitleStyle]}>
+                      Add Unscheduled Periodical Survey (Advance / New Schedule Item){' '}
+                      <span mix={[countPillStyle]}>{unscheduledPeriodicalCatalog.length}</span>
+                    </h2>
+                    <p mix={[mutedTextStyle]}>
+                      Add a periodical {auditMode ? 'audit' : 'survey'} from the master catalog that is not yet in this vessel&apos;s active schedule. Adding it automatically registers and links a <code>fleet.survey_audit</code> schedule record so release crediting and HSSC cycle tracking remain intact.
+                    </p>
+                  </div>
+                </div>
+                <form method="post" action={routes.jobs.scopeUpsert.href({ id: job.id })}>
+                  <input type="hidden" name="_csrf" value={csrf} />
+                  <input type="hidden" name="return_to" value={sectionHref('scope')} />
+                  <div mix={[formRowStyle]}>
+                    <div mix={[fieldStyle]}>
+                      <label htmlFor="scope-unsched-per-cat" mix={[labelStyle]}>Periodical Catalog Item</label>
+                      <select id="scope-unsched-per-cat" name="survey_catalog_id" required mix={[inputStyle]}>
+                        <option value="">— Select Periodical Survey —</option>
+                        {unscheduledPeriodicalCatalog.map((cat) => (
+                          <option key={cat.id} value={String(cat.id)}>
+                            {cat.code} — {cat.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div mix={[fieldStyle]}>
+                      <label htmlFor="scope-unsched-per-mode" mix={[labelStyle]}>Execution / Advance Mode</label>
+                      <select id="scope-unsched-per-mode" name="advance_mode" defaultValue="advance_complete" mix={[inputStyle]}>
+                        <option value="advance_complete">Advance Completion (Credit &amp; Establish Cycle)</option>
+                        <option value="partial">Advance Commencement (Part-Held / No Credit Yet)</option>
+                      </select>
+                    </div>
+                    <div mix={[fieldStyle]}>
+                      <label htmlFor="scope-unsched-per-reason" mix={[labelStyle]}>Advance / Owner Request Reason</label>
+                      <input
+                        id="scope-unsched-per-reason"
+                        name="advance_reason"
+                        type="text"
+                        placeholder="e.g. Owner request — carried out during dry-docking"
+                        mix={[inputStyle]}
+                      />
+                    </div>
+                    <button type="submit" mix={[secondaryLinkButtonStyle]}>+ Add Periodical Survey</button>
+                  </div>
+                </form>
               </section>
             ) : null}
 

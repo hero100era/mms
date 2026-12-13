@@ -1871,6 +1871,9 @@ export interface ApiRpcs {
       p_range_from_date?: string | null
       p_range_to_date?: string | null
       p_credit_periodical?: boolean
+      p_is_advance_survey?: boolean | null
+      p_amended_anniversary_date?: string | null
+      p_advance_reason?: string | null
     }
     result: string
   }

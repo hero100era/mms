@@ -755,5 +755,56 @@ describe('ADR-0039 Survey Job Reporting Workflow, Workbench, Admin & Client Port
     )
     assert.equal(afterRem.rows.length, 1)
     assert.equal(afterRem.rows[0]!.id, perLine.id)
+
+    // 5. Add an unscheduled periodical survey in advance (part-held commencement) -> auto-creates & links fleet.survey_audit
+    let unschedCatRes = await adminPool.query<{ id: number }>(
+      `select id from core.survey_audit_catalog
+        where is_periodical is true
+          and item_kind = 'survey'
+          and id not in (select coalesce(survey_catalog_id, -1) from fleet.survey_audit where ship_id = (select ship_id from survey.job where id = $1))
+        order by id limit 1`,
+      [scopeJobId],
+    )
+    let unschedCatId = unschedCatRes.rows[0]?.id
+    if (unschedCatId) {
+      let addAdvRes = await router.fetch(
+        postForm(routes.jobs.scopeUpsert.href({ id: scopeJobId }), mgrSession, {
+          survey_catalog_id: String(unschedCatId),
+          advance_mode: 'partial',
+          advance_reason: 'Owner request — aligned with dry-docking',
+          return_to: `${routes.surveys.detail.href({ id: scopeJobId })}?section=scope`,
+        }),
+      )
+      assert.equal(addAdvRes.status, 302)
+
+      let advRowRes = await adminPool.query<{
+        survey_audit_id: string | null
+        execution_status: string | null
+        credit_periodical: boolean
+        is_advance_survey: boolean
+        advance_reason: string | null
+      }>(
+        `select survey_audit_id, execution_status::text, credit_periodical, is_advance_survey, advance_reason
+           from survey.survey_line
+          where job_id = $1 and survey_catalog_id = $2`,
+        [scopeJobId, unschedCatId],
+      )
+      assert.equal(advRowRes.rows.length, 1)
+      assert.ok(advRowRes.rows[0]!.survey_audit_id, 'Auto-created fleet.survey_audit should be linked')
+      assert.equal(advRowRes.rows[0]!.execution_status, 'partial')
+      assert.equal(advRowRes.rows[0]!.credit_periodical, false)
+      assert.equal(advRowRes.rows[0]!.is_advance_survey, true)
+      assert.equal(advRowRes.rows[0]!.advance_reason, 'Owner request — aligned with dry-docking')
+
+      let advScopeRes = await router.fetch(
+        new Request(`http://localhost:3000${routes.surveys.detail.href({ id: scopeJobId })}?section=scope`, {
+          headers: { Cookie: mgrSession.cookie },
+        }),
+      )
+      assert.equal(advScopeRes.status, 200)
+      let advScopeHtml = await advScopeRes.text()
+      assert.ok(advScopeHtml.includes('Advance (Early)'))
+      assert.ok(advScopeHtml.includes('Owner request — aligned with dry-docking'))
+    }
   })
 })

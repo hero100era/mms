@@ -650,9 +650,25 @@ export default createController(routes.jobs, {
           throw new ValidationError({ description: 'Select a survey catalog item or provide a description' })
         }
 
+        let advanceMode = optionalText(form, 'advance_mode')
         let rawCredit = optionalText(form, 'credit_periodical')
+        let rawAdvance = optionalText(form, 'is_advance_survey')
+        let executionStatus = optionalText(form, 'execution_status') ?? 'scheduled'
         let creditPeriodical =
           rawCredit !== null ? rawCredit === 'true' : Boolean(surveyAuditId)
+        let isAdvanceSurvey: boolean | null =
+          rawAdvance !== null ? rawAdvance === 'true' : null
+
+        // Resolve advance survey mode (HSSC Res. A.1207(34) / SOLAS I/14(h) / IACS UR Z7)
+        if (advanceMode === 'partial') {
+          executionStatus = 'partial'
+          creditPeriodical = false
+          isAdvanceSurvey = true
+        } else if (advanceMode === 'advance_complete') {
+          executionStatus = 'scheduled'
+          creditPeriodical = true
+          isAdvanceSurvey = true
+        }
 
         await client.rpc('job_report_survey_line_upsert', {
           p_job_id: id,
@@ -660,12 +676,15 @@ export default createController(routes.jobs, {
           p_survey_audit_id: surveyAuditId,
           p_survey_catalog_id: surveyCatalogId,
           p_description: description,
-          p_execution_status: optionalText(form, 'execution_status') ?? 'scheduled',
+          p_execution_status: executionStatus,
           p_next_due_date: optionalText(form, 'next_due_date'),
           p_postponement_date: optionalText(form, 'postponement_date'),
           p_range_from_date: optionalText(form, 'range_from_date'),
           p_range_to_date: optionalText(form, 'range_to_date'),
           p_credit_periodical: creditPeriodical,
+          p_is_advance_survey: isAdvanceSurvey,
+          p_amended_anniversary_date: optionalText(form, 'amended_anniversary_date'),
+          p_advance_reason: optionalText(form, 'advance_reason'),
         })
         return redirect(
           safeReturnTo(optionalText(form, 'return_to'), `${routes.jobs.detail.href({ id })}?section=scope`),

@@ -917,7 +917,10 @@ create function api.job_report_survey_line_upsert(
   p_postponement_date date default null,
   p_range_from_date date default null,
   p_range_to_date date default null,
-  p_credit_periodical boolean default true
+  p_credit_periodical boolean default true,
+  p_is_advance_survey boolean default null,
+  p_amended_anniversary_date date default null,
+  p_advance_reason text default null
 )
 returns uuid
 language plpgsql
@@ -928,13 +931,16 @@ declare
   v_id uuid;
   v_job survey.job;
   v_sa fleet.survey_audit;
-  v_cat_name text;
+  v_cat core.survey_audit_catalog;
+  v_survey_audit_id uuid := p_survey_audit_id;
   v_catalog_id integer := p_survey_catalog_id;
   v_desc text := nullif(btrim(p_description), '');
   v_next_due date := p_next_due_date;
   v_postponed date := p_postponement_date;
   v_range_from date := p_range_from_date;
   v_range_to date := p_range_to_date;
+  v_is_advance boolean := p_is_advance_survey;
+  v_adv_reason text := nullif(btrim(p_advance_reason), '');
 begin
   if private.active_role() = 'int_coordinator' then
     perform private.assert_not_break_glass('survey.job.assign');
@@ -948,8 +954,43 @@ begin
   select * into v_job from survey.job where id = p_job_id;
   perform private.set_change_context('Update job survey scope line', v_job.org_id);
 
-  if p_survey_audit_id is not null then
-    select * into v_sa from fleet.survey_audit where id = p_survey_audit_id;
+  -- Auto-link or instantiate fleet.survey_audit when a periodical catalog item is added without survey_audit_id
+  if v_survey_audit_id is null and v_catalog_id is not null and v_job.ship_id is not null then
+    select * into v_cat from core.survey_audit_catalog where id = v_catalog_id;
+    if found and v_cat.is_periodical is true then
+      select * into v_sa
+        from fleet.survey_audit
+       where ship_id = v_job.ship_id
+         and survey_catalog_id = v_catalog_id
+         and is_active is true
+       order by next_due_date asc nulls last, created_at desc
+       limit 1;
+
+      if found then
+        v_survey_audit_id := v_sa.id;
+      else
+        insert into fleet.survey_audit (
+          ship_id, org_id, certificate_type_code, survey_catalog_id,
+          description, last_held_date, place_held,
+          next_due_date, range_from_date, range_to_date,
+          schedule_status, is_ordered, is_active,
+          created_by, updated_by
+        ) values (
+          v_job.ship_id, v_job.org_id, v_cat.certificate_type_code, v_cat.id,
+          left(coalesce(v_desc, v_cat.name), 120),
+          current_date,
+          left(coalesce(nullif(btrim(v_job.location), ''), 'TBD'), 50),
+          v_next_due, v_range_from, v_range_to,
+          'B', true, true,
+          private.uid(), private.uid()
+        ) returning * into v_sa;
+        v_survey_audit_id := v_sa.id;
+      end if;
+    end if;
+  end if;
+
+  if v_survey_audit_id is not null then
+    select * into v_sa from fleet.survey_audit where id = v_survey_audit_id;
     if not found then
       raise exception 'survey_audit_not_found' using errcode = 'P0002';
     end if;
@@ -959,7 +1000,7 @@ begin
     if p_survey_line_id is null and exists (
       select 1 from survey.survey_line
        where job_id = p_job_id
-         and survey_audit_id = p_survey_audit_id
+         and survey_audit_id = v_survey_audit_id
     ) then
       raise exception 'duplicate_periodical_survey_line' using errcode = '23505';
     end if;
@@ -971,25 +1012,35 @@ begin
     v_range_from := coalesce(v_range_from, v_sa.range_from_date);
     v_range_to := coalesce(v_range_to, v_sa.range_to_date);
   elsif v_catalog_id is not null and v_desc is null then
-    select name into v_cat_name from core.survey_audit_catalog where id = v_catalog_id;
-    v_desc := v_cat_name;
+    select * into v_cat from core.survey_audit_catalog where id = v_catalog_id;
+    v_desc := v_cat.name;
   end if;
+
+  -- Auto-flag advance periodical survey when added ahead of range_from_date (IMO HSSC / SOLAS I/14(h))
+  v_is_advance := coalesce(
+    v_is_advance,
+    (v_survey_audit_id is not null and v_range_from is not null and current_date < v_range_from)
+  );
 
   if p_survey_line_id is null then
     insert into survey.survey_line (
       job_id, survey_audit_id, survey_catalog_id, description, execution_status,
       next_due_date, postponement_date, range_from_date, range_to_date, credit_periodical,
+      is_advance_survey, amended_anniversary_date, advance_reason,
       created_by, updated_by
     ) values (
-      p_job_id, p_survey_audit_id, v_catalog_id, left(v_desc, 120),
+      p_job_id, v_survey_audit_id, v_catalog_id, left(v_desc, 120),
       coalesce(p_execution_status, 'scheduled')::core.survey_execution_status_enum,
       v_next_due, v_postponed, v_range_from, v_range_to,
-      coalesce(p_credit_periodical, p_survey_audit_id is not null),
+      coalesce(p_credit_periodical, v_survey_audit_id is not null),
+      coalesce(v_is_advance, false),
+      p_amended_anniversary_date,
+      left(v_adv_reason, 255),
       private.uid(), private.uid()
     ) returning id into v_id;
   else
     update survey.survey_line
-       set survey_audit_id = coalesce(p_survey_audit_id, survey_audit_id),
+       set survey_audit_id = coalesce(v_survey_audit_id, survey_audit_id),
            survey_catalog_id = coalesce(v_catalog_id, survey_catalog_id),
            description = coalesce(left(v_desc, 120), description),
            execution_status = coalesce(p_execution_status::core.survey_execution_status_enum, execution_status),
@@ -998,6 +1049,9 @@ begin
            range_from_date = v_range_from,
            range_to_date = v_range_to,
            credit_periodical = coalesce(p_credit_periodical, credit_periodical),
+           is_advance_survey = coalesce(p_is_advance_survey, is_advance_survey),
+           amended_anniversary_date = coalesce(p_amended_anniversary_date, amended_anniversary_date),
+           advance_reason = coalesce(left(v_adv_reason, 255), advance_reason),
            updated_by = private.uid()
      where id = p_survey_line_id
        and job_id = p_job_id
@@ -4228,8 +4282,8 @@ revoke all on function api.job_survey_line_initialize(uuid, text, uuid, text) fr
 grant execute on function api.job_survey_line_initialize(uuid, text, uuid, text) to
   int_surveyor, int_auditor, int_manager;
 
-revoke all on function api.job_report_survey_line_upsert(uuid, uuid, uuid, integer, text, text, date, date, date, date, boolean) from public;
-grant execute on function api.job_report_survey_line_upsert(uuid, uuid, uuid, integer, text, text, date, date, date, date, boolean) to
+revoke all on function api.job_report_survey_line_upsert(uuid, uuid, uuid, integer, text, text, date, date, date, date, boolean, boolean, date, text) from public;
+grant execute on function api.job_report_survey_line_upsert(uuid, uuid, uuid, integer, text, text, date, date, date, date, boolean, boolean, date, text) to
   int_surveyor, int_auditor, int_coordinator, int_manager;
 
 revoke all on function api.job_report_survey_line_remove(uuid) from public;

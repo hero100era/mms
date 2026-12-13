@@ -1655,6 +1655,9 @@ export interface SurveyLineRow {
   range_to_date: string | null
   initialized: boolean
   credit_periodical: boolean
+  is_advance_survey?: boolean
+  amended_anniversary_date?: string | null
+  advance_reason?: string | null
   created_at: string
   updated_at: string
   row_version: number

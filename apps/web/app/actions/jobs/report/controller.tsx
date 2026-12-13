@@ -234,6 +234,12 @@ export default createController(routes.jobReports, {
           p_range_from_date: optionalText(form, 'range_from_date'),
           p_range_to_date: optionalText(form, 'range_to_date'),
           p_credit_periodical: optionalText(form, 'credit_periodical') !== 'false',
+          p_is_advance_survey:
+            optionalText(form, 'is_advance_survey') !== null
+              ? optionalText(form, 'is_advance_survey') === 'true'
+              : null,
+          p_amended_anniversary_date: optionalText(form, 'amended_anniversary_date'),
+          p_advance_reason: optionalText(form, 'advance_reason'),
         })
         return redirect(safeReturnTo(optionalText(form, 'return_to'), `${routes.jobReports.detail.href({ reportId })}?tab=survey_lines`))
       } catch (error: unknown) {

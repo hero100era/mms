@@ -350,7 +350,10 @@ begin
         'postponement_date', sl.postponement_date,
         'range_from_date', sl.range_from_date,
         'range_to_date', sl.range_to_date,
-        'credit_periodical', sl.credit_periodical
+        'credit_periodical', sl.credit_periodical,
+        'is_advance_survey', sl.is_advance_survey,
+        'amended_anniversary_date', sl.amended_anniversary_date,
+        'advance_reason', sl.advance_reason
       ) order by sl.id)
       from survey.survey_line sl
       where sl.job_id = p_job_id
@@ -487,6 +490,9 @@ begin
         'rangeFromDate', sl.range_from_date,
         'rangeToDate', sl.range_to_date,
         'creditPeriodical', sl.credit_periodical,
+        'isAdvanceSurvey', sl.is_advance_survey,
+        'amendedAnniversaryDate', sl.amended_anniversary_date,
+        'advanceReason', sl.advance_reason,
         'onboardLockedAt', sl.onboard_locked_at
       ) order by sl.created_at, sl.id)
       from survey.survey_line sl
@@ -999,6 +1005,25 @@ begin
     ));
   end if;
 
+  -- 7f. Advance periodical survey amended anniversary date must be within [done_date, done_date + 3 months] (SOLAS I/14(h))
+  select count(*)::int into v_cnt
+    from survey.survey_line sl
+   where sl.job_id = v_job.id
+     and sl.execution_status = 'completed'
+     and sl.credit_periodical is true
+     and sl.amended_anniversary_date is not null
+     and (
+       sl.amended_anniversary_date < coalesce(v_report.last_attendance_date, current_date)
+       or sl.amended_anniversary_date > (coalesce(v_report.last_attendance_date, current_date) + interval '3 months')::date
+     );
+  if v_cnt > 0 then
+    v_issues := v_issues || jsonb_build_array(jsonb_build_object(
+      'code', 'advance_anniversary_out_of_range',
+      'count', v_cnt,
+      'message', format('%s advance periodical survey line(s) have an amended anniversary date outside the SOLAS I/14(h) 3-month limit after completion.', v_cnt)
+    ));
+  end if;
+
   return v_issues;
 end;
 $$;
@@ -1083,6 +1108,13 @@ declare
   v_done_date date;
   v_place text;
   v_sl record;
+  v_sa fleet.survey_audit;
+  v_cat core.survey_audit_catalog;
+  v_completed_advance boolean;
+  v_anchor_date date;
+  v_calc_next_due date;
+  v_calc_range_from date;
+  v_calc_range_to date;
   v_fl record;
   v_cl record;
   v_new_fc_id uuid;
@@ -1108,7 +1140,7 @@ begin
 
   v_place := left(coalesce(nullif(btrim(v_job.location), ''), 'At Sea'), 50);
 
-  -- 1. Survey lines -> fleet.survey_audit
+  -- 1. Survey lines -> fleet.survey_audit (HSSC Res. A.1207(34) / SOLAS I/14(h) / IACS UR Z7)
   for v_sl in
     select sl.*
       from survey.survey_line sl
@@ -1116,13 +1148,58 @@ begin
        and sl.survey_audit_id is not null
      order by sl.created_at, sl.id
   loop
+    select * into v_sa from fleet.survey_audit where id = v_sl.survey_audit_id;
+    v_cat := null;
+    if coalesce(v_sl.survey_catalog_id, v_sa.survey_catalog_id) is not null then
+      select * into v_cat
+        from core.survey_audit_catalog
+       where id = coalesce(v_sl.survey_catalog_id, v_sa.survey_catalog_id);
+    end if;
+
     if v_sl.execution_status = 'completed' and v_sl.credit_periodical is true then
+      v_completed_advance :=
+        coalesce(v_sl.is_advance_survey, false)
+        or (v_sa.range_from_date is not null and v_done_date < v_sa.range_from_date);
+
+      -- Preserve explicit surveyor override if next_due_date was changed from the prior schedule;
+      -- otherwise compute HSSC next due / window dates automatically.
+      if v_sl.next_due_date is not null and v_sl.next_due_date is distinct from v_sa.next_due_date then
+        v_calc_next_due := v_sl.next_due_date;
+        v_calc_range_from := coalesce(v_sl.range_from_date, v_sa.range_from_date);
+        v_calc_range_to := coalesce(v_sl.range_to_date, v_sa.range_to_date);
+      elsif v_cat.id is not null and v_cat.default_interval is not null then
+        if v_completed_advance then
+          if v_cat.survey_audit_type_code = 'R' then
+            -- SOLAS I/14(b)/(d): Renewal completed >3 months early resets 5-year cycle to completion date
+            v_anchor_date := v_done_date;
+          else
+            -- SOLAS I/14(h): Annual/Intermediate/Periodical completed before window amends anniversary date
+            v_anchor_date := coalesce(v_sl.amended_anniversary_date, v_done_date);
+          end if;
+        else
+          v_anchor_date := coalesce(v_sa.next_due_date, v_done_date);
+        end if;
+        v_calc_next_due := (v_anchor_date + v_cat.default_interval)::date;
+        v_calc_range_from := case
+          when v_cat.window_before is not null then (v_calc_next_due - v_cat.window_before)::date
+          else coalesce(v_sl.range_from_date, v_sa.range_from_date)
+        end;
+        v_calc_range_to := case
+          when v_cat.window_after is not null then (v_calc_next_due + v_cat.window_after)::date
+          else coalesce(v_sl.range_to_date, v_sa.range_to_date)
+        end;
+      else
+        v_calc_next_due := coalesce(v_sl.next_due_date, v_sa.next_due_date);
+        v_calc_range_from := coalesce(v_sl.range_from_date, v_sa.range_from_date);
+        v_calc_range_to := coalesce(v_sl.range_to_date, v_sa.range_to_date);
+      end if;
+
       update fleet.survey_audit
          set last_held_date = v_done_date,
              place_held = v_place,
-             next_due_date = coalesce(v_sl.next_due_date, next_due_date),
-             range_from_date = coalesce(v_sl.range_from_date, range_from_date),
-             range_to_date = coalesce(v_sl.range_to_date, range_to_date),
+             next_due_date = v_calc_next_due,
+             range_from_date = v_calc_range_from,
+             range_to_date = v_calc_range_to,
              schedule_status = 'D',
              is_ordered = false,
              updated_by = private.uid()
@@ -1130,8 +1207,41 @@ begin
       v_posted_surveys := v_posted_surveys + 1;
       perform private.emit_event(
         'fleet.survey_audit.credited', 'success', 'survey_audit', v_sl.survey_audit_id, v_unit_id,
-        format('Credited by released report rev %s', v_report.revision_no),
-        jsonb_build_object('job_id', v_job.id, 'job_report_id', p_job_report_id, 'done_date', v_done_date)
+        format(
+          '%s by released report rev %s',
+          case when v_completed_advance then 'Credited in advance' else 'Credited' end,
+          v_report.revision_no
+        ),
+        jsonb_build_object(
+          'job_id', v_job.id,
+          'job_report_id', p_job_report_id,
+          'done_date', v_done_date,
+          'advance_survey', v_completed_advance,
+          'amended_anniversary_date', v_sl.amended_anniversary_date,
+          'advance_reason', v_sl.advance_reason,
+          'next_due_date', v_calc_next_due
+        )
+      );
+    elsif v_sl.execution_status = 'partial' then
+      -- Advance / split-attendance commencement: record partial progress without advancing cycle due date
+      update fleet.survey_audit
+         set last_held_date = v_done_date,
+             place_held = v_place,
+             schedule_status = 'P',
+             updated_by = private.uid()
+       where id = v_sl.survey_audit_id;
+      v_posted_surveys := v_posted_surveys + 1;
+      perform private.emit_event(
+        'fleet.survey_audit.credited', 'success', 'survey_audit', v_sl.survey_audit_id, v_unit_id,
+        format('Partially held (commenced) by released report rev %s', v_report.revision_no),
+        jsonb_build_object(
+          'job_id', v_job.id,
+          'job_report_id', p_job_report_id,
+          'done_date', v_done_date,
+          'partial', true,
+          'advance_survey', coalesce(v_sl.is_advance_survey, false),
+          'advance_reason', v_sl.advance_reason
+        )
       );
     elsif v_sl.execution_status = 'postponed' and v_sl.postponement_date is not null then
       update fleet.survey_audit
