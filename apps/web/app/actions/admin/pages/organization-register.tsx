@@ -2,10 +2,9 @@ import type { Handle } from 'remix/component'
 import { css } from 'remix/component'
 import type { OrgUnitRow } from '@mms/pgrst-client'
 
-import { Document } from '../../document.tsx'
+import { AdminShell } from '../components/admin-shell.tsx'
 import {
   alertBannerStyle,
-  breadcrumbNavStyle,
   fieldGroupStyle,
   fieldLabelStyle,
   heroHeaderStyle,
@@ -13,7 +12,6 @@ import {
   heroTitleStyle,
   hintTextStyle,
   inputFieldStyle,
-  pageShellStyle,
   panelCardStyle,
   primaryLinkButtonStyle,
   secondaryLinkButtonStyle,
@@ -28,6 +26,7 @@ export type OrganizationRegisterValues = {
 }
 
 export type OrganizationRegisterProps = {
+  role?: string
   officeUnits: OrgUnitRow[]
   csrf: string
   error?: string
@@ -125,15 +124,12 @@ export function OrganizationRegisterPage(handle: Handle<OrganizationRegisterProp
     let selectedOfficeId = values?.responsible_office_unit_id ?? ''
 
     return (
-      <Document title="Register Company | MMS">
-        <main mix={pageShellStyle}>
-          <nav aria-label="Breadcrumb" mix={breadcrumbNavStyle}>
-            <a href={routes.session.home.href()}>Home</a>
-            <span aria-hidden="true">/</span>
-            <a href={routes.admin.organizations.index.href()}>Companies &amp; Responsible Offices</a>
-            <span aria-hidden="true">/</span>
-            <span aria-current="page">Register Company</span>
-          </nav>
+      <AdminShell
+        title="Register Company | MMS"
+        role={handle.props.role ?? 'int_coordinator'}
+        activeKey="organizations"
+        breadcrumbs={[{ label: 'Companies', href: routes.admin.organizations.index.href() }, { label: 'Register Company' }]}
+      >
 
           <header mix={heroHeaderStyle}>
             <div>
@@ -278,8 +274,7 @@ export function OrganizationRegisterPage(handle: Handle<OrganizationRegisterProp
               </div>
             </form>
           </section>
-        </main>
-      </Document>
+        </AdminShell>
     )
   }
 }

@@ -22,6 +22,8 @@ export interface BreakdownTreeNode {
   nodeKindLabel: string
   spaceType: string | null
   spaceTypeLabel: string | null
+  equipmentType?: string | null
+  equipmentTypeLabel?: string | null
   code: string
   instanceNo: number | null
   name: string

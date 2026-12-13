@@ -2,11 +2,10 @@ import type { Handle } from 'remix/component'
 import { css } from 'remix/component'
 import type { OrgUnitHierarchyRow } from '@mms/pgrst-client'
 
-import { Document } from '../../document.tsx'
+import { AdminShell } from '../components/admin-shell.tsx'
 import {
   alertBannerStyle,
   badgeToneStyles,
-  breadcrumbNavStyle,
   compactDangerButtonStyle,
   compactSecondaryButtonStyle,
   countPillStyle,
@@ -16,7 +15,6 @@ import {
   heroSubtitleStyle,
   heroTitleStyle,
   monoTextStyle,
-  pageShellStyle,
   panelCardStyle,
   primaryLinkButtonStyle,
   sectionHeaderRowStyle,
@@ -89,15 +87,12 @@ export function OrgUnitsPage(handle: Handle<OrgUnitsPageProps>) {
     let activeUnits = units.filter((u) => u.active)
 
     return (
-      <Document title="Organization Units | MMS">
-        <main mix={pageShellStyle}>
-          <nav aria-label="Breadcrumb" mix={breadcrumbNavStyle}>
-            <a href={routes.session.home.href()}>Home</a>
-            <span aria-hidden="true">/</span>
-            <a href={routes.orgChart.index.href()}>Org Chart</a>
-            <span aria-hidden="true">/</span>
-            <span aria-current="page">Organization Units</span>
-          </nav>
+      <AdminShell
+        title="Organization Units | MMS"
+        role={role}
+        activeKey="org-units"
+        breadcrumbs={[{ label: 'Organization Units' }]}
+      >
 
           <header mix={heroHeaderStyle}>
             <div>
@@ -322,8 +317,7 @@ export function OrgUnitsPage(handle: Handle<OrgUnitsPageProps>) {
               </section>
             </>
           ) : null}
-        </main>
-      </Document>
+        </AdminShell>
     )
   }
 }

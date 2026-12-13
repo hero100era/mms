@@ -7,15 +7,13 @@ import type {
   OrgUnitRow,
 } from '@mms/pgrst-client'
 
-import { Document } from '../../document.tsx'
+import { AdminShell } from '../components/admin-shell.tsx'
 import {
   alertBannerStyle,
   badgeToneStyles,
-  breadcrumbNavStyle,
   heroHeaderStyle,
   heroSubtitleStyle,
   heroTitleStyle,
-  pageShellStyle,
   panelCardStyle,
   secondaryLinkButtonStyle,
   sectionHeaderRowStyle,
@@ -27,6 +25,7 @@ import { ResponsibleOfficeEditor } from '../../public/responsible-office-editor.
 import { CompanyWorkspaceSections } from '../../public/company-workspace.tsx'
 
 export type OrganizationDetailProps = {
+  role?: string
   csrf: string
   organization: OrganizationRow
   officeUnits: OrgUnitRow[]
@@ -55,15 +54,12 @@ export function OrganizationDetailPage(handle: Handle<OrganizationDetailProps>) 
     } = handle.props
 
     return (
-      <Document title={`${organization.name} | Company Directory | MMS`}>
-        <main mix={pageShellStyle}>
-          <nav aria-label="Breadcrumb" mix={breadcrumbNavStyle}>
-            <a href={routes.session.home.href()}>Home</a>
-            <span aria-hidden="true">/</span>
-            <a href={routes.admin.organizations.index.href()}>Companies &amp; Responsible Offices</a>
-            <span aria-hidden="true">/</span>
-            <span aria-current="page">{organization.name}</span>
-          </nav>
+      <AdminShell
+        title={`${organization.name} | Company Directory | MMS`}
+        role={handle.props.role ?? 'int_coordinator'}
+        activeKey="organizations"
+        breadcrumbs={[{ label: 'Companies', href: routes.admin.organizations.index.href() }, { label: organization.name }]}
+      >
 
           <header mix={heroHeaderStyle}>
             <div>
@@ -135,8 +131,7 @@ export function OrganizationDetailPage(handle: Handle<OrganizationDetailProps>) 
               transferAdmin: routes.admin.organizations.transferAdmin.href({ id: organization.id }),
             }}
           />
-        </main>
-      </Document>
+        </AdminShell>
     )
   }
 }

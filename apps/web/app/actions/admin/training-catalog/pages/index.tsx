@@ -10,21 +10,19 @@ import type {
   TrainingPathPreviewResult,
 } from '@mms/pgrst-client'
 
-import { Document } from '../../../document.tsx'
+import { AdminShell } from '../../components/admin-shell.tsx'
 import { TrainingWorkflowNav } from '../../../../components/training-workflow-nav.tsx'
 import { routes } from '../../../../routes.ts'
 import {
   actionGroupStyle,
   alertBannerStyle,
   badgeToneStyles,
-  breadcrumbNavStyle,
   countPillStyle,
   dataTableStyle,
   heroHeaderStyle,
   heroSubtitleStyle,
   heroTitleStyle,
   mutedNoteStyle,
-  pageShellStyle,
   panelCardStyle,
   primaryLinkButtonStyle,
   secondaryLinkButtonStyle,
@@ -222,13 +220,12 @@ export function TrainingCatalogPage(handle: Handle<TrainingCatalogPageProps>) {
     let editingModule = editModuleCode ? modules.find((m) => m.code === editModuleCode) : undefined
 
     return (
-      <Document title="RO Code Appendix 2 Curriculum & Mandatory Courses">
-        <div mix={pageShellStyle}>
-          <nav aria-label="Breadcrumb" mix={breadcrumbNavStyle}>
-            <a href={routes.session.home.href()}>Home</a> /{' '}
-            <a href={routes.training.index.href()}>Training &amp; Qualifications</a> /{' '}
-            <span>RO Code Curriculum</span>
-          </nav>
+      <AdminShell
+        title="RO Code Appendix 2 Curriculum & Mandatory Courses | MMS"
+        role={role}
+        activeKey="training-catalog"
+        breadcrumbs={[{ label: 'Training Catalog' }]}
+      >
 
           <header mix={heroHeaderStyle}>
             <h1 mix={heroTitleStyle}>RO Code Appendix 2 Curriculum &amp; Mandatory Courses</h1>
@@ -894,8 +891,7 @@ export function TrainingCatalogPage(handle: Handle<TrainingCatalogPageProps>) {
               </section>
             </>
           ) : null}
-        </div>
-      </Document>
+        </AdminShell>
     )
   }
 }

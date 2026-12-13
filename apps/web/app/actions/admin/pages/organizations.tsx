@@ -1,12 +1,11 @@
 import type { Handle } from 'remix/component'
 import type { OrganizationRow, OrgUnitRow } from '@mms/pgrst-client'
 
-import { Document } from '../../document.tsx'
+import { AdminShell } from '../components/admin-shell.tsx'
 import {
   actionGroupStyle,
   alertBannerStyle,
   badgeToneStyles,
-  breadcrumbNavStyle,
   compactActionLinkStyle,
   countPillStyle,
   dataTableStyle,
@@ -14,7 +13,6 @@ import {
   heroSubtitleStyle,
   heroTitleStyle,
   mutedNoteStyle,
-  pageShellStyle,
   panelCardStyle,
   primaryLinkButtonStyle,
   sectionHeaderRowStyle,
@@ -32,6 +30,7 @@ import { routes } from '../../../routes.ts'
 import { ResponsibleOfficeEditor } from '../../public/responsible-office-editor.tsx'
 
 export type OrganizationsProps = {
+  role?: string
   organizations: OrganizationRow[]
   officeUnits: OrgUnitRow[]
   csrf: string
@@ -44,13 +43,12 @@ export function OrganizationsPage(handle: Handle<OrganizationsProps>) {
     let { organizations, officeUnits, csrf, message, error } = handle.props
 
     return (
-      <Document title="Company Responsible Offices | MMS">
-        <main mix={pageShellStyle}>
-          <nav aria-label="Breadcrumb" mix={breadcrumbNavStyle}>
-            <a href={routes.session.home.href()}>Home</a>
-            <span aria-hidden="true">/</span>
-            <span aria-current="page">Company Responsible Offices</span>
-          </nav>
+      <AdminShell
+        title="Company Responsible Offices | MMS"
+        role={handle.props.role ?? 'int_coordinator'}
+        activeKey="organizations"
+        breadcrumbs={[{ label: 'Companies' }]}
+      >
 
           <header mix={heroHeaderStyle}>
             <div>
@@ -160,8 +158,7 @@ export function OrganizationsPage(handle: Handle<OrganizationsProps>) {
               </table>
             </div>
           </section>
-        </main>
-      </Document>
+        </AdminShell>
     )
   }
 }

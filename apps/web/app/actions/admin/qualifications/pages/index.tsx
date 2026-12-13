@@ -12,7 +12,7 @@ import type {
   UserDirectoryRow,
 } from '@mms/pgrst-client'
 
-import { Document } from '../../../document.tsx'
+import { AdminShell } from '../../components/admin-shell.tsx'
 import { QualificationMatrixGrid } from '../components/matrix-grid.tsx'
 import { TrainingWorkflowNav } from '../../../../components/training-workflow-nav.tsx'
 import { routes } from '../../../../routes.ts'
@@ -20,14 +20,12 @@ import {
   actionGroupStyle,
   alertBannerStyle,
   badgeToneStyles,
-  breadcrumbNavStyle,
   countPillStyle,
   dataTableStyle,
   heroHeaderStyle,
   heroSubtitleStyle,
   heroTitleStyle,
   mutedNoteStyle,
-  pageShellStyle,
   panelCardStyle,
   primaryLinkButtonStyle,
   secondaryLinkButtonStyle,
@@ -124,13 +122,12 @@ export function AdminQualificationsPage(handle: Handle<AdminQualificationsPagePr
     )
 
     return (
-      <Document title="Staff Qualifications Administration | MMS">
-        <main mix={pageShellStyle}>
-          <nav aria-label="Breadcrumb" mix={breadcrumbNavStyle}>
-            <a href={routes.session.home.href()}>Home</a>
-            <span aria-hidden="true">/</span>
-            <span aria-current="page">Qualifications Administration</span>
-          </nav>
+      <AdminShell
+        title="Staff Qualifications Administration | MMS"
+        role={role}
+        activeKey="qualifications"
+        breadcrumbs={[{ label: 'Qualifications Administration' }]}
+      >
 
           <header mix={heroHeaderStyle}>
             <div>
@@ -525,7 +522,7 @@ export function AdminQualificationsPage(handle: Handle<AdminQualificationsPagePr
                 />
 
                 {staffMatrix.staff.id !== userId ? (
-                  <div style={{ marginTop: '1rem' }}>
+                  <div mix={mt1Style}>
                     <div mix={formGridStyle}>
                       <div>
                         <label mix={labelStyle} htmlFor="matrix-basis-type">Authorization Basis</label>
@@ -573,14 +570,14 @@ export function AdminQualificationsPage(handle: Handle<AdminQualificationsPagePr
             )}
 
             {role === 'int_compliance' ? (
-              <details style={{ marginTop: '1.25rem' }}>
-                <summary style={{ cursor: 'pointer', fontWeight: 600, fontSize: '0.88rem' }}>
+              <details mix={mt125Style}>
+                <summary mix={disclosureSummaryStyle}>
                   + Add Extensible Matrix Row (Compliance)
                 </summary>
                 <form
                   method="post"
                   action={routes.admin.qualifications.upsertMatrixRow.href()}
-                  style={{ marginTop: '0.75rem' }}
+                  mix={mt075Style}
                 >
                   <input type="hidden" name="_csrf" value={csrf} />
                   <div mix={formGridStyle}>
@@ -671,7 +668,7 @@ export function AdminQualificationsPage(handle: Handle<AdminQualificationsPagePr
                   <input id="prof-reason" name="reason" type="text" required placeholder="e.g. Onboarding RO Code entry verification" mix={inputStyle} />
                 </div>
               </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', marginBottom: '0.85rem', fontSize: '0.85rem' }}>
+              <div mix={metaWrapRowStyle}>
                 <label><input type="checkbox" name="verify_entry" value="true" /> Entry Requirements Verified</label>
                 <label><input type="checkbox" name="english_proficiency_verified" value="true" /> English Proficiency Verified (IACS PR 7 §3)</label>
                 <label><input type="checkbox" name="is_authorized_trainer" value="true" /> Authorized Trainer (T-Exam)</label>
@@ -691,7 +688,7 @@ export function AdminQualificationsPage(handle: Handle<AdminQualificationsPagePr
             <p mix={mutedNoteStyle}>
               Assign mandatory refresher or regulatory update courses (with 3-month grace period), or run the automated compliance sweep to suspend overdue qualifications.
             </p>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'center', marginBottom: '1rem' }}>
+            <div mix={toolbarWrapRowStyle}>
               {(role === 'int_training' || role === 'int_compliance') ? (
                 <form method="post" action={routes.admin.qualifications.complianceSweep.href()}>
                   <input type="hidden" name="_csrf" value={csrf} />
@@ -753,7 +750,7 @@ export function AdminQualificationsPage(handle: Handle<AdminQualificationsPagePr
               <p mix={mutedNoteStyle}>
                 HO Training and Compliance can suspend affected qualifications immediately upon identifying an unqualified survey or audit finding, enroll mandatory remedial courses, and gate reinstatement until all conditions are verified (Compliance holds require Compliance sign-off).
               </p>
-              <form method="post" action={routes.admin.qualifications.remedialOpen.href()} style={{ marginBottom: '1.25rem' }}>
+              <form method="post" action={routes.admin.qualifications.remedialOpen.href()} mix={mb125Style}>
                 <input type="hidden" name="_csrf" value={csrf} />
                 <div mix={formGridStyle}>
                   <div>
@@ -851,8 +848,27 @@ export function AdminQualificationsPage(handle: Handle<AdminQualificationsPagePr
             </section>
           ) : null}
 
-        </main>
-      </Document>
+        </AdminShell>
     )
   }
 }
+
+const mt1Style = css({ marginTop: '1rem' })
+const mt125Style = css({ marginTop: '1.25rem' })
+const mt075Style = css({ marginTop: '0.75rem' })
+const mb125Style = css({ marginBottom: '1.25rem' })
+const disclosureSummaryStyle = css({ cursor: 'pointer', fontWeight: 600, fontSize: '0.88rem' })
+const metaWrapRowStyle = css({
+  display: 'flex',
+  flexWrap: 'wrap',
+  gap: '1rem',
+  marginBottom: '0.85rem',
+  fontSize: '0.85rem',
+})
+const toolbarWrapRowStyle = css({
+  display: 'flex',
+  flexWrap: 'wrap',
+  gap: '0.75rem',
+  alignItems: 'center',
+  marginBottom: '1rem',
+})

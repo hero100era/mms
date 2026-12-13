@@ -94,6 +94,7 @@ export const routes = route({
 
   // Organisation and role administration (I-06, H-08, H-13).
   admin: {
+    index: get('/admin'),
     positions: get('/admin/positions'),
     positionSet: post('/admin/positions/set'),
     assignments: get('/admin/assignments'),

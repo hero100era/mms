@@ -156,6 +156,58 @@ begin
 end;
 $$;
 
+-- F20: Checklist attestation guard — only lead or attending non-monitor participants may record results, measurements, or evidence.
+create function private.assert_checklist_editable(p_job_id uuid)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_job survey.job;
+  v_report survey.job_report;
+  v_uid uuid := private.uid();
+  v_is_participant boolean := false;
+begin
+  select * into v_job from survey.job where id = p_job_id;
+  if not found then
+    raise exception 'job_not_found' using errcode = 'P0002';
+  end if;
+
+  if v_job.job_type = 'manual_support' then
+    raise exception 'report_not_applicable_for_manual_support' using errcode = '22023';
+  end if;
+
+  select * into v_report
+    from survey.job_report
+   where job_id = p_job_id
+     and status in ('draft', 'countersign_pending', 'under_review', 'approved')
+   limit 1;
+
+  if not found then
+    raise exception 'report_not_editable: no open draft report revision' using errcode = '22023';
+  end if;
+
+  if v_report.status <> 'draft' then
+    raise exception 'report_not_editable: report is frozen in status %', v_report.status using errcode = '22023';
+  end if;
+
+  select exists (
+    select 1 from survey.job_participant jp
+     where jp.job_id = p_job_id
+       and jp.user_id = v_uid
+       and jp.is_monitor is false
+  ) into v_is_participant;
+
+  if v_uid <> coalesce(v_job.lead_user_id, '00000000-0000-0000-0000-000000000000'::uuid)
+     and not v_is_participant then
+    raise exception 'insufficient_privilege: only attending lead or non-monitor participant may record checklist results'
+      using errcode = '42501';
+  end if;
+
+  return v_report.id;
+end;
+$$;
 
 create function private.assert_job_scope_editable(p_job_id uuid)
 returns uuid
@@ -258,9 +310,14 @@ begin
         'section_code', ce.section_code,
         'item_code', ce.item_code,
         'item_content', ce.item_content,
+        'reg_reference', ce.reg_reference,
+        'is_mandatory', ce.is_mandatory,
+        'completion_stage', ce.completion_stage,
         'is_applicable', ce.is_applicable,
+        'applicable_reason', ce.applicable_reason,
         'ship_breakdown_node_id', ce.ship_breakdown_node_id,
         'result', ce.result,
+        'result_outcome', ce.result_outcome,
         'remark', ce.remark,
         'not_applicable_reason', ce.not_applicable_reason,
         'finding_line_id', ce.finding_line_id,
@@ -268,6 +325,8 @@ begin
         'particulars', coalesce((
           select jsonb_agg(jsonb_build_object(
             'attr_key', cep.attr_key,
+            'attr_title', cep.attr_title,
+            'unit', cep.unit,
             'attr_result', cep.attr_result,
             'ship_breakdown_node_id', cep.ship_breakdown_node_id
           ) order by cep.sort_order, cep.id)
@@ -699,7 +758,7 @@ begin
   end loop;
 
   -- 7. ADR-0040: Checklist completeness gates (data-driven via core.checklist_result)
-  -- 7a. Mandatory applicable before_approval entries still unexamined ('N' or 'PI' or null) on non-partial survey lines
+  -- 7a. Mandatory applicable before_approval entries still unexamined on COMPLETED survey lines (F16: postponed/partial exempt)
   select count(*)::int into v_cnt
     from survey.checklist_entry ce
     join survey.survey_line sl on sl.id = ce.survey_line_id
@@ -708,7 +767,7 @@ begin
      and ce.is_applicable is true
      and ce.is_mandatory is true
      and ce.completion_stage = 'before_approval'
-     and coalesce(sl.execution_status::text, 'completed') <> 'partial'
+     and coalesce(sl.execution_status::text, 'completed') = 'completed'
      and (ce.result is null or cr.outcome = 'not_examined');
   if v_cnt > 0 then
     v_issues := v_issues || jsonb_build_array(jsonb_build_object(
@@ -718,28 +777,76 @@ begin
     ));
   end if;
 
-  -- 7b. Entries whose result requires a remark or N/A reason
+  -- 7a-partial. Partial (part-held) survey lines with an initialized checklist must examine at least 1 applicable item (F16)
+  select count(*)::int into v_cnt
+    from survey.survey_line sl
+   where sl.job_id = v_job.id
+     and sl.execution_status = 'partial'
+     and exists (
+       select 1 from survey.checklist_entry ce
+        where ce.survey_line_id = sl.id
+          and ce.is_applicable is true
+     )
+     and not exists (
+       select 1
+         from survey.checklist_entry ce
+         join core.checklist_result cr on cr.code = ce.result
+        where ce.survey_line_id = sl.id
+          and ce.is_applicable is true
+          and cr.outcome <> 'not_examined'
+     );
+  if v_cnt > 0 then
+    v_issues := v_issues || jsonb_build_array(jsonb_build_object(
+      'code', 'checklist_partial_none_examined',
+      'count', v_cnt,
+      'message', format('%s partial survey line(s) have no examined checklist items.', v_cnt)
+    ));
+  end if;
+
+  -- 7b. Split remark vs N/A justification gates (F17) on non-postponed lines
   select count(*)::int into v_cnt
     from survey.checklist_entry ce
+    join survey.survey_line sl on sl.id = ce.survey_line_id
     join core.checklist_result cr on cr.code = ce.result
    where ce.job_id = v_job.id
+     and coalesce(sl.execution_status::text, 'completed') <> 'postponed'
      and ce.is_applicable is true
      and cr.requires_remark is true
-     and nullif(btrim(coalesce(ce.remark, '')), '') is null
+     and cr.outcome = 'not_applicable'
      and nullif(btrim(coalesce(ce.not_applicable_reason, '')), '') is null;
+  if v_cnt > 0 then
+    v_issues := v_issues || jsonb_build_array(jsonb_build_object(
+      'code', 'checklist_na_reason_required',
+      'count', v_cnt,
+      'message', format('%s not-applicable checklist item(s) require an N/A justification.', v_cnt)
+    ));
+  end if;
+
+  select count(*)::int into v_cnt
+    from survey.checklist_entry ce
+    join survey.survey_line sl on sl.id = ce.survey_line_id
+    join core.checklist_result cr on cr.code = ce.result
+   where ce.job_id = v_job.id
+     and coalesce(sl.execution_status::text, 'completed') <> 'postponed'
+     and ce.is_applicable is true
+     and cr.requires_remark is true
+     and cr.outcome <> 'not_applicable'
+     and nullif(btrim(coalesce(ce.remark, '')), '') is null;
   if v_cnt > 0 then
     v_issues := v_issues || jsonb_build_array(jsonb_build_object(
       'code', 'checklist_remark_required',
       'count', v_cnt,
-      'message', format('%s checklist item(s) require a remark or N/A justification.', v_cnt)
+      'message', format('%s checklist item(s) require a remark.', v_cnt)
     ));
   end if;
 
   -- 7c. Deficient entries requiring a linked finding/condition
   select count(*)::int into v_cnt
     from survey.checklist_entry ce
+    join survey.survey_line sl on sl.id = ce.survey_line_id
     join core.checklist_result cr on cr.code = ce.result
    where ce.job_id = v_job.id
+     and coalesce(sl.execution_status::text, 'completed') <> 'postponed'
      and ce.is_applicable is true
      and cr.requires_finding is true
      and ce.finding_line_id is null;
@@ -755,8 +862,10 @@ begin
   select count(*)::int into v_cnt
     from survey.checklist_entry_particular cep
     join survey.checklist_entry ce on ce.id = cep.checklist_entry_id
+    join survey.survey_line sl on sl.id = ce.survey_line_id
     join core.checklist_result cr on cr.code = ce.result
    where ce.job_id = v_job.id
+     and coalesce(sl.execution_status::text, 'completed') <> 'postponed'
      and ce.is_applicable is true
      and cr.outcome not in ('not_examined', 'not_applicable')
      and cep.is_required is true
@@ -766,6 +875,63 @@ begin
       'code', 'checklist_particular_required',
       'count', v_cnt,
       'message', format('%s required checklist measurement/particular field(s) are empty.', v_cnt)
+    ));
+  end if;
+
+  -- 7d-range. Out-of-range numeric particulars require an explanatory remark or linked finding (F18)
+  select count(*)::int into v_cnt
+    from survey.checklist_entry_particular cep
+    join survey.checklist_entry ce on ce.id = cep.checklist_entry_id
+    join survey.survey_line sl on sl.id = ce.survey_line_id
+    join core.checklist_result cr on cr.code = ce.result
+   where ce.job_id = v_job.id
+     and coalesce(sl.execution_status::text, 'completed') <> 'postponed'
+     and ce.is_applicable is true
+     and cr.outcome not in ('not_examined', 'not_applicable')
+     and cep.data_type in ('integer', 'decimal')
+     and nullif(btrim(coalesce(cep.attr_result, '')), '') is not null
+     and btrim(cep.attr_result) ~ '^-?[0-9]+(\.[0-9]+)?$'
+     and (
+       (cep.min_value is not null and btrim(cep.attr_result)::numeric < cep.min_value)
+       or (cep.max_value is not null and btrim(cep.attr_result)::numeric > cep.max_value)
+     )
+     and nullif(btrim(coalesce(ce.remark, '')), '') is null
+     and ce.finding_line_id is null;
+  if v_cnt > 0 then
+    v_issues := v_issues || jsonb_build_array(jsonb_build_object(
+      'code', 'checklist_particular_out_of_range_remark_required',
+      'count', v_cnt,
+      'message', format('%s out-of-range checklist measurement(s) require a remark or linked finding.', v_cnt)
+    ));
+  end if;
+
+  -- 7e. Completed periodical survey lines that have an active published checklist template but no initialized checklist entries
+  select count(*)::int into v_cnt
+    from survey.survey_line sl
+   where sl.job_id = v_job.id
+     and sl.execution_status = 'completed'
+     and sl.credit_periodical is true
+     and sl.survey_catalog_id is not null
+     and exists (
+       select 1
+         from core.report_template rt
+         join core.checklist_template_version v
+           on v.report_template_code = rt.code
+          and v.status = 'published'
+          and (v.effective_from is null or v.effective_from <= current_date)
+        where rt.survey_catalog_id = sl.survey_catalog_id
+          and rt.is_active is true
+     )
+     and not exists (
+       select 1
+         from survey.checklist_entry ce
+        where ce.survey_line_id = sl.id
+     );
+  if v_cnt > 0 then
+    v_issues := v_issues || jsonb_build_array(jsonb_build_object(
+      'code', 'checklist_not_initialized',
+      'count', v_cnt,
+      'message', format('%s completed periodical survey line(s) have a published checklist template but no initialized checklist.', v_cnt)
     ));
   end if;
 
@@ -1103,6 +1269,7 @@ revoke all on function private.job_review_append_only() from public;
 revoke all on function private.job_report_event_append_only() from public;
 revoke all on function private.resolve_report_workflow_type(uuid) from public;
 revoke all on function private.assert_report_editable(uuid) from public;
+revoke all on function private.assert_checklist_editable(uuid) from public;
 revoke all on function private.assert_job_scope_editable(uuid) from public;
 revoke all on function private.report_content_hash(uuid) from public;
 revoke all on function private.report_build_snapshot(uuid, uuid) from public;
@@ -1181,6 +1348,12 @@ begin
       raise exception 'checklist_template_version_immutable: cannot modify % on % version', tg_table_name, v_status
         using errcode = '42501';
     end if;
+    if v_status = 'draft' and private.uid() is not null then
+      update core.checklist_template_version
+         set updated_by = private.uid(),
+             updated_at = now()
+       where id = v_ver_id;
+    end if;
   end loop;
 
   if tg_op = 'DELETE' then
@@ -1234,17 +1407,17 @@ begin
         v_cond_pass := coalesce(p_eff_flag, '') <> all (v_vals);
       end if;
     when 'gt_gte' then
-      v_cond_pass := p_gross_tonnage is not null and p_gross_tonnage >= p_condition_value::numeric;
+      v_cond_pass := p_gross_tonnage is null or p_gross_tonnage >= p_condition_value::numeric;
     when 'gt_lt' then
-      v_cond_pass := p_gross_tonnage is not null and p_gross_tonnage < p_condition_value::numeric;
+      v_cond_pass := p_gross_tonnage is null or p_gross_tonnage < p_condition_value::numeric;
     when 'length_gte' then
-      v_cond_pass := p_eff_len is not null and p_eff_len >= p_condition_value::numeric;
+      v_cond_pass := p_eff_len is null or p_eff_len >= p_condition_value::numeric;
     when 'length_lt' then
-      v_cond_pass := p_eff_len is not null and p_eff_len < p_condition_value::numeric;
+      v_cond_pass := p_eff_len is null or p_eff_len < p_condition_value::numeric;
     when 'keel_laid_on_or_after' then
-      v_cond_pass := p_keel_laid_date is not null and p_keel_laid_date >= p_condition_value::date;
+      v_cond_pass := p_keel_laid_date is null or p_keel_laid_date >= p_condition_value::date;
     when 'keel_laid_before' then
-      v_cond_pass := p_keel_laid_date is not null and p_keel_laid_date < p_condition_value::date;
+      v_cond_pass := p_keel_laid_date is null or p_keel_laid_date < p_condition_value::date;
     when 'notation_code' then
       if p_condition_operator in ('eq', 'in') then
         v_cond_pass := exists (
@@ -1336,6 +1509,7 @@ declare
   v_group_pass boolean;
   v_cond_pass boolean;
   v_fail_reasons text[] := array[]::text[];
+  v_missing_warnings text[] := array[]::text[];
 begin
   select * into v_item from core.checklist_item where id = p_item_id;
   if not found then
@@ -1377,6 +1551,13 @@ begin
            and sc.condition_group = v_grp
          order by sc.id
       loop
+        if v_cond.condition_type in ('gt_gte', 'gt_lt') and v_ship.gross_tonnage is null then
+          v_missing_warnings := array_append(v_missing_warnings, 'gross_tonnage');
+        elsif v_cond.condition_type in ('length_gte', 'length_lt') and v_eff_len is null then
+          v_missing_warnings := array_append(v_missing_warnings, 'length');
+        elsif v_cond.condition_type in ('keel_laid_on_or_after', 'keel_laid_before') and v_ship.keel_laid_date is null then
+          v_missing_warnings := array_append(v_missing_warnings, 'keel_laid_date');
+        end if;
         v_cond_pass := private.evaluate_condition_clause(
           p_ship_id, v_ship.type_iacs, v_ship.type_mms, v_ship.gross_tonnage, v_ship.keel_laid_date,
           v_eff_flag, v_eff_len,
@@ -1422,7 +1603,13 @@ begin
   ) into v_has_conditions;
 
   if not v_has_conditions then
-    return query select true, null::text;
+    if array_length(v_missing_warnings, 1) > 0 then
+      return query select true, 'Warning: ship particular missing (' ||
+        array_to_string(array(select distinct x from unnest(v_missing_warnings) x order by x), ', ') ||
+        ') — verify applicability';
+    else
+      return query select true, null::text;
+    end if;
     return;
   end if;
 
@@ -1441,6 +1628,13 @@ begin
          and c.condition_group = v_grp
        order by c.id
     loop
+      if v_cond.condition_type in ('gt_gte', 'gt_lt') and v_ship.gross_tonnage is null then
+        v_missing_warnings := array_append(v_missing_warnings, 'gross_tonnage');
+      elsif v_cond.condition_type in ('length_gte', 'length_lt') and v_eff_len is null then
+        v_missing_warnings := array_append(v_missing_warnings, 'length');
+      elsif v_cond.condition_type in ('keel_laid_on_or_after', 'keel_laid_before') and v_ship.keel_laid_date is null then
+        v_missing_warnings := array_append(v_missing_warnings, 'keel_laid_date');
+      end if;
       v_cond_pass := private.evaluate_condition_clause(
         p_ship_id, v_ship.type_iacs, v_ship.type_mms, v_ship.gross_tonnage, v_ship.keel_laid_date,
         v_eff_flag, v_eff_len,
@@ -1456,7 +1650,13 @@ begin
     end loop;
 
     if v_group_pass then
-      return query select true, null::text;
+      if array_length(v_missing_warnings, 1) > 0 then
+        return query select true, 'Warning: ship particular missing (' ||
+          array_to_string(array(select distinct x from unnest(v_missing_warnings) x order by x), ', ') ||
+          ') — verify applicability';
+      else
+        return query select true, null::text;
+      end if;
       return;
     end if;
   end loop;
@@ -1501,7 +1701,11 @@ begin
       raise exception 'invalid_particular_decimal: expected numeric value' using errcode = '22023';
     end;
   elsif p_data_type = 'boolean' then
-    if lower(v_trimmed) not in ('true', 'false', 'yes', 'no', '1', '0') then
+    if lower(v_trimmed) in ('true', 'yes', '1') then
+      v_trimmed := 'true';
+    elsif lower(v_trimmed) in ('false', 'no', '0') then
+      v_trimmed := 'false';
+    else
       raise exception 'invalid_particular_boolean: expected true/false' using errcode = '22023';
     end if;
   elsif p_data_type = 'date' then
@@ -1523,9 +1727,206 @@ begin
     if not v_allowed then
       raise exception 'invalid_particular_option: value not in selection_options' using errcode = '22023';
     end if;
+  elsif p_data_type = 'multi_select' and p_selection_options is not null and jsonb_typeof(p_selection_options) = 'array' then
+    if exists (
+      select 1
+        from unnest(string_to_array(v_trimmed, ',')) as tok
+       where btrim(tok) <> ''
+         and not exists (
+           select 1 from jsonb_array_elements_text(p_selection_options) opt where opt = btrim(tok)
+         )
+    ) then
+      raise exception 'invalid_particular_option: one or more values not in selection_options' using errcode = '22023';
+    end if;
   end if;
 
   return v_trimmed;
+end;
+$$;
+
+-- F15: Authoring-time validation of checklist applicability condition definitions
+create function private.validate_condition_definition(
+  p_condition_type text,
+  p_condition_operator text,
+  p_condition_value text
+)
+returns void
+language plpgsql
+immutable
+set search_path = ''
+as $$
+declare
+  v_type text := btrim(coalesce(p_condition_type, ''));
+  v_op text := coalesce(nullif(btrim(p_condition_operator), ''), 'eq');
+  v_val text := btrim(coalesce(p_condition_value, ''));
+  v_num numeric;
+  v_dt date;
+begin
+  if v_type not in (
+    'vessel_type_iacs', 'vessel_type_mms', 'gt_gte', 'gt_lt',
+    'length_gte', 'length_lt', 'keel_laid_on_or_after', 'keel_laid_before',
+    'flag_code', 'notation_code', 'space_type', 'equipment_type'
+  ) then
+    raise exception 'invalid_condition_type: %', v_type using errcode = '22023';
+  end if;
+
+  if v_op not in ('eq', 'neq', 'in', 'not_in') then
+    raise exception 'invalid_condition_operator: %', v_op using errcode = '22023';
+  end if;
+
+  if v_val = '' then
+    raise exception 'condition_value_required' using errcode = '22023';
+  end if;
+
+  if v_type in ('gt_gte', 'gt_lt', 'length_gte', 'length_lt') then
+    begin
+      v_num := v_val::numeric;
+    exception when others then
+      raise exception 'invalid_condition_numeric_value: % requires a numeric threshold', v_type using errcode = '22023';
+    end;
+    if v_num < 0 then
+      raise exception 'invalid_condition_numeric_value: threshold must be non-negative' using errcode = '22023';
+    end if;
+  elsif v_type in ('keel_laid_on_or_after', 'keel_laid_before') then
+    begin
+      v_dt := v_val::date;
+    exception when others then
+      raise exception 'invalid_condition_date_value: % requires a YYYY-MM-DD date', v_type using errcode = '22023';
+    end;
+  end if;
+end;
+$$;
+
+-- F30: Shared entry + particular insertion helper (used by job_survey_line_initialize & job_checklist_import_catalog_items)
+create function private.checklist_insert_entry_with_particulars(
+  p_job_id uuid,
+  p_survey_line_id uuid,
+  p_job_checklist_id uuid,
+  p_survey_audit_id uuid,
+  p_item_id integer,
+  p_ship_breakdown_node_id uuid,
+  p_sec_code text,
+  p_sec_number text,
+  p_sec_title text,
+  p_item_code text,
+  p_item_content text,
+  p_reg_reference text,
+  p_is_mandatory boolean,
+  p_completion_stage text,
+  p_sort_order integer,
+  p_is_applicable boolean,
+  p_applicable_reason text,
+  p_last_cycle_close_at timestamptz default null,
+  p_allow_carry_forward boolean default false
+)
+returns table (
+  entry_id bigint,
+  particulars_created integer
+)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_prior record;
+  v_has_prior boolean := false;
+  v_entry_id bigint;
+  v_part_count integer := 0;
+  v_result text;
+  v_outcome text;
+begin
+  if p_allow_carry_forward is true and p_survey_audit_id is not null then
+    -- F1 + F25: Carry over ONLY from same-cycle released PARTIAL attendance, matching item_code (or item_id fallback)
+    select
+      pce.id as prior_entry_id,
+      pce.result,
+      pcr.outcome as result_outcome,
+      pce.remark,
+      pce.not_applicable_reason,
+      coalesce(pce.completed_by, pce.report_by) as completed_by,
+      coalesce(pce.completed_at, pce.report_at) as completed_at,
+      coalesce(pce.carried_from_job_id, pce.job_id) as carried_from_job_id
+    into v_prior
+    from survey.checklist_entry pce
+    join survey.survey_line psl on psl.id = pce.survey_line_id
+    join survey.job_report pjr on pjr.job_id = pce.job_id and pjr.status = 'released'
+    join core.checklist_result pcr on pcr.code = pce.result
+    where psl.survey_audit_id = p_survey_audit_id
+      and pce.job_id <> p_job_id
+      and psl.execution_status = 'partial'
+      and pjr.released_at > coalesce(p_last_cycle_close_at, '-infinity'::timestamptz)
+      and (
+        (p_item_code is not null and pce.item_code = p_item_code)
+        or pce.item_id = p_item_id
+      )
+      and pce.ship_breakdown_node_id is not distinct from p_ship_breakdown_node_id
+      and pcr.outcome in ('satisfactory', 'not_applicable')
+    order by pjr.released_at desc nulls last, pce.id desc
+    limit 1;
+    v_has_prior := found;
+  end if;
+
+  if v_has_prior then
+    v_result := v_prior.result;
+    v_outcome := v_prior.result_outcome;
+  elsif coalesce(p_is_applicable, true) then
+    v_result := 'N';
+    v_outcome := 'not_examined';
+  else
+    v_result := 'NA';
+    v_outcome := 'not_applicable';
+  end if;
+
+  insert into survey.checklist_entry (
+    job_id, survey_line_id, job_checklist_id, survey_audit_id, item_id, ship_breakdown_node_id,
+    is_ad_hoc, section_code, section_number, section_title, item_code, item_content,
+    reg_reference, is_mandatory, completion_stage, sort_order, is_applicable, applicable_reason,
+    result, result_outcome, remark, not_applicable_reason, completed_by, completed_at, carried_from_job_id,
+    report_by, updated_by
+  ) values (
+    p_job_id, p_survey_line_id, p_job_checklist_id, p_survey_audit_id, p_item_id, p_ship_breakdown_node_id,
+    false, p_sec_code, p_sec_number, p_sec_title, p_item_code, p_item_content,
+    p_reg_reference, p_is_mandatory, coalesce(p_completion_stage, 'before_approval'), p_sort_order,
+    coalesce(p_is_applicable, true), p_applicable_reason,
+    v_result, v_outcome,
+    case when v_has_prior then v_prior.remark else null end,
+    case when v_has_prior then v_prior.not_applicable_reason else null end,
+    case when v_has_prior then v_prior.completed_by else null end,
+    case when v_has_prior then v_prior.completed_at else null end,
+    case when v_has_prior then v_prior.carried_from_job_id else null end,
+    private.uid(), private.uid()
+  )
+  on conflict do nothing
+  returning id into v_entry_id;
+
+  if v_entry_id is not null then
+    insert into survey.checklist_entry_particular (
+      checklist_entry_id, source_particular_id, ship_breakdown_node_id,
+      attr_key, attr_title, data_type, unit, selection_options,
+      min_value, max_value, is_required, sort_order, attr_result, updated_by
+    )
+    select
+      v_entry_id, p.id, p_ship_breakdown_node_id,
+      p.attr_key, p.attr_title, p.data_type, p.unit, p.selection_options,
+      p.min_value, p.max_value, p.is_required, p.sort_order,
+      case
+        when v_has_prior then (
+          select pp.attr_result from survey.checklist_entry_particular pp
+           where pp.checklist_entry_id = v_prior.prior_entry_id
+             and pp.attr_key = p.attr_key
+           limit 1
+        )
+        when p.is_required is true then null
+        else p.default_value
+      end,
+      private.uid()
+    from core.checklist_item_particular p
+    where p.checklist_item_id = p_item_id
+    order by p.sort_order, p.id;
+    get diagnostics v_part_count = row_count;
+  end if;
+
+  return query select v_entry_id, v_part_count;
 end;
 $$;
 
@@ -1533,3 +1934,5 @@ revoke all on function private.assert_template_version_draft() from public;
 revoke all on function private.evaluate_condition_clause(uuid, text, text, numeric, date, text, numeric, text, text, text) from public;
 revoke all on function private.evaluate_item_applicability(integer, uuid, text) from public;
 revoke all on function private.validate_particular_value(text, jsonb, text) from public;
+revoke all on function private.validate_condition_definition(text, text, text) from public;
+revoke all on function private.checklist_insert_entry_with_particulars(uuid, uuid, uuid, uuid, integer, uuid, text, text, text, text, text, text, boolean, text, integer, boolean, text, timestamptz, boolean) from public;

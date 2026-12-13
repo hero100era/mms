@@ -11,6 +11,7 @@ import type {
 } from '@mms/pgrst-client'
 
 import { routes } from '../../../../routes.ts'
+import { AdminQuickNavBar } from '../../components/admin-shell.tsx'
 import {
   actionGroupStyle,
   badgeToneStyles,
@@ -806,6 +807,8 @@ export interface ChecklistTemplateVersionSummary {
   status: 'draft' | 'published' | 'retired'
   effectiveFrom: string | null
   changeSummary: string | null
+  createdBy?: string | null
+  updatedBy?: string | null
   publishedAt: string | null
 }
 
@@ -864,6 +867,7 @@ export interface ReportTemplateSectionItem {
 export interface ChecklistTemplatesAdminPageProps {
   csrf: string
   role: string
+  currentUserId?: string | null
   templates: ReportTemplateRow[]
   selectedTemplateCode: string | null
   templateVersions?: ChecklistTemplateVersionSummary[]
@@ -963,6 +967,7 @@ export function ChecklistTemplatesAdminPage(handle: Handle<ChecklistTemplatesAdm
   return () => {
     let {
       csrf,
+      currentUserId = null,
       templates,
       selectedTemplateCode,
       templateVersions = [],
@@ -984,6 +989,12 @@ export function ChecklistTemplatesAdminPage(handle: Handle<ChecklistTemplatesAdm
     let selectedTemplate = templates.find((t) => t.code === selectedTemplateCode) ?? templates[0] ?? null
     let isDraftEditable = activeVersion ? activeVersion.status === 'draft' : true
     let hasDraftVersion = templateVersions.some((v) => v.status === 'draft')
+    let isOwnDraftVersion = Boolean(
+      activeVersion &&
+      activeVersion.status === 'draft' &&
+      currentUserId &&
+      (activeVersion.createdBy === currentUserId || activeVersion.updatedBy === currentUserId),
+    )
     let spaceTypeByCode = new Map(spaceTypes.map((st) => [st.code, st]))
     let equipmentTypeByCode = new Map(equipmentTypes.map((et) => [et.code, et]))
     let notationById = new Map(notations.map((n) => [n.id, n]))
@@ -1177,10 +1188,10 @@ export function ChecklistTemplatesAdminPage(handle: Handle<ChecklistTemplatesAdm
         documentTitle="Checklist Templates & Workflows · Admin · MMS"
         breadcrumbs={[
           { label: 'Home', href: routes.session.home.href() },
-          { label: 'Admin' },
+          { label: 'Administration', href: routes.admin.index.href() },
           { label: 'Checklist Templates & Workflows' },
         ]}
-        header={header}
+        header={<><AdminQuickNavBar role={handle.props.role} activeKey="checklist-templates" />{header}</>}
         message={message}
         error={error}
         rail={rail}
@@ -1305,12 +1316,21 @@ export function ChecklistTemplatesAdminPage(handle: Handle<ChecklistTemplatesAdm
 
                     <div mix={[actionGroupStyle]}>
                       {activeVersion && activeVersion.status === 'draft' ? (
-                        <form method="post" action={routes.admin.checklistTemplates.versionPublish.href()} mix={[inlineFormStyle]}>
-                          <input type="hidden" name="_csrf" value={csrf} />
-                          <input type="hidden" name="template_code" value={selectedTemplate.code} />
-                          <input type="hidden" name="version_id" value={activeVersion.id} />
-                          <button type="submit" mix={[primaryLinkButtonStyle]}>Publish v{activeVersion.versionNumber}</button>
-                        </form>
+                        isOwnDraftVersion ? (
+                          <span
+                            mix={[badgeToneStyles.warn]}
+                            title="Four-eyes control: another authorized manager or compliance reviewer must publish this draft."
+                          >
+                            Awaiting independent publisher
+                          </span>
+                        ) : (
+                          <form method="post" action={routes.admin.checklistTemplates.versionPublish.href()} mix={[inlineFormStyle]}>
+                            <input type="hidden" name="_csrf" value={csrf} />
+                            <input type="hidden" name="template_code" value={selectedTemplate.code} />
+                            <input type="hidden" name="version_id" value={activeVersion.id} />
+                            <button type="submit" mix={[primaryLinkButtonStyle]}>Publish v{activeVersion.versionNumber}</button>
+                          </form>
+                        )
                       ) : null}
                       {activeVersion && activeVersion.status === 'published' ? (
                         <form method="post" action={routes.admin.checklistTemplates.versionRetire.href()} mix={[inlineFormStyle]}>

@@ -1,21 +1,22 @@
 // R5.1: the MMS application shell.
 //
-// This replaced the Remix starter page (Remix/Shopify/Discord links, AI prompt
-// cards, starter copyright). It is a server-rendered dashboard entry point: it
-// shows the signed-in caller, their active capability role and the navigation
-// their role can actually reach. Unauthenticated visitors get the sign-in entry
-// point instead.
-//
-// ADR-0025 is proposed for the full design system (R5.2). This page already
-// follows its rules: styling comes from `css()` mixins only (no inline `style`
-// attributes, so the CSP needs no `style-src-attr` exception), headings are
-// ordered, and links are real anchors.
-import type { Handle, RemixNode } from 'remix/component'
+// Server-rendered dashboard entry point showing the signed-in caller, their
+// active capability role, and role-filtered operational workspaces plus a
+// single Administration Console entry point (/admin) for roles with admin access.
+// Follows ADR-0025: styling comes from `css()` mixins only (no inline `style`).
+import type { Handle } from 'remix/component'
 import { css } from 'remix/component'
 
 import type { SessionAuth } from '../auth/context.ts'
 import { routes } from '../routes.ts'
+import { adminGroupsForRole, adminModulesForRole } from './admin/nav.ts'
 import { Document } from './document.tsx'
+import {
+  FLEET_MANAGER_ROLE_SET,
+  ORG_OFFICE_ROLE_SET,
+  roleLabel,
+  SURVEY_REQUEST_ROLE_SET,
+} from './roles.ts'
 import {
   badgeToneStyles,
   countPillStyle,
@@ -42,26 +43,13 @@ interface NavItem {
   description: string
 }
 
-// Human labels for capability roles. Raw role codes are never shown as the
-// primary label; they appear only as the technical identifier.
-const ROLE_LABELS: Record<string, string> = {
-  int_viewer: 'Viewer',
-  int_surveyor: 'Surveyor',
-  int_auditor: 'Auditor',
-  int_coordinator: 'Coordinator',
-  int_manager: 'Manager',
-  int_compliance: 'Compliance',
-  int_hr: 'Human Resources',
-  int_training: 'HO Training',
-  int_finance: 'Finance',
-  int_sysadmin: 'System Administrator',
-  ext_user: 'External Requester',
+interface NavSection {
+  key: string
+  title: string
+  items: NavItem[]
 }
 
-// Which navigation entries each capability role may use. This mirrors the
-// database's RLS/authority model; it is a presentation aid only and never the
-// authorization decision — every target page is enforced server-side.
-const STREAM_WORKSPACE_NAV: NavItem[] = [
+const STREAM_WORKSPACE_NAV: readonly NavItem[] = [
   { href: routes.surveys.index.href(), label: 'Surveys', description: 'Classification & statutory vessel surveys and reports' },
   { href: routes.audits.index.href(), label: 'Audits', description: 'ISM, ISPS, and MLC shipboard & company audits' },
   { href: routes.testing.index.href(), label: 'MC Testing', description: 'Marine component, material, and factory testing' },
@@ -71,151 +59,173 @@ const STREAM_WORKSPACE_NAV: NavItem[] = [
   { href: routes.jobReports.worklist.href(), label: 'Report Worklist', description: 'Open report revisions awaiting draft, countersign, review, or release' },
 ]
 
-const ROLE_NAV: Record<string, NavItem[]> = {
-  ext_user: [
-    { href: routes.company.index.href(), label: 'My companies & contacts', description: 'Company profile, addresses, and maritime team contacts' },
-    { href: routes.ships.index.href(), label: 'Fleet vessels', description: 'Vessels and particulars in your scope' },
-    { href: routes.requests.index.href(), label: 'My survey requests', description: 'Track and submit survey requests' },
-    { href: routes.requests.new.href(), label: 'New survey request', description: 'Raise a new request for a vessel' },
-    { href: routes.jobReports.clientPortal.href(), label: 'Released survey reports', description: 'Official released survey and audit reports for your fleet' },
-    { href: routes.session.profile.href(), label: 'Profile', description: 'Personal contacts, sign-in methods and sessions' },
-  ],
-  int_viewer: [
-    { href: routes.orgChart.index.href(), label: 'Org chart', description: 'Internal staff reporting lines and unit directory' },
-    { href: routes.ships.index.href(), label: 'Fleet vessels', description: 'Read-only vessel register and particulars' },
-    { href: routes.requests.index.href(), label: 'Survey requests', description: 'Read-only view of requests' },
-    { href: routes.triage.queue.href(), label: 'Triage queue', description: 'Station triage worklist' },
-  { href: routes.training.index.href(), label: 'Qualifications & training', description: 'Active qualifications and theoretical/refresher training records' },
-    { href: routes.jobs.index.href(), label: 'Operational jobs', description: 'Survey, audit, PAC, newbuilding, and support jobs' },
-    ...STREAM_WORKSPACE_NAV,
-    { href: routes.session.profile.href(), label: 'Profile', description: 'Sign-in methods and sessions' },
-  ],
-  int_coordinator: [
-    { href: routes.admin.orgUnits.index.href(), label: 'Organization units', description: 'View and administer org units in scope' },
-    { href: routes.orgChart.index.href(), label: 'Org chart', description: 'Internal staff reporting lines and unit directory' },
-    { href: routes.ships.index.href(), label: 'Fleet vessels', description: 'Vessel register and particulars' },
-    { href: routes.ships.new.href(), label: 'Register ship', description: 'Register a new vessel in the fleet database' },
-    { href: routes.requests.index.href(), label: 'Survey requests', description: 'Requests in your scope' },
-    { href: routes.requests.new.href(), label: 'New survey request', description: 'Create a survey request in your station' },
-    { href: routes.triage.queue.href(), label: 'Triage queue', description: 'Station triage worklist' },
-    { href: routes.jobs.index.href(), label: 'Operational jobs', description: 'Survey, audit, PAC, newbuilding, and support jobs' },
-    ...STREAM_WORKSPACE_NAV,
-    { href: routes.admin.externalUsers.index.href(), label: 'External users', description: 'Create and invite external accounts' },
-    { href: routes.admin.organizations.index.href(), label: 'Company responsible offices', description: 'Configure responsible offices for DOC companies' },
-    { href: routes.admin.organizations.new.href(), label: 'Register company', description: 'Register a new client or DOC company' },
-    { href: routes.session.profile.href(), label: 'Profile', description: 'Sign-in methods and sessions' },
-  ],
-  int_manager: [
-    { href: routes.admin.checklistTemplates.index.href(), label: 'Checklist templates & workflows', description: 'Configure checklist templates, versions, and workflow policies' },
-    { href: routes.admin.orgUnits.index.href(), label: 'Organization units', description: 'Manage regional org units and stations' },
-    { href: routes.orgChart.index.href(), label: 'Org chart', description: 'Internal staff reporting lines and unit directory' },
-    { href: routes.ships.index.href(), label: 'Fleet vessels', description: 'Vessel register and particulars' },
-    { href: routes.ships.new.href(), label: 'Register ship', description: 'Register a new vessel in the fleet database' },
-    { href: routes.requests.index.href(), label: 'Survey requests', description: 'Requests in your scope' },
-    { href: routes.requests.new.href(), label: 'New survey request', description: 'Create a survey request in your scope' },
-    { href: routes.triage.queue.href(), label: 'Triage queue', description: 'Station triage worklist' },
-    { href: routes.jobs.index.href(), label: 'Operational jobs', description: 'Survey, audit, PAC, newbuilding, and support jobs' },
-    ...STREAM_WORKSPACE_NAV,
-    { href: routes.training.index.href(), label: 'Qualifications & training', description: 'Active qualifications and theoretical/refresher training records' },
-    { href: routes.admin.organizations.index.href(), label: 'Company responsible offices', description: 'Configure responsible offices for DOC companies' },
-    { href: routes.admin.organizations.new.href(), label: 'Register company', description: 'Register a new client or DOC company' },
-    { href: routes.session.profile.href(), label: 'Profile', description: 'Sign-in methods and sessions' },
-  ],
-  int_surveyor: [
-    { href: routes.ships.index.href(), label: 'Fleet vessels', description: 'Vessel register and particulars' },
-    { href: routes.ships.new.href(), label: 'Register ship', description: 'Register a new vessel in the fleet database' },
-    { href: routes.requests.index.href(), label: 'Survey requests', description: 'Requests in your scope' },
-    { href: routes.triage.queue.href(), label: 'Triage queue', description: 'Station triage worklist' },
-    { href: routes.jobs.index.href(), label: 'Operational jobs', description: 'Survey, audit, PAC, newbuilding, and support jobs' },
-    ...STREAM_WORKSPACE_NAV,
-    { href: routes.training.index.href(), label: 'Qualifications & training', description: 'Active qualifications and theoretical/refresher training records' },
-    { href: routes.admin.organizations.index.href(), label: 'Company responsible offices', description: 'Configure responsible offices for DOC companies' },
-    { href: routes.admin.organizations.new.href(), label: 'Register company', description: 'Register a new client or DOC company' },
-    { href: routes.session.profile.href(), label: 'Profile', description: 'Sign-in methods and sessions' },
-  ],
-  int_auditor: [
-    { href: routes.ships.index.href(), label: 'Fleet vessels', description: 'Vessel register and particulars' },
-    { href: routes.ships.new.href(), label: 'Register ship', description: 'Register a new vessel in the fleet database' },
-    { href: routes.requests.index.href(), label: 'Survey requests', description: 'Requests in your scope' },
-    { href: routes.triage.queue.href(), label: 'Triage queue', description: 'Station triage worklist' },
-    { href: routes.jobs.index.href(), label: 'Operational jobs', description: 'Survey, audit, PAC, newbuilding, and support jobs' },
-    ...STREAM_WORKSPACE_NAV,
-    { href: routes.training.index.href(), label: 'Qualifications & training', description: 'Active qualifications and theoretical/refresher training records' },
-    { href: routes.admin.organizations.index.href(), label: 'Company responsible offices', description: 'Configure responsible offices for DOC companies' },
-    { href: routes.admin.organizations.new.href(), label: 'Register company', description: 'Register a new client or DOC company' },
-    { href: routes.session.profile.href(), label: 'Profile', description: 'Sign-in methods and sessions' },
-  ],
-  int_hr: [
-    { href: routes.orgChart.index.href(), label: 'Org chart', description: 'Internal staff reporting lines and unit directory' },
-    { href: routes.admin.positions.href(), label: 'Positions', description: 'Staff positions and assignments' },
-    { href: routes.admin.proposals.index.href(), label: 'Position proposals', description: 'Review directory-proposed positions' },
-    { href: routes.admin.qualifications.index.href(), label: 'Qualifications admin', description: 'Grant, suspend, reinstate, and revoke RO Code qualifications' },
-    { href: routes.training.index.href(), label: 'Qualifications & training', description: 'Active qualifications and theoretical/refresher training records' },
-    { href: routes.ships.index.href(), label: 'Fleet vessels', description: 'Vessel register and particulars' },
-    { href: routes.requests.index.href(), label: 'Survey requests', description: 'Requests in your scope' },
-    { href: routes.triage.queue.href(), label: 'Triage queue', description: 'Station triage worklist' },
-    { href: routes.jobs.index.href(), label: 'Operational jobs', description: 'Survey, audit, PAC, newbuilding, and support jobs' },
-    ...STREAM_WORKSPACE_NAV,
-    { href: routes.session.profile.href(), label: 'Profile', description: 'Sign-in methods and sessions' },
-  ],
-  int_training: [
-    { href: routes.orgChart.index.href(), label: 'Org chart', description: 'Internal staff reporting lines and unit directory' },
-    { href: routes.admin.qualifications.index.href(), label: 'Qualifications & remedial admin', description: 'Manage qualification matrix, surveyor RO Code profiles, refreshers, and remedial holds' },
-    { href: routes.training.index.href(), label: 'Training plans & records', description: 'Prepare onboarding training plans, examine T-modules, confirm P-modules, and verify training' },
-    { href: routes.ships.index.href(), label: 'Fleet vessels', description: 'Vessel register and particulars' },
-    { href: routes.requests.index.href(), label: 'Survey requests', description: 'Requests in your scope' },
-    { href: routes.jobs.index.href(), label: 'Operational jobs', description: 'Survey, audit, PAC, newbuilding, and support jobs' },
-    ...STREAM_WORKSPACE_NAV,
-    { href: routes.session.profile.href(), label: 'Profile', description: 'Sign-in methods and sessions' },
-  ],
-  int_compliance: [
-    { href: routes.admin.checklistTemplates.index.href(), label: 'Checklist templates & workflows', description: 'Configure checklist templates, versions, and workflow policies' },
-    { href: routes.orgChart.index.href(), label: 'Org chart', description: 'Internal staff reporting lines and unit directory' },
-    { href: routes.admin.qualifications.index.href(), label: 'Qualifications admin', description: 'Grant, suspend, reinstate, and revoke RO Code qualifications' },
-    { href: routes.training.index.href(), label: 'Qualifications & training', description: 'Active qualifications and theoretical/refresher training records' },
-    { href: routes.ships.index.href(), label: 'Fleet vessels', description: 'Vessel register and particulars' },
-    { href: routes.requests.index.href(), label: 'Survey requests', description: 'Requests in your scope' },
-    { href: routes.triage.queue.href(), label: 'Triage queue', description: 'Station triage worklist' },
-    { href: routes.jobs.index.href(), label: 'Operational jobs', description: 'Survey, audit, PAC, newbuilding, and support jobs' },
-    ...STREAM_WORKSPACE_NAV,
-    { href: routes.session.profile.href(), label: 'Profile', description: 'Sign-in methods and sessions' },
-  ],
-  int_sysadmin: [
-    { href: routes.admin.checklistTemplates.index.href(), label: 'Checklist templates & workflows', description: 'Configure checklist templates, versions, and workflow policies' },
-    { href: routes.admin.orgUnits.index.href(), label: 'Organization units', description: 'Manage org-unit hierarchy, coverage and routing rules' },
-    { href: routes.orgChart.index.href(), label: 'Org chart', description: 'Internal staff reporting lines and unit directory' },
-    { href: routes.admin.assignments.href(), label: 'Role assignments', description: 'Grant and revoke capability roles' },
-    { href: routes.admin.proposals.index.href(), label: 'Position proposals', description: 'View directory-proposed positions' },
-    { href: routes.admin.externalUsers.index.href(), label: 'External users', description: 'Create and invite external accounts' },
-    { href: routes.admin.organizations.index.href(), label: 'Company responsible offices', description: 'Configure responsible offices for DOC companies' },
-    { href: routes.admin.organizations.new.href(), label: 'Register company', description: 'Register a new client or DOC company' },
-    { href: routes.ships.index.href(), label: 'Fleet vessels', description: 'Vessel register and particulars' },
-    { href: routes.requests.index.href(), label: 'Survey requests', description: 'All survey requests' },
-    { href: routes.requests.new.href(), label: 'New survey request', description: 'Raise a survey request' },
-    { href: routes.triage.queue.href(), label: 'Triage queue', description: 'Station triage worklist' },
-    { href: routes.jobs.index.href(), label: 'Operational jobs', description: 'Survey, audit, PAC, newbuilding, and support jobs' },
-    ...STREAM_WORKSPACE_NAV,
-    { href: routes.breakGlass.index.href(), label: 'Break-glass', description: 'Emergency access status' },
-    { href: routes.session.profile.href(), label: 'Profile', description: 'Sign-in methods and sessions' },
-  ],
-}
+const ORG_CHART_ROLES: ReadonlySet<string> = new Set([
+  'int_viewer',
+  'int_coordinator',
+  'int_manager',
+  'int_hr',
+  'int_training',
+  'int_compliance',
+  'int_sysadmin',
+])
 
-const DEFAULT_STAFF_NAV: NavItem[] = [
-  { href: routes.ships.index.href(), label: 'Fleet vessels', description: 'Vessel register and particulars' },
-  { href: routes.requests.index.href(), label: 'Survey requests', description: 'Requests in your scope' },
-  { href: routes.triage.queue.href(), label: 'Triage queue', description: 'Station triage worklist' },
-  { href: routes.session.profile.href(), label: 'Profile', description: 'Sign-in methods and sessions' },
-]
+const TRAINING_WORKSPACE_ROLES: ReadonlySet<string> = new Set([
+  'int_viewer',
+  'int_manager',
+  'int_surveyor',
+  'int_auditor',
+  'int_hr',
+  'int_training',
+  'int_compliance',
+])
 
-function navFor(auth: SessionAuth | null): NavItem[] {
+const OPERATIONAL_STREAM_ROLES: ReadonlySet<string> = new Set([
+  'int_viewer',
+  'int_coordinator',
+  'int_manager',
+  'int_surveyor',
+  'int_auditor',
+  'int_hr',
+  'int_training',
+  'int_compliance',
+  'int_sysadmin',
+])
+
+const TRIAGE_NAV_ROLES: ReadonlySet<string> = new Set([
+  'int_viewer',
+  'int_coordinator',
+  'int_manager',
+  'int_surveyor',
+  'int_auditor',
+  'int_hr',
+  'int_compliance',
+  'int_sysadmin',
+  'int_finance',
+])
+
+function sectionsFor(auth: SessionAuth | null): NavSection[] {
   if (!auth) return []
-  return ROLE_NAV[auth.activeRole] ?? (auth.kind === 'external' ? ROLE_NAV.ext_user! : DEFAULT_STAFF_NAV)
+
+  if (auth.activeRole === 'ext_user' || auth.kind === 'external') {
+    return [
+      {
+        key: 'client',
+        title: 'Client Portal',
+        items: [
+          { href: routes.company.index.href(), label: 'My companies & contacts', description: 'Company profile, addresses, and maritime team contacts' },
+          { href: routes.ships.index.href(), label: 'Fleet vessels', description: 'Vessels and particulars in your scope' },
+          { href: routes.requests.index.href(), label: 'My survey requests', description: 'Track and submit survey requests' },
+          { href: routes.requests.new.href(), label: 'New survey request', description: 'Raise a new request for a vessel' },
+          { href: routes.jobReports.clientPortal.href(), label: 'Released survey reports', description: 'Official released survey and audit reports for your fleet' },
+          { href: routes.session.profile.href(), label: 'Profile', description: 'Personal contacts, sign-in methods and sessions' },
+        ],
+      },
+    ]
+  }
+
+  let role = auth.activeRole
+  let sections: NavSection[] = []
+
+  // 1. Core Operations & Fleet
+  let operations: NavItem[] = [
+    {
+      href: routes.ships.index.href(),
+      label: 'Fleet vessels',
+      description: role === 'int_viewer' ? 'Read-only vessel register and particulars' : 'Vessel register and particulars',
+    },
+    {
+      href: routes.requests.index.href(),
+      label: 'Survey requests',
+      description: role === 'int_viewer' ? 'Read-only view of requests' : 'Requests in your scope',
+    },
+  ]
+  if (TRIAGE_NAV_ROLES.has(role)) {
+    operations.push({
+      href: routes.triage.queue.href(),
+      label: 'Triage queue',
+      description: 'Station triage worklist',
+    })
+  }
+  if (OPERATIONAL_STREAM_ROLES.has(role)) {
+    operations.push({
+      href: routes.jobs.index.href(),
+      label: 'Operational jobs',
+      description: 'Survey, audit, PAC, newbuilding, and support jobs',
+    })
+  }
+  sections.push({ key: 'operations', title: 'Operations & Fleet', items: operations })
+
+  // 2. Service Streams
+  if (OPERATIONAL_STREAM_ROLES.has(role)) {
+    sections.push({
+      key: 'streams',
+      title: 'Service Streams & Reports',
+      items: [...STREAM_WORKSPACE_NAV],
+    })
+  }
+
+  // 3. Quick Actions (preserved operational creation shortcuts)
+  let quickActions: NavItem[] = []
+  if (SURVEY_REQUEST_ROLE_SET.has(role)) {
+    quickActions.push({
+      href: routes.requests.new.href(),
+      label: 'New survey request',
+      description: 'Raise a new survey request in your scope',
+    })
+  }
+  if (FLEET_MANAGER_ROLE_SET.has(role)) {
+    quickActions.push({
+      href: routes.ships.new.href(),
+      label: 'Register ship',
+      description: 'Register a new vessel in the fleet database',
+    })
+  }
+  if (ORG_OFFICE_ROLE_SET.has(role)) {
+    quickActions.push({
+      href: routes.admin.organizations.new.href(),
+      label: 'Register company',
+      description: 'Register a new client or DOC company',
+    })
+  }
+  if (quickActions.length > 0) {
+    sections.push({ key: 'quick-actions', title: 'Quick Actions', items: quickActions })
+  }
+
+  // 4. Organization, Competence & Account
+  let accountItems: NavItem[] = []
+  if (ORG_CHART_ROLES.has(role)) {
+    accountItems.push({
+      href: routes.orgChart.index.href(),
+      label: 'Org chart',
+      description: 'Internal staff reporting lines and unit directory',
+    })
+  }
+  if (TRAINING_WORKSPACE_ROLES.has(role)) {
+    accountItems.push({
+      href: routes.training.index.href(),
+      label: role === 'int_training' ? 'Training plans & records' : 'Qualifications & training',
+      description:
+        role === 'int_training'
+          ? 'Prepare onboarding training plans, examine T-modules, confirm P-modules, and verify training'
+          : 'Active qualifications and theoretical/refresher training records',
+    })
+  }
+  accountItems.push({
+    href: routes.session.profile.href(),
+    label: 'Profile',
+    description: 'Sign-in methods and sessions',
+  })
+  sections.push({ key: 'account', title: 'Directory, Training & Account', items: accountItems })
+
+  return sections
 }
 
 export function HomePage(handle: Handle<HomePageProps>) {
   return () => {
     let { auth, csrf } = handle.props
-    let nav = navFor(auth)
+    let sections = sectionsFor(auth)
+    let adminModules = auth ? adminModulesForRole(auth.activeRole) : []
+    let adminGroups = auth ? adminGroupsForRole(auth.activeRole) : []
 
     return (
       <Document title="MMS">
@@ -228,12 +238,19 @@ export function HomePage(handle: Handle<HomePageProps>) {
               </p>
             </div>
             {auth ? (
-              <form method="post" action={routes.session.logout.href()}>
-                <input type="hidden" name="_csrf" value={csrf} />
-                <button type="submit" mix={secondaryLinkButtonStyle}>
-                  Sign out
-                </button>
-              </form>
+              <div mix={headerActionsStyle}>
+                {adminModules.length > 0 ? (
+                  <a href={routes.admin.index.href()} mix={primaryLinkButtonStyle}>
+                    Administration ({adminModules.length})
+                  </a>
+                ) : null}
+                <form method="post" action={routes.session.logout.href()}>
+                  <input type="hidden" name="_csrf" value={csrf} />
+                  <button type="submit" mix={secondaryLinkButtonStyle}>
+                    Sign out
+                  </button>
+                </form>
+              </div>
             ) : (
               <a href={routes.session.login.href()} mix={primaryLinkButtonStyle}>
                 Continue to sign in
@@ -247,17 +264,14 @@ export function HomePage(handle: Handle<HomePageProps>) {
                 <h2 id="session-heading" mix={sectionTitleStyle}>
                   Signed in
                 </h2>
-                <span mix={badgeToneStyles.info}>
-                  {ROLE_LABELS[auth.activeRole] ?? auth.activeRole}
-                </span>
+                <span mix={badgeToneStyles.info}>{roleLabel(auth.activeRole)}</span>
               </div>
               <dl mix={definitionListStyle}>
                 <dt mix={termStyle}>Account</dt>
                 <dd mix={detailStyle}>{auth.email ?? auth.userId}</dd>
                 <dt mix={termStyle}>Active role</dt>
                 <dd mix={detailStyle}>
-                  {ROLE_LABELS[auth.activeRole] ?? auth.activeRole}{' '}
-                  <span mix={monoTextStyle}>{auth.activeRole}</span>
+                  {roleLabel(auth.activeRole)} <span mix={monoTextStyle}>{auth.activeRole}</span>
                 </dd>
                 <dt mix={termStyle}>Signed in with</dt>
                 <dd mix={detailStyle}>{auth.authMethod}</dd>
@@ -282,16 +296,39 @@ export function HomePage(handle: Handle<HomePageProps>) {
             </section>
           )}
 
-          {nav.length > 0 ? (
-            <nav aria-labelledby="nav-heading" mix={panelCardStyle}>
+          {adminModules.length > 0 ? (
+            <section aria-labelledby="admin-console-heading" mix={adminCalloutCardStyle}>
               <div mix={sectionHeaderRowStyle}>
-                <h2 id="nav-heading" mix={sectionTitleStyle}>
-                  Available to you
-                  <span mix={countPillStyle}>{nav.length}</span>
+                <div>
+                  <h2 id="admin-console-heading" mix={sectionTitleStyle}>
+                    Administration Console
+                    <span mix={countPillStyle}>{adminModules.length}</span>
+                  </h2>
+                  <p mix={adminCalloutSubtitleStyle}>
+                    {adminGroups.map((g) => g.label).join(' · ')}
+                  </p>
+                </div>
+                <a href={routes.admin.index.href()} mix={primaryLinkButtonStyle}>
+                  Open Administration
+                </a>
+              </div>
+            </section>
+          ) : null}
+
+          {sections.map((section) => (
+            <nav
+              key={section.key}
+              aria-labelledby={`nav-heading-${section.key}`}
+              mix={panelCardStyle}
+            >
+              <div mix={sectionHeaderRowStyle}>
+                <h2 id={`nav-heading-${section.key}`} mix={sectionTitleStyle}>
+                  {section.title}
+                  <span mix={countPillStyle}>{section.items.length}</span>
                 </h2>
               </div>
               <ul mix={listStyle}>
-                {nav.map((item) => (
+                {section.items.map((item) => (
                   <li key={item.href} mix={navCardStyle}>
                     <a href={item.href} mix={navLinkStyle}>
                       {item.label}
@@ -301,7 +338,7 @@ export function HomePage(handle: Handle<HomePageProps>) {
                 ))}
               </ul>
             </nav>
-          ) : null}
+          ))}
 
           <footer mix={footerStyle}>
             <p mix={bodyStyle}>
@@ -313,6 +350,28 @@ export function HomePage(handle: Handle<HomePageProps>) {
     )
   }
 }
+
+const headerActionsStyle = css({
+  display: 'flex',
+  flexWrap: 'wrap',
+  gap: '0.6rem',
+  alignItems: 'center',
+})
+
+const adminCalloutCardStyle = css({
+  backgroundColor: 'var(--panel)',
+  border: '1px solid var(--accent)',
+  borderLeft: '4px solid var(--accent)',
+  borderRadius: '10px',
+  padding: '1.1rem 1.4rem',
+  marginBottom: '1.5rem',
+})
+
+const adminCalloutSubtitleStyle = css({
+  margin: '0.25rem 0 0',
+  fontSize: '0.86rem',
+  color: 'var(--muted)',
+})
 
 const bodyStyle = css({ margin: 0 })
 const actionRowStyle = css({ marginBlockStart: '1rem' })

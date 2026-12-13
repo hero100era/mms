@@ -3,6 +3,7 @@ import { getCsrfToken } from 'remix/middleware/csrf'
 import { redirect } from 'remix/response/redirect'
 
 import { routes } from '../../../routes.ts'
+import { parseIntOrNull } from '../../utils.ts'
 import { getPgrst, render, requireRole } from '../../context.ts'
 import { actionStatusFor, isJsonOrProblemRequest, safeActionError } from '../../errors.ts'
 import { optionalText, requireText, ValidationError } from '../../validation.ts'
@@ -10,14 +11,6 @@ import { BreakdownTemplatesAdminPage } from './pages/index.tsx'
 
 const BREAKDOWN_TEMPLATE_ADMIN_ROLES = ['int_manager', 'int_compliance', 'int_sysadmin'] as const
 
-function parseIntOrNull(raw: FormDataEntryValue | null): number | null {
-  if (typeof raw !== 'string') return null
-  let t = raw.trim()
-  if (!t) return null
-  let n = Number(t)
-  if (!Number.isInteger(n)) throw new ValidationError({ value: `Invalid integer: ${t}` })
-  return n
-}
 
 function parseBool(raw: FormDataEntryValue | null, fallback = false): boolean {
   if (typeof raw !== 'string') return fallback

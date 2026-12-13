@@ -3,6 +3,7 @@ import { getCsrfToken } from 'remix/middleware/csrf'
 import { redirect } from 'remix/response/redirect'
 
 import { routes } from '../../../routes.ts'
+import { parseIntOrNull } from '../../utils.ts'
 import { getPgrst, render, requireRole } from '../../context.ts'
 import { actionStatusFor, isJsonOrProblemRequest, mutationProtocolResponse, safeActionError } from '../../errors.ts'
 import { optionalText, requireText, ValidationError } from '../../validation.ts'
@@ -15,16 +16,6 @@ function parseTab(raw: string | null): ClassNotationAdminTab {
   return 'notations'
 }
 
-function parseIntOrNull(raw: FormDataEntryValue | null): number | null {
-  if (typeof raw !== 'string') return null
-  let t = raw.trim()
-  if (!t) return null
-  let n = Number(t)
-  if (!Number.isInteger(n)) {
-    throw new ValidationError({ value: `Invalid integer: ${t}` })
-  }
-  return n
-}
 
 async function loadAdminCatalogData(context: Parameters<typeof getPgrst>[0]) {
   let client = getPgrst(context)

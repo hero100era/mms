@@ -713,9 +713,12 @@ begin
     from survey.attendance_record a
    where a.job_id = p_job_id;
 
-  -- ADR-0040: Credit active items whose node has a checklist entry with credits_breakdown_item = true
+  -- ADR-0040: Credit active items whose node has a local (non-carried) checklist entry with credits_breakdown_item = true
   for v_rec in
-    select distinct sbsi.id, sbsi.interval_months
+    select
+      sbsi.id,
+      sbsi.interval_months,
+      coalesce(max(ce.completed_at)::date, v_credit_date) as item_credit_date
       from survey.checklist_entry ce
       join core.checklist_result cr
         on cr.code = ce.result
@@ -727,14 +730,16 @@ begin
      where ce.job_id = p_job_id
        and ce.is_applicable is true
        and ce.ship_breakdown_node_id is not null
+       and ce.carried_from_job_id is null
        and (sl.survey_catalog_id is null or sl.survey_catalog_id = sbsi.survey_catalog_id)
+     group by sbsi.id, sbsi.interval_months
   loop
     update fleet.ship_breakdown_survey_item
-       set last_credited_date = v_credit_date,
+       set last_credited_date = v_rec.item_credit_date,
            last_credited_job_id = p_job_id,
            next_due_date = case
              when v_rec.interval_months is not null
-               then (v_credit_date + make_interval(months => v_rec.interval_months))::date
+               then (v_rec.item_credit_date + make_interval(months => v_rec.interval_months))::date
              else next_due_date
            end,
            postponed_to = null

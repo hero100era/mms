@@ -6,11 +6,10 @@ import type {
   StaffPositionRow,
 } from '@mms/pgrst-client'
 
-import { Document } from '../../document.tsx'
+import { AdminShell } from '../components/admin-shell.tsx'
 import {
   alertBannerStyle,
   badgeToneStyles,
-  breadcrumbNavStyle,
   countPillStyle,
   dataTableStyle,
   fieldGroupStyle,
@@ -21,7 +20,6 @@ import {
   heroTitleStyle,
   inputFieldStyle,
   monoTextStyle,
-  pageShellStyle,
   panelCardStyle,
   primaryLinkButtonStyle,
   sectionHeaderRowStyle,
@@ -40,6 +38,7 @@ export type UnitOption = PositionUnitRow
 export type JobTitleOption = PositionJobTitleRow
 
 export type PositionsProps = {
+  role?: string
   csrf: string
   error?: string
   positions: PositionRow[]
@@ -63,15 +62,12 @@ export function PositionsPage(handle: Handle<PositionsProps>) {
     let unitMap = new Map(units.map((u) => [u.id, u]))
 
     return (
-      <Document title="Positions | MMS">
-        <main mix={pageShellStyle}>
-          <nav aria-label="Breadcrumb" mix={breadcrumbNavStyle}>
-            <a href={routes.session.home.href()}>Home</a>
-            <span aria-hidden="true">/</span>
-            <a href={routes.admin.proposals.index.href()}>Proposals</a>
-            <span aria-hidden="true">/</span>
-            <span aria-current="page">Positions</span>
-          </nav>
+      <AdminShell
+        title="Positions | MMS"
+        role={handle.props.role ?? 'int_hr'}
+        activeKey="positions"
+        breadcrumbs={[{ label: 'Positions' }]}
+      >
 
           <header mix={heroHeaderStyle}>
             <div>
@@ -218,8 +214,7 @@ export function PositionsPage(handle: Handle<PositionsProps>) {
               </table>
             </div>
           </section>
-        </main>
-      </Document>
+        </AdminShell>
     )
   }
 }

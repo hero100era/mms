@@ -2,10 +2,9 @@ import type { Handle } from 'remix/component'
 import { css } from 'remix/component'
 import type { PositionProposalRow } from '@mms/pgrst-client'
 
-import { Document } from '../../document.tsx'
+import { AdminShell } from '../components/admin-shell.tsx'
 import {
   alertBannerStyle,
-  breadcrumbNavStyle,
   compactDangerButtonStyle,
   compactSecondaryButtonStyle,
   countPillStyle,
@@ -16,7 +15,6 @@ import {
   heroSubtitleStyle,
   heroTitleStyle,
   mutedNoteStyle,
-  pageShellStyle,
   panelCardStyle,
   sectionHeaderRowStyle,
   sectionTitleStyle,
@@ -31,6 +29,7 @@ import { routes } from '../../../routes.ts'
 export type ProposalRow = PositionProposalRow
 
 export type PositionProposalsProps = {
+  role?: string
   csrf: string
   canDecide?: boolean
   error?: string
@@ -64,24 +63,12 @@ export function PositionProposalsPage(handle: Handle<PositionProposalsProps>) {
   return () => {
     let canDecide = handle.props.canDecide ?? true
     return (
-      <Document title="Position proposals | MMS">
-        <main mix={pageShellStyle}>
-          <nav aria-label="Breadcrumb" mix={breadcrumbNavStyle}>
-            <a href={routes.session.home.href()}>Home</a>
-            {canDecide ? (
-              <>
-                <span aria-hidden="true">/</span>
-                <a href={routes.admin.positions.href()}>Positions</a>
-              </>
-            ) : (
-              <>
-                <span aria-hidden="true">/</span>
-                <a href={routes.admin.assignments.href()}>Assignments</a>
-              </>
-            )}
-            <span aria-hidden="true">/</span>
-            <span aria-current="page">Position Proposals</span>
-          </nav>
+      <AdminShell
+        title="Position proposals | MMS"
+        role={handle.props.role ?? 'int_hr'}
+        activeKey="proposals"
+        breadcrumbs={[{ label: 'Position proposals' }]}
+      >
 
           <header mix={heroHeaderStyle}>
             <div>
@@ -205,8 +192,7 @@ export function PositionProposalsPage(handle: Handle<PositionProposalsProps>) {
               </div>
             )}
           </section>
-        </main>
-      </Document>
+        </AdminShell>
     )
   }
 }

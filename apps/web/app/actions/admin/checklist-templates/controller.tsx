@@ -3,6 +3,7 @@ import { getCsrfToken } from 'remix/middleware/csrf'
 import { redirect } from 'remix/response/redirect'
 
 import { routes } from '../../../routes.ts'
+import { parseIntOrNull } from '../../utils.ts'
 import { getPgrst, render, requireRole } from '../../context.ts'
 import { safeActionError } from '../../errors.ts'
 import { optionalText, requireText, ValidationError } from '../../validation.ts'
@@ -15,14 +16,6 @@ import {
 
 const CHECKLIST_TEMPLATE_ADMIN_ROLES = ['int_manager', 'int_compliance', 'int_sysadmin'] as const
 
-function parseIntOrNull(raw: FormDataEntryValue | null): number | null {
-  if (typeof raw !== 'string') return null
-  let trimmed = raw.trim()
-  if (!trimmed) return null
-  let n = Number.parseInt(trimmed, 10)
-  if (!Number.isInteger(n)) throw new ValidationError({ value: `Invalid integer: ${trimmed}` })
-  return n
-}
 
 function parseNumOrNull(raw: FormDataEntryValue | null): number | null {
   if (typeof raw !== 'string') return null
@@ -130,6 +123,8 @@ export default createController(routes.admin.checklistTemplates, {
                 status: String(detail.activeVersion.status ?? 'draft') as ChecklistTemplateVersionSummary['status'],
                 effectiveFrom: (detail.activeVersion.effective_from as string | null) ?? null,
                 changeSummary: (detail.activeVersion.change_summary as string | null) ?? null,
+                createdBy: (detail.activeVersion.created_by as string | null) ?? null,
+                updatedBy: (detail.activeVersion.updated_by as string | null) ?? null,
                 publishedAt: (detail.activeVersion.published_at as string | null) ?? null,
               }
           }
@@ -159,6 +154,7 @@ export default createController(routes.admin.checklistTemplates, {
         <ChecklistTemplatesAdminPage
           csrf={getCsrfToken(context)}
           role={auth.activeRole}
+          currentUserId={auth.userId}
           templates={templates}
           selectedTemplateCode={targetCode}
           templateVersions={templateVersions}

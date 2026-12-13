@@ -13,21 +13,20 @@ import type {
   VesselTypeRow,
 } from '@mms/pgrst-client'
 
-import { Document } from '../../../document.tsx'
+import { AdminShell } from '../../components/admin-shell.tsx'
 import { BreakdownTree, type BreakdownTreeItem } from '../../../public/breakdown-tree.tsx'
 import { routes } from '../../../../routes.ts'
 import {
   actionGroupStyle,
   alertBannerStyle,
+  successBannerStyle,
   badgeToneStyles,
-  breadcrumbNavStyle,
   countPillStyle,
   dataTableStyle,
   heroHeaderStyle,
   heroSubtitleStyle,
   heroTitleStyle,
   monoTextStyle,
-  pageShellStyle,
   panelCardStyle,
   sectionHeaderRowStyle,
   sectionTitleStyle,
@@ -165,15 +164,12 @@ export function BreakdownTemplatesAdminPage(handle: Handle<BreakdownTemplatesAdm
     }
 
     return (
-      <Document title="Breakdown Templates | MMS Admin">
-        <main mix={pageShellStyle}>
-          <nav aria-label="Breadcrumb" mix={breadcrumbNavStyle}>
-            <a href={routes.session.home.href()}>Home</a>
-            <span aria-hidden="true">/</span>
-            <a href={routes.ships.index.href()}>Fleet Vessels</a>
-            <span aria-hidden="true">/</span>
-            <span aria-current="page">Breakdown Templates</span>
-          </nav>
+      <AdminShell
+        title="Breakdown Templates | MMS Admin"
+        role={handle.props.role}
+        activeKey="breakdown-templates"
+        breadcrumbs={[{ label: 'Breakdown Templates' }]}
+      >
 
           <header mix={heroHeaderStyle}>
             <div>
@@ -185,7 +181,7 @@ export function BreakdownTemplatesAdminPage(handle: Handle<BreakdownTemplatesAdm
           </header>
 
           {message ? (
-            <div role="status" mix={alertBannerStyle}>
+            <div role="status" mix={successBannerStyle}>
               {message}
             </div>
           ) : null}
@@ -483,6 +479,62 @@ export function BreakdownTemplatesAdminPage(handle: Handle<BreakdownTemplatesAdm
                           ) : null}
                         </div>
 
+                        {isDraft ? (
+                          <details mix={detailsBlockStyle}>
+                            <summary mix={summaryStyle}>Edit Node</summary>
+                            <form method="post" action={routes.admin.breakdownTemplates.nodeUpsert.href()} mix={stackedFormStyle}>
+                              <input type="hidden" name="_csrf" value={csrf} />
+                              <input type="hidden" name="template_id" value={String(selectedTemplate.id)} />
+                              <input type="hidden" name="node_id" value={String(selectedNode.id)} />
+                              <input type="hidden" name="parent_node_id" value={selectedNode.parent_node_id != null ? String(selectedNode.parent_node_id) : ''} />
+                              <input type="hidden" name="sort_order" value={String(selectedNode.sort_order)} />
+                              <input type="hidden" name="is_mandatory" value={selectedNode.is_mandatory ? 'true' : 'false'} />
+                              <input type="hidden" name="is_leaf" value={selectedNode.is_leaf ? 'true' : 'false'} />
+                              <label for="en_code" mix={labelStyle}>Code</label>
+                              <input id="en_code" name="code" required value={selectedNode.code} mix={inputStyle} />
+                              <label for="en_name" mix={labelStyle}>Name</label>
+                              <input id="en_name" name="name" required value={selectedNode.name} mix={inputStyle} />
+                              <label for="en_kind" mix={labelStyle}>Node Kind</label>
+                              <select id="en_kind" name="node_kind" mix={inputStyle}>
+                                {nodeKinds.map((nk) => (
+                                  <option key={nk.code} value={nk.code} selected={selectedNode.node_kind === nk.code}>{nk.label}</option>
+                                ))}
+                              </select>
+                              <label for="en_space" mix={labelStyle}>Space Type</label>
+                              <select id="en_space" name="space_type" mix={inputStyle}>
+                                <option value="">— None —</option>
+                                {spaceTypes.map((st) => (
+                                  <option key={st.code} value={st.code} selected={selectedNode.space_type === st.code}>{st.label}</option>
+                                ))}
+                              </select>
+                              <label for="en_equip" mix={labelStyle}>Equipment Type</label>
+                              <select id="en_equip" name="equipment_type" mix={inputStyle}>
+                                <option value="">— None —</option>
+                                {equipmentTypes.map((et) => (
+                                  <option key={et.code} value={et.code} selected={selectedNode.equipment_type === et.code}>{et.label}</option>
+                                ))}
+                              </select>
+                              <label for="en_pattern" mix={labelStyle}>Instance Pattern</label>
+                              <input id="en_pattern" name="instance_code_pattern" value={selectedNode.instance_code_pattern ?? ''} mix={inputStyle} />
+                              <label for="en_qty" mix={labelStyle}>Default Qty</label>
+                              <input id="en_qty" name="default_quantity" type="number" min="1" max="50" value={String(selectedNode.default_quantity)} mix={inputStyle} />
+                              <label for="en_inst" mix={labelStyle}>Instantiable?</label>
+                              <select id="en_inst" name="is_instantiable" mix={inputStyle}>
+                                <option value="false" selected={!selectedNode.is_instantiable}>No (single)</option>
+                                <option value="true" selected={selectedNode.is_instantiable}>Yes (expandable)</option>
+                              </select>
+                              <label for="en_not" mix={labelStyle}>Class Notation (opt.)</label>
+                              <select id="en_not" name="class_notation_id" mix={inputStyle}>
+                                <option value="">— None —</option>
+                                {notations.map((cn) => (
+                                  <option key={cn.id} value={String(cn.id)} selected={selectedNode.class_notation_id === cn.id}>{cn.notation_code}</option>
+                                ))}
+                              </select>
+                              <button type="submit" mix={submitBtnStyle}>Save Node Changes</button>
+                            </form>
+                          </details>
+                        ) : null}
+
                         {/* Node Particulars */}
                         <h4>Particulars ({selParts.length})</h4>
                         {selParts.length === 0 ? (
@@ -637,8 +689,7 @@ export function BreakdownTemplatesAdminPage(handle: Handle<BreakdownTemplatesAdm
               </section>
             )
           })() : null}
-        </main>
-      </Document>
+        </AdminShell>
     )
   }
 }

@@ -649,6 +649,8 @@ create table core.checklist_template_version (
   change_summary text,
   created_by uuid,
   created_at timestamptz not null default now(),
+  updated_by uuid,
+  updated_at timestamptz not null default now(),
   published_by uuid,
   published_at timestamptz,
   retired_by uuid,
@@ -661,8 +663,8 @@ create table core.checklist_template_version (
 create unique index checklist_template_version_one_draft_uk
   on core.checklist_template_version (report_template_code)
   where status = 'draft';
-create unique index checklist_template_version_one_published_uk
-  on core.checklist_template_version (report_template_code)
+create unique index checklist_template_version_published_eff_uk
+  on core.checklist_template_version (report_template_code, effective_from) nulls not distinct
   where status = 'published';
 create index checklist_template_version_tpl_ix
   on core.checklist_template_version (report_template_code, version_number desc);

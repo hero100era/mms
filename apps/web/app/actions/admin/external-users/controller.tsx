@@ -3,7 +3,7 @@ import { routes } from '../../../routes.ts'
 import { getCsrfToken } from 'remix/middleware/csrf'
 import { redirect } from 'remix/response/redirect'
 import { getPgrst, render, requireRole } from '../../context.ts'
-import { ExternalUsersPage } from '../../external-pages.tsx'
+import { ExternalUsersPage } from '../pages/external-users.tsx'
 import { actionProblemResponse, isJsonOrProblemRequest, safeActionError, actionStatusFor } from '../../errors.ts'
 import {
   requireBoundedReason,
@@ -16,7 +16,7 @@ import {
 export default createController(routes.admin.externalUsers, {
   actions: {
     async index(context) {
-      requireRole(context, ['int_coordinator', 'int_sysadmin'])
+      let auth = requireRole(context, ['int_coordinator', 'int_sysadmin'])
       let client = getPgrst(context)
       let [users, memberships] = await Promise.all([
         client.rpc('external_users', {}),
@@ -24,11 +24,11 @@ export default createController(routes.admin.externalUsers, {
       ])
       return render(
         context,
-        <ExternalUsersPage csrf={getCsrfToken(context)} users={users} memberships={memberships ?? []} />,
+        <ExternalUsersPage role={auth.activeRole} csrf={getCsrfToken(context)} users={users} memberships={memberships ?? []} />,
       )
     },
     async create(context) {
-      requireRole(context, ['int_coordinator', 'int_sysadmin'])
+      let auth = requireRole(context, ['int_coordinator', 'int_sysadmin'])
       let form = (await context.get(FormData)) as FormData
       let client = getPgrst(context)
       try {
@@ -53,6 +53,7 @@ export default createController(routes.admin.externalUsers, {
         return render(
           context,
           <ExternalUsersPage
+            role={auth.activeRole}
             csrf={getCsrfToken(context)}
             users={users}
             memberships={memberships ?? []}
@@ -68,7 +69,7 @@ export default createController(routes.admin.externalUsers, {
       }
     },
     async invite(context) {
-      requireRole(context, ['int_coordinator', 'int_sysadmin'])
+      let auth = requireRole(context, ['int_coordinator', 'int_sysadmin'])
       let form = (await context.get(FormData)) as FormData
       let client = getPgrst(context)
       try {
@@ -91,6 +92,7 @@ export default createController(routes.admin.externalUsers, {
         return render(
           context,
           <ExternalUsersPage
+            role={auth.activeRole}
             csrf={getCsrfToken(context)}
             users={users}
             memberships={memberships ?? []}

@@ -6,6 +6,7 @@ import { redirect } from 'remix/response/redirect'
 import { routes } from '../../../routes.ts'
 import type { AppContext } from '../../../router.ts'
 import { forbiddenResponse, getPgrst, render, requireRole } from '../../context.ts'
+import { ORG_OFFICE_ROLES } from '../../roles.ts'
 import {
   actionProblemResponse,
   actionStatusFor,
@@ -38,14 +39,6 @@ import {
   parseOrgProfileForm,
   parseTransferAdminForm,
 } from '../../public/company-form-parsers.ts'
-
-const ORG_OFFICE_ROLES = [
-  'int_surveyor',
-  'int_auditor',
-  'int_coordinator',
-  'int_manager',
-  'int_sysadmin',
-] as const
 
 const ORG_MEMBER_ADMIN_ROLES = ['int_coordinator', 'int_sysadmin'] as const
 
@@ -151,6 +144,7 @@ async function handleDetailMutation(
       return render(
         context,
         <OrganizationsPage
+          role={auth.activeRole}
           csrf={getCsrfToken(context)}
           organizations={organizations}
           officeUnits={officeUnits}
@@ -163,6 +157,7 @@ async function handleDetailMutation(
     return render(
       context,
       <OrganizationDetailPage
+        role={auth.activeRole}
         csrf={getCsrfToken(context)}
         organization={detail.organization}
         officeUnits={detail.officeUnits}
@@ -181,7 +176,7 @@ async function handleDetailMutation(
 export default createController(routes.admin.organizations, {
   actions: {
     async index(context) {
-      requireRole(context, [...ORG_OFFICE_ROLES])
+      let auth = requireRole(context, [...ORG_OFFICE_ROLES])
       let client = getPgrst(context)
       let { organizations, officeUnits } = await loadOrganizationsData(client)
       let url = context.url ?? new URL(context.request.url)
@@ -191,6 +186,7 @@ export default createController(routes.admin.organizations, {
       return render(
         context,
         <OrganizationsPage
+          role={auth.activeRole}
           csrf={getCsrfToken(context)}
           organizations={organizations}
           officeUnits={officeUnits}
@@ -200,12 +196,13 @@ export default createController(routes.admin.organizations, {
     },
 
     async new(context) {
-      requireRole(context, [...ORG_OFFICE_ROLES])
+      let auth = requireRole(context, [...ORG_OFFICE_ROLES])
       let client = getPgrst(context)
       let officeUnits = await loadOfficeUnits(client)
       return render(
         context,
         <OrganizationRegisterPage
+          role={auth.activeRole}
           csrf={getCsrfToken(context)}
           officeUnits={officeUnits}
         />,
@@ -213,7 +210,7 @@ export default createController(routes.admin.organizations, {
     },
 
     async create(context) {
-      requireRole(context, [...ORG_OFFICE_ROLES])
+      let auth = requireRole(context, [...ORG_OFFICE_ROLES])
       let client = getPgrst(context)
       let values: OrganizationRegisterValues = {}
       try {
@@ -272,7 +269,7 @@ export default createController(routes.admin.organizations, {
     },
 
     async setResponsibleOffice(context) {
-      requireRole(context, [...ORG_OFFICE_ROLES])
+      let auth = requireRole(context, [...ORG_OFFICE_ROLES])
       let form = (await context.get(FormData)) as FormData
       let client = getPgrst(context)
       try {
@@ -298,6 +295,7 @@ export default createController(routes.admin.organizations, {
         return render(
           context,
           <OrganizationsPage
+            role={auth.activeRole}
             csrf={getCsrfToken(context)}
             organizations={organizations}
             officeUnits={officeUnits}

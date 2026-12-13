@@ -4,6 +4,7 @@ import { redirect } from 'remix/response/redirect'
 import type { ShipBreakdownSurveyItemRow } from '@mms/pgrst-client'
 
 import { routes } from '../../routes.ts'
+import { parseIntOrNull, parseNumberOrNull } from '../utils.ts'
 import { getPgrst, render, requireAuth } from '../context.ts'
 import { actionStatusFor, isJsonOrProblemRequest, safeActionError } from '../errors.ts'
 import { optionalText, requireText, ValidationError } from '../validation.ts'
@@ -21,23 +22,7 @@ const EDIT_ROLES = new Set(['int_surveyor', 'int_coordinator', 'int_manager'])
 const REMOVE_ROLES = new Set(['int_manager', 'int_compliance'])
 const CONDITION_ROLES = new Set(['int_surveyor', 'int_manager'])
 
-function parseIntOrNull(raw: FormDataEntryValue | null): number | null {
-  if (typeof raw !== 'string') return null
-  let t = raw.trim()
-  if (!t) return null
-  let n = Number(t)
-  if (!Number.isInteger(n)) throw new ValidationError({ value: `Invalid integer: ${t}` })
-  return n
-}
 
-function parseNumberOrNull(raw: FormDataEntryValue | null): number | null {
-  if (typeof raw !== 'string') return null
-  let t = raw.trim()
-  if (!t) return null
-  let n = Number(t)
-  if (Number.isNaN(n)) throw new ValidationError({ value: `Invalid number: ${t}` })
-  return n
-}
 
 function bdRedirect(shipId: string, params?: { node?: string | null; message?: string; error?: string }) {
   let qs = new URLSearchParams()

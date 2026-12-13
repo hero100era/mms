@@ -327,6 +327,7 @@ create table survey.checklist_entry (
   is_applicable boolean not null default true,
   applicable_reason text,
   result varchar(2),
+  result_outcome varchar(20),
   remark text,
   not_applicable_reason text,
   finding_line_id uuid,
@@ -341,7 +342,7 @@ create table survey.checklist_entry (
   row_version integer not null default 1,
   constraint checklist_entry_job_fk foreign key (job_id) references survey.job (id) on delete restrict,
   constraint checklist_entry_line_fk foreign key (job_id, survey_line_id) references survey.survey_line (job_id, id) on delete cascade,
-  constraint checklist_entry_jc_fk foreign key (job_checklist_id) references survey.job_checklist (id) on delete cascade,
+  constraint checklist_entry_jc_fk foreign key (job_checklist_id) references survey.job_checklist (id) on delete restrict,
   constraint checklist_entry_sa_fk foreign key (survey_audit_id) references fleet.survey_audit (id) on delete set null,
   constraint checklist_entry_item_fk foreign key (item_id) references core.checklist_item (id) on delete set null,
   constraint checklist_entry_node_fk foreign key (ship_breakdown_node_id) references fleet.ship_breakdown_node (id) on delete restrict,
@@ -351,6 +352,9 @@ create table survey.checklist_entry (
   constraint checklist_entry_completed_by_fk foreign key (completed_by) references iam.app_user (id),
   constraint checklist_entry_carried_job_fk foreign key (carried_from_job_id) references survey.job (id) on delete set null,
   constraint checklist_entry_completion_stage_ck check (completion_stage in ('before_approval', 'after_approval')),
+  constraint checklist_entry_result_outcome_ck check (
+    result_outcome is null or result_outcome in ('satisfactory', 'deficient', 'not_applicable', 'not_examined')
+  ),
   constraint checklist_entry_ad_hoc_ck check (
     (is_ad_hoc is false)
     or (is_ad_hoc is true and item_id is null and nullif(btrim(coalesce(item_content, '')), '') is not null)
@@ -411,7 +415,7 @@ create table survey.checklist_entry_evidence (
   constraint checklist_entry_evidence_pk primary key (id),
   constraint checklist_entry_evidence_entry_doc_uk unique (checklist_entry_id, document_id),
   constraint checklist_entry_evidence_job_fk foreign key (job_id) references survey.job (id) on delete restrict,
-  constraint checklist_entry_evidence_entry_fk foreign key (checklist_entry_id) references survey.checklist_entry (id) on delete cascade,
+  constraint checklist_entry_evidence_entry_fk foreign key (checklist_entry_id) references survey.checklist_entry (id) on delete restrict,
   constraint checklist_entry_evidence_doc_fk foreign key (document_id) references core.document (id) on delete restrict,
   constraint checklist_entry_evidence_user_fk foreign key (uploaded_by) references iam.app_user (id)
 );
@@ -444,6 +448,7 @@ create table survey.finding_line (
   updated_by uuid,
   row_version int not null default 1,
   constraint finding_line_pk primary key (id),
+  constraint finding_line_job_id_id_uk unique (job_id, id),
   constraint finding_line_severity_ck check (
     severity is null or severity in (
       'detainable', 'major_non_conformity', 'action_required_prior_to_departure',
@@ -642,7 +647,7 @@ create index finding_line_fc_ix on survey.finding_line (finding_comment_id);
 
 alter table survey.checklist_entry
   add constraint checklist_entry_finding_fk
-  foreign key (finding_line_id) references survey.finding_line (id) on delete set null;
+  foreign key (job_id, finding_line_id) references survey.finding_line (job_id, id) on delete set null (finding_line_id);
 create index finding_line_breakdown_node_ix on survey.finding_line (ship_breakdown_node_id);
 
 create trigger survey_request_item_stamp

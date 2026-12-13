@@ -2,11 +2,10 @@ import type { Handle } from 'remix/component'
 import { css } from 'remix/component'
 import type { StaffAssignmentRow } from '@mms/pgrst-client'
 
-import { Document } from '../../document.tsx'
+import { AdminShell } from '../components/admin-shell.tsx'
 import {
   alertBannerStyle,
   badgeToneStyles,
-  breadcrumbNavStyle,
   compactDangerButtonStyle,
   countPillStyle,
   dataTableStyle,
@@ -18,7 +17,6 @@ import {
   heroTitleStyle,
   inputFieldStyle,
   monoTextStyle,
-  pageShellStyle,
   panelCardStyle,
   primaryLinkButtonStyle,
   sectionHeaderRowStyle,
@@ -35,6 +33,7 @@ import type { UnitOption, UserRow } from './positions.tsx'
 export type AssignmentRow = StaffAssignmentRow
 
 export type AssignmentsProps = {
+  role?: string
   csrf: string
   error?: string
   assignments: AssignmentRow[]
@@ -73,15 +72,12 @@ export function AssignmentsPage(handle: Handle<AssignmentsProps>) {
     let unitMap = new Map(units.map((u) => [u.id, u]))
 
     return (
-      <Document title="Assignments | MMS">
-        <main mix={pageShellStyle}>
-          <nav aria-label="Breadcrumb" mix={breadcrumbNavStyle}>
-            <a href={routes.session.home.href()}>Home</a>
-            <span aria-hidden="true">/</span>
-            <a href={routes.admin.proposals.index.href()}>Proposals</a>
-            <span aria-hidden="true">/</span>
-            <span aria-current="page">Role Assignments</span>
-          </nav>
+      <AdminShell
+        title="Assignments | MMS"
+        role={handle.props.role ?? 'int_sysadmin'}
+        activeKey="assignments"
+        breadcrumbs={[{ label: 'Assignments' }]}
+      >
 
           <header mix={heroHeaderStyle}>
             <div>
@@ -235,8 +231,7 @@ export function AssignmentsPage(handle: Handle<AssignmentsProps>) {
               </table>
             </div>
           </section>
-        </main>
-      </Document>
+        </AdminShell>
     )
   }
 }

@@ -4,7 +4,7 @@ import { routes } from '../../../routes.ts'
 import { getCsrfToken } from 'remix/middleware/csrf'
 import { redirect } from 'remix/response/redirect'
 import { getPgrst, render, requireRole } from '../../context.ts'
-import { PositionProposalsPage } from '../../admin-pages.tsx'
+import { PositionProposalsPage } from '../pages/proposals.tsx'
 import { actionProblemResponse, isJsonOrProblemRequest, safeActionError, actionStatusFor } from '../../errors.ts'
 import {
   optionalText,
@@ -33,6 +33,7 @@ export default createController(routes.admin.proposals, {
       return render(
         context,
         <PositionProposalsPage
+          role={auth.activeRole}
           csrf={getCsrfToken(context)}
           canDecide={auth.activeRole === 'int_hr'}
           proposals={proposals}
@@ -43,7 +44,7 @@ export default createController(routes.admin.proposals, {
       )
     },
     async confirm(context) {
-      requireRole(context, ['int_hr'])
+      let auth = requireRole(context, ['int_hr'])
       let form = (await context.get(FormData)) as FormData
       let client = getPgrst(context)
       try {
@@ -69,6 +70,7 @@ export default createController(routes.admin.proposals, {
         return render(
           context,
           <PositionProposalsPage
+            role={auth.activeRole}
             csrf={getCsrfToken(context)}
             proposals={proposals}
             jobTitles={jobTitles}
@@ -81,7 +83,7 @@ export default createController(routes.admin.proposals, {
       }
     },
     async reject(context) {
-      requireRole(context, ['int_hr'])
+      let auth = requireRole(context, ['int_hr'])
       let form = (await context.get(FormData)) as FormData
       let client = getPgrst(context)
       try {
@@ -101,6 +103,7 @@ export default createController(routes.admin.proposals, {
         return render(
           context,
           <PositionProposalsPage
+            role={auth.activeRole}
             csrf={getCsrfToken(context)}
             proposals={proposals}
             jobTitles={jobTitles}

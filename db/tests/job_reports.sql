@@ -6,7 +6,7 @@
 begin;
 set search_path = extensions, public;
 
-select plan(26);
+select plan(33);
 
 -- Seed test org units, ship, users, positions, role assignments, qualifications
 do $$
@@ -386,6 +386,95 @@ select throws_ok(
   '23503',
   'report_workflow_type_in_use',
   '26. Deleting referenced report_workflow_type is blocked'
+);
+
+-- 27. Critical #3: Missing ship data (NULL gross tonnage) fails safe to applicable
+reset role;
+select is(
+  private.evaluate_condition_clause(
+    'f3900000-0000-0000-0000-000000000010'::uuid,
+    null, null, null::numeric, null::date, null, null::numeric,
+    'gt_gte', 'eq', '500'
+  ),
+  true,
+  '27. Missing gross tonnage fails safe to applicable instead of silently dropping checklist item'
+);
+
+-- 28. F20: Non-attending int_manager cannot attest checklist results on draft report
+select set_config('request.jwt.claims', '{"sub":"f3900000-0000-0000-0000-000000000031","role":"int_manager"}', true);
+set local role int_manager;
+select throws_ok(
+  format(
+    $$select api.job_report_checklist_section_batch_result(%L::uuid, %L::uuid, 'X', null, null)$$,
+    (select v from _t39 where k = 'job_id'),
+    (select v from _t39 where k = 'sl_id')
+  ),
+  '42501',
+  null,
+  '28. F20: non-attending manager is blocked from recording checklist results'
+);
+
+-- 29. F6: Bulk checklist update rejects deficient result codes (as attending lead)
+reset role;
+select set_config('request.jwt.claims', '{"sub":"f3900000-0000-0000-0000-000000000032","role":"int_surveyor"}', true);
+set local role int_surveyor;
+select throws_ok(
+  format(
+    $$select api.job_report_checklist_section_batch_result(%L::uuid, %L::uuid, 'D', null, null)$$,
+    (select v from _t39 where k = 'job_id'),
+    (select v from _t39 where k = 'sl_id')
+  ),
+  '22023',
+  null,
+  '29. F6: bulk checklist update rejects deficient result code D'
+);
+
+-- 30. F9: Checklist entry update requires expected_row_version
+select throws_ok(
+  format(
+    $$select api.job_report_checklist_entry_upsert(%L::uuid, %L::uuid, (select id from survey.checklist_entry where survey_line_id = %L::uuid limit 1), null, null, 'X', null, null, null, null, null)$$,
+    (select v from _t39 where k = 'job_id'),
+    (select v from _t39 where k = 'sl_id'),
+    (select v from _t39 where k = 'sl_id')
+  ),
+  '22023',
+  null,
+  '30. F9: checklist entry update rejects missing expected_row_version'
+);
+
+-- 31. F19: Creating finding from checklist entry uses regulatory_reference and forces deficient result
+select lives_ok(
+  format(
+    $$select api.job_checklist_entry_create_finding((select id from survey.checklist_entry where survey_line_id = %L::uuid limit 1), 'C', 'Verified defect', 'Detail text', (current_date + 14)::date, 'rectify_within_14_days', false)$$,
+    (select v from _t39 where k = 'sl_id')
+  ),
+  '31. F19: job_checklist_entry_create_finding succeeds using regulatory_reference'
+);
+
+-- 32. F21: Surveyor can override applicability with mandatory reason
+select lives_ok(
+  format(
+    $$select api.checklist_entry_set_applicability(ce.id, false, 'Equipment not fitted onboard', ce.row_version) from survey.checklist_entry ce where ce.survey_line_id = %L::uuid order by ce.id desc limit 1$$,
+    (select v from _t39 where k = 'sl_id')
+  ),
+  '32. F21: surveyor can override checklist item applicability with mandatory reason'
+);
+
+-- 33. OD-1 Four-eyes: Draft author cannot publish own checklist template version
+reset role;
+select set_config('request.jwt.claims', '{"sub":"f3900000-0000-0000-0000-000000000031","role":"int_manager"}', true);
+set local role int_manager;
+insert into _t39 (k, v)
+select 'draft_ver_id', api.checklist_template_version_clone(
+  (select id from core.checklist_template_version where report_template_code = 'CLS-AS-01' and status = 'published' limit 1),
+  'Four-eyes test draft'
+)::text;
+
+select throws_ok(
+  format($$select api.checklist_template_version_publish(%L::uuid)$$, (select v from _t39 where k = 'draft_ver_id')),
+  '42501',
+  null,
+  '33. Four-eyes control blocks draft author from publishing own checklist template version'
 );
 
 select * from finish();

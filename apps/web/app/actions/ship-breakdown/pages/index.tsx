@@ -449,6 +449,7 @@ export function ShipBreakdownPage(handle: Handle<ShipBreakdownPageProps>) {
                       <p mix={mutedStyle}>
                         Kind: {selectedNodeDetail.node.nodeKindLabel}
                         {selectedNodeDetail.node.spaceTypeLabel ? ` · Space: ${selectedNodeDetail.node.spaceTypeLabel}` : ''}
+                        {selectedNodeDetail.node.equipmentTypeLabel ? ` · Equipment: ${selectedNodeDetail.node.equipmentTypeLabel}` : ''}
                         {selectedNodeDetail.node.installedDate ? ` · Installed: ${selectedNodeDetail.node.installedDate}` : ''}
                         {selectedNodeDetail.node.removedDate ? ` · Removed: ${selectedNodeDetail.node.removedDate}` : ''}
                       </p>

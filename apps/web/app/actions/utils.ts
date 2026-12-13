@@ -108,3 +108,19 @@ export function parseUuidOrNull(val: unknown): string | null {
   }
   return null
 }
+
+export function parseIntOrNull(raw: FormDataEntryValue | null): number | null {
+  if (typeof raw !== 'string') return null
+  let trimmed = raw.trim()
+  if (!trimmed) return null
+  let parsed = Number.parseInt(trimmed, 10)
+  return Number.isNaN(parsed) ? null : parsed
+}
+
+export function parseNumberOrNull(raw: FormDataEntryValue | null): number | null {
+  if (typeof raw !== 'string') return null
+  let trimmed = raw.trim()
+  if (!trimmed) return null
+  let parsed = Number(trimmed)
+  return Number.isFinite(parsed) ? parsed : null
+}

@@ -2,11 +2,10 @@ import type { Handle } from 'remix/component'
 import { css } from 'remix/component'
 import type { ExternalUserMembershipRow, ExternalUserRow } from '@mms/pgrst-client'
 
-import { Document } from './document.tsx'
+import { AdminShell } from '../components/admin-shell.tsx'
 import {
   alertBannerStyle,
   badgeToneStyles,
-  breadcrumbNavStyle,
   compactSecondaryButtonStyle,
   countPillStyle,
   dataTableStyle,
@@ -17,7 +16,6 @@ import {
   heroSubtitleStyle,
   heroTitleStyle,
   inputFieldStyle,
-  pageShellStyle,
   panelCardStyle,
   primaryLinkButtonStyle,
   sectionHeaderRowStyle,
@@ -27,12 +25,13 @@ import {
   tableTdStyle,
   tableThStyle,
   tableTrStyle,
-} from './theme.ts'
-import { routes } from '../routes.ts'
+} from '../../theme.ts'
+import { routes } from '../../../routes.ts'
 
 export type { ExternalUserRow }
 
 type ExternalUsersProps = {
+  role?: string
   users: ExternalUserRow[]
   memberships?: ExternalUserMembershipRow[]
   csrf: string
@@ -72,13 +71,12 @@ export function ExternalUsersPage(handle: Handle<ExternalUsersProps>) {
   return () => {
     let { users, memberships = [], csrf, error, values } = handle.props
     return (
-      <Document title="External Users | MMS">
-        <main mix={pageShellStyle}>
-          <nav aria-label="Breadcrumb" mix={breadcrumbNavStyle}>
-            <a href={routes.session.home.href()}>Home</a>
-            <span aria-hidden="true">/</span>
-            <span aria-current="page">External Users</span>
-          </nav>
+      <AdminShell
+        title="External Users | MMS"
+        role={handle.props.role ?? 'int_sysadmin'}
+        activeKey="external-users"
+        breadcrumbs={[{ label: 'External Users' }]}
+      >
 
           <header mix={heroHeaderStyle}>
             <div>
@@ -227,8 +225,7 @@ export function ExternalUsersPage(handle: Handle<ExternalUsersProps>) {
               </table>
             </div>
           </section>
-        </main>
-      </Document>
+        </AdminShell>
     )
   }
 }

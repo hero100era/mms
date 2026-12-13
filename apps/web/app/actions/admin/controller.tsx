@@ -4,7 +4,10 @@ import { routes } from '../../routes.ts'
 import { getCsrfToken } from 'remix/middleware/csrf'
 import { redirect } from 'remix/response/redirect'
 import { getPgrst, render, requireRole } from '../context.ts'
-import { AssignmentsPage, PositionsPage } from '../admin-pages.tsx'
+import { ADMIN_HUB_ROLES } from './nav.ts'
+import { AssignmentsPage } from './pages/assignments.tsx'
+import { AdminHubPage } from './pages/hub.tsx'
+import { PositionsPage } from './pages/positions.tsx'
 import { safeActionError, actionProblemResponse, actionStatusFor, isJsonOrProblemRequest } from '../errors.ts'
 import {
   optionalText,
@@ -37,14 +40,22 @@ async function loadAssignmentsData(client: PgrstClient) {
 
 export default createController(routes.admin, {
   actions: {
+    async index(context) {
+      let auth = requireRole(context, ADMIN_HUB_ROLES)
+      return render(
+        context,
+        <AdminHubPage role={auth.activeRole} account={auth.email ?? auth.userId} />,
+      )
+    },
     async positions(context) {
-      requireRole(context, ['int_hr'])
+      let auth = requireRole(context, ['int_hr'])
 
       let client = getPgrst(context)
       let [positions, users, units, jobTitles] = await loadPositionsData(client)
       return render(
         context,
         <PositionsPage
+          role={auth.activeRole}
           csrf={getCsrfToken(context)}
           positions={positions}
           users={users}
@@ -54,7 +65,7 @@ export default createController(routes.admin, {
       )
     },
     async positionSet(context) {
-      requireRole(context, ['int_hr'])
+      let auth = requireRole(context, ['int_hr'])
       let form = (await context.get(FormData)) as FormData
       let client = getPgrst(context)
       try {
@@ -83,6 +94,7 @@ export default createController(routes.admin, {
         return render(
           context,
           <PositionsPage
+            role={auth.activeRole}
             csrf={getCsrfToken(context)}
             positions={positions}
             users={users}
@@ -106,12 +118,13 @@ export default createController(routes.admin, {
     // Card H-13: positions proposed by the directory sync, decided by HR. The sync only
     // stages the proposal; a person becomes staff here by a human decision with a reason.
     async assignments(context) {
-      requireRole(context, ['int_sysadmin'])
+      let auth = requireRole(context, ['int_sysadmin'])
       let client = getPgrst(context)
       let [assignments, users, grantableRoles, units] = await loadAssignmentsData(client)
       return render(
         context,
         <AssignmentsPage
+          role={auth.activeRole}
           csrf={getCsrfToken(context)}
           assignments={assignments}
           users={users}
@@ -121,7 +134,7 @@ export default createController(routes.admin, {
       )
     },
     async assignmentGrant(context) {
-      requireRole(context, ['int_sysadmin'])
+      let auth = requireRole(context, ['int_sysadmin'])
       let form = (await context.get(FormData)) as FormData
       let client = getPgrst(context)
       try {
@@ -156,6 +169,7 @@ export default createController(routes.admin, {
         return render(
           context,
           <AssignmentsPage
+            role={auth.activeRole}
             csrf={getCsrfToken(context)}
             assignments={assignments}
             users={users}
@@ -175,7 +189,7 @@ export default createController(routes.admin, {
       }
     },
     async assignmentRevoke(context) {
-      requireRole(context, ['int_sysadmin'])
+      let auth = requireRole(context, ['int_sysadmin'])
       let form = (await context.get(FormData)) as FormData
       let client = getPgrst(context)
 
@@ -196,6 +210,7 @@ export default createController(routes.admin, {
         return render(
           context,
           <AssignmentsPage
+            role={auth.activeRole}
             csrf={getCsrfToken(context)}
             assignments={assignments}
             users={users}

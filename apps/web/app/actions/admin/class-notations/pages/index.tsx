@@ -12,10 +12,9 @@ import type {
   VesselTypeRow,
 } from '@mms/pgrst-client'
 
-import { Document } from '../../../document.tsx'
+import { AdminShell } from '../../components/admin-shell.tsx'
 import {
   alertBannerStyle,
-  breadcrumbNavStyle,
   compactActionLinkStyle,
   dataTableStyle,
   emptyStateStyle,
@@ -24,7 +23,6 @@ import {
   heroTitleStyle,
   monoTextStyle,
   successBannerStyle,
-  pageShellStyle,
   panelCardStyle,
   primaryLinkButtonStyle,
   secondaryLinkButtonStyle,
@@ -199,15 +197,12 @@ export function ClassNotationsAdminPage(handle: Handle<ClassNotationsAdminPagePr
     }, '')
 
     return (
-      <Document title="Class Notations Catalogue | MMS">
-        <main mix={pageShellStyle}>
-          <nav aria-label="Breadcrumb" mix={breadcrumbNavStyle}>
-            <a href={routes.session.home.href()}>Home</a>
-            <span aria-hidden="true">/</span>
-            <a href={routes.ships.index.href()}>Fleet Vessels</a>
-            <span aria-hidden="true">/</span>
-            <span aria-current="page">Class Notations Catalogue</span>
-          </nav>
+      <AdminShell
+        title="Class Notations Catalogue | MMS"
+        role={handle.props.role}
+        activeKey="class-notations"
+        breadcrumbs={[{ label: 'Class Notations' }]}
+      >
 
           <header mix={heroHeaderStyle}>
             <div>
@@ -369,8 +364,8 @@ export function ClassNotationsAdminPage(handle: Handle<ClassNotationsAdminPagePr
                     </div>
                   </div>
 
-                  <div style={{ display: 'flex', gap: '1.25rem', flexWrap: 'wrap', marginTop: '0.75rem' }}>
-                    <label style={{ display: 'flex', gap: '0.4rem', alignItems: 'center', fontSize: '0.88rem' }}>
+                  <div mix={checkboxGroupRowStyle}>
+                    <label mix={checkboxLabelStyle}>
                       <input
                         type="checkbox"
                         name="is_parameterized"
@@ -379,7 +374,7 @@ export function ClassNotationsAdminPage(handle: Handle<ClassNotationsAdminPagePr
                       />
                       Parameterized notation
                     </label>
-                    <label style={{ display: 'flex', gap: '0.4rem', alignItems: 'center', fontSize: '0.88rem' }}>
+                    <label mix={checkboxLabelStyle}>
                       <input
                         type="checkbox"
                         name="requires_design_review"
@@ -388,7 +383,7 @@ export function ClassNotationsAdminPage(handle: Handle<ClassNotationsAdminPagePr
                       />
                       Requires design review
                     </label>
-                    <label style={{ display: 'flex', gap: '0.4rem', alignItems: 'center', fontSize: '0.88rem' }}>
+                    <label mix={checkboxLabelStyle}>
                       <input
                         type="checkbox"
                         name="requires_assignment_survey"
@@ -397,7 +392,7 @@ export function ClassNotationsAdminPage(handle: Handle<ClassNotationsAdminPagePr
                       />
                       Requires assignment survey
                     </label>
-                    <label style={{ display: 'flex', gap: '0.4rem', alignItems: 'center', fontSize: '0.88rem' }}>
+                    <label mix={checkboxLabelStyle}>
                       <input
                         type="checkbox"
                         name="is_active"
@@ -408,11 +403,11 @@ export function ClassNotationsAdminPage(handle: Handle<ClassNotationsAdminPagePr
                     </label>
                   </div>
 
-                  <div style={{ marginTop: '0.75rem' }}>
+                  <div mix={mt075Style}>
                     <span mix={labelStyle}>Applicable Vessel Types (leave all unchecked for all types):</span>
-                    <div style={{ display: 'flex', gap: '0.85rem', flexWrap: 'wrap', marginTop: '0.35rem' }}>
+                    <div mix={vesselTypeRowStyle}>
                       {vesselTypesMms.map((vt) => (
-                        <label key={vt.code} style={{ display: 'flex', gap: '0.3rem', alignItems: 'center', fontSize: '0.84rem' }}>
+                        <label key={vt.code} mix={vesselTypeLabelStyle}>
                           <input
                             type="checkbox"
                             name="ship_type_codes"
@@ -425,18 +420,17 @@ export function ClassNotationsAdminPage(handle: Handle<ClassNotationsAdminPagePr
                     </div>
                   </div>
 
-                  <div style={{ marginTop: '0.75rem' }}>
+                  <div mix={mt075Style}>
                     <label htmlFor="cn-desc" mix={labelStyle}>Description</label>
                     <input
                       id="cn-desc"
                       name="description"
                       defaultValue={editingNotation?.description ?? ''}
-                      style={{ width: '100%' }}
                       mix={inputStyle}
                     />
                   </div>
 
-                  <div style={{ marginTop: '0.85rem' }}>
+                  <div mix={mt085Style}>
                     <button type="submit" mix={submitBtnStyle}>
                       {editingNotation ? 'Save Notation Changes' : 'Create Class Notation'}
                     </button>
@@ -449,7 +443,7 @@ export function ClassNotationsAdminPage(handle: Handle<ClassNotationsAdminPagePr
                   <h3 mix={sectionTitleStyle}>
                     Parameters for {editingNotation.notation_code} ({editingParams.length})
                   </h3>
-                  <form method="post" action={routes.admin.classNotations.paramUpsert.href()} style={{ marginBottom: '1rem' }}>
+                  <form method="post" action={routes.admin.classNotations.paramUpsert.href()} mix={mb1Style}>
                     <input type="hidden" name="_csrf" value={csrf} />
                     <input type="hidden" name="notation_id" value={String(editingNotation.id)} />
                     <div mix={formGridStyle}>
@@ -530,10 +524,10 @@ export function ClassNotationsAdminPage(handle: Handle<ClassNotationsAdminPagePr
                     <p mix={subMetaStyle}>No parameters defined for this notation.</p>
                   )}
 
-                  <h3 mix={sectionTitleStyle} style={{ marginTop: '1.5rem' }}>
+                  <h3 mix={[sectionTitleStyle, mt15Style]}>
                     Linked Periodic Survey Requirements ({editingSurveyReqs.length})
                   </h3>
-                  <form method="post" action={routes.admin.classNotations.surveyReqUpsert.href()} style={{ marginBottom: '1rem' }}>
+                  <form method="post" action={routes.admin.classNotations.surveyReqUpsert.href()} mix={mb1Style}>
                     <input type="hidden" name="_csrf" value={csrf} />
                     <input type="hidden" name="notation_id" value={String(editingNotation.id)} />
                     <div mix={formGridStyle}>
@@ -634,7 +628,7 @@ export function ClassNotationsAdminPage(handle: Handle<ClassNotationsAdminPagePr
                             </td>
                             <td mix={tableTdStyle}>{n.is_active ? 'Active' : 'Inactive'}</td>
                             <td mix={tableTdStyle}>
-                              <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+                              <div mix={inlineActionRowStyle}>
                                 <a
                                   href={`${baseHref}?tab=notations&edit_notation=${n.id}#notation-editor`}
                                   mix={compactActionLinkStyle}
@@ -661,7 +655,7 @@ export function ClassNotationsAdminPage(handle: Handle<ClassNotationsAdminPagePr
           {activeTab === 'compatibility' ? (
             <section aria-label="Compatibility rules" mix={panelCardStyle}>
               <h2 mix={sectionTitleStyle}>Compatibility Rules (Requires / Incompatible / Recommended)</h2>
-              <form method="post" action={routes.admin.classNotations.compatUpsert.href()} style={{ marginBottom: '1rem' }}>
+              <form method="post" action={routes.admin.classNotations.compatUpsert.href()} mix={mb1Style}>
                 <input type="hidden" name="_csrf" value={csrf} />
                 <div mix={formGridStyle}>
                   <div mix={fieldStyle}>
@@ -738,12 +732,12 @@ export function ClassNotationsAdminPage(handle: Handle<ClassNotationsAdminPagePr
           {activeTab === 'rendering' ? (
             <section aria-label="Groups and rendering" mix={panelCardStyle}>
               <h2 mix={sectionTitleStyle}>Live Composed String Preview</h2>
-              <p mix={monoTextStyle} style={{ padding: '0.75rem 1rem', backgroundColor: 'var(--panel-subtle)', borderRadius: '7px', border: '1px solid var(--line)', fontSize: '1.05rem', marginBottom: '1.25rem' }}>
+              <p mix={[monoTextStyle, previewBoxStyle]}>
                 {sampleComposed || 'No active notations yet.'}
               </p>
 
               <h3 mix={sectionTitleStyle}>Configure Group Rendering Override</h3>
-              <form method="post" action={routes.admin.classNotations.renderingUpsert.href()} style={{ marginBottom: '1.25rem' }}>
+              <form method="post" action={routes.admin.classNotations.renderingUpsert.href()} mix={mb125Style}>
                 <input type="hidden" name="_csrf" value={csrf} />
                 <div mix={formGridStyle}>
                   <div mix={fieldStyle}>
@@ -840,8 +834,26 @@ export function ClassNotationsAdminPage(handle: Handle<ClassNotationsAdminPagePr
               </div>
             </section>
           ) : null}
-        </main>
-      </Document>
+        </AdminShell>
     )
   }
 }
+
+const checkboxGroupRowStyle = css({ display: 'flex', gap: '1.25rem', flexWrap: 'wrap', marginTop: '0.75rem' })
+const checkboxLabelStyle = css({ display: 'flex', gap: '0.4rem', alignItems: 'center', fontSize: '0.88rem' })
+const mt075Style = css({ marginTop: '0.75rem' })
+const mt085Style = css({ marginTop: '0.85rem' })
+const mt15Style = css({ marginTop: '1.5rem' })
+const mb1Style = css({ marginBottom: '1rem' })
+const mb125Style = css({ marginBottom: '1.25rem' })
+const vesselTypeRowStyle = css({ display: 'flex', gap: '0.85rem', flexWrap: 'wrap', marginTop: '0.35rem' })
+const vesselTypeLabelStyle = css({ display: 'flex', gap: '0.3rem', alignItems: 'center', fontSize: '0.84rem' })
+const inlineActionRowStyle = css({ display: 'flex', gap: '0.4rem', alignItems: 'center' })
+const previewBoxStyle = css({
+  padding: '0.75rem 1rem',
+  backgroundColor: 'var(--panel-subtle)',
+  borderRadius: '7px',
+  border: '1px solid var(--line)',
+  fontSize: '1.05rem',
+  marginBottom: '1.25rem',
+})
