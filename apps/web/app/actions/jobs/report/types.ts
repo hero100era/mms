@@ -10,12 +10,18 @@ export interface JobReportRecord {
   reviewPolicy: string
   releaseActionCode: string
   submitDeadlineDays: number | null
+  requiresOnboardApproval?: boolean
   status: ReportStatus
   supersedesReportId: string | null
   amendmentReasonCode: string | null
   amendmentReasonText: string | null
   preparedBy: string
   preparedByName: string | null
+  onboardApprovedBy?: string | null
+  onboardApprovedByName?: string | null
+  onboardApprovedAt?: string | null
+  onboardContentHash?: string | null
+  hasOnboardSnapshot?: boolean
   submittedAt: string | null
   countersignRequired: boolean
   countersignedBy: string | null
@@ -63,6 +69,7 @@ export interface JobReportSurveyLine {
   rangeFromDate: string | null
   rangeToDate: string | null
   creditPeriodical: boolean
+  onboardLockedAt?: string | null
 }
 
 export interface JobChecklistHeader {
@@ -149,6 +156,7 @@ export interface JobReportFindingLine {
   regulatoryReference: string | null
   shipBreakdownNodeId: string | null
   issuedOnboardAt: string | null
+  onboardLockedAt?: string | null
 }
 
 export interface JobReportCertificateLine {
@@ -163,6 +171,10 @@ export interface JobReportCertificateLine {
   expiryDate: string | null
   extendedDate: string | null
   issuedOnboardAt: string | null
+  onboardLockedAt?: string | null
+  lineStatus?: 'active' | 'superseded' | 'withdrawn'
+  supersedesLineId?: string | null
+  supersededReason?: string | null
 }
 
 export interface JobReportAttendance {

@@ -600,6 +600,7 @@ create table core.report_workflow_type (
   countersign_action_code text,
   submit_deadline_days integer,
   requires_attendance boolean not null default true,
+  requires_onboard_approval boolean not null default false,
   is_active boolean not null default true,
   created_at timestamptz not null default current_timestamp,
   updated_at timestamptz not null default current_timestamp,

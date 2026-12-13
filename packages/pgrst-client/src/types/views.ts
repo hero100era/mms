@@ -45,6 +45,7 @@ export type JobStatus =
 
 export type ReportStatus =
   | 'draft'
+  | 'onboard_approved'
   | 'countersign_pending'
   | 'under_review'
   | 'approved'
@@ -2031,6 +2032,7 @@ export interface ReportWorkflowTypeRow {
   countersign_action_code: string | null
   submit_deadline_days: number | null
   requires_attendance: boolean
+  requires_onboard_approval?: boolean
   is_active: boolean
   document_requirements: Array<{
     id: number

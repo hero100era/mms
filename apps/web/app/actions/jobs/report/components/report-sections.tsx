@@ -156,7 +156,7 @@ export function reportStatusTone(status: string): keyof typeof badgeToneStyles {
 export function buildReportWorkflowSteps(detail: JobReportDetailPayload): WorkflowStep[] {
   let { report, job, completeness } = detail
   let status = report.status
-  let order = ['draft', 'countersign_pending', 'under_review', 'approved', 'released']
+  let order = ['draft', 'onboard_approved', 'countersign_pending', 'under_review', 'approved', 'released']
   let idx = order.indexOf(status)
   let isTerminalBad = status === 'voided' || status === 'superseded'
 
@@ -170,9 +170,25 @@ export function buildReportWorkflowSteps(detail: JobReportDetailPayload): Workfl
   let steps: WorkflowStep[] = [
     {
       key: 'draft',
-      label: 'Draft & Compile Report',
+      label: 'Draft & Attendance',
       detail: `Preparer: ${report.preparedByName ?? 'Lead'} · Rev ${report.revisionNo}`,
       state: stateFor(0),
+    },
+    {
+      key: 'onboard_approved',
+      label: 'Stage 1: Onboard Approval',
+      detail: report.onboardApprovedAt
+        ? `Locked ${report.onboardApprovedAt.slice(0, 10)} (${report.onboardApprovedByName ?? 'Lead'})`
+        : report.requiresOnboardApproval
+          ? 'Required before submission'
+          : 'Locks survey actions & certificates onboard',
+      state: report.onboardApprovedAt
+        ? idx > 1
+          ? 'done'
+          : 'active'
+        : idx > 1
+          ? 'skipped'
+          : stateFor(1),
     },
   ]
 
@@ -181,7 +197,7 @@ export function buildReportWorkflowSteps(detail: JobReportDetailPayload): Workfl
       key: 'countersign',
       label: 'Countersignature',
       detail: status === 'countersign_pending' ? 'Awaiting senior countersign' : 'Required by workflow policy',
-      state: stateFor(1),
+      state: stateFor(2),
     })
   } else {
     steps.push({
@@ -195,23 +211,23 @@ export function buildReportWorkflowSteps(detail: JobReportDetailPayload): Workfl
   steps.push(
     {
       key: 'review',
-      label: 'Technical Review',
+      label: 'Stage 2: Technical Review',
       detail: `Reviewer: ${job.reviewerUserName ?? 'Unassigned'}`,
-      state: stateFor(2),
+      state: stateFor(3),
     },
     {
       key: 'approved',
       label: 'Approved for Release',
       detail: 'Reviewer sign-off complete',
-      state: stateFor(3),
+      state: stateFor(4),
     },
     {
       key: 'released',
-      label: 'Released & Posted',
+      label: 'Final Release & Register Post',
       detail: report.releasedAt
         ? `Released ${report.releasedAt.slice(0, 10)}`
         : 'Posts lines, findings & certs to register',
-      state: status === 'released' ? 'done' : stateFor(4),
+      state: status === 'released' ? 'done' : stateFor(5),
     },
   )
 
@@ -272,10 +288,13 @@ export function ReportWorkflowActionCard(handle: Handle<ReportWorkflowActionCard
     let { report, job, completeness } = detail
     if (viewingHistorical) return null
 
-    let isEditable = report.status === 'draft'
+    let isDraft = report.status === 'draft'
+    let isOnboardApproved = report.status === 'onboard_approved'
     let isReviewer = userId === job.reviewerUserId
     let isLeadOrManager = userId === job.leadUserId || role === 'int_manager'
-    let canSubmit = isEditable && (isLeadOrManager || userId === report.preparedBy)
+    let isAuthor = isLeadOrManager || userId === report.preparedBy
+    let canOnboardApprove = isDraft && isAuthor
+    let canSubmit = (isOnboardApproved || (isDraft && !report.requiresOnboardApproval)) && isAuthor
     let canCountersign = report.status === 'countersign_pending' && userId !== report.preparedBy
     let canReview = report.status === 'under_review' && isReviewer
     let canRelease = report.status === 'approved' && isReviewer
@@ -285,7 +304,7 @@ export function ReportWorkflowActionCard(handle: Handle<ReportWorkflowActionCard
       report.status !== 'superseded' &&
       (role === 'int_manager' || isReviewer)
 
-    if (!canSubmit && !canCountersign && !canReview && !canRelease && !canAmend && !canVoid) {
+    if (!canOnboardApprove && !canSubmit && !canCountersign && !canReview && !canRelease && !canAmend && !canVoid) {
       return (
         <section mix={[railCardStyle]}>
           <div mix={[railCardHeaderStyle]}>
@@ -308,24 +327,67 @@ export function ReportWorkflowActionCard(handle: Handle<ReportWorkflowActionCard
           <span mix={[monoTextStyle]}>v{report.rowVersion}</span>
         </div>
 
+        {canOnboardApprove ? (
+          <form method="post" action={routes.jobReports.onboardApprove.href({ reportId: report.id })} mix={[stackedFormStyle]}>
+            <input type="hidden" name="_csrf" value={csrf} />
+            <input type="hidden" name="row_version" value={String(report.rowVersion)} />
+            {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
+            <div>
+              <label htmlFor="onboard-approve-reason" mix={[labelStyle]}>
+                Stage 1 — Onboard Approval Statement *
+              </label>
+              <input
+                id="onboard-approve-reason"
+                name="reason"
+                type="text"
+                required
+                defaultValue="Onboard survey completed; certificates and statement issued to Master"
+                mix={[inputStyle]}
+              />
+              <div mix={[metaTextStyle]}>
+                Locks survey actions, onboard certificates, public findings, and before-approval checklists while keeping post-attendance reporting open.
+              </div>
+            </div>
+            <button type="submit" mix={[primaryLinkButtonStyle, fullWidthButtonStyle]}>
+              Stage 1: Grant Onboard Approval &amp; Lock
+            </button>
+          </form>
+        ) : null}
+
+        {isOnboardApproved ? (
+          <div mix={[gateOkBoxStyle]}>
+            Stage 1 Onboard Approved{report.onboardApprovedAt ? ` on ${report.onboardApprovedAt.slice(0, 10)}` : ''}
+            {report.onboardApprovedByName ? ` by ${report.onboardApprovedByName}` : ''}. Survey actions, onboard certificates, and public findings are locked.
+          </div>
+        ) : null}
+
         {canSubmit ? (
           <form method="post" action={routes.jobReports.submit.href({ reportId: report.id })} mix={[stackedFormStyle]}>
             <input type="hidden" name="_csrf" value={csrf} />
             <input type="hidden" name="row_version" value={String(report.rowVersion)} />
             {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
             <div>
-              <label htmlFor="submit-reason" mix={[labelStyle]}>Submission Reason *</label>
+              <label htmlFor="submit-reason" mix={[labelStyle]}>
+                {isOnboardApproved ? 'Stage 2 — Reporting Submission Reason *' : 'Direct Submission Reason *'}
+              </label>
               <input
                 id="submit-reason"
                 name="reason"
                 type="text"
                 required
-                defaultValue="Report complete and ready for review"
+                defaultValue="Report complete and ready for technical review"
                 mix={[inputStyle]}
               />
             </div>
-            <button type="submit" mix={[primaryLinkButtonStyle, fullWidthButtonStyle]}>
-              {completeness.countersignRequired ? 'Submit for Countersign' : 'Submit for Technical Review'}
+            <button
+              type="submit"
+              mix={[isOnboardApproved ? primaryLinkButtonStyle : secondaryLinkButtonStyle, fullWidthButtonStyle]}
+            >
+              {completeness.countersignRequired
+                ? 'Submit for Countersign'
+                : isOnboardApproved
+                  ? 'Submit Reporting for Stage 2 Review'
+                  : 'Submit Directly for Technical Review'}
             </button>
           </form>
         ) : null}
@@ -364,11 +426,18 @@ export function ReportWorkflowActionCard(handle: Handle<ReportWorkflowActionCard
               <input id="rev-notes" name="notes" type="text" placeholder="Required if requesting revision" mix={[inputStyle]} />
             </div>
             <div mix={[actionGroupStyle]}>
-              <button type="submit" name="decision" value="approve" mix={[primaryLinkButtonStyle]}>
-                Approve Report
+              <button
+                type="submit"
+                formAction={routes.jobReports.approveAndRelease.href({ reportId: report.id })}
+                mix={[primaryLinkButtonStyle]}
+              >
+                Final Approve &amp; Release
+              </button>
+              <button type="submit" name="decision" value="approve" mix={[secondaryLinkButtonStyle]}>
+                Approve Only (Hold Release)
               </button>
               <button type="submit" name="decision" value="request_revision" mix={[secondaryLinkButtonStyle]}>
-                Request Revision
+                {report.onboardApprovedAt ? 'Return Reporting for Revision' : 'Request Revision'}
               </button>
               <button type="submit" name="decision" value="reject" mix={[compactDangerButtonStyle]}>
                 Reject
@@ -503,7 +572,10 @@ export function SurveyLinesPanel(handle: Handle<SurveyLinesPanelProps>) {
                 {content.surveyLines.map((sl) => (
                   <tr key={sl.id} mix={[tableTrStyle]}>
                     <td mix={[tableTdStyle]}><strong>{sl.description ?? '—'}</strong></td>
-                    <td mix={[tableTdStyle]}><span mix={[badgeToneStyles.info]}>{sl.executionStatus ?? 'pending'}</span></td>
+                    <td mix={[tableTdStyle]}>
+                      <span mix={[badgeToneStyles.info]}>{sl.executionStatus ?? 'pending'}</span>
+                      {sl.onboardLockedAt ? <div><span mix={[badgeToneStyles.warn]}>Onboard Locked</span></div> : null}
+                    </td>
                     <td mix={[tableTdStyle]}>{sl.nextDueDate ?? '—'}</td>
                     <td mix={[tableTdStyle]}>
                       {sl.rangeFromDate || sl.rangeToDate
@@ -1066,6 +1138,7 @@ export interface FindingsPanelProps {
   reportId: string
   content: JobReportContent
   isEditable: boolean
+  isReportingEditable?: boolean
   heading?: string
   returnTo?: string
 }
@@ -1077,9 +1150,11 @@ export function FindingsPanel(handle: Handle<FindingsPanelProps>) {
       reportId,
       content,
       isEditable,
+      isReportingEditable = false,
       heading = 'Findings, Conditions of Class & Deficiencies',
       returnTo,
     } = handle.props
+    let canManageAnyFinding = isEditable || isReportingEditable
 
     return (
       <section mix={[panelCardStyle]}>
@@ -1100,7 +1175,7 @@ export function FindingsPanel(handle: Handle<FindingsPanelProps>) {
                   <th mix={[tableThStyle]}>Status</th>
                   <th mix={[tableThStyle]}>Due Date</th>
                   <th mix={[tableThStyle]}>Issued Onboard</th>
-                  {isEditable ? <th mix={[tableThStyle]}>Actions</th> : null}
+                  {canManageAnyFinding ? <th mix={[tableThStyle]}>Actions</th> : null}
                 </tr>
               </thead>
               <tbody>
@@ -1117,15 +1192,22 @@ export function FindingsPanel(handle: Handle<FindingsPanelProps>) {
                     </td>
                     <td mix={[tableTdStyle]}><span mix={[badgeToneStyles.info]}>{f.status ?? 'A'}</span></td>
                     <td mix={[tableTdStyle]}>{f.dueDate ?? '—'}</td>
-                    <td mix={[tableTdStyle]}>{f.issuedOnboardAt ? f.issuedOnboardAt.slice(0, 10) : '—'}</td>
-                    {isEditable ? (
+                    <td mix={[tableTdStyle]}>
+                      {f.issuedOnboardAt ? f.issuedOnboardAt.slice(0, 10) : '—'}
+                      {f.onboardLockedAt ? <div><span mix={[badgeToneStyles.warn]}>Onboard Locked</span></div> : null}
+                    </td>
+                    {canManageAnyFinding ? (
                       <td mix={[tableTdStyle]}>
-                        <form method="post" action={routes.jobReports.findingRemove.href({ reportId })}>
-                          <input type="hidden" name="_csrf" value={csrf} />
-                          <input type="hidden" name="finding_line_id" value={f.id} />
-                          {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
-                          <button type="submit" mix={[compactDangerButtonStyle]}>Remove</button>
-                        </form>
+                        {f.onboardLockedAt || (!isEditable && !f.isPrivate) ? (
+                          <span mix={[metaTextStyle]}>Locked</span>
+                        ) : (
+                          <form method="post" action={routes.jobReports.findingRemove.href({ reportId })}>
+                            <input type="hidden" name="_csrf" value={csrf} />
+                            <input type="hidden" name="finding_line_id" value={f.id} />
+                            {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
+                            <button type="submit" mix={[compactDangerButtonStyle]}>Remove</button>
+                          </form>
+                        )}
                       </td>
                     ) : null}
                   </tr>
@@ -1194,6 +1276,8 @@ export interface CertificatesPanelProps {
   reportId: string
   content: JobReportContent
   isEditable: boolean
+  isReportingEditable?: boolean
+  canReplaceLocked?: boolean
   certificateTypes: CertificateTypeRow[]
   heading?: string
   returnTo?: string
@@ -1206,10 +1290,14 @@ export function CertificatesPanel(handle: Handle<CertificatesPanelProps>) {
       reportId,
       content,
       isEditable,
+      isReportingEditable = false,
+      canReplaceLocked = false,
       certificateTypes,
       heading = 'Certificate Actions (Posted at Release)',
       returnTo,
     } = handle.props
+    let canAddCert = isEditable || isReportingEditable
+    let showActionsCol = canAddCert || canReplaceLocked
 
     return (
       <section mix={[panelCardStyle]}>
@@ -1231,39 +1319,72 @@ export function CertificatesPanel(handle: Handle<CertificatesPanelProps>) {
                   <th mix={[tableThStyle]}>Validity / Category</th>
                   <th mix={[tableThStyle]}>Expiry / Extended</th>
                   <th mix={[tableThStyle]}>Issued Onboard</th>
-                  {isEditable ? <th mix={[tableThStyle]}>Actions</th> : null}
+                  {showActionsCol ? <th mix={[tableThStyle]}>Actions</th> : null}
                 </tr>
               </thead>
               <tbody>
-                {content.certificateLines.map((cl) => (
-                  <tr key={cl.id} mix={[tableTrStyle]}>
-                    <td mix={[tableTdStyle, monoTextStyle]}>#{cl.certificateNo}</td>
-                    <td mix={[tableTdStyle]}><span mix={[badgeToneStyles.info]}>{cl.actionCode}</span></td>
-                    <td mix={[tableTdStyle]}>
-                      <strong>{cl.certCode}</strong>
-                      {cl.description ? <div mix={[metaTextStyle]}>{cl.description}</div> : null}
-                    </td>
-                    <td mix={[tableTdStyle]}>{cl.validityType} / {cl.category}</td>
-                    <td mix={[tableTdStyle]}>{cl.expiryDate ?? '—'} {cl.extendedDate ? `(Ext: ${cl.extendedDate})` : ''}</td>
-                    <td mix={[tableTdStyle]}>{cl.issuedOnboardAt ? cl.issuedOnboardAt.slice(0, 10) : '—'}</td>
-                    {isEditable ? (
+                {content.certificateLines.map((cl) => {
+                  let isLocked = Boolean(cl.onboardLockedAt)
+                  let isSuperseded = Boolean(cl.lineStatus && cl.lineStatus !== 'active')
+                  return (
+                    <tr key={cl.id} mix={[tableTrStyle]}>
+                      <td mix={[tableTdStyle, monoTextStyle]}>#{cl.certificateNo}</td>
                       <td mix={[tableTdStyle]}>
-                        <form method="post" action={routes.jobReports.certificateRemove.href({ reportId })}>
-                          <input type="hidden" name="_csrf" value={csrf} />
-                          <input type="hidden" name="certificate_line_id" value={cl.id} />
-                          {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
-                          <button type="submit" mix={[compactDangerButtonStyle]}>Remove</button>
-                        </form>
+                        <span mix={[badgeToneStyles.info]}>{cl.actionCode}</span>
+                        {isSuperseded ? <div><span mix={[badgeToneStyles.danger]}>{cl.lineStatus}</span></div> : null}
                       </td>
-                    ) : null}
-                  </tr>
-                ))}
+                      <td mix={[tableTdStyle]}>
+                        <strong>{cl.certCode}</strong>
+                        {cl.description ? <div mix={[metaTextStyle]}>{cl.description}</div> : null}
+                        {cl.supersededReason ? <div mix={[metaTextStyle]}>Superseded: {cl.supersededReason}</div> : null}
+                      </td>
+                      <td mix={[tableTdStyle]}>{cl.validityType} / {cl.category}</td>
+                      <td mix={[tableTdStyle]}>{cl.expiryDate ?? '—'} {cl.extendedDate ? `(Ext: ${cl.extendedDate})` : ''}</td>
+                      <td mix={[tableTdStyle]}>
+                        {cl.issuedOnboardAt ? cl.issuedOnboardAt.slice(0, 10) : '—'}
+                        {isLocked ? <div><span mix={[badgeToneStyles.warn]}>Onboard Locked</span></div> : null}
+                      </td>
+                      {showActionsCol ? (
+                        <td mix={[tableTdStyle]}>
+                          {!isLocked && !isSuperseded && canAddCert ? (
+                            <form method="post" action={routes.jobReports.certificateRemove.href({ reportId })}>
+                              <input type="hidden" name="_csrf" value={csrf} />
+                              <input type="hidden" name="certificate_line_id" value={cl.id} />
+                              {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
+                              <button type="submit" mix={[compactDangerButtonStyle]}>Remove</button>
+                            </form>
+                          ) : canReplaceLocked && isLocked && !isSuperseded ? (
+                            <details>
+                              <summary mix={[metaTextStyle]}>Withdraw &amp; Replace</summary>
+                              <form method="post" action={routes.jobReports.certificateReplace.href({ reportId })} mix={[stackedFormStyle]}>
+                                <input type="hidden" name="_csrf" value={csrf} />
+                                <input type="hidden" name="certificate_line_id" value={cl.id} />
+                                {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
+                                <input name="reason" type="text" required placeholder="Correction reason (RO audit) *" mix={[inputStyle]} />
+                                <select name="validity_type" defaultValue={cl.validityType} mix={[inputStyle]}>
+                                  <option value="F">F — Full Term</option>
+                                  <option value="S">S — Short Term</option>
+                                  <option value="I">I — Interim</option>
+                                  <option value="C">C — Conditional</option>
+                                </select>
+                                <input name="expiry_date" type="date" defaultValue={cl.expiryDate ?? ''} mix={[inputStyle]} />
+                                <button type="submit" mix={[compactDangerButtonStyle]}>Confirm Replacement</button>
+                              </form>
+                            </details>
+                          ) : (
+                            <span mix={[metaTextStyle]}>{isSuperseded ? 'Archived' : 'Locked'}</span>
+                          )}
+                        </td>
+                      ) : null}
+                    </tr>
+                  )
+                })}
               </tbody>
             </table>
           </div>
         )}
 
-        {isEditable ? (
+        {canAddCert ? (
           <form method="post" action={routes.jobReports.certificateUpsert.href({ reportId })} mix={[addSectionFormStyle]}>
             <input type="hidden" name="_csrf" value={csrf} />
             {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}

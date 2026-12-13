@@ -217,6 +217,10 @@ create table survey.certificate_line (
   internal_category varchar(3) not null,
   issued_by_user_id uuid,
   issued_onboard_at timestamptz,
+  onboard_locked_at timestamptz,
+  line_status text not null default 'active',
+  supersedes_line_id uuid,
+  superseded_reason text,
   description varchar(120),
   expiry_date date,
   extended_date date,
@@ -233,6 +237,8 @@ create table survey.certificate_line (
   row_version int not null default 1,
   constraint certificate_line_pk primary key (id),
   constraint certificate_line_version_ck check (version >= 1),
+  constraint certificate_line_status_ck check (line_status in ('active', 'superseded', 'withdrawn')),
+  constraint certificate_line_supersedes_fk foreign key (supersedes_line_id) references survey.certificate_line (id) on delete set null,
   constraint certificate_line_job_fk foreign key (job_id) references survey.job (id) on delete restrict,
   constraint certificate_line_ref_cert_fk foreign key (ref_certificate_id) references fleet.certificate (id) on delete set null,
   constraint certificate_line_action_fk foreign key (action_code) references core.certificate_action (code),
@@ -263,6 +269,7 @@ create table survey.survey_line (
   range_to_date date,
   initialized boolean not null default false,
   credit_periodical boolean not null default true,
+  onboard_locked_at timestamptz,
   created_at timestamptz not null default now(),
   created_by uuid,
   updated_at timestamptz not null default now(),
@@ -442,6 +449,7 @@ create table survey.finding_line (
   flag_concurrence_doc_id uuid,
   ship_breakdown_node_id uuid,
   issued_onboard_at timestamptz,
+  onboard_locked_at timestamptz,
   created_at timestamptz not null default now(),
   created_by uuid,
   updated_at timestamptz not null default now(),
@@ -476,6 +484,10 @@ create table survey.job_report (
   amendment_reason_code varchar(30),
   amendment_reason_text text,
   prepared_by uuid not null,
+  onboard_approved_by uuid,
+  onboard_approved_at timestamptz,
+  onboard_content_hash text,
+  onboard_snapshot jsonb,
   submitted_at timestamptz,
   countersign_required boolean not null default false,
   countersigned_by uuid,
@@ -498,7 +510,7 @@ create table survey.job_report (
   constraint job_report_job_rev_uk unique (job_id, revision_no),
   constraint job_report_rev_ck check (revision_no >= 1),
   constraint job_report_status_ck check (status in (
-    'draft', 'countersign_pending', 'under_review', 'approved', 'released', 'superseded', 'voided'
+    'draft', 'onboard_approved', 'countersign_pending', 'under_review', 'approved', 'released', 'superseded', 'voided'
   )),
   constraint job_report_amend_ck check (
     revision_no = 1 or (supersedes_report_id is not null and amendment_reason_code is not null)
@@ -514,6 +526,7 @@ create table survey.job_report (
   constraint job_report_supersedes_fk foreign key (supersedes_report_id) references survey.job_report (id) on delete restrict,
   constraint job_report_amend_reason_fk foreign key (amendment_reason_code) references core.report_amendment_reason (code) on delete restrict,
   constraint job_report_prepared_by_fk foreign key (prepared_by) references iam.app_user (id),
+  constraint job_report_onboard_approved_by_fk foreign key (onboard_approved_by) references iam.app_user (id),
   constraint job_report_countersigned_by_fk foreign key (countersigned_by) references iam.app_user (id),
   constraint job_report_reviewed_by_fk foreign key (reviewed_by) references iam.app_user (id),
   constraint job_report_released_by_fk foreign key (released_by) references iam.app_user (id),
@@ -521,7 +534,7 @@ create table survey.job_report (
   constraint job_report_draft_doc_fk foreign key (draft_document_id) references core.document (id) on delete set null
 );
 create unique index job_report_open_uk on survey.job_report (job_id)
-  where (status in ('draft', 'countersign_pending', 'under_review', 'approved'));
+  where (status in ('draft', 'onboard_approved', 'countersign_pending', 'under_review', 'approved'));
 create unique index job_report_released_uk on survey.job_report (job_id)
   where (status = 'released');
 create index job_report_job_ix on survey.job_report (job_id);
@@ -530,6 +543,7 @@ create index job_report_wf_ix on survey.job_report (workflow_type_code);
 create index job_report_supersedes_ix on survey.job_report (supersedes_report_id);
 create index job_report_amend_reason_ix on survey.job_report (amendment_reason_code);
 create index job_report_prepared_by_ix on survey.job_report (prepared_by);
+create index job_report_onboard_approved_by_ix on survey.job_report (onboard_approved_by);
 create index job_report_countersigned_by_ix on survey.job_report (countersigned_by);
 create index job_report_reviewed_by_ix on survey.job_report (reviewed_by);
 create index job_report_released_by_ix on survey.job_report (released_by);
@@ -548,8 +562,9 @@ create table survey.job_report_event (
   occurred_at timestamptz not null default now(),
   constraint job_report_event_pk primary key (id),
   constraint job_report_event_type_ck check (event_type in (
-    'created', 'submitted', 'countersigned', 'countersign_returned', 'review_approved',
-    'revision_requested', 'rejected', 'released', 'amendment_opened', 'superseded', 'voided'
+    'created', 'onboard_approved', 'certificate_superseded', 'submitted', 'countersigned',
+    'countersign_returned', 'review_approved', 'revision_requested', 'rejected', 'released',
+    'amendment_opened', 'superseded', 'voided'
   )),
   constraint job_report_event_report_fk foreign key (job_report_id) references survey.job_report (id) on delete restrict,
   constraint job_report_event_actor_fk foreign key (actor_id) references iam.app_user (id)

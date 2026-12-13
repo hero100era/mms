@@ -2021,6 +2021,33 @@ export interface ApiRpcs {
     args: { p_certificate_line_id: string }
     result: string
   }
+  job_report_onboard_approve: {
+    args: { p_job_report_id: string; p_expected_row_version: number; p_reason: string }
+    result: string
+  }
+  job_certificate_line_withdraw_and_replace: {
+    args: {
+      p_certificate_line_id: string
+      p_reason: string
+      p_action_code?: string | null
+      p_cert_code?: string | null
+      p_validity_type?: string | null
+      p_category?: string | null
+      p_internal_category?: string | null
+      p_description?: string | null
+      p_expiry_date?: string | null
+      p_extended_date?: string | null
+    }
+    result: string
+  }
+  job_report_approve_and_release: {
+    args: { p_job_report_id: string; p_expected_row_version: number; p_reason: string; p_notes?: string | null }
+    result: {
+      jobReportId: string
+      status: string
+      posting: Record<string, unknown>
+    }
+  }
   job_report_submit: {
     args: { p_job_report_id: string; p_expected_row_version: number; p_reason: string }
     result: string

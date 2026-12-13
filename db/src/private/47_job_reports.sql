@@ -128,7 +128,7 @@ begin
   select * into v_report
     from survey.job_report
    where job_id = p_job_id
-     and status in ('draft', 'countersign_pending', 'under_review', 'approved')
+     and status in ('draft', 'onboard_approved', 'countersign_pending', 'under_review', 'approved')
    limit 1;
 
   if not found then
@@ -150,6 +150,61 @@ begin
      and not v_is_participant
      and v_role not in ('int_manager') then
     raise exception 'insufficient_privilege: only lead, participant, or manager may edit draft report' using errcode = '42501';
+  end if;
+
+  return v_report.id;
+end;
+$$;
+
+-- Stage-1 / Stage-2 split guard: allows editing post-onboard reporting items in 'draft' or 'onboard_approved'
+-- while onboard-committed items remain locked via private.assert_report_editable (draft-only).
+create function private.assert_report_reporting_editable(p_job_id uuid)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_job survey.job;
+  v_report survey.job_report;
+  v_uid uuid := private.uid();
+  v_role text := private.active_role();
+  v_is_participant boolean := false;
+begin
+  select * into v_job from survey.job where id = p_job_id;
+  if not found then
+    raise exception 'job_not_found' using errcode = 'P0002';
+  end if;
+
+  if v_job.job_type = 'manual_support' then
+    raise exception 'report_not_applicable_for_manual_support' using errcode = '22023';
+  end if;
+
+  select * into v_report
+    from survey.job_report
+   where job_id = p_job_id
+     and status in ('draft', 'onboard_approved', 'countersign_pending', 'under_review', 'approved')
+   limit 1;
+
+  if not found then
+    raise exception 'report_not_editable: no open report revision' using errcode = '22023';
+  end if;
+
+  if v_report.status not in ('draft', 'onboard_approved') then
+    raise exception 'report_not_editable: report is frozen in status %', v_report.status using errcode = '22023';
+  end if;
+
+  select exists (
+    select 1 from survey.job_participant jp
+     where jp.job_id = p_job_id
+       and jp.user_id = v_uid
+       and jp.is_monitor is false
+  ) into v_is_participant;
+
+  if v_uid <> coalesce(v_job.lead_user_id, '00000000-0000-0000-0000-000000000000'::uuid)
+     and not v_is_participant
+     and v_role not in ('int_manager') then
+    raise exception 'insufficient_privilege: only lead, participant, or manager may edit report' using errcode = '42501';
   end if;
 
   return v_report.id;
@@ -181,7 +236,7 @@ begin
   select * into v_report
     from survey.job_report
    where job_id = p_job_id
-     and status in ('draft', 'countersign_pending', 'under_review', 'approved')
+     and status in ('draft', 'onboard_approved', 'countersign_pending', 'under_review', 'approved')
    limit 1;
 
   if not found then
@@ -244,7 +299,7 @@ begin
     select * into v_report
       from survey.job_report
      where job_id = p_job_id
-       and status in ('draft', 'countersign_pending', 'under_review', 'approved')
+       and status in ('draft', 'onboard_approved', 'countersign_pending', 'under_review', 'approved')
      limit 1;
 
     if not found then
@@ -375,7 +430,9 @@ begin
         'description', cl.description,
         'expiry_date', cl.expiry_date,
         'extended_date', cl.extended_date,
-        'issued_onboard_at', cl.issued_onboard_at
+        'issued_onboard_at', cl.issued_onboard_at,
+        'line_status', cl.line_status,
+        'supersedes_line_id', cl.supersedes_line_id
       ) order by cl.id)
       from survey.certificate_line cl
       where cl.job_id = p_job_id
@@ -429,7 +486,8 @@ begin
         'postponementDate', sl.postponement_date,
         'rangeFromDate', sl.range_from_date,
         'rangeToDate', sl.range_to_date,
-        'creditPeriodical', sl.credit_periodical
+        'creditPeriodical', sl.credit_periodical,
+        'onboardLockedAt', sl.onboard_locked_at
       ) order by sl.created_at, sl.id)
       from survey.survey_line sl
       where sl.job_id = p_job_id
@@ -538,7 +596,8 @@ begin
         'body', fl.body,
         'regulatoryReference', fl.regulatory_reference,
         'shipBreakdownNodeId', fl.ship_breakdown_node_id,
-        'issuedOnboardAt', fl.issued_onboard_at
+        'issuedOnboardAt', fl.issued_onboard_at,
+        'onboardLockedAt', fl.onboard_locked_at
       ) order by fl.created_at, fl.id)
       from survey.finding_line fl
       where fl.job_id = p_job_id
@@ -555,7 +614,8 @@ begin
         'subject', fl.subject,
         'body', fl.body,
         'regulatoryReference', fl.regulatory_reference,
-        'issuedOnboardAt', fl.issued_onboard_at
+        'issuedOnboardAt', fl.issued_onboard_at,
+        'onboardLockedAt', fl.onboard_locked_at
       ) order by fl.created_at, fl.id)
       from survey.finding_line fl
       where fl.job_id = p_job_id
@@ -573,7 +633,11 @@ begin
         'description', cl.description,
         'expiryDate', cl.expiry_date,
         'extendedDate', cl.extended_date,
-        'issuedOnboardAt', cl.issued_onboard_at
+        'issuedOnboardAt', cl.issued_onboard_at,
+        'onboardLockedAt', cl.onboard_locked_at,
+        'lineStatus', cl.line_status,
+        'supersedesLineId', cl.supersedes_line_id,
+        'supersededReason', cl.superseded_reason
       ) order by cl.created_at, cl.id)
       from survey.certificate_line cl
       where cl.job_id = p_job_id
@@ -1151,6 +1215,7 @@ begin
     select cl.*
       from survey.certificate_line cl
      where cl.job_id = v_job.id
+       and cl.line_status = 'active'
      order by cl.created_at, cl.id
   loop
     if v_cl.action_code in ('I', 'RI') and v_cl.ref_certificate_id is null then
@@ -1269,6 +1334,7 @@ revoke all on function private.job_review_append_only() from public;
 revoke all on function private.job_report_event_append_only() from public;
 revoke all on function private.resolve_report_workflow_type(uuid) from public;
 revoke all on function private.assert_report_editable(uuid) from public;
+revoke all on function private.assert_report_reporting_editable(uuid) from public;
 revoke all on function private.assert_checklist_editable(uuid) from public;
 revoke all on function private.assert_job_scope_editable(uuid) from public;
 revoke all on function private.report_content_hash(uuid) from public;

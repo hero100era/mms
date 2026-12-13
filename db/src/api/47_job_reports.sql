@@ -132,6 +132,7 @@ select
   w.countersign_action_code,
   w.submit_deadline_days,
   w.requires_attendance,
+  w.requires_onboard_approval,
   w.is_active,
   coalesce((
     select jsonb_agg(jsonb_build_object(
@@ -260,7 +261,7 @@ begin
   select id into v_existing_id
     from survey.job_report
    where job_id = p_job_id
-     and status in ('draft', 'countersign_pending', 'under_review', 'approved')
+     and status in ('draft', 'onboard_approved', 'countersign_pending', 'under_review', 'approved')
    limit 1;
   if v_existing_id is not null then
     return v_existing_id;
@@ -421,7 +422,7 @@ begin
     v_live_content := private.report_build_snapshot(v_report.job_id, p_job_report_id);
   end if;
 
-  if v_report.status = 'draft' then
+  if v_report.status in ('draft', 'onboard_approved') then
     v_check := jsonb_build_object(
       'isComplete', jsonb_array_length(private.report_completeness_issues(p_job_report_id)) = 0,
       'countersignRequired', private.report_requires_countersign(p_job_report_id),
@@ -446,12 +447,18 @@ begin
       'reviewPolicy', v_wf.review_policy,
       'releaseActionCode', v_wf.release_action_code,
       'submitDeadlineDays', v_wf.submit_deadline_days,
+      'requiresOnboardApproval', v_wf.requires_onboard_approval,
       'status', v_report.status,
       'supersedesReportId', v_report.supersedes_report_id,
       'amendmentReasonCode', v_report.amendment_reason_code,
       'amendmentReasonText', v_report.amendment_reason_text,
       'preparedBy', v_report.prepared_by,
       'preparedByName', (select display_name from iam.app_user where id = v_report.prepared_by),
+      'onboardApprovedBy', v_report.onboard_approved_by,
+      'onboardApprovedByName', (select display_name from iam.app_user where id = v_report.onboard_approved_by),
+      'onboardApprovedAt', v_report.onboard_approved_at,
+      'onboardContentHash', v_report.onboard_content_hash,
+      'hasOnboardSnapshot', (v_report.onboard_snapshot is not null),
       'submittedAt', v_report.submitted_at,
       'countersignRequired', v_report.countersign_required,
       'countersignedBy', v_report.countersigned_by,
@@ -1786,8 +1793,8 @@ begin
    order by revision_no desc
    limit 1;
 
-  if v_report_status <> 'approved' then
-    raise exception 'post_approval_update_requires_approved_report: after-approval items may only be updated while the report is approved and not yet released'
+  if v_report_status not in ('onboard_approved', 'approved') then
+    raise exception 'post_approval_update_requires_approved_report: after-approval items may only be updated while the report is onboard-approved or approved and not yet released'
       using errcode = '22023';
   end if;
   select * into v_res from core.checklist_result where code = p_result;
@@ -1868,7 +1875,33 @@ declare
 begin
   perform private.assert_not_break_glass('survey.report.prepare');
   perform private.assert_authority('survey.report.prepare');
-  perform private.assert_report_editable(p_job_id);
+  if p_finding_line_id is null then
+    if coalesce(p_is_private, false) is true then
+      perform private.assert_report_reporting_editable(p_job_id);
+    else
+      perform private.assert_report_editable(p_job_id);
+    end if;
+  else
+    if exists (
+      select 1 from survey.finding_line fl
+       where fl.id = p_finding_line_id
+         and fl.job_id = p_job_id
+         and (fl.onboard_locked_at is not null or fl.is_private is false)
+    ) then
+      if exists (
+        select 1 from survey.finding_line fl
+         where fl.id = p_finding_line_id
+           and fl.job_id = p_job_id
+           and fl.onboard_locked_at is not null
+      ) then
+        raise exception 'finding_locked_after_onboard_approval: onboard-approved public findings cannot be modified'
+          using errcode = '22023';
+      end if;
+      perform private.assert_report_editable(p_job_id);
+    else
+      perform private.assert_report_reporting_editable(p_job_id);
+    end if;
+  end if;
   select org_id into v_org_id from survey.job where id = p_job_id;
   perform private.set_change_context('Update report finding line', v_org_id);
 
@@ -1926,7 +1959,23 @@ begin
   if v_job_id is null then
     raise exception 'finding_line_not_found' using errcode = 'P0002';
   end if;
-  perform private.assert_report_editable(v_job_id);
+  if exists (
+    select 1 from survey.finding_line fl
+     where fl.id = p_finding_line_id
+       and fl.onboard_locked_at is not null
+  ) then
+    raise exception 'finding_locked_after_onboard_approval: onboard-approved findings cannot be deleted'
+      using errcode = '22023';
+  end if;
+  if exists (
+    select 1 from survey.finding_line fl
+     where fl.id = p_finding_line_id
+       and fl.is_private is true
+  ) then
+    perform private.assert_report_reporting_editable(v_job_id);
+  else
+    perform private.assert_report_editable(v_job_id);
+  end if;
   select org_id into v_org_id from survey.job where id = v_job_id;
   perform private.set_change_context('Remove draft report finding line', v_org_id);
   delete from survey.finding_line where id = p_finding_line_id;
@@ -1959,7 +2008,21 @@ declare
 begin
   perform private.assert_not_break_glass('survey.report.prepare');
   perform private.assert_authority('survey.report.prepare');
-  perform private.assert_report_editable(p_job_id);
+  if p_certificate_line_id is null then
+    -- Allow drafting new post-onboard certificates (e.g., Full-Term replacement) during onboard_approved
+    perform private.assert_report_reporting_editable(p_job_id);
+  else
+    if exists (
+      select 1 from survey.certificate_line cl
+       where cl.id = p_certificate_line_id
+         and cl.job_id = p_job_id
+         and cl.onboard_locked_at is not null
+    ) then
+      raise exception 'certificate_locked_after_onboard_approval: onboard-approved certificates cannot be altered; use controlled withdraw and replace'
+        using errcode = '22023';
+    end if;
+    perform private.assert_report_reporting_editable(p_job_id);
+  end if;
   select org_id into v_org_id from survey.job where id = p_job_id;
   perform private.set_change_context('Update report certificate line', v_org_id);
 
@@ -2018,7 +2081,15 @@ begin
   if v_job_id is null then
     raise exception 'certificate_line_not_found' using errcode = 'P0002';
   end if;
-  perform private.assert_report_editable(v_job_id);
+  if exists (
+    select 1 from survey.certificate_line cl
+     where cl.id = p_certificate_line_id
+       and cl.onboard_locked_at is not null
+  ) then
+    raise exception 'certificate_locked_after_onboard_approval: onboard-approved certificates cannot be deleted'
+      using errcode = '22023';
+  end if;
+  perform private.assert_report_reporting_editable(v_job_id);
   select org_id into v_org_id from survey.job where id = v_job_id;
   perform private.set_change_context('Remove draft report certificate line', v_org_id);
   delete from survey.certificate_line where id = p_certificate_line_id;
@@ -2029,6 +2100,247 @@ $$;
 -- =============================================================================
 -- 4. State Machine Transitions: Submit, Countersign, Review, Release, Amend, Void
 -- =============================================================================
+
+-- Stage 1 Onboard Approval: locks survey actions, onboard certificates, public findings,
+-- and before_approval checklists, seals onboard_content_hash + onboard_snapshot, and keeps
+-- post-attendance reporting (after_approval checklists, private notes, docs) open until Stage 2.
+create function api.job_report_onboard_approve(
+  p_job_report_id uuid,
+  p_expected_row_version int,
+  p_reason text
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_report survey.job_report;
+  v_job survey.job;
+  v_onboard_hash text;
+  v_onboard_snap jsonb;
+  v_last_att date;
+  v_now timestamptz := now();
+  v_changed int;
+begin
+  if p_reason is null or btrim(p_reason) = '' then
+    raise exception 'reason_required' using errcode = '22023';
+  end if;
+
+  perform private.assert_not_break_glass('survey.report.prepare');
+  perform private.assert_authority('survey.report.prepare');
+
+  select * into v_report from survey.job_report where id = p_job_report_id for update;
+  if not found then
+    raise exception 'job_report_not_found' using errcode = 'P0002';
+  end if;
+  if v_report.row_version <> p_expected_row_version then
+    raise exception 'workflow_conflict' using errcode = '40001';
+  end if;
+  if v_report.status <> 'draft' then
+    raise exception 'invalid_state_transition: only draft reports may receive Stage 1 onboard approval' using errcode = '22023';
+  end if;
+
+  select * into v_job from survey.job where id = v_report.job_id for update;
+  if not private.can_read_job(v_job.id) then
+    raise exception 'out_of_scope' using errcode = '42501';
+  end if;
+  if private.uid() <> coalesce(v_job.lead_user_id, v_report.prepared_by) and private.active_role() <> 'int_manager' then
+    raise exception 'insufficient_privilege: only job lead or manager may grant onboard approval' using errcode = '42501';
+  end if;
+
+  -- Verify Stage 1 readiness (attendance, survey lines, mandatory before_approval checklists)
+  perform private.assert_report_complete(p_job_report_id);
+
+  perform private.set_change_context(p_reason, v_job.org_id);
+
+  -- Lock onboard-committed survey actions, active certificates, and public findings
+  update survey.survey_line
+     set onboard_locked_at = coalesce(onboard_locked_at, v_now),
+         updated_by = private.uid()
+   where job_id = v_job.id;
+
+  update survey.certificate_line
+     set onboard_locked_at = coalesce(onboard_locked_at, v_now),
+         issued_onboard_at = coalesce(issued_onboard_at, v_now),
+         updated_by = private.uid()
+   where job_id = v_job.id
+     and line_status = 'active';
+
+  update survey.finding_line
+     set onboard_locked_at = coalesce(onboard_locked_at, v_now),
+         issued_onboard_at = coalesce(issued_onboard_at, v_now),
+         updated_by = private.uid()
+   where job_id = v_job.id
+     and is_private is false;
+
+  select max(a.attended_to)::date into v_last_att
+    from survey.attendance_record a
+   where a.job_id = v_job.id;
+
+  v_onboard_hash := private.report_content_hash(v_job.id);
+  v_onboard_snap := private.report_build_snapshot(v_job.id, p_job_report_id);
+
+  update survey.job_report
+     set status = 'onboard_approved',
+         onboard_approved_by = private.uid(),
+         onboard_approved_at = v_now,
+         onboard_content_hash = v_onboard_hash,
+         onboard_snapshot = v_onboard_snap,
+         last_attendance_date = coalesce(v_last_att, last_attendance_date),
+         updated_by = private.uid()
+   where id = p_job_report_id
+     and row_version = p_expected_row_version;
+  get diagnostics v_changed = row_count;
+  if v_changed <> 1 then
+    raise exception 'workflow_conflict' using errcode = '40001';
+  end if;
+
+  insert into survey.job_report_event (
+    job_report_id, event_type, from_status, to_status, reason, actor_id
+  ) values (
+    p_job_report_id, 'onboard_approved', 'draft', 'onboard_approved', p_reason, private.uid()
+  );
+
+  perform private.emit_event(
+    'survey.report.onboard_approved', 'success', 'job_report', p_job_report_id,
+    coalesce(v_job.handling_unit_id, v_job.office_unit_id), p_reason,
+    jsonb_build_object(
+      'job_id', v_job.id,
+      'revision_no', v_report.revision_no,
+      'onboard_content_hash', v_onboard_hash
+    )
+  );
+
+  return p_job_report_id;
+end;
+$$;
+
+-- Controlled RO Code replacement for an onboard-locked certificate line when an error is caught
+-- before final release. Never deletes the original record; marks it 'superseded' and inserts a linked replacement.
+create function api.job_certificate_line_withdraw_and_replace(
+  p_certificate_line_id uuid,
+  p_reason text,
+  p_action_code text default null,
+  p_cert_code text default null,
+  p_validity_type text default null,
+  p_category text default null,
+  p_internal_category text default null,
+  p_description text default null,
+  p_expiry_date date default null,
+  p_extended_date date default null
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_old survey.certificate_line;
+  v_job survey.job;
+  v_report survey.job_report;
+  v_auth_code text;
+  v_new_id uuid;
+  v_new_hash text;
+begin
+  if p_reason is null or btrim(p_reason) = '' then
+    raise exception 'reason_required' using errcode = '22023';
+  end if;
+
+  select * into v_old from survey.certificate_line where id = p_certificate_line_id for update;
+  if not found then
+    raise exception 'certificate_line_not_found' using errcode = 'P0002';
+  end if;
+  if v_old.line_status <> 'active' then
+    raise exception 'certificate_line_not_active: certificate line is already %', v_old.line_status using errcode = '22023';
+  end if;
+
+  select * into v_job from survey.job where id = v_old.job_id for update;
+  if not private.can_read_job(v_job.id) then
+    raise exception 'out_of_scope' using errcode = '42501';
+  end if;
+
+  select * into v_report
+    from survey.job_report
+   where job_id = v_job.id
+     and status in ('onboard_approved', 'under_review', 'approved')
+   limit 1
+   for update;
+  if not found then
+    raise exception 'invalid_state_transition: controlled certificate replacement requires an open onboard-approved, under-review, or approved report'
+      using errcode = '22023';
+  end if;
+
+  v_auth_code := case when v_job.job_type = 'pac' then 'pac.job.review' else 'survey.job.review' end;
+  perform private.assert_not_break_glass(v_auth_code);
+  perform private.assert_authority(v_auth_code);
+
+  if private.active_role() <> 'int_manager'
+     and (v_job.reviewer_user_id is null or private.uid() <> v_job.reviewer_user_id) then
+    raise exception 'only_designated_reviewer_or_manager_may_replace_locked_certificate' using errcode = '42501';
+  end if;
+
+  perform private.set_change_context(p_reason, v_job.org_id);
+
+  update survey.certificate_line
+     set line_status = 'superseded',
+         superseded_reason = p_reason,
+         updated_by = private.uid()
+   where id = v_old.id;
+
+  insert into survey.certificate_line (
+    job_id, ref_certificate_id, action_code, cert_code, validity_type,
+    category, internal_category, issued_by_user_id, description,
+    expiry_date, extended_date, line_status, supersedes_line_id, created_by, updated_by
+  ) values (
+    v_old.job_id,
+    v_old.ref_certificate_id,
+    coalesce(nullif(btrim(p_action_code), ''), v_old.action_code),
+    coalesce(nullif(btrim(p_cert_code), ''), v_old.cert_code),
+    coalesce(nullif(btrim(p_validity_type), ''), v_old.validity_type),
+    coalesce(nullif(btrim(p_category), ''), v_old.category),
+    coalesce(nullif(btrim(p_internal_category), ''), v_old.internal_category),
+    private.uid(),
+    coalesce(left(p_description, 120), v_old.description),
+    coalesce(p_expiry_date, v_old.expiry_date),
+    coalesce(p_extended_date, v_old.extended_date),
+    'active',
+    v_old.id,
+    private.uid(),
+    private.uid()
+  ) returning id into v_new_id;
+
+  -- If the report already has a frozen content_hash (under_review / approved), refresh it cleanly
+  if v_report.status in ('under_review', 'approved') then
+    v_new_hash := private.report_content_hash(v_job.id);
+    update survey.job_report
+       set content_hash = v_new_hash,
+           updated_by = private.uid()
+     where id = v_report.id;
+  end if;
+
+  insert into survey.job_report_event (
+    job_report_id, event_type, from_status, to_status, reason, notes, actor_id
+  ) values (
+    v_report.id, 'certificate_superseded', v_report.status, v_report.status, p_reason,
+    format('Superseded certificate #%s (%s) with replacement line %s', v_old.certificate_no, v_old.cert_code, v_new_id),
+    private.uid()
+  );
+
+  perform private.emit_event(
+    'survey.certificate.superseded', 'success', 'certificate_line', v_old.id,
+    coalesce(v_job.handling_unit_id, v_job.office_unit_id), p_reason,
+    jsonb_build_object(
+      'job_id', v_job.id,
+      'job_report_id', v_report.id,
+      'old_certificate_line_id', v_old.id,
+      'new_certificate_line_id', v_new_id
+    )
+  );
+
+  return v_new_id;
+end;
+$$;
 
 create function api.job_report_submit(
   p_job_report_id uuid,
@@ -2064,8 +2376,8 @@ begin
   if v_report.row_version <> p_expected_row_version then
     raise exception 'workflow_conflict' using errcode = '40001';
   end if;
-  if v_report.status <> 'draft' then
-    raise exception 'invalid_state_transition: only draft reports may be submitted' using errcode = '22023';
+  if v_report.status not in ('draft', 'onboard_approved') then
+    raise exception 'invalid_state_transition: only draft or onboard-approved reports may be submitted' using errcode = '22023';
   end if;
 
   select * into v_job from survey.job where id = v_report.job_id for update;
@@ -2079,6 +2391,10 @@ begin
   perform private.assert_report_complete(p_job_report_id);
 
   select * into v_wf from core.report_workflow_type where code = v_report.workflow_type_code;
+  if v_report.status = 'draft' and v_wf.requires_onboard_approval is true then
+    raise exception 'onboard_approval_required: complete Stage 1 onboard approval before submitting for technical review'
+      using errcode = '22023';
+  end if;
   v_needs_countersign := private.report_requires_countersign(p_job_report_id);
   v_hash := private.report_content_hash(v_job.id);
 
@@ -2122,7 +2438,7 @@ begin
   insert into survey.job_report_event (
     job_report_id, event_type, from_status, to_status, reason, actor_id
   ) values (
-    p_job_report_id, 'submitted', 'draft', v_next_status, p_reason, private.uid()
+    p_job_report_id, 'submitted', v_report.status, v_next_status, p_reason, private.uid()
   );
 
   perform private.emit_event(
@@ -2318,11 +2634,11 @@ begin
     v_next_status := 'approved';
     v_event_type := 'review_approved';
   elsif p_decision = 'request_revision' then
-    v_next_status := 'draft';
+    v_next_status := case when v_report.onboard_approved_at is not null then 'onboard_approved' else 'draft' end;
     v_event_type := 'revision_requested';
   else
-    -- OD-3: reject returns report to draft with mandatory notes without cancelling the job
-    v_next_status := 'draft';
+    -- OD-3: reject returns report to onboard_approved (if Stage 1 locked) or draft without cancelling the job
+    v_next_status := case when v_report.onboard_approved_at is not null then 'onboard_approved' else 'draft' end;
     v_event_type := 'rejected';
   end if;
 
@@ -2564,6 +2880,167 @@ begin
 end;
 $$;
 
+-- Flexible Stage 2 option: atomic Final Approval & Release in one step from under_review
+-- (in addition to separate api.job_report_review('approve') -> api.job_report_release).
+create function api.job_report_approve_and_release(
+  p_job_report_id uuid,
+  p_expected_row_version int,
+  p_reason text,
+  p_notes text default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_report survey.job_report;
+  v_job survey.job;
+  v_wf core.report_workflow_type;
+  v_auth_code text;
+  v_current_hash text;
+  v_round_no int;
+  v_posting jsonb;
+  v_changed int;
+  v_after_issues jsonb := '[]'::jsonb;
+  v_after_cnt int := 0;
+begin
+  if p_reason is null or btrim(p_reason) = '' then
+    raise exception 'reason_required' using errcode = '22023';
+  end if;
+
+  select * into v_report from survey.job_report where id = p_job_report_id for update;
+  if not found then
+    raise exception 'job_report_not_found' using errcode = 'P0002';
+  end if;
+  if v_report.row_version <> p_expected_row_version then
+    raise exception 'workflow_conflict' using errcode = '40001';
+  end if;
+  if v_report.status <> 'under_review' then
+    raise exception 'invalid_state_transition: only under_review reports may be approved and released together' using errcode = '22023';
+  end if;
+
+  select * into v_job from survey.job where id = v_report.job_id for update;
+  if not private.can_read_job(v_job.id) then
+    raise exception 'out_of_scope' using errcode = '42501';
+  end if;
+
+  select * into v_wf from core.report_workflow_type where code = v_report.workflow_type_code;
+
+  v_auth_code := case when v_job.job_type = 'pac' then 'pac.job.review' else 'survey.job.review' end;
+  perform private.assert_not_break_glass(v_auth_code);
+  perform private.assert_authority(v_auth_code);
+  perform private.assert_not_break_glass(v_wf.release_action_code);
+  perform private.assert_authority(v_wf.release_action_code);
+
+  if private.uid() = v_report.prepared_by
+     or private.uid() = v_job.lead_user_id
+     or private.uid() = v_report.onboard_approved_by then
+    raise exception 'preparer_cannot_release_own_report' using errcode = '42501';
+  end if;
+  if exists (select 1 from survey.job_participant jp where jp.job_id = v_job.id and jp.user_id = private.uid()) then
+    raise exception 'reviewer_cannot_be_participant' using errcode = '42501';
+  end if;
+  if v_job.reviewer_user_id is not null and private.uid() <> v_job.reviewer_user_id then
+    raise exception 'only_designated_reviewer_may_release' using errcode = '42501';
+  end if;
+  if not private.user_has_active_qualification(private.uid(), v_wf.release_action_code) then
+    raise exception 'missing_release_qualification' using errcode = '42501';
+  end if;
+
+  v_current_hash := private.report_content_hash(v_job.id);
+  if v_report.content_hash is distinct from v_current_hash then
+    raise exception 'report_content_hash_mismatch' using errcode = '40001';
+  end if;
+
+  -- Verify all after_approval checklist items are completed before releasing & freezing the snapshot
+  select count(*)::int into v_after_cnt
+    from survey.checklist_entry ce
+    join survey.survey_line sl on sl.id = ce.survey_line_id
+    left join core.checklist_result cr on cr.code = ce.result
+   where ce.job_id = v_job.id
+     and ce.is_applicable is true
+     and ce.is_mandatory is true
+     and ce.completion_stage = 'after_approval'
+     and coalesce(sl.execution_status::text, 'completed') <> 'partial'
+     and (ce.result is null or cr.outcome = 'not_examined');
+  if v_after_cnt > 0 then
+    v_after_issues := v_after_issues || jsonb_build_array(jsonb_build_object(
+      'code', 'after_approval_checklist_unexamined',
+      'count', v_after_cnt,
+      'message', format('%s mandatory after-approval checklist item(s) are not yet examined.', v_after_cnt)
+    ));
+  end if;
+  if jsonb_array_length(v_after_issues) > 0 then
+    raise exception 'after_approval_checklist_incomplete'
+      using errcode = '22023', detail = v_after_issues::text;
+  end if;
+
+  perform private.set_change_context(p_reason, v_job.org_id);
+
+  select coalesce(max(round_no), 0) + 1 into v_round_no
+    from survey.job_review
+   where job_id = v_job.id;
+
+  insert into survey.job_review (
+    job_id, job_report_id, round_no, reviewer_user_id, decision, reason, notes, created_by, updated_by
+  ) values (
+    v_job.id, p_job_report_id, v_round_no, private.uid(), 'approve', p_reason, p_notes, private.uid(), private.uid()
+  );
+
+  update survey.job_report
+     set status = 'released',
+         reviewed_by = private.uid(),
+         reviewed_at = now(),
+         released_by = private.uid(),
+         released_at = now(),
+         updated_by = private.uid()
+   where id = p_job_report_id
+     and row_version = p_expected_row_version;
+  get diagnostics v_changed = row_count;
+  if v_changed <> 1 then
+    raise exception 'workflow_conflict' using errcode = '40001';
+  end if;
+
+  v_posting := private.post_released_report(p_job_report_id);
+
+  if v_report.revision_no = 1 then
+    update survey.job
+       set job_status = 'completed'::core.task_status_enum,
+           review_status = 'approved',
+           reviewed_by = private.uid(),
+           reviewed_at = now(),
+           review_notes = p_notes,
+           updated_by = private.uid()
+     where id = v_job.id;
+  end if;
+
+  insert into survey.job_report_event (
+    job_report_id, event_type, from_status, to_status, reason, notes, actor_id
+  ) values
+    (p_job_report_id, 'review_approved', 'under_review', 'approved', p_reason, p_notes, private.uid()),
+    (p_job_report_id, 'released', 'approved', 'released', p_reason, p_notes, private.uid());
+
+  perform private.emit_event(
+    'survey.report.released', 'success', 'job_report', p_job_report_id,
+    coalesce(v_job.handling_unit_id, v_job.office_unit_id), p_reason,
+    jsonb_build_object(
+      'job_id', v_job.id,
+      'revision_no', v_report.revision_no,
+      'round_no', v_round_no,
+      'combined_approve_release', true,
+      'posting', v_posting
+    )
+  );
+
+  return jsonb_build_object(
+    'jobReportId', p_job_report_id,
+    'status', 'released',
+    'posting', v_posting
+  );
+end;
+$$;
+
 create function api.job_report_open_amendment(
   p_job_id uuid,
   p_reason_code text,
@@ -2598,7 +3075,7 @@ begin
   if exists (
     select 1 from survey.job_report
      where job_id = p_job_id
-       and status in ('draft', 'countersign_pending', 'under_review', 'approved')
+       and status in ('draft', 'onboard_approved', 'countersign_pending', 'under_review', 'approved')
   ) then
     raise exception 'open_report_revision_already_exists' using errcode = '22023';
   end if;
@@ -3789,6 +4266,18 @@ grant execute on function api.job_report_certificate_line_upsert(uuid, uuid, uui
 
 revoke all on function api.job_report_certificate_line_remove(uuid) from public;
 grant execute on function api.job_report_certificate_line_remove(uuid) to
+  int_surveyor, int_auditor, int_manager;
+
+revoke all on function api.job_report_onboard_approve(uuid, int, text) from public;
+grant execute on function api.job_report_onboard_approve(uuid, int, text) to
+  int_surveyor, int_auditor, int_manager;
+
+revoke all on function api.job_certificate_line_withdraw_and_replace(uuid, text, text, text, text, text, text, text, date, date) from public;
+grant execute on function api.job_certificate_line_withdraw_and_replace(uuid, text, text, text, text, text, text, text, date, date) to
+  int_surveyor, int_auditor, int_manager;
+
+revoke all on function api.job_report_approve_and_release(uuid, int, text, text) from public;
+grant execute on function api.job_report_approve_and_release(uuid, int, text, text) to
   int_surveyor, int_auditor, int_manager;
 
 revoke all on function api.job_report_submit(uuid, int, text) from public;

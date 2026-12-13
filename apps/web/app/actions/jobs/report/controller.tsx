@@ -577,6 +577,57 @@ export default createController(routes.jobReports, {
       }
     },
 
+    async certificateReplace(context) {
+      requireRole(context, REPORT_WRITE_ROLES)
+      let reportId = parseUuidOrNull(context.params.reportId)
+      if (!reportId) throw notFoundResponse(context)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let certLineId = parseUuidOrNull(optionalText(form, 'certificate_line_id'))
+        if (!certLineId) throw new ValidationError({ certificate_line_id: 'certificate_line_id is required' })
+        let reason = validateReason(optionalText(form, 'reason') ?? '')
+        await client.rpc('job_certificate_line_withdraw_and_replace', {
+          p_certificate_line_id: certLineId,
+          p_reason: reason,
+          p_action_code: optionalText(form, 'action_code'),
+          p_cert_code: optionalText(form, 'cert_code'),
+          p_validity_type: optionalText(form, 'validity_type'),
+          p_category: optionalText(form, 'category'),
+          p_internal_category: optionalText(form, 'internal_category'),
+          p_description: optionalText(form, 'description'),
+          p_expiry_date: optionalText(form, 'expiry_date'),
+          p_extended_date: optionalText(form, 'extended_date'),
+        })
+        return redirect(safeReturnTo(optionalText(form, 'return_to'), `${routes.jobReports.detail.href({ reportId })}?tab=certificates`))
+      } catch (error: unknown) {
+        return reportErrorResponse(context, error, 'Failed to withdraw and replace locked certificate')
+      }
+    },
+
+    async onboardApprove(context) {
+      requireRole(context, REPORT_WRITE_ROLES)
+      let reportId = parseUuidOrNull(context.params.reportId)
+      if (!reportId) throw notFoundResponse(context)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let rowVersion = parseOptionalInt(optionalText(form, 'row_version'))
+        if (!rowVersion) throw new ValidationError({ row_version: 'Valid row_version is required' })
+        let reason = validateReason(optionalText(form, 'reason') ?? '')
+        await client.rpc('job_report_onboard_approve', {
+          p_job_report_id: reportId,
+          p_expected_row_version: rowVersion,
+          p_reason: reason,
+        })
+        return redirect(safeReturnTo(optionalText(form, 'return_to'), `${routes.jobReports.detail.href({ reportId })}?tab=review`))
+      } catch (error: unknown) {
+        return reportErrorResponse(context, error, 'Failed to grant Stage 1 onboard approval')
+      }
+    },
+
     async submit(context) {
       requireRole(context, REPORT_WRITE_ROLES)
       let reportId = parseUuidOrNull(context.params.reportId)
@@ -666,6 +717,29 @@ export default createController(routes.jobReports, {
         return redirect(safeReturnTo(optionalText(form, 'return_to'), `${routes.jobReports.detail.href({ reportId })}?tab=review`))
       } catch (error: unknown) {
         return reportErrorResponse(context, error, 'Failed to release report')
+      }
+    },
+
+    async approveAndRelease(context) {
+      requireRole(context, REPORT_WRITE_ROLES)
+      let reportId = parseUuidOrNull(context.params.reportId)
+      if (!reportId) throw notFoundResponse(context)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let rowVersion = parseOptionalInt(optionalText(form, 'row_version'))
+        if (!rowVersion) throw new ValidationError({ row_version: 'Valid row_version is required' })
+        let reason = validateReason(optionalText(form, 'reason') ?? '')
+        await client.rpc('job_report_approve_and_release', {
+          p_job_report_id: reportId,
+          p_expected_row_version: rowVersion,
+          p_reason: reason,
+          p_notes: optionalText(form, 'notes'),
+        })
+        return redirect(safeReturnTo(optionalText(form, 'return_to'), `${routes.jobReports.detail.href({ reportId })}?tab=review`))
+      } catch (error: unknown) {
+        return reportErrorResponse(context, error, 'Failed to approve and release report')
       }
     },
 

@@ -372,7 +372,9 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
           return job.lead_user_id && job.reviewer_user_id && surveyLines.length > 0 ? 'done' : 'active'
         case 'execution':
           if (!reportDetail) return 'pending'
-          return reportDetail.report.status === 'draft' ? 'active' : 'done'
+          return reportDetail.report.status === 'draft' || reportDetail.report.status === 'onboard_approved'
+            ? 'active'
+            : 'done'
         case 'conclusion':
           if (
             reportDetail?.report.status === 'released' ||
@@ -382,6 +384,7 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
             return 'done'
           }
           if (
+            reportDetail?.report.status === 'onboard_approved' ||
             reportDetail?.report.status === 'under_review' ||
             reportDetail?.report.status === 'countersign_pending' ||
             job.job_status === 'pending_review'
@@ -1577,7 +1580,7 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
             reportId={reportDetail.report.id}
             content={reportContent}
             isEditable={isReportEditable}
-            isPostApprovalEditable={reportDetail.report.status === 'approved' || reportDetail.report.status === 'released'}
+            isPostApprovalEditable={reportDetail.report.status === 'onboard_approved' || reportDetail.report.status === 'approved'}
             selectedNodeFilter={selectedNodeFilter}
             nodeFilterHref={(nodeId) =>
               nodeId ? `${baseHref}?section=checklists&node=${nodeId}` : `${baseHref}?section=checklists`
@@ -1598,6 +1601,7 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
               reportId={reportDetail.report.id}
               content={reportContent}
               isEditable={isReportEditable}
+              isReportingEditable={reportDetail.report.status === 'draft' || reportDetail.report.status === 'onboard_approved'}
               heading={stream.sectionLabels.findings}
               returnTo={sectionHref('findings')}
             />
@@ -1667,6 +1671,13 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
             reportId={reportDetail.report.id}
             content={reportContent}
             isEditable={isReportEditable}
+            isReportingEditable={reportDetail.report.status === 'draft' || reportDetail.report.status === 'onboard_approved'}
+            canReplaceLocked={
+              (reportDetail.report.status === 'onboard_approved' ||
+                reportDetail.report.status === 'under_review' ||
+                reportDetail.report.status === 'approved') &&
+              (userId === job.reviewer_user_id || role === 'int_manager')
+            }
             certificateTypes={certificateTypes}
             heading={stream.sectionLabels.certificates}
             returnTo={sectionHref('certificates')}
