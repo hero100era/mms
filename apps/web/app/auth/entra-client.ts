@@ -16,8 +16,35 @@ export interface EntraUserDirectoryStatus {
   managerDisplayName?: string
 }
 
+export interface EntraDeltaUserRecord {
+  objectId: string
+  displayName?: string
+  email?: string
+  userPrincipalName?: string
+  accountEnabled: boolean
+  deleted: boolean
+  hasMmsUserRole?: boolean
+  jobTitle?: string
+  department?: string
+  officeLocation?: string
+  orgUnitCode?: string
+  managerObjectId?: string
+  managerDisplayName?: string
+}
+
+export interface EntraDeltaPageResult {
+  users: EntraDeltaUserRecord[]
+  deltaLink: string | null
+  deltaExpired?: boolean
+}
+
 export interface EntraDirectoryClient {
   getUserStatus(tenantId: string, objectId: string): Promise<EntraUserDirectoryStatus>
+  /**
+   * Optional Microsoft Graph /users/delta pass for high-scale organizations (8,000+ staff).
+   * Fetches only changed users since the persisted @odata.deltaLink cursor.
+   */
+  listUsersDelta?(tenantId: string, deltaLink: string | null): Promise<EntraDeltaPageResult>
 }
 
 /**
@@ -51,6 +78,20 @@ export class MockEntraDirectoryClient implements EntraDirectoryClient {
 
   clear(): void {
     this.userStatuses.clear()
+  }
+
+  private deltaUsers = new Map<string, EntraDeltaUserRecord[]>()
+
+  setDeltaUsers(tenantId: string, users: EntraDeltaUserRecord[]): void {
+    this.deltaUsers.set(tenantId.toLowerCase(), users)
+  }
+
+  async listUsersDelta(tenantId: string, _deltaLink: string | null): Promise<EntraDeltaPageResult> {
+    let users = this.deltaUsers.get(tenantId.toLowerCase()) ?? []
+    return {
+      users: users.map((u) => ({ ...u })),
+      deltaLink: `mock-delta://${tenantId}/${Date.now()}`,
+    }
   }
 
   async getUserStatus(tenantId: string, objectId: string): Promise<EntraUserDirectoryStatus> {
@@ -383,9 +424,130 @@ export class DefaultEntraDirectoryClient implements EntraDirectoryClient {
       jobTitle: userData.jobTitle ?? undefined,
       department: userData.department ?? undefined,
       officeLocation: userData.officeLocation ?? undefined,
-        managerObjectId,
-        managerDisplayName,
+      managerObjectId,
+      managerDisplayName,
     }
+  }
+
+  async listUsersDelta(tenantId: string, deltaLink: string | null): Promise<EntraDeltaPageResult> {
+    let token = await this.getAccessToken(tenantId)
+    let extAttr = (process.env.MMS_ENTRA_ORG_UNIT_EXT_ATTR ?? '').trim()
+    let selectFields = [
+      'id',
+      'displayName',
+      'mail',
+      'userPrincipalName',
+      'accountEnabled',
+      'jobTitle',
+      'department',
+      'officeLocation',
+      ...(extAttr ? [extAttr] : []),
+    ].join(',')
+
+    let nextUrl: string | undefined =
+      deltaLink ??
+      `${this.graphBaseUrl}/users/delta?$select=${encodeURIComponent(selectFields)}&$expand=${encodeURIComponent('manager($select=id,displayName)')}`
+
+    // Pre-fetch MMS.User app-role assignees for the service principal when available
+    let assignedObjectIds: Set<string> | null = null
+    try {
+      let { roleId: targetRoleId, resourceId: targetResourceId } = await this.resolveAppRoleId(token)
+      if (targetResourceId && targetRoleId) {
+        assignedObjectIds = new Set<string>()
+        let assignUrl: string | undefined =
+          `${this.graphBaseUrl}/servicePrincipals/${encodeURIComponent(targetResourceId)}/appRoleAssignedTo?$select=principalId,appRoleId`
+        let assignPages = 0
+        while (assignUrl && assignPages < 200) {
+          assignPages++
+          let aRes = await fetchWithGraphRetry(assignUrl, {
+            headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+          })
+          if (!aRes.ok) {
+            assignedObjectIds = null
+            break
+          }
+          let aData = (await aRes.json()) as {
+            value?: Array<{ principalId?: string; appRoleId?: string }>
+            '@odata.nextLink'?: string
+          }
+          for (let row of aData.value ?? []) {
+            if (row.principalId && row.appRoleId === targetRoleId) {
+              assignedObjectIds.add(row.principalId.toLowerCase())
+            }
+          }
+          assignUrl = aData['@odata.nextLink']
+        }
+      }
+    } catch {
+      assignedObjectIds = null
+    }
+
+    let users: EntraDeltaUserRecord[] = []
+    let latestDeltaLink: string | null = null
+    let pageCount = 0
+
+    while (nextUrl && pageCount < 500) {
+      pageCount++
+      let res = await fetchWithGraphRetry(nextUrl, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: 'application/json',
+          Prefer: 'odata.maxpagesize=500',
+        },
+      })
+
+      if (res.status === 410) {
+        return { users: [], deltaLink: null, deltaExpired: true }
+      }
+      if (!res.ok) {
+        throw new Error(`Graph delta API error: ${res.status}`)
+      }
+
+      let data = (await res.json()) as {
+        value?: Array<Record<string, unknown>>
+        '@odata.nextLink'?: string
+        '@odata.deltaLink'?: string
+      }
+
+      for (let raw of data.value ?? []) {
+        let oid = typeof raw.id === 'string' ? raw.id : null
+        if (!oid) continue
+        let removed = Boolean(raw['@removed'])
+        let mgr = raw.manager as { id?: string; displayName?: string } | null | undefined
+        let extVal = extAttr && typeof raw[extAttr] === 'string' ? (raw[extAttr] as string) : undefined
+        let hasRole = assignedObjectIds ? assignedObjectIds.has(oid.toLowerCase()) : undefined
+
+        users.push({
+          objectId: oid,
+          displayName: typeof raw.displayName === 'string' ? raw.displayName : undefined,
+          email:
+            typeof raw.mail === 'string' && raw.mail
+              ? raw.mail
+              : typeof raw.userPrincipalName === 'string'
+                ? raw.userPrincipalName
+                : undefined,
+          userPrincipalName: typeof raw.userPrincipalName === 'string' ? raw.userPrincipalName : undefined,
+          accountEnabled: raw.accountEnabled !== false,
+          deleted: removed,
+          hasMmsUserRole: hasRole,
+          jobTitle: typeof raw.jobTitle === 'string' ? raw.jobTitle : undefined,
+          department: typeof raw.department === 'string' ? raw.department : undefined,
+          officeLocation: typeof raw.officeLocation === 'string' ? raw.officeLocation : undefined,
+          orgUnitCode: extVal,
+          managerObjectId: typeof mgr?.id === 'string' ? mgr.id : undefined,
+          managerDisplayName: typeof mgr?.displayName === 'string' ? mgr.displayName : undefined,
+        })
+      }
+
+      if (data['@odata.deltaLink']) {
+        latestDeltaLink = data['@odata.deltaLink']
+        nextUrl = undefined
+      } else {
+        nextUrl = data['@odata.nextLink']
+      }
+    }
+
+    return { users, deltaLink: latestDeltaLink }
   }
 }
 

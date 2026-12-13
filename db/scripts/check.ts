@@ -3,6 +3,7 @@ import {
   applyMigrations,
   applySeeds,
   buildPlanDatabase,
+  hasPgschemaWarning,
   pgschemaPlan,
   psql,
   recreateDatabase,
@@ -33,7 +34,7 @@ let second = schemas.map((schema) => pgschemaPlan(checkUrl, planUrl, schema))
 
 let failed = false
 for (let plan of first) {
-  if (/warning/i.test(`${plan.human}\n${plan.stderr}`)) {
+  if (hasPgschemaWarning(plan)) {
     console.error(`C3 warning in ${plan.schema}:\n${plan.human}\n${plan.stderr}`)
     failed = true
   }

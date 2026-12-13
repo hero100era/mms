@@ -274,8 +274,24 @@ begin
 
   select t.code into v_title from iam.job_title t
    where t.active and lower(t.code) = lower(btrim(coalesce(p_entra_job_title, '')));
-  select u.id into v_unit from core.org_unit u
-   where u.active and lower(u.code) = lower(btrim(coalesce(p_entra_office, ''))) limit 1;
+  -- Resolve org unit deterministically: explicit alias mappings first, then exact unit code
+  select coalesce(
+    (select a.unit_id from core.org_unit_alias a join core.org_unit u on u.id = a.unit_id and u.active
+      where a.active and a.source = 'entra_extension'
+        and lower(a.external_key) = lower(btrim(coalesce(p_payload->>'orgUnitCode', ''))) limit 1),
+    (select a.unit_id from core.org_unit_alias a join core.org_unit u on u.id = a.unit_id and u.active
+      where a.active and a.source = 'entra_office'
+        and lower(a.external_key) = lower(btrim(coalesce(p_entra_office, ''))) limit 1),
+    (select a.unit_id from core.org_unit_alias a join core.org_unit u on u.id = a.unit_id and u.active
+      where a.active and a.source = 'entra_department'
+        and lower(a.external_key) = lower(btrim(coalesce(p_entra_department, ''))) limit 1),
+    (select u.id from core.org_unit u
+      where u.active and lower(u.code) = lower(btrim(coalesce(p_payload->>'orgUnitCode', ''))) limit 1),
+    (select u.id from core.org_unit u
+      where u.active and lower(u.code) = lower(btrim(coalesce(p_entra_office, ''))) limit 1),
+    (select u.id from core.org_unit u
+      where u.active and lower(u.code) = lower(btrim(coalesce(p_entra_department, ''))) limit 1)
+  ) into v_unit;
 
   if p_entra_manager_oid is not null and v_user.entra_tenant_id is not null then
     select m.id into v_manager_id
@@ -340,3 +356,208 @@ $$;
 
 revoke all on function private.position_proposal_record(uuid, text, text, text, jsonb, uuid, uuid, text) from public;
 grant execute on function private.position_proposal_record(uuid, text, text, text, jsonb, uuid, uuid, text) to worker, int_hr, int_sysadmin;
+
+
+-- ============================================================================
+-- Entra Graph Delta Cursor, Pre-Login Staff Seeding & Low-Risk Metadata Sync
+-- ============================================================================
+
+create function private.entra_sync_cursor_get(
+  p_tenant_id uuid,
+  p_sync_kind text default 'users_delta'
+)
+returns text
+language plpgsql
+security definer
+stable
+set search_path = ''
+as $$
+declare
+  v_link text;
+begin
+  if not private.is_worker_or_admin() then
+    raise exception 'worker_or_admin_role_required' using errcode = '42501';
+  end if;
+
+  select delta_link into v_link
+    from audit_trail.entra_sync_cursor
+   where tenant_id = p_tenant_id
+     and sync_kind = coalesce(nullif(btrim(p_sync_kind), ''), 'users_delta');
+  return v_link;
+end;
+$$;
+
+create function private.entra_sync_cursor_set(
+  p_tenant_id uuid,
+  p_sync_kind text,
+  p_delta_link text,
+  p_run_id bigint default null
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if not private.is_worker_or_admin() then
+    raise exception 'worker_or_admin_role_required' using errcode = '42501';
+  end if;
+
+  insert into audit_trail.entra_sync_cursor (tenant_id, sync_kind, delta_link, updated_at, last_run_id)
+  values (
+    p_tenant_id,
+    coalesce(nullif(btrim(p_sync_kind), ''), 'users_delta'),
+    p_delta_link,
+    clock_timestamp(),
+    p_run_id
+  )
+  on conflict (tenant_id, sync_kind)
+  do update set delta_link = excluded.delta_link,
+                updated_at = excluded.updated_at,
+                last_run_id = coalesce(excluded.last_run_id, audit_trail.entra_sync_cursor.last_run_id);
+end;
+$$;
+
+-- Pre-login internal staff seeding: creates or refreshes iam.app_user for Entra
+-- accounts holding MMS.User so managers and org-chart links resolve before day-1 login.
+create function private.entra_sync_seed_staff(
+  p_tenant_id uuid,
+  p_object_id uuid,
+  p_email text,
+  p_display_name text
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_user_id uuid;
+  v_email text := nullif(lower(btrim(coalesce(p_email, ''))), '');
+  v_name text := coalesce(nullif(btrim(coalesce(p_display_name, '')), ''), v_email, p_object_id::text);
+begin
+  if not private.is_worker_or_admin() then
+    raise exception 'worker_or_admin_role_required' using errcode = '42501';
+  end if;
+
+  select id into v_user_id
+    from iam.app_user
+   where kind = 'internal'
+     and entra_tenant_id = p_tenant_id
+     and entra_object_id = p_object_id
+   limit 1;
+
+  if v_user_id is null then
+    insert into iam.app_user (
+      kind, status, entra_tenant_id, entra_object_id, email, display_name
+    )
+    values (
+      'internal', 'active', p_tenant_id, p_object_id, v_email, v_name
+    )
+    returning id into v_user_id;
+  else
+    update iam.app_user
+       set display_name = coalesce(nullif(btrim(p_display_name), ''), display_name),
+           email = coalesce(v_email, email)
+     where id = v_user_id
+       and status in ('active', 'invited')
+       and (
+         display_name is distinct from coalesce(nullif(btrim(p_display_name), ''), display_name)
+         or email is distinct from coalesce(v_email, email)
+       );
+  end if;
+
+  return v_user_id;
+end;
+$$;
+
+-- Low-risk non-authority metadata sync: updates display_name/email and optionally
+-- intra-unit line_manager_id without modifying unit_id or job_title_code.
+create function private.entra_sync_apply_metadata(
+  p_user_id uuid,
+  p_display_name text default null,
+  p_email text default null,
+  p_entra_manager_oid uuid default null,
+  p_auto_sync_intra_unit_manager boolean default false
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_user iam.app_user;
+  v_manager_id uuid;
+  v_profile_updated boolean := false;
+  v_manager_updated boolean := false;
+  v_email text := nullif(lower(btrim(coalesce(p_email, ''))), '');
+  v_name text := nullif(btrim(coalesce(p_display_name, '')), '');
+begin
+  if not private.is_worker_or_admin() then
+    raise exception 'worker_or_admin_role_required' using errcode = '42501';
+  end if;
+
+  select * into v_user
+    from iam.app_user
+   where id = p_user_id
+     and kind = 'internal'
+     and status in ('active', 'invited');
+
+  if not found then
+    return jsonb_build_object('profile_updated', false, 'manager_updated', false);
+  end if;
+
+  if (v_name is not null and v_name is distinct from v_user.display_name)
+     or (v_email is not null and v_email is distinct from v_user.email) then
+    update iam.app_user
+       set display_name = coalesce(v_name, display_name),
+           email = coalesce(v_email, email)
+     where id = p_user_id;
+    v_profile_updated := true;
+  end if;
+
+  if coalesce(p_auto_sync_intra_unit_manager, false)
+     and p_entra_manager_oid is not null
+     and v_user.entra_tenant_id is not null then
+    select m.id into v_manager_id
+      from iam.app_user m
+     where m.kind = 'internal'
+       and m.status in ('active', 'invited')
+       and m.entra_tenant_id = v_user.entra_tenant_id
+       and m.entra_object_id = p_entra_manager_oid
+       and m.id <> p_user_id
+     limit 1;
+
+    if v_manager_id is not null then
+      update iam.staff_position
+         set line_manager_id = v_manager_id
+       where user_id = p_user_id
+         and valid @> now()
+         and line_manager_id is distinct from v_manager_id;
+      if found then
+        v_manager_updated := true;
+        perform private.audit_event(
+          'org.unit.changed', 'success', 'staff_position', p_user_id, null,
+          'Entra delta sync: updated intra-unit reporting manager',
+          jsonb_build_object('line_manager_id', v_manager_id, 'entra_manager_oid', p_entra_manager_oid)
+        );
+      end if;
+    end if;
+  end if;
+
+  return jsonb_build_object(
+    'profile_updated', v_profile_updated,
+    'manager_updated', v_manager_updated
+  );
+end;
+$$;
+
+revoke all on function private.entra_sync_cursor_get(uuid, text) from public;
+revoke all on function private.entra_sync_cursor_set(uuid, text, text, bigint) from public;
+revoke all on function private.entra_sync_seed_staff(uuid, uuid, text, text) from public;
+revoke all on function private.entra_sync_apply_metadata(uuid, text, text, uuid, boolean) from public;
+
+grant execute on function private.entra_sync_cursor_get(uuid, text) to worker, int_sysadmin;
+grant execute on function private.entra_sync_cursor_set(uuid, text, text, bigint) to worker, int_sysadmin;
+grant execute on function private.entra_sync_seed_staff(uuid, uuid, text, text) to worker, int_sysadmin;
+grant execute on function private.entra_sync_apply_metadata(uuid, text, text, uuid, boolean) to worker, int_sysadmin;

@@ -5,6 +5,7 @@ import {
   applyBootstrap,
   applyMigrations,
   buildPlanDatabase,
+  hasPgschemaWarning,
   migrationsDir,
   pgschemaPlan,
   pgschemaVersion,
@@ -48,7 +49,7 @@ buildPlanDatabase(url, planDb)
 
 let schemas = schemaNames()
 let plans = schemas.map((schema) => pgschemaPlan(baselineUrl, planUrl, schema))
-let warnings = plans.filter((plan) => /warning/i.test(`${plan.human}\n${plan.stderr}`))
+let warnings = plans.filter((plan) => hasPgschemaWarning(plan))
 if (warnings.length > 0) {
   for (let plan of warnings) {
     console.error(`pgschema warning in ${plan.schema}:\n${plan.human}\n${plan.stderr}`)

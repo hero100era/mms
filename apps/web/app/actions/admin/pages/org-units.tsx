@@ -1,6 +1,6 @@
 import type { Handle } from 'remix/component'
 import { css } from 'remix/component'
-import type { OrgUnitHierarchyRow } from '@mms/pgrst-client'
+import type { OrgUnitAliasRow, OrgUnitHierarchyRow } from '@mms/pgrst-client'
 
 import { AdminShell } from '../components/admin-shell.tsx'
 import {
@@ -15,6 +15,7 @@ import {
   heroSubtitleStyle,
   heroTitleStyle,
   monoTextStyle,
+  mutedNoteStyle,
   panelCardStyle,
   primaryLinkButtonStyle,
   sectionHeaderRowStyle,
@@ -76,13 +77,14 @@ export interface OrgUnitsPageProps {
   csrf: string
   role: string
   units: OrgUnitHierarchyRow[]
+  aliases?: OrgUnitAliasRow[]
   message?: string
   error?: string
 }
 
 export function OrgUnitsPage(handle: Handle<OrgUnitsPageProps>) {
   return () => {
-    let { csrf, role, units, message, error } = handle.props
+    let { csrf, role, units, aliases = [], message, error } = handle.props
     let isSysadmin = role === 'int_sysadmin'
     let activeUnits = units.filter((u) => u.active)
 
@@ -317,7 +319,130 @@ export function OrgUnitsPage(handle: Handle<OrgUnitsPageProps>) {
               </section>
             </>
           ) : null}
+
+          <section mix={panelCardStyle}>
+            <div mix={sectionHeaderRowStyle}>
+              <h2 mix={sectionTitleStyle}>
+                External Directory Aliases (Entra / HRIS)
+                <span mix={countPillStyle}>{aliases.length}</span>
+              </h2>
+            </div>
+            <p mix={mutedNoteStyle}>
+              Map Entra officeLocation, department, custom orgUnitCode extension, or HRIS unit codes deterministically to MMS org units for automated position proposals.
+            </p>
+            <form method="post" action={routes.admin.orgUnits.aliasUpsert.href()}>
+              <input type="hidden" name="_csrf" value={csrf} />
+              <div mix={formGridStyle}>
+                <div>
+                  <label htmlFor="alias-unit" mix={fieldLabelStyle}>Target Org Unit *</label>
+                  <select id="alias-unit" name="unit_id" required mix={inputStyle}>
+                    {activeUnits.map((u) => (
+                      <option key={u.id} value={u.id}>{u.code} — {u.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="alias-source" mix={fieldLabelStyle}>Directory Source *</label>
+                  <select id="alias-source" name="source" required mix={inputStyle}>
+                    <option value="entra_extension">Entra Custom Extension (orgUnitCode)</option>
+                    <option value="entra_office">Entra officeLocation</option>
+                    <option value="entra_department">Entra department</option>
+                    <option value="hris_code">HRIS Unit Code</option>
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="alias-key" mix={fieldLabelStyle}>External Key *</label>
+                  <input id="alias-key" name="external_key" type="text" required placeholder="e.g., CN-SH-01 or Shanghai Survey" mix={inputStyle} />
+                </div>
+                <div>
+                  <label htmlFor="alias-reason" mix={fieldLabelStyle}>Reason *</label>
+                  <input id="alias-reason" name="reason" type="text" required placeholder="Entra / HRIS mapping justification" mix={inputStyle} />
+                </div>
+              </div>
+              <button type="submit" mix={compactSecondaryButtonStyle}>Save External Alias</button>
+            </form>
+
+            {aliases.length > 0 ? (
+              <div mix={aliasTableWrapStyle}>
+                <div mix={tableRegionStyle}>
+                  <table mix={dataTableStyle}>
+                    <thead mix={tableHeadStyle}>
+                      <tr>
+                        <th mix={tableThStyle}>Source</th>
+                        <th mix={tableThStyle}>External Key</th>
+                        <th mix={tableThStyle}>Mapped MMS Unit</th>
+                        <th mix={tableThStyle}>Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {aliases.map((a) => (
+                        <tr key={a.id} mix={tableTrStyle}>
+                          <td mix={tableTdStyle}><span mix={monoTextStyle}>{a.source}</span></td>
+                          <td mix={tableTdStyle}><span mix={monoTextStyle}>{a.external_key}</span></td>
+                          <td mix={tableTdStyle}><strong>{a.unit_name}</strong> ({a.unit_code})</td>
+                          <td mix={tableTdStyle}>
+                            <form method="post" action={routes.admin.orgUnits.aliasDelete.href()} mix={inlineRowFormStyle}>
+                              <input type="hidden" name="_csrf" value={csrf} />
+                              <input type="hidden" name="id" value={a.id} />
+                              <input type="hidden" name="reason" value="Removed obsolete external directory alias" />
+                              <button type="submit" mix={compactDangerButtonStyle}>Remove</button>
+                            </form>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ) : null}
+          </section>
+
+          {isSysadmin ? (
+            <section mix={panelCardStyle}>
+              <div mix={sectionHeaderRowStyle}>
+                <h2 mix={sectionTitleStyle}>HRIS Bulk Org-Unit Sync (Sysadmin)</h2>
+              </div>
+              <p mix={mutedNoteStyle}>
+                Import or update multiple org units from HRIS using CSV (<code>code,name,unit_type,parent_code,region_code,function_code,hris_code</code>) or a JSON array. Parents must precede children.
+              </p>
+              <form method="post" action={routes.admin.orgUnits.bulkSync.href()}>
+                <input type="hidden" name="_csrf" value={csrf} />
+                <div mix={bulkFieldWrapStyle}>
+                  <label htmlFor="bulk-units-payload" mix={fieldLabelStyle}>Org Units Payload (CSV or JSON) *</label>
+                  <textarea
+                    id="bulk-units-payload"
+                    name="units_payload"
+                    rows={5}
+                    required
+                    placeholder={'code,name,unit_type,parent_code,region_code,function_code,hris_code\nCN_NB,Ningbo Station,station,CN_EAST_RO,CN_EAST,,HRIS-1042'}
+                    mix={bulkTextareaStyle}
+                  />
+                </div>
+                <div mix={formGridStyle}>
+                  <div>
+                    <label htmlFor="bulk-units-reason" mix={fieldLabelStyle}>Audit Reason *</label>
+                    <input id="bulk-units-reason" name="reason" type="text" required placeholder="Quarterly HRIS org tree sync" mix={inputStyle} />
+                  </div>
+                </div>
+                <button type="submit" mix={primaryLinkButtonStyle}>Run Bulk Org-Unit Sync</button>
+              </form>
+            </section>
+          ) : null}
         </AdminShell>
     )
   }
 }
+
+const aliasTableWrapStyle = css({ marginTop: '1rem' })
+const inlineRowFormStyle = css({ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' })
+const bulkFieldWrapStyle = css({ display: 'flex', flexDirection: 'column', gap: '0.35rem', marginBlock: '0.75rem' })
+const bulkTextareaStyle = css({
+  width: '100%',
+  padding: '0.6rem 0.75rem',
+  borderRadius: '7px',
+  border: '1px solid var(--line-strong)',
+  backgroundColor: 'var(--panel-subtle)',
+  color: 'var(--ink)',
+  fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+  fontSize: '0.84rem',
+})

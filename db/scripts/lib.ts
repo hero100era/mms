@@ -477,3 +477,17 @@ begin
 end $$;`,
   ])
 }
+
+/**
+ * Checks pgschema diagnostics (stderr, plan summary header before DDL, and SQL
+ * comment lines) for warnings without false-positiving on SQL identifiers such as
+ * PL/pgSQL variable names inside function bodies.
+ */
+export function hasPgschemaWarning(plan: { human: string; stderr: string }): boolean {
+  if (/\bwarning\b/i.test(plan.stderr)) return true
+  let [header = '', ddl = ''] = plan.human.split(/\r?\nDDL to be executed:/i)
+  if (/\bwarning\b/i.test(header)) return true
+  return ddl
+    .split(/\r?\n/)
+    .some((line) => /^\s*--/.test(line) && /\bwarning\b/i.test(line))
+}

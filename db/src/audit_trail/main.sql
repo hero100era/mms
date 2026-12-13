@@ -278,6 +278,16 @@ create table audit_trail.entra_sync_run (
 );
 create index entra_sync_run_time_ix on audit_trail.entra_sync_run (run_at);
 
+create table audit_trail.entra_sync_cursor (
+  tenant_id               uuid not null,
+  sync_kind               text not null default 'users_delta',
+  delta_link              text not null,
+  updated_at              timestamptz not null default clock_timestamp(),
+  last_run_id             bigint,
+  constraint entra_sync_cursor_pk primary key (tenant_id, sync_kind),
+  constraint entra_sync_cursor_kind_ck check (sync_kind in ('users_delta'))
+);
+
 create table audit_trail.malware_scan_run (
   id                      bigint generated always as identity,
   run_at                  timestamptz not null default clock_timestamp(),
@@ -318,6 +328,7 @@ alter table audit_trail.table_retention_policy enable row level security;
 alter table audit_trail.crypto_shred_key enable row level security;
 alter table audit_trail.retention_purge_run enable row level security;
 alter table audit_trail.entra_sync_run enable row level security;
+alter table audit_trail.entra_sync_cursor enable row level security;
 alter table audit_trail.malware_scan_run enable row level security;
 
 create policy change_log_read on audit_trail.change_log
@@ -429,6 +440,15 @@ create policy retention_purge_run_insert on audit_trail.retention_purge_run
 create policy entra_sync_run_read on audit_trail.entra_sync_run
   for select to int_compliance, int_sysadmin, audit_sealer, worker
   using (true);
+
+create policy entra_sync_cursor_read on audit_trail.entra_sync_cursor
+  for select to int_compliance, int_sysadmin, worker
+  using (true);
+
+create policy entra_sync_cursor_write on audit_trail.entra_sync_cursor
+  for all to worker, int_sysadmin
+  using (true)
+  with check (true);
 
 create policy entra_sync_run_insert on audit_trail.entra_sync_run
   for insert to worker, int_sysadmin
@@ -606,6 +626,8 @@ grant select on audit_trail.entra_sync_run to
   int_compliance, int_sysadmin;
 grant select, insert on audit_trail.entra_sync_run to
   worker, int_sysadmin;
+grant select on audit_trail.entra_sync_cursor to int_compliance, int_sysadmin;
+grant select, insert, update on audit_trail.entra_sync_cursor to worker, int_sysadmin;
 
 grant select on audit_trail.malware_scan_run to
   int_compliance, audit_sealer;

@@ -38,6 +38,79 @@ import type {
   StaffDirectoryRow,
 } from './views.ts'
 
+export interface OrgChartUnitNode {
+  id: string
+  code: string
+  name: string
+  unit_type: string
+  parent_id: string | null
+  region_code: string | null
+  level: number
+  path: string
+  direct_staff_count: number
+  subtree_staff_count?: number
+  child_unit_count: number
+}
+
+export interface OrgChartUnitBranchResult {
+  selected_unit: OrgChartUnitNode | null
+  ancestors: OrgChartUnitNode[]
+  children: OrgChartUnitNode[]
+  matching_units: OrgChartUnitNode[]
+  total_active_units: number
+  my_unit_id: string | null
+}
+
+export interface OrgChartStaffRow {
+  user_id: string
+  display_name: string
+  email: string | null
+  status?: string
+  job_title_code: string | null
+  job_title: string | null
+  job_title_zh?: string | null
+  job_family: string | null
+  unit_id: string | null
+  unit_code: string | null
+  unit_name: string | null
+  unit_type: string | null
+  region_code?: string | null
+  unit_path?: string | null
+  line_manager_id: string | null
+  manager_name?: string | null
+  manager_email?: string | null
+  manager_job_title_code?: string | null
+  manager_job_title?: string | null
+  direct_reports_count: number
+  subtree_reports_count?: number
+  level?: number
+}
+
+export interface OrgChartStaffSearchResult {
+  total_count: number
+  page: number
+  page_size: number
+  rows: OrgChartStaffRow[]
+  facets: {
+    job_families: string[]
+    regions: string[]
+  }
+}
+
+export interface OrgChartPagedStaff {
+  total_count: number
+  page: number
+  page_size: number
+  rows: OrgChartStaffRow[]
+}
+
+export interface OrgChartPersonFocusResult {
+  person: OrgChartStaffRow
+  management_chain: OrgChartStaffRow[]
+  direct_reports: OrgChartPagedStaff
+  peers: OrgChartPagedStaff
+}
+
 export interface ApiRpcs {
   ship_detail: {
     args: {
@@ -2133,5 +2206,77 @@ export interface ApiRpcs {
   report_workflow_type_delete: {
     args: { p_code: string }
     result: string
+  }
+  org_chart_unit_branch: {
+    args: {
+      p_unit_id?: string | null
+      p_unit_query?: string | null
+      p_limit?: number
+    }
+    result: OrgChartUnitBranchResult
+  }
+  org_chart_search_staff: {
+    args: {
+      p_unit_id?: string | null
+      p_include_subtree?: boolean
+      p_q?: string | null
+      p_job_family?: string | null
+      p_region_code?: string | null
+      p_page?: number
+      p_page_size?: number
+    }
+    result: OrgChartStaffSearchResult
+  }
+  org_chart_person_focus: {
+    args: {
+      p_user_id: string
+      p_reports_page?: number
+      p_reports_page_size?: number
+      p_peers_page?: number
+      p_peers_page_size?: number
+    }
+    result: OrgChartPersonFocusResult | null
+  }
+  org_unit_alias_upsert: {
+    args: {
+      p_unit_id: string
+      p_source: string
+      p_external_key: string
+      p_reason: string
+    }
+    result: string
+  }
+  org_unit_alias_delete: {
+    args: {
+      p_id: string
+      p_reason: string
+    }
+    result: boolean
+  }
+  org_unit_bulk_sync: {
+    args: {
+      p_units: Array<{
+        code: string
+        name: string
+        unit_type: string
+        parent_code?: string | null
+        region_code?: string | null
+        function_code?: string | null
+        hris_code?: string | null
+      }>
+      p_reason: string
+    }
+    result: { created: number; updated: number }
+  }
+  position_proposal_bulk_confirm: {
+    args: {
+      p_ids: string[]
+      p_reason: string
+    }
+    result: {
+      confirmed_count: number
+      skipped_count: number
+      skipped: Array<{ id: string; reason: string }>
+    }
   }
 }

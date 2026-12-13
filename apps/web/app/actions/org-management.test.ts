@@ -153,6 +153,36 @@ describe('Org Units Admin (/admin/org-units), Org Chart (/org-chart) & Transfer-
     assert.ok(html.includes('OrgTest Surveyor'))
     assert.ok(html.includes('OrgTest Manager'))
     assert.ok(html.includes('Reporting Focus'))
+    assert.ok(!/\sstyle\s*=/i.test(html), 'Rendered /org-chart HTML must not contain inline style attributes')
+
+    // Visual tree mode renders interactive 3-level explorer
+    let treeRes = await router.fetch(
+      new Request(`http://localhost:3000${routes.orgChart.index.href()}?user_id=${mgrId}&view=tree`, {
+        headers: { Cookie: staffSession.cookie },
+      }),
+    )
+    assert.equal(treeRes.status, 200)
+    let treeHtml = await treeRes.text()
+    assert.ok(treeHtml.includes('Interactive Reporting Tree'))
+    assert.ok(treeHtml.includes('OrgTest Manager'))
+
+    // Lazy JSON node endpoint enforces RBAC and returns structured focus payload
+    let extNodeRes = await router.fetch(
+      new Request(`http://localhost:3000${routes.orgChart.node.href({ userId: mgrId })}`, {
+        headers: { Cookie: extSession.cookie },
+      }),
+    )
+    assert.equal(extNodeRes.status, 403)
+
+    let nodeRes = await router.fetch(
+      new Request(`http://localhost:3000${routes.orgChart.node.href({ userId: mgrId })}`, {
+        headers: { Cookie: staffSession.cookie },
+      }),
+    )
+    assert.equal(nodeRes.status, 200)
+    let nodeJson = (await nodeRes.json()) as { person?: { display_name?: string }; direct_reports?: { total_count?: number } }
+    assert.equal(nodeJson.person?.display_name, 'OrgTest Manager')
+    assert.ok((nodeJson.direct_reports?.total_count ?? 0) >= 1)
   })
 
   it('/admin/org-units enforces RBAC and lets sysadmin create, rename, and close a station', async () => {

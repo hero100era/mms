@@ -41,6 +41,29 @@ create table core.org_unit (
 create index org_unit_parent_ix on core.org_unit (parent_id);
 create index org_unit_region_ix on core.org_unit (region_code);
 create index org_unit_path_ix on core.org_unit using gist (path);
+create index org_unit_active_parent_ix on core.org_unit (parent_id, unit_type, name) where active;
+create index org_unit_search_tsv_ix on core.org_unit
+  using gin (to_tsvector('simple', coalesce(code, '') || ' ' || coalesce(name, '') || ' ' || coalesce(region_code, '')))
+  where active;
+
+create table core.org_unit_alias (
+  id uuid not null default uuidv7(),
+  unit_id uuid not null,
+  source text not null,
+  external_key text not null,
+  active boolean not null default true,
+  created_at timestamptz not null default now(),
+  constraint org_unit_alias_pk primary key (id),
+  constraint org_unit_alias_unit_fk foreign key (unit_id) references core.org_unit (id) on delete cascade,
+  constraint org_unit_alias_source_ck check (
+    source in ('entra_office', 'entra_department', 'entra_extension', 'hris_code')
+  ),
+  constraint org_unit_alias_key_ck check (btrim(external_key) <> '')
+);
+create unique index org_unit_alias_source_key_uk
+  on core.org_unit_alias (source, lower(external_key))
+  where active;
+create index org_unit_alias_unit_ix on core.org_unit_alias (unit_id);
 
 create table core.org_unit_coverage (
   id uuid not null default uuidv7(),
@@ -103,6 +126,7 @@ create trigger org_unit_path_cascade
 alter table core.region enable row level security;
 alter table core.org_unit_type enable row level security;
 alter table core.org_unit enable row level security;
+alter table core.org_unit_alias enable row level security;
 alter table core.org_unit_coverage enable row level security;
 alter table core.routing_rule enable row level security;
 
@@ -125,6 +149,11 @@ create policy org_unit_ext_read on core.org_unit
   for select to ext_user
   using (unit_type in ('station', 'regional_office') and active);
 
+create policy org_unit_alias_read on core.org_unit_alias
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin, worker
+  using (true);
+
 create policy org_unit_coverage_read on core.org_unit_coverage
   for select to int_coordinator, int_manager, int_compliance, int_sysadmin
   using (true);
@@ -137,6 +166,10 @@ grant select on core.region, core.org_unit_type,
   core.org_unit_coverage, core.routing_rule to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_training, int_finance, int_sysadmin;
+
+grant select on core.org_unit_alias to
+  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin, worker;
 
 grant select on core.org_unit to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,

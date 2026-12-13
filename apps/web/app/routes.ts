@@ -103,6 +103,7 @@ export const routes = route({
     proposals: {
       index: get('/admin/proposals'),
       confirm: post('/admin/proposals/confirm'),
+      bulkConfirm: post('/admin/proposals/bulk-confirm'),
       reject: post('/admin/proposals/reject'),
     },
     externalUsers: {
@@ -132,6 +133,9 @@ export const routes = route({
       coverageSet: post('/admin/org-units/coverage/set'),
       coverageEnd: post('/admin/org-units/coverage/end'),
       routingSet: post('/admin/org-units/routing/set'),
+      aliasUpsert: post('/admin/org-units/aliases/upsert'),
+      aliasDelete: post('/admin/org-units/aliases/delete'),
+      bulkSync: post('/admin/org-units/bulk-sync'),
     },
     qualifications: {
       index: get('/admin/qualifications'),
@@ -240,6 +244,7 @@ export const routes = route({
   // ADR-0035: Internal organization chart & reporting hierarchy.
   orgChart: {
     index: get('/org-chart'),
+    node: get('/org-chart/node/:userId'),
   },
 
   // External company portal (ADR-0036): company directory, contacts, and delegated org_admin management.

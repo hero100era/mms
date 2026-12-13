@@ -120,6 +120,9 @@ create table iam.app_user (
 );
 create unique index app_user_ext_email_uk on iam.app_user (email)
   where kind = 'external' and status <> 'deactivated';
+create index app_user_internal_search_tsv_ix on iam.app_user
+  using gin (to_tsvector('simple', coalesce(display_name, '') || ' ' || coalesce(email, '')))
+  where kind = 'internal' and status in ('active', 'invited');
 
 create table iam.staff_position (
   id uuid primary key default uuidv7(),
@@ -154,6 +157,10 @@ create table iam.staff_position (
 );
 create index staff_position_line_manager_ix on iam.staff_position (line_manager_id);
 create index staff_position_unit_ix on iam.staff_position (unit_id);
+create index staff_position_active_unit_ix on iam.staff_position (unit_id, user_id)
+  where not isempty(valid);
+create index staff_position_active_mgr_ix on iam.staff_position (line_manager_id, user_id)
+  where line_manager_id is not null and not isempty(valid);
 
 create table iam.role_assignment (
   id uuid primary key default uuidv7(),

@@ -4988,3 +4988,68 @@ revoke all on function api.training_path_preview(text, text) from public;
 grant execute on function api.training_path_preview(text, text) to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_training, int_finance, int_sysadmin;
+
+
+create function api.position_proposal_bulk_confirm(
+  p_ids uuid[],
+  p_reason text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_id uuid;
+  v_prop iam.position_proposal;
+  v_confirmed int := 0;
+  v_skipped jsonb := '[]'::jsonb;
+begin
+  if private.caller_role() <> 'int_hr' then
+    raise exception 'insufficient_authority' using errcode = '42501';
+  end if;
+  perform private.assert_not_break_glass('hr.position.set');
+  if p_reason is null or btrim(p_reason) = '' then
+    raise exception 'reason_required' using errcode = '22023';
+  end if;
+  if p_ids is null or array_length(p_ids, 1) is null then
+    raise exception 'proposal_ids_required' using errcode = '22023';
+  end if;
+
+  foreach v_id in array p_ids
+  loop
+    select * into v_prop from iam.position_proposal where id = v_id;
+    if not found or v_prop.status <> 'pending' then
+      v_skipped := v_skipped || jsonb_build_array(jsonb_build_object('id', v_id, 'reason', 'not_pending'));
+      continue;
+    end if;
+    if v_prop.job_title_code is null or v_prop.unit_id is null then
+      v_skipped := v_skipped || jsonb_build_array(jsonb_build_object('id', v_id, 'reason', 'incomplete_mapping'));
+      continue;
+    end if;
+    if (v_prop.proposed_by is not null and v_prop.proposed_by = private.uid())
+       or v_prop.user_id = private.uid() then
+      v_skipped := v_skipped || jsonb_build_array(jsonb_build_object('id', v_id, 'reason', 'sod_conflict'));
+      continue;
+    end if;
+
+    perform api.position_proposal_confirm(
+      v_prop.id,
+      v_prop.job_title_code,
+      v_prop.unit_id,
+      v_prop.line_manager_id,
+      p_reason
+    );
+    v_confirmed := v_confirmed + 1;
+  end loop;
+
+  return jsonb_build_object(
+    'confirmed_count', v_confirmed,
+    'skipped_count', jsonb_array_length(v_skipped),
+    'skipped', v_skipped
+  );
+end;
+$$;
+
+revoke all on function api.position_proposal_bulk_confirm(uuid[], text) from public;
+grant execute on function api.position_proposal_bulk_confirm(uuid[], text) to int_hr;

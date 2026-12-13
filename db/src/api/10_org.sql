@@ -373,3 +373,219 @@ grant select on api.org_unit_hierarchy to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
+
+
+-- External directory / HRIS alias mapping for core.org_unit (Entra / HRIS sync)
+create view api.org_unit_aliases
+with (security_invoker = true)
+as
+select a.id,
+       a.unit_id,
+       u.code as unit_code,
+       u.name as unit_name,
+       u.unit_type,
+       a.source,
+       a.external_key,
+       a.active,
+       a.created_at
+  from core.org_unit_alias a
+  join core.org_unit u on u.id = a.unit_id
+ where a.active;
+
+create function api.org_unit_alias_upsert(
+  p_unit_id uuid,
+  p_source text,
+  p_external_key text,
+  p_reason text
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_id uuid;
+  v_key text := btrim(coalesce(p_external_key, ''));
+begin
+  if private.caller_role() not in ('int_sysadmin', 'int_manager', 'int_coordinator') then
+    raise exception 'insufficient_privilege' using errcode = '42501';
+  end if;
+  if p_reason is null or btrim(p_reason) = '' then
+    raise exception 'reason_required' using errcode = '22023';
+  end if;
+  if v_key = '' then
+    raise exception 'external_key_required' using errcode = '22023';
+  end if;
+  if p_source not in ('entra_office', 'entra_department', 'entra_extension', 'hris_code') then
+    raise exception 'invalid_alias_source' using errcode = '22023';
+  end if;
+  if not exists (select 1 from core.org_unit where id = p_unit_id and active) then
+    raise exception 'org_unit_not_found' using errcode = 'P0002';
+  end if;
+
+  update core.org_unit_alias
+     set unit_id = p_unit_id
+   where source = p_source
+     and lower(external_key) = lower(v_key)
+     and active
+  returning id into v_id;
+
+  if v_id is null then
+    insert into core.org_unit_alias (unit_id, source, external_key, active)
+    values (p_unit_id, p_source, v_key, true)
+    returning id into v_id;
+  end if;
+
+  perform private.audit_event(
+    'org.unit.changed', 'success', 'org_unit_alias', v_id, p_unit_id, p_reason,
+    jsonb_build_object('source', p_source, 'external_key', v_key)
+  );
+  return v_id;
+end;
+$$;
+
+create function api.org_unit_alias_delete(p_id uuid, p_reason text)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_unit_id uuid;
+begin
+  if private.caller_role() not in ('int_sysadmin', 'int_manager', 'int_coordinator') then
+    raise exception 'insufficient_privilege' using errcode = '42501';
+  end if;
+  if p_reason is null or btrim(p_reason) = '' then
+    raise exception 'reason_required' using errcode = '22023';
+  end if;
+
+  update core.org_unit_alias
+     set active = false
+   where id = p_id
+     and active
+  returning unit_id into v_unit_id;
+
+  if v_unit_id is null then
+    raise exception 'org_unit_alias_not_found' using errcode = 'P0002';
+  end if;
+
+  perform private.audit_event(
+    'org.unit.changed', 'success', 'org_unit_alias', p_id, v_unit_id, p_reason,
+    jsonb_build_object('action', 'alias_removed')
+  );
+  return true;
+end;
+$$;
+
+-- Audited HRIS / CSV bulk org-unit sync (sysadmin only).
+-- Accepts JSON array of { code, name, unit_type, parent_code?, region_code?, function_code?, hris_code? }
+-- ordered parent-before-child (or multi-pass resolved by code).
+create function api.org_unit_bulk_sync(
+  p_units jsonb,
+  p_reason text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_item jsonb;
+  v_code text;
+  v_name text;
+  v_type text;
+  v_parent_code text;
+  v_parent_id uuid;
+  v_region text;
+  v_function text;
+  v_hris_code text;
+  v_unit_id uuid;
+  v_created int := 0;
+  v_updated int := 0;
+begin
+  perform private.assert_sysadmin();
+  if p_reason is null or btrim(p_reason) = '' then
+    raise exception 'reason_required' using errcode = '22023';
+  end if;
+  if p_units is null or jsonb_typeof(p_units) <> 'array' then
+    raise exception 'units_array_required' using errcode = '22023';
+  end if;
+
+  for v_item in select * from jsonb_array_elements(p_units)
+  loop
+    v_code := upper(btrim(coalesce(v_item->>'code', '')));
+    v_name := btrim(coalesce(v_item->>'name', ''));
+    v_type := btrim(coalesce(v_item->>'unit_type', ''));
+    v_parent_code := nullif(upper(btrim(coalesce(v_item->>'parent_code', ''))), '');
+    v_region := nullif(upper(btrim(coalesce(v_item->>'region_code', ''))), '');
+    v_function := nullif(btrim(coalesce(v_item->>'function_code', '')), '');
+    v_hris_code := nullif(btrim(coalesce(v_item->>'hris_code', '')), '');
+
+    if v_code = '' or v_name = '' or v_type = '' then
+      raise exception 'org_unit_row_incomplete: code, name, and unit_type are required' using errcode = '22023';
+    end if;
+
+    v_parent_id := null;
+    if v_parent_code is not null then
+      select id into v_parent_id
+        from core.org_unit
+       where upper(code) = v_parent_code and active
+       limit 1;
+      if v_parent_id is null then
+        raise exception 'parent_org_unit_not_found: %', v_parent_code using errcode = '23503';
+      end if;
+    end if;
+
+    select id into v_unit_id from core.org_unit where upper(code) = v_code limit 1;
+    if v_unit_id is null then
+      insert into core.org_unit (code, name, unit_type, parent_id, region_code, function_code, active)
+      values (v_code, v_name, v_type, v_parent_id, v_region, v_function, true)
+      returning id into v_unit_id;
+      v_created := v_created + 1;
+    else
+      update core.org_unit
+         set name = v_name,
+             parent_id = coalesce(v_parent_id, parent_id),
+             region_code = coalesce(v_region, region_code),
+             function_code = coalesce(v_function, function_code),
+             active = true
+       where id = v_unit_id;
+      v_updated := v_updated + 1;
+    end if;
+
+    if v_hris_code is not null then
+      update core.org_unit_alias
+         set unit_id = v_unit_id
+       where source = 'hris_code'
+         and lower(external_key) = lower(v_hris_code)
+         and active;
+      if not found then
+        insert into core.org_unit_alias (unit_id, source, external_key, active)
+        values (v_unit_id, 'hris_code', v_hris_code, true);
+      end if;
+    end if;
+  end loop;
+
+  perform private.audit_event(
+    'org.unit.changed', 'success', 'org_unit', null, null, p_reason,
+    jsonb_build_object('action', 'bulk_sync', 'created', v_created, 'updated', v_updated)
+  );
+
+  return jsonb_build_object('created', v_created, 'updated', v_updated);
+end;
+$$;
+
+revoke all on function api.org_unit_alias_upsert(uuid, text, text, text) from public;
+revoke all on function api.org_unit_alias_delete(uuid, text) from public;
+revoke all on function api.org_unit_bulk_sync(jsonb, text) from public;
+
+grant select on api.org_unit_aliases to
+  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
+grant execute on function api.org_unit_alias_upsert(uuid, text, text, text) to
+  int_sysadmin, int_manager, int_coordinator;
+grant execute on function api.org_unit_alias_delete(uuid, text) to
+  int_sysadmin, int_manager, int_coordinator;
+grant execute on function api.org_unit_bulk_sync(jsonb, text) to
+  int_sysadmin;

@@ -18,6 +18,7 @@ insert into audit_trail.excluded_column (schema_name, table_name, column_name, m
   ('fleet', 'ship_breakdown_node_particular', 'attr_key', 'omit', 'attribute specification key'),
   ('survey', 'checklist_entry_particular', 'attr_key', 'omit', 'attribute specification key'),
   ('core', 'class_notation_parameter', 'param_key', 'omit', 'class notation parameter key'),
+  ('core', 'org_unit_alias', 'external_key', 'omit', 'external directory alias key'),
   ('survey', 'job_report', 'content_hash', 'omit', 'report canonical content sha256 digest')
 on conflict (schema_name, table_name, column_name) do update
   set mode = excluded.mode, reason = excluded.reason;

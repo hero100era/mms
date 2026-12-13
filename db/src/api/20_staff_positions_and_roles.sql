@@ -1470,3 +1470,555 @@ revoke all on function api.assignable_roles(uuid) from public;
 grant execute on function api.staff_directory() to int_hr, int_sysadmin;
 grant execute on function api.staff_assignments(uuid) to int_hr, int_sysadmin;
 grant execute on function api.assignable_roles(uuid) to int_sysadmin;
+
+
+-- ============================================================================
+-- Scalable Org Chart RPCs (8,000+ employees / 1,000+ org units)
+-- ============================================================================
+
+create function api.org_chart_unit_branch(
+  p_unit_id uuid default null,
+  p_unit_query text default null,
+  p_limit int default 30
+)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_selected_path extensions.ltree;
+  v_query text := nullif(btrim(coalesce(p_unit_query, '')), '');
+  v_limit int := greatest(1, least(coalesce(p_limit, 30), 100));
+  v_my_unit_id uuid;
+  v_total_active_units bigint;
+  v_selected jsonb;
+  v_ancestors jsonb;
+  v_children jsonb;
+  v_matches jsonb;
+begin
+  if not private.is_internal_caller() then
+    raise exception 'insufficient_privilege' using errcode = '42501';
+  end if;
+
+  select p.unit_id into v_my_unit_id
+    from iam.staff_position p
+    join core.org_unit u on u.id = p.unit_id and u.active
+   where p.user_id = private.uid()
+     and p.valid @> now()
+   limit 1;
+
+  select count(*) into v_total_active_units
+    from core.org_unit
+   where active;
+
+  if p_unit_id is not null then
+    select u.path into v_selected_path
+      from core.org_unit u
+     where u.id = p_unit_id
+       and u.active;
+  end if;
+
+  with active_staff_by_unit as (
+    select p.unit_id, count(*)::bigint as direct_cnt
+      from iam.staff_position p
+      join iam.app_user au on au.id = p.user_id
+     where p.valid @> now()
+       and au.kind = 'internal'
+       and au.status in ('active', 'invited')
+     group by p.unit_id
+  ),
+  child_counts as (
+    select parent_id, count(*)::bigint as child_cnt
+      from core.org_unit
+     where active and parent_id is not null
+     group by parent_id
+  ),
+  selected_row as (
+    select u.id, u.code, u.name, u.unit_type, u.parent_id, u.region_code, u.level,
+           u.path::text as path,
+           coalesce(s.direct_cnt, 0) as direct_staff_count,
+           coalesce((
+             select sum(s2.direct_cnt)
+               from core.org_unit du
+               join active_staff_by_unit s2 on s2.unit_id = du.id
+              where du.active
+                and du.path operator(extensions.<@) u.path
+           ), 0)::bigint as subtree_staff_count,
+           coalesce(cc.child_cnt, 0) as child_unit_count
+      from core.org_unit u
+      left join active_staff_by_unit s on s.unit_id = u.id
+      left join child_counts cc on cc.parent_id = u.id
+     where p_unit_id is not null
+       and u.id = p_unit_id
+       and u.active
+  ),
+  ancestor_rows as (
+    select u.id, u.code, u.name, u.unit_type, u.parent_id, u.region_code, u.level,
+           u.path::text as path,
+           coalesce(s.direct_cnt, 0) as direct_staff_count,
+           coalesce(cc.child_cnt, 0) as child_unit_count
+      from core.org_unit u
+      left join active_staff_by_unit s on s.unit_id = u.id
+      left join child_counts cc on cc.parent_id = u.id
+     where v_selected_path is not null
+       and u.active
+       and u.path operator(extensions.@>) v_selected_path
+     order by u.level asc, u.code asc
+  ),
+  child_rows as (
+    select u.id, u.code, u.name, u.unit_type, u.parent_id, u.region_code, u.level,
+           u.path::text as path,
+           coalesce(s.direct_cnt, 0) as direct_staff_count,
+           coalesce((
+             select sum(s2.direct_cnt)
+               from core.org_unit du
+               join active_staff_by_unit s2 on s2.unit_id = du.id
+              where du.active
+                and du.path operator(extensions.<@) u.path
+           ), 0)::bigint as subtree_staff_count,
+           coalesce(cc.child_cnt, 0) as child_unit_count
+      from core.org_unit u
+      left join active_staff_by_unit s on s.unit_id = u.id
+      left join child_counts cc on cc.parent_id = u.id
+     where u.active
+       and (
+         (v_selected_path is null and u.parent_id is null)
+         or (v_selected_path is not null and u.parent_id = p_unit_id)
+       )
+     order by u.unit_type asc, u.name asc, u.code asc
+  ),
+  match_rows as (
+    select u.id, u.code, u.name, u.unit_type, u.parent_id, u.region_code, u.level,
+           u.path::text as path,
+           coalesce(s.direct_cnt, 0) as direct_staff_count,
+           coalesce((
+             select sum(s2.direct_cnt)
+               from core.org_unit du
+               join active_staff_by_unit s2 on s2.unit_id = du.id
+              where du.active
+                and du.path operator(extensions.<@) u.path
+           ), 0)::bigint as subtree_staff_count,
+           coalesce(cc.child_cnt, 0) as child_unit_count
+      from core.org_unit u
+      left join active_staff_by_unit s on s.unit_id = u.id
+      left join child_counts cc on cc.parent_id = u.id
+     where v_query is not null
+       and u.active
+       and (
+         u.code ilike '%' || v_query || '%'
+         or u.name ilike '%' || v_query || '%'
+         or coalesce(u.region_code, '') ilike '%' || v_query || '%'
+       )
+     order by
+       case when lower(u.code) = lower(v_query) then 0
+            when lower(u.code) like lower(v_query) || '%' then 1
+            when lower(u.name) like lower(v_query) || '%' then 2
+            else 3 end,
+       u.level asc,
+       u.name asc
+     limit v_limit
+  )
+  select
+    (select to_jsonb(selected_row) from selected_row limit 1),
+    coalesce((select jsonb_agg(to_jsonb(ancestor_rows)) from ancestor_rows), '[]'::jsonb),
+    coalesce((select jsonb_agg(to_jsonb(child_rows)) from child_rows), '[]'::jsonb),
+    coalesce((select jsonb_agg(to_jsonb(match_rows)) from match_rows), '[]'::jsonb)
+  into v_selected, v_ancestors, v_children, v_matches;
+
+  return jsonb_build_object(
+    'selected_unit', v_selected,
+    'ancestors', v_ancestors,
+    'children', v_children,
+    'matching_units', v_matches,
+    'total_active_units', v_total_active_units,
+    'my_unit_id', v_my_unit_id
+  );
+end;
+$$;
+
+create function api.org_chart_search_staff(
+  p_unit_id uuid default null,
+  p_include_subtree boolean default true,
+  p_q text default null,
+  p_job_family text default null,
+  p_region_code text default null,
+  p_page int default 1,
+  p_page_size int default 30
+)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_unit_path extensions.ltree;
+  v_q text := nullif(btrim(coalesce(p_q, '')), '');
+  v_family text := nullif(btrim(coalesce(p_job_family, '')), '');
+  v_region text := nullif(btrim(coalesce(p_region_code, '')), '');
+  v_page int := greatest(1, coalesce(p_page, 1));
+  v_page_size int := greatest(1, least(coalesce(p_page_size, 30), 100));
+  v_offset int := (v_page - 1) * v_page_size;
+  v_total bigint;
+  v_rows jsonb;
+  v_families jsonb;
+  v_regions jsonb;
+begin
+  if not private.is_internal_caller() then
+    raise exception 'insufficient_privilege' using errcode = '42501';
+  end if;
+
+  if p_unit_id is not null then
+    select u.path into v_unit_path
+      from core.org_unit u
+     where u.id = p_unit_id
+       and u.active;
+  end if;
+
+  with filtered as (
+    select u.id as user_id,
+           u.display_name,
+           u.email,
+           u.status,
+           p.job_title_code,
+           jt.label_en as job_title,
+           jt.label_zh as job_title_zh,
+           p.job_family,
+           p.unit_id,
+           ou.code as unit_code,
+           ou.name as unit_name,
+           ou.unit_type,
+           ou.region_code,
+           ou.path::text as unit_path,
+           p.line_manager_id,
+           m.display_name as manager_name,
+           m.email as manager_email,
+           mp.job_title_code as manager_job_title_code,
+           mjt.label_en as manager_job_title
+      from iam.app_user u
+      left join iam.staff_position p on p.user_id = u.id and p.valid @> now()
+      left join iam.job_title jt on jt.code = p.job_title_code
+      left join core.org_unit ou on ou.id = p.unit_id
+      left join iam.app_user m on m.id = p.line_manager_id and m.kind = 'internal' and m.status in ('active', 'invited')
+      left join iam.staff_position mp on mp.user_id = m.id and mp.valid @> now()
+      left join iam.job_title mjt on mjt.code = mp.job_title_code
+     where u.kind = 'internal'
+       and u.status in ('active', 'invited')
+       and (
+         p_unit_id is null
+         or (
+           coalesce(p_include_subtree, true)
+           and v_unit_path is not null
+           and ou.path operator(extensions.<@) v_unit_path
+         )
+         or (
+           not coalesce(p_include_subtree, true)
+           and p.unit_id = p_unit_id
+         )
+       )
+       and (v_family is null or p.job_family = v_family)
+       and (v_region is null or ou.region_code = v_region)
+       and (
+         v_q is null
+         or u.display_name ilike '%' || v_q || '%'
+         or coalesce(u.email, '') ilike '%' || v_q || '%'
+         or coalesce(jt.label_en, '') ilike '%' || v_q || '%'
+         or coalesce(ou.name, '') ilike '%' || v_q || '%'
+         or coalesce(ou.code, '') ilike '%' || v_q || '%'
+       )
+  ),
+  paged as (
+    select f.*
+      from filtered f
+     order by f.display_name asc, f.user_id asc
+     limit v_page_size
+     offset v_offset
+  ),
+  report_counts as (
+    select sp.line_manager_id as manager_id, count(*)::bigint as cnt
+      from iam.staff_position sp
+      join iam.app_user ru on ru.id = sp.user_id
+     where sp.line_manager_id in (select user_id from paged)
+       and sp.valid @> now()
+       and ru.kind = 'internal'
+       and ru.status in ('active', 'invited')
+     group by sp.line_manager_id
+  ),
+  final_rows as (
+    select p.*,
+           coalesce(rc.cnt, 0) as direct_reports_count
+      from paged p
+      left join report_counts rc on rc.manager_id = p.user_id
+     order by p.display_name asc, p.user_id asc
+  )
+  select
+    (select count(*) from filtered),
+    coalesce((select jsonb_agg(to_jsonb(final_rows)) from final_rows), '[]'::jsonb),
+    coalesce((
+      select jsonb_agg(distinct f.job_family order by f.job_family)
+        from filtered f
+       where f.job_family is not null
+    ), '[]'::jsonb),
+    coalesce((
+      select jsonb_agg(distinct f.region_code order by f.region_code)
+        from filtered f
+       where f.region_code is not null
+    ), '[]'::jsonb)
+  into v_total, v_rows, v_families, v_regions;
+
+  return jsonb_build_object(
+    'total_count', coalesce(v_total, 0),
+    'page', v_page,
+    'page_size', v_page_size,
+    'rows', v_rows,
+    'facets', jsonb_build_object(
+      'job_families', v_families,
+      'regions', v_regions
+    )
+  );
+end;
+$$;
+
+create function api.org_chart_person_focus(
+  p_user_id uuid,
+  p_reports_page int default 1,
+  p_reports_page_size int default 24,
+  p_peers_page int default 1,
+  p_peers_page_size int default 16
+)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_reports_page int := greatest(1, coalesce(p_reports_page, 1));
+  v_reports_size int := greatest(1, least(coalesce(p_reports_page_size, 24), 100));
+  v_reports_offset int := (v_reports_page - 1) * v_reports_size;
+  v_peers_page int := greatest(1, coalesce(p_peers_page, 1));
+  v_peers_size int := greatest(1, least(coalesce(p_peers_page_size, 16), 100));
+  v_peers_offset int := (v_peers_page - 1) * v_peers_size;
+  v_manager_id uuid;
+  v_person jsonb;
+  v_chain jsonb;
+  v_reports_total bigint;
+  v_reports_rows jsonb;
+  v_peers_total bigint;
+  v_peers_rows jsonb;
+  v_subtree_reports bigint;
+begin
+  if not private.is_internal_caller() then
+    raise exception 'insufficient_privilege' using errcode = '42501';
+  end if;
+
+  select p.line_manager_id into v_manager_id
+    from iam.staff_position p
+   where p.user_id = p_user_id
+     and p.valid @> now()
+   limit 1;
+
+  -- Total subtree reports (bounded depth 20)
+  with recursive sub as (
+    select p.user_id, 1 as depth, array[p_user_id, p.user_id]::uuid[] as visited
+      from iam.staff_position p
+      join iam.app_user u on u.id = p.user_id
+     where p.line_manager_id = p_user_id
+       and p.valid @> now()
+       and u.kind = 'internal'
+       and u.status in ('active', 'invited')
+       and p.user_id <> p_user_id
+    union all
+    select p.user_id, s.depth + 1, s.visited || p.user_id
+      from iam.staff_position p
+      join sub s on p.line_manager_id = s.user_id
+      join iam.app_user u on u.id = p.user_id
+     where p.valid @> now()
+       and u.kind = 'internal'
+       and u.status in ('active', 'invited')
+       and s.depth < 20
+       and not (p.user_id = any(s.visited))
+  )
+  select count(*) into v_subtree_reports from sub;
+
+  -- Focused person
+  select jsonb_build_object(
+    'user_id', u.id,
+    'display_name', u.display_name,
+    'email', u.email,
+    'status', u.status,
+    'job_title_code', p.job_title_code,
+    'job_title', jt.label_en,
+    'job_title_zh', jt.label_zh,
+    'job_family', p.job_family,
+    'unit_id', p.unit_id,
+    'unit_code', ou.code,
+    'unit_name', ou.name,
+    'unit_type', ou.unit_type,
+    'region_code', ou.region_code,
+    'unit_path', ou.path::text,
+    'line_manager_id', p.line_manager_id,
+    'manager_name', m.display_name,
+    'manager_email', m.email,
+    'manager_job_title_code', mp.job_title_code,
+    'manager_job_title', mjt.label_en,
+    'direct_reports_count', private.org_chart_direct_reports_count(u.id),
+    'subtree_reports_count', coalesce(v_subtree_reports, 0)
+  )
+    into v_person
+    from iam.app_user u
+    left join iam.staff_position p on p.user_id = u.id and p.valid @> now()
+    left join iam.job_title jt on jt.code = p.job_title_code
+    left join core.org_unit ou on ou.id = p.unit_id
+    left join iam.app_user m on m.id = p.line_manager_id and m.kind = 'internal' and m.status in ('active', 'invited')
+    left join iam.staff_position mp on mp.user_id = m.id and mp.valid @> now()
+    left join iam.job_title mjt on mjt.code = mp.job_title_code
+   where u.id = p_user_id
+     and u.kind = 'internal'
+     and u.status in ('active', 'invited');
+
+  if v_person is null then
+    return null;
+  end if;
+
+  -- Management chain ordered top-down (root manager -> direct manager)
+  select coalesce(jsonb_agg(to_jsonb(mc) order by mc.level desc), '[]'::jsonb)
+    into v_chain
+    from api.org_chart_management_chain(p_user_id) mc;
+
+  -- Direct reports (paginated, batch report counts only for page)
+  with all_reports as (
+    select u.id as user_id,
+           u.display_name,
+           u.email,
+           p.job_title_code,
+           jt.label_en as job_title,
+           p.job_family,
+           p.unit_id,
+           ou.code as unit_code,
+           ou.name as unit_name,
+           ou.unit_type,
+           p.line_manager_id
+      from iam.staff_position p
+      join iam.app_user u on u.id = p.user_id
+      left join iam.job_title jt on jt.code = p.job_title_code
+      left join core.org_unit ou on ou.id = p.unit_id
+     where p.line_manager_id = p_user_id
+       and p.valid @> now()
+       and u.kind = 'internal'
+       and u.status in ('active', 'invited')
+       and u.id <> p_user_id
+  ),
+  paged_reports as (
+    select * from all_reports
+     order by display_name asc, user_id asc
+     limit v_reports_size
+     offset v_reports_offset
+  ),
+  report_child_counts as (
+    select sp.line_manager_id as manager_id, count(*)::bigint as cnt
+      from iam.staff_position sp
+      join iam.app_user ru on ru.id = sp.user_id
+     where sp.line_manager_id in (select user_id from paged_reports)
+       and sp.valid @> now()
+       and ru.kind = 'internal'
+       and ru.status in ('active', 'invited')
+     group by sp.line_manager_id
+  ),
+  final_reports as (
+    select pr.*, coalesce(rcc.cnt, 0) as direct_reports_count
+      from paged_reports pr
+      left join report_child_counts rcc on rcc.manager_id = pr.user_id
+     order by pr.display_name asc, pr.user_id asc
+  )
+  select (select count(*) from all_reports),
+         coalesce((select jsonb_agg(to_jsonb(final_reports)) from final_reports), '[]'::jsonb)
+    into v_reports_total, v_reports_rows;
+
+  -- Peers (paginated)
+  if v_manager_id is null then
+    v_peers_total := 0;
+    v_peers_rows := '[]'::jsonb;
+  else
+    with all_peers as (
+      select u.id as user_id,
+             u.display_name,
+             u.email,
+             p.job_title_code,
+             jt.label_en as job_title,
+             p.job_family,
+             p.unit_id,
+             ou.code as unit_code,
+             ou.name as unit_name,
+             ou.unit_type,
+             p.line_manager_id
+        from iam.staff_position p
+        join iam.app_user u on u.id = p.user_id
+        left join iam.job_title jt on jt.code = p.job_title_code
+        left join core.org_unit ou on ou.id = p.unit_id
+       where p.line_manager_id = v_manager_id
+         and p.user_id <> p_user_id
+         and p.valid @> now()
+         and u.kind = 'internal'
+         and u.status in ('active', 'invited')
+    ),
+    paged_peers as (
+      select * from all_peers
+       order by display_name asc, user_id asc
+       limit v_peers_size
+       offset v_peers_offset
+    ),
+    peer_child_counts as (
+      select sp.line_manager_id as manager_id, count(*)::bigint as cnt
+        from iam.staff_position sp
+        join iam.app_user ru on ru.id = sp.user_id
+       where sp.line_manager_id in (select user_id from paged_peers)
+         and sp.valid @> now()
+         and ru.kind = 'internal'
+         and ru.status in ('active', 'invited')
+       group by sp.line_manager_id
+    ),
+    final_peers as (
+      select pp.*, coalesce(pcc.cnt, 0) as direct_reports_count
+        from paged_peers pp
+        left join peer_child_counts pcc on pcc.manager_id = pp.user_id
+       order by pp.display_name asc, pp.user_id asc
+    )
+    select (select count(*) from all_peers),
+           coalesce((select jsonb_agg(to_jsonb(final_peers)) from final_peers), '[]'::jsonb)
+      into v_peers_total, v_peers_rows;
+  end if;
+
+  return jsonb_build_object(
+    'person', v_person,
+    'management_chain', v_chain,
+    'direct_reports', jsonb_build_object(
+      'total_count', coalesce(v_reports_total, 0),
+      'page', v_reports_page,
+      'page_size', v_reports_size,
+      'rows', v_reports_rows
+    ),
+    'peers', jsonb_build_object(
+      'total_count', coalesce(v_peers_total, 0),
+      'page', v_peers_page,
+      'page_size', v_peers_size,
+      'rows', v_peers_rows
+    )
+  );
+end;
+$$;
+
+revoke all on function api.org_chart_unit_branch(uuid, text, int) from public;
+revoke all on function api.org_chart_search_staff(uuid, boolean, text, text, text, int, int) from public;
+revoke all on function api.org_chart_person_focus(uuid, int, int, int, int) from public;
+grant execute on function api.org_chart_unit_branch(uuid, text, int) to
+  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
+grant execute on function api.org_chart_search_staff(uuid, boolean, text, text, text, int, int) to
+  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
+grant execute on function api.org_chart_person_focus(uuid, int, int, int, int) to
+  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;

@@ -1303,6 +1303,18 @@ export interface ClassStatusRow {
   name: string
 }
 
+export interface OrgUnitAliasRow {
+  id: string
+  unit_id: string
+  unit_code: string
+  unit_name: string
+  unit_type: string
+  source: 'entra_office' | 'entra_department' | 'entra_extension' | 'hris_code'
+  external_key: string
+  active: boolean
+  created_at: string
+}
+
 export interface ApiViews {
   survey_requests: SurveyRequestRow
   ships: ShipRow
@@ -1352,6 +1364,7 @@ export interface ApiViews {
   class_statuses: ClassStatusRow
   org_units: OrgUnitRow
   org_unit_hierarchy: OrgUnitHierarchyRow
+  org_unit_aliases: OrgUnitAliasRow
   org_chart_nodes: OrgChartNodeRow
   organizations: OrganizationRow
   organization_addresses: OrganizationAddressRow
