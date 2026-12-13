@@ -31,6 +31,14 @@ declare
   v_hold_tpl_node int;
 begin
   select id into v_hq from core.org_unit where code = 'HQ' limit 1;
+
+  -- Ensure CLS-AS-01 is published within this rolled-back test transaction (seed defaults to draft)
+  update core.report_template
+     set status = 'published'
+   where code = 'CLS-AS-01' and status = 'draft';
+  update core.checklist_template_version
+     set status = 'published', published_at = coalesce(published_at, now())
+   where report_template_code = 'CLS-AS-01' and version_number = 1 and status = 'draft';
   select id into v_sha from core.org_unit where code = 'SHA' limit 1;
   select id into v_sin from core.org_unit where code = 'SIN' limit 1;
   if v_sin is null then v_sin := v_hq; end if;

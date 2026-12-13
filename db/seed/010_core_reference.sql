@@ -431,7 +431,8 @@ insert into core.certificate_type (code, description) values
   ('PSS', 'Passenger Ships Safety'),
   ('SPS', 'Special Purpose Ships Safety'),
   ('TM', 'Tonnage'),
-  ('REFCS', 'Refrigerated Cargo System')
+  ('REFCS', 'Refrigerated Cargo System'),
+  ('IP', 'Industrial Personnel Safety (SOLAS Ch. XV / IP Code)')
 on conflict (code) do update set description = excluded.description;
 
 insert into core.survey_audit_type (code, name, is_scheduled) values
@@ -471,7 +472,7 @@ on conflict (code) do update set
   description = excluded.description,
   item_kind = excluded.item_kind;
 
--- IMO HSSC (Harmonized System of Survey and Certification, Res. A.1156(32)) statutory surveys
+-- IMO HSSC (Harmonized System of Survey and Certification, Res. A.1207(34), 2025) statutory surveys
 insert into core.survey_audit_catalog (
   code, name, description, item_kind,
   certificate_type_code, survey_audit_type_code,
@@ -585,11 +586,19 @@ insert into core.survey_audit_catalog (
   ('POLAR-P', 'Polar Ship - Periodical Survey', 'Polar Code Part I-A Sec. 1.3 periodical survey', 'survey', 'POLAR', 'P', interval '5 years', interval '6 months', interval '6 months', true, false, true),
   ('POLAR-R', 'Polar Ship - Renewal Survey', 'Polar Code Part I-A Sec. 1.3 renewal survey', 'survey', 'POLAR', 'R', interval '5 years', interval '3 months', interval '0 days', true, false, true),
 
+  -- Industrial Personnel Safety (SOLAS Ch. XV / IP Code, Res. MSC.527(106) & Res. A.1207(34) Annex 5)
+  ('IP-I', 'Industrial Personnel Safety (IP Code) - Initial Survey', 'SOLAS Ch. XV / IP Code Part I Reg. 5 initial survey', 'survey', 'IP', 'I', null, null, null, true, false, false),
+  ('IP-A', 'Industrial Personnel Safety (IP Code) - Annual Survey', 'SOLAS Ch. XV / IP Code Part I Reg. 5 annual survey', 'survey', 'IP', 'A', interval '1 year', interval '3 months', interval '3 months', true, false, true),
+  ('IP-In', 'Industrial Personnel Safety (IP Code) - Intermediate Survey', 'SOLAS Ch. XV / IP Code Part I Reg. 5 intermediate survey', 'survey', 'IP', 'In', interval '5 years', interval '6 months', interval '6 months', true, false, true),
+  ('IP-P', 'Industrial Personnel Safety (IP Code) - Periodical Survey', 'SOLAS Ch. XV / IP Code Part I Reg. 5 periodical survey', 'survey', 'IP', 'P', interval '5 years', interval '6 months', interval '6 months', true, false, true),
+  ('IP-R', 'Industrial Personnel Safety (IP Code) - Renewal Survey', 'SOLAS Ch. XV / IP Code Part I Reg. 5 5-year renewal survey', 'survey', 'IP', 'R', interval '5 years', interval '3 months', interval '0 days', true, false, true),
+
   -- Ballast Water Management (BWM Convention, Reg. E-1)
   ('BWM-I', 'Ballast Water Management - Initial Survey', 'BWM Convention Reg. E-1.1.1 initial survey', 'survey', 'BWM', 'I', null, null, null, true, true, false),
   ('BWM-A', 'Ballast Water Management - Annual Survey', 'BWM Convention Reg. E-1.1.4 annual survey', 'survey', 'BWM', 'A', interval '1 year', interval '3 months', interval '3 months', true, true, true),
   ('BWM-In', 'Ballast Water Management - Intermediate Survey', 'BWM Convention Reg. E-1.1.3 intermediate survey', 'survey', 'BWM', 'In', interval '5 years', interval '6 months', interval '6 months', true, true, true),
   ('BWM-R', 'Ballast Water Management - Renewal Survey', 'BWM Convention Reg. E-1.1.2 5-year renewal survey', 'survey', 'BWM', 'R', interval '5 years', interval '3 months', interval '0 days', true, true, true),
+  ('BWM-Ad', 'Ballast Water Management - Additional Survey', 'BWM Convention Reg. E-1.1.5 additional survey after change, replacement or significant repair', 'survey', 'BWM', 'Ad', null, null, null, false, false, false),
 
   -- Anti-Fouling System (AFS Convention, Annex 4 Reg. 1)
   ('AFS-I', 'Anti-Fouling System (AFS) - Initial Survey', 'AFS Convention Annex 4 Reg. 1(1)(a) initial survey', 'survey', 'AFS', 'I', null, null, null, true, true, false),
@@ -1294,7 +1303,7 @@ begin
   select id into v_cat_id from core.survey_audit_catalog where is_active is true order by id limit 1;
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'CLS-AS-01') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
-    values ('CLS-AS-01', v_cat_id, 'class_periodical', 'Class Annual Survey Report Template', '1.0', 'published', 'Standard hull & machinery annual survey checklist template');
+    values ('CLS-AS-01', v_cat_id, 'class_periodical', 'Class Annual Survey Report Template', '1.0', 'draft', 'Standard hull & machinery annual survey checklist template');
 
     insert into core.checklist_template_version (
       report_template_code, version_number, status, effective_from, change_summary
@@ -1326,17 +1335,13 @@ begin
 
     insert into core.checklist_item_particular (checklist_item_id, attr_key, attr_title, data_type, unit, min_value, max_value, is_required, sort_order)
     values (v_item_id, 'running_hours', 'Running Hours at Survey', 'integer', 'hrs', 0, 500000, false, 10);
-
-    update core.checklist_template_version
-       set status = 'published', published_at = now()
-     where id = v_ver_id;
   end if;
 
   -- Starter Change of Flag occasional survey template (demonstrating Tier 1 + flag_code layering)
   select id into v_cof_cat_id from core.survey_audit_catalog where code = 'OCC-COF' limit 1;
   if v_cof_cat_id is not null and not exists (select 1 from core.report_template where code = 'OCC-COF-01') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
-    values ('OCC-COF-01', v_cof_cat_id, 'occasional_damage', 'Change of Flag Survey Checklist', '1.0', 'published', 'Standard Change of Flag survey checklist with receiving-flag national requirements');
+    values ('OCC-COF-01', v_cof_cat_id, 'occasional_damage', 'Change of Flag Survey Checklist', '1.0', 'draft', 'Standard Change of Flag survey checklist with receiving-flag national requirements');
 
     insert into core.checklist_template_version (
       report_template_code, version_number, status, effective_from, change_summary
@@ -1364,11 +1369,35 @@ begin
 
     insert into core.checklist_item_condition (checklist_item_id, condition_type, condition_operator, condition_value, condition_group)
     values (v_item_id, 'flag_code', 'eq', 'PA', 1);
-
-    update core.checklist_template_version
-       set status = 'published', published_at = now()
-     where id = v_ver_id;
   end if;
+
+  -- Ensure previously seeded untouched starter templates are also in 'draft' status
+  update core.checklist_template_version v
+     set status = 'draft',
+         published_at = null
+   where v.report_template_code in ('CLS-AS-01', 'OCC-COF-01')
+     and v.version_number = 1
+     and v.status = 'published'
+     and v.published_by is null
+     and not exists (
+       select 1 from core.checklist_template_version d
+        where d.report_template_code = v.report_template_code
+          and d.status = 'draft'
+     )
+     and not exists (
+       select 1 from survey.job_checklist jc
+        where jc.template_version_id = v.id
+     );
+
+  update core.report_template t
+     set status = 'draft'
+   where t.code in ('CLS-AS-01', 'OCC-COF-01')
+     and t.status = 'published'
+     and not exists (
+       select 1 from core.checklist_template_version v
+        where v.report_template_code = t.code
+          and v.status = 'published'
+     );
 end $$;
 
 insert into audit_trail.event_type (code, description, regulated, reason_required, retention_class) values
