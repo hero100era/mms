@@ -1012,7 +1012,7 @@ begin
     raise exception 'ship_not_found' using errcode = 'P0002';
   end if;
 
-  select coalesce(f.is_hssc, true), coalesce(f.amend_expiry_on_advance, false)
+  select coalesce(f.is_hssc, false), coalesce(f.amend_expiry_on_advance, false)
     into v_flag_is_hssc, v_flag_amend_expiry
     from core.flag f
    where f.code = v_ship.flag_code;
@@ -1050,7 +1050,7 @@ begin
         );
       else
         v_warning := format(
-          'Requested %s day(s) before window (%s); completing in advance requires amending the anniversary date under SOLAS I/14(h)(i)%s or adding subsequent surveys under I/14(h)(ii).',
+          'Requested %s day(s) before window (%s); completing in advance requires amending the anniversary date under SOLAS I/14(h)(i)-(ii)%s (expiry may remain unchanged with additional surveys per I/14(h)(iii)).',
           v_days_early, v_rec.window_from,
           case when v_flag_amend_expiry then ' (flag also amends expiry)' else '' end
         );

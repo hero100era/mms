@@ -239,6 +239,10 @@ export default createController(routes.jobReports, {
               : null,
           p_amended_anniversary_date: optionalText(form, 'amended_anniversary_date'),
           p_advance_reason: optionalText(form, 'advance_reason'),
+          p_dispensation_i_14_g:
+            optionalText(form, 'dispensation_i_14_g') !== null
+              ? optionalText(form, 'dispensation_i_14_g') === 'true'
+              : null,
         })
         return redirect(safeReturnTo(optionalText(form, 'return_to'), `${routes.jobReports.detail.href({ reportId })}?tab=survey_lines`))
       } catch (error: unknown) {

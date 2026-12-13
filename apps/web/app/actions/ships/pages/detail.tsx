@@ -746,8 +746,8 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
                       />
                     </label>
                     <label mix={fieldLabelStyle}>
-                      Last Held Date *
-                      <input type="date" name="last_held_date" required mix={fieldInputStyle} />
+                      Last Held Date (blank for newbuilding)
+                      <input type="date" name="last_held_date" mix={fieldInputStyle} />
                     </label>
                     <label mix={fieldLabelStyle}>
                       Place Held *
@@ -762,10 +762,6 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
                         <option value="3">3rd Anniversary</option>
                         <option value="4">4th Anniversary</option>
                       </select>
-                    </label>
-                    <label mix={fieldLabelStyle}>
-                      Postponement Date
-                      <input type="date" name="postponement_date" mix={fieldInputStyle} />
                     </label>
                     <label mix={fieldLabelStyle}>
                       Schedule Status

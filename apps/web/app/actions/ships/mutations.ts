@@ -159,12 +159,11 @@ export async function createShipSurveyAudit(
   client: PgrstClient,
   input: {
     shipId: string
-    lastHeldDate: string
+    lastHeldDate: string | null
     placeHeld: string
     certificateId: string | null
     surveyCatalogId: number | null
     description: string | null
-    postponementDate: string | null
     scheduleStatus: string | null
     anniversaryIndex?: number | null
   },
@@ -176,7 +175,6 @@ export async function createShipSurveyAudit(
     p_certificate_id: input.certificateId,
     p_survey_catalog_id: input.surveyCatalogId,
     p_description: input.description,
-    p_postponement_date: input.postponementDate,
     p_schedule_status: input.scheduleStatus,
     p_anniversary_index: input.anniversaryIndex ?? null,
   })

@@ -531,7 +531,7 @@ create table core.flag (
   code varchar(3) primary key,
   name varchar(20) not null,
   fullname varchar(100) not null,
-  is_hssc boolean default true,
+  is_hssc boolean not null default false,
   amend_expiry_on_advance boolean not null default false,
   is_active boolean default true
 );
@@ -591,6 +591,13 @@ create table core.survey_audit_catalog (
       'annual', 'intermediate', 'periodical', 'renewal', 'bottom',
       'continuous_item', 'audit_initial', 'audit_intermediate', 'audit_renewal',
       'tailshaft', 'boiler', 'other'
+    )
+  ),
+  window_rule text check (
+    window_rule is null
+    or window_rule in (
+      'each_anniversary', 'second_or_third_anniversary', 'renewal_3m',
+      'bottom_36m', 'audit_2nd_3rd', 'interval_from_last'
     )
   ),
   created_at timestamptz default current_timestamp,

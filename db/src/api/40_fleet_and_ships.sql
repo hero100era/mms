@@ -227,6 +227,7 @@ select
   sa.description,
   sa.last_held_date,
   sa.place_held,
+  sa.completed_for_cycle,
   sa.commenced_date,
   sa.commenced_job_id,
   sa.last_completed_job_id,
@@ -248,6 +249,7 @@ select
   sac.is_periodical as survey_catalog_is_periodical,
   case
     when sa.is_active is not true then 'inactive'
+    when sa.completed_for_cycle is true then 'completed'
     when sa.satisfied_by_survey_audit_id is not null then 'waived'
     when sa.commenced_date is not null and (sa.last_held_date is null or sa.commenced_date > sa.last_held_date) then 'in_progress'
     when coalesce(sa.extension_until, sa.postponement_date) is not null
@@ -273,7 +275,7 @@ select
   s.name as ship_name,
   s.imo_number,
   s.flag_code,
-  coalesce(fl.is_hssc, true) as flag_is_hssc,
+  coalesce(fl.is_hssc, false) as flag_is_hssc,
   coalesce(fl.amend_expiry_on_advance, false) as flag_amend_expiry_on_advance,
   sa.org_id,
   sa.certificate_id,
@@ -290,11 +292,13 @@ select
   sc.cycle_start_date,
   sc.cycle_expiry_date,
   sc.harmonised_with_id,
+  coalesce(sc.is_provisional, false) as cycle_is_provisional,
   sa.obligation_kind,
   sa.cycle_anniversary_index,
   sa.description,
   sa.last_held_date,
   sa.place_held,
+  sa.completed_for_cycle,
   sa.commenced_date,
   sa.due_date,
   sa.window_from,
@@ -308,6 +312,7 @@ select
   sa.is_active,
   case
     when sa.is_active is not true then 'inactive'
+    when sa.completed_for_cycle is true then 'completed'
     when sa.satisfied_by_survey_audit_id is not null then 'waived'
     when sa.commenced_date is not null and (sa.last_held_date is null or sa.commenced_date > sa.last_held_date) then 'in_progress'
     when coalesce(sa.extension_until, sa.postponement_date) is not null
@@ -329,6 +334,7 @@ select
     when c.id is null then null
     when c.expiry_date is not null and current_date > coalesce(c.extended_date, c.expiry_date) then 'expired'
     when sa.is_active is true
+         and sa.completed_for_cycle is not true
          and sa.satisfied_by_survey_audit_id is null
          and coalesce(sa.extension_until, sa.postponement_date, sa.window_to, sa.due_date) is not null
          and current_date > coalesce(sa.extension_until, sa.postponement_date, sa.window_to, sa.due_date) then 'invalid_overdue'
@@ -355,6 +361,7 @@ select
   sc.cycle_expiry_date,
   sc.harmonised_with_id,
   sc.status,
+  sc.is_provisional,
   sc.supersedes_id,
   sc.basis_note,
   sc.created_at,

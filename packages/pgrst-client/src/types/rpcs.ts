@@ -997,12 +997,11 @@ export interface ApiRpcs {
   ship_survey_audit_create: {
     args: {
       p_ship_id: string
-      p_last_held_date: string
+      p_last_held_date?: string | null
       p_place_held: string
       p_certificate_id?: string | null
       p_survey_catalog_id?: number | null
       p_description?: string | null
-      p_postponement_date?: string | null
       p_schedule_status?: string | null
       p_anniversary_index?: number | null
     }
@@ -1871,6 +1870,7 @@ export interface ApiRpcs {
       p_advance_reason?: string | null
       p_completed_date?: string | null
       p_advance_mode?: string | null
+      p_dispensation_i_14_g?: boolean | null
     }
     result: string
   }
@@ -2310,16 +2310,18 @@ export interface ApiRpcs {
     args: {
       p_survey_audit_id: string
       p_extension_until: string
-      p_extension_basis: 'solas_i_14_e' | 'solas_i_14_f' | 'solas_i_14_g' | 'class_postponement' | 'other'
+      p_extension_basis: 'solas_i_14_e' | 'solas_i_14_f' | 'class_postponement' | 'iacs_ur_z21' | 'force_majeure_class'
       p_authorisation_document_id?: string | null
       p_reason?: string | null
+      p_force_majeure_override?: boolean | null
     }
     result: {
       surveyAuditId: string
       extensionUntil: string
       extensionBasis: string
       legalBasis: string
-      maxAllowedUntil: string
+      maxAllowedUntil: string | null
+      forceMajeureOverride: boolean
     }
   }
   survey_cycle_harmonise_preview: {
@@ -2348,6 +2350,10 @@ export interface ApiRpcs {
         proposedAnniversaryMonth: number
         proposedAnniversaryDay: number
         proposedCycleExpiryDate: string
+        proposedDueDate: string | null
+        proposedWindowFrom: string | null
+        proposedWindowTo: string | null
+        requiredCertificateAction: string
       }>
     }
   }

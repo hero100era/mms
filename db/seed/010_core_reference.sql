@@ -214,6 +214,7 @@ insert into audit_trail.event_type (code, description, regulated, reason_require
   ('party.organization.responsible_office_changed', 'Company responsible office updated', true, false, 'RC-6'),
   ('fleet.certificate.created', 'Vessel certificate recorded', true, false, 'RC-3'),
   ('fleet.survey_audit.created', 'Vessel survey or audit schedule recorded', true, false, 'RC-3'),
+  ('fleet.survey_audit.extended', 'Vessel survey or audit extended or postponed', true, true, 'RC-3'),
   ('fleet.ship_notation.requested', 'Ship class notation requested', true, false, 'RC-3'),
   ('fleet.ship_notation.assigned', 'Ship class notation assigned (activated)', true, false, 'RC-3'),
   ('fleet.ship_notation.suspended', 'Ship class notation suspended', true, true, 'RC-3'),
@@ -724,19 +725,20 @@ on conflict (group_code) do update
       max_notations = excluded.max_notations,
       is_active = excluded.is_active;
 
-insert into core.flag (code, name, fullname) values
-  ('PA', 'Panama', 'Republic of Panama'),
-  ('LR', 'Liberia', 'Republic of Liberia'),
-  ('SG', 'Singapore', 'Republic of Singapore'),
-  ('MH', 'Marshall Islands', 'Republic of the Marshall Islands'),
-  ('HK', 'Hong Kong', 'Hong Kong, China'),
-  ('CN', 'China', 'People''s Republic of China'),
-  ('BS', 'Bahamas', 'Commonwealth of The Bahamas'),
-  ('MT', 'Malta', 'Republic of Malta'),
-  ('CY', 'Cyprus', 'Republic of Cyprus')
+insert into core.flag (code, name, fullname, is_hssc) values
+  ('PA', 'Panama', 'Republic of Panama', true),
+  ('LR', 'Liberia', 'Republic of Liberia', true),
+  ('SG', 'Singapore', 'Republic of Singapore', true),
+  ('MH', 'Marshall Islands', 'Republic of the Marshall Islands', true),
+  ('HK', 'Hong Kong', 'Hong Kong, China', true),
+  ('CN', 'China', 'People''s Republic of China', true),
+  ('BS', 'Bahamas', 'Commonwealth of The Bahamas', true),
+  ('MT', 'Malta', 'Republic of Malta', true),
+  ('CY', 'Cyprus', 'Republic of Cyprus', true)
 on conflict (code) do update set
   name = excluded.name,
-  fullname = excluded.fullname;
+  fullname = excluded.fullname,
+  is_hssc = excluded.is_hssc;
 
 -- ---------------------------------------------------------------------------
 -- Surveyor Qualification Matrix reference catalog (Class, Class Modules, Statutory)
@@ -1423,6 +1425,8 @@ update core.survey_audit_catalog
        obligation_kind = coalesce(
          obligation_kind,
          case
+           when code = 'CL-TS' or survey_audit_type_code in ('T', 'T1', 'T2', 'T3', 'T4', 'T5', 'T6') then 'tailshaft'
+           when code = 'CL-BO' or survey_audit_type_code in ('Bo', 'Bo1', 'Bo2', 'Bo3', 'Bo4', 'Bo5', 'Bo6') then 'boiler'
            when code in ('CL-DS', 'CL-UWILD') or survey_audit_type_code in ('B', 'W', 'BOT') then 'bottom'
            when item_kind = 'audit' and survey_audit_type_code = 'I' then 'audit_initial'
            when item_kind = 'audit' and survey_audit_type_code in ('In', 'P') then 'audit_intermediate'
@@ -1431,7 +1435,22 @@ update core.survey_audit_catalog
            when survey_audit_type_code = 'In' then 'intermediate'
            when survey_audit_type_code = 'P' then 'periodical'
            when survey_audit_type_code = 'R' then 'renewal'
-           when is_periodical is true then 'other'
            else 'other'
+         end
+       ),
+       window_rule = coalesce(
+         window_rule,
+         case
+           when code = 'CL-TS' or survey_audit_type_code in ('T', 'T1', 'T2', 'T3', 'T4', 'T5', 'T6') then 'interval_from_last'
+           when code = 'CL-BO' or survey_audit_type_code in ('Bo', 'Bo1', 'Bo2', 'Bo3', 'Bo4', 'Bo5', 'Bo6') then 'interval_from_last'
+           when code in ('CL-DS', 'CL-UWILD') or survey_audit_type_code in ('B', 'W', 'BOT') then 'bottom_36m'
+           when item_kind = 'audit' and survey_audit_type_code in ('In', 'P') then 'audit_2nd_3rd'
+           when item_kind = 'audit' and survey_audit_type_code = 'R' then 'renewal_3m'
+           when survey_audit_type_code = 'A' then 'each_anniversary'
+           when survey_audit_type_code = 'In' then 'second_or_third_anniversary'
+           when survey_audit_type_code = 'P' and period = interval '1 year' then 'each_anniversary'
+           when survey_audit_type_code = 'P' then 'second_or_third_anniversary'
+           when survey_audit_type_code = 'R' then 'renewal_3m'
+           else 'interval_from_last'
          end
        );

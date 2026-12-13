@@ -462,8 +462,9 @@ export interface ShipSurveyAuditRow {
   survey_cycle_id?: string | null
   obligation_kind?: string | null
   cycle_anniversary_index?: number | null
-  last_held_date: string
+  last_held_date: string | null
   place_held: string
+  completed_for_cycle?: boolean
   commenced_date?: string | null
   commenced_job_id?: string | null
   last_completed_job_id?: string | null
@@ -1672,9 +1673,10 @@ export interface SurveyLineRow {
   initialized: boolean
   credit_periodical: boolean
   is_advance_survey?: boolean
-  advance_mode?: 'amend_anniversary' | 'keep_dates_add_survey' | null
+  advance_mode?: 'keep_expiry_add_surveys' | 'amend_expiry' | null
   amended_anniversary_date?: string | null
   advance_reason?: string | null
+  dispensation_i_14_g?: boolean
   created_at: string
   updated_at: string
   row_version: number
@@ -2150,12 +2152,14 @@ export interface SurveyScheduleRow {
   anniversary_day: number | null
   cycle_start_date: string | null
   cycle_expiry_date: string | null
+  cycle_is_provisional?: boolean | null
   harmonised_with_id: string | null
   obligation_kind: string | null
   cycle_anniversary_index: number | null
   description: string
-  last_held_date: string
+  last_held_date: string | null
   place_held: string
+  completed_for_cycle?: boolean
   commenced_date: string | null
   due_date: string | null
   window_from: string | null
@@ -2167,7 +2171,7 @@ export interface SurveyScheduleRow {
   satisfied_by_survey_audit_id: string | null
   is_ordered: boolean
   is_active: boolean
-  derived_status: 'not_due' | 'in_window' | 'due' | 'overdue' | 'extended' | 'in_progress' | 'waived' | 'inactive'
+  derived_status: 'not_due' | 'in_window' | 'due' | 'overdue' | 'extended' | 'in_progress' | 'waived' | 'completed' | 'inactive'
   days_to_window_end: number | null
   certificate_validity_status: 'valid' | 'expired' | 'invalid_overdue' | null
 }
@@ -2182,6 +2186,7 @@ export interface ShipSurveyCycleRow {
   cycle_start_date: string
   cycle_expiry_date: string
   harmonised_with_id: string | null
+  is_provisional?: boolean
   status: 'active' | 'superseded'
   supersedes_id: string | null
   basis_note: string | null

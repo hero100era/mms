@@ -274,6 +274,7 @@ create table survey.survey_line (
   advance_mode text,
   amended_anniversary_date date,
   advance_reason varchar(255),
+  dispensation_i_14_g boolean not null default false,
   onboard_locked_at timestamptz,
   created_at timestamptz not null default now(),
   created_by uuid,
@@ -283,7 +284,7 @@ create table survey.survey_line (
   constraint survey_line_pk primary key (id),
   constraint survey_line_job_id_id_uk unique (job_id, id),
   constraint survey_line_range_ck check (window_from is null or window_to is null or window_to >= window_from),
-  constraint survey_line_advance_mode_ck check (advance_mode is null or advance_mode in ('amend_anniversary', 'keep_dates_add_survey')),
+  constraint survey_line_advance_mode_ck check (advance_mode is null or advance_mode in ('keep_expiry_add_surveys', 'amend_expiry')),
   constraint survey_line_job_fk foreign key (job_id) references survey.job (id) on delete restrict,
   constraint survey_line_sa_fk foreign key (survey_audit_id) references fleet.survey_audit (id) on delete set null,
   constraint survey_line_catalog_fk foreign key (survey_catalog_id) references core.survey_audit_catalog (id) on delete set null

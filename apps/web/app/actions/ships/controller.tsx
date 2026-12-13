@@ -770,7 +770,7 @@ export default createController(routes.ships, {
       let client = getPgrst(context)
       try {
         let formData = (await context.get(FormData)) as FormData
-        let lastHeldDate = validateIsoDate(requireText(formData, 'last_held_date', { maxLength: 20 }), 'last_held_date')
+        let lastHeldDate = validateOptionalIsoDate(optionalText(formData, 'last_held_date', 20), 'last_held_date')
         let placeHeld = requireText(formData, 'place_held', { maxLength: 200 })
         let certificateId = optionalUuid(formData, 'certificate_id')
         let rawCatalogId = optionalText(formData, 'survey_catalog_id', 20)
@@ -788,7 +788,6 @@ export default createController(routes.ships, {
             description: 'Select a catalog item or enter a schedule description',
           })
         }
-        let postponementDate = validateOptionalIsoDate(optionalText(formData, 'postponement_date', 20), 'postponement_date')
         let scheduleStatus = optionalText(formData, 'schedule_status', 10)
         let annivRaw = optionalText(formData, 'anniversary_index', 4)
         let anniversaryIndex = annivRaw ? Number.parseInt(annivRaw, 10) : null
@@ -800,7 +799,6 @@ export default createController(routes.ships, {
           certificateId,
           surveyCatalogId,
           description,
-          postponementDate,
           scheduleStatus,
           anniversaryIndex: Number.isFinite(anniversaryIndex) ? anniversaryIndex : null,
         })

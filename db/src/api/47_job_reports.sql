@@ -919,7 +919,8 @@ create function api.job_report_survey_line_upsert(
   p_amended_anniversary_date date default null,
   p_advance_reason text default null,
   p_completed_date date default null,
-  p_advance_mode text default null
+  p_advance_mode text default null,
+  p_dispensation_i_14_g boolean default false
 )
 returns uuid
 language plpgsql
@@ -954,7 +955,7 @@ begin
     perform private.assert_authority('survey.report.prepare');
   end if;
 
-  if v_adv_mode is not null and v_adv_mode not in ('amend_anniversary', 'keep_dates_add_survey') then
+  if v_adv_mode is not null and v_adv_mode not in ('keep_expiry_add_surveys', 'amend_expiry') then
     raise exception 'invalid_advance_mode' using errcode = '22023';
   end if;
 
@@ -1054,7 +1055,7 @@ begin
     insert into survey.survey_line (
       job_id, survey_audit_id, survey_catalog_id, description, execution_status,
       due_date, postponement_date, window_from, window_to, completed_date, credit_periodical,
-      is_advance_survey, advance_mode, amended_anniversary_date, advance_reason,
+      is_advance_survey, advance_mode, amended_anniversary_date, advance_reason, dispensation_i_14_g,
       created_by, updated_by
     ) values (
       p_job_id, v_survey_audit_id, v_catalog_id, left(v_desc, 120),
@@ -1065,6 +1066,7 @@ begin
       v_adv_mode,
       p_amended_anniversary_date,
       left(v_adv_reason, 255),
+      coalesce(p_dispensation_i_14_g, false),
       private.uid(), private.uid()
     ) returning id into v_id;
   else
@@ -1083,6 +1085,7 @@ begin
            advance_mode = coalesce(v_adv_mode, advance_mode),
            amended_anniversary_date = coalesce(p_amended_anniversary_date, amended_anniversary_date),
            advance_reason = coalesce(left(v_adv_reason, 255), advance_reason),
+           dispensation_i_14_g = coalesce(p_dispensation_i_14_g, dispensation_i_14_g),
            updated_by = private.uid()
      where id = p_survey_line_id
        and job_id = p_job_id
@@ -4313,8 +4316,8 @@ revoke all on function api.job_survey_line_initialize(uuid, text, uuid, text) fr
 grant execute on function api.job_survey_line_initialize(uuid, text, uuid, text) to
   int_surveyor, int_auditor, int_manager;
 
-revoke all on function api.job_report_survey_line_upsert(uuid, uuid, uuid, integer, text, text, date, boolean, boolean, date, text, date, text) from public;
-grant execute on function api.job_report_survey_line_upsert(uuid, uuid, uuid, integer, text, text, date, boolean, boolean, date, text, date, text) to
+revoke all on function api.job_report_survey_line_upsert(uuid, uuid, uuid, integer, text, text, date, boolean, boolean, date, text, date, text, boolean) from public;
+grant execute on function api.job_report_survey_line_upsert(uuid, uuid, uuid, integer, text, text, date, boolean, boolean, date, text, date, text, boolean) to
   int_surveyor, int_auditor, int_coordinator, int_manager;
 
 revoke all on function api.job_report_survey_line_remove(uuid) from public;

@@ -664,6 +664,7 @@ create table fleet.survey_cycle (
   cycle_expiry_date date not null,
   harmonised_with_id uuid,
   status text not null default 'active',
+  is_provisional boolean not null default false,
   supersedes_id uuid,
   basis_note text,
   created_at timestamptz not null default now(),
@@ -704,8 +705,9 @@ create table fleet.survey_audit (
   obligation_kind text,
   cycle_anniversary_index smallint,
   description varchar(120) not null,
-  last_held_date date not null,
+  last_held_date date,
   place_held varchar(50) not null,
+  completed_for_cycle boolean not null default false,
   commenced_date date,
   commenced_job_id uuid,
   last_completed_job_id uuid,
@@ -740,7 +742,7 @@ create table fleet.survey_audit (
   constraint survey_audit_anniv_idx_ck check (cycle_anniversary_index is null or cycle_anniversary_index between 1 and 5),
   constraint survey_audit_extension_basis_ck check (
     extension_basis is null
-    or extension_basis in ('solas_i_14_e', 'solas_i_14_f', 'solas_i_14_g', 'class_postponement', 'other')
+    or extension_basis in ('solas_i_14_e', 'solas_i_14_f', 'class_postponement', 'iacs_ur_z21', 'force_majeure_class')
   ),
   constraint survey_audit_ship_fk foreign key (ship_id) references fleet.ship (id) on delete restrict,
   constraint survey_audit_org_fk foreign key (org_id) references party.organization (id) on delete restrict,
@@ -775,7 +777,8 @@ create table fleet.survey_schedule_event (
       'credited', 'partial_credited', 'renewal_commenced', 'cycle_created',
       'cycle_rebased', 'anniversary_amended', 'extension_granted',
       'postponement_granted', 'became_overdue', 'overdue_cleared',
-      'obligation_waived_by_intermediate', 'manual_correction'
+      'obligation_waived_by_intermediate', 'manual_correction',
+      'window_recomputed', 'completed_overdue', 'harmonisation_broken'
     )
   ),
   constraint survey_schedule_event_ship_fk foreign key (ship_id) references fleet.ship (id) on delete restrict,

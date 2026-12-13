@@ -1009,7 +1009,7 @@ begin
     ));
   end if;
 
-  -- 7f. Advance periodical survey amended anniversary date must be within [done_date, done_date + 3 months] (SOLAS I/14(h))
+  -- 7f. Advance periodical survey amended anniversary date must be within [completed_date, completed_date + 3 months] (SOLAS I/14(h), V21)
   select count(*)::int into v_cnt
     from survey.survey_line sl
    where sl.job_id = v_job.id
@@ -1017,14 +1017,111 @@ begin
      and sl.credit_periodical is true
      and sl.amended_anniversary_date is not null
      and (
-       sl.amended_anniversary_date < coalesce(v_report.last_attendance_date, current_date)
-       or sl.amended_anniversary_date > (coalesce(v_report.last_attendance_date, current_date) + interval '3 months')::date
+       sl.amended_anniversary_date < coalesce(sl.completed_date, v_report.last_attendance_date, current_date)
+       or sl.amended_anniversary_date > (coalesce(sl.completed_date, v_report.last_attendance_date, current_date) + interval '3 months')::date
      );
   if v_cnt > 0 then
     v_issues := v_issues || jsonb_build_array(jsonb_build_object(
       'code', 'advance_anniversary_out_of_range',
       'count', v_cnt,
       'message', format('%s advance periodical survey line(s) have an amended anniversary date outside the SOLAS I/14(h) 3-month limit after completion.', v_cnt)
+    ));
+  end if;
+
+  -- 7g. Postponed survey lines must have an approved extension granted via api.survey_extension_grant (V6)
+  select count(*)::int into v_cnt
+    from survey.survey_line sl
+    join fleet.survey_audit sa on sa.id = sl.survey_audit_id
+   where sl.job_id = v_job.id
+     and sl.execution_status = 'postponed'
+     and (sa.extension_until is null or sa.extension_basis is null);
+  if v_cnt > 0 then
+    v_issues := v_issues || jsonb_build_array(jsonb_build_object(
+      'code', 'postponement_extension_required',
+      'count', v_cnt,
+      'message', format('%s postponed survey line(s) lack an approved extension/postponement record.', v_cnt)
+    ));
+  end if;
+
+  -- 7h. Overdue statutory completion without extension requires a certificate line on the report (SOLAS I/14(i), Option B, V12)
+  select count(*)::int into v_cnt
+    from survey.survey_line sl
+    join fleet.survey_audit sa on sa.id = sl.survey_audit_id
+    join core.survey_audit_catalog sac on sac.id = coalesce(sl.survey_catalog_id, sa.survey_catalog_id)
+   where sl.job_id = v_job.id
+     and sl.execution_status = 'completed'
+     and sl.credit_periodical is true
+     and sac.is_statutory is true
+     and coalesce(sa.extension_until, sa.window_to, sa.due_date) is not null
+     and coalesce(sl.completed_date, v_report.last_attendance_date, current_date) > coalesce(sa.extension_until, sa.window_to, sa.due_date)
+     and not exists (
+       select 1
+         from survey.certificate_line cl
+        where cl.job_id = v_job.id
+          and cl.line_status = 'active'
+          and cl.action_code in ('I', 'RI', 'EN')
+          and (
+            (sa.certificate_id is not null and cl.ref_certificate_id = sa.certificate_id)
+            or (sa.certificate_type_code is not null and cl.cert_code = sa.certificate_type_code)
+          )
+     );
+  if v_cnt > 0 then
+    v_issues := v_issues || jsonb_build_array(jsonb_build_object(
+      'code', 'overdue_statutory_certificate_action_required',
+      'count', v_cnt,
+      'message', format('%s overdue statutory survey line(s) require a certificate endorsement or re-issue line on the report (SOLAS I/14(i)).', v_cnt)
+    ));
+  end if;
+
+  -- 7i. Renewal certificate line expiry must match calculated SOLAS I/14(b) expiry unless I/14(g) dispensation is flagged (V14)
+  select count(*)::int into v_cnt
+    from survey.survey_line sl
+    join fleet.survey_audit sa on sa.id = sl.survey_audit_id
+    join fleet.survey_cycle sc on sc.id = sa.survey_cycle_id
+    join survey.certificate_line cl
+      on cl.job_id = v_job.id
+     and cl.line_status = 'active'
+     and cl.action_code in ('I', 'RI')
+     and (
+       (sa.certificate_id is not null and cl.ref_certificate_id = sa.certificate_id)
+       or (sa.certificate_type_code is not null and cl.cert_code = sa.certificate_type_code)
+     )
+   where sl.job_id = v_job.id
+     and sl.execution_status = 'completed'
+     and sl.credit_periodical is true
+     and coalesce(sl.dispensation_i_14_g, false) is false
+     and sa.obligation_kind in ('renewal', 'audit_renewal')
+     and cl.expiry_date is not null
+     and cl.expiry_date <> (
+       case
+         when coalesce(sl.completed_date, v_report.last_attendance_date, current_date) < (sc.cycle_expiry_date - interval '3 months')::date
+           then (coalesce(sl.completed_date, v_report.last_attendance_date, current_date) + interval '5 years')::date
+         else (sc.cycle_expiry_date + interval '5 years')::date
+       end
+     );
+  if v_cnt > 0 then
+    v_issues := v_issues || jsonb_build_array(jsonb_build_object(
+      'code', 'renewal_certificate_expiry_mismatch',
+      'count', v_cnt,
+      'message', format('%s renewal certificate line(s) have an expiry date that disagrees with the calculated SOLAS I/14(b) expiry.', v_cnt)
+    ));
+  end if;
+
+  -- 7j. Renewal survey completion must be within 15 months of commencement (IACS UR Z7, V15)
+  select count(*)::int into v_cnt
+    from survey.survey_line sl
+    join fleet.survey_audit sa on sa.id = sl.survey_audit_id
+   where sl.job_id = v_job.id
+     and sl.execution_status = 'completed'
+     and sl.credit_periodical is true
+     and sa.obligation_kind in ('renewal', 'audit_renewal')
+     and sa.commenced_date is not null
+     and coalesce(sl.completed_date, v_report.last_attendance_date, current_date) > (sa.commenced_date + interval '15 months')::date;
+  if v_cnt > 0 then
+    v_issues := v_issues || jsonb_build_array(jsonb_build_object(
+      'code', 'renewal_exceeds_15_month_commencement',
+      'count', v_cnt,
+      'message', format('%s renewal survey line(s) exceed the 15-month maximum completion period from commencement.', v_cnt)
     ));
   end if;
 
@@ -1130,6 +1227,12 @@ declare
   v_win record;
   v_sibling record;
   v_before jsonb;
+  v_other_certs_count int;
+  v_effective_end date;
+  v_overdue_days int;
+  v_completed_for_cycle boolean;
+  v_hssc_ref text;
+  v_window_rule text;
   v_fl record;
   v_cl record;
   v_new_fc_id uuid;
@@ -1156,7 +1259,7 @@ begin
   v_place := left(coalesce(nullif(btrim(v_job.location), ''), 'At Sea'), 50);
 
   if v_job.ship_id is not null then
-    select coalesce(f.is_hssc, true), coalesce(f.amend_expiry_on_advance, false)
+    select coalesce(f.is_hssc, false), coalesce(f.amend_expiry_on_advance, false)
       into v_flag_is_hssc, v_flag_amend_expiry
       from fleet.ship s
       left join core.flag f on f.code = s.flag_code
@@ -1164,14 +1267,15 @@ begin
   end if;
 
   -- 1. Survey lines -> fleet.survey_audit (HSSC Res. A.1207(34) / SOLAS I/14 / IACS UR Z7)
+  -- V13: Deterministic lock ordering (cycles then survey_audit rows by id) to serialize concurrent releases
   for v_sl in
     select sl.*
       from survey.survey_line sl
      where sl.job_id = v_job.id
        and sl.survey_audit_id is not null
-     order by sl.created_at, sl.id
+     order by sl.survey_audit_id
   loop
-    select * into v_sa from fleet.survey_audit where id = v_sl.survey_audit_id;
+    select * into v_sa from fleet.survey_audit where id = v_sl.survey_audit_id for update;
     v_cat := null;
     if coalesce(v_sl.survey_catalog_id, v_sa.survey_catalog_id) is not null then
       select * into v_cat
@@ -1179,19 +1283,28 @@ begin
        where id = coalesce(v_sl.survey_catalog_id, v_sa.survey_catalog_id);
     end if;
 
+    v_hssc_ref := format('HSSC Res. %s', coalesce(v_cat.hssc_resolution, 'A.1207(34)'));
     v_line_done_date := coalesce(v_sl.completed_date, v_done_date);
     v_obligation_kind := coalesce(
       v_sa.obligation_kind,
       v_cat.obligation_kind,
       case when v_cat.id is not null then private.infer_obligation_kind(v_cat.code, v_cat.survey_audit_type_code, v_cat.item_kind) else 'other' end
     );
+    v_window_rule := coalesce(v_cat.window_rule, case
+      when v_obligation_kind = 'annual' then 'each_anniversary'
+      when v_obligation_kind in ('intermediate', 'periodical') then 'second_or_third_anniversary'
+      when v_obligation_kind in ('renewal', 'audit_renewal') then 'renewal_3m'
+      when v_obligation_kind = 'bottom' then 'bottom_36m'
+      when v_obligation_kind = 'audit_intermediate' then 'audit_2nd_3rd'
+      else 'interval_from_last'
+    end);
     v_cycle_id := coalesce(
       v_sa.survey_cycle_id,
       private.ensure_ship_survey_cycle(v_job.ship_id, v_sa.certificate_id, v_cat.id, null, v_sa.last_held_date)
     );
     v_cycle := null;
     if v_cycle_id is not null then
-      select * into v_cycle from fleet.survey_cycle where id = v_cycle_id;
+      select * into v_cycle from fleet.survey_cycle where id = v_cycle_id for update;
     end if;
 
     v_before := jsonb_build_object(
@@ -1201,11 +1314,27 @@ begin
       'due_date', v_sa.due_date,
       'window_from', v_sa.window_from,
       'window_to', v_sa.window_to,
-      'cycle_anniversary_index', v_sa.cycle_anniversary_index
+      'cycle_anniversary_index', v_sa.cycle_anniversary_index,
+      'completed_for_cycle', v_sa.completed_for_cycle
     );
 
     if v_sl.execution_status = 'completed' and v_sl.credit_periodical is true then
-      v_legal_basis := 'HSSC Res. A.1207(34)';
+      v_legal_basis := v_hssc_ref;
+      v_completed_for_cycle := false;
+
+      -- V12 (Option B): Detect and log late completion past effective window end (SOLAS I/14(i))
+      v_effective_end := coalesce(v_sa.extension_until, v_sa.window_to, v_sa.due_date);
+      if v_effective_end is not null and v_line_done_date > v_effective_end then
+        v_overdue_days := (v_line_done_date - v_effective_end)::integer;
+        perform private.record_survey_schedule_event(
+          v_job.ship_id, 'completed_overdue', v_cycle_id, v_sl.survey_audit_id,
+          case when coalesce(v_cat.is_statutory, false) then 'SOLAS I/14(i)' else 'MMS Rules Pt.1 Ch.3' end,
+          v_before,
+          jsonb_build_object('completed_date', v_line_done_date, 'effective_window_end', v_effective_end, 'overdue_days', v_overdue_days),
+          v_job.id, p_job_report_id, null
+        );
+      end if;
+
       if v_obligation_kind in ('renewal', 'audit_renewal') and v_cycle.id is not null then
         -- SOLAS I/14(b): explicit threshold against cycle_expiry_date - 3 months
         v_completed_advance := v_line_done_date < (v_cycle.cycle_expiry_date - interval '3 months')::date;
@@ -1216,58 +1345,143 @@ begin
           v_new_expiry := (v_cycle.cycle_expiry_date + interval '5 years')::date;
           v_legal_basis := 'SOLAS I/14(b)(i)';
         else
-          v_new_expiry := (v_cycle.cycle_expiry_date + interval '5 years')::date;
-          v_legal_basis := 'SOLAS I/14(b)(ii)';
+          v_new_expiry := case
+            when coalesce(v_sl.dispensation_i_14_g, false) is true then (v_line_done_date + interval '5 years')::date
+            else (v_cycle.cycle_expiry_date + interval '5 years')::date
+          end;
+          v_legal_basis := case
+            when coalesce(v_sl.dispensation_i_14_g, false) is true then 'SOLAS I/14(g)'
+            else 'SOLAS I/14(b)(ii)'
+          end;
         end if;
 
-        update fleet.survey_cycle
-           set status = 'superseded',
-               updated_by = private.uid()
-         where id = v_cycle.id;
+        -- V2: On a shared HSSC cycle, check if any other certificate on the cycle is NOT renewed in this report
+        v_other_certs_count := 0;
+        if v_cycle.cycle_kind = 'hssc' and v_sa.certificate_id is not null then
+          select count(distinct sa2.certificate_id)::int into v_other_certs_count
+            from fleet.survey_audit sa2
+           where sa2.survey_cycle_id = v_cycle.id
+             and sa2.is_active is true
+             and sa2.certificate_id is not null
+             and sa2.certificate_id <> v_sa.certificate_id
+             and not exists (
+               select 1
+                 from survey.survey_line sl2
+                 join fleet.survey_audit sa3 on sa3.id = sl2.survey_audit_id
+                where sl2.job_id = v_job.id
+                  and sl2.execution_status = 'completed'
+                  and sl2.credit_periodical is true
+                  and sa3.certificate_id = sa2.certificate_id
+                  and sa3.obligation_kind in ('renewal', 'audit_renewal')
+             );
+        end if;
 
-        insert into fleet.survey_cycle (
-          ship_id, cycle_kind, certificate_id,
-          anniversary_month, anniversary_day,
-          cycle_start_date, cycle_expiry_date,
-          harmonised_with_id, status, supersedes_id, basis_note,
-          created_by, updated_by
-        ) values (
-          v_cycle.ship_id, v_cycle.cycle_kind, v_cycle.certificate_id,
-          extract(month from v_new_expiry)::smallint,
-          extract(day from v_new_expiry)::smallint,
-          v_line_done_date, v_new_expiry,
-          v_cycle.harmonised_with_id, 'active', v_cycle.id,
-          format('Re-based by renewal survey (%s)', v_legal_basis),
-          private.uid(), private.uid()
-        ) returning id into v_new_cycle_id;
+        if v_other_certs_count > 0 then
+          -- V2: Detach this single renewed certificate into its own per-certificate cycle; leave other certs untouched
+          insert into fleet.survey_cycle (
+            ship_id, cycle_kind, certificate_id,
+            anniversary_month, anniversary_day,
+            cycle_start_date, cycle_expiry_date,
+            status, is_provisional, supersedes_id, basis_note,
+            created_by, updated_by
+          ) values (
+            v_cycle.ship_id, 'certificate', v_sa.certificate_id,
+            extract(month from v_new_expiry)::smallint,
+            extract(day from v_new_expiry)::smallint,
+            v_line_done_date, v_new_expiry,
+            'active', false, v_cycle.id,
+            format('Detached from shared HSSC cycle on partial renewal (%s)', v_legal_basis),
+            private.uid(), private.uid()
+          ) returning id into v_new_cycle_id;
 
-        update fleet.survey_audit
-           set survey_cycle_id = v_new_cycle_id,
-               cycle_anniversary_index = case
-                 when obligation_kind = 'annual' then 1::smallint
-                 when obligation_kind in ('intermediate', 'periodical', 'audit_intermediate') then 3::smallint
-                 when obligation_kind in ('renewal', 'audit_renewal') then 5::smallint
-                 else cycle_anniversary_index
-               end,
-               satisfied_by_survey_audit_id = null,
-               updated_by = private.uid()
-         where survey_cycle_id = v_cycle.id
-           and is_active is true;
-
-        if v_cycle.certificate_id is not null then
-          update fleet.certificate
-             set expiry_date = v_new_expiry,
+          update fleet.survey_audit
+             set survey_cycle_id = v_new_cycle_id,
+                 completed_for_cycle = false,
+                 cycle_anniversary_index = case
+                   when obligation_kind = 'annual' then 1::smallint
+                   when obligation_kind in ('intermediate', 'audit_intermediate') then 3::smallint
+                   when obligation_kind in ('renewal', 'audit_renewal') then 5::smallint
+                   else cycle_anniversary_index
+                 end,
+                 satisfied_by_survey_audit_id = null,
                  updated_by = private.uid()
-           where id = v_cycle.certificate_id;
-        elsif v_sa.certificate_id is not null then
+           where survey_cycle_id = v_cycle.id
+             and certificate_id = v_sa.certificate_id
+             and is_active is true;
+
           update fleet.certificate
              set expiry_date = v_new_expiry,
                  updated_by = private.uid()
            where id = v_sa.certificate_id;
-        end if;
 
-        v_cycle_id := v_new_cycle_id;
-        perform private.recompute_cycle_survey_windows(v_new_cycle_id, true);
+          perform private.record_survey_schedule_event(
+            v_job.ship_id, 'harmonisation_broken', v_new_cycle_id, v_sl.survey_audit_id, v_legal_basis,
+            v_before,
+            jsonb_build_object('detached_certificate_id', v_sa.certificate_id, 'other_certificates_remaining', v_other_certs_count),
+            v_job.id, p_job_report_id, null
+          );
+          v_cycle_id := v_new_cycle_id;
+          perform private.recompute_cycle_survey_windows(v_new_cycle_id, false);
+        else
+          update fleet.survey_cycle
+             set status = 'superseded',
+                 updated_by = private.uid()
+           where id = v_cycle.id;
+
+          insert into fleet.survey_cycle (
+            ship_id, cycle_kind, certificate_id,
+            anniversary_month, anniversary_day,
+            cycle_start_date, cycle_expiry_date,
+            harmonised_with_id, status, is_provisional, supersedes_id, basis_note,
+            created_by, updated_by
+          ) values (
+            v_cycle.ship_id, v_cycle.cycle_kind, v_cycle.certificate_id,
+            extract(month from v_new_expiry)::smallint,
+            extract(day from v_new_expiry)::smallint,
+            v_line_done_date, v_new_expiry,
+            v_cycle.harmonised_with_id, 'active', false, v_cycle.id,
+            format('Re-based by renewal survey (%s)', v_legal_basis),
+            private.uid(), private.uid()
+          ) returning id into v_new_cycle_id;
+
+          -- V3: Repoint any linked dependent cycles (e.g. class) to the new HSSC master cycle
+          if v_cycle.cycle_kind = 'hssc' then
+            update fleet.survey_cycle
+               set harmonised_with_id = v_new_cycle_id,
+                   updated_by = private.uid()
+             where harmonised_with_id = v_cycle.id
+               and status = 'active';
+          end if;
+
+          update fleet.survey_audit
+             set survey_cycle_id = v_new_cycle_id,
+                 completed_for_cycle = false,
+                 cycle_anniversary_index = case
+                   when obligation_kind = 'annual' then 1::smallint
+                   when obligation_kind in ('intermediate', 'audit_intermediate') then 3::smallint
+                   when obligation_kind in ('renewal', 'audit_renewal') then 5::smallint
+                   else cycle_anniversary_index
+                 end,
+                 satisfied_by_survey_audit_id = null,
+                 updated_by = private.uid()
+           where survey_cycle_id = v_cycle.id
+             and is_active is true;
+
+          if v_cycle.certificate_id is not null then
+            update fleet.certificate
+               set expiry_date = v_new_expiry,
+                   updated_by = private.uid()
+             where id = v_cycle.certificate_id;
+          elsif v_sa.certificate_id is not null then
+            update fleet.certificate
+               set expiry_date = v_new_expiry,
+                   updated_by = private.uid()
+             where id = v_sa.certificate_id;
+          end if;
+
+          v_cycle_id := v_new_cycle_id;
+          perform private.recompute_cycle_survey_windows(v_new_cycle_id, true);
+        end if;
 
         select w.due_date, w.window_from, w.window_to
           into v_win
@@ -1277,15 +1491,20 @@ begin
            set survey_cycle_id = v_new_cycle_id,
                obligation_kind = v_obligation_kind,
                cycle_anniversary_index = 5::smallint,
+               completed_for_cycle = false,
                last_held_date = v_line_done_date,
                last_completed_job_id = v_job.id,
                commenced_date = null,
                commenced_job_id = null,
+               extension_until = null,
+               extension_basis = null,
+               extension_document_id = null,
+               postponement_date = null,
                place_held = v_place,
                due_date = v_win.due_date,
                window_from = v_win.window_from,
                window_to = v_win.window_to,
-               schedule_status = 'D',
+               schedule_status = 'B',
                is_ordered = false,
                updated_by = private.uid()
          where id = v_sl.survey_audit_id;
@@ -1307,52 +1526,66 @@ begin
           coalesce(v_sl.is_advance_survey, false)
           or (v_sa.window_from is not null and v_line_done_date < v_sa.window_from);
 
-        v_next_anniv_idx := case
-          when v_obligation_kind = 'annual' then least(coalesce(v_sa.cycle_anniversary_index, 1) + 1, 4)::smallint
-          else v_sa.cycle_anniversary_index
-        end;
+        -- V11: Mark completed_for_cycle when Annual #4 or 2nd/3rd Intermediate is finished
+        if v_window_rule = 'each_anniversary' then
+          if coalesce(v_sa.cycle_anniversary_index, 1) >= 4 then
+            v_next_anniv_idx := 4::smallint;
+            v_completed_for_cycle := true;
+          else
+            v_next_anniv_idx := (coalesce(v_sa.cycle_anniversary_index, 1) + 1)::smallint;
+          end if;
+        elsif v_window_rule in ('second_or_third_anniversary', 'audit_2nd_3rd') then
+          v_next_anniv_idx := v_sa.cycle_anniversary_index;
+          v_completed_for_cycle := true;
+        else
+          v_next_anniv_idx := v_sa.cycle_anniversary_index;
+        end if;
 
-        if v_completed_advance and v_obligation_kind in ('annual', 'intermediate', 'periodical') and v_cycle.id is not null then
-          v_advance_mode := coalesce(v_sl.advance_mode, 'amend_anniversary');
-          if v_advance_mode = 'amend_anniversary' then
-            v_legal_basis := 'SOLAS I/14(h)(i)';
-            v_new_anniv := coalesce(v_sl.amended_anniversary_date, v_line_done_date);
-            v_new_expiry := v_cycle.cycle_expiry_date;
-            if v_flag_amend_expiry is true then
-              v_new_expiry := least(
-                v_cycle.cycle_expiry_date,
-                private.anniversary_in_year(
-                  extract(month from v_new_anniv)::smallint,
-                  extract(day from v_new_anniv)::smallint,
-                  extract(year from v_cycle.cycle_expiry_date)::integer
-                )
-              );
-            end if;
+        -- V5 + Decision #1: Both statutory AND class advance surveys ALWAYS amend the anniversary date (SOLAS I/14(h)(i)+(ii))
+        if v_completed_advance and v_window_rule in ('each_anniversary', 'second_or_third_anniversary') and v_cycle.id is not null then
+          v_advance_mode := coalesce(
+            v_sl.advance_mode,
+            case when v_flag_amend_expiry is true then 'amend_expiry' else 'keep_expiry_add_surveys' end
+          );
+          v_new_anniv := coalesce(v_sl.amended_anniversary_date, v_line_done_date);
+          v_new_expiry := v_cycle.cycle_expiry_date;
 
-            update fleet.survey_cycle
-               set anniversary_month = extract(month from v_new_anniv)::smallint,
-                   anniversary_day = extract(day from v_new_anniv)::smallint,
-                   cycle_expiry_date = v_new_expiry,
-                   basis_note = format('Anniversary amended on advance survey (%s)', v_legal_basis),
-                   updated_by = private.uid()
-             where id = v_cycle.id;
-
-            perform private.recompute_cycle_survey_windows(v_cycle.id, true);
-
-            perform private.record_survey_schedule_event(
-              v_job.ship_id, 'anniversary_amended', v_cycle.id, v_sl.survey_audit_id, v_legal_basis,
-              v_before,
-              jsonb_build_object(
-                'anniversary_month', extract(month from v_new_anniv)::smallint,
-                'anniversary_day', extract(day from v_new_anniv)::smallint,
-                'cycle_expiry_date', v_new_expiry,
-                'flag_amend_expiry_on_advance', v_flag_amend_expiry
-              ),
-              v_job.id, p_job_report_id, null
+          if v_advance_mode = 'amend_expiry' or v_flag_amend_expiry is true then
+            v_legal_basis := 'SOLAS I/14(h)(i)-(ii)';
+            v_new_expiry := least(
+              v_cycle.cycle_expiry_date,
+              private.anniversary_in_year(
+                extract(month from v_new_anniv)::smallint,
+                extract(day from v_new_anniv)::smallint,
+                extract(year from v_cycle.cycle_expiry_date)::integer
+              )
             );
           else
-            v_legal_basis := 'SOLAS I/14(h)(ii)';
+            v_legal_basis := 'SOLAS I/14(h)(i)-(iii)';
           end if;
+
+          update fleet.survey_cycle
+             set anniversary_month = extract(month from v_new_anniv)::smallint,
+                 anniversary_day = extract(day from v_new_anniv)::smallint,
+                 cycle_expiry_date = v_new_expiry,
+                 basis_note = format('Anniversary amended on advance survey (%s)', v_legal_basis),
+                 updated_by = private.uid()
+           where id = v_cycle.id;
+
+          perform private.recompute_cycle_survey_windows(v_cycle.id, true);
+
+          perform private.record_survey_schedule_event(
+            v_job.ship_id, 'anniversary_amended', v_cycle.id, v_sl.survey_audit_id, v_legal_basis,
+            v_before,
+            jsonb_build_object(
+              'anniversary_month', extract(month from v_new_anniv)::smallint,
+              'anniversary_day', extract(day from v_new_anniv)::smallint,
+              'cycle_expiry_date', v_new_expiry,
+              'advance_mode', v_advance_mode,
+              'flag_amend_expiry_on_advance', v_flag_amend_expiry
+            ),
+            v_job.id, p_job_report_id, null
+          );
         end if;
 
         select w.due_date, w.window_from, w.window_to
@@ -1363,20 +1596,27 @@ begin
            set survey_cycle_id = v_cycle_id,
                obligation_kind = v_obligation_kind,
                cycle_anniversary_index = v_next_anniv_idx,
+               completed_for_cycle = v_completed_for_cycle,
                last_held_date = v_line_done_date,
                last_completed_job_id = v_job.id,
                commenced_date = null,
                commenced_job_id = null,
+               extension_until = null,
+               extension_basis = null,
+               extension_document_id = null,
+               postponement_date = null,
                place_held = v_place,
                due_date = v_win.due_date,
                window_from = v_win.window_from,
                window_to = v_win.window_to,
-               schedule_status = 'D',
+               schedule_status = 'B',
                is_ordered = false,
                updated_by = private.uid()
          where id = v_sl.survey_audit_id;
 
-        if v_obligation_kind in ('intermediate', 'periodical') and v_cycle_id is not null then
+        -- V9: Intermediate / 2nd-3rd Periodical waives ONLY the matching certificate's Annual survey (never wildcard on null)
+        if v_window_rule = 'second_or_third_anniversary' and v_cycle_id is not null
+           and (v_sa.certificate_id is not null or v_sa.certificate_type_code is not null) then
           for v_sibling in
             select id
               from fleet.survey_audit
@@ -1384,7 +1624,12 @@ begin
                and obligation_kind = 'annual'
                and is_active is true
                and id <> v_sl.survey_audit_id
-               and (v_sa.certificate_id is null or certificate_id = v_sa.certificate_id)
+               and (
+                 (v_sa.certificate_id is not null and certificate_id = v_sa.certificate_id)
+                 or (v_sa.certificate_id is null and v_sa.certificate_type_code is not null and certificate_type_code = v_sa.certificate_type_code)
+               )
+             order by id
+               for update
           loop
             update fleet.survey_audit
                set satisfied_by_survey_audit_id = v_sl.survey_audit_id,
@@ -1393,7 +1638,7 @@ begin
              where id = v_sibling.id;
 
             perform private.record_survey_schedule_event(
-              v_job.ship_id, 'obligation_waived_by_intermediate', v_cycle_id, v_sibling.id, 'HSSC Res. A.1207(34)',
+              v_job.ship_id, 'obligation_waived_by_intermediate', v_cycle_id, v_sibling.id, v_hssc_ref,
               null,
               jsonb_build_object('satisfied_by_survey_audit_id', v_sl.survey_audit_id),
               v_job.id, p_job_report_id, null
@@ -1412,6 +1657,7 @@ begin
           'due_date', v_win.due_date,
           'window_from', v_win.window_from,
           'window_to', v_win.window_to,
+          'completed_for_cycle', v_completed_for_cycle,
           'advance_survey', v_completed_advance,
           'advance_mode', v_sl.advance_mode
         ),
@@ -1467,24 +1713,17 @@ begin
           'advance_reason', v_sl.advance_reason
         )
       );
-    elsif v_sl.execution_status = 'postponed' and v_sl.postponement_date is not null then
-      update fleet.survey_audit
-         set postponement_date = v_sl.postponement_date,
-             extension_until = coalesce(extension_until, v_sl.postponement_date),
-             schedule_status = 'PP',
-             updated_by = private.uid()
-       where id = v_sl.survey_audit_id;
+    elsif v_sl.execution_status = 'postponed' then
+      -- V6: Extension must already be granted via api.survey_extension_grant (enforced by Gate 7g); never write unvalidated dates here.
+      if v_sa.extension_until is null or v_sa.extension_basis is null then
+        raise exception 'postponement_extension_required: grant extension via api.survey_extension_grant before release'
+          using errcode = '22023';
+      end if;
       v_posted_surveys := v_posted_surveys + 1;
-      perform private.record_survey_schedule_event(
-        v_job.ship_id, 'postponement_granted', v_cycle_id, v_sl.survey_audit_id, null,
-        v_before,
-        jsonb_build_object('postponement_date', v_sl.postponement_date),
-        v_job.id, p_job_report_id, null
-      );
       perform private.emit_event(
         'fleet.survey_audit.postponed', 'success', 'survey_audit', v_sl.survey_audit_id, v_unit_id,
-        format('Postponed by released report rev %s', v_report.revision_no),
-        jsonb_build_object('job_id', v_job.id, 'job_report_id', p_job_report_id, 'postponement_date', v_sl.postponement_date)
+        format('Postponed to %s (%s) confirmed by released report rev %s', v_sa.extension_until, v_sa.extension_basis, v_report.revision_no),
+        jsonb_build_object('job_id', v_job.id, 'job_report_id', p_job_report_id, 'extension_until', v_sa.extension_until, 'extension_basis', v_sa.extension_basis)
       );
     end if;
   end loop;
