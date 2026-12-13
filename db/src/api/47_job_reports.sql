@@ -190,14 +190,14 @@ left join core.survey_audit_catalog sac on sac.id = rt.survey_catalog_id
 left join lateral (
   select v.id, v.version_number
     from core.checklist_template_version v
-   where v.report_template_code = rt.code
+   where v.checklist_template_code = rt.code
      and v.status = 'published'
      and (v.effective_from is null or v.effective_from <= current_date)
    order by v.effective_from desc nulls last, v.version_number desc
    limit 1
 ) pub on true
 left join core.checklist_template_version drf
-  on drf.report_template_code = rt.code and drf.status = 'draft';
+  on drf.checklist_template_code = rt.code and drf.status = 'draft';
 
 create view api.checklist_results
 with (security_invoker = true)
@@ -611,7 +611,7 @@ $$;
 
 create function api.job_survey_line_initialize(
   p_survey_line_id uuid,
-  p_report_template_code text default null,
+  p_checklist_template_code text default null,
   p_template_version_id uuid default null,
   p_target_flag_code text default null
 )
@@ -681,11 +681,11 @@ begin
     if not found then
       raise exception 'report_template_not_found_or_not_published' using errcode = 'P0002';
     end if;
-  elsif p_report_template_code is not null then
+  elsif p_checklist_template_code is not null then
     select v.* into v_ver
       from core.checklist_template_version v
-      join core.report_template rt on rt.code = v.report_template_code
-     where rt.code = p_report_template_code
+      join core.report_template rt on rt.code = v.checklist_template_code
+     where rt.code = p_checklist_template_code
        and rt.is_active is true
        and v.status = 'published'
        and (v.effective_from is null or v.effective_from <= current_date)
@@ -709,7 +709,7 @@ begin
     if v_ver.id is null and v_sl.survey_catalog_id is not null then
       select v.* into v_ver
         from core.checklist_template_version v
-        join core.report_template rt on rt.code = v.report_template_code
+        join core.report_template rt on rt.code = v.checklist_template_code
        where rt.survey_catalog_id = v_sl.survey_catalog_id
          and rt.is_active is true
          and v.status = 'published'
@@ -720,7 +720,7 @@ begin
   elsif v_sl.survey_catalog_id is not null then
     select v.* into v_ver
       from core.checklist_template_version v
-      join core.report_template rt on rt.code = v.report_template_code
+      join core.report_template rt on rt.code = v.checklist_template_code
      where rt.survey_catalog_id = v_sl.survey_catalog_id
        and rt.is_active is true
        and v.status = 'published'
@@ -760,7 +760,7 @@ begin
     );
   end if;
 
-  perform private.set_change_context('Initialize survey checklist from template ' || v_ver.report_template_code, v_job.org_id);
+  perform private.set_change_context('Initialize survey checklist from template ' || v_ver.checklist_template_code, v_job.org_id);
 
   select id, template_version_id
     into v_existing_jc_id, v_existing_ver_id
@@ -810,7 +810,7 @@ begin
     job_id, survey_line_id, template_version_id, template_code, template_version_number,
     target_flag_code, applicability_snapshot, generated_by, generated_at, updated_at, updated_by
   ) values (
-    v_sl.job_id, v_sl.id, v_ver.id, v_ver.report_template_code, v_ver.version_number,
+    v_sl.job_id, v_sl.id, v_ver.id, v_ver.checklist_template_code, v_ver.version_number,
     v_norm_flag, v_app_snap, private.uid(), now(), now(), private.uid()
   )
   on conflict (job_id, survey_line_id) do update
@@ -897,7 +897,7 @@ begin
   return jsonb_build_object(
     'surveyLineId', p_survey_line_id,
     'jobChecklistId', v_jc_id,
-    'templateCode', v_ver.report_template_code,
+    'templateCode', v_ver.checklist_template_code,
     'templateVersionNumber', v_ver.version_number,
     'alreadyInitialized', v_sl.initialized,
     'entriesCreated', v_entries_created,
@@ -3327,17 +3327,17 @@ begin
   ) order by v.version_number desc), '[]'::jsonb)
     into v_versions
     from core.checklist_template_version v
-   where v.report_template_code = v_tpl.code;
+   where v.checklist_template_code = v_tpl.code;
 
   if p_version_id is not null then
     select * into v_active_ver
       from core.checklist_template_version
      where id = p_version_id
-       and report_template_code = v_tpl.code;
+       and checklist_template_code = v_tpl.code;
   else
     select * into v_active_ver
       from core.checklist_template_version
-     where report_template_code = v_tpl.code
+     where checklist_template_code = v_tpl.code
      order by
        case status when 'draft' then 1 when 'published' then 2 else 3 end,
        version_number desc
@@ -3451,7 +3451,7 @@ begin
   select * into v_existing from core.report_template where code = v_code;
   if found and v_existing.survey_catalog_id is distinct from p_survey_catalog_id and exists (
     select 1 from core.checklist_template_version
-     where report_template_code = v_code
+     where checklist_template_code = v_code
        and status = 'published'
   ) then
     raise exception 'template_catalog_locked: cannot change survey_catalog_id while published versions exist'
@@ -3476,9 +3476,9 @@ begin
          row_version = core.report_template.row_version + 1;
 
   -- Ensure at least one version exists for newly created templates
-  if not exists (select 1 from core.checklist_template_version where report_template_code = v_code) then
+  if not exists (select 1 from core.checklist_template_version where checklist_template_code = v_code) then
     insert into core.checklist_template_version (
-      report_template_code, version_number, status, change_summary, created_by, updated_by
+      checklist_template_code, version_number, status, change_summary, created_by, updated_by
     ) values (
       v_code, 1, 'draft', 'Initial draft', private.uid(), private.uid()
     );
@@ -3505,7 +3505,7 @@ begin
   perform private.assert_authority('core.report_template.manage');
   if p_status = 'published' and not exists (
     select 1 from core.checklist_template_version
-     where report_template_code = p_code
+     where checklist_template_code = p_code
        and status = 'published'
   ) then
     raise exception 'published_template_version_required: publish a checklist template version instead of setting template status directly'
@@ -3544,7 +3544,7 @@ begin
   end if;
   if v_tpl.status = 'published' or exists (
     select 1 from core.checklist_template_version
-     where report_template_code = p_code and status = 'published'
+     where checklist_template_code = p_code and status = 'published'
   ) then
     raise exception 'cannot_delete_published_template' using errcode = '22023';
   end if;
@@ -3552,14 +3552,14 @@ begin
     select 1
       from survey.job_checklist jc
       join core.checklist_template_version v on v.id = jc.template_version_id
-     where v.report_template_code = p_code
+     where v.checklist_template_code = p_code
   ) or exists (
     select 1
       from survey.checklist_entry ce
       join core.checklist_item ci on ci.id = ce.item_id
       join core.checklist_section cs on cs.id = ci.section_id
       join core.checklist_template_version v on v.id = cs.template_version_id
-     where v.report_template_code = p_code
+     where v.checklist_template_code = p_code
   ) then
     raise exception 'report_template_in_use' using errcode = '23503';
   end if;
@@ -3599,7 +3599,7 @@ begin
 
   if exists (
     select 1 from core.checklist_template_version
-     where report_template_code = v_src.report_template_code
+     where checklist_template_code = v_src.checklist_template_code
        and status = 'draft'
   ) then
     raise exception 'draft_version_already_exists' using errcode = '23505';
@@ -3608,14 +3608,14 @@ begin
   select coalesce(max(version_number), 0) + 1
     into v_next_no
     from core.checklist_template_version
-   where report_template_code = v_src.report_template_code;
+   where checklist_template_code = v_src.checklist_template_code;
 
-  perform private.set_change_context('Clone checklist template version ' || v_src.report_template_code || ' v' || v_next_no, null);
+  perform private.set_change_context('Clone checklist template version ' || v_src.checklist_template_code || ' v' || v_next_no, null);
 
   insert into core.checklist_template_version (
-    report_template_code, version_number, status, change_summary, created_by, updated_by
+    checklist_template_code, version_number, status, change_summary, created_by, updated_by
   ) values (
-    v_src.report_template_code, v_next_no, 'draft',
+    v_src.checklist_template_code, v_next_no, 'draft',
     coalesce(nullif(btrim(p_change_summary), ''), 'Cloned from v' || v_src.version_number),
     private.uid(), private.uid()
   ) returning id into v_new_ver_id;
@@ -3759,7 +3759,7 @@ begin
       using errcode = '22023';
   end if;
 
-  perform private.set_change_context('Publish checklist template version ' || v_ver.report_template_code || ' v' || v_ver.version_number, null);
+  perform private.set_change_context('Publish checklist template version ' || v_ver.checklist_template_code || ' v' || v_ver.version_number, null);
 
   -- F13: Only auto-retire currently active published versions when the new version takes effect immediately;
   -- future-dated rule amendments (effective_from > current_date) coexist as staged published versions.
@@ -3769,7 +3769,7 @@ begin
            retired_by = private.uid(),
            retired_at = now(),
            row_version = row_version + 1
-     where report_template_code = v_ver.report_template_code
+     where checklist_template_code = v_ver.checklist_template_code
        and status = 'published'
        and (effective_from is null or effective_from <= current_date);
   end if;
@@ -3789,7 +3789,7 @@ begin
          is_active = true,
          updated_at = now(),
          row_version = row_version + 1
-   where code = v_ver.report_template_code;
+   where code = v_ver.checklist_template_code;
 
   return p_version_id;
 end;
@@ -3815,7 +3815,7 @@ begin
     raise exception 'only_published_version_can_be_retired' using errcode = '22023';
   end if;
 
-  perform private.set_change_context('Retire checklist template version ' || v_ver.report_template_code || ' v' || v_ver.version_number, null);
+  perform private.set_change_context('Retire checklist template version ' || v_ver.checklist_template_code || ' v' || v_ver.version_number, null);
 
   update core.checklist_template_version
      set status = 'retired',
@@ -3868,7 +3868,7 @@ end;
 $$;
 
 create function api.checklist_section_upsert(
-  p_report_template_code text,
+  p_checklist_template_code text,
   p_code text,
   p_section_number text,
   p_title text,
@@ -3895,23 +3895,23 @@ begin
     else
       select id into v_ver_id
         from core.checklist_template_version
-       where report_template_code = upper(btrim(p_report_template_code))
+       where checklist_template_code = upper(btrim(p_checklist_template_code))
          and status = 'draft'
        limit 1;
       if v_ver_id is null
          and not exists (
            select 1 from core.checklist_template_version
-            where report_template_code = upper(btrim(p_report_template_code))
+            where checklist_template_code = upper(btrim(p_checklist_template_code))
          )
          and exists (
            select 1 from core.report_template
-            where code = upper(btrim(p_report_template_code))
+            where code = upper(btrim(p_checklist_template_code))
               and status = 'draft'
          ) then
         insert into core.checklist_template_version (
-          report_template_code, version_number, status, change_summary, created_by, updated_by
+          checklist_template_code, version_number, status, change_summary, created_by, updated_by
         ) values (
-          upper(btrim(p_report_template_code)), 1, 'draft', 'Initial draft', private.uid(), private.uid()
+          upper(btrim(p_checklist_template_code)), 1, 'draft', 'Initial draft', private.uid(), private.uid()
         ) returning id into v_ver_id;
       end if;
     end if;

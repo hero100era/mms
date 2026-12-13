@@ -259,7 +259,11 @@ export default createController(routes.admin.checklistTemplates, {
         })
         return adminRedirect({ template: templateCode, version: targetVersionId, message: 'Published checklist template version' })
       } catch (err: unknown) {
-        return adminRedirect({ template: templateCode, version: versionId, error: safeActionError(err, 'Failed to publish template version') })
+        let error = safeActionError(err, 'Failed to publish template version')
+        if (err instanceof Error && err.message.includes('duplicate_checklist_item_code')) {
+          error = 'Cannot publish: active checklist items within this template version must have unique codes.'
+        }
+        return adminRedirect({ template: templateCode, version: versionId, error })
       }
     },
 
@@ -282,15 +286,15 @@ export default createController(routes.admin.checklistTemplates, {
       requireRole(context, CHECKLIST_TEMPLATE_ADMIN_ROLES)
       let form = (await context.get(FormData)) as FormData
       let client = getPgrst(context)
-      let templateCode = optionalText(form, 'report_template_code')
+      let templateCode = optionalText(form, 'checklist_template_code')
       let versionId = optionalText(form, 'template_version_id')
       try {
-        let rtCode = requireText(form, 'report_template_code')
+        let rtCode = requireText(form, 'checklist_template_code')
         let code = requireText(form, 'code')
         let sectionNumber = requireText(form, 'section_number')
         let title = requireText(form, 'title')
         await client.rpc('checklist_section_upsert', {
-          p_report_template_code: rtCode,
+          p_checklist_template_code: rtCode,
           p_code: code,
           p_section_number: sectionNumber,
           p_title: title,

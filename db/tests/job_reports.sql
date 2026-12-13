@@ -6,7 +6,7 @@
 begin;
 set search_path = extensions, public;
 
-select plan(33);
+select plan(34);
 
 -- Seed test org units, ship, users, positions, role assignments, qualifications
 do $$
@@ -38,7 +38,7 @@ begin
    where code = 'CLS-AS-01' and status = 'draft';
   update core.checklist_template_version
      set status = 'published', published_at = coalesce(published_at, now())
-   where report_template_code = 'CLS-AS-01' and version_number = 1 and status = 'draft';
+   where checklist_template_code = 'CLS-AS-01' and version_number = 1 and status = 'draft';
   select id into v_sha from core.org_unit where code = 'SHA' limit 1;
   select id into v_sin from core.org_unit where code = 'SIN' limit 1;
   if v_sin is null then v_sin := v_hq; end if;
@@ -471,7 +471,7 @@ select set_config('request.jwt.claims', '{"sub":"f3900000-0000-0000-0000-0000000
 set local role int_manager;
 insert into _t39 (k, v)
 select 'draft_ver_id', api.checklist_template_version_clone(
-  (select id from core.checklist_template_version where report_template_code = 'CLS-AS-01' and status = 'published' limit 1),
+  (select id from core.checklist_template_version where checklist_template_code = 'CLS-AS-01' and status = 'published' limit 1),
   'Four-eyes test draft'
 )::text;
 
@@ -480,6 +480,25 @@ select throws_ok(
   '42501',
   null,
   '33. Four-eyes control blocks draft author from publishing own checklist template version'
+);
+
+-- 34. All seeded active checklist template versions have unique non-empty item codes
+select is(
+  (
+    select count(*)::int
+      from (
+        select cs.template_version_id, upper(btrim(ci.code))
+          from core.checklist_item ci
+          join core.checklist_section cs on cs.id = ci.section_id
+         where cs.is_active is true
+           and ci.is_active is true
+           and nullif(btrim(coalesce(ci.code, '')), '') is not null
+         group by 1, 2
+        having count(*) > 1
+      ) dupes
+  ),
+  0,
+  '34. Active checklist template versions have no duplicate item codes'
 );
 
 select * from finish();

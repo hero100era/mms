@@ -1308,7 +1308,7 @@ begin
     values ('CLS-AS-01', v_cat_id, 'class_periodical', 'Class Annual Survey Report Template', '1.0', 'draft', 'Standard hull & machinery annual survey checklist template');
 
     insert into core.checklist_template_version (
-      report_template_code, version_number, status, effective_from, change_summary
+      checklist_template_code, version_number, status, effective_from, change_summary
     ) values (
       'CLS-AS-01', 1, 'draft', current_date, 'Initial seeded version'
     ) returning id into v_ver_id;
@@ -1346,7 +1346,7 @@ begin
     values ('OCC-COF-01', v_cof_cat_id, 'occasional_damage', 'Change of Flag Survey Checklist', '1.0', 'draft', 'Standard Change of Flag survey checklist with receiving-flag national requirements');
 
     insert into core.checklist_template_version (
-      report_template_code, version_number, status, effective_from, change_summary
+      checklist_template_code, version_number, status, effective_from, change_summary
     ) values (
       'OCC-COF-01', 1, 'draft', current_date, 'Initial Change of Flag checklist'
     ) returning id into v_ver_id;
@@ -1377,13 +1377,13 @@ begin
   update core.checklist_template_version v
      set status = 'draft',
          published_at = null
-   where v.report_template_code in ('CLS-AS-01', 'OCC-COF-01')
+   where v.checklist_template_code in ('CLS-AS-01', 'OCC-COF-01')
      and v.version_number = 1
      and v.status = 'published'
      and v.published_by is null
      and not exists (
        select 1 from core.checklist_template_version d
-        where d.report_template_code = v.report_template_code
+        where d.checklist_template_code = v.checklist_template_code
           and d.status = 'draft'
      )
      and not exists (
@@ -1397,7 +1397,7 @@ begin
      and t.status = 'published'
      and not exists (
        select 1 from core.checklist_template_version v
-        where v.report_template_code = t.code
+        where v.checklist_template_code = t.code
           and v.status = 'published'
      );
 end $$;

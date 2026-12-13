@@ -990,7 +990,7 @@ begin
        select 1
          from core.report_template rt
          join core.checklist_template_version v
-           on v.report_template_code = rt.code
+           on v.checklist_template_code = rt.code
           and v.status = 'published'
           and (v.effective_from is null or v.effective_from <= current_date)
         where rt.survey_catalog_id = sl.survey_catalog_id

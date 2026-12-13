@@ -1366,11 +1366,13 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
                                   <input type="hidden" name="survey_line_id" value={sl.id} />
                                   <input type="hidden" name="return_to" value={sectionHref('checklists')} />
                                   {reportTemplates.length > 0 ? (
-                                    <select name="template_code" aria-label="Report Template" mix={[inputStyle]}>
+                                    <select name="checklist_template_code" aria-label="Report Template" mix={[inputStyle]}>
                                       <option value="">Default checklist</option>
-                                      {reportTemplates.map((t) => (
-                                        <option key={t.code} value={t.code}>{t.code}</option>
-                                      ))}
+                                      {reportTemplates
+                                        .filter((t) => t.status === 'published')
+                                        .map((t) => (
+                                          <option key={t.code} value={t.code}>{t.code}</option>
+                                        ))}
                                     </select>
                                   ) : null}
                                   <button type="submit" mix={[compactSecondaryButtonStyle]}>Init Checklists</button>

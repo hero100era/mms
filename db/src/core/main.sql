@@ -693,7 +693,7 @@ create table core.checklist_result (
 -- ADR-0040: Immutable versioned snapshots for report/checklist templates.
 create table core.checklist_template_version (
   id uuid not null default uuidv7() primary key,
-  report_template_code varchar(10) not null references core.report_template (code) on delete cascade,
+  checklist_template_code varchar(10) not null references core.report_template (code) on delete cascade,
   version_number integer not null,
   status varchar(20) not null default 'draft',
   effective_from date,
@@ -709,16 +709,16 @@ create table core.checklist_template_version (
   row_version integer not null default 1,
   constraint checklist_template_version_no_ck check (version_number >= 1),
   constraint checklist_template_version_status_ck check (status in ('draft', 'published', 'retired')),
-  constraint checklist_template_version_tpl_no_uk unique (report_template_code, version_number)
+  constraint checklist_template_version_tpl_no_uk unique (checklist_template_code, version_number)
 );
 create unique index checklist_template_version_one_draft_uk
-  on core.checklist_template_version (report_template_code)
+  on core.checklist_template_version (checklist_template_code)
   where status = 'draft';
 create unique index checklist_template_version_published_eff_uk
-  on core.checklist_template_version (report_template_code, effective_from) nulls not distinct
+  on core.checklist_template_version (checklist_template_code, effective_from) nulls not distinct
   where status = 'published';
 create index checklist_template_version_tpl_ix
-  on core.checklist_template_version (report_template_code, version_number desc);
+  on core.checklist_template_version (checklist_template_code, version_number desc);
 
 create table core.breakdown_node_kind (
   code varchar(30) primary key,

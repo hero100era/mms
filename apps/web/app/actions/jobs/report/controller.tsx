@@ -279,7 +279,7 @@ export default createController(routes.jobReports, {
         if (!surveyLineId) throw new ValidationError({ survey_line_id: 'survey_line_id is required' })
         await client.rpc('job_survey_line_initialize', {
           p_survey_line_id: surveyLineId,
-          p_report_template_code: optionalText(form, 'report_template_code'),
+          p_checklist_template_code: optionalText(form, 'checklist_template_code'),
           p_template_version_id: parseUuidOrNull(optionalText(form, 'template_version_id')),
           p_target_flag_code: optionalText(form, 'target_flag_code'),
         })

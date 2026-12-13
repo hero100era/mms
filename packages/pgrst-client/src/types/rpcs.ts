@@ -1843,7 +1843,7 @@ export interface ApiRpcs {
   job_survey_line_initialize: {
     args: {
       p_survey_line_id: string
-      p_report_template_code?: string | null
+      p_checklist_template_code?: string | null
       p_template_version_id?: string | null
       p_target_flag_code?: string | null
     }
@@ -2127,7 +2127,7 @@ export interface ApiRpcs {
   }
   checklist_section_upsert: {
     args: {
-      p_report_template_code: string
+      p_checklist_template_code: string
       p_code: string
       p_section_number: string
       p_title: string

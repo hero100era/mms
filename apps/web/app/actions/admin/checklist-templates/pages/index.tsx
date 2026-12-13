@@ -2088,7 +2088,7 @@ export function ChecklistTemplatesAdminPage(handle: Handle<ChecklistTemplatesAdm
                       action={routes.admin.checklistTemplates.sectionUpsert.href()}
                     >
                       <input type="hidden" name="_csrf" value={csrf} />
-                      <input type="hidden" name="report_template_code" value={selectedTemplate.code} />
+                      <input type="hidden" name="checklist_template_code" value={selectedTemplate.code} />
                       {activeVersion ? <input type="hidden" name="template_version_id" value={activeVersion.id} /> : null}
                       <div mix={[formGridStyle]}>
                         <div>

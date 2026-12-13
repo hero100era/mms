@@ -591,7 +591,7 @@ export function SurveyLinesPanel(handle: Handle<SurveyLinesPanelProps>) {
                             <input type="hidden" name="survey_line_id" value={sl.id} />
                             {checklistsReturnTo ? <input type="hidden" name="return_to" value={checklistsReturnTo} /> : null}
                             {reportTemplates.length > 0 ? (
-                              <select name="report_template_code" mix={[compactSelectStyle]}>
+                              <select name="checklist_template_code" mix={[compactSelectStyle]}>
                                 <option value="">Auto template</option>
                                 {reportTemplates
                                   .filter((rt) => rt.status === 'published')

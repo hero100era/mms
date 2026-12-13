@@ -19,7 +19,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-SE-I') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-SE-I', v_cat_id, 'statutory', 'HSSC Safety Equipment - Initial (EI)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 1, Section 1.1 (EI) — Cargo Ship Safety Equipment Initial Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-SE-I', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -366,7 +366,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-SE-A') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-SE-A', v_cat_id, 'statutory', 'HSSC Safety Equipment - Annual (EA)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 1, Section 1.2 (EA) — Cargo Ship Safety Equipment Annual Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-SE-A', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -635,7 +635,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-SE-P') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-SE-P', v_cat_id, 'statutory', 'HSSC Safety Equipment - Periodical (EP)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 1, Section 1.3 (EP) — Cargo Ship Safety Equipment Periodical Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-SE-P', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -688,7 +688,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-SE-R') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-SE-R', v_cat_id, 'statutory', 'HSSC Safety Equipment - Renewal (ER)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 1, Section 1.4 (ER) — Cargo Ship Safety Equipment Renewal Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-SE-R', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -727,7 +727,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-SC-I') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-SC-I', v_cat_id, 'statutory', 'HSSC Safety Construction - Initial (CI)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 1, Section 2.1 (CI) — Cargo Ship Safety Construction Initial Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-SC-I', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -1124,7 +1124,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-SC-A') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-SC-A', v_cat_id, 'statutory', 'HSSC Safety Construction - Annual (CA)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 1, Section 2.2 (CA) — Cargo Ship Safety Construction Annual Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-SC-A', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -1382,7 +1382,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-SC-IN') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-SC-IN', v_cat_id, 'statutory', 'HSSC Safety Construction - Intermediate (CIn)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 1, Section 2.3 (CIn) — Cargo Ship Safety Construction Intermediate Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-SC-IN', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -1440,7 +1440,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-SC-R') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-SC-R', v_cat_id, 'statutory', 'HSSC Safety Construction - Renewal (CR)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 1, Section 2.4 (CR) — Cargo Ship Safety Construction Renewal Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-SC-R', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -1519,7 +1519,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-BOT') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-BOT', v_cat_id, 'statutory', 'HSSC Outside of Ship''s Bottom (B/CB)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 1, Section 3 (B/CB) — Inspection of the Outside of the Ship''s Bottom of Cargo Ships');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-BOT', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -1551,7 +1551,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-SR-I') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-SR-I', v_cat_id, 'statutory', 'HSSC Safety Radio - Initial (RI)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 1, Section 4.1 (RI) — Cargo Ship Safety Radio Initial Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-SR-I', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -1749,7 +1749,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-SR-P') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-SR-P', v_cat_id, 'statutory', 'HSSC Safety Radio - Periodical (RP)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 1, Section 4.2 (RP) — Cargo Ship Safety Radio Periodical Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-SR-P', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -1794,7 +1794,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-SR-R') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-SR-R', v_cat_id, 'statutory', 'HSSC Safety Radio - Renewal (RR)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 1, Section 4.3 (RR) — Cargo Ship Safety Radio Renewal Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-SR-R', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -1819,7 +1819,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-PSS-I') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-PSS-I', v_cat_id, 'statutory', 'HSSC Passenger Ship Safety - Initial (PI)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 1, Section 5.1 (PI) — Passenger Ship Safety Initial Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-PSS-I', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -2546,14 +2546,6 @@ begin
     returning id into v_sec_id;
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
     values (v_sec_id, 'PI-5.1.6.1', 1, 'after a satisfactory survey, issuing the Passenger Ship Safety Certificate and its associated Record of Equipment (Form P).', null, 'A.1207(34) Annex 1 (PI) 5.1.6.1', true, 'before_approval', 10);
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'PI-5.1.3.145', 2, 'to (PI) 5.1.3.147;', null, 'A.1207(34) Annex 1 (PI) 5.1.3.145', true, 'before_approval', 20);
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'PI-5.1.1.47', 3, 'to (PI) 5.1.1.49 with SOLAS Ch. II-2 requirements for passenger ships carrying more than 36 passengers being applied (IP Code paras. II/4.2.3, II/7.2 and IV/6.1);', null, 'A.1207(34) Annex 1 (PI) 5.1.1.47', true, 'before_approval', 30);
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'PI-5.1.3.10', 4, 'to (PI) 5.1.3.13, and (PI) 5.1.3.16 (IP Code paras. II/3.2, IV/2.1.2.2, 2.1.2.3, 2.1.3, 2.1.5 and 2.1.6);', null, 'A.1207(34) Annex 1 (PI) 5.1.3.10', true, 'before_approval', 40);
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'PI-5.1.3.70', 5, 'to (PI) 5.1.3.92, (PI) 5.1.3.109, (PI) 5.1.3.140, (PI) 5.1.3.144 and (PI) 5.1.3.145 with SOLAS ch. II-2 requirements for passenger ships carrying more than 36 passengers being applied (IP Code paras. II/4.2.3, II/7.2 and IV/6.1);', null, 'A.1207(34) Annex 1 (PI) 5.1.3.70', true, 'before_approval', 50);
   end if;
 
   -- HSSC-PSS-R: HSSC Passenger Ship Safety - Renewal (PR)
@@ -2561,7 +2553,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-PSS-R') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-PSS-R', v_cat_id, 'statutory', 'HSSC Passenger Ship Safety - Renewal (PR)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 1, Section 5.2 (PR) — Passenger Ship Safety Renewal Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-PSS-R', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -3022,8 +3014,6 @@ begin
     returning id into v_sec_id;
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
     values (v_sec_id, 'PR-5.2.4.1', 1, 'after a satisfactory survey, issuing the Passenger Ship Safety Certificate and its associated Record of Equipment (Form P).', null, 'A.1207(34) Annex 1 (PR) 5.2.4.1', true, 'before_approval', 10);
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'PR-5.2.1.19', 2, 'with SOLAS Ch. II-2 requirements for passenger ships carrying not more than 36 passengers being applied, except that SOLAS regs. II-2/21 and 22 need not apply (IP Code paras. II/4.2.3, II/7.2 and IV/6.2);', null, 'A.1207(34) Annex 1 (PR) 5.2.1.19', true, 'before_approval', 20);
   end if;
 
   -- HSSC-LL-I: HSSC International Load Line - Initial (LI)
@@ -3031,7 +3021,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-LL-I') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-LL-I', v_cat_id, 'statutory', 'HSSC International Load Line - Initial (LI)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 2, Section 1.1 (LI) — International Load Line Initial Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-LL-I', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -3093,7 +3083,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-LL-A') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-LL-A', v_cat_id, 'statutory', 'HSSC International Load Line - Annual (LA)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 2, Section 1.2 (LA) — International Load Line Annual Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-LL-A', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -3156,7 +3146,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-LL-R') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-LL-R', v_cat_id, 'statutory', 'HSSC International Load Line - Renewal (LR)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 2, Section 1.3 (LR) — International Load Line Renewal Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-LL-R', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -3183,7 +3173,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-OP-I') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-OP-I', v_cat_id, 'statutory', 'HSSC MARPOL Annex I (IOPP) - Initial (OI)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 3, Section 1.1 (OI) — International Oil Pollution Prevention Initial Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-OP-I', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -3360,7 +3350,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-OP-A') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-OP-A', v_cat_id, 'statutory', 'HSSC MARPOL Annex I (IOPP) - Annual (OA)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 3, Section 1.2 (OA) — International Oil Pollution Prevention Annual Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-OP-A', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -3498,8 +3488,6 @@ begin
     values (v_sec_id, 'OA-1.2.5.1', 1, 'after a satisfactory survey, endorsing the International Oil Pollution Prevention Certificate (MARPOL 90/04 Annex I reg.7); and', null, 'A.1207(34) Annex 3 (OA) 1.2.5.1', true, 'before_approval', 10);
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
     values (v_sec_id, 'OA-1.2.5.2', 2, 'if a survey shows that the condition of a ship or its equipment is unsatisfactory, see part "General", section 4.8.', null, 'A.1207(34) Annex 3 (OA) 1.2.5.2', true, 'before_approval', 20);
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'OA-1.2.4.9', 3, '(MARPOL 90/04 Annex I reg.33);', null, 'A.1207(34) Annex 3 (OA) 1.2.4.9', true, 'before_approval', 30);
   end if;
 
   -- HSSC-OP-IN: HSSC MARPOL Annex I (IOPP) - Intermediate (OIn)
@@ -3507,7 +3495,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-OP-IN') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-OP-IN', v_cat_id, 'statutory', 'HSSC MARPOL Annex I (IOPP) - Intermediate (OIn)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 3, Section 1.3 (OIn) — International Oil Pollution Prevention Intermediate Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-OP-IN', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -3564,7 +3552,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-OP-R') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-OP-R', v_cat_id, 'statutory', 'HSSC MARPOL Annex I (IOPP) - Renewal (OR)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 3, Section 1.4 (OR) — International Oil Pollution Prevention Renewal Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-OP-R', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -3647,7 +3635,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-NL-I') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-NL-I', v_cat_id, 'statutory', 'HSSC MARPOL Annex II (NLS) - Initial (NI)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 3, Section 2.1 (NI) — Noxious Liquid Substances in Bulk Initial Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-NL-I', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -3717,7 +3705,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-NL-A') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-NL-A', v_cat_id, 'statutory', 'HSSC MARPOL Annex II (NLS) - Annual (NA)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 3, Section 2.2 (NA) — Noxious Liquid Substances in Bulk Annual Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-NL-A', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -3772,7 +3760,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-NL-IN') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-NL-IN', v_cat_id, 'statutory', 'HSSC MARPOL Annex II (NLS) - Intermediate (NIn)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 3, Section 2.3 (NIn) — Noxious Liquid Substances in Bulk Intermediate Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-NL-IN', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -3805,7 +3793,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-NL-R') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-NL-R', v_cat_id, 'statutory', 'HSSC MARPOL Annex II (NLS) - Renewal (NR)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 3, Section 2.4 (NR) — Noxious Liquid Substances in Bulk Renewal Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-NL-R', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -3848,7 +3836,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-SP-I') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-SP-I', v_cat_id, 'statutory', 'HSSC MARPOL Annex IV (ISPP) - Initial (SI)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 3, Section 3.1 (SI) — International Sewage Pollution Prevention Initial Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-SP-I', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -3884,7 +3872,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-SP-R') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-SP-R', v_cat_id, 'statutory', 'HSSC MARPOL Annex IV (ISPP) - Renewal (SR)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 3, Section 3.2 (SR) — International Sewage Pollution Prevention Renewal Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-SP-R', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -3919,7 +3907,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-AP-I') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-AP-I', v_cat_id, 'statutory', 'HSSC MARPOL Annex VI (IAPP) - Initial (AI)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 3, Section 4.1 (AI) — International Air Pollution Prevention & NOx Initial Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-AP-I', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -4005,7 +3993,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-AP-A') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-AP-A', v_cat_id, 'statutory', 'HSSC MARPOL Annex VI (IAPP) - Annual (AA)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 3, Section 4.2 (AA) — International Air Pollution Prevention & NOx Annual Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-AP-A', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -4154,7 +4142,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-AP-IN') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-AP-IN', v_cat_id, 'statutory', 'HSSC MARPOL Annex VI (IAPP) - Intermediate (AIn)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 3, Section 4.3 (AIn) — International Air Pollution Prevention & NOx Intermediate Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-AP-IN', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -4181,7 +4169,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-AP-R') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-AP-R', v_cat_id, 'statutory', 'HSSC MARPOL Annex VI (IAPP) - Renewal (AR)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 3, Section 4.4 (AR) — International Air Pollution Prevention & NOx Renewal Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-AP-R', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -4210,7 +4198,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-BW-I') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-BW-I', v_cat_id, 'statutory', 'HSSC Ballast Water Management - Initial (BI)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 4, Section 1.1 (BI) — International Ballast Water Management Initial Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-BW-I', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -4291,7 +4279,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-BW-A') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-BW-A', v_cat_id, 'statutory', 'HSSC Ballast Water Management - Annual (BA)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 4, Section 1.2 (BA) — International Ballast Water Management Annual Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-BW-A', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -4342,7 +4330,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-BW-IN') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-BW-IN', v_cat_id, 'statutory', 'HSSC Ballast Water Management - Intermed. (BIn)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 4, Section 1.3 (BIn) — International Ballast Water Management Intermediate Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-BW-IN', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -4371,7 +4359,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-BW-R') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-BW-R', v_cat_id, 'statutory', 'HSSC Ballast Water Management - Renewal (BR)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 4, Section 1.4 (BR) — International Ballast Water Management Renewal Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-BW-R', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -4398,7 +4386,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-BW-AD') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-BW-AD', v_cat_id, 'statutory', 'HSSC Ballast Water Management - Additional (BAd)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 4, Section 1.5 (BAd) — International Ballast Water Management Additional Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-BW-AD', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -4418,7 +4406,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-IB-I') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-IB-I', v_cat_id, 'statutory', 'HSSC IBC/BCH Chemical Tanker - Initial (DI)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 5, Section 1.1 (DI) — Dangerous Chemicals in Bulk Initial Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-IB-I', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -4566,7 +4554,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-IB-A') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-IB-A', v_cat_id, 'statutory', 'HSSC IBC/BCH Chemical Tanker - Annual (DA)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 5, Section 1.2 (DA) — Dangerous Chemicals in Bulk Annual Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-IB-A', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -4677,7 +4665,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-IB-IN') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-IB-IN', v_cat_id, 'statutory', 'HSSC IBC/BCH Chemical Tanker - Intermed. (DIn)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 5, Section 1.3 (DIn) — Dangerous Chemicals in Bulk Intermediate Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-IB-IN', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -4714,7 +4702,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-IB-R') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-IB-R', v_cat_id, 'statutory', 'HSSC IBC/BCH Chemical Tanker - Renewal (DR)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 5, Section 1.4 (DR) — Dangerous Chemicals in Bulk Renewal Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-IB-R', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -4741,7 +4729,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-IG-I') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-IG-I', v_cat_id, 'statutory', 'HSSC IGC Gas Carrier - Initial (GI)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 5, Section 2.1 (GI) — Liquefied Gases in Bulk Initial Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-IG-I', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -4939,7 +4927,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-IG-A') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-IG-A', v_cat_id, 'statutory', 'HSSC IGC Gas Carrier - Annual (GA)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 5, Section 2.2 (GA) — Liquefied Gases in Bulk Annual Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-IG-A', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -5078,7 +5066,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-IG-IN') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-IG-IN', v_cat_id, 'statutory', 'HSSC IGC Gas Carrier - Intermediate (GIn)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 5, Section 2.3 (GIn) — Liquefied Gases in Bulk Intermediate Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-IG-IN', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -5115,7 +5103,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-IG-R') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-IG-R', v_cat_id, 'statutory', 'HSSC IGC Gas Carrier - Renewal (GR)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 5, Section 2.4 (GR) — Liquefied Gases in Bulk Renewal Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-IG-R', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -5146,7 +5134,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-PL-I') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-PL-I', v_cat_id, 'statutory', 'HSSC Polar Ship - Initial (WI)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 5, Section 3.1 (WI) — Polar Ship Certificate Initial Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-PL-I', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -5382,7 +5370,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-PL-A') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-PL-A', v_cat_id, 'statutory', 'HSSC Polar Ship - Annual (WA)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 5, Section 3.2 (WA) — Polar Ship Certificate Annual Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-PL-A', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -5493,7 +5481,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-PL-IN') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-PL-IN', v_cat_id, 'statutory', 'HSSC Polar Ship - Intermediate (WIn)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 5, Section 3.3 (WIn) — Polar Ship Certificate Intermediate Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-PL-IN', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -5520,7 +5508,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-PL-P') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-PL-P', v_cat_id, 'statutory', 'HSSC Polar Ship - Periodical (WP)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 5, Section 3.4 (WP) — Polar Ship Certificate Periodical Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-PL-P', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -5547,7 +5535,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-PL-R') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-PL-R', v_cat_id, 'statutory', 'HSSC Polar Ship - Renewal (WR)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 5, Section 3.5 (WR) — Polar Ship Certificate Renewal Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-PL-R', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -5578,7 +5566,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-IP-I') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-IP-I', v_cat_id, 'statutory', 'HSSC IP Code Industrial Personnel - Initial (TI)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 5, Section 4.1 (TI) — Industrial Personnel Safety Initial Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-IP-I', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -5706,7 +5694,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-IP-A') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-IP-A', v_cat_id, 'statutory', 'HSSC IP Code Industrial Personnel - Annual (TA)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 5, Section 4.2 (TA) — Industrial Personnel Safety Annual Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-IP-A', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -5802,8 +5790,6 @@ begin
     values (v_sec_id, 'TA-4.2.3.1', 1, 'after a satisfactory survey, endorsing the Industrial Personnel Safety Certificate; and', null, 'A.1207(34) Annex 5 (TA) 4.2.3.1', true, 'before_approval', 10);
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
     values (v_sec_id, 'TA-4.2.3.2', 2, 'if a survey shows that the condition of a ship or its equipment is unsatisfactory, see part "General", section 4.8.', null, 'A.1207(34) Annex 5 (TA) 4.2.3.2', true, 'before_approval', 20);
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'TA-4.2.2.16', 3, 'to 4.2.2.21.', null, 'A.1207(34) Annex 5 (TA) 4.2.2.16', true, 'before_approval', 30);
   end if;
 
   -- HSSC-IP-IN: HSSC IP Code Industrial Personnel - Interm. (TIn)
@@ -5811,7 +5797,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-IP-IN') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-IP-IN', v_cat_id, 'statutory', 'HSSC IP Code Industrial Personnel - Interm. (TIn)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 5, Section 4.3 (TIn) — Industrial Personnel Safety Intermediate Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-IP-IN', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -5838,7 +5824,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-IP-P') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-IP-P', v_cat_id, 'statutory', 'HSSC IP Code Industrial Personnel - Period. (TP)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 5, Section 4.4 (TP) — Industrial Personnel Safety Periodical Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-IP-P', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -5865,7 +5851,7 @@ begin
   if v_cat_id is not null and not exists (select 1 from core.report_template where code = 'HSSC-IP-R') then
     insert into core.report_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
     values ('HSSC-IP-R', v_cat_id, 'statutory', 'HSSC IP Code Industrial Personnel - Renewal (TR)', '2025.1', 'draft', 'IMO Res. A.1207(34) Annex 5, Section 4.5 (TR) — Industrial Personnel Safety Renewal Survey');
-    insert into core.checklist_template_version (report_template_code, version_number, status, effective_from, change_summary)
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
     values ('HSSC-IP-R', 1, 'draft', date '2026-01-01', 'Full verbatim seed per IMO Resolution A.1207(34) (HSSC 2025)')
     returning id into v_ver_id;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -5884,5 +5870,23 @@ begin
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
     values (v_sec_id, 'TR-4.5.3.1', 1, 'after a satisfactory survey, issuing the Industrial Personnel Safety Certificate.', null, 'A.1207(34) Annex 5 (TR) 4.5.3.1', true, 'before_approval', 10);
   end if;
+
+  -- Idempotent cleanup for already-seeded databases containing the 7 stray PDF
+  -- cross-reference fragments in completion sections that duplicated earlier codes.
+  delete from core.checklist_item ci
+   using core.checklist_section cs,
+         core.checklist_template_version ctv
+   where ci.section_id = cs.id
+     and cs.template_version_id = ctv.id
+     and (
+       (ctv.checklist_template_code = 'HSSC-PSS-I' and cs.code = 'PI-5.1.6' and ci.code = 'PI-5.1.3.145' and ci.content = 'to (PI) 5.1.3.147;')
+       or (ctv.checklist_template_code = 'HSSC-PSS-I' and cs.code = 'PI-5.1.6' and ci.code = 'PI-5.1.1.47' and ci.content = 'to (PI) 5.1.1.49 with SOLAS Ch. II-2 requirements for passenger ships carrying more than 36 passengers being applied (IP Code paras. II/4.2.3, II/7.2 and IV/6.1);')
+       or (ctv.checklist_template_code = 'HSSC-PSS-I' and cs.code = 'PI-5.1.6' and ci.code = 'PI-5.1.3.10' and ci.content = 'to (PI) 5.1.3.13, and (PI) 5.1.3.16 (IP Code paras. II/3.2, IV/2.1.2.2, 2.1.2.3, 2.1.3, 2.1.5 and 2.1.6);')
+       or (ctv.checklist_template_code = 'HSSC-PSS-I' and cs.code = 'PI-5.1.6' and ci.code = 'PI-5.1.3.70' and ci.content = 'to (PI) 5.1.3.92, (PI) 5.1.3.109, (PI) 5.1.3.140, (PI) 5.1.3.144 and (PI) 5.1.3.145 with SOLAS ch. II-2 requirements for passenger ships carrying more than 36 passengers being applied (IP Code paras. II/4.2.3, II/7.2 and IV/6.1);')
+       or (ctv.checklist_template_code = 'HSSC-PSS-R' and cs.code = 'PR-5.2.4' and ci.code = 'PR-5.2.1.19' and ci.content = 'with SOLAS Ch. II-2 requirements for passenger ships carrying not more than 36 passengers being applied, except that SOLAS regs. II-2/21 and 22 need not apply (IP Code paras. II/4.2.3, II/7.2 and IV/6.2);')
+       or (ctv.checklist_template_code = 'HSSC-OP-A' and cs.code = 'OA-1.2.5' and ci.code = 'OA-1.2.4.9' and ci.content = '(MARPOL 90/04 Annex I reg.33);')
+       or (ctv.checklist_template_code = 'HSSC-IP-A' and cs.code = 'TA-4.2.3' and ci.code = 'TA-4.2.2.16' and ci.content = 'to 4.2.2.21.')
+     )
+     and not exists (select 1 from survey.checklist_entry ce where ce.item_id = ci.id);
 
 end $$;

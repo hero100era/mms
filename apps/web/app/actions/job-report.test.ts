@@ -220,6 +220,8 @@ describe('ADR-0039 Survey Job Reporting Workflow, Workbench, Admin & Client Port
     await adminPool.query(`delete from fleet.ship where id = $1`, [shipId]).catch(() => {})
     await adminPool.query(`delete from iam.org_membership where org_id = $1`, [orgId]).catch(() => {})
     await adminPool.query(`delete from party.organization where id = $1`, [orgId]).catch(() => {})
+    await adminPool.query(`delete from core.checklist_template_version where checklist_template_code = 'TST-DRF-1'`).catch(() => {})
+    await adminPool.query(`delete from core.report_template where code = 'TST-DRF-1'`).catch(() => {})
     await adminPool.query(`delete from core.report_workflow_type where code = 'test_web_wf'`).catch(() => {})
     await adminPool.query(`delete from qual.staff_qualification where user_id = any($1::uuid[])`, [
       [jrLeadId, countersignerId, reviewerId, otherRelId],
@@ -297,7 +299,7 @@ describe('ADR-0039 Survey Job Reporting Workflow, Workbench, Admin & Client Port
 
     let secRes = await router.fetch(
       postForm(routes.admin.checklistTemplates.sectionUpsert.href(), mgrSession, {
-        report_template_code: 'TST-DRF-1',
+        checklist_template_code: 'TST-DRF-1',
         code: 'SEC-1',
         section_number: '1',
         title: 'Test Hull Section',
@@ -310,7 +312,7 @@ describe('ADR-0039 Survey Job Reporting Workflow, Workbench, Admin & Client Port
       `select cs.id
          from core.checklist_section cs
          join core.checklist_template_version v on v.id = cs.template_version_id
-        where v.report_template_code = 'TST-DRF-1'
+        where v.checklist_template_code = 'TST-DRF-1'
           and cs.code = 'SEC-1'`,
     )
     assert.equal(secRow.rows.length, 1)
@@ -358,6 +360,45 @@ describe('ADR-0039 Survey Job Reporting Workflow, Workbench, Admin & Client Port
     assert.ok(viewHtml.includes('Verify draft checklist item creation'))
     assert.ok(viewHtml.includes('vessel_type_iacs eq BC'))
     assert.ok(viewHtml.includes('Evaluation Reason'))
+
+    let dupeSeedRows = await adminPool.query<{ checklist_template_code: string; norm_code: string }>(
+      `select ctv.checklist_template_code, upper(btrim(ci.code)) as norm_code
+         from core.checklist_item ci
+         join core.checklist_section cs on cs.id = ci.section_id
+         join core.checklist_template_version ctv on ctv.id = cs.template_version_id
+        where cs.is_active is true
+          and ci.is_active is true
+          and nullif(btrim(coalesce(ci.code, '')), '') is not null
+        group by ctv.id, ctv.checklist_template_code, upper(btrim(ci.code))
+       having count(*) > 1`,
+    )
+    assert.deepEqual(dupeSeedRows.rows, [])
+
+    let dupItemRes = await router.fetch(
+      postForm(routes.admin.checklistTemplates.itemUpsert.href(), mgrSession, {
+        template_code: 'TST-DRF-1',
+        section_id: String(secRow.rows[0]!.id),
+        item_number: '2',
+        code: 'itm-1',
+        content: 'Duplicate code item to test publish validation',
+        completion_stage: 'before_approval',
+      }),
+    )
+    assert.equal(dupItemRes.status, 303)
+
+    let verRow = await adminPool.query<{ id: string }>(
+      `select id from core.checklist_template_version where checklist_template_code = 'TST-DRF-1' limit 1`,
+    )
+    await adminPool.query(`update core.checklist_template_version set created_by = null, updated_by = null where id = $1`, [verRow.rows[0]!.id])
+    let pubDupRes = await router.fetch(
+      postForm(routes.admin.checklistTemplates.versionPublish.href(), mgrSession, {
+        template_code: 'TST-DRF-1',
+        version_id: verRow.rows[0]!.id,
+      }),
+    )
+    assert.equal(pubDupRes.status, 303)
+    let pubDupError = new URL(pubDupRes.headers.get('location') ?? '/', 'http://localhost:3000').searchParams.get('error') ?? ''
+    assert.ok(pubDupError.includes('unique codes'), `Expected duplicate code error in redirect, got: ${pubDupError}`)
 
     let delTplRes = await router.fetch(
       postForm(routes.admin.checklistTemplates.templateDelete.href(), mgrSession, {
