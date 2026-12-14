@@ -122,6 +122,7 @@ describe('ADR-0029 Phases 1–5: Unified Survey Request, Multi-Stream Jobs, Manu
     await adminPool.query(`delete from survey.survey_request where ship_id = $1 or org_id = $2`, [shipId, orgId])
     await adminPool.query(`delete from fleet.finding_comment where ship_id = $1 or org_id = $2`, [shipId, orgId])
     await adminPool.query(`delete from iam.session where user_id = any($1::uuid[])`, [userIds])
+    await adminPool.query(`delete from qual.staff_matrix_entry where user_id = any($1::uuid[]) or granted_by = any($1::uuid[])`, [userIds])
     await adminPool.query(`delete from qual.staff_qualification where user_id = any($1::uuid[]) or granted_by = any($1::uuid[])`, [userIds])
     await adminPool.query(`delete from iam.role_assignment where user_id = any($1::uuid[]) or granted_by = any($1::uuid[])`, [userIds])
     await adminPool.query(`delete from iam.staff_position where user_id = any($1::uuid[]) or set_by = any($1::uuid[])`, [userIds])
@@ -186,6 +187,13 @@ describe('ADR-0029 Phases 1–5: Unified Survey Request, Multi-Stream Jobs, Manu
         ($1, 'survey.report.release', tstzrange(now() - interval '1 day', null), $2, 'test seed'),
         ($1, 'survey.report.countersign', tstzrange(now() - interval '1 day', null), $2, 'test seed')`,
       [srSurvId, mgrId],
+    )
+
+    await adminPool.query(
+      `insert into qual.staff_matrix_entry (user_id, row_code, col_code, level, status, valid, granted_by, grant_reason) values
+        ($1, 'SC', 'INITIAL', 'Q', 'active', tstzrange(now() - interval '1 day', null), $3, 'test seed'),
+        ($2, 'SC', 'INITIAL', 'Q', 'active', tstzrange(now() - interval '1 day', null), $3, 'test seed')`,
+      [jrSurvId, srSurvId, mgrId],
     )
 
     extSession = await createSession(extUserId, 'external', 'ext_user', 'ADR29 Web Ext')

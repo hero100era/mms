@@ -82,6 +82,8 @@ describe('Class Notation Lifecycle, Catalog Admin, Integration & Governance (Pha
       alter table fleet.ship_class_notation_event enable trigger user;
     `)
     await adminPool.query(`delete from fleet.ship_class_notation where ship_id in ($1, $2)`, [shipId, shipBulkId])
+    await adminPool.query(`delete from survey.survey_line where job_id in (select id from survey.job where ship_id in ($1, $2))`, [shipId, shipBulkId])
+    await adminPool.query(`delete from survey.job where ship_id in ($1, $2)`, [shipId, shipBulkId])
     await adminPool.query(`delete from fleet.ship_party where ship_id in ($1, $2)`, [shipId, shipBulkId])
     await adminPool.query(`delete from fleet.ship where id in ($1, $2)`, [shipId, shipBulkId])
     await adminPool.query(`delete from core.class_notation where notation_code in ('TEST_ICE_X', 'TEST_QUAL_X')`)
@@ -312,11 +314,26 @@ describe('Class Notation Lifecycle, Catalog Admin, Integration & Governance (Pha
     )
     assert.ok(selfAssign.status === 403 || selfAssign.status === 409, `Expected 403/409 for 4-eyes, got ${selfAssign.status}`)
 
+    // Seed an assignment survey job (with CL-AUT completed for UMS prerequisite) per N-06
+    let asgJobRes = await adminPool.query<{ id: string }>(
+      `insert into survey.job (job_type, ship_id, office_unit_id, job_status, description)
+       values ('survey', $1, (select id from core.org_unit where code = 'SHA'), 'draft', 'Notation Assignment Survey')
+       returning id`,
+      [shipId],
+    )
+    let asgJobId = asgJobRes.rows[0]!.id
+    await adminPool.query(
+      `insert into survey.survey_line (job_id, survey_catalog_id, description, execution_status)
+       select $1, id, 'UMS Assignment Survey', 'completed'
+         from core.survey_audit_catalog where code = 'CL-AUT' limit 1`,
+      [asgJobId],
+    )
+
     // 4. Manager (second user) assigns 100A1 and LMC
     let assignHull = await postForm(
       manager,
       routes.ships.notationAssign.href({ id: shipId, notationId: hullShipNotId }),
-      { expected_row_version: '1', approval_reference: 'CLS-2026-001' },
+      { expected_row_version: '1', approval_reference: 'CLS-2026-001', job_id: asgJobId },
       { Accept: 'application/json' },
     )
     assert.equal(assignHull.status, 200)
@@ -324,7 +341,7 @@ describe('Class Notation Lifecycle, Catalog Admin, Integration & Governance (Pha
     let assignLmc = await postForm(
       manager,
       routes.ships.notationAssign.href({ id: shipId, notationId: lmcShipNotId }),
-      { expected_row_version: '1', approval_reference: 'CLS-2026-002' },
+      { expected_row_version: '1', approval_reference: 'CLS-2026-002', job_id: asgJobId },
       { Accept: 'application/json' },
     )
     assert.equal(assignLmc.status, 200)
@@ -349,7 +366,7 @@ describe('Class Notation Lifecycle, Catalog Admin, Integration & Governance (Pha
     let assignUms = await postForm(
       manager,
       routes.ships.notationAssign.href({ id: shipId, notationId: umsShipNotId }),
-      { expected_row_version: '1', approval_reference: 'CLS-2026-003' },
+      { expected_row_version: '1', approval_reference: 'CLS-2026-003', job_id: asgJobId },
       { Accept: 'application/json' },
     )
     assert.equal(assignUms.status, 200)
@@ -375,7 +392,7 @@ describe('Class Notation Lifecycle, Catalog Admin, Integration & Governance (Pha
     let assignIce = await postForm(
       manager,
       routes.ships.notationAssign.href({ id: shipId, notationId: iceShipNotId }),
-      { expected_row_version: '1', approval_reference: 'CLS-2026-004' },
+      { expected_row_version: '1', approval_reference: 'CLS-2026-004', job_id: asgJobId },
       { Accept: 'application/json' },
     )
     assert.equal(assignIce.status, 200)

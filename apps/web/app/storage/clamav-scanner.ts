@@ -41,6 +41,11 @@ export class ClamAvScannerClient implements MalwareScannerClient {
     options?: { signal?: AbortSignal },
   ): Promise<MalwareScanResult> {
     let hash = crypto.createHash('sha256')
+    let cachedSha256: string | null = null
+    let getSha256 = () => {
+      if (cachedSha256 === null) cachedSha256 = hash.digest('hex')
+      return cachedSha256
+    }
     let fileByteSize = 0
     let scannedAt = new Date()
 
@@ -75,7 +80,7 @@ export class ClamAvScannerClient implements MalwareScannerClient {
           engineVersion,
           signatureVersion,
           scannedAt,
-          fileSha256: hash.digest('hex'),
+          fileSha256: getSha256(),
           fileByteSize,
           details: { error: 'ClamAV scan aborted' },
         })
@@ -94,61 +99,22 @@ export class ClamAvScannerClient implements MalwareScannerClient {
           engineVersion,
           signatureVersion,
           scannedAt,
-          fileSha256: hash.digest('hex'),
+          fileSha256: getSha256(),
           fileByteSize,
           details: { error: `ClamAV scan timed out after ${this.timeoutMs}ms (overall watchdog)` },
         })
       }, this.timeoutMs)
       overallTimer.unref()
 
-      let evaluateResponse = (text: string): MalwareScanResult | null => {
-        let trimmed = text.replace(/\0/g, '').trim()
-        let lines = trimmed
-          .split(/\r?\n/)
-          .map((line) => line.trim())
-          .filter(Boolean)
-        for (let line of lines) {
-          let foundMatch = line.match(/^stream:\s*(.+)\s+FOUND$/i)
-          if (foundMatch) {
-            return {
-              status: 'infected',
-              threatName: foundMatch[1]?.trim() || 'Unknown.Malware.Found',
-              scannerEngine: this.name,
-              engineVersion,
-              signatureVersion,
-              scannedAt,
-              fileSha256: hash.digest('hex'),
-              fileByteSize,
-              details: { rawResponse: trimmed, fileName },
-            }
-          }
-          if (/^stream:\s*OK$/i.test(line)) {
-            return {
-              status: 'clean',
-              scannerEngine: this.name,
-              engineVersion,
-              signatureVersion,
-              scannedAt,
-              fileSha256: hash.digest('hex'),
-              fileByteSize,
-              details: { rawResponse: trimmed, fileName },
-            }
-          }
-          if (/ERROR/i.test(line)) {
-            return {
-              status: 'error',
-              scannerEngine: this.name,
-              engineVersion,
-              signatureVersion,
-              scannedAt,
-              fileSha256: hash.digest('hex'),
-              fileByteSize,
-              details: { error: line, rawResponse: trimmed, fileName },
-            }
-          }
-        }
-        return null
-      }
+      let evaluateResponse = (text: string): MalwareScanResult | null =>
+        this.evaluateClamAvResponse(text, {
+          engineVersion,
+          signatureVersion,
+          scannedAt,
+          getSha256: () => getSha256(),
+          getFileByteSize: () => fileByteSize,
+          fileName,
+        })
 
       let writeWithBackpressure = (buf: Buffer): Promise<void> =>
         new Promise((res, rej) => {
@@ -215,7 +181,7 @@ export class ClamAvScannerClient implements MalwareScannerClient {
               engineVersion,
               signatureVersion,
               scannedAt,
-              fileSha256: hash.digest('hex'),
+              fileSha256: getSha256(),
               fileByteSize,
               details: { error: `ClamAV stream error: ${err?.message || String(err)}` },
             })
@@ -232,14 +198,16 @@ export class ClamAvScannerClient implements MalwareScannerClient {
             engineVersion,
             signatureVersion,
             scannedAt,
-            fileSha256: hash.digest('hex'),
+            fileSha256: getSha256(),
             fileByteSize,
             details: { error: 'ClamAV response exceeded maximum length' },
           })
           return
         }
-        let evaluated = evaluateResponse(responseData)
-        if (evaluated) finish(evaluated)
+        if (responseData.includes('\0') || responseData.includes('\n')) {
+          let evaluated = evaluateResponse(responseData)
+          if (evaluated) finish(evaluated)
+        }
       })
 
       socket.on('end', () => {
@@ -254,7 +222,7 @@ export class ClamAvScannerClient implements MalwareScannerClient {
             engineVersion,
             signatureVersion,
             scannedAt,
-            fileSha256: hash.digest('hex'),
+            fileSha256: getSha256(),
             fileByteSize,
             details: { error: `Unexpected ClamAV response: ${responseData.trim() || 'empty'}` },
           })
@@ -268,25 +236,127 @@ export class ClamAvScannerClient implements MalwareScannerClient {
           engineVersion,
           signatureVersion,
           scannedAt,
-          fileSha256: hash.digest('hex'),
+          fileSha256: getSha256(),
           fileByteSize,
           details: { error: `ClamAV socket timed out after ${this.timeoutMs}ms` },
         })
       })
 
+      socket.on('close', () => {
+        if (isDone) return
+        let evaluated = evaluateResponse(responseData)
+        if (evaluated) {
+          finish(evaluated)
+        } else if (!isDone) {
+          finish({
+            status: 'error',
+            scannerEngine: this.name,
+            engineVersion,
+            signatureVersion,
+            scannedAt,
+            fileSha256: getSha256(),
+            fileByteSize,
+            details: { error: 'ClamAV connection closed unexpectedly' },
+          })
+        }
+      })
+
       socket.on('error', (err) => {
-        finish({
-          status: 'error',
-          scannerEngine: this.name,
-          engineVersion,
-          signatureVersion,
-          scannedAt,
-          fileSha256: hash.digest('hex'),
-          fileByteSize,
-          details: { error: `ClamAV connection error: ${err.message}` },
-        })
+        if (isDone) return
+        let evaluated = evaluateResponse(responseData)
+        if (evaluated) {
+          finish(evaluated)
+        } else {
+          finish({
+            status: 'error',
+            scannerEngine: this.name,
+            engineVersion,
+            signatureVersion,
+            scannedAt,
+            fileSha256: getSha256(),
+            fileByteSize,
+            details: { error: `ClamAV connection error: ${err.message}` },
+          })
+        }
       })
     })
+  }
+
+  private evaluateClamAvResponse(
+    text: string,
+    ctx: {
+      engineVersion: string
+      signatureVersion: string
+      scannedAt: Date
+      getSha256: () => string
+      getFileByteSize: () => number
+      fileName?: string
+    },
+  ): MalwareScanResult | null {
+    let trimmed = text.replace(/\0/g, '').trim()
+    let lines = trimmed
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+    let extra = ctx.fileName ? { rawResponse: trimmed, fileName: ctx.fileName } : { response: trimmed }
+    for (let line of lines) {
+      let foundMatch = line.match(/^stream:\s*(.+)\s+FOUND$/i)
+      if (foundMatch) {
+        return {
+          status: 'infected',
+          threatName: foundMatch[1]?.trim() || 'Unknown.Malware.Found',
+          scannerEngine: this.name,
+          engineVersion: ctx.engineVersion,
+          signatureVersion: ctx.signatureVersion,
+          scannedAt: ctx.scannedAt,
+          fileSha256: ctx.getSha256(),
+          fileByteSize: ctx.getFileByteSize(),
+          details: extra,
+        }
+      }
+    }
+    for (let line of lines) {
+      if (/ERROR$/i.test(line) || /^stream:.*\bERROR\b/i.test(line)) {
+        return {
+          status: 'error',
+          scannerEngine: this.name,
+          engineVersion: ctx.engineVersion,
+          signatureVersion: ctx.signatureVersion,
+          scannedAt: ctx.scannedAt,
+          fileSha256: ctx.getSha256(),
+          fileByteSize: ctx.getFileByteSize(),
+          details: { error: trimmed, ...(ctx.fileName ? { rawResponse: trimmed, fileName: ctx.fileName } : {}) },
+        }
+      }
+    }
+    if (lines.length > 0 && lines.every((line) => /^stream:\s*OK$/i.test(line))) {
+      return {
+        status: 'clean',
+        scannerEngine: this.name,
+        engineVersion: ctx.engineVersion,
+        signatureVersion: ctx.signatureVersion,
+        scannedAt: ctx.scannedAt,
+        fileSha256: ctx.getSha256(),
+        fileByteSize: ctx.getFileByteSize(),
+        details: extra,
+      }
+    }
+    if (text.includes('\0') || text.includes('\n')) {
+      return {
+        status: 'error',
+        scannerEngine: this.name,
+        engineVersion: ctx.engineVersion,
+        signatureVersion: ctx.signatureVersion,
+        scannedAt: ctx.scannedAt,
+        fileSha256: ctx.getSha256(),
+        fileByteSize: ctx.getFileByteSize(),
+        details: {
+          error: trimmed || 'Unrecognized response format from clamd',
+          ...(ctx.fileName ? { rawResponse: trimmed, fileName: ctx.fileName } : {}),
+        },
+      }
+    }
+    return null
   }
 
   async scanBuffer(buffer: Buffer, fileName: string): Promise<MalwareScanResult> {
@@ -326,69 +396,14 @@ export class ClamAvScannerClient implements MalwareScannerClient {
         resolve(result)
       }
 
-      let evaluateResponse = (text: string): MalwareScanResult | null => {
-        let trimmed = text.replace(/\0/g, '').trim()
-        let lines = trimmed
-          .split(/\r?\n/)
-          .map((line) => line.trim())
-          .filter(Boolean)
-        for (let line of lines) {
-          let foundMatch = line.match(/^stream:\s*(.+)\s+FOUND$/i)
-          if (foundMatch) {
-            let threatName = foundMatch[1]?.trim() || 'Unknown.Malware.Found'
-            return {
-              status: 'infected',
-              threatName,
-              scannerEngine: this.name,
-              engineVersion,
-              signatureVersion,
-              scannedAt,
-              fileSha256: sha256,
-              fileByteSize,
-              details: { response: trimmed },
-            }
-          }
-        }
-        for (let line of lines) {
-          if (/ERROR$/i.test(line) || /^stream:.*\bERROR\b/i.test(line)) {
-            return {
-              status: 'error',
-              scannerEngine: this.name,
-              engineVersion,
-              signatureVersion,
-              scannedAt,
-              fileSha256: sha256,
-              fileByteSize,
-              details: { error: trimmed },
-            }
-          }
-        }
-        if (lines.length > 0 && lines.every((line) => /^stream:\s*OK$/i.test(line))) {
-          return {
-            status: 'clean',
-            scannerEngine: this.name,
-            engineVersion,
-            signatureVersion,
-            scannedAt,
-            fileSha256: sha256,
-            fileByteSize,
-            details: { response: trimmed },
-          }
-        }
-        if (text.includes('\0') || text.includes('\n')) {
-          return {
-            status: 'error',
-            scannerEngine: this.name,
-            engineVersion,
-            signatureVersion,
-            scannedAt,
-            fileSha256: sha256,
-            fileByteSize,
-            details: { error: trimmed || 'Unrecognized response format from clamd' },
-          }
-        }
-        return null
-      }
+      let evaluateResponse = (text: string): MalwareScanResult | null =>
+        this.evaluateClamAvResponse(text, {
+          engineVersion,
+          signatureVersion,
+          scannedAt,
+          getSha256: () => sha256,
+          getFileByteSize: () => fileByteSize,
+        })
 
       try {
         socket = net.createConnection({ host: this.host, port: this.port }, () => {

@@ -260,7 +260,10 @@ declare
   v_id uuid;
 begin
   if p_ship_id is null then
-    return null;
+    raise exception 'schedule_event_ship_required' using errcode = '22023';
+  end if;
+  if nullif(btrim(coalesce(p_event_type, '')), '') is null then
+    raise exception 'schedule_event_type_required' using errcode = '22023';
   end if;
 
   insert into fleet.survey_schedule_event (

@@ -51,7 +51,6 @@ export type ReportStatus =
   | 'approved'
   | 'released'
   | 'superseded'
-  | 'voided'
 
 export interface JobRow {
   id: string
@@ -2069,7 +2068,6 @@ export interface ReportWorkflowTypeRow {
 export interface ReportAmendmentReasonRow {
   code: string
   name: string
-  allows_void: boolean
   is_active: boolean
 }
 

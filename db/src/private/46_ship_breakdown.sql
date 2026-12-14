@@ -4,6 +4,7 @@
 create function private.breakdown_event_append_only()
 returns trigger
 language plpgsql
+set search_path = ''
 as $$
 begin
   raise exception 'breakdown_log_append_only' using errcode = '42501';
@@ -676,10 +677,24 @@ stable
 security definer
 set search_path = ''
 as $$
-  with recursive ancestors as (
+  with recursive seed as (
+    select n.id, n.parent_node_id, n.name, n.ship_id
+      from fleet.ship_breakdown_node n
+     where n.id = p_node_id
+       and (
+         (private.caller_role() like 'int_%' or private.caller_role() in ('postgres', 'mms_owner', 'worker'))
+         or exists (
+           select 1
+             from fleet.ship_party sp
+            where sp.ship_id = n.ship_id
+              and sp.org_id = any (private.my_org_ids())
+              and sp.valid @> now()
+         )
+       )
+  ),
+  ancestors as (
     select id, parent_node_id, name, 0 as step
-      from fleet.ship_breakdown_node
-     where id = p_node_id
+      from seed
     union all
     select p.id, p.parent_node_id, p.name, a.step + 1
       from fleet.ship_breakdown_node p
@@ -735,16 +750,20 @@ begin
      group by sbsi.id, sbsi.interval_months
   loop
     update fleet.ship_breakdown_survey_item
-       set last_credited_date = v_rec.item_credit_date,
+       set last_credited_date = greatest(coalesce(last_credited_date, v_rec.item_credit_date), v_rec.item_credit_date),
            last_credited_job_id = p_job_id,
            next_due_date = case
              when v_rec.interval_months is not null
-               then (v_rec.item_credit_date + make_interval(months => v_rec.interval_months))::date
+               then (greatest(coalesce(last_credited_date, v_rec.item_credit_date), v_rec.item_credit_date) + make_interval(months => v_rec.interval_months))::date
              else next_due_date
            end,
            postponed_to = null
-     where id = v_rec.id;
-    v_count := v_count + 1;
+     where id = v_rec.id
+       and last_credited_job_id is distinct from p_job_id
+       and (last_credited_date is null or v_rec.item_credit_date >= last_credited_date);
+    if found then
+      v_count := v_count + 1;
+    end if;
   end loop;
 
   return v_count;
@@ -764,6 +783,19 @@ declare
   v_advisories jsonb := '[]'::jsonb;
   v_rec record;
 begin
+  if not (
+    (private.caller_role() like 'int_%' or private.caller_role() in ('postgres', 'mms_owner', 'worker'))
+    or exists (
+      select 1
+        from fleet.ship_party sp
+       where sp.ship_id = p_ship_id
+         and sp.org_id = any (private.my_org_ids())
+         and sp.valid @> now()
+    )
+  ) then
+    return '[]'::jsonb;
+  end if;
+
   for v_rec in
     with latest as (
       select distinct on (c.ship_breakdown_node_id)

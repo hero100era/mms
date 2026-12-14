@@ -1012,6 +1012,20 @@ begin
     raise exception 'ship_not_found' using errcode = 'P0002';
   end if;
 
+  if private.active_role() = 'ext_user' then
+    if not exists (
+      select 1
+        from fleet.ship_party sp
+       where sp.ship_id = v_ship.id
+         and sp.org_id = any(private.my_org_ids())
+         and sp.valid @> now()
+    ) then
+      raise exception 'insufficient_privilege' using errcode = '42501';
+    end if;
+  elsif private.active_role() is not null then
+    perform private.assert_ship_in_scope(v_ship.responsible_office_unit_id);
+  end if;
+
   select coalesce(f.is_hssc, false), coalesce(f.amend_expiry_on_advance, false)
     into v_flag_is_hssc, v_flag_amend_expiry
     from core.flag f

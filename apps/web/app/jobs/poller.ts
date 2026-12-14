@@ -1,11 +1,10 @@
-import { isProductionEnv } from '../env.ts'
 import {
   defaultAlerter,
   type AlertSeverity,
   type AlertType,
 } from '../audit_trail/alerter.ts'
 import { alertBreakGlassActivated, sweepExpiredBreakGlass } from './break-glass-alerts.ts'
-import { devMailbox } from './dev-mailbox.ts'
+import { buildAbsoluteUrl, createMailTransport } from './mail-transport.ts'
 import { buildSurveyScopeAttachment, sanitizeSingleLine } from './survey-scope-attachment.ts'
 import { runEntraDeprovisionSync } from './entra-sync.ts'
 import { scanQuarantinedDocumentVersion } from './malware-scanner.ts'
@@ -35,54 +34,60 @@ type OutboxJobHandler = (
 ) => Promise<void>
 
 const outboxJobHandlers: Record<string, OutboxJobHandler> = {
-  invite_email: async (job) => {
-    if (isProductionEnv()) {
-      throw new Error('Production email transport is not configured; refusing to send invite_email to devMailbox')
-    }
+  invite_email: async (job, signal) => {
+    let transport = createMailTransport()
     let email = String(job.payload.email ?? '')
     let token = String(job.payload.token ?? '')
-    devMailbox.send({
-      to: email,
-      subject: 'Invitation to MMS',
-      payload: {
-        ...job.payload,
-        inviteUrl: `/invite/${token}`,
+    let invitePath = `/invite/${token}`
+    let inviteUrl = buildAbsoluteUrl(invitePath)
+    await transport.send(
+      {
+        to: email,
+        subject: 'Invitation to MMS',
+        text: `You have been invited to the Maritime Management System (MMS).\n\nAccept your invitation: ${inviteUrl}`,
+        payload: {
+          ...job.payload,
+          inviteUrl: invitePath,
+        },
       },
-    })
+      signal,
+    )
   },
-  company_membership_notice: async (job) => {
-    if (isProductionEnv()) {
-      throw new Error('Production email transport is not configured; refusing to send company_membership_notice to devMailbox')
-    }
+  company_membership_notice: async (job, signal) => {
+    let transport = createMailTransport()
     let email = String(job.payload.email ?? '')
     let orgName = String(job.payload.org_name ?? 'a company')
-    devMailbox.send({
-      to: email,
-      subject: `MMS company access granted: ${orgName}`,
-      payload: job.payload,
-    })
+    await transport.send(
+      {
+        to: email,
+        subject: `MMS company access granted: ${orgName}`,
+        text: `Your MMS account has been granted access to ${orgName}.`,
+        payload: job.payload,
+      },
+      signal,
+    )
   },
-  password_reset_email: async (job) => {
-    if (isProductionEnv()) {
-      throw new Error('Production email transport is not configured; refusing to send password_reset_email to devMailbox')
-    }
+  password_reset_email: async (job, signal) => {
+    let transport = createMailTransport()
     let email = String(job.payload.email ?? '')
     let token = String(job.payload.token ?? '')
-    devMailbox.send({
-      to: email,
-      subject: 'Reset your MMS password',
-      payload: {
-        ...job.payload,
-        resetUrl: `/reset-password/${token}`,
+    let resetPath = `/reset-password/${token}`
+    let resetUrl = buildAbsoluteUrl(resetPath)
+    await transport.send(
+      {
+        to: email,
+        subject: 'Reset your MMS password',
+        text: `A password reset was requested for your MMS account.\n\nReset your password: ${resetUrl}`,
+        payload: {
+          ...job.payload,
+          resetUrl: resetPath,
+        },
       },
-    })
+      signal,
+    )
   },
-  survey_request_updated_email: async (job) => {
-    if (isProductionEnv()) {
-      throw new Error(
-        'Production email transport is not configured; refusing to send survey_request_updated_email to devMailbox',
-      )
-    }
+  survey_request_updated_email: async (job, signal) => {
+    let transport = createMailTransport()
     let singleRecipient = sanitizeSingleLine(job.payload.recipient).toLowerCase()
     let rawEmails = singleRecipient
       ? [singleRecipient]
@@ -101,19 +106,19 @@ const outboxJobHandlers: Record<string, OutboxJobHandler> = {
     let requestNo = sanitizeSingleLine(job.payload.request_no) || 'Survey Request'
     let subject = `MMS Survey Request Updated: ${requestNo}`
     for (let recipient of recipients) {
-      devMailbox.send({
-        to: recipient,
-        subject,
-        payload: job.payload,
-      })
-    }
-  },
-  survey_request_submitted_email: async (job) => {
-    if (isProductionEnv()) {
-      throw new Error(
-        'Production email transport is not configured; refusing to send survey_request_submitted_email to devMailbox',
+      await transport.send(
+        {
+          to: recipient,
+          subject,
+          text: `Survey request ${requestNo} has been updated in MMS.`,
+          payload: job.payload,
+        },
+        signal,
       )
     }
+  },
+  survey_request_submitted_email: async (job, signal) => {
+    let transport = createMailTransport()
     // Primary path: one outbox job per recipient (isolates delivery retries per address).
     // Fallback: legacy multi-recipient `additional_emails` array for any pre-migration rows.
     let singleRecipient = sanitizeSingleLine(job.payload.recipient).toLowerCase()
@@ -142,26 +147,26 @@ const outboxJobHandlers: Record<string, OutboxJobHandler> = {
     let attachment = buildSurveyScopeAttachment(job.payload)
 
     for (let email of recipients) {
-      devMailbox.send({
-        to: email,
-        subject: `Survey Request ${requestNo} ${statusVerb} — ${targetLabel}`,
-        payload: {
-          ...job.payload,
-          recipient: email,
+      await transport.send(
+        {
+          to: email,
+          subject: `Survey Request ${requestNo} ${statusVerb} — ${targetLabel}`,
+          text: `Survey Request ${requestNo} (${targetLabel}) has been ${statusVerb.toLowerCase()}. See attached scope summary.`,
+          payload: {
+            ...job.payload,
+            recipient: email,
+          },
+          attachments: [attachment],
         },
-        attachments: [attachment],
-      })
+        signal,
+      )
     }
   },
   entra_deprovision_sync: async () => {
     await runEntraDeprovisionSync()
   },
-  qual_expiry_reminder: async (job) => {
-    if (isProductionEnv()) {
-      throw new Error(
-        'Production email transport is not configured; refusing to send qual_expiry_reminder to devMailbox',
-      )
-    }
+  qual_expiry_reminder: async (job, signal) => {
+    let transport = createMailTransport()
     let rawRecipients = Array.isArray(job.payload.recipients) ? job.payload.recipients : []
     let recipients = [
       ...new Set(
@@ -175,11 +180,15 @@ const outboxJobHandlers: Record<string, OutboxJobHandler> = {
     let withinDays = Number(job.payload.within_days ?? 60)
     let subject = `MMS RO Code Qualification & Monitoring Reminder (${totalItems} item${totalItems === 1 ? '' : 's'} within ${withinDays}d)`
     for (let email of recipients) {
-      devMailbox.send({
-        to: email,
-        subject,
-        payload: job.payload,
-      })
+      await transport.send(
+        {
+          to: email,
+          subject,
+          text: `RO Code Qualification & Monitoring Reminder: ${totalItems} item(s) due within ${withinDays} days. Please review in MMS.`,
+          payload: job.payload,
+        },
+        signal,
+      )
     }
   },
   malware_scan: async (job, signal) => {
@@ -344,7 +353,7 @@ export async function pollOnce(options?: PollOptions): Promise<number> {
           let msg = error instanceof Error ? error.message : 'Unknown error'
           if (retryTransient) {
             let isFatal =
-              /(unknown_outbox_kind|malware_scan_fatal_error|Production email transport is not configured)/.test(msg)
+              /(unknown_outbox_kind|malware_scan_fatal_error|Production email transport is not configured|INSTREAM size limit exceeded|clamd response exceeded|ClamAV response exceeded maximum length)/i.test(msg)
             let status = isFatal ? 'dead_letter' : 'retry'
             let errorClass = isFatal ? 'fatal' : 'transient'
             await pool.query('select private.job_complete($1, $2, $3, $4, $5, $6)', [

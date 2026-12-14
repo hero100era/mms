@@ -230,6 +230,7 @@ create table survey.certificate_line (
   version integer not null default 1,
   draft_document_id uuid,
   cert_document_id uuid,
+  posted_report_id uuid,
   created_at timestamptz not null default now(),
   created_by uuid,
   updated_at timestamptz not null default now(),
@@ -276,6 +277,7 @@ create table survey.survey_line (
   advance_reason varchar(255),
   dispensation_i_14_g boolean not null default false,
   onboard_locked_at timestamptz,
+  posted_report_id uuid,
   created_at timestamptz not null default now(),
   created_by uuid,
   updated_at timestamptz not null default now(),
@@ -457,6 +459,7 @@ create table survey.finding_line (
   ship_breakdown_node_id uuid,
   issued_onboard_at timestamptz,
   onboard_locked_at timestamptz,
+  posted_report_id uuid,
   created_at timestamptz not null default now(),
   created_by uuid,
   updated_at timestamptz not null default now(),
@@ -501,6 +504,8 @@ create table survey.job_report (
   countersigned_at timestamptz,
   reviewed_by uuid,
   reviewed_at timestamptz,
+  last_review_decision text,
+  last_review_comments text,
   released_by uuid,
   released_at timestamptz,
   content_hash text,
@@ -517,13 +522,13 @@ create table survey.job_report (
   constraint job_report_job_rev_uk unique (job_id, revision_no),
   constraint job_report_rev_ck check (revision_no >= 1),
   constraint job_report_status_ck check (status in (
-    'draft', 'onboard_approved', 'countersign_pending', 'under_review', 'approved', 'released', 'superseded', 'voided'
+    'draft', 'onboard_approved', 'countersign_pending', 'under_review', 'approved', 'released', 'superseded'
   )),
   constraint job_report_amend_ck check (
     revision_no = 1 or (supersedes_report_id is not null and amendment_reason_code is not null)
   ),
   constraint job_report_released_ck check (
-    (status in ('released', 'superseded')) = (released_at is not null) or status = 'voided'
+    (status in ('released', 'superseded')) = (released_at is not null)
   ),
   constraint job_report_sod_review_ck check (reviewed_by is null or reviewed_by <> prepared_by),
   constraint job_report_sod_release_ck check (released_by is null or released_by <> prepared_by),
@@ -557,6 +562,18 @@ create index job_report_released_by_ix on survey.job_report (released_by);
 create index job_report_doc_ix on survey.job_report (report_document_id);
 create index job_report_draft_doc_ix on survey.job_report (draft_document_id);
 
+alter table survey.certificate_line
+  add constraint certificate_line_posted_report_fk foreign key (posted_report_id) references survey.job_report (id) on delete restrict;
+create index certificate_line_posted_report_ix on survey.certificate_line (posted_report_id);
+
+alter table survey.survey_line
+  add constraint survey_line_posted_report_fk foreign key (posted_report_id) references survey.job_report (id) on delete restrict;
+create index survey_line_posted_report_ix on survey.survey_line (posted_report_id);
+
+alter table survey.finding_line
+  add constraint finding_line_posted_report_fk foreign key (posted_report_id) references survey.job_report (id) on delete restrict;
+create index finding_line_posted_report_ix on survey.finding_line (posted_report_id);
+
 create table survey.job_report_event (
   id uuid not null default uuidv7(),
   job_report_id uuid not null,
@@ -571,7 +588,7 @@ create table survey.job_report_event (
   constraint job_report_event_type_ck check (event_type in (
     'created', 'onboard_approved', 'certificate_superseded', 'submitted', 'countersigned',
     'countersign_returned', 'review_approved', 'revision_requested', 'rejected', 'released',
-    'amendment_opened', 'superseded', 'voided'
+    'amendment_opened', 'superseded'
   )),
   constraint job_report_event_report_fk foreign key (job_report_id) references survey.job_report (id) on delete restrict,
   constraint job_report_event_actor_fk foreign key (actor_id) references iam.app_user (id)
@@ -975,3 +992,63 @@ grant select on survey.billing_milestone to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
+
+-- J-01: Audited, time-bounded, four-eyes manual competence bypasses for specific jobs.
+create table survey.job_competence_bypass (
+  id uuid not null default uuidv7(),
+  job_id uuid not null,
+  user_id uuid not null,
+  assignment_role text not null,
+  missing_cells text[] not null,
+  reason text not null,
+  requested_by uuid not null,
+  approved_by uuid not null,
+  valid_until timestamptz not null,
+  privileged_change_id uuid,
+  revoked_at timestamptz,
+  revoked_by uuid,
+  revoke_reason text,
+  created_at timestamptz not null default now(),
+  created_by uuid,
+  updated_at timestamptz not null default now(),
+  updated_by uuid,
+  row_version int not null default 1,
+  constraint job_competence_bypass_pk primary key (id),
+  constraint job_competence_bypass_job_fk foreign key (job_id) references survey.job (id) on delete restrict,
+  constraint job_competence_bypass_user_fk foreign key (user_id) references iam.app_user (id),
+  constraint job_competence_bypass_requested_by_fk foreign key (requested_by) references iam.app_user (id),
+  constraint job_competence_bypass_approved_by_fk foreign key (approved_by) references iam.app_user (id),
+  constraint job_competence_bypass_revoked_by_fk foreign key (revoked_by) references iam.app_user (id),
+  constraint job_competence_bypass_pc_fk foreign key (privileged_change_id) references iam.privileged_change (id) on delete set null,
+  constraint job_competence_bypass_role_ck check (assignment_role in ('lead', 'reviewer')),
+  constraint job_competence_bypass_cells_ck check (cardinality(missing_cells) > 0),
+  constraint job_competence_bypass_reason_ck check (btrim(reason) <> ''),
+  constraint job_competence_bypass_sod_ck check (
+    approved_by <> requested_by
+    and approved_by <> user_id
+    and requested_by <> user_id
+  )
+);
+
+create index job_competence_bypass_lookup_ix
+  on survey.job_competence_bypass (job_id, user_id, assignment_role)
+  where revoked_at is null;
+
+alter table survey.job_competence_bypass enable row level security;
+
+create policy job_competence_bypass_staff_read on survey.job_competence_bypass
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (private.can_read_job(job_id));
+
+grant select on survey.job_competence_bypass to
+  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
+
+create trigger job_competence_bypass_stamp
+before insert or update on survey.job_competence_bypass
+for each row execute function private.stamp();
+
+create trigger job_competence_bypass_audit_capture
+after insert or update or delete on survey.job_competence_bypass
+for each row execute function private.audit_capture();

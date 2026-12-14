@@ -493,10 +493,43 @@ begin
   -- Enforce prerequisites ('requires') and re-verify compatibility & cardinality on activation
   perform private.validate_ship_notation_addition(v_row.ship_id, v_row.notation_id, v_row.id, true);
 
-  select cn.notation_code
+  select cn.notation_code, cn.requires_design_review, cn.requires_assignment_survey
     into v_not
     from core.class_notation cn
    where cn.id = v_row.notation_id;
+
+  -- N-06: Enforce notation assignment survey, design review, and prerequisite survey gates
+  if coalesce(v_not.requires_assignment_survey, false) is true
+     and coalesce(p_job_id, v_row.job_id) is null then
+    raise exception 'assignment_survey_job_required' using errcode = '22023';
+  end if;
+  if coalesce(v_not.requires_design_review, false) is true
+     and coalesce(nullif(btrim(coalesce(p_approval_reference, '')), ''), v_row.approval_reference) is null then
+    raise exception 'design_review_reference_required' using errcode = '22023';
+  end if;
+  if exists (
+    select 1
+      from core.class_notation_survey_requirement sr
+     where sr.notation_id = v_row.notation_id
+       and sr.is_prerequisite_for_assignment is true
+       and sr.is_active is true
+       and not exists (
+         select 1
+           from fleet.survey_audit sa
+          where sa.ship_id = v_row.ship_id
+            and sa.survey_catalog_id = sr.survey_catalog_id
+            and sa.last_held_date is not null
+       )
+       and not exists (
+         select 1
+           from survey.survey_line sl
+          where sl.job_id = coalesce(p_job_id, v_row.job_id)
+            and sl.survey_catalog_id = sr.survey_catalog_id
+            and sl.execution_status = 'completed'
+       )
+  ) then
+    raise exception 'prerequisite_assignment_survey_incomplete' using errcode = '22023';
+  end if;
 
   update fleet.ship_class_notation
      set status = 'active',
@@ -1083,8 +1116,7 @@ begin
    where cn.id = v_row.notation_id;
 
   update fleet.ship_class_notation
-     set parameter_values = v_norm,
-         effective_date = v_eff
+     set parameter_values = v_norm
    where id = v_row.id;
 
   insert into fleet.ship_class_notation_event (
@@ -1330,8 +1362,19 @@ declare
   v_grp record;
   v_chunk text;
 begin
-  if not exists (select 1 from api.ships s where s.id = p_ship_id) then
+  if not exists (select 1 from fleet.ship s where s.id = p_ship_id) then
     raise exception 'ship_not_found' using errcode = 'P0002';
+  end if;
+  if private.active_role() = 'ext_user' then
+    if not exists (
+      select 1
+        from fleet.ship_party sp
+       where sp.ship_id = p_ship_id
+         and sp.org_id = any(private.my_org_ids())
+         and sp.valid @> now()
+    ) then
+      raise exception 'insufficient_privilege' using errcode = '42501';
+    end if;
   end if;
 
   v_current := private.compose_ship_class_string(p_ship_id);

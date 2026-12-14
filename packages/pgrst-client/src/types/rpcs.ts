@@ -694,17 +694,6 @@ export interface ApiRpcs {
     }
     result: string
   }
-  document_version_record_scan: {
-    args: {
-      p_version_id: string
-      p_status: string
-      p_scanner_engine: string
-      p_threat_name?: string | null
-      p_promoted_path?: string | null
-      p_detail?: Record<string, unknown>
-    }
-    result: void
-  }
   document_version_promote: {
     args: {
       p_version_id: string
@@ -2071,10 +2060,6 @@ export interface ApiRpcs {
   }
   job_report_open_amendment: {
     args: { p_job_id: string; p_reason_code: string; p_reason_text?: string | null }
-    result: string
-  }
-  job_report_void: {
-    args: { p_job_report_id: string; p_expected_row_version: number; p_reason_code: string; p_reason_text?: string | null }
     result: string
   }
   checklist_template_detail: {

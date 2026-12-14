@@ -14,6 +14,10 @@ create table party.organization (
   website text,
   registration_no text,
   tax_id text,
+  portal_visible_party_roles text[] not null default array[
+    'registered_owner', 'bareboat_charterer', 'doc_company', 'ism_manager',
+    'isps_operator', 'commercial_operator', 'builder', 'agent', 'mlc_owner'
+  ]::text[],
   created_at timestamptz not null default now(),
   created_by uuid,
   updated_at timestamptz not null default now(),
@@ -30,6 +34,12 @@ create table party.organization (
   ),
   constraint organization_billing_email_lower_ck check (
     billing_email is null or billing_email = lower(billing_email)
+  ),
+  constraint organization_portal_visible_party_roles_ck check (
+    portal_visible_party_roles <@ array[
+      'registered_owner', 'bareboat_charterer', 'doc_company', 'ism_manager',
+      'isps_operator', 'commercial_operator', 'builder', 'agent', 'mlc_owner'
+    ]::text[]
   )
 );
 create index organization_responsible_office_ix on party.organization (responsible_office_unit_id);

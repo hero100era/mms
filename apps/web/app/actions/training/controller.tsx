@@ -7,7 +7,7 @@ import { routes } from '../../routes.ts'
 import { forbiddenResponse, getPgrst, notFoundResponse, render, requireRole } from '../context.ts'
 import { actionStatusFor, mutationProtocolResponse, safeActionError } from '../errors.ts'
 import { parseUuidOrNull } from '../utils.ts'
-import { ensureText, optionalText, validateReason, validateUuid, ValidationError } from '../validation.ts'
+import { ensureText, optionalText, validateEnum, validateReason, validateUuid, ValidationError } from '../validation.ts'
 import { TrainingPage } from './pages/index.tsx'
 import { CompetencyDossierPage } from './pages/dossier.tsx'
 import { TrainingPlanNewPage } from './pages/plan-new.tsx'
@@ -867,7 +867,8 @@ export default createController(routes.training, {
         let validUntil = optionalText(form, 'valid_until')
         let durationHours = parseOptionalNumber(optionalText(form, 'duration_hours'), 'duration_hours') ?? 0
         let examScore = parseOptionalNumber(optionalText(form, 'exam_score'), 'exam_score')
-        let passed = optionalText(form, 'passed') !== 'false'
+        let rawPassed = optionalText(form, 'passed')
+        let passed = rawPassed === null ? true : validateEnum(rawPassed, ['true', 'false'] as const, 'passed') === 'true'
         let certificateRef = optionalText(form, 'certificate_ref')
         let notes = optionalText(form, 'notes')
 
@@ -1275,9 +1276,17 @@ export default createController(routes.training, {
       try {
         let enrollmentId = validateUuid(optionalText(form, 'enrollment_id') ?? '', 'enrollment_id')
         let examDate = optionalText(form, 'exam_date') ?? new Date().toISOString().slice(0, 10)
-        let examScore = parseOptionalNumber(optionalText(form, 'exam_score'), 'exam_score') ?? 0
-        let examMethod = (optionalText(form, 'exam_method') ?? 'written') as 'written' | 'oral' | 'online' | 'combined'
-        let passed = optionalText(form, 'passed') !== 'false'
+        let examScore = parseOptionalNumber(optionalText(form, 'exam_score'), 'exam_score')
+        if (examScore === null) {
+          throw new ValidationError({ exam_score: 'exam_score is required' })
+        }
+        let examMethod = validateEnum(
+          optionalText(form, 'exam_method') ?? 'written',
+          ['written', 'oral', 'online', 'combined'] as const,
+          'exam_method',
+        )
+        let rawPassed = optionalText(form, 'passed')
+        let passed = rawPassed === null ? true : validateEnum(rawPassed, ['true', 'false'] as const, 'passed') === 'true'
         let remarks = optionalText(form, 'remarks')
         let shortTermEvalNotes = optionalText(form, 'short_term_eval_notes')
 

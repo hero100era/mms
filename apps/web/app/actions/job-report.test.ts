@@ -105,10 +105,10 @@ describe('ADR-0039 Survey Job Reporting Workflow, Workbench, Admin & Client Port
         c.release()
       }
     }
-    await adminPool.query(`delete from survey.job_report where job_id in (select id from survey.job where ship_id = $1)`, [shipId])
     await adminPool.query(`delete from survey.finding_line where job_id in (select id from survey.job where ship_id = $1)`, [shipId])
     await adminPool.query(`delete from survey.certificate_line where job_id in (select id from survey.job where ship_id = $1)`, [shipId])
     await adminPool.query(`delete from survey.survey_line where job_id in (select id from survey.job where ship_id = $1)`, [shipId])
+    await adminPool.query(`delete from survey.job_report where job_id in (select id from survey.job where ship_id = $1)`, [shipId])
     await adminPool.query(`delete from survey.attendance_record where job_id in (select id from survey.job where ship_id = $1)`, [shipId])
     await adminPool.query(`delete from survey.job where ship_id = $1`, [shipId])
     await adminPool.query(`delete from fleet.survey_audit where ship_id = $1`, [shipId])
@@ -208,10 +208,10 @@ describe('ADR-0039 Survey Job Reporting Workflow, Workbench, Admin & Client Port
     }
     await adminPool.query(`delete from survey.checklist_entry where job_id in (select id from survey.job where ship_id = $1)`, [shipId]).catch(() => {})
     await adminPool.query(`delete from survey.job_checklist where job_id in (select id from survey.job where ship_id = $1)`, [shipId]).catch(() => {})
-    await adminPool.query(`delete from survey.job_report where job_id in (select id from survey.job where ship_id = $1)`, [shipId]).catch(() => {})
     await adminPool.query(`delete from survey.finding_line where job_id in (select id from survey.job where ship_id = $1)`, [shipId]).catch(() => {})
     await adminPool.query(`delete from survey.certificate_line where job_id in (select id from survey.job where ship_id = $1)`, [shipId]).catch(() => {})
     await adminPool.query(`delete from survey.survey_line where job_id in (select id from survey.job where ship_id = $1)`, [shipId]).catch(() => {})
+    await adminPool.query(`delete from survey.job_report where job_id in (select id from survey.job where ship_id = $1)`, [shipId]).catch(() => {})
     await adminPool.query(`delete from survey.attendance_record where job_id in (select id from survey.job where ship_id = $1)`, [shipId]).catch(() => {})
     await adminPool.query(`delete from survey.job where ship_id = $1`, [shipId]).catch(() => {})
     await adminPool.query(`delete from fleet.survey_audit where ship_id = $1`, [shipId]).catch(() => {})
@@ -558,9 +558,22 @@ describe('ADR-0039 Survey Job Reporting Workflow, Workbench, Admin & Client Port
     )
     assert.equal(privFindRes.status, 302)
 
+    let clCertInsert = await adminPool.query<{ id: string }>(
+      `insert into fleet.certificate (
+         certificate_no, version, ship_id, org_id, status, issuing_society_code,
+         cert_code, validity_type, category, internal_category, description, issue_date, expiry_date, is_active, created_by, updated_by
+       ) values (
+         900001, 1, $1, $2, 'V', 'MMS',
+         'CL', 'F', 'IC', 'CL', 'Class Certificate', '2025-12-10', '2030-12-10', true, $3, $3
+       ) returning id`,
+      [shipId, orgId, jrLeadId],
+    )
+    let clCertId = clCertInsert.rows[0]!.id
+
     let certRes = await router.fetch(
       postForm(routes.jobReports.certificateUpsert.href({ reportId }), jrLeadSession, {
         action_code: 'EN',
+        ref_certificate_id: clCertId,
         cert_code: 'CL',
         validity_type: 'F',
         category: 'IC',

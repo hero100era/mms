@@ -173,7 +173,7 @@ select
   e.reason_code,
   r.label as reason_label,
   e.public_summary,
-  case when current_user like 'int_%' then e.internal_note else null end as internal_note,
+  case when (private.caller_role() like 'int_%') then e.internal_note else null end as internal_note,
   e.reference_no,
   e.job_id,
   e.old_values,
@@ -1183,6 +1183,7 @@ declare
   v_tpl record;
 begin
   perform private.assert_authority('fleet.ship.breakdown.instantiate');
+  perform private.assert_ship_in_scope((select responsible_office_unit_id from fleet.ship where id = p_ship_id));
 
   v_bd_id := private.instantiate_breakdown(p_ship_id, p_template_id, p_quantities, p_excluded_template_node_ids);
 
@@ -1223,6 +1224,7 @@ declare
   v_src_name text;
 begin
   perform private.assert_authority('fleet.ship.breakdown.instantiate');
+  perform private.assert_ship_in_scope((select responsible_office_unit_id from fleet.ship where id = p_target_ship_id));
 
   v_bd_id := private.clone_ship_breakdown(p_target_ship_id, p_source_ship_id);
 
@@ -1287,6 +1289,7 @@ begin
   if not found then
     raise exception 'ship_breakdown_not_found' using errcode = 'P0002';
   end if;
+  perform private.assert_ship_in_scope((select responsible_office_unit_id from fleet.ship where id = p_ship_id));
 
   insert into fleet.ship_breakdown_node (
     ship_breakdown_id, ship_id, parent_node_id, node_kind, space_type, equipment_type,
@@ -1356,6 +1359,7 @@ begin
   if not found then
     raise exception 'breakdown_node_not_found' using errcode = 'P0002';
   end if;
+  perform private.assert_ship_in_scope((select responsible_office_unit_id from fleet.ship where id = v_node.ship_id));
   if v_node.status <> 'active' then
     raise exception 'breakdown_node_not_active' using errcode = '22023';
   end if;
@@ -1425,6 +1429,7 @@ begin
   if not found then
     raise exception 'breakdown_node_not_found' using errcode = 'P0002';
   end if;
+  perform private.assert_ship_in_scope((select responsible_office_unit_id from fleet.ship where id = v_node.ship_id));
   if v_node.status <> 'active' then
     raise exception 'breakdown_node_not_active' using errcode = '22023';
   end if;
@@ -1495,6 +1500,7 @@ begin
   if not found then
     raise exception 'breakdown_node_not_found' using errcode = 'P0002';
   end if;
+  perform private.assert_ship_in_scope((select responsible_office_unit_id from fleet.ship where id = v_node.ship_id));
   if v_node.status <> 'active' then
     raise exception 'breakdown_node_not_active' using errcode = '22023';
   end if;
@@ -1603,6 +1609,7 @@ begin
   if not found then
     raise exception 'breakdown_node_not_found' using errcode = 'P0002';
   end if;
+  perform private.assert_ship_in_scope((select responsible_office_unit_id from fleet.ship where id = v_node.ship_id));
   if v_node.status <> 'active' then
     raise exception 'breakdown_node_already_removed' using errcode = '22023';
   end if;
@@ -1698,6 +1705,7 @@ begin
   if not found then
     raise exception 'breakdown_node_not_found' using errcode = 'P0002';
   end if;
+  perform private.assert_ship_in_scope((select responsible_office_unit_id from fleet.ship where id = v_old.ship_id));
   if v_old.status <> 'active' then
     raise exception 'breakdown_node_not_active' using errcode = '22023';
   end if;
@@ -1817,6 +1825,7 @@ begin
   if not found then
     raise exception 'ship_breakdown_not_found' using errcode = 'P0002';
   end if;
+  perform private.assert_ship_in_scope((select responsible_office_unit_id from fleet.ship where id = p_ship_id));
 
   if not exists (
     select 1 from core.breakdown_template
@@ -1939,6 +1948,7 @@ begin
   if not found then
     raise exception 'breakdown_node_not_found' using errcode = 'P0002';
   end if;
+  perform private.assert_ship_in_scope((select responsible_office_unit_id from fleet.ship where id = v_node.ship_id));
   if v_node.status <> 'active' then
     raise exception 'breakdown_node_not_active' using errcode = '22023';
   end if;

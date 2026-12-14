@@ -146,7 +146,14 @@ begin
        and jp.is_monitor is false
   ) into v_is_participant;
 
-  if v_uid <> coalesce(v_job.lead_user_id, '00000000-0000-0000-0000-000000000000'::uuid)
+  if v_uid is null then
+    raise exception 'insufficient_privilege: authenticated user required' using errcode = '42501';
+  end if;
+  if not private.can_read_job(p_job_id) then
+    raise exception 'out_of_scope' using errcode = '42501';
+  end if;
+
+  if v_uid is distinct from v_job.lead_user_id
      and not v_is_participant
      and v_role not in ('int_manager') then
     raise exception 'insufficient_privilege: only lead, participant, or manager may edit draft report' using errcode = '42501';
@@ -201,7 +208,14 @@ begin
        and jp.is_monitor is false
   ) into v_is_participant;
 
-  if v_uid <> coalesce(v_job.lead_user_id, '00000000-0000-0000-0000-000000000000'::uuid)
+  if v_uid is null then
+    raise exception 'insufficient_privilege: authenticated user required' using errcode = '42501';
+  end if;
+  if not private.can_read_job(p_job_id) then
+    raise exception 'out_of_scope' using errcode = '42501';
+  end if;
+
+  if v_uid is distinct from v_job.lead_user_id
      and not v_is_participant
      and v_role not in ('int_manager') then
     raise exception 'insufficient_privilege: only lead, participant, or manager may edit report' using errcode = '42501';
@@ -254,7 +268,14 @@ begin
        and jp.is_monitor is false
   ) into v_is_participant;
 
-  if v_uid <> coalesce(v_job.lead_user_id, '00000000-0000-0000-0000-000000000000'::uuid)
+  if v_uid is null then
+    raise exception 'insufficient_privilege: authenticated user required' using errcode = '42501';
+  end if;
+  if not private.can_read_job(p_job_id) then
+    raise exception 'out_of_scope' using errcode = '42501';
+  end if;
+
+  if v_uid is distinct from v_job.lead_user_id
      and not v_is_participant then
     raise exception 'insufficient_privilege: only attending lead or non-monitor participant may record checklist results'
       using errcode = '42501';
@@ -318,7 +339,14 @@ begin
        and jp.is_monitor is false
   ) into v_is_participant;
 
-  if v_uid <> coalesce(v_job.lead_user_id, '00000000-0000-0000-0000-000000000000'::uuid)
+  if v_uid is null then
+    raise exception 'insufficient_privilege: authenticated user required' using errcode = '42501';
+  end if;
+  if not private.can_read_job(p_job_id) then
+    raise exception 'out_of_scope' using errcode = '42501';
+  end if;
+
+  if v_uid is distinct from v_job.lead_user_id
      and not v_is_participant
      and v_role not in ('int_manager', 'int_coordinator') then
     raise exception 'insufficient_privilege: only lead, participant, coordinator, or manager may edit job survey scope' using errcode = '42501';
@@ -816,12 +844,11 @@ begin
     if not exists (
       select 1
         from core.document d
-        join core.document_version dv on dv.document_id = d.id
        where d.entity_type in ('survey_job', 'job_report')
          and d.entity_id in (v_job.id, v_report.id)
          and d.doc_type = v_req.doc_type
          and d.status = 'active'
-         and dv.scan_status = 'clean'
+         and private.document_latest_version_clean(d.id)
     ) then
       v_issues := v_issues || jsonb_build_array(jsonb_build_object(
         'code', 'required_document_missing',
@@ -1243,6 +1270,8 @@ declare
   v_posted_certs int := 0;
   v_snapshot jsonb;
   v_prev_report_id uuid;
+  v_old_cert fleet.certificate;
+  v_target_cert_id uuid;
 begin
   select * into v_report from survey.job_report where id = p_job_report_id for update;
   if not found then
@@ -1273,6 +1302,7 @@ begin
       from survey.survey_line sl
      where sl.job_id = v_job.id
        and sl.survey_audit_id is not null
+       and sl.posted_report_id is null
      order by sl.survey_audit_id
   loop
     select * into v_sa from fleet.survey_audit where id = v_sl.survey_audit_id for update;
@@ -1335,7 +1365,11 @@ begin
         );
       end if;
 
-      if v_obligation_kind in ('renewal', 'audit_renewal') and v_cycle.id is not null then
+      if v_obligation_kind in ('renewal', 'audit_renewal') then
+        if v_cycle.id is null then
+          raise exception 'renewal_cycle_required: renewal survey requires an active survey cycle'
+            using errcode = '22023';
+        end if;
         -- SOLAS I/14(b): explicit threshold against cycle_expiry_date - 3 months
         v_completed_advance := v_line_done_date < (v_cycle.cycle_expiry_date - interval '3 months')::date;
         if v_completed_advance then
@@ -1409,10 +1443,48 @@ begin
              and certificate_id = v_sa.certificate_id
              and is_active is true;
 
-          update fleet.certificate
-             set expiry_date = v_new_expiry,
-                 updated_by = private.uid()
-           where id = v_sa.certificate_id;
+          select * into v_old_cert from fleet.certificate where id = v_sa.certificate_id for update;
+          if found then
+            update fleet.certificate
+               set is_active = false,
+                   updated_by = private.uid()
+             where id = v_old_cert.id;
+
+            insert into fleet.certificate (
+              certificate_no, version, ship_id, org_id, certificate_template_code,
+              status, remarks, issuing_society_code, cert_code, validity_type,
+              category, internal_category, description, issue_date, expiry_date,
+              extended_date, mlc_declaration_date, mlc_declaration_place, doc_administration,
+              cert_document_id, draft_document_id, class_notation_text, notation_reissue_required,
+              is_active, created_by, updated_by
+            ) values (
+              v_old_cert.certificate_no, v_old_cert.version + 1, v_old_cert.ship_id, v_old_cert.org_id,
+              v_old_cert.certificate_template_code, 'V', v_old_cert.remarks, v_old_cert.issuing_society_code,
+              v_old_cert.cert_code, v_old_cert.validity_type, v_old_cert.category, v_old_cert.internal_category,
+              v_old_cert.description, v_line_done_date, v_new_expiry,
+              null, v_old_cert.mlc_declaration_date, v_old_cert.mlc_declaration_place, v_old_cert.doc_administration,
+              null, null,
+              case when v_old_cert.cert_code = 'CL' and v_old_cert.ship_id is not null then private.compose_ship_class_string(v_old_cert.ship_id) else v_old_cert.class_notation_text end,
+              false, true, private.uid(), private.uid()
+            ) returning id into v_new_cert_id;
+
+            update fleet.certificate
+               set superseded_by_id = v_new_cert_id,
+                   updated_by = private.uid()
+             where id = v_old_cert.id;
+
+            update fleet.survey_cycle
+               set certificate_id = v_new_cert_id,
+                   updated_by = private.uid()
+             where id = v_new_cycle_id;
+
+            update fleet.survey_audit
+               set certificate_id = v_new_cert_id,
+                   updated_by = private.uid()
+             where survey_cycle_id = v_new_cycle_id
+               and certificate_id = v_old_cert.id
+               and is_active is true;
+          end if;
 
           perform private.record_survey_schedule_event(
             v_job.ship_id, 'harmonisation_broken', v_new_cycle_id, v_sl.survey_audit_id, v_legal_basis,
@@ -1467,16 +1539,52 @@ begin
            where survey_cycle_id = v_cycle.id
              and is_active is true;
 
-          if v_cycle.certificate_id is not null then
-            update fleet.certificate
-               set expiry_date = v_new_expiry,
-                   updated_by = private.uid()
-             where id = v_cycle.certificate_id;
-          elsif v_sa.certificate_id is not null then
-            update fleet.certificate
-               set expiry_date = v_new_expiry,
-                   updated_by = private.uid()
-             where id = v_sa.certificate_id;
+          v_target_cert_id := coalesce(v_cycle.certificate_id, v_sa.certificate_id);
+          if v_target_cert_id is not null then
+            select * into v_old_cert from fleet.certificate where id = v_target_cert_id for update;
+            if found then
+              update fleet.certificate
+                 set is_active = false,
+                     updated_by = private.uid()
+               where id = v_old_cert.id;
+
+              insert into fleet.certificate (
+                certificate_no, version, ship_id, org_id, certificate_template_code,
+                status, remarks, issuing_society_code, cert_code, validity_type,
+                category, internal_category, description, issue_date, expiry_date,
+                extended_date, mlc_declaration_date, mlc_declaration_place, doc_administration,
+                cert_document_id, draft_document_id, class_notation_text, notation_reissue_required,
+                is_active, created_by, updated_by
+              ) values (
+                v_old_cert.certificate_no, v_old_cert.version + 1, v_old_cert.ship_id, v_old_cert.org_id,
+                v_old_cert.certificate_template_code, 'V', v_old_cert.remarks, v_old_cert.issuing_society_code,
+                v_old_cert.cert_code, v_old_cert.validity_type, v_old_cert.category, v_old_cert.internal_category,
+                v_old_cert.description, v_line_done_date, v_new_expiry,
+                null, v_old_cert.mlc_declaration_date, v_old_cert.mlc_declaration_place, v_old_cert.doc_administration,
+                null, null,
+                case when v_old_cert.cert_code = 'CL' and v_old_cert.ship_id is not null then private.compose_ship_class_string(v_old_cert.ship_id) else v_old_cert.class_notation_text end,
+                false, true, private.uid(), private.uid()
+              ) returning id into v_new_cert_id;
+
+              update fleet.certificate
+                 set superseded_by_id = v_new_cert_id,
+                     updated_by = private.uid()
+               where id = v_old_cert.id;
+
+              if v_cycle.certificate_id = v_old_cert.id then
+                update fleet.survey_cycle
+                   set certificate_id = v_new_cert_id,
+                       updated_by = private.uid()
+                 where id = v_new_cycle_id;
+              end if;
+
+              update fleet.survey_audit
+                 set certificate_id = v_new_cert_id,
+                     updated_by = private.uid()
+               where survey_cycle_id = v_new_cycle_id
+                 and certificate_id = v_old_cert.id
+                 and is_active is true;
+            end if;
           end if;
 
           v_cycle_id := v_new_cycle_id;
@@ -1726,6 +1834,14 @@ begin
         jsonb_build_object('job_id', v_job.id, 'job_report_id', p_job_report_id, 'extension_until', v_sa.extension_until, 'extension_basis', v_sa.extension_basis)
       );
     end if;
+
+    if (v_sl.execution_status = 'completed' and v_sl.credit_periodical is true)
+       or v_sl.execution_status in ('partial', 'postponed') then
+      update survey.survey_line
+         set posted_report_id = p_job_report_id,
+             updated_by = private.uid()
+       where id = v_sl.id;
+    end if;
   end loop;
 
   -- 2. Finding lines -> fleet.finding_comment
@@ -1733,6 +1849,7 @@ begin
     select fl.*
       from survey.finding_line fl
      where fl.job_id = v_job.id
+       and fl.posted_report_id is null
      order by fl.created_at, fl.id
   loop
     if v_fl.finding_comment_id is null then
@@ -1753,6 +1870,7 @@ begin
 
       update survey.finding_line
          set finding_comment_id = v_new_fc_id,
+             posted_report_id = p_job_report_id,
              updated_by = private.uid()
        where id = v_fl.id;
 
@@ -1768,6 +1886,10 @@ begin
         format('Closed by released report rev %s', v_report.revision_no),
         v_fl.flag_concurrence_doc_id
       );
+      update survey.finding_line
+         set posted_report_id = p_job_report_id,
+             updated_by = private.uid()
+       where id = v_fl.id;
       v_posted_findings := v_posted_findings + 1;
     else
       update fleet.finding_comment
@@ -1787,6 +1909,10 @@ begin
         format('Updated by released report rev %s', v_report.revision_no),
         jsonb_build_object('job_id', v_job.id, 'job_report_id', p_job_report_id, 'finding_line_id', v_fl.id)
       );
+      update survey.finding_line
+         set posted_report_id = p_job_report_id,
+             updated_by = private.uid()
+       where id = v_fl.id;
     end if;
   end loop;
 
@@ -1796,6 +1922,7 @@ begin
       from survey.certificate_line cl
      where cl.job_id = v_job.id
        and cl.line_status = 'active'
+       and cl.posted_report_id is null
      order by cl.created_at, cl.id
   loop
     if v_cl.action_code in ('I', 'RI') and v_cl.ref_certificate_id is null then
@@ -1816,6 +1943,7 @@ begin
 
       update survey.certificate_line
          set ref_certificate_id = v_new_cert_id,
+             posted_report_id = p_job_report_id,
              updated_by = private.uid()
        where id = v_cl.id;
 
@@ -1845,13 +1973,14 @@ begin
                updated_by = private.uid()
          where id = v_cl.ref_certificate_id;
       else
-        update fleet.certificate
-           set expiry_date = coalesce(v_cl.expiry_date, expiry_date),
-               extended_date = coalesce(v_cl.extended_date, extended_date),
-               description = coalesce(v_cl.description, description),
-               updated_by = private.uid()
-         where id = v_cl.ref_certificate_id;
+        raise exception 'invalid_certificate_action: action % cannot mutate an existing certificate', v_cl.action_code
+          using errcode = '22023';
       end if;
+
+      update survey.certificate_line
+         set posted_report_id = p_job_report_id,
+             updated_by = private.uid()
+       where id = v_cl.id;
 
       v_posted_certs := v_posted_certs + 1;
       perform private.emit_event(
@@ -1859,6 +1988,9 @@ begin
         format('Action %s applied by released report rev %s', v_cl.action_code, v_report.revision_no),
         jsonb_build_object('job_id', v_job.id, 'job_report_id', p_job_report_id, 'action_code', v_cl.action_code)
       );
+    elsif v_cl.action_code not in ('I', 'RI') then
+      raise exception 'invalid_certificate_action: action % requires ref_certificate_id', v_cl.action_code
+        using errcode = '22023';
     end if;
   end loop;
 
@@ -1924,6 +2056,131 @@ revoke all on function private.report_completeness_issues(uuid) from public;
 revoke all on function private.assert_report_complete(uuid) from public;
 revoke all on function private.finding_comment_apply_close(uuid, uuid, text, uuid) from public;
 revoke all on function private.post_released_report(uuid) from public;
+
+-- R-16: Centralized Separation of Duties enforcement for all report release paths.
+create function private.assert_release_sod(
+  p_job_id uuid,
+  p_lead_user_id uuid,
+  p_reviewer_user_id uuid,
+  p_prepared_by uuid,
+  p_countersigned_by uuid
+)
+returns void
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := private.uid();
+begin
+  if v_uid is null then
+    raise exception 'unauthenticated_caller' using errcode = '42501';
+  end if;
+  if v_uid = p_lead_user_id or v_uid = p_prepared_by then
+    raise exception 'four_eyes_violation' using errcode = '42501';
+  end if;
+  if p_countersigned_by is not null and v_uid = p_countersigned_by then
+    raise exception 'four_eyes_violation' using errcode = '42501';
+  end if;
+  if exists (
+    select 1 from survey.job_participant jp
+     where jp.job_id = p_job_id and jp.user_id = v_uid
+  ) then
+    raise exception 'reviewer_cannot_be_participant' using errcode = '42501';
+  end if;
+  if p_reviewer_user_id is not null and v_uid <> p_reviewer_user_id then
+    raise exception 'only_designated_reviewer_may_release' using errcode = '42501';
+  end if;
+end;
+$$;
+revoke all on function private.assert_release_sod(uuid, uuid, uuid, uuid, uuid) from public;
+
+-- R-17: Centralized after-approval checklist completeness check shared by all release paths.
+create function private.after_approval_checklist_issues(p_job_id uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_issues jsonb := '[]'::jsonb;
+  v_cnt int := 0;
+begin
+  select count(*)::int into v_cnt
+    from survey.checklist_entry ce
+    join survey.survey_line sl on sl.id = ce.survey_line_id
+    left join core.checklist_result cr on cr.code = ce.result
+   where ce.job_id = p_job_id
+     and ce.is_applicable is true
+     and ce.is_mandatory is true
+     and ce.completion_stage = 'after_approval'
+     and coalesce(sl.execution_status::text, 'completed') <> 'partial'
+     and (ce.result is null or cr.outcome = 'not_examined');
+  if v_cnt > 0 then
+    v_issues := v_issues || jsonb_build_array(jsonb_build_object(
+      'code', 'after_approval_checklist_unexamined',
+      'count', v_cnt,
+      'message', format('%s mandatory after-approval checklist item(s) are not yet examined.', v_cnt)
+    ));
+  end if;
+
+  select count(*)::int into v_cnt
+    from survey.checklist_entry ce
+    join core.checklist_result cr on cr.code = ce.result
+   where ce.job_id = p_job_id
+     and ce.is_applicable is true
+     and ce.completion_stage = 'after_approval'
+     and cr.requires_remark is true
+     and nullif(btrim(coalesce(ce.remark, '')), '') is null
+     and nullif(btrim(coalesce(ce.not_applicable_reason, '')), '') is null;
+  if v_cnt > 0 then
+    v_issues := v_issues || jsonb_build_array(jsonb_build_object(
+      'code', 'after_approval_checklist_remark_required',
+      'count', v_cnt,
+      'message', format('%s after-approval checklist item(s) require a remark or N/A justification.', v_cnt)
+    ));
+  end if;
+
+  select count(*)::int into v_cnt
+    from survey.checklist_entry ce
+    join core.checklist_result cr on cr.code = ce.result
+   where ce.job_id = p_job_id
+     and ce.is_applicable is true
+     and ce.completion_stage = 'after_approval'
+     and cr.requires_finding is true
+     and ce.finding_line_id is null;
+  if v_cnt > 0 then
+    v_issues := v_issues || jsonb_build_array(jsonb_build_object(
+      'code', 'after_approval_checklist_finding_required',
+      'count', v_cnt,
+      'message', format('%s deficient after-approval checklist item(s) require a linked finding.', v_cnt)
+    ));
+  end if;
+
+  select count(*)::int into v_cnt
+    from survey.checklist_entry_particular cep
+    join survey.checklist_entry ce on ce.id = cep.checklist_entry_id
+    join core.checklist_result cr on cr.code = ce.result
+   where ce.job_id = p_job_id
+     and ce.is_applicable is true
+     and ce.completion_stage = 'after_approval'
+     and cr.outcome not in ('not_examined', 'not_applicable')
+     and cep.is_required is true
+     and nullif(btrim(coalesce(cep.attr_result, '')), '') is null;
+  if v_cnt > 0 then
+    v_issues := v_issues || jsonb_build_array(jsonb_build_object(
+      'code', 'after_approval_checklist_particular_required',
+      'count', v_cnt,
+      'message', format('%s required after-approval checklist measurement/particular field(s) are empty.', v_cnt)
+    ));
+  end if;
+
+  return v_issues;
+end;
+$$;
+revoke all on function private.after_approval_checklist_issues(uuid) from public;
 
 
 -- ============================================================================

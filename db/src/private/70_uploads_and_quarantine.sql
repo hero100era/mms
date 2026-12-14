@@ -20,8 +20,8 @@ declare
   v_job survey.job;
   v_unit_id uuid;
 begin
-  if not private.is_worker_or_admin() then
-    raise exception 'worker_or_admin_role_required' using errcode = '42501';
+  if not private.is_worker() then
+    raise exception 'worker_role_required' using errcode = '42501';
   end if;
 
   if p_status not in ('clean', 'infected', 'error') then
@@ -427,7 +427,7 @@ revoke all on function private.record_malware_scan_run(text, bytea, bigint, text
 -- H-05 / ADR-0023 §8: only the scan worker records a verdict via `document_version_record_scan`.
 -- Promoting an already-clean version out of quarantine (`api.document_version_promote`)
 -- requires `scan_status = 'clean'` and `scanned_at is not null`.
-grant execute on function private.document_version_record_scan(uuid, text, text, text, text, jsonb, int) to worker, int_sysadmin;
+grant execute on function private.document_version_record_scan(uuid, text, text, text, text, jsonb, int) to worker;
 grant execute on function private.claim_quarantine_scan(uuid) to worker, int_sysadmin;
 grant execute on function private.renew_quarantine_scan_lease(uuid, integer) to worker, int_sysadmin;
 grant execute on function private.release_quarantine_scan_claim(uuid, text, integer) to worker, int_sysadmin;

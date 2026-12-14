@@ -682,3 +682,62 @@ grant select on iam.position_proposal to int_hr, int_sysadmin;
 create trigger position_proposal_audit_capture
 after insert or update or delete on iam.position_proposal
 for each row execute function private.audit_capture();
+
+-- RA-01: Shared four-eyes governance workflow for high-impact privileged changes
+-- (privileged role grants/revocations, competence matrix bypasses, break-glass registration).
+create table iam.privileged_change (
+  id uuid primary key default uuidv7(),
+  change_kind text not null,
+  target_entity_type text not null,
+  target_entity_id uuid,
+  target_user_id uuid,
+  payload jsonb not null default '{}'::jsonb,
+  reason text not null,
+  status text not null default 'pending',
+  proposed_by uuid not null,
+  proposed_at timestamptz not null default now(),
+  expires_at timestamptz not null default (now() + interval '7 days'),
+  decided_by uuid,
+  decided_at timestamptz,
+  decision_note text,
+  executed_at timestamptz,
+  execution_result jsonb,
+  created_at timestamptz not null default now(),
+  created_by uuid,
+  updated_at timestamptz not null default now(),
+  updated_by uuid,
+  row_version int not null default 1,
+  constraint privileged_change_kind_ck check (
+    change_kind in ('role_grant', 'role_revoke', 'competence_bypass', 'authority_rule_change', 'break_glass_register')
+  ),
+  constraint privileged_change_status_ck check (
+    status in ('pending', 'approved', 'rejected', 'cancelled', 'expired')
+  ),
+  constraint privileged_change_reason_ck check (btrim(reason) <> ''),
+  constraint privileged_change_proposed_by_fk foreign key (proposed_by) references iam.app_user (id),
+  constraint privileged_change_decided_by_fk foreign key (decided_by) references iam.app_user (id),
+  constraint privileged_change_target_user_fk foreign key (target_user_id) references iam.app_user (id),
+  constraint privileged_change_sod_approver_ck check (decided_by is null or decided_by <> proposed_by),
+  constraint privileged_change_sod_proposer_target_ck check (target_user_id is null or proposed_by <> target_user_id),
+  constraint privileged_change_sod_approver_target_ck check (decided_by is null or target_user_id is null or decided_by <> target_user_id)
+);
+
+create index privileged_change_status_ix on iam.privileged_change (status, proposed_at desc);
+create index privileged_change_kind_ix on iam.privileged_change (change_kind, status);
+create index privileged_change_target_user_ix on iam.privileged_change (target_user_id) where target_user_id is not null;
+
+alter table iam.privileged_change enable row level security;
+
+create policy privileged_change_governance_read on iam.privileged_change
+  for select to int_manager, int_compliance, int_sysadmin, int_hr
+  using (true);
+
+grant select on iam.privileged_change to int_manager, int_compliance, int_sysadmin, int_hr;
+
+create trigger privileged_change_stamp
+before insert or update on iam.privileged_change
+for each row execute function private.stamp();
+
+create trigger privileged_change_audit_capture
+after insert or update or delete on iam.privileged_change
+for each row execute function private.audit_capture();

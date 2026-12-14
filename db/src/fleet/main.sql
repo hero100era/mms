@@ -364,13 +364,7 @@ create policy ship_staff_read on fleet.ship
 
 create policy ship_ext_read on fleet.ship
   for select to ext_user
-  using (exists (
-    select 1
-    from fleet.ship_party sp
-    where sp.ship_id = fleet.ship.id
-      and sp.org_id = any ((select private.my_org_ids())::uuid[])
-      and sp.valid @> now()
-  ));
+  using ((private.ext_can_read_ship(fleet.ship.id)));
 
 create policy ship_party_staff_read on fleet.ship_party
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
@@ -388,13 +382,7 @@ create policy ship_breakdown_staff_read on fleet.ship_breakdown
 
 create policy ship_breakdown_ext_read on fleet.ship_breakdown
   for select to ext_user
-  using (exists (
-    select 1
-    from fleet.ship_party sp
-    where sp.ship_id = fleet.ship_breakdown.ship_id
-      and sp.org_id = any ((select private.my_org_ids())::uuid[])
-      and sp.valid @> now()
-  ));
+  using ((private.ext_can_read_ship(fleet.ship_breakdown.ship_id)));
 
 create policy ship_breakdown_node_staff_read on fleet.ship_breakdown_node
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
@@ -624,6 +612,7 @@ create table fleet.certificate (
   draft_document_id uuid,
   class_notation_text text,
   notation_reissue_required boolean not null default false,
+  superseded_by_id uuid,
   is_active boolean not null default true,
   created_at timestamptz not null default now(),
   created_by uuid,
@@ -645,9 +634,11 @@ create table fleet.certificate (
   constraint certificate_internal_category_fk foreign key (internal_category) references core.certificate_internal_category (code),
   constraint certificate_cert_doc_fk foreign key (cert_document_id) references core.document (id) on delete set null,
   constraint certificate_draft_doc_fk foreign key (draft_document_id) references core.document (id) on delete set null,
-  constraint certificate_doc_admin_fk foreign key (doc_administration) references core.flag (code)
+  constraint certificate_doc_admin_fk foreign key (doc_administration) references core.flag (code),
+  constraint certificate_superseded_by_fk foreign key (superseded_by_id) references fleet.certificate (id) on delete set null
 );
 create index certificate_ship_ix on fleet.certificate (ship_id);
+create index certificate_superseded_by_ix on fleet.certificate (superseded_by_id);
 create index certificate_org_ix on fleet.certificate (org_id);
 create index certificate_cert_code_ix on fleet.certificate (cert_code);
 create index certificate_doc_admin_ix on fleet.certificate (doc_administration);
@@ -943,13 +934,7 @@ create policy ship_class_notation_ext_read on fleet.ship_class_notation
   for select to ext_user
   using (
     status in ('active', 'suspended', 'withdrawn')
-    and exists (
-      select 1
-      from fleet.ship_party sp
-      where sp.ship_id = fleet.ship_class_notation.ship_id
-        and sp.org_id = any ((select private.my_org_ids())::uuid[])
-        and sp.valid @> now()
-    )
+    and (private.ext_can_read_ship(fleet.ship_class_notation.ship_id))
   );
 
 create policy ship_class_notation_event_staff_read on fleet.ship_class_notation_event
@@ -961,13 +946,7 @@ create policy ship_class_notation_event_ext_read on fleet.ship_class_notation_ev
   for select to ext_user
   using (
     event_type in ('assigned', 'suspended', 'reinstated', 'withdrawn', 'amended', 'superseded')
-    and exists (
-      select 1
-      from fleet.ship_party sp
-      where sp.ship_id = fleet.ship_class_notation_event.ship_id
-        and sp.org_id = any ((select private.my_org_ids())::uuid[])
-        and sp.valid @> now()
-    )
+    and (private.ext_can_read_ship(fleet.ship_class_notation_event.ship_id))
   );
 
 create policy certificate_staff_read on fleet.certificate
@@ -979,13 +958,7 @@ create policy certificate_ext_read on fleet.certificate
   for select to ext_user
   using (
     org_id = any ((select private.my_org_ids())::uuid[])
-    or exists (
-      select 1
-      from fleet.ship_party sp
-      where sp.ship_id = fleet.certificate.ship_id
-        and sp.org_id = any ((select private.my_org_ids())::uuid[])
-        and sp.valid @> now()
-    )
+    or (private.ext_can_read_ship(fleet.certificate.ship_id))
   );
 
 create policy survey_cycle_staff_read on fleet.survey_cycle
@@ -995,15 +968,7 @@ create policy survey_cycle_staff_read on fleet.survey_cycle
 
 create policy survey_cycle_ext_read on fleet.survey_cycle
   for select to ext_user
-  using (
-    exists (
-      select 1
-      from fleet.ship_party sp
-      where sp.ship_id = fleet.survey_cycle.ship_id
-        and sp.org_id = any ((select private.my_org_ids())::uuid[])
-        and sp.valid @> now()
-    )
-  );
+  using ((private.ext_can_read_ship(fleet.survey_cycle.ship_id)));
 
 create policy survey_schedule_event_staff_read on fleet.survey_schedule_event
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
@@ -1012,15 +977,7 @@ create policy survey_schedule_event_staff_read on fleet.survey_schedule_event
 
 create policy survey_schedule_event_ext_read on fleet.survey_schedule_event
   for select to ext_user
-  using (
-    exists (
-      select 1
-      from fleet.ship_party sp
-      where sp.ship_id = fleet.survey_schedule_event.ship_id
-        and sp.org_id = any ((select private.my_org_ids())::uuid[])
-        and sp.valid @> now()
-    )
-  );
+  using ((private.ext_can_read_ship(fleet.survey_schedule_event.ship_id)));
 
 create policy survey_audit_staff_read on fleet.survey_audit
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
@@ -1031,13 +988,7 @@ create policy survey_audit_ext_read on fleet.survey_audit
   for select to ext_user
   using (
     org_id = any ((select private.my_org_ids())::uuid[])
-    or exists (
-      select 1
-      from fleet.ship_party sp
-      where sp.ship_id = fleet.survey_audit.ship_id
-        and sp.org_id = any ((select private.my_org_ids())::uuid[])
-        and sp.valid @> now()
-    )
+    or (private.ext_can_read_ship(fleet.survey_audit.ship_id))
     or exists (
       select 1
       from fleet.certificate c
@@ -1056,13 +1007,7 @@ create policy finding_comment_ext_read on fleet.finding_comment
     is_private is false
     and (
       org_id = any ((select private.my_org_ids())::uuid[])
-      or exists (
-        select 1
-        from fleet.ship_party sp
-        where sp.ship_id = fleet.finding_comment.ship_id
-          and sp.org_id = any ((select private.my_org_ids())::uuid[])
-          and sp.valid @> now()
-      )
+      or (private.ext_can_read_ship(fleet.finding_comment.ship_id))
     )
   );
 

@@ -408,7 +408,6 @@ export const routes = route({
     release: post('/reports/:reportId/release'),
     approveAndRelease: post('/reports/:reportId/approve-and-release'),
     amend: post('/reports/:reportId/amend'),
-    void: post('/reports/:reportId/void'),
   },
   triage: {
     queue: get('/triage'),

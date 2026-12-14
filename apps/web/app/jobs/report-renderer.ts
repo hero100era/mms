@@ -263,11 +263,9 @@ export function renderOnboardStatementHtml(
 
   // Never include internal-only private findings on an onboard statement handed to the vessel Master.
   let publicFindings = content.publicFindings ?? content.findings.filter((f) => !f.isPrivate)
-  let onboardFindings = publicFindings.filter((f) => Boolean(f.issuedOnboardAt))
-  let findingsToShow = onboardFindings.length > 0 ? onboardFindings : publicFindings
+  let findingsToShow = publicFindings.filter((f) => Boolean(f.issuedOnboardAt))
 
-  let onboardCerts = content.certificateLines.filter((c) => Boolean(c.issuedOnboardAt))
-  let certsToShow = onboardCerts.length > 0 ? onboardCerts : content.certificateLines
+  let certsToShow = content.certificateLines.filter((c) => Boolean(c.issuedOnboardAt))
 
   let portSummary =
     attendanceRecords
@@ -303,7 +301,7 @@ export function renderOnboardStatementHtml(
             (f) => `<tr>
   <td class="mono"><strong>${escapeHtml(f.findingType ?? '—')}</strong></td>
   <td><strong>${escapeHtml(f.subject ?? '—')}</strong>${f.body ? `<div>${escapeHtml(f.body)}</div>` : ''}${f.regulatoryReference ? `<div class="mono">${escapeHtml(f.regulatoryReference)}</div>` : ''}</td>
-  <td>${escapeHtml(f.status ?? 'A')}</td>
+  <td>${escapeHtml(f.status ?? '—')}</td>
   <td>${escapeHtml(fmtDate(f.dueDate))}</td>
   <td>${f.issuedOnboardAt ? escapeHtml(fmtDateTime(f.issuedOnboardAt)) : 'Pending Onboard Stamp'}</td>
 </tr>`,

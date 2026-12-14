@@ -2930,7 +2930,7 @@ create function api.training_plan_create(
   p_target_completion_date date default null,
   p_assigned_tutor_id uuid default null,
   p_notes text default null,
-  p_require_approval boolean default false
+  p_require_approval boolean default true
 )
 returns jsonb
 language plpgsql
@@ -2990,7 +2990,7 @@ begin
     assigned_tutor_id, prepared_by, approved_by, approved_at, notes
   ) values (
     p_user_id, trim(p_title), coalesce(p_plan_kind, 'onboarding'),
-    case when coalesce(p_require_approval, false) then 'pending_approval' else 'active' end,
+    case when coalesce(p_require_approval, true) then 'pending_approval' else 'active' end,
     p_target_completion_date, p_assigned_tutor_id,
     v_uid, null, null, nullif(trim(coalesce(p_notes, '')), '')
   )
@@ -3315,7 +3315,11 @@ begin
     raise exception 'trainer_authority_required' using errcode = '42501';
   end if;
 
-  if coalesce(p_passed, true) then
+  if p_passed is null then
+    raise exception 'exam_passed_flag_required' using errcode = '22023';
+  end if;
+
+  if p_passed is true then
     -- RO Code Appendix 2 & IACS PR 7: enforce strict prerequisite modules before examination
     select string_agg(d.prerequisite_module_code, ', ' order by d.prerequisite_module_code)
       into v_missing_prereqs
@@ -3346,7 +3350,10 @@ begin
       raise exception 'mandatory_courses_incomplete: %', v_incomplete_courses using errcode = '22023';
     end if;
 
-    if p_exam_score is not null and p_exam_score < v_mod.min_exam_score then
+    if p_exam_score is null then
+      raise exception 'exam_score_required' using errcode = '22023';
+    end if;
+    if p_exam_score < v_mod.min_exam_score then
       raise exception 'exam_score_below_pass_threshold' using errcode = '22023';
     end if;
     v_new_status := 'examined_passed';
@@ -3623,7 +3630,10 @@ begin
   if v_uid = v_plan.user_id then
     raise exception 'four_eyes_violation' using errcode = '42501';
   end if;
-  if v_target.recommended_by is not null and v_uid = v_target.recommended_by then
+  if v_target.status <> 'recommended' or v_target.recommended_by is null then
+    raise exception 'target_recommendation_required' using errcode = '22023';
+  end if;
+  if v_uid = v_target.recommended_by then
     raise exception 'four_eyes_violation: approver must differ from recommender' using errcode = '42501';
   end if;
 
@@ -4039,6 +4049,13 @@ begin
 
   if v_case.opened_by_role = 'int_compliance' and v_role <> 'int_compliance' then
     raise exception 'compliance_reinstatement_required' using errcode = '42501';
+  end if;
+
+  if v_case.status <> 'reinstatement_proposed' or v_case.reinstatement_proposed_by is null then
+    raise exception 'reinstatement_proposal_required' using errcode = '22023';
+  end if;
+  if v_uid = v_case.reinstatement_proposed_by then
+    raise exception 'four_eyes_violation: reinstater must differ from proposer' using errcode = '42501';
   end if;
 
   select count(*)::int into v_pending

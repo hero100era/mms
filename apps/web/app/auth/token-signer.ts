@@ -2,7 +2,7 @@ import { isProductionEnv } from '../env.ts'
 // Server-only. This module is the only place that may read the BFF signing key.
 import { createPrivateKey, createPublicKey, sign, type KeyObject } from 'node:crypto'
 import { existsSync, readFileSync, statSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { isAbsolute, resolve } from 'node:path'
 
 export type AccessTokenClaims = {
   userId: string
@@ -87,6 +87,12 @@ function privateKeyFor(pem: string): KeyObject {
 }
 
 function resolveKeyFilePath(file: string): string {
+  if (isProductionEnv()) {
+    if (!isAbsolute(file)) {
+      throw new Error('MMS_JWT_PRIVATE_KEY_FILE must be an absolute path in production')
+    }
+    return file
+  }
   let hit = resolvedPathCache.get(file)
   if (hit) return hit
   let resolved: string

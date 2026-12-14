@@ -1345,10 +1345,22 @@ begin
          and not exists (
            select 1
              from qual.staff_course_enrollment sce
+             left join qual.staff_training_record str on str.id = sce.completed_record_id
             where sce.plan_id = e.plan_id
               and sce.user_id = e.user_id
               and sce.module_code = e.module_code
-              and sce.status not in ('completed', 'waived')
+              and (
+                sce.status not in ('completed', 'waived')
+                or (
+                  sce.status = 'completed'
+                  and (
+                    str.id is null
+                    or str.status <> 'verified'
+                    or str.passed is not true
+                    or (str.exam_score is not null and str.exam_score < m.min_exam_score)
+                  )
+                )
+              )
          )
          and not exists (
            select 1

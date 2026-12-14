@@ -770,3 +770,145 @@ end;
 $$;
 
 revoke all on function private.survey_request_triage_transition(uuid, text, text, text, text) from public;
+
+-- J-01: Compute competence matrix cells required by a job that a staff user lacks.
+create function private.job_missing_competence_cells(
+  p_job_id uuid,
+  p_user_id uuid
+)
+returns text[]
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_job survey.job;
+  v_missing text[];
+begin
+  select * into v_job from survey.job where id = p_job_id;
+  if not found or v_job.job_type not in ('survey', 'newbuilding', 'audit') then
+    return '{}'::text[];
+  end if;
+
+  with job_catalog_items as (
+    select distinct
+      sac.code as catalog_code,
+      sac.certificate_type_code,
+      sac.survey_audit_type_code
+    from survey.survey_line sl
+    join core.survey_audit_catalog sac on sac.id = sl.survey_catalog_id
+    where sl.job_id = p_job_id
+    union
+    select distinct
+      sac.code as catalog_code,
+      sac.certificate_type_code,
+      sac.survey_audit_type_code
+    from survey.survey_request_item sri
+    join core.survey_audit_catalog sac on sac.id = sri.survey_catalog_id
+    where v_job.survey_request_id is not null
+      and sri.survey_request_id = v_job.survey_request_id
+  ),
+  job_ship as (
+    select s.type_iacs, s.type_mms
+      from fleet.ship s
+     where s.id = v_job.ship_id
+  ),
+  job_required_cells as (
+    select distinct r.code as row_code, c.code as col_code, (r.code || ':' || c.code) as cell_key
+    from job_catalog_items jci
+    join qual.matrix_row r
+      on r.section = 'statutory' and r.active and r.certificate_type_code = jci.certificate_type_code
+    join qual.matrix_column c
+      on c.section = 'statutory' and jci.survey_audit_type_code = any (c.survey_audit_type_codes)
+    join qual.matrix_cell_rule cr
+      on cr.row_code = r.code and cr.col_code = c.code and cr.is_applicable
+    union
+    select distinct r.code as row_code, 'MODULE'::text as col_code, (r.code || ':MODULE') as cell_key
+    from job_catalog_items jci
+    join qual.matrix_row r
+      on r.section = 'class_module' and r.active
+     and (
+       jci.catalog_code = any (r.survey_catalog_codes)
+       or (r.certificate_type_code is not null and r.certificate_type_code = jci.certificate_type_code)
+     )
+    union
+    select distinct r.code as row_code, c.code as col_code, (r.code || ':' || c.code) as cell_key
+    from job_ship js
+    join qual.matrix_row r
+      on r.section = 'class' and r.active
+     and (js.type_mms = any (r.vessel_type_mms_codes) or js.type_iacs = any (r.vessel_type_iacs_codes))
+    join job_catalog_items jci
+      on jci.certificate_type_code = 'CL' and jci.survey_audit_type_code in ('A', 'In', 'R')
+    join qual.matrix_column c
+      on c.section = 'class' and jci.survey_audit_type_code = any (c.survey_audit_type_codes)
+    union
+    select distinct r.code as row_code, c.code as col_code, (r.code || ':' || c.code) as cell_key
+    from job_ship js
+    join qual.matrix_row r
+      on v_job.job_type = 'newbuilding' and r.section = 'class' and r.active
+     and (js.type_mms = any (r.vessel_type_mms_codes) or js.type_iacs = any (r.vessel_type_iacs_codes))
+    join qual.matrix_column c
+      on c.section = 'class' and c.code in ('NB_HULL', 'NB_MACHINERY')
+  )
+  select coalesce(array_agg(distinct jrc.cell_key order by jrc.cell_key), '{}'::text[])
+    into v_missing
+    from job_required_cells jrc
+   where not exists (
+     select 1
+       from qual.staff_matrix_entry e
+      where e.user_id = p_user_id
+        and e.row_code = jrc.row_code
+        and e.col_code = jrc.col_code
+        and e.status = 'active'
+        and e.revoked_at is null
+        and e.valid @> now()
+        and e.level in ('Q', 'L')
+   );
+
+  return coalesce(v_missing, '{}'::text[]);
+end;
+$$;
+
+-- J-01: Hard DB blocker enforcing competence matrix on assignment unless an active,
+-- four-eyes-approved case-by-case manual bypass covers all missing cells.
+create function private.assert_job_competence(
+  p_job_id uuid,
+  p_user_id uuid,
+  p_assignment_role text
+)
+returns void
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_missing text[];
+begin
+  v_missing := private.job_missing_competence_cells(p_job_id, p_user_id);
+  if cardinality(v_missing) = 0 then
+    return;
+  end if;
+
+  if exists (
+    select 1
+      from survey.job_competence_bypass b
+     where b.job_id = p_job_id
+       and b.user_id = p_user_id
+       and b.assignment_role = p_assignment_role
+       and b.revoked_at is null
+       and b.valid_until > now()
+       and b.missing_cells @> v_missing
+  ) then
+    return;
+  end if;
+
+  raise exception 'competence_matrix_mismatch: user lacks required competence cells [%] (requires approved manual bypass)',
+    array_to_string(v_missing, ', ')
+    using errcode = '42501';
+end;
+$$;
+
+revoke all on function private.job_missing_competence_cells(uuid, uuid) from public;
+revoke all on function private.assert_job_competence(uuid, uuid, text) from public;

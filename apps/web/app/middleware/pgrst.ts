@@ -1,15 +1,28 @@
 import { PgrstClient } from '@mms/pgrst-client'
-import { createContextKey } from 'remix/router'
+import { createContextKey, type RequestContext } from 'remix/router'
 
 import { AuthKey, isBreakGlassAuth, type SessionAuth } from '../auth/context.ts'
 import { breakGlassClaims } from '../auth/service.ts'
 import { signAccessToken } from '../auth/token-signer.ts'
+import { isProductionEnv } from '../env.ts'
 import { ClientIpKey, RequestIdKey, TraceparentKey } from './request-context.ts'
 
 export let PgrstKey = createContextKey<PgrstClient>()
 
+function resolvePgrstBaseUrl(): string {
+  let url = process.env.MMS_PGRST_URL
+  if (url) return url
+  if (isProductionEnv()) {
+    throw new Error('MMS_PGRST_URL must be set in production')
+  }
+  return 'http://127.0.0.1:3001'
+}
+
 export function pgrst() {
-  return async (context: any, next: () => Promise<Response>) => {
+  return async (
+    context: RequestContext<any, any> & { session?: { id: string } },
+    next: () => Promise<Response>,
+  ) => {
     let auth = context.get(AuthKey) as SessionAuth | null
     let isPreMfaExternal =
       auth?.kind === 'external' && auth.authMethod === 'pwd' && !auth.mfaVerifiedAt
@@ -24,7 +37,7 @@ export function pgrst() {
       let base = {
         userId: auth.userId,
         role: auth.activeRole,
-        sessionId: context.session.id,
+        sessionId: context.session?.id ?? '',
         authMethod: auth.authMethod,
       }
       let { token } = window
@@ -33,11 +46,11 @@ export function pgrst() {
       context.set(
         PgrstKey,
         new PgrstClient({
-          baseUrl: process.env.MMS_PGRST_URL ?? 'http://127.0.0.1:3001',
+          baseUrl: resolvePgrstBaseUrl(),
           token,
-          requestId: context.get(RequestIdKey),
-          traceparent: context.get(TraceparentKey),
-          clientIp: context.get(ClientIpKey),
+          requestId: context.get(RequestIdKey) as string | undefined,
+          traceparent: context.get(TraceparentKey) as string | undefined,
+          clientIp: context.get(ClientIpKey) as string | undefined,
         }),
       )
     }

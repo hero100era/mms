@@ -1242,16 +1242,14 @@ on conflict (code) do update
       requires_attendance = excluded.requires_attendance,
       is_active = excluded.is_active;
 
-insert into core.report_amendment_reason (code, name, allows_void, is_active) values
-  ('clerical_error', 'Clerical or typographical correction', false, true),
-  ('technical_correction', 'Technical finding or calculation correction', false, true),
-  ('late_information', 'Late-arriving test, gauging, or owner documentation', false, true),
-  ('reviewer_post_release_finding', 'Post-release technical review or audit finding', false, true),
-  ('client_request', 'Verified owner or flag administration request', false, true),
-  ('void_issued_in_error', 'Report issued in error — void and reconcile', true, true)
+insert into core.report_amendment_reason (code, name, is_active) values
+  ('clerical_error', 'Clerical or typographical correction', true),
+  ('technical_correction', 'Technical finding or calculation correction', true),
+  ('late_information', 'Late-arriving test, gauging, or owner documentation', true),
+  ('reviewer_post_release_finding', 'Post-release technical review or audit finding', true),
+  ('client_request', 'Verified owner or flag administration request', true)
 on conflict (code) do update
   set name = excluded.name,
-      allows_void = excluded.allows_void,
       is_active = excluded.is_active;
 
 -- Conditional document requirements (ESP Thickness Measurement Report for Bulk Carriers / Oil Tankers at Special/Intermediate)
@@ -1411,7 +1409,13 @@ insert into audit_trail.event_type (code, description, regulated, reason_require
   ('survey.report.rejected', 'Survey report revision rejected by technical reviewer', true, true, 'RC-2'),
   ('survey.report.released', 'Survey report revision officially released and posted to register', true, true, 'RC-2'),
   ('survey.report.amendment_opened', 'Amendment revision opened for released survey report', true, true, 'RC-2'),
-  ('survey.report.voided', 'Released survey report voided for compliance reconciliation', true, true, 'RC-2'),
+  ('party.organization.portal_visibility_updated', 'Organization client portal visible ship_party roles updated', true, false, 'RC-3'),
+  ('iam.privileged_change.proposed', 'Four-eyes privileged change proposed', true, true, 'RC-1'),
+  ('iam.privileged_change.approved', 'Four-eyes privileged change approved and executed', true, true, 'RC-1'),
+  ('iam.privileged_change.rejected', 'Four-eyes privileged change rejected', true, true, 'RC-1'),
+  ('iam.privileged_change.cancelled', 'Four-eyes privileged change cancelled by proposer', true, false, 'RC-2'),
+  ('survey.job.competence_bypass_revoked', 'Survey job manual competence bypass revoked', true, true, 'RC-2'),
+  ('survey.certificate.superseded', 'Onboard-locked certificate line superseded with replacement before release', true, true, 'RC-2'),
   ('fleet.survey_audit.credited', 'Fleet survey or audit schedule credited from released report', true, false, 'RC-2'),
   ('fleet.survey_audit.postponed', 'Fleet survey or audit schedule postponed from released report', true, false, 'RC-2'),
   ('fleet.certificate.issued', 'Fleet certificate issued from released report', true, false, 'RC-2'),

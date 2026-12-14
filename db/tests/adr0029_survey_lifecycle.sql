@@ -75,6 +75,10 @@ begin
     (v_sr_surv, 'survey.report.countersign', tstzrange(now() - interval '1 day', null), v_mgr, 'test seed'),
     (v_surv2, 'survey.report.release', tstzrange(now() - interval '1 day', null), v_mgr, 'test seed');
 
+  insert into qual.staff_matrix_entry (user_id, row_code, col_code, level, status, valid, granted_by, grant_reason) values
+    (v_jr_surv, 'SC', 'ANNUAL', 'Q', 'active', tstzrange(now() - interval '1 day', null), v_mgr, 'test seed'),
+    (v_sr_surv, 'SC', 'ANNUAL', 'Q', 'active', tstzrange(now() - interval '1 day', null), v_mgr, 'test seed');
+
   if v_pac is not null then
     insert into iam.role_assignment (user_id, db_role, scope_type, scope_unit_id, valid, source, granted_by, grant_reason)
     values (v_mgr, 'int_manager', 'unit', v_pac, tstzrange(now() - interval '1 day', null), 'manual', v_coord, 'test seed')

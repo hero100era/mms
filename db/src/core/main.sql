@@ -653,7 +653,6 @@ create table core.report_document_requirement (
 create table core.report_amendment_reason (
   code varchar(30) primary key,
   name varchar(200) not null,
-  allows_void boolean not null default false,
   is_active boolean not null default true,
   created_at timestamptz not null default current_timestamp,
   updated_at timestamptz not null default current_timestamp

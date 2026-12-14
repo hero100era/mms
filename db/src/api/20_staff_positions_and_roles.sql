@@ -439,6 +439,7 @@ select
   o.website,
   o.registration_no,
   o.tax_id,
+  o.portal_visible_party_roles,
   private.org_active_member_count(o.id) as active_member_count,
   private.org_admin_user_id(o.id) as org_admin_user_id,
   private.org_admin_name(o.id) as org_admin_name,
@@ -549,8 +550,14 @@ begin
     raise exception 'organization_already_exists' using errcode = '23505';
   end if;
 
-  v_primary_email := nullif(lower(btrim(p_primary_email)), '');
-  v_billing_email := nullif(lower(btrim(p_billing_email)), '');
+  v_primary_email := case
+    when p_primary_email is null then v_org.primary_email
+    else nullif(lower(btrim(p_primary_email)), '')
+  end;
+  v_billing_email := case
+    when p_billing_email is null then v_org.billing_email
+    else nullif(lower(btrim(p_billing_email)), '')
+  end;
   if v_primary_email is not null and (v_primary_email not like '%@%' or v_primary_email like '% %') then
     raise exception 'invalid_email' using errcode = '22023';
   end if;
@@ -558,11 +565,26 @@ begin
     raise exception 'invalid_email' using errcode = '22023';
   end if;
 
-  v_primary_phone := left(nullif(btrim(p_primary_phone), ''), 40);
-  v_emergency_phone := left(nullif(btrim(p_emergency_phone_24h), ''), 40);
-  v_website := left(nullif(btrim(p_website), ''), 200);
-  v_registration_no := left(nullif(btrim(p_registration_no), ''), 80);
-  v_tax_id := left(nullif(btrim(p_tax_id), ''), 80);
+  v_primary_phone := case
+    when p_primary_phone is null then v_org.primary_phone
+    else left(nullif(btrim(p_primary_phone), ''), 40)
+  end;
+  v_emergency_phone := case
+    when p_emergency_phone_24h is null then v_org.emergency_phone_24h
+    else left(nullif(btrim(p_emergency_phone_24h), ''), 40)
+  end;
+  v_website := case
+    when p_website is null then v_org.website
+    else left(nullif(btrim(p_website), ''), 200)
+  end;
+  v_registration_no := case
+    when p_registration_no is null then v_org.registration_no
+    else left(nullif(btrim(p_registration_no), ''), 80)
+  end;
+  v_tax_id := case
+    when p_tax_id is null then v_org.tax_id
+    else left(nullif(btrim(p_tax_id), ''), 80)
+  end;
 
   perform private.set_change_context(v_reason, p_org_id);
 
@@ -2022,3 +2044,80 @@ grant execute on function api.org_chart_search_staff(uuid, boolean, text, text, 
 grant execute on function api.org_chart_person_focus(uuid, int, int, int, int) to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_training, int_finance, int_sysadmin;
+
+-- R-24 / RLS-01: Allows an organization's org_admin (or internal manager/sysadmin)
+-- to configure which fleet.ship_party roles are visible in the client portal.
+create function api.organization_portal_visibility_set(
+  p_org_id uuid,
+  p_party_roles text[],
+  p_reason text
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_role text := private.active_role();
+  v_org party.organization;
+  v_clean_roles text[];
+  v_allowed text[] := array[
+    'registered_owner', 'bareboat_charterer', 'doc_company', 'ism_manager',
+    'isps_operator', 'commercial_operator', 'builder', 'agent', 'mlc_owner'
+  ]::text[];
+begin
+  if private.uid() is null then
+    raise exception 'unauthenticated' using errcode = '42501';
+  end if;
+  if p_reason is null or btrim(p_reason) = '' then
+    raise exception 'reason_required' using errcode = '22023';
+  end if;
+
+  select * into v_org from party.organization where id = p_org_id for update;
+  if not found then
+    raise exception 'organization_not_found' using errcode = 'P0002';
+  end if;
+
+  if v_role = 'ext_user' then
+    if not (p_org_id = any (private.my_admin_org_ids())) then
+      raise exception 'org_admin_required' using errcode = '42501';
+    end if;
+  elsif v_role in ('int_manager', 'int_sysadmin') then
+    if v_org.responsible_office_unit_id is not null then
+      perform private.assert_in_scope(v_org.responsible_office_unit_id);
+    end if;
+  else
+    raise exception 'insufficient_privilege' using errcode = '42501';
+  end if;
+
+  select coalesce(array_agg(distinct r order by r), '{}'::text[])
+    into v_clean_roles
+    from unnest(coalesce(p_party_roles, '{}'::text[])) as r;
+
+  if not (v_clean_roles <@ v_allowed) then
+    raise exception 'invalid_party_role' using errcode = '22023';
+  end if;
+
+  perform private.set_change_context(btrim(p_reason), p_org_id);
+
+  update party.organization
+     set portal_visible_party_roles = v_clean_roles,
+         updated_by = private.uid()
+   where id = p_org_id;
+
+  perform private.emit_event(
+    'party.organization.portal_visibility_updated', 'success', 'organization', p_org_id,
+    v_org.responsible_office_unit_id, btrim(p_reason),
+    jsonb_build_object(
+      'previous_roles', to_jsonb(v_org.portal_visible_party_roles),
+      'portal_visible_party_roles', to_jsonb(v_clean_roles)
+    )
+  );
+
+  return p_org_id;
+end;
+$$;
+
+revoke all on function api.organization_portal_visibility_set(uuid, text[], text) from public;
+grant execute on function api.organization_portal_visibility_set(uuid, text[], text) to
+  ext_user, int_manager, int_sysadmin;

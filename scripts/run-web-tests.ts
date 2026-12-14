@@ -50,6 +50,7 @@ const UNIT_FILES = [
   'app/csrf-exemption.test.ts',
   'app/health.test.ts',
   'app/logger.test.ts',
+  'app/jobs/mail-transport.test.ts',
   'app/jobs/runtime.test.ts',
   'app/jobs/scheduler.test.ts',
   'app/jobs/survey-scope-attachment.test.ts',

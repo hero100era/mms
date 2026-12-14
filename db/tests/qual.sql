@@ -461,6 +461,16 @@ select ok(
   'int_training creates onboarding plan and auto-enrolls general + domain T and P modules'
 );
 
+-- Approve plan under mandatory four-eyes (Q-13) before module examinations
+set role int_compliance;
+select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000004', 'role', 'int_compliance')::text, true);
+select api.training_plan_approve(
+  (select id from qual.training_plan where title = 'MARPOL Onboarding Plan' limit 1),
+  'Approved onboarding plan for test'
+);
+set role int_training;
+select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000006', 'role', 'int_training')::text, true);
+
 -- 37. T-module examination blocks passing before linked mandatory course is completed
 select throws_ok(
   $$
@@ -534,11 +544,17 @@ select is(
   'Tutor confirms PM-STAT-MARPOL after signed-off practical job log'
 );
 
--- 41. Granting training plan target creates active matrix entry & completes plan
+-- 41. Recommending & granting training plan target under four-eyes (Q-14) creates active matrix entry & completes plan
+select api.training_plan_recommend_target(
+  (select id from qual.training_plan_target where row_code = 'IOPP' and col_code = 'ANNUAL' limit 1),
+  'All T and P modules passed and confirmed'
+);
+set role int_compliance;
+select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000004', 'role', 'int_compliance')::text, true);
 select ok(
   api.training_plan_grant_target(
     (select id from qual.training_plan_target where row_code = 'IOPP' and col_code = 'ANNUAL' limit 1),
-    'All T and P modules passed and confirmed'
+    'Four-eyes grant of IOPP:ANNUAL upon recommendation'
   ) is not null,
   'training_plan_grant_target grants IOPP:ANNUAL matrix cell upon T+P completion'
 );
@@ -600,7 +616,11 @@ select throws_ok(
   'int_training cannot lift a Compliance-initiated remedial suspension'
 );
 
--- Compliance reinstates & automated compliance sweep suspends overdue refresher past 3-month grace
+-- int_training proposes reinstatement, then Compliance reinstates under four-eyes (Q-17)
+select api.remedial_case_propose_reinstatement(
+  (select id from qual.remedial_case limit 1),
+  'Remedial course completed and ready for compliance reinstatement'
+);
 set role int_compliance;
 select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000004', 'role', 'int_compliance')::text, true);
 select is(
@@ -661,6 +681,13 @@ select ok(
   'training_plan_create transitively auto-enrolls NB_HULL, ESP, core HULL, and GEN-RO modules'
 );
 
+set role int_compliance;
+select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000004', 'role', 'int_compliance')::text, true);
+select api.training_plan_approve(
+  (select id from qual.training_plan where title = 'New Building Oil Tanker Hull Plan' limit 1),
+  'Approved NB_HULL plan for test'
+);
+
 reset role;
 -- Verify TM-CLS-HULL was transitively pulled in even though OIL maps directly to TM-CLS-ESP & TM-NB-HULL
 select ok(
@@ -673,6 +700,12 @@ select ok(
   ),
   'transitive prerequisite TM-CLS-HULL is automatically enrolled for OIL:NB_HULL'
 );
+
+-- Reset TM-CLS-HULL (auto-synced on plan approval from test #17 verified record) so strict prereq gate is tested
+update qual.staff_module_enrollment
+   set status = 'enrolled'
+ where plan_id = (select id from qual.training_plan where title = 'New Building Oil Tanker Hull Plan' limit 1)
+   and module_code = 'TM-CLS-HULL';
 
 -- Complete linked courses for TM-NB-HULL so only prerequisite gate is tested
 update qual.staff_course_enrollment

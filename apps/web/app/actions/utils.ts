@@ -7,6 +7,7 @@
 // that only wanted to validate a UUID. Keeping the pure helpers here keeps
 // that dependency fan-out out of the request path.
 import type { SessionAuth } from '../auth/context.ts'
+import { isProductionEnv } from '../env.ts'
 import { routes } from '../routes.ts'
 
 export function devEnabled(): boolean {
@@ -58,7 +59,7 @@ export function isStepUpValid(
       currentMs = new Date(now).getTime()
     } else if (typeof now === 'object' && 'request' in now && (now as any).request) {
       let testClock =
-        process.env.NODE_ENV === 'test'
+        process.env.NODE_ENV === 'test' && !isProductionEnv()
           ? (now as any).request.headers?.get?.('x-test-clock')
           : null
       currentMs = testClock ? new Date(testClock).getTime() : Date.now()

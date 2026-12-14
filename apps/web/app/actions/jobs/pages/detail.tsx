@@ -1812,10 +1812,9 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
             isEditable={isReportEditable}
             isReportingEditable={reportDetail.report.status === 'draft' || reportDetail.report.status === 'onboard_approved'}
             canReplaceLocked={
-              (reportDetail.report.status === 'onboard_approved' ||
-                reportDetail.report.status === 'under_review' ||
-                reportDetail.report.status === 'approved') &&
-              (userId === job.reviewer_user_id || role === 'int_manager')
+              reportDetail.report.status === 'onboard_approved' &&
+              userId !== job.reviewer_user_id &&
+              (userId === job.lead_user_id || userId === reportDetail.report.preparedBy || role === 'int_manager')
             }
             certificateTypes={certificateTypes}
             heading={stream.sectionLabels.certificates}

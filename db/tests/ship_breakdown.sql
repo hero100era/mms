@@ -41,18 +41,18 @@ tpart as (
   select id, 'MCR_KW', 'Maximum Continuous Rating', 'decimal', 'kW' from tnode returning id
 ),
 sb1 as (
-  insert into fleet.ship_breakdown (ship_id, name) values ('f1000000-0000-0000-0000-000000000101', 'Alpha Breakdown') returning id
+  insert into fleet.ship_breakdown (ship_id) values ('f1000000-0000-0000-0000-000000000101') returning id
 ),
 sb2 as (
-  insert into fleet.ship_breakdown (ship_id, name) values ('f1000000-0000-0000-0000-000000000102', 'Beta Breakdown') returning id
+  insert into fleet.ship_breakdown (ship_id) values ('f1000000-0000-0000-0000-000000000102') returning id
 ),
 sbn1 as (
-  insert into fleet.ship_breakdown_node (ship_breakdown_id, code, name)
-  select id, 'ME-01', 'Main Engine 1' from sb1 returning id
+  insert into fleet.ship_breakdown_node (ship_breakdown_id, ship_id, code, name)
+  select id, 'f1000000-0000-0000-0000-000000000101', 'ME-01', 'Main Engine 1' from sb1 returning id
 ),
 sbn2 as (
-  insert into fleet.ship_breakdown_node (ship_breakdown_id, code, name)
-  select id, 'ME-01', 'Main Engine 1' from sb2 returning id
+  insert into fleet.ship_breakdown_node (ship_breakdown_id, ship_id, code, name)
+  select id, 'f1000000-0000-0000-0000-000000000102', 'ME-01', 'Main Engine 1' from sb2 returning id
 )
 insert into fleet.ship_breakdown_node_particular (ship_breakdown_node_id, template_particular_id, attr_key, attr_title, attr_value, data_type, unit)
 select sbn1.id, tpart.id, 'MCR_KW', 'Maximum Continuous Rating', '12500', 'decimal'::core.data_type_enum, 'kW' from sbn1, tpart

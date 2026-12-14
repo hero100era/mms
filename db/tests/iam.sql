@@ -57,15 +57,15 @@ select has_table('iam', 'session', 'iam.session exists');
 select has_table('iam', 'position_proposal', 'iam.position_proposal exists');
 
 select is((select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
-            where n.nspname = 'iam' and c.relkind = 'r' and c.relrowsecurity), 22::bigint,
-          'all 22 iam tables have RLS enabled');
+            where n.nspname = 'iam' and c.relkind = 'r' and c.relrowsecurity), 23::bigint,
+          'all 23 iam tables have RLS enabled');
 
 select is((select count(*) from iam.db_role), 12::bigint, '12 capability roles seeded');
 select is((select count(*) from iam.job_family), 9::bigint, '9 job families seeded');
 select is((select count(*) from iam.job_grade), 9::bigint, '9 job grades seeded');
 select is((select count(*) from iam.job_title), 33::bigint, '33 job titles seeded');
 select is((select count(*) from iam.default_role_rule), 17::bigint, '17 default role rules seeded');
-select is((select count(*) from iam.authority_rule), 82::bigint, '82 authority rules seeded');
+select is((select count(*) from iam.authority_rule), 127::bigint, '127 authority rules seeded');
 
 select is((select grade from iam.job_title where code = 'principal_surveyors'), 4,
           'principal surveyor is grade 4');

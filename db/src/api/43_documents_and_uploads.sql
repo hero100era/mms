@@ -374,26 +374,6 @@ begin
 end;
 $$;
 
-create function api.document_version_record_scan(
-  p_version_id uuid,
-  p_status text,
-  p_scanner_engine text,
-  p_threat_name text default null,
-  p_promoted_path text default null,
-  p_detail jsonb default '{}'
-)
-returns void
-language plpgsql
-security definer
-set search_path = ''
-as $$
-begin
-  perform private.document_version_record_scan(
-    p_version_id, p_status, p_scanner_engine, p_threat_name, p_promoted_path, p_detail
-  );
-end;
-$$;
-
 revoke all on function api.survey_request_create(uuid, uuid, uuid, text, text, text, timestamptz, timestamptz, text[], text, jsonb, text, text[]) from public;
 revoke all on function api.survey_request_submit(uuid, text) from public;
 revoke all on function api.survey_request_accept(uuid, text, text) from public;
@@ -402,7 +382,6 @@ revoke all on function api.survey_request_reject(uuid, text, text) from public;
 revoke all on function api.survey_request_transfer(uuid, uuid, text) from public;
 revoke all on function api.document_create_version(text, uuid, text, text, text, text, bigint, bytea, text, uuid) from public;
 revoke all on function api.document_version_promote(uuid, text) from public;
-revoke all on function api.document_version_record_scan(uuid, text, text, text, text, jsonb) from public;
 
 grant execute on function api.survey_request_create(uuid, uuid, uuid, text, text, text, timestamptz, timestamptz, text[], text, jsonb, text, text[]) to
   ext_user, int_coordinator, int_manager, int_sysadmin;
@@ -691,8 +670,6 @@ grant execute on function api.upload_mark_pending_scan(uuid) to
 grant execute on function api.upload_enqueue_scan(uuid) to
   ext_user, int_surveyor, int_auditor, int_coordinator, int_manager, int_sysadmin;
 
-grant execute on function api.document_version_record_scan(uuid, text, text, text, text, jsonb) to
-  int_sysadmin, worker;
 
 -- ---------------------------------------------------------------------------
 -- Vessel Certificates & Survey/Audit Schedule Reference Lookups and Creation

@@ -780,6 +780,8 @@ begin
   end if;
   perform private.assert_job_assignee_eligible(v_job.job_type, p_lead_user_id, 'lead', v_lead_grade);
   perform private.assert_job_assignee_eligible(v_job.job_type, p_reviewer_user_id, 'reviewer', v_lead_grade);
+  perform private.assert_job_competence(p_job_id, p_lead_user_id, 'lead');
+  perform private.assert_job_competence(p_job_id, p_reviewer_user_id, 'reviewer');
 
   perform private.set_change_context(p_reason, v_job.org_id);
 
@@ -856,6 +858,9 @@ begin
 
   perform private.assert_not_break_glass('survey.job.assign');
   perform private.assert_authority('survey.job.assign');
+  if not private.can_read_job(p_job_id) then
+    raise exception 'out_of_scope' using errcode = '42501';
+  end if;
 
   if v_job.reviewer_user_id is not null and p_new_lead_user_id = v_job.reviewer_user_id then
     raise exception 'lead_cannot_be_reviewer' using errcode = '42501';
@@ -867,6 +872,7 @@ begin
     raise exception 'junior_lead_requires_senior_reviewer' using errcode = '42501';
   end if;
   perform private.assert_job_assignee_eligible(v_job.job_type, p_new_lead_user_id, 'lead', v_lead_grade);
+  perform private.assert_job_competence(p_job_id, p_new_lead_user_id, 'lead');
   if v_job.reviewer_user_id is not null then
     perform private.assert_job_assignee_eligible(v_job.job_type, v_job.reviewer_user_id, 'reviewer', v_lead_grade);
   end if;
@@ -926,6 +932,9 @@ begin
 
   perform private.assert_not_break_glass('survey.job.assign');
   perform private.assert_authority('survey.job.assign');
+  if not private.can_read_job(p_job_id) then
+    raise exception 'out_of_scope' using errcode = '42501';
+  end if;
 
   if v_job.lead_user_id is not null and p_new_reviewer_user_id = v_job.lead_user_id then
     raise exception 'lead_cannot_be_reviewer' using errcode = '42501';
@@ -937,6 +946,7 @@ begin
     raise exception 'junior_lead_requires_senior_reviewer' using errcode = '42501';
   end if;
   perform private.assert_job_assignee_eligible(v_job.job_type, p_new_reviewer_user_id, 'reviewer', v_lead_grade);
+  perform private.assert_job_competence(p_job_id, p_new_reviewer_user_id, 'reviewer');
 
   perform private.set_change_context(p_reason, v_job.org_id);
 
@@ -1064,14 +1074,14 @@ begin
     ) then
       raise exception 'invalid_manual_support_action_kind' using errcode = '22023';
     end if;
-    -- Clean supporting document gate (ADR-0029 §2)
+    -- Clean supporting document gate (ADR-0029 §2 / R-07: latest revision must be clean)
     if not exists (
       select 1
         from core.document d
-        join core.document_version dv on dv.document_id = d.id
        where d.entity_type = 'survey_job'
          and d.entity_id = p_job_id
-         and dv.scan_status = 'clean'
+         and d.status = 'active'
+         and private.document_latest_version_clean(d.id)
     ) then
       raise exception 'clean_supporting_document_required' using errcode = '22023';
     end if;
@@ -1221,10 +1231,10 @@ begin
     if not exists (
       select 1
         from core.document d
-        join core.document_version dv on dv.document_id = d.id
        where d.entity_type = 'survey_job'
          and d.entity_id = p_job_id
-         and dv.scan_status = 'clean'
+         and d.status = 'active'
+         and private.document_latest_version_clean(d.id)
     ) then
       raise exception 'clean_supporting_document_required' using errcode = '22023';
     end if;
@@ -1236,10 +1246,14 @@ begin
       if v_target_id is null or v_new_status is null then
         raise exception 'invalid_staged_payload: ship_id and new_status required' using errcode = '22023';
       end if;
+      if v_job.ship_id is not null and v_target_id <> v_job.ship_id then
+        raise exception 'staged_payload_ship_mismatch' using errcode = '22023';
+      end if;
       select status into v_old_ship_status from fleet.ship where id = v_target_id for update;
       if not found then
         raise exception 'ship_not_found' using errcode = 'P0002';
       end if;
+      perform private.assert_ship_in_scope((select responsible_office_unit_id from fleet.ship where id = v_target_id));
       update fleet.ship
          set status = v_new_status,
              updated_by = private.uid()
@@ -1249,6 +1263,13 @@ begin
         jsonb_build_object('previous_status', v_old_ship_status, 'new_status', v_new_status, 'manual_support_job_id', p_job_id)
       );
     elsif v_action_kind = 'finding_issue' then
+      v_target_id := coalesce((v_job.staged_payload ->> 'ship_id')::uuid, v_job.ship_id);
+      if v_job.ship_id is not null and v_target_id is not null and v_target_id <> v_job.ship_id then
+        raise exception 'staged_payload_ship_mismatch' using errcode = '22023';
+      end if;
+      if v_target_id is not null then
+        perform private.assert_ship_in_scope((select responsible_office_unit_id from fleet.ship where id = v_target_id));
+      end if;
       insert into fleet.finding_comment (
         ship_id, org_id, finding_type, is_private, date_issued, place_issued,
         due_date, status, subject, body, regulatory_reference, severity,
@@ -1275,6 +1296,24 @@ begin
       );
     elsif v_action_kind = 'finding_update' then
       v_target_id := (v_job.staged_payload ->> 'finding_id')::uuid;
+      if v_target_id is null then
+        raise exception 'invalid_staged_payload: finding_id required' using errcode = '22023';
+      end if;
+      if not exists (
+        select 1 from fleet.finding_comment fc
+         where fc.id = v_target_id
+           and (v_job.ship_id is null or fc.ship_id = v_job.ship_id)
+      ) then
+        raise exception 'finding_comment_ship_mismatch' using errcode = '22023';
+      end if;
+      if exists (select 1 from fleet.finding_comment fc where fc.id = v_target_id and fc.ship_id is not null) then
+        perform private.assert_ship_in_scope((
+          select s.responsible_office_unit_id
+            from fleet.finding_comment fc
+            join fleet.ship s on s.id = fc.ship_id
+           where fc.id = v_target_id
+        ));
+      end if;
       update fleet.finding_comment
          set subject = coalesce(v_job.staged_payload ->> 'subject', subject),
              body = coalesce(v_job.staged_payload ->> 'body', body),
@@ -1294,6 +1333,24 @@ begin
       );
     elsif v_action_kind = 'finding_close' then
       v_target_id := (v_job.staged_payload ->> 'finding_id')::uuid;
+      if v_target_id is null then
+        raise exception 'invalid_staged_payload: finding_id required' using errcode = '22023';
+      end if;
+      if not exists (
+        select 1 from fleet.finding_comment fc
+         where fc.id = v_target_id
+           and (v_job.ship_id is null or fc.ship_id = v_job.ship_id)
+      ) then
+        raise exception 'finding_comment_ship_mismatch' using errcode = '22023';
+      end if;
+      if exists (select 1 from fleet.finding_comment fc where fc.id = v_target_id and fc.ship_id is not null) then
+        perform private.assert_ship_in_scope((
+          select s.responsible_office_unit_id
+            from fleet.finding_comment fc
+            join fleet.ship s on s.id = fc.ship_id
+           where fc.id = v_target_id
+        ));
+      end if;
       update fleet.finding_comment
          set status = 'C',
              closed_by = private.uid(),
@@ -1529,6 +1586,9 @@ begin
   if not found then
     raise exception 'finding_comment_not_found' using errcode = 'P0002';
   end if;
+  if v_fc.ship_id is not null then
+    perform private.assert_ship_in_scope((select responsible_office_unit_id from fleet.ship where id = v_fc.ship_id));
+  end if;
   if v_fc.status in ('C', 'X') then
     raise exception 'invalid_state_transition: cannot postpone closed or voided finding' using errcode = '22023';
   end if;
@@ -1593,6 +1653,9 @@ begin
   if not found then
     raise exception 'finding_comment_not_found' using errcode = 'P0002';
   end if;
+  if v_fc.ship_id is not null then
+    perform private.assert_ship_in_scope((select responsible_office_unit_id from fleet.ship where id = v_fc.ship_id));
+  end if;
   if v_fc.status in ('C', 'X') then
     raise exception 'invalid_state_transition: finding already closed or voided' using errcode = '22023';
   end if;
@@ -1600,6 +1663,12 @@ begin
   select * into v_job from survey.job where id = p_closing_job_id;
   if not found then
     raise exception 'job_not_found' using errcode = 'P0002';
+  end if;
+  if not private.can_read_job(p_closing_job_id) then
+    raise exception 'out_of_scope' using errcode = '42501';
+  end if;
+  if v_fc.ship_id is not null and v_job.ship_id is distinct from v_fc.ship_id then
+    raise exception 'finding_comment_ship_mismatch' using errcode = '22023';
   end if;
 
   if v_job.job_type = 'manual_support' then
@@ -1611,10 +1680,10 @@ begin
     if not exists (
       select 1
         from core.document d
-        join core.document_version dv on dv.document_id = d.id
        where d.entity_type = 'survey_job'
          and d.entity_id = p_closing_job_id
-         and dv.scan_status = 'clean'
+         and d.status = 'active'
+         and private.document_latest_version_clean(d.id)
     ) then
       raise exception 'clean_supporting_document_required' using errcode = '22023';
     end if;
@@ -1683,6 +1752,9 @@ begin
   select * into v_job from survey.job where id = p_job_id for update;
   if not found then
     raise exception 'job_not_found' using errcode = 'P0002';
+  end if;
+  if v_job.job_status in ('approved', 'completed', 'cancelled', 'rejected') then
+    raise exception 'invalid_state_transition' using errcode = '22023';
   end if;
 
   if v_role in ('int_surveyor', 'int_auditor') then
@@ -1778,3 +1850,89 @@ grant execute on function api.finding_comment_postpone(uuid, date, text, text, u
 revoke all on function api.finding_comment_close(uuid, uuid, text, uuid) from public;
 grant execute on function api.finding_comment_close(uuid, uuid, text, uuid) to
   int_surveyor, int_auditor, int_manager;
+
+create view api.job_competence_bypasses
+with (security_invoker = true)
+as
+select
+  b.id,
+  b.job_id,
+  b.user_id,
+  u.display_name as user_name,
+  b.assignment_role,
+  b.missing_cells,
+  b.reason,
+  b.requested_by,
+  req.display_name as requested_by_name,
+  b.approved_by,
+  app.display_name as approved_by_name,
+  b.valid_until,
+  b.privileged_change_id,
+  b.revoked_at,
+  b.revoked_by,
+  b.revoke_reason,
+  b.created_at
+from survey.job_competence_bypass b
+join iam.app_user u on u.id = b.user_id
+join iam.app_user req on req.id = b.requested_by
+join iam.app_user app on app.id = b.approved_by;
+
+grant select on api.job_competence_bypasses to
+  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
+
+create function api.job_competence_bypass_revoke(
+  p_bypass_id uuid,
+  p_reason text
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_b survey.job_competence_bypass;
+begin
+  if private.uid() is null then
+    raise exception 'unauthenticated' using errcode = '42501';
+  end if;
+  if private.active_role() not in ('int_manager', 'int_compliance') then
+    raise exception 'insufficient_privilege' using errcode = '42501';
+  end if;
+  if p_reason is null or btrim(p_reason) = '' then
+    raise exception 'reason_required' using errcode = '22023';
+  end if;
+
+  select * into v_b from survey.job_competence_bypass where id = p_bypass_id for update;
+  if not found then
+    raise exception 'competence_bypass_not_found' using errcode = 'P0002';
+  end if;
+  if not private.can_read_job(v_b.job_id) then
+    raise exception 'out_of_scope' using errcode = '42501';
+  end if;
+  if v_b.revoked_at is not null then
+    raise exception 'competence_bypass_already_revoked' using errcode = '22023';
+  end if;
+
+  perform private.set_change_context(btrim(p_reason), null);
+
+  update survey.job_competence_bypass
+     set revoked_at = now(),
+         revoked_by = private.uid(),
+         revoke_reason = btrim(p_reason),
+         updated_by = private.uid()
+   where id = p_bypass_id;
+
+  perform private.emit_event(
+    'survey.job.competence_bypass_revoked', 'success', 'job_competence_bypass', p_bypass_id,
+    null, btrim(p_reason),
+    jsonb_build_object('job_id', v_b.job_id, 'user_id', v_b.user_id, 'assignment_role', v_b.assignment_role)
+  );
+
+  return p_bypass_id;
+end;
+$$;
+
+revoke all on function api.job_competence_bypass_revoke(uuid, text) from public;
+grant execute on function api.job_competence_bypass_revoke(uuid, text) to
+  int_manager, int_compliance;

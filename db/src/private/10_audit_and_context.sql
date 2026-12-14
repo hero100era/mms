@@ -554,12 +554,12 @@ begin
     p_detail
   );
 
+  -- E-07: Clear single-event authority snapshot GUCs so they never leak across calls,
+  -- while preserving mms.reason / mms.on_behalf_of for subsequent change_log triggers in the same tx.
   perform set_config('mms.authority_rule_id', '', true);
   perform set_config('mms.authority_title', '', true);
   perform set_config('mms.authority_grade', '', true);
   perform set_config('mms.authority_unit_id', '', true);
-  perform set_config('mms.reason', '', true);
-  perform set_config('mms.on_behalf_of', '', true);
 end;
 $$;
 

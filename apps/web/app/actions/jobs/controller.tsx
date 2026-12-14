@@ -7,7 +7,7 @@ import { routes } from '../../routes.ts'
 import { forbiddenResponse, getPgrst, notFoundResponse, render, requireRole } from '../context.ts'
 import { actionStatusFor, mutationProtocolResponse, safeActionError } from '../errors.ts'
 import { parseUuidOrNull, safeReturnTo } from '../utils.ts'
-import { ensureText, optionalText, validateReason, validateUuid, ValidationError } from '../validation.ts'
+import { ensureText, optionalText, requireRowVersion, validateReason, validateUuid, ValidationError } from '../validation.ts'
 import { JobsListPage } from './pages/list.tsx'
 import { NewJobPage } from './pages/new.tsx'
 import { streamDetailHref } from '../../jobs/streams.ts'
@@ -180,10 +180,7 @@ export default createController(routes.jobs, {
       let client = getPgrst(context)
 
       try {
-        let rowVersion = Number.parseInt(optionalText(form, 'row_version') ?? '', 10)
-        if (!Number.isInteger(rowVersion) || rowVersion < 1) {
-          throw new ValidationError({ row_version: 'Valid row_version is required' })
-        }
+        let rowVersion = requireRowVersion(form)
         let leadUserId = validateUuid(optionalText(form, 'lead_user_id') ?? '', 'lead_user_id')
         let reviewerUserId = validateUuid(optionalText(form, 'reviewer_user_id') ?? '', 'reviewer_user_id')
         let participantIds = form
@@ -223,7 +220,7 @@ export default createController(routes.jobs, {
       let client = getPgrst(context)
 
       try {
-        let rowVersion = Number.parseInt(optionalText(form, 'row_version') ?? '', 10)
+        let rowVersion = requireRowVersion(form)
         let newLeadUserId = validateUuid(optionalText(form, 'new_lead_user_id') ?? '', 'new_lead_user_id')
         let reason = validateReason(optionalText(form, 'reason') ?? '')
         await client.rpc('job_reassign_lead', {
@@ -253,7 +250,7 @@ export default createController(routes.jobs, {
       let client = getPgrst(context)
 
       try {
-        let rowVersion = Number.parseInt(optionalText(form, 'row_version') ?? '', 10)
+        let rowVersion = requireRowVersion(form)
         let newReviewerUserId = validateUuid(optionalText(form, 'new_reviewer_user_id') ?? '', 'new_reviewer_user_id')
         let reason = validateReason(optionalText(form, 'reason') ?? '')
         await client.rpc('job_reassign_reviewer', {
@@ -283,7 +280,7 @@ export default createController(routes.jobs, {
       let client = getPgrst(context)
 
       try {
-        let rowVersion = Number.parseInt(optionalText(form, 'row_version') ?? '', 10)
+        let rowVersion = requireRowVersion(form)
         let reason = optionalText(form, 'reason') ?? 'Job execution started'
         await client.rpc('job_start', {
           p_job_id: id,
@@ -311,7 +308,7 @@ export default createController(routes.jobs, {
       let client = getPgrst(context)
 
       try {
-        let rowVersion = Number.parseInt(optionalText(form, 'row_version') ?? '', 10)
+        let rowVersion = requireRowVersion(form)
         let reason = validateReason(optionalText(form, 'reason') ?? '')
         await client.rpc('job_submit_for_review', {
           p_job_id: id,
@@ -339,7 +336,7 @@ export default createController(routes.jobs, {
       let client = getPgrst(context)
 
       try {
-        let rowVersion = Number.parseInt(optionalText(form, 'row_version') ?? '', 10)
+        let rowVersion = requireRowVersion(form)
         let decision = ensureText(form.get('decision'), 'decision')
         if (decision !== 'approve' && decision !== 'request_revision') {
           throw new ValidationError({ decision: 'Invalid review decision' })
@@ -539,7 +536,10 @@ export default createController(routes.jobs, {
           privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
         })
         if (protocolResponse) return protocolResponse
-        return forbiddenResponse(context, safeActionError(error, 'Failed to set participant'))
+        return new Response(safeActionError(error, 'Failed to set participant'), {
+          status: actionStatusFor(error),
+          headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
+        })
       }
     },
 
@@ -583,7 +583,10 @@ export default createController(routes.jobs, {
           privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
         })
         if (protocolResponse) return protocolResponse
-        return forbiddenResponse(context, safeActionError(error, 'Failed to record practical training'))
+        return new Response(safeActionError(error, 'Failed to record practical training'), {
+          status: actionStatusFor(error),
+          headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
+        })
       }
     },
 
@@ -628,7 +631,10 @@ export default createController(routes.jobs, {
           privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
         })
         if (protocolResponse) return protocolResponse
-        return forbiddenResponse(context, safeActionError(error, 'Failed to record activity monitoring'))
+        return new Response(safeActionError(error, 'Failed to record activity monitoring'), {
+          status: actionStatusFor(error),
+          headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
+        })
       }
     },
   

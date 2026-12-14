@@ -531,12 +531,7 @@ begin
     ) then
       raise exception 'authorisation_document_entity_mismatch' using errcode = '22023';
     end if;
-    select dv.scan_status into v_latest_scan
-      from core.document_version dv
-     where dv.document_id = v_doc.id
-     order by dv.revision_no desc
-     limit 1;
-    if v_latest_scan is not null and v_latest_scan <> 'clean' then
+    if not private.document_latest_version_clean(v_doc.id) then
       raise exception 'authorisation_document_not_clean' using errcode = '22023';
     end if;
   end if;
@@ -751,13 +746,16 @@ begin
       using errcode = '22023';
   end if;
 
-  -- V4: Refuse to silently move windows for certificates whose actual expiry_date is not yet aligned
+  -- V4 / E-04: Refuse to silently move windows for certificates whose actual expiry_date is not yet aligned
   select count(distinct c.id)::int into v_unaligned_cnt
     from fleet.certificate c
    where c.ship_id = p_ship_id
      and c.is_active is true
      and c.status = 'V'
-     and c.internal_category = 'ST'
+     and (
+       c.internal_category = 'ST'
+       or (p_include_class is true and c.internal_category = 'CL')
+     )
      and coalesce(c.cert_code, '') not in ('DOC', 'SMC', 'ISSC', 'MLC', 'ISMC', 'ISPSC', 'MLCC')
      and c.expiry_date is distinct from p_target_expiry_date;
 

@@ -148,7 +148,7 @@ const hashNoteStyle = css({
 
 export function reportStatusTone(status: string): keyof typeof badgeToneStyles {
   if (status === 'released' || status === 'approved') return 'success'
-  if (status === 'voided' || status === 'superseded') return 'danger'
+  if (status === 'superseded') return 'danger'
   if (status === 'countersign_pending' || status === 'under_review') return 'warn'
   return 'info'
 }
@@ -158,7 +158,7 @@ export function buildReportWorkflowSteps(detail: JobReportDetailPayload): Workfl
   let status = report.status
   let order = ['draft', 'onboard_approved', 'countersign_pending', 'under_review', 'approved', 'released']
   let idx = order.indexOf(status)
-  let isTerminalBad = status === 'voided' || status === 'superseded'
+  let isTerminalBad = status === 'superseded'
 
   let stateFor = (stepIdx: number): WorkflowStep['state'] => {
     if (isTerminalBad) return stepIdx === 0 ? 'done' : 'blocked'
@@ -243,7 +243,7 @@ export function ReportCompletenessRailCard(handle: Handle<ReportCompletenessRail
   return () => {
     let { detail, viewingHistorical = false } = handle.props
     let { report, completeness } = detail
-    if (viewingHistorical || report.status === 'released' || report.status === 'voided') {
+    if (viewingHistorical || report.status === 'released') {
       return null
     }
 
@@ -299,12 +299,8 @@ export function ReportWorkflowActionCard(handle: Handle<ReportWorkflowActionCard
     let canReview = report.status === 'under_review' && isReviewer
     let canRelease = report.status === 'approved' && isReviewer
     let canAmend = report.status === 'released' && (isLeadOrManager || isReviewer)
-    let canVoid =
-      report.status !== 'voided' &&
-      report.status !== 'superseded' &&
-      (role === 'int_manager' || isReviewer)
 
-    if (!canOnboardApprove && !canSubmit && !canCountersign && !canReview && !canRelease && !canAmend && !canVoid) {
+    if (!canOnboardApprove && !canSubmit && !canCountersign && !canReview && !canRelease && !canAmend) {
       return (
         <section mix={[railCardStyle]}>
           <div mix={[railCardHeaderStyle]}>
@@ -317,8 +313,6 @@ export function ReportWorkflowActionCard(handle: Handle<ReportWorkflowActionCard
         </section>
       )
     }
-
-    let voidReasons = amendmentReasons.filter((r) => r.allows_void)
 
     return (
       <section mix={[railCardHighlightStyle]}>
@@ -490,31 +484,6 @@ export function ReportWorkflowActionCard(handle: Handle<ReportWorkflowActionCard
           </form>
         ) : null}
 
-        {canVoid ? (
-          <details mix={[secondaryActionDividerStyle]}>
-            <summary mix={[metaTextStyle]}>Void Report Revision</summary>
-            <form method="post" action={routes.jobReports.void.href({ reportId: report.id })} mix={[stackedFormStyle]}>
-              <input type="hidden" name="_csrf" value={csrf} />
-              <input type="hidden" name="row_version" value={String(report.rowVersion)} />
-              {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
-              <div>
-                <label htmlFor="void-code" mix={[labelStyle]}>Void Reason</label>
-                <select id="void-code" name="reason_code" required mix={[inputStyle]}>
-                  {(voidReasons.length > 0 ? voidReasons : amendmentReasons).map((vr) => (
-                    <option key={vr.code} value={vr.code}>{vr.name}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label htmlFor="void-text" mix={[labelStyle]}>Void Notes</label>
-                <input id="void-text" name="reason_text" type="text" placeholder="Justification for voiding" mix={[inputStyle]} />
-              </div>
-              <button type="submit" mix={[compactDangerButtonStyle]}>
-                Void Report
-              </button>
-            </form>
-          </details>
-        ) : null}
       </section>
     )
   }

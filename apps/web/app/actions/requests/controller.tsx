@@ -15,6 +15,7 @@ import {
   validateOptionalString,
   validateReason,
   validatePagination,
+  requireRowVersion,
   validateUuid,
   ValidationError,
 } from '../validation.ts'
@@ -462,11 +463,7 @@ export default createController(routes.requests, {
       if (!detail) return notFoundResponse(context, 'Survey request not found')
       let req = detail.request
 
-      let rawRowVersion = optionalText(form, 'row_version')
-      let expectedRowVersion = rawRowVersion ? Number.parseInt(rawRowVersion, 10) : req.row_version
-      if (!Number.isInteger(expectedRowVersion) || expectedRowVersion < 1) {
-        expectedRowVersion = req.row_version
-      }
+
 
       let rawPortName = optionalText(form, 'port_name')
       let rawPortCountry = optionalText(form, 'port_country')
@@ -486,6 +483,7 @@ export default createController(routes.requests, {
       let rawReason = optionalText(form, 'reason')
 
       try {
+        let expectedRowVersion = requireRowVersion(form)
         let additionalEmails =
           rawAdditionalEmails !== null
             ? validateEmailList(rawAdditionalEmails, 'additional_emails')
@@ -597,13 +595,7 @@ export default createController(routes.requests, {
 
       try {
         let reason = validateReason(optionalText(form, 'reason') ?? '')
-        let rawVersion = optionalText(form, 'row_version')
-        let expectedVersion = rawVersion ? Number.parseInt(rawVersion, 10) : NaN
-        if (!Number.isInteger(expectedVersion) || expectedVersion < 1) {
-          let detail = await loadSurveyDetail(client, id, { includeAudit: false })
-          if (!detail) return notFoundResponse(context, 'Survey request not found')
-          expectedVersion = detail.request.row_version
-        }
+        let expectedVersion = requireRowVersion(form)
         await recallSurveyRequest(client, id, expectedVersion, reason)
         return redirect(routes.requests.detail.href({ id }))
       } catch (error: unknown) {
@@ -639,13 +631,7 @@ export default createController(routes.requests, {
 
       try {
         let reason = validateReason(optionalText(form, 'reason') ?? '')
-        let rawVersion = optionalText(form, 'row_version')
-        let expectedVersion = rawVersion ? Number.parseInt(rawVersion, 10) : NaN
-        if (!Number.isInteger(expectedVersion) || expectedVersion < 1) {
-          let detail = await loadSurveyDetail(client, id, { includeAudit: false })
-          if (!detail) return notFoundResponse(context, 'Survey request not found')
-          expectedVersion = detail.request.row_version
-        }
+        let expectedVersion = requireRowVersion(form)
         await cancelSurveyRequest(client, id, expectedVersion, reason)
         return redirect(routes.requests.detail.href({ id }))
       } catch (error: unknown) {

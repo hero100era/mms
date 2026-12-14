@@ -815,27 +815,5 @@ export default createController(routes.jobReports, {
       }
     },
 
-    async void(context) {
-      requireRole(context, REPORT_WRITE_ROLES)
-      let reportId = parseUuidOrNull(context.params.reportId)
-      if (!reportId) throw notFoundResponse(context)
-      let form = (await context.get(FormData)) as FormData
-      let client = getPgrst(context)
-
-      try {
-        let rowVersion = parseOptionalInt(optionalText(form, 'row_version'))
-        if (!rowVersion) throw new ValidationError({ row_version: 'Valid row_version is required' })
-        let reasonCode = ensureText(form.get('reason_code'), 'reason_code')
-        await client.rpc('job_report_void', {
-          p_job_report_id: reportId,
-          p_expected_row_version: rowVersion,
-          p_reason_code: reasonCode,
-          p_reason_text: optionalText(form, 'reason_text'),
-        })
-        return redirect(safeReturnTo(optionalText(form, 'return_to'), `${routes.jobReports.detail.href({ reportId })}?tab=review`))
-      } catch (error: unknown) {
-        return reportErrorResponse(context, error, 'Failed to void report')
-      }
-    },
   },
 })

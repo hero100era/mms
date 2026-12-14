@@ -79,6 +79,10 @@ export function requireBoundedReason(form: FormData, name: string, minLen?: numb
   return validateReason(form.get(name), minLen, maxLen, name)
 }
 
+export function requireRowVersion(form: FormData, name = 'row_version'): number {
+  return validateInteger(form.get(name), name, { min: 1 })
+}
+
 export function optionalInteger(
   form: FormData,
   name: string,
@@ -236,8 +240,12 @@ export function validateInteger(
     if (options?.defaultValue !== undefined) return options.defaultValue
     throw new ValidationError({ [fieldName]: `${fieldName} is required` })
   }
-  let num = Number(String(val).trim())
-  if (!Number.isInteger(num)) {
+  let trimmed = String(val).trim()
+  if (!/^-?\d+$/.test(trimmed)) {
+    throw new ValidationError({ [fieldName]: `${fieldName} must be an integer` })
+  }
+  let num = Number(trimmed)
+  if (!Number.isSafeInteger(num)) {
     throw new ValidationError({ [fieldName]: `${fieldName} must be an integer` })
   }
   if (options?.min !== undefined && num < options.min) {

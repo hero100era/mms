@@ -125,9 +125,13 @@ as $$
 begin
   if tg_op = 'INSERT' then
     new.created_at := coalesce(new.created_at, now());
-    new.created_by := coalesce(new.created_by, private.uid());
+    if private.caller_role() like 'int_%' or private.caller_role() = 'ext_user' then
+      new.created_by := coalesce(private.uid(), new.created_by);
+    else
+      new.created_by := coalesce(new.created_by, private.uid());
+    end if;
     new.updated_at := now();
-    new.updated_by := coalesce(new.updated_by, private.uid());
+    new.updated_by := coalesce(private.uid(), new.updated_by);
     new.row_version := 1;
   elsif tg_op = 'UPDATE' then
     new.created_at := old.created_at;
@@ -252,6 +256,26 @@ as $$
      and m.revoked_at is null
      and m.valid @> now()
      and m.member_role = 'org_admin';
+$$;
+
+-- R-24 / RLS-01: Client portal ship visibility governed by each organization's
+-- org_admin-configured portal_visible_party_roles.
+create function private.ext_can_read_ship(p_ship_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+      from fleet.ship_party sp
+      join party.organization o on o.id = sp.org_id
+     where sp.ship_id = p_ship_id
+       and sp.org_id = any (private.my_org_ids())
+       and sp.valid @> now()
+       and sp.party_role = any (o.portal_visible_party_roles)
+  );
 $$;
 
 create function private.shares_active_org(p_user_id uuid)
@@ -433,6 +457,8 @@ revoke all on function private.my_handling_offices() from public;
 revoke all on function private.my_writable_org_ids() from public;
 revoke all on function private.my_org_ids() from public;
 revoke all on function private.my_admin_org_ids() from public;
+revoke all on function private.ext_can_read_ship(uuid) from public;
+grant execute on function private.ext_can_read_ship(uuid) to ext_user;
 revoke all on function private.shares_active_org(uuid) from public;
 revoke all on function private.is_valid_imo_number(text) from public;
 revoke all on function private.org_active_member_count(uuid) from public;
@@ -1064,3 +1090,25 @@ end;
 $$;
 
 revoke all on function private.assert_role_eligible(uuid, text) from public;
+
+
+-- E-02 / R-07: True only when the document has at least one version and its latest revision is clean-scanned.
+create function private.document_latest_version_clean(p_document_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select coalesce(
+    (
+      select dv.scan_status = 'clean'
+        from core.document_version dv
+       where dv.document_id = p_document_id
+       order by dv.revision_no desc
+       limit 1
+    ),
+    false
+  );
+$$;
+revoke all on function private.document_latest_version_clean(uuid) from public;

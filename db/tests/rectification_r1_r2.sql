@@ -82,20 +82,23 @@ select ok(
   'ext_user still holds EXECUTE on api.document_create_version'
 );
 select ok(
-  not has_function_privilege('int_coordinator', 'api.document_version_record_scan(uuid, text, text, text, text, jsonb)', 'EXECUTE'),
-  'int_coordinator holds no EXECUTE on api.document_version_record_scan'
+  not exists (
+    select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'api' and p.proname = 'document_version_record_scan'
+  ),
+  'api.document_version_record_scan is removed from PostgREST surface (U-01)'
 );
 select ok(
-  not has_function_privilege('int_manager', 'api.document_version_record_scan(uuid, text, text, text, text, jsonb)', 'EXECUTE'),
-  'int_manager holds no EXECUTE on api.document_version_record_scan'
+  not has_function_privilege('int_coordinator', 'private.document_version_record_scan(uuid, text, text, text, text, jsonb, int)', 'EXECUTE'),
+  'int_coordinator holds no EXECUTE on private.document_version_record_scan'
 );
 select ok(
-  has_function_privilege('worker', 'api.document_version_record_scan(uuid, text, text, text, text, jsonb)', 'EXECUTE'),
+  has_function_privilege('worker', 'private.document_version_record_scan(uuid, text, text, text, text, jsonb, int)', 'EXECUTE'),
   'worker may still record a scan verdict'
 );
 select ok(
-  has_function_privilege('int_sysadmin', 'api.document_version_record_scan(uuid, text, text, text, text, jsonb)', 'EXECUTE'),
-  'int_sysadmin may still record a scan verdict'
+  not has_function_privilege('int_sysadmin', 'private.document_version_record_scan(uuid, text, text, text, text, jsonb, int)', 'EXECUTE'),
+  'int_sysadmin holds no EXECUTE on private.document_version_record_scan (U-01)'
 );
 
 -- ---------------------------------------------------------------------------
