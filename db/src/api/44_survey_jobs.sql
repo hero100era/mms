@@ -43,7 +43,9 @@ select
   j.created_by,
   j.updated_at,
   j.updated_by,
-  j.row_version
+  j.row_version,
+  j.commenced_date,
+  j.completed_date
 from survey.job j
 left join survey.survey_request sr on sr.id = j.survey_request_id
 left join fleet.ship s on s.id = j.ship_id
@@ -2043,4 +2045,78 @@ $$;
 
 revoke all on function api.job_update_description(uuid, int, text, text) from public;
 grant execute on function api.job_update_description(uuid, int, text, text) to
+  int_surveyor, int_auditor, int_coordinator, int_manager;
+
+create function api.job_update_dates(
+  p_job_id uuid,
+  p_expected_row_version int,
+  p_commenced_date date default null,
+  p_completed_date date default null,
+  p_location text default null,
+  p_reason text default 'Updated job dates'
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_job survey.job;
+  v_role text;
+  v_loc text := nullif(btrim(p_location), '');
+  v_changed int;
+begin
+  v_role := private.assert_role_in(array['int_surveyor', 'int_auditor', 'int_coordinator', 'int_manager']);
+
+  if p_commenced_date is not null and p_completed_date is not null and p_completed_date < p_commenced_date then
+    raise exception 'completed_date_before_commenced_date: completion date cannot precede start date' using errcode = '22023';
+  end if;
+  if v_loc is not null and char_length(v_loc) > 100 then
+    raise exception 'location_too_long' using errcode = '22023';
+  end if;
+
+  select * into v_job from survey.job where id = p_job_id for update;
+  if not found then
+    raise exception 'job_not_found' using errcode = 'P0002';
+  end if;
+  if not private.can_read_job(p_job_id) then
+    raise exception 'out_of_scope' using errcode = '42501';
+  end if;
+  if v_job.row_version <> p_expected_row_version then
+    raise exception 'workflow_conflict' using errcode = '40001';
+  end if;
+  if v_job.job_status in ('cancelled', 'rejected') then
+    raise exception 'invalid_state_transition: cannot edit cancelled or rejected job' using errcode = '22023';
+  end if;
+
+  if v_role not in ('int_manager', 'int_coordinator')
+     and private.uid() <> coalesce(v_job.lead_user_id, '00000000-0000-0000-0000-000000000000'::uuid)
+     and private.uid() <> coalesce(v_job.reviewer_user_id, '00000000-0000-0000-0000-000000000000'::uuid)
+     and v_job.lead_user_id is not null
+     and not exists (
+       select 1 from survey.job_participant jp
+       where jp.job_id = p_job_id and jp.user_id = private.uid()
+     ) then
+    raise exception 'insufficient_privilege' using errcode = '42501';
+  end if;
+
+  perform private.set_change_context(coalesce(nullif(btrim(p_reason), ''), 'Updated job dates'), v_job.org_id);
+  update survey.job
+     set commenced_date = p_commenced_date,
+         completed_date = p_completed_date,
+         location = v_loc,
+         updated_by = private.uid()
+   where id = p_job_id
+     and row_version = p_expected_row_version;
+  get diagnostics v_changed = row_count;
+  if v_changed <> 1 then
+    raise exception 'workflow_conflict' using errcode = '40001';
+  end if;
+
+  return p_job_id;
+end;
+$$;
+
+revoke all on function api.job_update_dates(uuid, int, date, date, text, text) from public;
+grant execute on function api.job_update_dates(uuid, int, date, date, text, text) to
   int_surveyor, int_auditor, int_coordinator, int_manager;

@@ -306,6 +306,47 @@ export default createController(routes.jobs, {
       }
     },
 
+    async updateDates(context) {
+      requireRole(context, JOB_WRITE_ROLES)
+      let id = parseUuidOrNull(context.params.id)
+      if (!id) throw notFoundResponse(context)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let rowVersion = requireRowVersion(form)
+        let commencedDate = optionalText(form, 'commenced_date')
+        let completedDate = optionalText(form, 'completed_date')
+        let location = optionalText(form, 'location')
+        if (commencedDate && completedDate && completedDate < commencedDate) {
+          throw new ValidationError({ completed_date: 'Completion date cannot precede start date' })
+        }
+        if (location && location.length > 100) {
+          throw new ValidationError({ location: 'Location must be at most 100 characters' })
+        }
+        let reason = optionalText(form, 'reason') ?? 'Updated job dates'
+        await client.rpc('job_update_dates', {
+          p_job_id: id,
+          p_expected_row_version: rowVersion,
+          p_commenced_date: commencedDate,
+          p_completed_date: completedDate,
+          p_location: location,
+          p_reason: reason,
+        })
+        return redirect(safeReturnTo(optionalText(form, 'return_to'), routes.jobs.detail.href({ id })))
+      } catch (error: unknown) {
+        let protocolResponse = mutationProtocolResponse(context, error, {
+          privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
+          notFoundResponse: () => notFoundResponse(context, 'Job not found'),
+        })
+        if (protocolResponse) return protocolResponse
+        return new Response(safeActionError(error, 'Failed to update job dates'), {
+          status: actionStatusFor(error),
+          headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
+        })
+      }
+    },
+
     async start(context) {
       requireRole(context, JOB_WRITE_ROLES)
       let id = parseUuidOrNull(context.params.id)

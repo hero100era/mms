@@ -86,6 +86,13 @@ export async function renderUnifiedJobDetail(
   let activeSection: JobWorkspaceSection = resolveWorkspaceSection(url.searchParams.get('section'))
   let selectedRevisionNo = parseOptionalInt(url.searchParams.get('rev'))
   let selectedNodeFilter = parseUuidOrNull(url.searchParams.get('node'))
+  let editFindingId = parseUuidOrNull(url.searchParams.get('edit_finding'))
+  let vesselFindingId = parseUuidOrNull(url.searchParams.get('vessel_finding'))
+  let rawFindingAction = url.searchParams.get('finding_action')
+  let vesselFindingAction: 'close' | 'postpone' | 'amend' | null =
+    rawFindingAction === 'close' || rawFindingAction === 'postpone' || rawFindingAction === 'amend'
+      ? rawFindingAction
+      : null
   let message = url.searchParams.get('message') ?? undefined
   let error = url.searchParams.get('error') ?? undefined
 
@@ -101,6 +108,7 @@ export async function renderUnifiedJobDetail(
     openShipFindings,
     latestJobs,
     continuousSurveyItems,
+    shipBreakdownNodes,
   ] = await Promise.all([
     detail.job.survey_request_id
       ? loadSurveyDetail(client, detail.job.survey_request_id, {
@@ -163,6 +171,15 @@ export async function renderUnifiedJobDetail(
           })
           .catch(() => [])
       : Promise.resolve([]),
+    shipId
+      ? client
+          .select('ship_breakdown_nodes', {
+            ship_id: `eq.${shipId}`,
+            status: 'eq.active',
+            order: 'sort_order.asc,code.asc',
+          })
+          .catch(() => [])
+      : Promise.resolve([]),
   ])
 
   let needsReportCatalogs = Boolean(reportDetail && auth.kind === 'internal')
@@ -196,12 +213,16 @@ export async function renderUnifiedJobDetail(
       activeSection={activeSection}
       selectedRevisionNo={selectedRevisionNo}
       selectedNodeFilter={selectedNodeFilter}
+      editFindingId={editFindingId}
+      vesselFindingId={vesselFindingId}
+      vesselFindingAction={vesselFindingAction}
       shipDetail={shipRows?.[0] ?? null}
       shipCertificates={shipCertificates || []}
       shipSurveyAudits={shipSurveyAudits || []}
       openShipFindings={openShipFindings || []}
       latestJobs={latestJobs || []}
       continuousSurveyItems={continuousSurveyItems || []}
+      shipBreakdownNodes={shipBreakdownNodes || []}
       surveyLines={detail.surveyLines || []}
       sourceRequest={sourceRequestDetail?.request ?? null}
       sourceRequestVersions={sourceRequestDetail?.versions ?? []}

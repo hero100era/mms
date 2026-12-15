@@ -726,5 +726,50 @@ describe('ADR-0029 Phases 1–5: Unified Survey Request, Multi-Stream Jobs, Manu
       }),
     )
     assert.equal(selfMon.status, 403)
+
+    // Job info dates/location form uses row_version and POST /jobs/:id/dates updates job
+    let infoRes = await router.fetch(
+      new Request(`http://localhost:3000${routes.surveys.detail.href({ id: jobId })}?section=job_info`, {
+        headers: { Cookie: jrSurvSession.cookie },
+      }),
+    )
+    assert.equal(infoRes.status, 200)
+    let infoHtml = await infoRes.text()
+    assert.ok(infoHtml.includes(`action="${routes.jobs.updateDates.href({ id: jobId })}"`))
+    assert.ok(!infoHtml.includes('name="expected_row_version"'), 'Dates form must submit row_version, not expected_row_version')
+
+    let datesRes = await router.fetch(
+      postForm(routes.jobs.updateDates.href({ id: jobId }), jrSurvSession, {
+        row_version: '2',
+        commenced_date: '2027-03-01',
+        completed_date: '2027-03-03',
+        location: 'Shanghai Yangshan',
+        return_to: `${routes.surveys.detail.href({ id: jobId })}?section=job_info`,
+      }),
+    )
+    assert.equal(datesRes.status, 302)
+
+    let jobDatesRow = await adminPool.query<{
+      commenced_date: string | null
+      completed_date: string | null
+      location: string | null
+      row_version: number
+    }>(
+      `select commenced_date::text, completed_date::text, location, row_version from survey.job where id = $1`,
+      [jobId],
+    )
+    assert.equal(jobDatesRow.rows[0]!.commenced_date, '2027-03-01')
+    assert.equal(jobDatesRow.rows[0]!.completed_date, '2027-03-03')
+    assert.equal(jobDatesRow.rows[0]!.location, 'Shanghai Yangshan')
+    assert.equal(jobDatesRow.rows[0]!.row_version, 3)
+
+    let badDatesRes = await router.fetch(
+      postForm(routes.jobs.updateDates.href({ id: jobId }), jrSurvSession, {
+        row_version: '3',
+        commenced_date: '2027-03-05',
+        completed_date: '2027-03-03',
+      }),
+    )
+    assert.equal(badDatesRes.status, 422)
   })
 })

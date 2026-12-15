@@ -4,6 +4,8 @@ import type {
   CertificateTypeRow,
   ReportAmendmentReasonRow,
   ChecklistTemplateRow,
+  ShipFindingCommentRow,
+  ShipSurveyAuditRow,
   SurveyAuditCatalogRow,
 } from '@mms/pgrst-client'
 
@@ -1094,6 +1096,136 @@ export function ChecklistsPanel(handle: Handle<ChecklistsPanelProps>) {
   }
 }
 
+const findingMetaRowStyle = css({
+  display: 'flex',
+  flexWrap: 'wrap',
+  gap: '0.35rem',
+  alignItems: 'center',
+  marginTop: '0.3rem',
+})
+
+const findingFullRowFieldStyle = css({
+  gridColumn: '1 / -1',
+})
+
+const findingEditorCardStyle = css({
+  marginBottom: '1rem',
+  padding: '1rem',
+  borderRadius: '10px',
+  border: '1px solid var(--accent)',
+  backgroundColor: 'var(--bg-subtle, #f8fafc)',
+})
+
+const findingEditorHeaderStyle = css({
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'space-between',
+  gap: '0.75rem',
+  flexWrap: 'wrap',
+  marginBottom: '0.75rem',
+})
+
+const findingTextareaStyle = css({
+  width: '100%',
+  padding: '0.45rem 0.6rem',
+  border: '1px solid var(--line)',
+  borderRadius: '6px',
+  backgroundColor: 'var(--surface)',
+  color: 'var(--ink)',
+  font: 'inherit',
+  fontSize: '0.88rem',
+  resize: 'vertical',
+})
+
+const findingFieldBlockStyle = css({
+  marginBottom: '0.75rem',
+})
+
+const FINDING_TYPE_OPTIONS: Array<{ code: string; label: string }> = [
+  { code: 'C', label: 'C — Class Condition' },
+  { code: 'S', label: 'S — Statutory Condition' },
+  { code: 'D', label: 'D — Deficiency' },
+  { code: 'N', label: 'N — Non-conformity' },
+  { code: 'O', label: 'O — Observation' },
+  { code: 'M', label: 'M — Memorandum' },
+  { code: 'R', label: 'R — Retroactive Requirement' },
+]
+
+const FINDING_SEVERITY_LABELS: Record<string, { label: string; tone: keyof typeof badgeToneStyles }> = {
+  detainable: { label: 'Detainable', tone: 'danger' },
+  major_non_conformity: { label: 'Major Non-Conformity', tone: 'danger' },
+  action_required_prior_to_departure: { label: 'Prior to Departure (Code 17)', tone: 'danger' },
+  rectify_within_14_days: { label: 'Rectify Within 14 Days', tone: 'warn' },
+  rectify_within_30_days: { label: 'Rectify Within 30 Days', tone: 'warn' },
+  next_scheduled_survey: { label: 'Next Scheduled Survey', tone: 'info' },
+}
+
+function findingTypeLabel(code: string | null | undefined): string {
+  if (!code) return '—'
+  return FINDING_TYPE_OPTIONS.find((o) => o.code === code)?.label ?? code
+}
+
+function findingSeverityMeta(code: string | null | undefined): { label: string; tone: keyof typeof badgeToneStyles } | null {
+  if (!code) return null
+  return FINDING_SEVERITY_LABELS[code] ?? { label: code, tone: 'neutral' }
+}
+
+function findingStatusMeta(code: string | null | undefined): { label: string; tone: keyof typeof badgeToneStyles } {
+  switch (code) {
+    case 'C':
+      return { label: 'Closed', tone: 'success' }
+    case 'P':
+      return { label: 'Postponed', tone: 'warn' }
+    case 'O':
+      return { label: 'Overdue', tone: 'danger' }
+    case 'X':
+      return { label: 'Voided', tone: 'neutral' }
+    default:
+      return { label: 'Active', tone: 'info' }
+  }
+}
+
+function findingActionMeta(
+  findingCommentId: string | null | undefined,
+  status: string | null | undefined,
+): { label: string; tone: keyof typeof badgeToneStyles } {
+  if (!findingCommentId) return { label: 'New Finding', tone: 'info' }
+  if (status === 'C') return { label: 'Close Existing', tone: 'success' }
+  if (status === 'P') return { label: 'Postpone Existing', tone: 'warn' }
+  return { label: 'Update Existing', tone: 'neutral' }
+}
+
+function isStatutoryOrMajorFinding(findingType: string | null | undefined, severity: string | null | undefined): boolean {
+  return (
+    findingType === 'S' ||
+    findingType === 'SD' ||
+    findingType === 'ST' ||
+    findingType === 'MN' ||
+    severity === 'detainable' ||
+    severity === 'major_non_conformity'
+  )
+}
+
+function periodicalDueOptions(shipSurveyAudits: ShipSurveyAuditRow[]): Array<{ id: string; dueDate: string; label: string }> {
+  let out: Array<{ id: string; dueDate: string; label: string }> = []
+  for (let sa of shipSurveyAudits) {
+    let effDue = sa.postponement_date ?? sa.due_date
+    if (!effDue) continue
+    let dateStr = effDue.slice(0, 10)
+    let title = sa.survey_catalog_name || sa.description || 'Periodical Survey'
+    out.push({ id: sa.id, dueDate: dateStr, label: `${title} — Due ${dateStr}` })
+  }
+  return out
+}
+
+function buildFindingsQueryHref(baseHref: string, params: Record<string, string>, hash?: string): string {
+  let sep = baseHref.includes('?') ? '&' : '?'
+  let qs = Object.entries(params)
+    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+    .join('&')
+  return `${baseHref}${sep}${qs}${hash ? `#${hash}` : ''}`
+}
+
 export interface FindingsPanelProps {
   csrf: string
   reportId: string
@@ -1102,6 +1234,11 @@ export interface FindingsPanelProps {
   isReportingEditable?: boolean
   heading?: string
   returnTo?: string
+  jobDocuments?: Array<{ id: string; title: string }>
+  shipBreakdownNodes?: Array<{ id: string; code: string; name: string }>
+  shipSurveyAudits?: ShipSurveyAuditRow[]
+  jobCompletedDate?: string | null
+  editFindingId?: string | null
 }
 
 export function FindingsPanel(handle: Handle<FindingsPanelProps>) {
@@ -1114,8 +1251,29 @@ export function FindingsPanel(handle: Handle<FindingsPanelProps>) {
       isReportingEditable = false,
       heading = 'Findings, Conditions of Class & Deficiencies',
       returnTo,
+      jobDocuments = [],
+      shipBreakdownNodes = [],
+      shipSurveyAudits = [],
+      jobCompletedDate = null,
+      editFindingId = null,
     } = handle.props
     let canManageAnyFinding = isEditable || isReportingEditable
+    let isPostOnboardInternalOnly = !isEditable && isReportingEditable
+    let periodicalOptions = periodicalDueOptions(shipSurveyAudits)
+    let baseReturnHref = returnTo ?? `${routes.jobReports.detail.href({ reportId })}?tab=findings`
+
+    let editingFinding = editFindingId
+      ? content.findings.find(
+          (f) => f.id === editFindingId && !f.onboardLockedAt && !f.postedReportId && (isEditable || f.isPrivate),
+        ) ?? null
+      : null
+
+    let editRequiresFlagDoc = Boolean(
+      editingFinding &&
+        editingFinding.status === 'P' &&
+        editingFinding.findingCommentId &&
+        isStatutoryOrMajorFinding(editingFinding.findingType, editingFinding.severity),
+    )
 
     return (
       <section mix={[panelCardStyle]}>
@@ -1124,109 +1282,772 @@ export function FindingsPanel(handle: Handle<FindingsPanelProps>) {
           <span mix={[countPillStyle]}>{content.findings.length}</span>
         </div>
 
+        <p mix={[metaTextStyle]}>
+          {jobCompletedDate
+            ? `Finding issue dates are aligned with this job's Survey Completion Date (${jobCompletedDate.slice(0, 10)}) on report release.`
+            : "Finding issue dates are aligned with the job's Survey Completion Date on report release (editable under Job Info)."}
+        </p>
+
+        {editingFinding && canManageAnyFinding ? (
+          <div id="finding-editor" mix={[findingEditorCardStyle]}>
+            <div mix={[findingEditorHeaderStyle]}>
+              <h3 mix={[subHeadingStyle]}>Edit Finding: {editingFinding.subject ?? 'Untitled'}</h3>
+              <a href={baseReturnHref} mix={[compactSecondaryButtonStyle]}>Cancel</a>
+            </div>
+            <form method="post" action={routes.jobReports.findingUpsert.href({ reportId })}>
+              <input type="hidden" name="_csrf" value={csrf} />
+              <input type="hidden" name="finding_line_id" value={editingFinding.id} />
+              {editingFinding.findingCommentId ? (
+                <input type="hidden" name="finding_comment_id" value={editingFinding.findingCommentId} />
+              ) : null}
+              {editingFinding.severity ? (
+                <input type="hidden" name="severity" value={editingFinding.severity} />
+              ) : null}
+              <input type="hidden" name="return_to" value={baseReturnHref} />
+              {!isEditable ? <input type="hidden" name="is_private" value="true" /> : null}
+              <div mix={[formGridStyle]}>
+                <div mix={[findingFullRowFieldStyle]}>
+                  <label htmlFor={`edit-subj-${editingFinding.id}`} mix={[labelStyle]}>Subject *</label>
+                  <input
+                    id={`edit-subj-${editingFinding.id}`}
+                    name="subject"
+                    type="text"
+                    required
+                    defaultValue={editingFinding.subject ?? ''}
+                    mix={[inputStyle]}
+                  />
+                </div>
+                <div>
+                  <label htmlFor={`edit-ft-${editingFinding.id}`} mix={[labelStyle]}>Finding Type</label>
+                  <select
+                    id={`edit-ft-${editingFinding.id}`}
+                    name="finding_type"
+                    defaultValue={editingFinding.findingType ?? 'C'}
+                    mix={[inputStyle]}
+                  >
+                    {FINDING_TYPE_OPTIONS.map((opt) => (
+                      <option key={opt.code} value={opt.code}>{opt.label}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor={`edit-st-${editingFinding.id}`} mix={[labelStyle]}>Status</label>
+                  <select
+                    id={`edit-st-${editingFinding.id}`}
+                    name="status"
+                    defaultValue={editingFinding.status ?? 'A'}
+                    mix={[inputStyle]}
+                  >
+                    <option value="A">Active</option>
+                    <option value="P">Postponed</option>
+                    <option value="C">Closed</option>
+                  </select>
+                </div>
+                {isEditable ? (
+                  <div>
+                    <label htmlFor={`edit-priv-${editingFinding.id}`} mix={[labelStyle]}>Visibility</label>
+                    <select
+                      id={`edit-priv-${editingFinding.id}`}
+                      name="is_private"
+                      defaultValue={editingFinding.isPrivate ? 'true' : 'false'}
+                      mix={[inputStyle]}
+                    >
+                      <option value="false">Public (Visible to Client on Release)</option>
+                      <option value="true">Private (Internal Only)</option>
+                    </select>
+                  </div>
+                ) : null}
+                <div>
+                  <label htmlFor={`edit-reg-${editingFinding.id}`} mix={[labelStyle]}>Rule / Convention Ref</label>
+                  <input
+                    id={`edit-reg-${editingFinding.id}`}
+                    name="regulatory_reference"
+                    type="text"
+                    defaultValue={editingFinding.regulatoryReference ?? ''}
+                    mix={[inputStyle]}
+                  />
+                </div>
+                <div>
+                  <label htmlFor={`edit-due-${editingFinding.id}`} mix={[labelStyle]}>Due Date (Specific Date)</label>
+                  <input
+                    id={`edit-due-${editingFinding.id}`}
+                    name="due_date"
+                    type="date"
+                    defaultValue={editingFinding.dueDate ?? ''}
+                    mix={[inputStyle]}
+                  />
+                </div>
+                {periodicalOptions.length > 0 ? (
+                  <div>
+                    <label htmlFor={`edit-psurvey-${editingFinding.id}`} mix={[labelStyle]}>Or Due at Periodical Survey</label>
+                    <select
+                      id={`edit-psurvey-${editingFinding.id}`}
+                      name="due_survey_date"
+                      defaultValue=""
+                      mix={[inputStyle]}
+                    >
+                      <option value="">— Use specific date above —</option>
+                      {periodicalOptions.map((opt) => (
+                        <option key={opt.id} value={opt.dueDate}>{opt.label}</option>
+                      ))}
+                    </select>
+                  </div>
+                ) : null}
+                {editingFinding.findingCommentId ? (
+                  <div>
+                    <label htmlFor={`edit-pdue-${editingFinding.id}`} mix={[labelStyle]}>Postponed Due Date</label>
+                    <input
+                      id={`edit-pdue-${editingFinding.id}`}
+                      name="postponed_due_date"
+                      type="date"
+                      defaultValue={editingFinding.postponedDueDate ?? ''}
+                      mix={[inputStyle]}
+                    />
+                  </div>
+                ) : null}
+                {shipBreakdownNodes.length > 0 ? (
+                  <div>
+                    <label htmlFor={`edit-node-${editingFinding.id}`} mix={[labelStyle]}>Vessel Location / Node</label>
+                    <select
+                      id={`edit-node-${editingFinding.id}`}
+                      name="ship_breakdown_node_id"
+                      defaultValue={editingFinding.shipBreakdownNodeId ?? ''}
+                      mix={[inputStyle]}
+                    >
+                      <option value="">— Unassigned —</option>
+                      {shipBreakdownNodes.map((n) => (
+                        <option key={n.id} value={n.id}>{n.code} — {n.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                ) : null}
+                {jobDocuments.length > 0 ? (
+                  <div>
+                    <label htmlFor={`edit-doc-${editingFinding.id}`} mix={[labelStyle]}>
+                      Evidence / Flag Concurrence Doc{editRequiresFlagDoc ? ' *' : ''}
+                    </label>
+                    <select
+                      id={`edit-doc-${editingFinding.id}`}
+                      name="flag_concurrence_doc_id"
+                      defaultValue={editingFinding.flagConcurrenceDocId ?? ''}
+                      required={editRequiresFlagDoc}
+                      mix={[inputStyle]}
+                    >
+                      <option value="">— None —</option>
+                      {jobDocuments.map((doc) => (
+                        <option key={doc.id} value={doc.id}>{doc.title}</option>
+                      ))}
+                    </select>
+                  </div>
+                ) : null}
+              </div>
+              <div mix={[findingFieldBlockStyle]}>
+                <label htmlFor={`edit-body-${editingFinding.id}`} mix={[labelStyle]}>Narrative / Verification Details *</label>
+                <textarea
+                  id={`edit-body-${editingFinding.id}`}
+                  name="body"
+                  rows={3}
+                  required
+                  defaultValue={editingFinding.body ?? ''}
+                  mix={[findingTextareaStyle]}
+                />
+              </div>
+              <div mix={[actionGroupStyle]}>
+                <button type="submit" mix={[primaryLinkButtonStyle]}>Save Changes</button>
+                <a href={baseReturnHref} mix={[secondaryLinkButtonStyle]}>Cancel</a>
+              </div>
+            </form>
+          </div>
+        ) : null}
+
         {content.findings.length === 0 ? (
-          <div mix={[emptyStateStyle]}>No findings raised in this report.</div>
+          <div mix={[emptyStateStyle]}>No findings or register actions staged in this report yet.</div>
         ) : (
           <div mix={[tableRegionStyle]}>
             <table mix={[dataTableStyle]}>
               <thead mix={[tableHeadStyle]}>
                 <tr>
-                  <th mix={[tableThStyle]}>Type / Visibility</th>
-                  <th mix={[tableThStyle]}>Subject &amp; Details</th>
+                  <th mix={[tableThStyle]}>Type &amp; Action</th>
+                  <th mix={[tableThStyle]}>Subject, Narrative &amp; Reference</th>
                   <th mix={[tableThStyle]}>Status</th>
-                  <th mix={[tableThStyle]}>Due Date</th>
-                  <th mix={[tableThStyle]}>Issued Onboard</th>
+                  <th mix={[tableThStyle]}>Due / Postponed</th>
                   {canManageAnyFinding ? <th mix={[tableThStyle]}>Actions</th> : null}
                 </tr>
               </thead>
               <tbody>
-                {content.findings.map((f) => (
-                  <tr key={f.id} mix={[tableTrStyle]}>
-                    <td mix={[tableTdStyle]}>
-                      <strong>{f.findingType ?? '—'}</strong>
-                      {f.isPrivate ? <div><span mix={[badgeToneStyles.warn]}>Internal Only</span></div> : null}
-                    </td>
-                    <td mix={[tableTdStyle]}>
-                      <strong>{f.subject ?? '—'}</strong>
-                      {f.body ? <div mix={[metaTextStyle]}>{f.body}</div> : null}
-                      {f.regulatoryReference ? <div mix={[monoTextStyle]}>{f.regulatoryReference}</div> : null}
-                    </td>
-                    <td mix={[tableTdStyle]}><span mix={[badgeToneStyles.info]}>{f.status ?? 'A'}</span></td>
-                    <td mix={[tableTdStyle]}>{f.dueDate ?? '—'}</td>
-                    <td mix={[tableTdStyle]}>
-                      {f.issuedOnboardAt ? f.issuedOnboardAt.slice(0, 10) : '—'}
-                      {f.onboardLockedAt ? <div><span mix={[badgeToneStyles.warn]}>Onboard Locked</span></div> : null}
-                    </td>
-                    {canManageAnyFinding ? (
+                {content.findings.map((f) => {
+                  let sevMeta = findingSeverityMeta(f.severity)
+                  let stMeta = findingStatusMeta(f.status)
+                  let actMeta = findingActionMeta(f.findingCommentId, f.status)
+                  let missingBody = !f.body?.trim()
+                  let isRowLocked = Boolean(f.onboardLockedAt || f.postedReportId || (!isEditable && !f.isPrivate))
+
+                  return (
+                    <tr key={f.id} mix={[tableTrStyle]}>
                       <td mix={[tableTdStyle]}>
-                        {f.onboardLockedAt || (!isEditable && !f.isPrivate) ? (
-                          <span mix={[metaTextStyle]}>Locked</span>
-                        ) : (
-                          <form method="post" action={routes.jobReports.findingRemove.href({ reportId })}>
-                            <input type="hidden" name="_csrf" value={csrf} />
-                            <input type="hidden" name="finding_line_id" value={f.id} />
-                            {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
-                            <button type="submit" mix={[compactDangerButtonStyle]}>Remove</button>
-                          </form>
-                        )}
+                        <strong>{findingTypeLabel(f.findingType)}</strong>
+                        <div mix={[findingMetaRowStyle]}>
+                          <span mix={[badgeToneStyles[actMeta.tone]]}>{actMeta.label}</span>
+                          {f.isPrivate ? <span mix={[badgeToneStyles.warn]}>Internal Only</span> : null}
+                          {f.onboardLockedAt ? <span mix={[badgeToneStyles.warn]}>Onboard Locked</span> : null}
+                          {f.postedReportId ? <span mix={[badgeToneStyles.neutral]}>Posted</span> : null}
+                        </div>
                       </td>
-                    ) : null}
-                  </tr>
-                ))}
+                      <td mix={[tableTdStyle]}>
+                        <strong>{f.subject ?? '—'}</strong>
+                        {f.body ? <div mix={[metaTextStyle]}>{f.body}</div> : null}
+                        <div mix={[findingMetaRowStyle]}>
+                          {sevMeta ? <span mix={[badgeToneStyles[sevMeta.tone]]}>{sevMeta.label}</span> : null}
+                          {missingBody ? <span mix={[badgeToneStyles.danger]}>Missing Narrative (Gate 4)</span> : null}
+                          {f.regulatoryReference ? <span mix={[monoTextStyle]}>{f.regulatoryReference}</span> : null}
+                          {f.breakdownNodeCode || f.breakdownNodeName ? (
+                            <span mix={[badgeToneStyles.neutral]}>
+                              Location: {[f.breakdownNodeCode, f.breakdownNodeName].filter(Boolean).join(' — ')}
+                            </span>
+                          ) : null}
+                          {f.flagConcurrenceDocTitle || f.flagConcurrenceDocId ? (
+                            <span mix={[badgeToneStyles.info]}>
+                              Evidence / Flag Doc: {f.flagConcurrenceDocTitle ?? 'Attached'}
+                            </span>
+                          ) : null}
+                        </div>
+                      </td>
+                      <td mix={[tableTdStyle]}>
+                        <span mix={[badgeToneStyles[stMeta.tone]]}>{stMeta.label}</span>
+                      </td>
+                      <td mix={[tableTdStyle]}>
+                        <div>{f.dueDate ?? '—'}</div>
+                        {f.postponedDueDate ? (
+                          <div mix={[metaTextStyle]}>Postponed: {f.postponedDueDate}</div>
+                        ) : null}
+                      </td>
+                      {canManageAnyFinding ? (
+                        <td mix={[tableTdStyle]}>
+                          {isRowLocked ? (
+                            <span mix={[metaTextStyle]}>{f.postedReportId ? 'Posted' : 'Locked'}</span>
+                          ) : (
+                            <div mix={[actionGroupStyle]}>
+                              <a
+                                href={buildFindingsQueryHref(baseReturnHref, { edit_finding: f.id }, 'finding-editor')}
+                                mix={[compactSecondaryButtonStyle]}
+                              >
+                                Edit
+                              </a>
+                              <form method="post" action={routes.jobReports.findingRemove.href({ reportId })}>
+                                <input type="hidden" name="_csrf" value={csrf} />
+                                <input type="hidden" name="finding_line_id" value={f.id} />
+                                <input type="hidden" name="return_to" value={baseReturnHref} />
+                                <button type="submit" mix={[compactDangerButtonStyle]}>Remove</button>
+                              </form>
+                            </div>
+                          )}
+                        </td>
+                      ) : null}
+                    </tr>
+                  )
+                })}
               </tbody>
             </table>
           </div>
         )}
 
-        {isEditable ? (
+        {canManageAnyFinding ? (
           <form method="post" action={routes.jobReports.findingUpsert.href({ reportId })} mix={[addSectionFormStyle]}>
             <input type="hidden" name="_csrf" value={csrf} />
-            {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
-            <h3 mix={[subHeadingStyle]}>Add Finding / Condition of Class</h3>
+            <input type="hidden" name="return_to" value={baseReturnHref} />
+            {isPostOnboardInternalOnly ? <input type="hidden" name="is_private" value="true" /> : null}
+            <h3 mix={[subHeadingStyle]}>
+              {isPostOnboardInternalOnly
+                ? 'Add Internal Memorandum / Comment (Post-Onboard Approval)'
+                : 'Add Finding, Condition of Class, or Memorandum'}
+            </h3>
+            {isPostOnboardInternalOnly ? (
+              <p mix={[metaTextStyle]}>
+                Onboard-approved public findings are locked. You may still record internal-only memoranda or follow-up remarks prior to report submission.
+              </p>
+            ) : null}
             <div mix={[formGridStyle]}>
+              <div mix={[findingFullRowFieldStyle]}>
+                <label htmlFor="f-subject" mix={[labelStyle]}>Subject *</label>
+                <input
+                  id="f-subject"
+                  name="subject"
+                  type="text"
+                  required
+                  placeholder="Hatch coaming wastage at Frame 42 — permanent repair required"
+                  mix={[inputStyle]}
+                />
+              </div>
               <div>
                 <label htmlFor="f-type" mix={[labelStyle]}>Finding Type</label>
-                <select id="f-type" name="finding_type" mix={[inputStyle]}>
-                  <option value="C">C — Class Condition</option>
-                  <option value="S">S — Statutory Condition</option>
-                  <option value="D">D — Deficiency</option>
-                  <option value="N">N — Non-conformity</option>
-                  <option value="O">O — Observation</option>
-                  <option value="M">M — Memorandum</option>
-                  <option value="R">R — Retroactive Requirement</option>
+                <select
+                  id="f-type"
+                  name="finding_type"
+                  defaultValue={isPostOnboardInternalOnly ? 'M' : 'C'}
+                  mix={[inputStyle]}
+                >
+                  {FINDING_TYPE_OPTIONS.map((opt) => (
+                    <option key={opt.code} value={opt.code}>{opt.label}</option>
+                  ))}
                 </select>
-              </div>
-              <div>
-                <label htmlFor="f-subject" mix={[labelStyle]}>Subject *</label>
-                <input id="f-subject" name="subject" type="text" required placeholder="Hatch coaming wastage" mix={[inputStyle]} />
-              </div>
-              <div>
-                <label htmlFor="f-due" mix={[labelStyle]}>Due Date</label>
-                <input id="f-due" name="due_date" type="date" mix={[inputStyle]} />
-              </div>
-              <div>
-                <label htmlFor="f-priv" mix={[labelStyle]}>Visibility</label>
-                <select id="f-priv" name="is_private" mix={[inputStyle]}>
-                  <option value="false">Public (Visible to Client on Release)</option>
-                  <option value="true">Private (Internal Only)</option>
-                </select>
-              </div>
-              <div>
-                <label htmlFor="f-body" mix={[labelStyle]}>Description</label>
-                <input id="f-body" name="body" type="text" placeholder="Detailed deficiency narrative" mix={[inputStyle]} />
               </div>
               <div>
                 <label htmlFor="f-reg" mix={[labelStyle]}>Rule / Convention Ref</label>
-                <input id="f-reg" name="regulatory_reference" type="text" placeholder="SOLAS Ch. II-1 / Reg. 3-2" mix={[inputStyle]} />
+                <input
+                  id="f-reg"
+                  name="regulatory_reference"
+                  type="text"
+                  placeholder="SOLAS Ch. II-1 / Reg. 3-2"
+                  mix={[inputStyle]}
+                />
               </div>
               <div>
-                <label htmlFor="f-onboard" mix={[labelStyle]}>Issued Onboard At</label>
-                <input id="f-onboard" name="issued_onboard_at" type="datetime-local" mix={[inputStyle]} />
+                <label htmlFor="f-due" mix={[labelStyle]}>Due Date (Specific Date)</label>
+                <input id="f-due" name="due_date" type="date" mix={[inputStyle]} />
               </div>
+              {periodicalOptions.length > 0 ? (
+                <div>
+                  <label htmlFor="f-psurvey" mix={[labelStyle]}>Or Due at Periodical Survey</label>
+                  <select id="f-psurvey" name="due_survey_date" defaultValue="" mix={[inputStyle]}>
+                    <option value="">— Use specific date above —</option>
+                    {periodicalOptions.map((opt) => (
+                      <option key={opt.id} value={opt.dueDate}>{opt.label}</option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
+              {!isPostOnboardInternalOnly ? (
+                <div>
+                  <label htmlFor="f-priv" mix={[labelStyle]}>Visibility</label>
+                  <select id="f-priv" name="is_private" defaultValue="false" mix={[inputStyle]}>
+                    <option value="false">Public (Visible to Client on Release)</option>
+                    <option value="true">Private (Internal Only)</option>
+                  </select>
+                </div>
+              ) : null}
+              {shipBreakdownNodes.length > 0 ? (
+                <div>
+                  <label htmlFor="f-node" mix={[labelStyle]}>Vessel Location / Node</label>
+                  <select id="f-node" name="ship_breakdown_node_id" defaultValue="" mix={[inputStyle]}>
+                    <option value="">— Unassigned —</option>
+                    {shipBreakdownNodes.map((n) => (
+                      <option key={n.id} value={n.id}>{n.code} — {n.name}</option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
+              {jobDocuments.length > 0 ? (
+                <div>
+                  <label htmlFor="f-doc" mix={[labelStyle]}>Evidence / Flag Concurrence Doc</label>
+                  <select id="f-doc" name="flag_concurrence_doc_id" defaultValue="" mix={[inputStyle]}>
+                    <option value="">— None —</option>
+                    {jobDocuments.map((doc) => (
+                      <option key={doc.id} value={doc.id}>{doc.title}</option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
             </div>
-            <button type="submit" mix={[primaryLinkButtonStyle]}>Save Finding</button>
+            <div mix={[findingFieldBlockStyle]}>
+              <label htmlFor="f-body" mix={[labelStyle]}>Description / Deficiency Narrative *</label>
+              <textarea
+                id="f-body"
+                name="body"
+                rows={3}
+                required
+                placeholder="State objective evidence, structural/equipment location, and required corrective action."
+                mix={[findingTextareaStyle]}
+              />
+            </div>
+            <button type="submit" mix={[primaryLinkButtonStyle]}>
+              {isPostOnboardInternalOnly ? 'Add Internal Comment' : 'Save Finding'}
+            </button>
           </form>
         ) : null}
+      </section>
+    )
+  }
+}
+
+export interface OpenVesselFindingsPanelProps {
+  csrf: string
+  reportId: string
+  content: JobReportContent
+  openShipFindings: ShipFindingCommentRow[]
+  isEditable: boolean
+  returnTo?: string
+  jobDocuments?: Array<{ id: string; title: string }>
+  shipBreakdownNodes?: Array<{ id: string; code: string; name: string }>
+  shipSurveyAudits?: ShipSurveyAuditRow[]
+  selectedFindingId?: string | null
+  selectedAction?: 'close' | 'postpone' | 'amend' | null
+}
+
+export function OpenVesselFindingsPanel(handle: Handle<OpenVesselFindingsPanelProps>) {
+  return () => {
+    let {
+      csrf,
+      reportId,
+      content,
+      openShipFindings,
+      isEditable,
+      returnTo,
+      jobDocuments = [],
+      shipBreakdownNodes = [],
+      shipSurveyAudits = [],
+      selectedFindingId = null,
+      selectedAction = null,
+    } = handle.props
+
+    if (openShipFindings.length === 0) return null
+
+    let todayIso = new Date().toISOString().slice(0, 10)
+    let baseReturnHref = returnTo ?? `${routes.jobReports.detail.href({ reportId })}?tab=findings`
+    let periodicalOptions = periodicalDueOptions(shipSurveyAudits)
+    let stagedByCommentId = new Map<string, JobReportContent['findings'][number]>()
+    for (let fl of content.findings) {
+      if (fl.findingCommentId) stagedByCommentId.set(fl.findingCommentId, fl)
+    }
+
+    let activeFinding =
+      isEditable && selectedFindingId && selectedAction
+        ? openShipFindings.find((f) => f.id === selectedFindingId && !stagedByCommentId.has(f.id)) ?? null
+        : null
+    let activeRequiresFlagDoc = activeFinding
+      ? isStatutoryOrMajorFinding(activeFinding.finding_type, activeFinding.severity)
+      : false
+
+    return (
+      <section mix={[panelCardStyle]}>
+        <div mix={[sectionHeaderRowStyle]}>
+          <h2 mix={[sectionTitleStyle]}>Existing Open Vessel Findings (Register Review &amp; Actions)</h2>
+          <span mix={[countPillStyle]}>{openShipFindings.length}</span>
+        </div>
+        <p mix={[metaTextStyle]}>
+          Review every open Condition of Class, Statutory Condition, Deficiency, Non-conformity, and Memorandum on the vessel register. Stage closures, postponements (with Flag Concurrence for statutory/detainable/major NC items), or amendments directly onto this survey report.
+        </p>
+
+        {activeFinding && selectedAction ? (
+          <div id="vessel-finding-action" mix={[findingEditorCardStyle]}>
+            <div mix={[findingEditorHeaderStyle]}>
+              <h3 mix={[subHeadingStyle]}>
+                {selectedAction === 'close'
+                  ? `Stage Closure: ${activeFinding.subject}`
+                  : selectedAction === 'postpone'
+                    ? `Stage Postponement: ${activeFinding.subject}`
+                    : `Stage Amendment: ${activeFinding.subject}`}
+              </h3>
+              <a href={baseReturnHref} mix={[compactSecondaryButtonStyle]}>Cancel</a>
+            </div>
+
+            {selectedAction === 'close' ? (
+              <form method="post" action={routes.jobReports.findingUpsert.href({ reportId })}>
+                <input type="hidden" name="_csrf" value={csrf} />
+                <input type="hidden" name="finding_comment_id" value={activeFinding.id} />
+                <input type="hidden" name="finding_type" value={activeFinding.finding_type} />
+                <input type="hidden" name="status" value="C" />
+                <input type="hidden" name="is_private" value={activeFinding.is_private ? 'true' : 'false'} />
+                <input type="hidden" name="subject" value={activeFinding.subject} />
+                {activeFinding.due_date ? (
+                  <input type="hidden" name="due_date" value={activeFinding.due_date.slice(0, 10)} />
+                ) : null}
+                {activeFinding.severity ? <input type="hidden" name="severity" value={activeFinding.severity} /> : null}
+                {activeFinding.regulatory_reference ? (
+                  <input type="hidden" name="regulatory_reference" value={activeFinding.regulatory_reference} />
+                ) : null}
+                {activeFinding.ship_breakdown_node_id ? (
+                  <input type="hidden" name="ship_breakdown_node_id" value={activeFinding.ship_breakdown_node_id} />
+                ) : null}
+                <input type="hidden" name="return_to" value={baseReturnHref} />
+                <div mix={[formGridStyle]}>
+                  {jobDocuments.length > 0 ? (
+                    <div>
+                      <label htmlFor={`close-doc-${activeFinding.id}`} mix={[labelStyle]}>Verification Evidence Doc</label>
+                      <select id={`close-doc-${activeFinding.id}`} name="flag_concurrence_doc_id" defaultValue="" mix={[inputStyle]}>
+                        <option value="">— Optional evidence document —</option>
+                        {jobDocuments.map((doc) => (
+                          <option key={doc.id} value={doc.id}>{doc.title}</option>
+                        ))}
+                      </select>
+                    </div>
+                  ) : null}
+                </div>
+                <div mix={[findingFieldBlockStyle]}>
+                  <label htmlFor={`close-body-${activeFinding.id}`} mix={[labelStyle]}>Closure Verification Narrative *</label>
+                  <textarea
+                    id={`close-body-${activeFinding.id}`}
+                    name="body"
+                    rows={3}
+                    required
+                    placeholder="Rectification verified onboard by physical inspection / functional test."
+                    mix={[findingTextareaStyle]}
+                  />
+                </div>
+                <div mix={[actionGroupStyle]}>
+                  <button type="submit" mix={[primaryLinkButtonStyle]}>Stage Closure</button>
+                  <a href={baseReturnHref} mix={[secondaryLinkButtonStyle]}>Cancel</a>
+                </div>
+              </form>
+            ) : selectedAction === 'postpone' ? (
+              <form method="post" action={routes.jobReports.findingUpsert.href({ reportId })}>
+                <input type="hidden" name="_csrf" value={csrf} />
+                <input type="hidden" name="finding_comment_id" value={activeFinding.id} />
+                <input type="hidden" name="finding_type" value={activeFinding.finding_type} />
+                <input type="hidden" name="status" value="P" />
+                <input type="hidden" name="is_private" value={activeFinding.is_private ? 'true' : 'false'} />
+                <input type="hidden" name="subject" value={activeFinding.subject} />
+                {activeFinding.due_date ? (
+                  <input type="hidden" name="due_date" value={activeFinding.due_date.slice(0, 10)} />
+                ) : null}
+                {activeFinding.severity ? <input type="hidden" name="severity" value={activeFinding.severity} /> : null}
+                {activeFinding.regulatory_reference ? (
+                  <input type="hidden" name="regulatory_reference" value={activeFinding.regulatory_reference} />
+                ) : null}
+                {activeFinding.ship_breakdown_node_id ? (
+                  <input type="hidden" name="ship_breakdown_node_id" value={activeFinding.ship_breakdown_node_id} />
+                ) : null}
+                <input type="hidden" name="return_to" value={baseReturnHref} />
+                <p mix={[metaTextStyle]}>
+                  {activeRequiresFlagDoc
+                    ? 'Statutory, detainable, or major NC postponement requires a clean Flag Administration Concurrence document (ADR-0029).'
+                    : 'Class condition postponement is limited to 6 months beyond the current effective due date.'}
+                </p>
+                <div mix={[formGridStyle]}>
+                  <div>
+                    <label htmlFor={`post-due-${activeFinding.id}`} mix={[labelStyle]}>New Postponed Due Date *</label>
+                    <input id={`post-due-${activeFinding.id}`} name="postponed_due_date" type="date" required mix={[inputStyle]} />
+                  </div>
+                  <div>
+                    <label htmlFor={`post-doc-${activeFinding.id}`} mix={[labelStyle]}>
+                      Flag Concurrence Doc{activeRequiresFlagDoc ? ' *' : ''}
+                    </label>
+                    <select
+                      id={`post-doc-${activeFinding.id}`}
+                      name="flag_concurrence_doc_id"
+                      defaultValue={activeFinding.flag_concurrence_doc_id ?? ''}
+                      required={activeRequiresFlagDoc}
+                      mix={[inputStyle]}
+                    >
+                      <option value="">
+                        {jobDocuments.length === 0 ? '— Upload clean doc in Documents tab first —' : '— Select clean document —'}
+                      </option>
+                      {jobDocuments.map((doc) => (
+                        <option key={doc.id} value={doc.id}>{doc.title}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                <div mix={[findingFieldBlockStyle]}>
+                  <label htmlFor={`post-body-${activeFinding.id}`} mix={[labelStyle]}>Justification &amp; Interim Risk Mitigation *</label>
+                  <textarea
+                    id={`post-body-${activeFinding.id}`}
+                    name="body"
+                    rows={3}
+                    required
+                    placeholder="Explain why rectification could not be completed and state interim operational/technical mitigation."
+                    mix={[findingTextareaStyle]}
+                  />
+                </div>
+                <div mix={[actionGroupStyle]}>
+                  <button type="submit" mix={[primaryLinkButtonStyle]}>Stage Postponement</button>
+                  <a href={baseReturnHref} mix={[secondaryLinkButtonStyle]}>Cancel</a>
+                </div>
+              </form>
+            ) : (
+              <form method="post" action={routes.jobReports.findingUpsert.href({ reportId })}>
+                <input type="hidden" name="_csrf" value={csrf} />
+                <input type="hidden" name="finding_comment_id" value={activeFinding.id} />
+                <input type="hidden" name="finding_type" value={activeFinding.finding_type} />
+                <input type="hidden" name="status" value={activeFinding.status === 'O' ? 'A' : activeFinding.status} />
+                <input type="hidden" name="is_private" value={activeFinding.is_private ? 'true' : 'false'} />
+                {activeFinding.severity ? <input type="hidden" name="severity" value={activeFinding.severity} /> : null}
+                <input type="hidden" name="return_to" value={baseReturnHref} />
+                <div mix={[formGridStyle]}>
+                  <div mix={[findingFullRowFieldStyle]}>
+                    <label htmlFor={`amd-subj-${activeFinding.id}`} mix={[labelStyle]}>Subject *</label>
+                    <input
+                      id={`amd-subj-${activeFinding.id}`}
+                      name="subject"
+                      type="text"
+                      required
+                      defaultValue={activeFinding.subject}
+                      mix={[inputStyle]}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor={`amd-due-${activeFinding.id}`} mix={[labelStyle]}>Due Date (Specific Date)</label>
+                    <input
+                      id={`amd-due-${activeFinding.id}`}
+                      name="due_date"
+                      type="date"
+                      defaultValue={activeFinding.due_date?.slice(0, 10) ?? ''}
+                      mix={[inputStyle]}
+                    />
+                  </div>
+                  {periodicalOptions.length > 0 ? (
+                    <div>
+                      <label htmlFor={`amd-psurvey-${activeFinding.id}`} mix={[labelStyle]}>Or Due at Periodical Survey</label>
+                      <select id={`amd-psurvey-${activeFinding.id}`} name="due_survey_date" defaultValue="" mix={[inputStyle]}>
+                        <option value="">— Use specific date above —</option>
+                        {periodicalOptions.map((opt) => (
+                          <option key={opt.id} value={opt.dueDate}>{opt.label}</option>
+                        ))}
+                      </select>
+                    </div>
+                  ) : null}
+                  <div>
+                    <label htmlFor={`amd-reg-${activeFinding.id}`} mix={[labelStyle]}>Rule / Convention Ref</label>
+                    <input
+                      id={`amd-reg-${activeFinding.id}`}
+                      name="regulatory_reference"
+                      type="text"
+                      defaultValue={activeFinding.regulatory_reference ?? ''}
+                      mix={[inputStyle]}
+                    />
+                  </div>
+                  {shipBreakdownNodes.length > 0 ? (
+                    <div>
+                      <label htmlFor={`amd-node-${activeFinding.id}`} mix={[labelStyle]}>Vessel Location / Node</label>
+                      <select
+                        id={`amd-node-${activeFinding.id}`}
+                        name="ship_breakdown_node_id"
+                        defaultValue={activeFinding.ship_breakdown_node_id ?? ''}
+                        mix={[inputStyle]}
+                      >
+                        <option value="">— Unassigned —</option>
+                        {shipBreakdownNodes.map((n) => (
+                          <option key={n.id} value={n.id}>{n.code} — {n.name}</option>
+                        ))}
+                      </select>
+                    </div>
+                  ) : null}
+                </div>
+                <div mix={[findingFieldBlockStyle]}>
+                  <label htmlFor={`amd-body-${activeFinding.id}`} mix={[labelStyle]}>Updated Narrative *</label>
+                  <textarea
+                    id={`amd-body-${activeFinding.id}`}
+                    name="body"
+                    rows={3}
+                    required
+                    defaultValue={activeFinding.body}
+                    mix={[findingTextareaStyle]}
+                  />
+                </div>
+                <div mix={[actionGroupStyle]}>
+                  <button type="submit" mix={[primaryLinkButtonStyle]}>Stage Amendment</button>
+                  <a href={baseReturnHref} mix={[secondaryLinkButtonStyle]}>Cancel</a>
+                </div>
+              </form>
+            )}
+          </div>
+        ) : null}
+
+        <div mix={[tableRegionStyle]}>
+          <table mix={[dataTableStyle]}>
+            <thead mix={[tableHeadStyle]}>
+              <tr>
+                <th mix={[tableThStyle]}>Type</th>
+                <th mix={[tableThStyle]}>Subject, Narrative &amp; Reference</th>
+                <th mix={[tableThStyle]}>Status</th>
+                <th mix={[tableThStyle]}>Issued / Due Date</th>
+                <th mix={[tableThStyle]}>Survey Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {openShipFindings.map((f) => {
+                let effectiveDue = f.postponed_due_date ?? f.due_date
+                let isOverdue = f.status === 'O' || (effectiveDue != null && effectiveDue < todayIso)
+                let stMeta = findingStatusMeta(isOverdue ? 'O' : f.status)
+                let sevMeta = findingSeverityMeta(f.severity)
+                let staged = stagedByCommentId.get(f.id)
+
+                return (
+                  <tr key={f.id} mix={[tableTrStyle]}>
+                    <td mix={[tableTdStyle]}>
+                      <span mix={[badgeToneStyles.warn]}>{f.finding_type_name ?? f.finding_type}</span>
+                      {f.is_private ? (
+                        <div mix={[findingMetaRowStyle]}>
+                          <span mix={[badgeToneStyles.neutral]}>Internal</span>
+                        </div>
+                      ) : null}
+                      {f.mms_reference ? <div mix={[monoTextStyle]}>{f.mms_reference}</div> : null}
+                    </td>
+                    <td mix={[tableTdStyle]}>
+                      <strong>{f.subject}</strong>
+                      {f.body ? <div mix={[metaTextStyle]}>{f.body}</div> : null}
+                      <div mix={[findingMetaRowStyle]}>
+                        {sevMeta ? <span mix={[badgeToneStyles[sevMeta.tone]]}>{sevMeta.label}</span> : null}
+                        {f.regulatory_reference ? <span mix={[monoTextStyle]}>{f.regulatory_reference}</span> : null}
+                        {f.ship_breakdown_node_path ? (
+                          <span mix={[badgeToneStyles.neutral]}>{f.ship_breakdown_node_path}</span>
+                        ) : null}
+                      </div>
+                    </td>
+                    <td mix={[tableTdStyle]}>
+                      <span mix={[badgeToneStyles[stMeta.tone]]}>{isOverdue ? 'Overdue' : f.status_name ?? stMeta.label}</span>
+                    </td>
+                    <td mix={[tableTdStyle]}>
+                      <div mix={[metaTextStyle]}>Issued: {f.date_issued?.slice(0, 10) ?? '—'}</div>
+                      <div>Due: {f.due_date?.slice(0, 10) ?? '—'}</div>
+                      {f.postponed_due_date ? (
+                        <div mix={[metaTextStyle]}>Postponed: {f.postponed_due_date.slice(0, 10)}</div>
+                      ) : null}
+                    </td>
+                    <td mix={[tableTdStyle]}>
+                      {staged ? (
+                        <div>
+                          <span mix={[badgeToneStyles[findingActionMeta(staged.findingCommentId, staged.status).tone]]}>
+                            {staged.status === 'C'
+                              ? 'Staged: Close on Release'
+                              : staged.status === 'P'
+                                ? `Staged: Postpone → ${staged.postponedDueDate ?? 'TBD'}`
+                                : 'Staged: Update on Release'}
+                          </span>
+                          <div mix={[metaTextStyle]}>Edit or remove in the Staged Findings table above.</div>
+                        </div>
+                      ) : isEditable ? (
+                        <div mix={[actionGroupStyle]}>
+                          <a
+                            href={buildFindingsQueryHref(
+                              baseReturnHref,
+                              { vessel_finding: f.id, finding_action: 'close' },
+                              'vessel-finding-action',
+                            )}
+                            mix={[compactSecondaryButtonStyle]}
+                          >
+                            Stage Close
+                          </a>
+                          <a
+                            href={buildFindingsQueryHref(
+                              baseReturnHref,
+                              { vessel_finding: f.id, finding_action: 'postpone' },
+                              'vessel-finding-action',
+                            )}
+                            mix={[compactSecondaryButtonStyle]}
+                          >
+                            Stage Postpone
+                          </a>
+                          <a
+                            href={buildFindingsQueryHref(
+                              baseReturnHref,
+                              { vessel_finding: f.id, finding_action: 'amend' },
+                              'vessel-finding-action',
+                            )}
+                            mix={[compactSecondaryButtonStyle]}
+                          >
+                            Stage Amend
+                          </a>
+                        </div>
+                      ) : (
+                        <span mix={[metaTextStyle]}>Read-only</span>
+                      )}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
       </section>
     )
   }

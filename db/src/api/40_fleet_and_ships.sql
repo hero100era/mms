@@ -450,7 +450,10 @@ select
   private.ship_breakdown_path(fc.ship_breakdown_node_id) as ship_breakdown_node_path,
   fc.is_active,
   fc.created_at,
-  fc.updated_at
+  fc.updated_at,
+  fc.severity,
+  fc.regulatory_reference,
+  fc.flag_concurrence_doc_id
 from fleet.finding_comment fc
 left join core.finding_type ft on ft.code = fc.finding_type
 left join core.finding_status fs on fs.code = fc.status;

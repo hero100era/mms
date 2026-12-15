@@ -476,7 +476,7 @@ export default createController(routes.jobReports, {
           p_finding_type: optionalText(form, 'finding_type') ?? 'C',
           p_subject: optionalText(form, 'subject'),
           p_body: optionalText(form, 'body'),
-          p_due_date: optionalText(form, 'due_date'),
+          p_due_date: optionalText(form, 'due_date') ?? optionalText(form, 'due_survey_date'),
           p_severity: optionalText(form, 'severity'),
           p_is_private: optionalText(form, 'is_private') === 'true',
         })
@@ -582,6 +582,7 @@ export default createController(routes.jobReports, {
           p_severity: optionalText(form, 'severity'),
           p_ship_breakdown_node_id: parseUuidOrNull(optionalText(form, 'ship_breakdown_node_id')),
           p_issued_onboard_at: parseOptionalIsoDateTime(optionalText(form, 'issued_onboard_at')),
+          p_flag_concurrence_doc_id: parseUuidOrNull(optionalText(form, 'flag_concurrence_doc_id')),
         })
         return redirect(safeReturnTo(optionalText(form, 'return_to'), `${routes.jobReports.detail.href({ reportId })}?tab=findings`))
       } catch (error: unknown) {

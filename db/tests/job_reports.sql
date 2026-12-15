@@ -6,7 +6,7 @@
 begin;
 set search_path = extensions, public;
 
-select plan(34);
+select plan(41);
 
 -- Seed test org units, ship, users, positions, role assignments, qualifications
 do $$
@@ -499,6 +499,168 @@ select is(
   ),
   0,
   '34. Active checklist template versions have no duplicate item codes'
+);
+
+-- 35-39. Findings management domain rules (ADR-0029 postponement, Flag Concurrence, duplicate staging guard, edit)
+reset role;
+do $$
+declare
+  v_ship uuid := 'f3900000-0000-0000-0000-000000000010';
+  v_org  uuid := 'f3900000-0000-0000-0000-000000000001';
+  v_lead uuid := 'f3900000-0000-0000-0000-000000000032';
+  v_sha  uuid;
+  v_job2 uuid;
+  v_rep2 uuid;
+  v_fc_stat uuid;
+  v_fc_cls  uuid;
+  v_doc_id  uuid;
+begin
+  select id into v_sha from core.org_unit where code = 'SHA' limit 1;
+
+  insert into survey.job (job_type, ship_id, org_id, office_unit_id, handling_unit_id, lead_user_id, job_status, location)
+  values ('survey', v_ship, v_org, v_sha, v_sha, v_lead, 'executing', 'Shanghai')
+  returning id into v_job2;
+
+  insert into survey.job_report (job_id, revision_no, workflow_type_code, status, prepared_by)
+  values (v_job2, 1, (select code from core.report_workflow_type order by code limit 1), 'draft', v_lead)
+  returning id into v_rep2;
+
+  insert into fleet.finding_comment (
+    ship_id, org_id, finding_type, is_private, date_issued, due_date, status, subject, body, regulatory_reference, severity, raised_by
+  ) values (
+    v_ship, v_org, 'S', false, current_date - 10, current_date + 30, 'A',
+    'SOLAS fire damper defect', 'Engine room fire damper seized.', 'SOLAS II-2/9', 'detainable', v_lead
+  ) returning id into v_fc_stat;
+
+  insert into fleet.finding_comment (
+    ship_id, org_id, finding_type, is_private, date_issued, due_date, status, subject, body, raised_by
+  ) values (
+    v_ship, v_org, 'C', false, current_date - 5, current_date + 20, 'A',
+    'Forepeak frame indentation', 'Local indentation observed on frame 12.', v_lead
+  ) returning id into v_fc_cls;
+
+  insert into core.document (entity_type, entity_id, doc_type, title, created_by)
+  values ('survey_job', v_job2, 'supporting_evidence', 'Flag Concurrence Letter PA-2026-01', v_lead)
+  returning id into v_doc_id;
+
+  insert into core.document_version (
+    document_id, revision_no, file_name, mime_type, byte_size, sha256,
+    storage_path, scan_status, scanned_at, scanner_engine, created_by
+  ) values (
+    v_doc_id, 1, 'flag-concurrence.pdf', 'application/pdf', 1024, decode(repeat('ab', 32), 'hex'),
+    'documents/survey_job/' || v_job2::text || '/flag-concurrence.pdf', 'clean', now(), 'clamav', v_lead
+  );
+
+  insert into _t39 (k, v) values
+    ('job2', v_job2::text),
+    ('rep2', v_rep2::text),
+    ('fc_stat', v_fc_stat::text),
+    ('fc_cls', v_fc_cls::text),
+    ('flag_doc', v_doc_id::text);
+end $$;
+
+select set_config('request.jwt.claims', '{"sub":"f3900000-0000-0000-0000-000000000032","role":"int_surveyor","active_role":"int_surveyor"}', true);
+set local role int_surveyor;
+
+select throws_ok(
+  format(
+    $$select api.job_report_finding_line_upsert(%L::uuid, null, %L::uuid, 'S', false, %L::date, 'P', %L::date, 'SOLAS fire damper defect', 'Awaiting spares', 'SOLAS II-2/9', 'detainable', null, null, null)$$,
+    (select v from _t39 where k = 'job2'),
+    (select v from _t39 where k = 'fc_stat'),
+    (current_date + 30)::text,
+    (current_date + 90)::text
+  ),
+  '22023',
+  'flag_concurrence_document_required: statutory, detainable, or major NC postponement requires a clean Flag Concurrence document',
+  '35. Staging statutory/detainable postponement without Flag Concurrence doc is rejected'
+);
+
+select throws_ok(
+  format(
+    $$select api.job_report_finding_line_upsert(%L::uuid, null, %L::uuid, 'C', false, %L::date, 'P', %L::date, 'Forepeak frame indentation', 'Too long extension', null, null, null, null, null)$$,
+    (select v from _t39 where k = 'job2'),
+    (select v from _t39 where k = 'fc_cls'),
+    (current_date + 20)::text,
+    (current_date + 300)::text
+  ),
+  '22023',
+  'postponement_exceeds_maximum_window: postponement exceeds the maximum permitted window',
+  '36. Staging Class Condition postponement beyond 6 months is rejected'
+);
+
+insert into _t39 (k, v)
+select 'fl_stat_post', api.job_report_finding_line_upsert(
+  (select v::uuid from _t39 where k = 'job2'),
+  null,
+  (select v::uuid from _t39 where k = 'fc_stat'),
+  'S', false,
+  (current_date + 30)::date,
+  'P',
+  (current_date + 90)::date,
+  'SOLAS fire damper defect',
+  'Temporary fire watch established pending damper actuator delivery.',
+  'SOLAS II-2/9',
+  'detainable',
+  null,
+  null,
+  (select v::uuid from _t39 where k = 'flag_doc')
+)::text;
+
+select is(
+  (select flag_concurrence_doc_id from survey.finding_line where id = (select v::uuid from _t39 where k = 'fl_stat_post')),
+  (select v::uuid from _t39 where k = 'flag_doc'),
+  '37. Staging statutory postponement with clean Flag Concurrence doc persists flag_concurrence_doc_id'
+);
+
+select throws_ok(
+  format(
+    $$select api.job_report_finding_line_upsert(%L::uuid, null, %L::uuid, 'S', false, %L::date, 'C', null, 'SOLAS fire damper defect', 'Duplicate action', 'SOLAS II-2/9', 'detainable', null, null, null)$$,
+    (select v from _t39 where k = 'job2'),
+    (select v from _t39 where k = 'fc_stat'),
+    (current_date + 30)::text
+  ),
+  '22023',
+  'finding_comment_already_staged: an open report action is already staged for this vessel finding',
+  '38. Duplicate unposted staged finding line for same vessel finding is rejected'
+);
+
+select is(
+  (
+    select (fl->>'flagConcurrenceDocTitle')
+      from jsonb_array_elements(api.job_report_detail((select v::uuid from _t39 where k = 'rep2'))->'content'->'findings') fl
+     where fl->>'id' = (select v from _t39 where k = 'fl_stat_post')
+  ),
+  'Flag Concurrence Letter PA-2026-01',
+  '39. job_report_detail exposes flagConcurrenceDocTitle for staged findings'
+);
+
+-- 40-41. Job start/completion dates update & Gate 4 without severity on D finding
+select throws_ok(
+  format(
+    $$select api.job_update_dates(%L::uuid, (select row_version from survey.job where id = %L::uuid), '2026-06-15'::date, '2026-06-10'::date, 'Singapore')$$,
+    (select v from _t39 where k = 'job2'),
+    (select v from _t39 where k = 'job2')
+  ),
+  '22023',
+  'completed_date_before_commenced_date: completion date cannot precede start date',
+  '40. job_update_dates rejects completion date before start date'
+);
+
+select api.job_update_dates(
+  (select v::uuid from _t39 where k = 'job2'),
+  (select row_version from survey.job where id = (select v::uuid from _t39 where k = 'job2')),
+  '2026-06-10'::date,
+  '2026-06-15'::date,
+  'Singapore'
+);
+
+select is(
+  (
+    select commenced_date = '2026-06-10'::date and completed_date = '2026-06-15'::date and location = 'Singapore'
+      from survey.job where id = (select v::uuid from _t39 where k = 'job2')
+  ),
+  true,
+  '41. job_update_dates persists commenced_date, completed_date, and location'
 );
 
 select * from finish();

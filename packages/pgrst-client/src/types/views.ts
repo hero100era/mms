@@ -92,6 +92,8 @@ export interface JobRow {
   updated_at: string
   updated_by: string | null
   row_version: number
+  commenced_date?: string | null
+  completed_date?: string | null
 }
 
 export interface JobParticipantRow {
@@ -502,9 +504,14 @@ export interface ShipFindingCommentRow {
   mms_reference: string | null
   subject: string
   body: string
+  ship_breakdown_node_id?: string | null
+  ship_breakdown_node_path?: string | null
   is_active: boolean
   created_at: string
   updated_at: string
+  severity?: string | null
+  regulatory_reference?: string | null
+  flag_concurrence_doc_id?: string | null
 }
 
 export interface BreakdownNodeKindRow {

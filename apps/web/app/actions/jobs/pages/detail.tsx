@@ -13,6 +13,7 @@ import type {
   QualificationRow,
   ReportAmendmentReasonRow,
   ChecklistTemplateRow,
+  ShipBreakdownNodeRow,
   ShipBreakdownSurveyItemRow,
   ShipCertificateRow,
   ShipFindingCommentRow,
@@ -75,6 +76,7 @@ import {
   CertificatesPanel,
   ChecklistsPanel,
   FindingsPanel,
+  OpenVesselFindingsPanel,
   OnboardStatementPanel,
   ReportCompletenessRailCard,
   reportStatusTone,
@@ -85,6 +87,24 @@ import {
 } from '../report/components/report-sections.tsx'
 
 export type { JobWorkspaceSection }
+
+const jobDatesFormStyle = css({
+  marginTop: '1rem',
+  paddingTop: '0.9rem',
+  borderTop: '1px solid var(--line)',
+})
+
+const jobDatesGridStyle = css({
+  display: 'grid',
+  gridTemplateColumns: 'repeat(auto-fit, minmax(11rem, 1fr))',
+  gap: '0.75rem',
+  alignItems: 'end',
+})
+
+const jobDatesSubmitWrapStyle = css({
+  display: 'flex',
+  alignItems: 'flex-end',
+})
 
 const gridStyle = css({
   display: 'grid',
@@ -167,12 +187,16 @@ export interface JobDetailPageProps {
   activeSection?: JobWorkspaceSection
   selectedRevisionNo?: number | null
   selectedNodeFilter?: string | null
+  editFindingId?: string | null
+  vesselFindingId?: string | null
+  vesselFindingAction?: 'close' | 'postpone' | 'amend' | null
   shipDetail?: ShipRow | null
   shipCertificates?: ShipCertificateRow[]
   shipSurveyAudits?: ShipSurveyAuditRow[]
   openShipFindings?: ShipFindingCommentRow[]
   latestJobs?: JobRow[]
   continuousSurveyItems?: ShipBreakdownSurveyItemRow[]
+  shipBreakdownNodes?: ShipBreakdownNodeRow[]
   surveyLines?: SurveyLineRow[]
   sourceRequest?: SurveyRequestItem | null
   sourceRequestVersions?: DocumentVersionItem[]
@@ -256,12 +280,16 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
       activeSection = 'job_info',
       selectedRevisionNo = null,
       selectedNodeFilter = null,
+      editFindingId = null,
+      vesselFindingId = null,
+      vesselFindingAction = null,
       shipDetail = null,
       shipCertificates = [],
       shipSurveyAudits = [],
       openShipFindings = [],
       latestJobs = [],
       continuousSurveyItems = [],
+      shipBreakdownNodes = [],
       surveyLines = [],
       sourceRequest = null,
       sourceRequestVersions = [],
@@ -1026,9 +1054,59 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
                 <div><strong>Organization:</strong> {job.org_name ?? '—'}</div>
                 <div><strong>Responsible Office:</strong> {job.office_unit_name ?? '—'}</div>
                 {job.handling_unit_name ? <div><strong>Handling Station:</strong> {job.handling_unit_name}</div> : null}
-                {job.location ? <div><strong>Location / Port:</strong> {job.location}</div> : null}
+                <div><strong>Location / Port:</strong> {job.location ?? '—'}</div>
+                <div><strong>Start Date:</strong> {job.commenced_date ? formatDateCell(job.commenced_date) : '—'}</div>
+                <div><strong>Completion Date:</strong> {job.completed_date ? formatDateCell(job.completed_date) : '—'}</div>
                 {job.fee !== null ? <div><strong>Estimated / Total Fee:</strong> ${job.fee}</div> : null}
               </div>
+              {canEditDescription ? (
+                <form
+                  method="post"
+                  action={routes.jobs.updateDates.href({ id: job.id })}
+                  mix={[jobDatesFormStyle]}
+                >
+                  <input type="hidden" name="_csrf" value={csrf} />
+                  <input type="hidden" name="row_version" value={String(job.row_version)} />
+                  <input type="hidden" name="return_to" value={sectionHref('job_info')} />
+                  <div mix={[jobDatesGridStyle]}>
+                    <div>
+                      <label htmlFor="job-commenced-date" mix={[labelStyle]}>Job Start Date</label>
+                      <input
+                        id="job-commenced-date"
+                        name="commenced_date"
+                        type="date"
+                        defaultValue={job.commenced_date?.slice(0, 10) ?? ''}
+                        mix={[inputStyle]}
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="job-completed-date" mix={[labelStyle]}>Survey Completion Date</label>
+                      <input
+                        id="job-completed-date"
+                        name="completed_date"
+                        type="date"
+                        defaultValue={job.completed_date?.slice(0, 10) ?? ''}
+                        mix={[inputStyle]}
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="job-location-input" mix={[labelStyle]}>Location / Port</label>
+                      <input
+                        id="job-location-input"
+                        name="location"
+                        type="text"
+                        maxLength={100}
+                        placeholder="e.g. Singapore"
+                        defaultValue={job.location ?? ''}
+                        mix={[inputStyle]}
+                      />
+                    </div>
+                    <div mix={[jobDatesSubmitWrapStyle]}>
+                      <button type="submit" mix={[compactSecondaryButtonStyle]}>Save Dates &amp; Location</button>
+                    </div>
+                  </div>
+                </form>
+              ) : null}
               {participants.length > 0 ? (
                 <p mix={[mutedTextStyle]}>
                   <strong>Participants:</strong> {participants.map((p) => p.display_name || p.user_id).join(', ')}
@@ -1800,60 +1878,48 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
         ) : null}
 
         {/* ── 3. EXECUTION: FINDINGS & CONDITIONS ── */}
-        {activeSection === 'findings' && reportDetail && reportContent ? (
-          <>
-            <FindingsPanel
-              csrf={csrf}
-              reportId={reportDetail.report.id}
-              content={reportContent}
-              isEditable={isReportEditable}
-              isReportingEditable={reportDetail.report.status === 'draft' || reportDetail.report.status === 'onboard_approved'}
-              heading={stream.sectionLabels.findings}
-              returnTo={sectionHref('findings')}
-            />
+        {activeSection === 'findings' && reportDetail && reportContent ? (() => {
+          let cleanJobDocs = versions
+            .filter((v) => v.scan_status === 'clean')
+            .map((v) => ({ id: v.document_id, title: v.file_name }))
+          let breakdownNodeOptions = shipBreakdownNodes.map((n) => ({
+            id: n.id,
+            code: n.code,
+            name: n.name,
+          }))
+          return (
+            <>
+              <FindingsPanel
+                csrf={csrf}
+                reportId={reportDetail.report.id}
+                content={reportContent}
+                isEditable={isReportEditable}
+                isReportingEditable={reportDetail.report.status === 'draft' || reportDetail.report.status === 'onboard_approved'}
+                heading={stream.sectionLabels.findings}
+                returnTo={sectionHref('findings')}
+                jobDocuments={cleanJobDocs}
+                shipBreakdownNodes={breakdownNodeOptions}
+                shipSurveyAudits={shipSurveyAudits}
+                jobCompletedDate={job.completed_date}
+                editFindingId={editFindingId}
+              />
 
-            {openShipFindings.length > 0 ? (
-              <section mix={[panelCardStyle]}>
-                <div mix={[sectionHeaderRowStyle]}>
-                  <h2 mix={[sectionTitleStyle]}>Existing Open Vessel Findings (Register Reference)</h2>
-                  <span mix={[countPillStyle]}>{openShipFindings.length}</span>
-                </div>
-                <div mix={[tableRegionStyle]}>
-                  <table mix={[dataTableStyle]}>
-                    <thead mix={[tableHeadStyle]}>
-                      <tr>
-                        <th mix={[tableThStyle]}>Type</th>
-                        <th mix={[tableThStyle]}>Subject</th>
-                        <th mix={[tableThStyle]}>Status</th>
-                        <th mix={[tableThStyle]}>Issued</th>
-                        <th mix={[tableThStyle]}>Due Date</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {openShipFindings.map((f) => (
-                        <tr key={f.id} mix={[tableTrStyle]}>
-                          <td mix={[tableTdStyle]}>
-                            <span mix={[badgeToneStyles.warn]}>{f.finding_type_name ?? f.finding_type}</span>
-                          </td>
-                          <td mix={[tableTdBoldStyle]}>
-                            {f.subject}
-                            {f.body ? <div mix={[mutedTextStyle]}>{f.body}</div> : null}
-                          </td>
-                          <td mix={[tableTdStyle]}>{f.status_name ?? f.status}</td>
-                          <td mix={[tableTdStyle]}>{formatDateCell(f.date_issued)}</td>
-                          <td mix={[tableTdStyle]}>
-                            {formatDateCell(f.due_date)}
-                            {f.postponed_due_date ? ` (Postponed: ${formatDateCell(f.postponed_due_date)})` : ''}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </section>
-            ) : null}
-          </>
-        ) : null}
+              <OpenVesselFindingsPanel
+                csrf={csrf}
+                reportId={reportDetail.report.id}
+                content={reportContent}
+                openShipFindings={openShipFindings}
+                isEditable={isReportEditable}
+                returnTo={sectionHref('findings')}
+                jobDocuments={cleanJobDocs}
+                shipBreakdownNodes={breakdownNodeOptions}
+                shipSurveyAudits={shipSurveyAudits}
+                selectedFindingId={vesselFindingId}
+                selectedAction={vesselFindingAction}
+              />
+            </>
+          )
+        })() : null}
 
         {/* ── 3. EXECUTION: SURVEYS ── */}
         {activeSection === 'surveys' && reportDetail && reportContent ? (

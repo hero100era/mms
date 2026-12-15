@@ -634,10 +634,17 @@ begin
         'body', fl.body,
         'regulatoryReference', fl.regulatory_reference,
         'shipBreakdownNodeId', fl.ship_breakdown_node_id,
+        'breakdownNodeCode', bn.code,
+        'breakdownNodeName', bn.name,
+        'flagConcurrenceDocId', fl.flag_concurrence_doc_id,
+        'flagConcurrenceDocTitle', fdoc.title,
         'issuedOnboardAt', fl.issued_onboard_at,
-        'onboardLockedAt', fl.onboard_locked_at
+        'onboardLockedAt', fl.onboard_locked_at,
+        'postedReportId', fl.posted_report_id
       ) order by fl.created_at, fl.id)
       from survey.finding_line fl
+      left join fleet.ship_breakdown_node bn on bn.id = fl.ship_breakdown_node_id
+      left join core.document fdoc on fdoc.id = fl.flag_concurrence_doc_id
       where fl.job_id = p_job_id
     ), '[]'::jsonb),
     'publicFindings', coalesce((
@@ -652,10 +659,18 @@ begin
         'subject', fl.subject,
         'body', fl.body,
         'regulatoryReference', fl.regulatory_reference,
+        'shipBreakdownNodeId', fl.ship_breakdown_node_id,
+        'breakdownNodeCode', bn.code,
+        'breakdownNodeName', bn.name,
+        'flagConcurrenceDocId', fl.flag_concurrence_doc_id,
+        'flagConcurrenceDocTitle', fdoc.title,
         'issuedOnboardAt', fl.issued_onboard_at,
-        'onboardLockedAt', fl.onboard_locked_at
+        'onboardLockedAt', fl.onboard_locked_at,
+        'postedReportId', fl.posted_report_id
       ) order by fl.created_at, fl.id)
       from survey.finding_line fl
+      left join fleet.ship_breakdown_node bn on bn.id = fl.ship_breakdown_node_id
+      left join core.document fdoc on fdoc.id = fl.flag_concurrence_doc_id
       where fl.job_id = p_job_id
         and fl.is_private is false
     ), '[]'::jsonb),
@@ -795,7 +810,7 @@ begin
     end if;
   end if;
 
-  -- 4. Finding lines completeness (type, subject, body, and severity for non-conformities/deficiencies)
+  -- 4. Finding lines completeness (type, subject, and narrative)
   select count(*)::int into v_cnt
     from survey.finding_line fl
    where fl.job_id = v_job.id
@@ -803,13 +818,12 @@ begin
        fl.finding_type is null
        or nullif(btrim(coalesce(fl.subject, '')), '') is null
        or nullif(btrim(coalesce(fl.body, '')), '') is null
-       or (fl.finding_type in ('N', 'D') and fl.severity is null)
      );
   if v_cnt > 0 then
     v_issues := v_issues || jsonb_build_array(jsonb_build_object(
       'code', 'finding_incomplete',
       'count', v_cnt,
-      'message', format('%s finding line(s) are missing required type, subject, body, or severity.', v_cnt)
+      'message', format('%s finding line(s) are missing required type, subject, or narrative.', v_cnt)
     ));
   end if;
 
@@ -1315,7 +1329,7 @@ begin
   select * into v_job from survey.job where id = v_report.job_id for update;
   v_unit_id := coalesce(v_job.handling_unit_id, v_job.office_unit_id);
 
-  select coalesce(max(a.attended_to)::date, v_report.last_attendance_date, current_date)
+  select coalesce(v_job.completed_date, max(a.attended_to)::date, v_report.last_attendance_date, current_date)
     into v_done_date
     from survey.attendance_record a
    where a.job_id = v_job.id;
@@ -1894,7 +1908,7 @@ begin
         ship_breakdown_node_id, created_by, updated_by
       ) values (
         v_job.ship_id, v_job.org_id, coalesce(v_fl.finding_type, 'M'), v_fl.is_private,
-        coalesce(v_fl.issued_onboard_at::date, v_done_date), v_place,
+        v_done_date, v_place,
         v_fl.due_date, coalesce(v_fl.status, 'A'), v_fl.postponed_due_date,
         v_fl.mms_reference, coalesce(v_fl.subject, 'Survey Finding'), coalesce(v_fl.body, ''),
         v_fl.regulatory_reference, v_fl.severity, coalesce(v_fl.raised_by, v_report.prepared_by),
@@ -1935,6 +1949,7 @@ begin
              severity = coalesce(v_fl.severity, severity),
              regulatory_reference = coalesce(v_fl.regulatory_reference, regulatory_reference),
              ship_breakdown_node_id = coalesce(v_fl.ship_breakdown_node_id, ship_breakdown_node_id),
+             flag_concurrence_doc_id = coalesce(v_fl.flag_concurrence_doc_id, flag_concurrence_doc_id),
              updated_by = private.uid()
        where id = v_fl.finding_comment_id;
       v_posted_findings := v_posted_findings + 1;

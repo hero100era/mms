@@ -157,8 +157,13 @@ export interface JobReportFindingLine {
   body: string | null
   regulatoryReference: string | null
   shipBreakdownNodeId: string | null
+  breakdownNodeCode?: string | null
+  breakdownNodeName?: string | null
+  flagConcurrenceDocId?: string | null
+  flagConcurrenceDocTitle?: string | null
   issuedOnboardAt: string | null
   onboardLockedAt?: string | null
+  postedReportId?: string | null
 }
 
 export interface JobReportCertificateLine {

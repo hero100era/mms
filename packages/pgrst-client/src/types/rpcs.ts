@@ -1388,6 +1388,17 @@ export interface ApiRpcs {
     }
     result: string
   }
+  job_update_dates: {
+    args: {
+      p_job_id: string
+      p_expected_row_version: number
+      p_commenced_date?: string | null
+      p_completed_date?: string | null
+      p_location?: string | null
+      p_reason?: string
+    }
+    result: string
+  }
   job_start: {
     args: {
       p_job_id: string
@@ -1982,6 +1993,7 @@ export interface ApiRpcs {
       p_severity?: string | null
       p_ship_breakdown_node_id?: string | null
       p_issued_onboard_at?: string | null
+      p_flag_concurrence_doc_id?: string | null
     }
     result: string
   }

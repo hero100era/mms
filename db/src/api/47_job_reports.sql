@@ -1973,7 +1973,8 @@ create function api.job_report_finding_line_upsert(
   p_regulatory_reference text default null,
   p_severity text default null,
   p_ship_breakdown_node_id uuid default null,
-  p_issued_onboard_at timestamptz default null
+  p_issued_onboard_at timestamptz default null,
+  p_flag_concurrence_doc_id uuid default null
 )
 returns uuid
 language plpgsql
@@ -1982,7 +1983,12 @@ set search_path = ''
 as $$
 declare
   v_id uuid;
-  v_org_id uuid;
+  v_job survey.job;
+  v_fc fleet.finding_comment;
+  v_effective_fc_id uuid;
+  v_effective_due date;
+  v_max_due date;
+  v_is_statutory boolean;
 begin
   perform private.assert_not_break_glass('survey.report.prepare');
   perform private.assert_authority('survey.report.prepare');
@@ -2022,39 +2028,106 @@ begin
     raise exception 'finding_line_already_posted: released finding lines are immutable'
       using errcode = '22023';
   end if;
-  if p_finding_comment_id is not null and not exists (
-    select 1
-      from fleet.finding_comment fc
-      join survey.job j on j.id = p_job_id
-     where fc.id = p_finding_comment_id
-       and (j.ship_id is null or fc.ship_id = j.ship_id)
-  ) then
-    raise exception 'finding_comment_ship_mismatch: finding comment must belong to the job ship'
-      using errcode = '22023';
+
+  select * into v_job from survey.job where id = p_job_id;
+  if not found then
+    raise exception 'job_not_found' using errcode = 'P0002';
   end if;
+
+  if p_finding_line_id is not null and p_finding_comment_id is null then
+    select fl.finding_comment_id into v_effective_fc_id
+      from survey.finding_line fl
+     where fl.id = p_finding_line_id
+       and fl.job_id = p_job_id;
+  else
+    v_effective_fc_id := p_finding_comment_id;
+  end if;
+
+  if v_effective_fc_id is not null then
+    select * into v_fc
+      from fleet.finding_comment fc
+     where fc.id = v_effective_fc_id;
+    if not found or (v_job.ship_id is not null and v_fc.ship_id is distinct from v_job.ship_id) then
+      raise exception 'finding_comment_ship_mismatch: finding comment must belong to the job ship'
+        using errcode = '22023';
+    end if;
+    if p_finding_line_id is null and exists (
+      select 1 from survey.finding_line fl
+       where fl.job_id = p_job_id
+         and fl.finding_comment_id = v_effective_fc_id
+         and fl.posted_report_id is null
+    ) then
+      raise exception 'finding_comment_already_staged: an open report action is already staged for this vessel finding'
+        using errcode = '22023';
+    end if;
+  end if;
+
   if p_ship_breakdown_node_id is not null and not exists (
     select 1
       from fleet.ship_breakdown_node n
-      join survey.job j on j.id = p_job_id
      where n.id = p_ship_breakdown_node_id
-       and (j.ship_id is null or n.ship_id = j.ship_id)
+       and (v_job.ship_id is null or n.ship_id = v_job.ship_id)
   ) then
     raise exception 'breakdown_node_ship_mismatch: breakdown node must belong to the job ship'
       using errcode = '22023';
   end if;
-  select org_id into v_org_id from survey.job where id = p_job_id;
-  perform private.set_change_context('Update report finding line', v_org_id);
+
+  if p_flag_concurrence_doc_id is not null then
+    perform private.assert_valid_ship_document(p_flag_concurrence_doc_id, v_job.ship_id, v_job.org_id, p_job_id);
+  end if;
+
+  -- ADR-0029 / IACS PR 17: Postponement validation when staging status = 'P' on an existing vessel finding.
+  if coalesce(p_status, 'A') = 'P' and v_effective_fc_id is not null then
+    if v_fc.status in ('C', 'X') then
+      raise exception 'invalid_state_transition: cannot postpone closed or voided finding'
+        using errcode = '22023';
+    end if;
+    if p_postponed_due_date is null then
+      raise exception 'new_due_date_required: postponed due date is required when staging a postponement'
+        using errcode = '22023';
+    end if;
+    if p_postponed_due_date <= current_date then
+      raise exception 'new_due_date_must_be_future: postponed due date must be in the future'
+        using errcode = '22023';
+    end if;
+    v_effective_due := coalesce(v_fc.postponed_due_date, v_fc.due_date);
+    if v_effective_due is not null and p_postponed_due_date <= v_effective_due then
+      raise exception 'new_due_date_must_exceed_current_due_date: postponed due date must exceed current due date'
+        using errcode = '22023';
+    end if;
+    v_is_statutory := (
+      coalesce(p_finding_type, v_fc.finding_type) in ('S', 'SD', 'ST', 'MN')
+      or coalesce(p_severity, v_fc.severity) in ('detainable', 'major_non_conformity')
+    );
+    if v_is_statutory then
+      if coalesce(p_flag_concurrence_doc_id, v_fc.flag_concurrence_doc_id) is null then
+        raise exception 'flag_concurrence_document_required: statutory, detainable, or major NC postponement requires a clean Flag Concurrence document'
+          using errcode = '22023';
+      end if;
+      v_max_due := (current_date + interval '5 years')::date;
+    else
+      v_max_due := (coalesce(v_effective_due, current_date) + interval '6 months')::date;
+    end if;
+    if p_postponed_due_date > v_max_due then
+      raise exception 'postponement_exceeds_maximum_window: postponement exceeds the maximum permitted window'
+        using errcode = '22023';
+    end if;
+  end if;
+
+  perform private.set_change_context('Update report finding line', v_job.org_id);
 
   if p_finding_line_id is null then
     insert into survey.finding_line (
       job_id, finding_comment_id, finding_type, is_private, due_date, status,
       postponed_due_date, subject, body, regulatory_reference, severity,
-      raised_by, ship_breakdown_node_id, issued_onboard_at, created_by, updated_by
+      raised_by, ship_breakdown_node_id, flag_concurrence_doc_id, issued_onboard_at,
+      created_by, updated_by
     ) values (
       p_job_id, p_finding_comment_id, coalesce(p_finding_type, 'C'), coalesce(p_is_private, false),
       p_due_date, coalesce(p_status, 'A'), p_postponed_due_date,
       left(p_subject, 500), p_body, p_regulatory_reference, p_severity,
-      private.uid(), p_ship_breakdown_node_id, p_issued_onboard_at, private.uid(), private.uid()
+      private.uid(), p_ship_breakdown_node_id, p_flag_concurrence_doc_id, p_issued_onboard_at,
+      private.uid(), private.uid()
     ) returning id into v_id;
   else
     update survey.finding_line
@@ -2069,6 +2142,7 @@ begin
            regulatory_reference = p_regulatory_reference,
            severity = p_severity,
            ship_breakdown_node_id = p_ship_breakdown_node_id,
+           flag_concurrence_doc_id = p_flag_concurrence_doc_id,
            issued_onboard_at = p_issued_onboard_at,
            updated_by = private.uid()
      where id = p_finding_line_id
@@ -4276,8 +4350,8 @@ revoke all on function api.job_checklist_particular_update(bigint, text, integer
 grant execute on function api.job_checklist_particular_update(bigint, text, integer) to
   int_surveyor, int_auditor, int_manager;
 
-revoke all on function api.job_report_finding_line_upsert(uuid, uuid, uuid, text, boolean, date, text, date, text, text, text, text, uuid, timestamptz) from public;
-grant execute on function api.job_report_finding_line_upsert(uuid, uuid, uuid, text, boolean, date, text, date, text, text, text, text, uuid, timestamptz) to
+revoke all on function api.job_report_finding_line_upsert(uuid, uuid, uuid, text, boolean, date, text, date, text, text, text, text, uuid, timestamptz, uuid) from public;
+grant execute on function api.job_report_finding_line_upsert(uuid, uuid, uuid, text, boolean, date, text, date, text, text, text, text, uuid, timestamptz, uuid) to
   int_surveyor, int_auditor, int_manager;
 
 revoke all on function api.job_report_finding_line_remove(uuid) from public;
