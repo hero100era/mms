@@ -1835,8 +1835,7 @@ begin
       );
     end if;
 
-    if (v_sl.execution_status = 'completed' and v_sl.credit_periodical is true)
-       or v_sl.execution_status in ('partial', 'postponed') then
+    if v_sl.execution_status in ('completed', 'partial', 'postponed') then
       update survey.survey_line
          set posted_report_id = p_job_report_id,
              updated_by = private.uid()
@@ -2733,6 +2732,12 @@ as $$
 declare
   v_prior record;
   v_has_prior boolean := false;
+  v_prior_entry_id bigint;
+  v_prior_remark text;
+  v_prior_na_reason text;
+  v_prior_completed_by uuid;
+  v_prior_completed_at timestamptz;
+  v_prior_carried_from_job_id uuid;
   v_entry_id bigint;
   v_part_count integer := 0;
   v_result text;
@@ -2772,6 +2777,12 @@ begin
   if v_has_prior then
     v_result := v_prior.result;
     v_outcome := v_prior.result_outcome;
+    v_prior_entry_id := v_prior.prior_entry_id;
+    v_prior_remark := v_prior.remark;
+    v_prior_na_reason := v_prior.not_applicable_reason;
+    v_prior_completed_by := v_prior.completed_by;
+    v_prior_completed_at := v_prior.completed_at;
+    v_prior_carried_from_job_id := v_prior.carried_from_job_id;
   elsif coalesce(p_is_applicable, true) then
     v_result := 'N';
     v_outcome := 'not_examined';
@@ -2792,11 +2803,11 @@ begin
     p_reg_reference, p_is_mandatory, coalesce(p_completion_stage, 'before_approval'), p_sort_order,
     coalesce(p_is_applicable, true), p_applicable_reason,
     v_result, v_outcome,
-    case when v_has_prior then v_prior.remark else null end,
-    case when v_has_prior then v_prior.not_applicable_reason else null end,
-    case when v_has_prior then v_prior.completed_by else null end,
-    case when v_has_prior then v_prior.completed_at else null end,
-    case when v_has_prior then v_prior.carried_from_job_id else null end,
+    v_prior_remark,
+    v_prior_na_reason,
+    v_prior_completed_by,
+    v_prior_completed_at,
+    v_prior_carried_from_job_id,
     private.uid(), private.uid()
   )
   on conflict do nothing
@@ -2813,9 +2824,9 @@ begin
       p.attr_key, p.attr_title, p.data_type, p.unit, p.selection_options,
       p.min_value, p.max_value, p.is_required, p.sort_order,
       case
-        when v_has_prior then (
+        when v_prior_entry_id is not null then (
           select pp.attr_result from survey.checklist_entry_particular pp
-           where pp.checklist_entry_id = v_prior.prior_entry_id
+           where pp.checklist_entry_id = v_prior_entry_id
              and pp.attr_key = p.attr_key
            limit 1
         )

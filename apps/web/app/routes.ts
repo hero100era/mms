@@ -363,6 +363,7 @@ export const routes = route({
     new: get('/jobs/new'),
     create: post('/jobs/create'),
     detail: get('/jobs/:id'),
+    updateDescription: post('/jobs/:id/description'),
     assign: post('/jobs/:id/assign'),
     reassignLead: post('/jobs/:id/reassign-lead'),
     reassignReviewer: post('/jobs/:id/reassign-reviewer'),

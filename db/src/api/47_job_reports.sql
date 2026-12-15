@@ -972,7 +972,7 @@ begin
 
       if found then
         v_survey_audit_id := v_sa.id;
-      else
+      elsif coalesce(p_credit_periodical, true) is true or coalesce(p_execution_status, 'scheduled') = 'partial' then
         v_obligation_kind := coalesce(
           v_cat.obligation_kind,
           private.infer_obligation_kind(v_cat.code, v_cat.survey_audit_type_code, v_cat.item_kind)

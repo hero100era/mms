@@ -1,0 +1,224 @@
+-- pgTAP tests for report-only periodical survey lines (credit_periodical = false)
+
+begin;
+set local search_path = public, extensions;
+
+\i db/seed/010_core_reference.sql
+\i db/seed/020_iam_reference.sql
+\i db/seed/025_qual_reference.sql
+
+select plan(7);
+
+do $$
+declare
+  v_sha uuid := (select id from core.org_unit where code = 'SHA');
+  v_flag text := (select code from core.flag limit 1);
+  v_org uuid := 'e2000000-0000-0000-0000-000000000001';
+  v_ship uuid := 'e2000000-0000-0000-0000-000000000010';
+  v_mgr uuid := 'e2000000-0000-0000-0000-000000000031';
+  v_lead uuid := 'e2000000-0000-0000-0000-000000000032';
+  v_rev uuid := 'e2000000-0000-0000-0000-000000000033';
+  v_job uuid := 'e2000000-0000-0000-0000-000000000040';
+  v_report uuid := 'e2000000-0000-0000-0000-000000000050';
+  v_cycle uuid := 'e2000000-0000-0000-0000-000000000060';
+  v_sa uuid := 'e2000000-0000-0000-0000-000000000070';
+  v_cat_scheduled int;
+  v_cat_unscheduled int;
+begin
+  select id into v_cat_scheduled
+    from core.survey_audit_catalog
+   where is_periodical is true and item_kind = 'survey'
+   order by id asc
+   limit 1;
+
+  select id into v_cat_unscheduled
+    from core.survey_audit_catalog
+   where is_periodical is true and item_kind = 'survey' and id <> v_cat_scheduled
+   order by id asc
+   limit 1;
+
+  insert into party.organization (id, name, org_type, status, responsible_office_unit_id)
+  values (v_org, 'Report Only Test Co', 'company', 'active', v_sha);
+
+  insert into fleet.ship (id, name, imo_number, flag_code, type_mms, type_iacs, responsible_office_unit_id, status)
+  values (v_ship, 'MV COF TEST', '9000301', v_flag, 'GC', 'GC', v_sha, 'in_service');
+
+  insert into iam.app_user (id, kind, display_name, email, status, entra_tenant_id, entra_object_id) values
+    (v_mgr, 'internal', 'Mgr R', 'mgr_r@test.local', 'active', '00000000-0000-0000-0000-000000000001', 'e2000000-0000-0000-0000-000000000131'),
+    (v_lead, 'internal', 'Lead R', 'lead_r@test.local', 'active', '00000000-0000-0000-0000-000000000001', 'e2000000-0000-0000-0000-000000000132'),
+    (v_rev, 'internal', 'Rev R', 'rev_r@test.local', 'active', '00000000-0000-0000-0000-000000000001', 'e2000000-0000-0000-0000-000000000133');
+
+  insert into iam.staff_position (user_id, job_title_code, job_family, unit_id, valid, set_by, reason) values
+    (v_mgr, 'managers', 'management', v_sha, tstzrange(now() - interval '1 day', null), v_rev, 'seed'),
+    (v_lead, 'surveyors', 'survey', v_sha, tstzrange(now() - interval '1 day', null), v_mgr, 'seed'),
+    (v_rev, 'senior_surveyors', 'survey', v_sha, tstzrange(now() - interval '1 day', null), v_mgr, 'seed');
+
+  insert into iam.role_assignment (user_id, db_role, scope_type, scope_unit_id, valid, source, granted_by, grant_reason) values
+    (v_mgr, 'int_manager', 'unit', v_sha, tstzrange(now() - interval '1 day', null), 'manual', v_rev, 'seed'),
+    (v_lead, 'int_surveyor', 'unit', v_sha, tstzrange(now() - interval '1 day', null), 'manual', v_mgr, 'seed'),
+    (v_rev, 'int_surveyor', 'unit', v_sha, tstzrange(now() - interval '1 day', null), 'manual', v_mgr, 'seed');
+
+  insert into fleet.survey_cycle (
+    id, ship_id, cycle_kind, anniversary_month, anniversary_day,
+    cycle_start_date, cycle_expiry_date, status, is_provisional, created_by, updated_by
+  ) values (
+    v_cycle, v_ship, 'hssc',
+    extract(month from current_date)::smallint,
+    least(extract(day from current_date)::smallint, 28),
+    (current_date - interval '1 year')::date,
+    (current_date + interval '4 years')::date,
+    'active', false, v_mgr, v_mgr
+  );
+
+  insert into fleet.survey_audit (
+    id, ship_id, org_id, survey_catalog_id, survey_cycle_id,
+    obligation_kind, cycle_anniversary_index, description,
+    last_held_date, place_held, due_date, window_from, window_to,
+    schedule_status, is_ordered, is_active, created_by, updated_by
+  ) values (
+    v_sa, v_ship, v_org, v_cat_scheduled, v_cycle,
+    'annual', 1, 'Annual Statutory Survey (In Window)',
+    (current_date - interval '1 year')::date, 'Shanghai',
+    current_date, (current_date - interval '3 months')::date, (current_date + interval '3 months')::date,
+    'B', false, true, v_mgr, v_mgr
+  );
+
+  insert into survey.job (
+    id, job_type, ship_id, org_id, office_unit_id, job_status,
+    lead_user_id, reviewer_user_id, description, created_by, updated_by
+  ) values (
+    v_job, 'survey', v_ship, v_org, v_sha, 'executing',
+    v_lead, v_rev, 'Change of Flag Survey', v_mgr, v_mgr
+  );
+
+  insert into survey.job_report (
+    id, job_id, revision_no, workflow_type_code, status, prepared_by,
+    last_attendance_date, created_by, updated_by
+  ) values (
+    v_report, v_job, 1, (select code from core.report_workflow_type limit 1), 'draft', v_lead,
+    current_date, v_lead, v_lead
+  );
+
+  perform set_config('test.unsched_cat_id', v_cat_unscheduled::text, true);
+end $$;
+
+select set_config('request.jwt.claims', '{"sub":"e2000000-0000-0000-0000-000000000032","role":"int_surveyor"}', true);
+set local role int_surveyor;
+
+-- 1. Adding in-window periodical survey with default credit_periodical defaults to true
+select set_config(
+  'test.per_line_id',
+  api.job_report_survey_line_upsert(
+    'e2000000-0000-0000-0000-000000000040'::uuid,
+    null,
+    'e2000000-0000-0000-0000-000000000070'::uuid,
+    null,
+    'Annual Statutory Survey (In Window)',
+    'scheduled'
+  )::text,
+  true
+);
+
+select is(
+  (select sl.credit_periodical from survey.survey_line sl where sl.id = current_setting('test.per_line_id')::uuid),
+  true,
+  'Adding a periodical survey line defaults credit_periodical to true'
+);
+
+-- 2. Toggling credit_periodical to false keeps execution_status unchanged (does NOT force partial)
+select api.job_report_survey_line_upsert(
+  'e2000000-0000-0000-0000-000000000040'::uuid,
+  current_setting('test.per_line_id')::uuid,
+  'e2000000-0000-0000-0000-000000000070'::uuid,
+  null,
+  'Annual Statutory Survey (In Window)',
+  'completed',
+  null,
+  false
+);
+
+select is(
+  (select row(sl.credit_periodical, sl.execution_status::text)::text from survey.survey_line sl where sl.id = current_setting('test.per_line_id')::uuid),
+  '(f,completed)',
+  'Setting credit_periodical = false preserves execution_status = completed (report-only)'
+);
+
+-- 3. Adding an unscheduled periodical catalog item as report-only does NOT auto-create fleet.survey_audit
+select set_config(
+  'test.unsched_line_id',
+  api.job_report_survey_line_upsert(
+    'e2000000-0000-0000-0000-000000000040'::uuid,
+    null,
+    null,
+    current_setting('test.unsched_cat_id')::int,
+    'Unscheduled Periodical Report-Only',
+    'scheduled',
+    null,
+    false
+  )::text,
+  true
+);
+
+select is(
+  (select sl.survey_audit_id from survey.survey_line sl where sl.id = current_setting('test.unsched_line_id')::uuid),
+  null::uuid,
+  'Adding an unscheduled periodical catalog item with credit_periodical = false does not create fleet.survey_audit'
+);
+
+-- 4. Releasing/posting the report with a completed report-only periodical line leaves fleet.survey_audit completely unchanged
+reset role;
+do $$
+begin
+  perform private.post_released_report('e2000000-0000-0000-0000-000000000050'::uuid);
+end $$;
+
+select is(
+  (
+    select row(schedule_status, last_held_date, commenced_date, due_date, completed_for_cycle)::text
+      from fleet.survey_audit
+     where id = 'e2000000-0000-0000-0000-000000000070'::uuid
+  ),
+  format('(B,%s,,%s,f)', (current_date - interval '1 year')::date, current_date),
+  'Posting a completed report-only periodical line leaves fleet.survey_audit status and dates untouched'
+);
+
+-- 5. Zero survey schedule events recorded for the non-credited periodical survey
+select is(
+  (
+    select count(*)::int
+      from fleet.survey_schedule_event
+     where survey_audit_id = 'e2000000-0000-0000-0000-000000000070'::uuid
+  ),
+  0,
+  'No fleet.survey_schedule_event is recorded for a report-only periodical survey'
+);
+
+-- 6. Completed report-only survey line is sealed with posted_report_id after release
+select is(
+  (select posted_report_id from survey.survey_line where id = current_setting('test.per_line_id')::uuid),
+  'e2000000-0000-0000-0000-000000000050'::uuid,
+  'Completed report-only survey line is sealed with posted_report_id on release'
+);
+
+-- 7. Sealed report-only survey line cannot be mutated after release
+select set_config('request.jwt.claims', '{"sub":"e2000000-0000-0000-0000-000000000032","role":"int_surveyor"}', true);
+set local role int_surveyor;
+
+select throws_ok(
+  $$select api.job_report_survey_line_upsert(
+      'e2000000-0000-0000-0000-000000000040'::uuid,
+      current_setting('test.per_line_id')::uuid,
+      'e2000000-0000-0000-0000-000000000070'::uuid,
+      null,
+      'Attempted post-release edit',
+      'completed',
+      null,
+      true
+    )$$,
+  '22023',
+  'survey_line_already_posted: released survey lines are immutable',
+  'Sealed report-only survey line is immutable after report release'
+);
+
+select * from finish();
+rollback;

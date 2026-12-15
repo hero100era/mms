@@ -612,7 +612,13 @@ export function SurveyLinesPanel(handle: Handle<SurveyLinesPanelProps>) {
                         ? `${sl.windowFrom ?? '—'} → ${sl.windowTo ?? '—'}`
                         : '—'}
                     </td>
-                    <td mix={[tableTdStyle]}>{sl.creditPeriodical ? 'Yes' : 'No'}</td>
+                    <td mix={[tableTdStyle]}>
+                      {sl.creditPeriodical
+                        ? 'Yes'
+                        : sl.executionStatus === 'partial'
+                          ? 'No (Part-Held)'
+                          : 'No (Report Only)'}
+                    </td>
                     {isEditable ? (
                       <td mix={[tableTdStyle]}>
                         <div mix={[inlineFormStyle]}>
@@ -673,6 +679,14 @@ export function SurveyLinesPanel(handle: Handle<SurveyLinesPanelProps>) {
               <div>
                 <label htmlFor="sl-completed" mix={[labelStyle]}>Completed Date (optional)</label>
                 <input id="sl-completed" name="completed_date" type="date" mix={[inputStyle]} />
+              </div>
+              <div>
+                <label htmlFor="sl-credit-periodical" mix={[labelStyle]}>Periodical Crediting</label>
+                <input type="hidden" name="credit_periodical" value="false" />
+                <label htmlFor="sl-credit-periodical">
+                  <input id="sl-credit-periodical" type="checkbox" name="credit_periodical" value="true" defaultChecked />{' '}
+                  Credit periodical schedule on release
+                </label>
               </div>
             </div>
             <button type="submit" mix={[primaryLinkButtonStyle]}>Save Survey Line</button>

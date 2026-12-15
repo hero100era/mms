@@ -240,7 +240,13 @@ export default createController(routes.jobReports, {
           p_description: ensureText(form.get('description'), 'description'),
           p_execution_status: optionalText(form, 'execution_status') ?? 'completed',
           p_postponement_date: optionalText(form, 'postponement_date'),
-          p_credit_periodical: optionalText(form, 'credit_periodical') !== 'false',
+          p_credit_periodical: (() => {
+            let creditValues = form
+              .getAll('credit_periodical')
+              .map((v) => (typeof v === 'string' ? v.trim() : ''))
+              .filter((v) => v.length > 0)
+            return creditValues.length > 0 ? creditValues.includes('true') : true
+          })(),
           p_completed_date: optionalText(form, 'completed_date'),
           p_advance_mode: optionalText(form, 'advance_mode'),
           p_is_advance_survey:

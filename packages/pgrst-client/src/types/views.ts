@@ -1676,6 +1676,7 @@ export interface SurveyLineRow {
   amended_anniversary_date?: string | null
   advance_reason?: string | null
   dispensation_i_14_g?: boolean
+  posted_report_id?: string | null
   created_at: string
   updated_at: string
   row_version: number

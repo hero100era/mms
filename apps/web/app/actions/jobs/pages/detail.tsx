@@ -140,6 +140,15 @@ const surveyLineRowStyle = css({
 })
 const mutedTextStyle = css({ fontSize: '0.84rem', color: 'var(--muted)' })
 const inlineFormStyle = css({ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' })
+const inlineCheckboxLabelStyle = css({
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: '0.3rem',
+  fontSize: '0.82rem',
+  color: '#334155',
+  cursor: 'pointer',
+  whiteSpace: 'nowrap',
+})
 const sectionSubHeadingStyle = css({ margin: '1rem 0 0.65rem', fontSize: '0.96rem', fontWeight: 700 })
 const dividerBlockStyle = css({ marginTop: '0.85rem', paddingTop: '0.85rem', borderTop: '1px solid var(--line)' })
 const notationBoxStyle = css({
@@ -330,6 +339,16 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
       role === 'int_coordinator'
     let isTerminalJob =
       job.job_status === 'approved' || job.job_status === 'completed' || job.job_status === 'cancelled'
+    let canEditDescription =
+      job.job_status !== 'cancelled' &&
+      job.job_status !== 'rejected' &&
+      (role === 'int_manager' ||
+        role === 'int_coordinator' ||
+        ((role === 'int_surveyor' || role === 'int_auditor') &&
+          (userId === job.lead_user_id ||
+            userId === job.reviewer_user_id ||
+            isParticipant ||
+            !job.lead_user_id)))
     let canEditScope =
       stream.hasReportWorkflow &&
       !isTerminalJob &&
@@ -718,6 +737,32 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
             <strong>{job.office_unit_name ?? '—'}</strong>
             {job.fee !== null ? ` · Total Fee: $${job.fee}` : ''}
           </p>
+          {canEditDescription ? (
+            <details mix={[descriptionDisclosureStyle]}>
+              <summary mix={[descriptionSummaryStyle]}>
+                {job.description ? 'Edit description' : '+ Add job description'}
+              </summary>
+              <form
+                method="post"
+                action={routes.jobs.updateDescription.href({ id: job.id })}
+                mix={[descriptionFormStyle]}
+              >
+                <input type="hidden" name="_csrf" value={csrf} />
+                <input type="hidden" name="row_version" value={String(job.row_version)} />
+                <input type="hidden" name="return_to" value={sectionHref(activeSection)} />
+                <input
+                  name="description"
+                  type="text"
+                  maxLength={200}
+                  defaultValue={job.description ?? ''}
+                  aria-label="Job description"
+                  placeholder="Short summary of this job's main purpose (max 200 chars)"
+                  mix={[inputStyle, descriptionInputStyle]}
+                />
+                <button type="submit" mix={[compactSecondaryButtonStyle]}>Save Description</button>
+              </form>
+            </details>
+          ) : null}
         </div>
         <div mix={[actionGroupStyle]}>
           {sourceRequestHref ? (
@@ -1323,10 +1368,22 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
                             <td mix={[tableTdStyle]}>
                               {isPeriodical ? (
                                 <div mix={[inlineFormStyle]}>
-                                  <span mix={[sl.credit_periodical ? badgeToneStyles.success : badgeToneStyles.neutral]}>
-                                    {sl.credit_periodical ? 'Yes' : 'No (Partial)'}
+                                  <span
+                                    mix={[
+                                      sl.credit_periodical
+                                        ? badgeToneStyles.success
+                                        : sl.execution_status === 'partial'
+                                          ? badgeToneStyles.warn
+                                          : badgeToneStyles.neutral,
+                                    ]}
+                                  >
+                                    {sl.credit_periodical
+                                      ? 'Yes'
+                                      : sl.execution_status === 'partial'
+                                        ? 'No (Part-Held)'
+                                        : 'No (Report Only)'}
                                   </span>
-                                  {canEditScope ? (
+                                  {canEditScope && !sl.posted_report_id ? (
                                     <form method="post" action={routes.jobs.scopeUpsert.href({ id: job.id })} mix={[inlineFormStyle]}>
                                       <input type="hidden" name="_csrf" value={csrf} />
                                       <input type="hidden" name="survey_line_id" value={sl.id} />
@@ -1336,7 +1393,11 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
                                       <input
                                         type="hidden"
                                         name="execution_status"
-                                        value={sl.credit_periodical ? 'partial' : (sl.execution_status === 'partial' ? 'scheduled' : (sl.execution_status ?? 'scheduled'))}
+                                        value={
+                                          !sl.credit_periodical && sl.execution_status === 'partial'
+                                            ? 'scheduled'
+                                            : (sl.execution_status ?? 'scheduled')
+                                        }
                                       />
                                       {sl.postponement_date ? <input type="hidden" name="postponement_date" value={sl.postponement_date} /> : null}
                                       {sl.is_advance_survey ? <input type="hidden" name="is_advance_survey" value="true" /> : null}
@@ -1344,8 +1405,16 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
                                       {sl.advance_reason ? <input type="hidden" name="advance_reason" value={sl.advance_reason} /> : null}
                                       <input type="hidden" name="credit_periodical" value={sl.credit_periodical ? 'false' : 'true'} />
                                       <input type="hidden" name="return_to" value={sectionHref('scope')} />
-                                      <button type="submit" mix={[compactSecondaryButtonStyle]}>
-                                        {sl.credit_periodical ? 'Set Partial' : 'Set Credit'}
+                                      <button
+                                        type="submit"
+                                        mix={[compactSecondaryButtonStyle]}
+                                        title={
+                                          sl.credit_periodical
+                                            ? 'Switch to Report Only — survey will be reported without crediting or changing vessel survey status'
+                                            : 'Credit this periodical survey on report release'
+                                        }
+                                      >
+                                        {sl.credit_periodical ? 'Report Only' : 'Credit Periodical'}
                                       </button>
                                     </form>
                                   ) : null}
@@ -1495,6 +1564,7 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
                                         >
                                           <option value="partial">Advance Commencement (Part-Held)</option>
                                           <option value="advance_complete">Advance Completion (Amend Anniv./Cycle)</option>
+                                          <option value="report_only">Report Only (Do Not Credit Schedule)</option>
                                         </select>
                                         <input
                                           type="text"
@@ -1508,7 +1578,14 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
                                     ) : (
                                       <>
                                         <input type="hidden" name="execution_status" value="scheduled" />
-                                        <input type="hidden" name="credit_periodical" value="true" />
+                                        <input type="hidden" name="credit_periodical" value="false" />
+                                        <label
+                                          mix={[inlineCheckboxLabelStyle]}
+                                          title="Checked by default. Uncheck to include for reporting only (e.g. Change of Flag) without crediting the vessel's periodical survey schedule."
+                                        >
+                                          <input type="checkbox" name="credit_periodical" value="true" defaultChecked />
+                                          <span>Credit periodical</span>
+                                        </label>
                                         <input type="hidden" name="return_to" value={sectionHref('scope')} />
                                         <button type="submit" mix={[compactSecondaryButtonStyle]}>+ Add to Scope</button>
                                       </>
@@ -1562,6 +1639,7 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
                       <select id="scope-unsched-per-mode" name="advance_mode" defaultValue="advance_complete" mix={[inputStyle]}>
                         <option value="advance_complete">Advance Completion (Credit &amp; Establish Cycle)</option>
                         <option value="partial">Advance Commencement (Part-Held / No Credit Yet)</option>
+                        <option value="report_only">Report Only (Do Not Credit / Do Not Schedule)</option>
                       </select>
                     </div>
                     <div mix={[fieldStyle]}>
@@ -2289,3 +2367,29 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
     )
   }
 }
+
+let descriptionDisclosureStyle = css({
+  marginTop: '6px',
+})
+
+let descriptionSummaryStyle = css({
+  cursor: 'pointer',
+  fontSize: '12px',
+  fontWeight: 500,
+  color: '#0369a1',
+  userSelect: 'none',
+})
+
+let descriptionFormStyle = css({
+  display: 'flex',
+  flexWrap: 'wrap',
+  gap: '8px',
+  alignItems: 'center',
+  marginTop: '8px',
+  maxWidth: '640px',
+})
+
+let descriptionInputStyle = css({
+  flex: '1 1 320px',
+  minWidth: '220px',
+})

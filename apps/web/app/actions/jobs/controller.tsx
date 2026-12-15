@@ -272,6 +272,40 @@ export default createController(routes.jobs, {
       }
     },
 
+    async updateDescription(context) {
+      requireRole(context, JOB_WRITE_ROLES)
+      let id = parseUuidOrNull(context.params.id)
+      if (!id) throw notFoundResponse(context)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let rowVersion = requireRowVersion(form)
+        let description = optionalText(form, 'description')
+        if (description && description.length > 200) {
+          throw new ValidationError({ description: 'Job description must be at most 200 characters' })
+        }
+        let reason = optionalText(form, 'reason') ?? 'Updated job description'
+        await client.rpc('job_update_description', {
+          p_job_id: id,
+          p_expected_row_version: rowVersion,
+          p_description: description,
+          p_reason: reason,
+        })
+        return redirect(safeReturnTo(optionalText(form, 'return_to'), routes.jobs.detail.href({ id })))
+      } catch (error: unknown) {
+        let protocolResponse = mutationProtocolResponse(context, error, {
+          privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
+          notFoundResponse: () => notFoundResponse(context, 'Job not found'),
+        })
+        if (protocolResponse) return protocolResponse
+        return new Response(safeActionError(error, 'Failed to update job description'), {
+          status: actionStatusFor(error),
+          headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
+        })
+      }
+    },
+
     async start(context) {
       requireRole(context, JOB_WRITE_ROLES)
       let id = parseUuidOrNull(context.params.id)
@@ -657,11 +691,14 @@ export default createController(routes.jobs, {
         }
 
         let advanceMode = optionalText(form, 'advance_mode')
-        let rawCredit = optionalText(form, 'credit_periodical')
+        let creditValues = form
+          .getAll('credit_periodical')
+          .map((v) => (typeof v === 'string' ? v.trim() : ''))
+          .filter((v) => v.length > 0)
         let rawAdvance = optionalText(form, 'is_advance_survey')
         let executionStatus = optionalText(form, 'execution_status') ?? 'scheduled'
         let creditPeriodical =
-          rawCredit !== null ? rawCredit === 'true' : Boolean(surveyAuditId)
+          creditValues.length > 0 ? creditValues.includes('true') : Boolean(surveyAuditId)
         let isAdvanceSurvey: boolean | null =
           rawAdvance !== null ? rawAdvance === 'true' : null
         let dbAdvanceMode: string | null = advanceMode
@@ -677,6 +714,11 @@ export default createController(routes.jobs, {
           creditPeriodical = true
           isAdvanceSurvey = true
           dbAdvanceMode = 'keep_expiry_add_surveys'
+        } else if (advanceMode === 'report_only') {
+          executionStatus = 'scheduled'
+          creditPeriodical = false
+          isAdvanceSurvey = false
+          dbAdvanceMode = null
         } else if (advanceMode === 'keep_expiry_add_surveys' || advanceMode === 'amend_expiry') {
           isAdvanceSurvey = true
         }
