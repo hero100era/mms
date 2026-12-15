@@ -349,6 +349,7 @@ export default createController(routes.jobReports, {
         let surveyLineId = parseUuidOrNull(optionalText(form, 'survey_line_id'))
         if (!surveyLineId) throw new ValidationError({ survey_line_id: 'survey_line_id is required' })
 
+        let expectedRowVersion = parseOptionalInt(optionalText(form, 'expected_row_version'))
         await client.rpc('job_checklist_entry_upsert', {
           p_job_id: jobId,
           p_survey_line_id: surveyLineId,
@@ -360,8 +361,14 @@ export default createController(routes.jobReports, {
           p_remark: optionalText(form, 'remark'),
           p_not_applicable_reason: optionalText(form, 'not_applicable_reason'),
           p_finding_line_id: parseUuidOrNull(optionalText(form, 'finding_line_id')),
-          p_expected_row_version: parseOptionalInt(optionalText(form, 'expected_row_version')),
+          p_expected_row_version: expectedRowVersion,
         })
+        if (isJsonOrProblemRequest(context.request)) {
+          return Response.json(
+            { ok: true, rowVersion: expectedRowVersion != null ? expectedRowVersion + 1 : null },
+            { headers: { 'Cache-Control': 'no-store' } },
+          )
+        }
         return redirect(safeReturnTo(optionalText(form, 'return_to'), `${routes.jobReports.detail.href({ reportId })}?tab=checklists`))
       } catch (error: unknown) {
         return reportErrorResponse(context, error, 'Failed to save checklist entry')
@@ -408,11 +415,18 @@ export default createController(routes.jobReports, {
       try {
         let particularId = parseOptionalInt(optionalText(form, 'particular_id'))
         if (!particularId) throw new ValidationError({ particular_id: 'particular_id is required' })
+        let expectedRowVersion = parseOptionalInt(optionalText(form, 'expected_row_version'))
         await client.rpc('job_checklist_particular_update', {
           p_particular_id: particularId,
           p_attr_result: optionalText(form, 'attr_result'),
-          p_expected_row_version: parseOptionalInt(optionalText(form, 'expected_row_version')),
+          p_expected_row_version: expectedRowVersion,
         })
+        if (isJsonOrProblemRequest(context.request)) {
+          return Response.json(
+            { ok: true, rowVersion: expectedRowVersion != null ? expectedRowVersion + 1 : null },
+            { headers: { 'Cache-Control': 'no-store' } },
+          )
+        }
         return redirect(safeReturnTo(optionalText(form, 'return_to'), `${routes.jobReports.detail.href({ reportId })}?tab=checklists`))
       } catch (error: unknown) {
         return reportErrorResponse(context, error, 'Failed to update checklist particular')
@@ -522,13 +536,20 @@ export default createController(routes.jobReports, {
         let entryId = parseOptionalInt(optionalText(form, 'entry_id'))
         let result = ensureText(form.get('result'), 'result')
         if (!entryId) throw new ValidationError({ entry_id: 'entry_id is required' })
+        let expectedRowVersion = parseOptionalInt(optionalText(form, 'expected_row_version'))
         await client.rpc('job_checklist_post_approval_update', {
           p_entry_id: entryId,
           p_result: result,
           p_remark: optionalText(form, 'remark'),
           p_not_applicable_reason: optionalText(form, 'not_applicable_reason'),
-          p_expected_row_version: parseOptionalInt(optionalText(form, 'expected_row_version')),
+          p_expected_row_version: expectedRowVersion,
         })
+        if (isJsonOrProblemRequest(context.request)) {
+          return Response.json(
+            { ok: true, rowVersion: expectedRowVersion != null ? expectedRowVersion + 1 : null },
+            { headers: { 'Cache-Control': 'no-store' } },
+          )
+        }
         return redirect(safeReturnTo(optionalText(form, 'return_to'), `${routes.jobReports.detail.href({ reportId })}?tab=checklists`))
       } catch (error: unknown) {
         return reportErrorResponse(context, error, 'Failed to update post-approval checklist item')

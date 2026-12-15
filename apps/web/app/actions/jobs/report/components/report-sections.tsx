@@ -8,6 +8,8 @@ import type {
 } from '@mms/pgrst-client'
 
 import { routes } from '../../../../routes.ts'
+import { ChecklistItemEditor } from '../../../public/checklist-item-editor.tsx'
+import { ChecklistParticularEditor } from '../../../public/checklist-particular-editor.tsx'
 import {
   actionGroupStyle,
   badgeToneStyles,
@@ -878,8 +880,6 @@ export function ChecklistsPanel(handle: Handle<ChecklistsPanelProps>) {
                       <tbody>
                         {lineEntries.map((ce) => {
                           let applicable = ce.isApplicable !== false
-                          let needsRemark = Boolean(ce.result && RESULT_REQUIRES_REMARK.has(ce.result) && !ce.remark && !ce.notApplicableReason)
-                          let needsFinding = ce.result === 'D' && !ce.findingLineId
 
                           return (
                             <tr key={ce.id} mix={[tableTrStyle]} style={applicable ? undefined : { opacity: 0.65 }}>
@@ -933,58 +933,19 @@ export function ChecklistsPanel(handle: Handle<ChecklistsPanelProps>) {
                                             {outOfRange ? ' · ⚠ Out of normal range' : ''}
                                           </div>
                                           {isEditable && part.id ? (
-                                            <form
-                                              method="post"
+                                            <ChecklistParticularEditor
                                               action={routes.jobReports.particularUpdate.href({ reportId })}
-                                              mix={[inlineFormStyle]}
-                                            >
-                                              <input type="hidden" name="_csrf" value={csrf} />
-                                              <input type="hidden" name="particular_id" value={String(part.id)} />
-                                              {part.rowVersion != null ? (
-                                                <input type="hidden" name="expected_row_version" value={String(part.rowVersion)} />
-                                              ) : null}
-                                              {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
-                                              {part.dataType === 'selection' && Array.isArray(part.selectionOptions) ? (
-                                                <select name="attr_result" mix={[compactSelectStyle]}>
-                                                  <option value="">—</option>
-                                                  {part.selectionOptions.map((opt) => (
-                                                    <option key={String(opt)} value={String(opt)} selected={part.attrResult === String(opt)}>
-                                                      {String(opt)}
-                                                    </option>
-                                                  ))}
-                                                </select>
-                                              ) : (
-                                                part.dataType === 'date' ? (
-                                                  <input
-                                                    type="date"
-                                                    name="attr_result"
-                                                    defaultValue={part.attrResult ?? ''}
-                                                    mix={[inputStyle]}
-                                                    style={{ maxWidth: '10rem', padding: '0.2rem 0.4rem' }}
-                                                  />
-                                                ) : part.dataType === 'integer' || part.dataType === 'decimal' ? (
-                                                  <input
-                                                    type="number"
-                                                    step={part.dataType === 'decimal' ? 'any' : '1'}
-                                                    name="attr_result"
-                                                    defaultValue={part.attrResult ?? ''}
-                                                    placeholder={part.unit ? `Value (${part.unit})` : 'Enter number'}
-                                                    mix={[inputStyle]}
-                                                    style={{ maxWidth: '10rem', padding: '0.2rem 0.4rem' }}
-                                                  />
-                                                ) : (
-                                                  <input
-                                                    type="text"
-                                                    name="attr_result"
-                                                    defaultValue={part.attrResult ?? ''}
-                                                    placeholder={part.unit ? `Value (${part.unit})` : 'Enter value'}
-                                                    mix={[inputStyle]}
-                                                    style={{ maxWidth: '10rem', padding: '0.2rem 0.4rem' }}
-                                                  />
-                                                )
-                                              )}
-                                              <button type="submit" mix={[compactSecondaryButtonStyle]}>Save</button>
-                                            </form>
+                                              csrf={csrf}
+                                              particularId={part.id}
+                                              attrTitle={part.attrTitle}
+                                              dataType={part.dataType ?? 'text'}
+                                              selectionOptions={Array.isArray(part.selectionOptions) ? part.selectionOptions.map(String) : undefined}
+                                              initialValue={part.attrResult ?? ''}
+                                              initialRowVersion={part.rowVersion ?? null}
+                                              unit={part.unit}
+                                              minValue={part.minValue}
+                                              maxValue={part.maxValue}
+                                            />
                                           ) : (
                                             <span>{part.attrResult ?? '—'}{part.unit ? ` ${part.unit}` : ''}</span>
                                           )}
@@ -1041,72 +1002,28 @@ export function ChecklistsPanel(handle: Handle<ChecklistsPanelProps>) {
                               </td>
                               <td mix={[tableTdStyle]}>
                                 {isEditable ? (
-                                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-                                    <form method="post" action={routes.jobReports.checklistUpsert.href({ reportId })} mix={[stackedFormStyle]}>
-                                      <input type="hidden" name="_csrf" value={csrf} />
-                                      <input type="hidden" name="entry_id" value={String(ce.id)} />
-                                      <input type="hidden" name="survey_line_id" value={ce.surveyLineId} />
-                                      {ce.rowVersion != null ? (
-                                        <input type="hidden" name="expected_row_version" value={String(ce.rowVersion)} />
-                                      ) : null}
-                                      {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
-                                      <div mix={[inlineFormStyle]}>
-                                        <select name="result" mix={[compactSelectStyle]}>
-                                          <option value="">—</option>
-                                          {['X', 'R', 'D', 'NA', 'NS', 'OS', 'PI', 'N'].map((code) => (
-                                            <option key={code} value={code} selected={ce.result === code}>{code}</option>
-                                          ))}
-                                        </select>
-                                        <button type="submit" mix={[compactSecondaryButtonStyle]}>Save</button>
-                                      </div>
-                                      <input
-                                        type="text"
-                                        name="remark"
-                                        defaultValue={ce.remark ?? ce.notApplicableReason ?? ''}
-                                        placeholder={needsRemark ? 'Remark / N/A reason required *' : 'Remark or N/A reason'}
-                                        mix={[inputStyle]}
-                                        style={{ fontSize: '0.8rem', padding: '0.25rem 0.45rem' }}
-                                      />
-                                    </form>
-                                    {ce.findingLineId ? (
-                                      <span mix={[badgeToneStyles.warn]}>Finding Linked</span>
-                                    ) : needsFinding ? (
-                                      <form method="post" action={routes.jobReports.checklistCreateFinding.href({ reportId })}>
-                                        <input type="hidden" name="_csrf" value={csrf} />
-                                        <input type="hidden" name="entry_id" value={String(ce.id)} />
-                                        {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
-                                        <button type="submit" mix={[compactSecondaryButtonStyle]}>
-                                          + Raise Finding / Condition
-                                        </button>
-                                      </form>
-                                    ) : null}
-                                  </div>
+                                  <ChecklistItemEditor
+                                    action={routes.jobReports.checklistUpsert.href({ reportId })}
+                                    csrf={csrf}
+                                    entryId={ce.id}
+                                    surveyLineId={ce.surveyLineId}
+                                    initialResult={ce.result ?? ''}
+                                    initialRemark={ce.remark ?? ce.notApplicableReason ?? ''}
+                                    initialRowVersion={ce.rowVersion ?? null}
+                                    hasFindingLinked={Boolean(ce.findingLineId)}
+                                    createFindingAction={routes.jobReports.checklistCreateFinding.href({ reportId })}
+                                    returnTo={returnTo}
+                                  />
                                 ) : isPostApprovalEditable && ce.completionStage === 'after_approval' ? (
-                                  <form method="post" action={routes.jobReports.checklistPostApprovalUpdate.href({ reportId })} mix={[stackedFormStyle]}>
-                                    <input type="hidden" name="_csrf" value={csrf} />
-                                    <input type="hidden" name="entry_id" value={String(ce.id)} />
-                                    {ce.rowVersion != null ? (
-                                      <input type="hidden" name="expected_row_version" value={String(ce.rowVersion)} />
-                                    ) : null}
-                                    {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
-                                    <div mix={[inlineFormStyle]}>
-                                      <select name="result" mix={[compactSelectStyle]}>
-                                        <option value="">—</option>
-                                        {['X', 'R', 'D', 'NA', 'NS', 'OS', 'PI', 'N'].map((code) => (
-                                          <option key={code} value={code} selected={ce.result === code}>{code}</option>
-                                        ))}
-                                      </select>
-                                      <button type="submit" mix={[compactSecondaryButtonStyle]}>Save Post-Approval</button>
-                                    </div>
-                                    <input
-                                      type="text"
-                                      name="remark"
-                                      defaultValue={ce.remark ?? ce.notApplicableReason ?? ''}
-                                      placeholder="Post-approval remark"
-                                      mix={[inputStyle]}
-                                      style={{ fontSize: '0.8rem', padding: '0.25rem 0.45rem' }}
-                                    />
-                                  </form>
+                                  <ChecklistItemEditor
+                                    action={routes.jobReports.checklistPostApprovalUpdate.href({ reportId })}
+                                    csrf={csrf}
+                                    entryId={ce.id}
+                                    initialResult={ce.result ?? ''}
+                                    initialRemark={ce.remark ?? ce.notApplicableReason ?? ''}
+                                    initialRowVersion={ce.rowVersion ?? null}
+                                    isPostApproval
+                                  />
                                 ) : (
                                   <div>
                                     <span mix={[resultBadgeTone(ce.result)]}>{ce.result ?? '—'}</span>
@@ -1125,38 +1042,53 @@ export function ChecklistsPanel(handle: Handle<ChecklistsPanelProps>) {
                   </div>
                 )}
 
-                {isEditable ? (
-                  <form
-                    method="post"
-                    action={routes.jobReports.checklistAdHocAdd.href({ reportId })}
-                    mix={[inlineFormStyle]}
-                    style={{ marginTop: '0.6rem' }}
-                  >
-                    <input type="hidden" name="_csrf" value={csrf} />
-                    <input type="hidden" name="survey_line_id" value={lineId} />
-                    {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
-                    <input
-                      type="text"
-                      name="item_content"
-                      required
-                      placeholder="Add occasional / ad-hoc inspection item…"
-                      mix={[inputStyle]}
-                      style={{ flex: 1, minWidth: '14rem' }}
-                    />
-                    <input
-                      type="text"
-                      name="reg_reference"
-                      placeholder="Ref. (optional)"
-                      mix={[inputStyle]}
-                      style={{ maxWidth: '9rem' }}
-                    />
-                    <button type="submit" mix={[compactSecondaryButtonStyle]}>+ Add Ad-Hoc Item</button>
-                  </form>
-                ) : null}
               </div>
             )
           })
         )}
+
+        {isEditable && content.surveyLines.length > 0 ? (
+          <form
+            method="post"
+            action={routes.jobReports.checklistAdHocAdd.href({ reportId })}
+            mix={[addSectionFormStyle]}
+          >
+            <input type="hidden" name="_csrf" value={csrf} />
+            {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
+            <h3 mix={[subHeadingStyle]}>Add Ad-Hoc Checklist Item</h3>
+            <div mix={[inlineFormStyle]}>
+              <select
+                name="survey_line_id"
+                aria-label="Target survey line"
+                required
+                mix={[inputStyle]}
+                style={{ minWidth: '14rem' }}
+              >
+                {content.surveyLines.map((sl) => (
+                  <option key={sl.id} value={sl.id}>
+                    {sl.description ?? `Survey Line ${sl.id.slice(0, 8)}`}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="text"
+                name="item_content"
+                required
+                placeholder="Add occasional / ad-hoc inspection item…"
+                mix={[inputStyle]}
+                style={{ flex: 1, minWidth: '14rem' }}
+              />
+              <input
+                type="text"
+                name="reg_reference"
+                placeholder="Ref. (optional)"
+                mix={[inputStyle]}
+                style={{ maxWidth: '9rem' }}
+              />
+              <button type="submit" mix={[compactSecondaryButtonStyle]}>+ Add Ad-Hoc Item</button>
+            </div>
+          </form>
+        ) : null}
       </section>
     )
   }
