@@ -1974,7 +1974,8 @@ create function api.job_report_finding_line_upsert(
   p_severity text default null,
   p_ship_breakdown_node_id uuid default null,
   p_issued_onboard_at timestamptz default null,
-  p_flag_concurrence_doc_id uuid default null
+  p_flag_concurrence_doc_id uuid default null,
+  p_risk_mitigation text default null
 )
 returns uuid
 language plpgsql
@@ -2119,13 +2120,13 @@ begin
   if p_finding_line_id is null then
     insert into survey.finding_line (
       job_id, finding_comment_id, finding_type, is_private, due_date, status,
-      postponed_due_date, subject, body, regulatory_reference, severity,
+      postponed_due_date, subject, body, risk_mitigation, regulatory_reference, severity,
       raised_by, ship_breakdown_node_id, flag_concurrence_doc_id, issued_onboard_at,
       created_by, updated_by
     ) values (
       p_job_id, p_finding_comment_id, coalesce(p_finding_type, 'C'), coalesce(p_is_private, false),
       p_due_date, coalesce(p_status, 'A'), p_postponed_due_date,
-      left(p_subject, 500), p_body, p_regulatory_reference, p_severity,
+      left(p_subject, 500), p_body, nullif(btrim(p_risk_mitigation), ''), p_regulatory_reference, p_severity,
       private.uid(), p_ship_breakdown_node_id, p_flag_concurrence_doc_id, p_issued_onboard_at,
       private.uid(), private.uid()
     ) returning id into v_id;
@@ -2139,6 +2140,7 @@ begin
            postponed_due_date = p_postponed_due_date,
            subject = coalesce(left(p_subject, 500), subject),
            body = coalesce(p_body, body),
+           risk_mitigation = nullif(btrim(p_risk_mitigation), ''),
            regulatory_reference = p_regulatory_reference,
            severity = p_severity,
            ship_breakdown_node_id = p_ship_breakdown_node_id,
@@ -4350,8 +4352,8 @@ revoke all on function api.job_checklist_particular_update(bigint, text, integer
 grant execute on function api.job_checklist_particular_update(bigint, text, integer) to
   int_surveyor, int_auditor, int_manager;
 
-revoke all on function api.job_report_finding_line_upsert(uuid, uuid, uuid, text, boolean, date, text, date, text, text, text, text, uuid, timestamptz, uuid) from public;
-grant execute on function api.job_report_finding_line_upsert(uuid, uuid, uuid, text, boolean, date, text, date, text, text, text, text, uuid, timestamptz, uuid) to
+revoke all on function api.job_report_finding_line_upsert(uuid, uuid, uuid, text, boolean, date, text, date, text, text, text, text, uuid, timestamptz, uuid, text) from public;
+grant execute on function api.job_report_finding_line_upsert(uuid, uuid, uuid, text, boolean, date, text, date, text, text, text, text, uuid, timestamptz, uuid, text) to
   int_surveyor, int_auditor, int_manager;
 
 revoke all on function api.job_report_finding_line_remove(uuid) from public;

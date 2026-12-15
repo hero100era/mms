@@ -512,6 +512,7 @@ export interface ShipFindingCommentRow {
   severity?: string | null
   regulatory_reference?: string | null
   flag_concurrence_doc_id?: string | null
+  risk_mitigation?: string | null
 }
 
 export interface BreakdownNodeKindRow {

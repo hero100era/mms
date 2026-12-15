@@ -155,6 +155,7 @@ export interface JobReportFindingLine {
   postponedDueDate: string | null
   subject: string | null
   body: string | null
+  riskMitigation?: string | null
   regulatoryReference: string | null
   shipBreakdownNodeId: string | null
   breakdownNodeCode?: string | null

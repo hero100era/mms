@@ -650,7 +650,7 @@ begin
       'A', 'COC-9990001-01',
       'No. 3 Cargo Hold hatch coaming stay bracket local wastage',
       'Localised corrosion wastage noted at port-side hatch coaming stay bracket No. 4 in Cargo Hold No. 3. Permanent crop and part-renewal to original scantlings to be verified at next annual/intermediate survey.',
-      'MMS Rules Pt.1 Ch.3 / IACS UR Z10.2', 'next_scheduled_survey',
+      'MMS Rules Pt.1 Ch.3 / IACS UR Z10.2', null,
       v_surv_sin, v_hold3_id, true, v_admin, v_admin
     ),
     (

@@ -453,7 +453,8 @@ select
   fc.updated_at,
   fc.severity,
   fc.regulatory_reference,
-  fc.flag_concurrence_doc_id
+  fc.flag_concurrence_doc_id,
+  fc.risk_mitigation
 from fleet.finding_comment fc
 left join core.finding_type ft on ft.code = fc.finding_type
 left join core.finding_status fs on fs.code = fc.status;

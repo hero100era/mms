@@ -1634,6 +1634,7 @@ begin
   update fleet.finding_comment
      set status = 'P',
          postponed_due_date = p_new_due_date,
+         risk_mitigation = coalesce(nullif(btrim(p_risk_mitigation), ''), risk_mitigation),
          flag_concurrence_doc_id = coalesce(p_flag_concurrence_doc_id, flag_concurrence_doc_id),
          updated_by = private.uid()
    where id = p_finding_id;

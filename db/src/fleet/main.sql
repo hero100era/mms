@@ -780,6 +780,7 @@ create table fleet.finding_comment (
   mms_reference varchar(20),
   subject varchar(500) not null,
   body text not null,
+  risk_mitigation text,
   regulatory_reference text,
   severity text,
   raised_by uuid,

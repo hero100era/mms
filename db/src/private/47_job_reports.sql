@@ -632,6 +632,7 @@ begin
         'postponedDueDate', fl.postponed_due_date,
         'subject', fl.subject,
         'body', fl.body,
+        'riskMitigation', fl.risk_mitigation,
         'regulatoryReference', fl.regulatory_reference,
         'shipBreakdownNodeId', fl.ship_breakdown_node_id,
         'breakdownNodeCode', bn.code,
@@ -658,6 +659,7 @@ begin
         'postponedDueDate', fl.postponed_due_date,
         'subject', fl.subject,
         'body', fl.body,
+        'riskMitigation', fl.risk_mitigation,
         'regulatoryReference', fl.regulatory_reference,
         'shipBreakdownNodeId', fl.ship_breakdown_node_id,
         'breakdownNodeCode', bn.code,
@@ -1903,14 +1905,14 @@ begin
     if v_fl.finding_comment_id is null then
       insert into fleet.finding_comment (
         ship_id, org_id, finding_type, is_private, date_issued, place_issued,
-        due_date, status, postponed_due_date, mms_reference, subject, body,
+        due_date, status, postponed_due_date, mms_reference, subject, body, risk_mitigation,
         regulatory_reference, severity, raised_by, flag_concurrence_doc_id,
         ship_breakdown_node_id, created_by, updated_by
       ) values (
         v_job.ship_id, v_job.org_id, coalesce(v_fl.finding_type, 'M'), v_fl.is_private,
         v_done_date, v_place,
         v_fl.due_date, coalesce(v_fl.status, 'A'), v_fl.postponed_due_date,
-        v_fl.mms_reference, coalesce(v_fl.subject, 'Survey Finding'), coalesce(v_fl.body, ''),
+        v_fl.mms_reference, coalesce(v_fl.subject, 'Survey Finding'), coalesce(v_fl.body, ''), v_fl.risk_mitigation,
         v_fl.regulatory_reference, v_fl.severity, coalesce(v_fl.raised_by, v_report.prepared_by),
         v_fl.flag_concurrence_doc_id, v_fl.ship_breakdown_node_id,
         private.uid(), private.uid()
@@ -1946,6 +1948,7 @@ begin
              status = coalesce(v_fl.status, status),
              subject = coalesce(v_fl.subject, subject),
              body = coalesce(v_fl.body, body),
+             risk_mitigation = coalesce(v_fl.risk_mitigation, risk_mitigation),
              severity = coalesce(v_fl.severity, severity),
              regulatory_reference = coalesce(v_fl.regulatory_reference, regulatory_reference),
              ship_breakdown_node_id = coalesce(v_fl.ship_breakdown_node_id, ship_breakdown_node_id),

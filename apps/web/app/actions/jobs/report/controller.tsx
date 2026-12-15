@@ -575,7 +575,7 @@ export default createController(routes.jobReports, {
           p_is_private: optionalText(form, 'is_private') === 'true',
           p_due_date: optionalText(form, 'due_date'),
           p_status: optionalText(form, 'status') ?? 'A',
-          p_postponed_due_date: optionalText(form, 'postponed_due_date'),
+          p_postponed_due_date: optionalText(form, 'postponed_due_date') ?? optionalText(form, 'postponed_survey_date'),
           p_subject: ensureText(form.get('subject'), 'subject'),
           p_body: optionalText(form, 'body'),
           p_regulatory_reference: optionalText(form, 'regulatory_reference'),
@@ -583,6 +583,7 @@ export default createController(routes.jobReports, {
           p_ship_breakdown_node_id: parseUuidOrNull(optionalText(form, 'ship_breakdown_node_id')),
           p_issued_onboard_at: parseOptionalIsoDateTime(optionalText(form, 'issued_onboard_at')),
           p_flag_concurrence_doc_id: parseUuidOrNull(optionalText(form, 'flag_concurrence_doc_id')),
+          p_risk_mitigation: optionalText(form, 'risk_mitigation'),
         })
         return redirect(safeReturnTo(optionalText(form, 'return_to'), `${routes.jobReports.detail.href({ reportId })}?tab=findings`))
       } catch (error: unknown) {

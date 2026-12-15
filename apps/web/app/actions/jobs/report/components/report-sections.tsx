@@ -1151,23 +1151,9 @@ const FINDING_TYPE_OPTIONS: Array<{ code: string; label: string }> = [
   { code: 'R', label: 'R — Retroactive Requirement' },
 ]
 
-const FINDING_SEVERITY_LABELS: Record<string, { label: string; tone: keyof typeof badgeToneStyles }> = {
-  detainable: { label: 'Detainable', tone: 'danger' },
-  major_non_conformity: { label: 'Major Non-Conformity', tone: 'danger' },
-  action_required_prior_to_departure: { label: 'Prior to Departure (Code 17)', tone: 'danger' },
-  rectify_within_14_days: { label: 'Rectify Within 14 Days', tone: 'warn' },
-  rectify_within_30_days: { label: 'Rectify Within 30 Days', tone: 'warn' },
-  next_scheduled_survey: { label: 'Next Scheduled Survey', tone: 'info' },
-}
-
 function findingTypeLabel(code: string | null | undefined): string {
   if (!code) return '—'
   return FINDING_TYPE_OPTIONS.find((o) => o.code === code)?.label ?? code
-}
-
-function findingSeverityMeta(code: string | null | undefined): { label: string; tone: keyof typeof badgeToneStyles } | null {
-  if (!code) return null
-  return FINDING_SEVERITY_LABELS[code] ?? { label: code, tone: 'neutral' }
 }
 
 function findingStatusMeta(code: string | null | undefined): { label: string; tone: keyof typeof badgeToneStyles } {
@@ -1394,16 +1380,34 @@ export function FindingsPanel(handle: Handle<FindingsPanelProps>) {
                   </div>
                 ) : null}
                 {editingFinding.findingCommentId ? (
-                  <div>
-                    <label htmlFor={`edit-pdue-${editingFinding.id}`} mix={[labelStyle]}>Postponed Due Date</label>
-                    <input
-                      id={`edit-pdue-${editingFinding.id}`}
-                      name="postponed_due_date"
-                      type="date"
-                      defaultValue={editingFinding.postponedDueDate ?? ''}
-                      mix={[inputStyle]}
-                    />
-                  </div>
+                  <>
+                    <div>
+                      <label htmlFor={`edit-pdue-${editingFinding.id}`} mix={[labelStyle]}>Postponed Due Date (Specific Date)</label>
+                      <input
+                        id={`edit-pdue-${editingFinding.id}`}
+                        name="postponed_due_date"
+                        type="date"
+                        defaultValue={editingFinding.postponedDueDate ?? ''}
+                        mix={[inputStyle]}
+                      />
+                    </div>
+                    {periodicalOptions.length > 0 ? (
+                      <div>
+                        <label htmlFor={`edit-pp-survey-${editingFinding.id}`} mix={[labelStyle]}>Or Postpone Until Periodical Survey</label>
+                        <select
+                          id={`edit-pp-survey-${editingFinding.id}`}
+                          name="postponed_survey_date"
+                          defaultValue=""
+                          mix={[inputStyle]}
+                        >
+                          <option value="">— Use specific date above —</option>
+                          {periodicalOptions.map((opt) => (
+                            <option key={opt.id} value={opt.dueDate}>{opt.label}</option>
+                          ))}
+                        </select>
+                      </div>
+                    ) : null}
+                  </>
                 ) : null}
                 {shipBreakdownNodes.length > 0 ? (
                   <div>
@@ -1452,6 +1456,19 @@ export function FindingsPanel(handle: Handle<FindingsPanelProps>) {
                   mix={[findingTextareaStyle]}
                 />
               </div>
+              <div mix={[findingFieldBlockStyle]}>
+                <label htmlFor={`edit-mit-${editingFinding.id}`} mix={[labelStyle]}>
+                  Justification &amp; Interim Risk Mitigation
+                </label>
+                <textarea
+                  id={`edit-mit-${editingFinding.id}`}
+                  name="risk_mitigation"
+                  rows={2}
+                  defaultValue={editingFinding.riskMitigation ?? ''}
+                  placeholder="Justify why this condition may be issued or postponed without detention and state any interim operational/technical mitigation."
+                  mix={[findingTextareaStyle]}
+                />
+              </div>
               <div mix={[actionGroupStyle]}>
                 <button type="submit" mix={[primaryLinkButtonStyle]}>Save Changes</button>
                 <a href={baseReturnHref} mix={[secondaryLinkButtonStyle]}>Cancel</a>
@@ -1476,7 +1493,6 @@ export function FindingsPanel(handle: Handle<FindingsPanelProps>) {
               </thead>
               <tbody>
                 {content.findings.map((f) => {
-                  let sevMeta = findingSeverityMeta(f.severity)
                   let stMeta = findingStatusMeta(f.status)
                   let actMeta = findingActionMeta(f.findingCommentId, f.status)
                   let missingBody = !f.body?.trim()
@@ -1496,8 +1512,12 @@ export function FindingsPanel(handle: Handle<FindingsPanelProps>) {
                       <td mix={[tableTdStyle]}>
                         <strong>{f.subject ?? '—'}</strong>
                         {f.body ? <div mix={[metaTextStyle]}>{f.body}</div> : null}
+                        {f.riskMitigation ? (
+                          <div mix={[metaTextStyle]}>
+                            <strong>Justification &amp; Mitigation:</strong> {f.riskMitigation}
+                          </div>
+                        ) : null}
                         <div mix={[findingMetaRowStyle]}>
-                          {sevMeta ? <span mix={[badgeToneStyles[sevMeta.tone]]}>{sevMeta.label}</span> : null}
                           {missingBody ? <span mix={[badgeToneStyles.danger]}>Missing Narrative (Gate 4)</span> : null}
                           {f.regulatoryReference ? <span mix={[monoTextStyle]}>{f.regulatoryReference}</span> : null}
                           {f.breakdownNodeCode || f.breakdownNodeName ? (
@@ -1659,6 +1679,18 @@ export function FindingsPanel(handle: Handle<FindingsPanelProps>) {
                 mix={[findingTextareaStyle]}
               />
             </div>
+            <div mix={[findingFieldBlockStyle]}>
+              <label htmlFor="f-mitigation" mix={[labelStyle]}>
+                Justification &amp; Interim Risk Mitigation
+              </label>
+              <textarea
+                id="f-mitigation"
+                name="risk_mitigation"
+                rows={2}
+                placeholder="Justify why this condition may be issued without detention and state any temporary repair, operational restriction, or interim mitigation."
+                mix={[findingTextareaStyle]}
+              />
+            </div>
             <button type="submit" mix={[primaryLinkButtonStyle]}>
               {isPostOnboardInternalOnly ? 'Add Internal Comment' : 'Save Finding'}
             </button>
@@ -1796,6 +1828,7 @@ export function OpenVesselFindingsPanel(handle: Handle<OpenVesselFindingsPanelPr
                 <input type="hidden" name="status" value="P" />
                 <input type="hidden" name="is_private" value={activeFinding.is_private ? 'true' : 'false'} />
                 <input type="hidden" name="subject" value={activeFinding.subject} />
+                <input type="hidden" name="body" value={activeFinding.body} />
                 {activeFinding.due_date ? (
                   <input type="hidden" name="due_date" value={activeFinding.due_date.slice(0, 10)} />
                 ) : null}
@@ -1814,9 +1847,33 @@ export function OpenVesselFindingsPanel(handle: Handle<OpenVesselFindingsPanelPr
                 </p>
                 <div mix={[formGridStyle]}>
                   <div>
-                    <label htmlFor={`post-due-${activeFinding.id}`} mix={[labelStyle]}>New Postponed Due Date *</label>
-                    <input id={`post-due-${activeFinding.id}`} name="postponed_due_date" type="date" required mix={[inputStyle]} />
+                    <label htmlFor={`post-due-${activeFinding.id}`} mix={[labelStyle]}>
+                      New Postponed Due Date (Specific Date){periodicalOptions.length === 0 ? ' *' : ''}
+                    </label>
+                    <input
+                      id={`post-due-${activeFinding.id}`}
+                      name="postponed_due_date"
+                      type="date"
+                      required={periodicalOptions.length === 0}
+                      mix={[inputStyle]}
+                    />
                   </div>
+                  {periodicalOptions.length > 0 ? (
+                    <div>
+                      <label htmlFor={`post-psurvey-${activeFinding.id}`} mix={[labelStyle]}>Or Postpone Until Periodical Survey</label>
+                      <select
+                        id={`post-psurvey-${activeFinding.id}`}
+                        name="postponed_survey_date"
+                        defaultValue=""
+                        mix={[inputStyle]}
+                      >
+                        <option value="">— Use specific date above —</option>
+                        {periodicalOptions.map((opt) => (
+                          <option key={opt.id} value={opt.dueDate}>{opt.label}</option>
+                        ))}
+                      </select>
+                    </div>
+                  ) : null}
                   <div>
                     <label htmlFor={`post-doc-${activeFinding.id}`} mix={[labelStyle]}>
                       Flag Concurrence Doc{activeRequiresFlagDoc ? ' *' : ''}
@@ -1838,12 +1895,13 @@ export function OpenVesselFindingsPanel(handle: Handle<OpenVesselFindingsPanelPr
                   </div>
                 </div>
                 <div mix={[findingFieldBlockStyle]}>
-                  <label htmlFor={`post-body-${activeFinding.id}`} mix={[labelStyle]}>Justification &amp; Interim Risk Mitigation *</label>
+                  <label htmlFor={`post-mit-${activeFinding.id}`} mix={[labelStyle]}>Justification &amp; Interim Risk Mitigation *</label>
                   <textarea
-                    id={`post-body-${activeFinding.id}`}
-                    name="body"
+                    id={`post-mit-${activeFinding.id}`}
+                    name="risk_mitigation"
                     rows={3}
                     required
+                    defaultValue={activeFinding.risk_mitigation ?? ''}
                     placeholder="Explain why rectification could not be completed and state interim operational/technical mitigation."
                     mix={[findingTextareaStyle]}
                   />
@@ -1933,6 +1991,19 @@ export function OpenVesselFindingsPanel(handle: Handle<OpenVesselFindingsPanelPr
                     mix={[findingTextareaStyle]}
                   />
                 </div>
+                <div mix={[findingFieldBlockStyle]}>
+                  <label htmlFor={`amd-mit-${activeFinding.id}`} mix={[labelStyle]}>
+                    Justification &amp; Interim Risk Mitigation
+                  </label>
+                  <textarea
+                    id={`amd-mit-${activeFinding.id}`}
+                    name="risk_mitigation"
+                    rows={2}
+                    defaultValue={activeFinding.risk_mitigation ?? ''}
+                    placeholder="Justify why this condition remains open and state any interim operational/technical mitigation."
+                    mix={[findingTextareaStyle]}
+                  />
+                </div>
                 <div mix={[actionGroupStyle]}>
                   <button type="submit" mix={[primaryLinkButtonStyle]}>Stage Amendment</button>
                   <a href={baseReturnHref} mix={[secondaryLinkButtonStyle]}>Cancel</a>
@@ -1958,7 +2029,6 @@ export function OpenVesselFindingsPanel(handle: Handle<OpenVesselFindingsPanelPr
                 let effectiveDue = f.postponed_due_date ?? f.due_date
                 let isOverdue = f.status === 'O' || (effectiveDue != null && effectiveDue < todayIso)
                 let stMeta = findingStatusMeta(isOverdue ? 'O' : f.status)
-                let sevMeta = findingSeverityMeta(f.severity)
                 let staged = stagedByCommentId.get(f.id)
 
                 return (
@@ -1975,8 +2045,12 @@ export function OpenVesselFindingsPanel(handle: Handle<OpenVesselFindingsPanelPr
                     <td mix={[tableTdStyle]}>
                       <strong>{f.subject}</strong>
                       {f.body ? <div mix={[metaTextStyle]}>{f.body}</div> : null}
+                      {f.risk_mitigation ? (
+                        <div mix={[metaTextStyle]}>
+                          <strong>Justification &amp; Mitigation:</strong> {f.risk_mitigation}
+                        </div>
+                      ) : null}
                       <div mix={[findingMetaRowStyle]}>
-                        {sevMeta ? <span mix={[badgeToneStyles[sevMeta.tone]]}>{sevMeta.label}</span> : null}
                         {f.regulatory_reference ? <span mix={[monoTextStyle]}>{f.regulatory_reference}</span> : null}
                         {f.ship_breakdown_node_path ? (
                           <span mix={[badgeToneStyles.neutral]}>{f.ship_breakdown_node_path}</span>

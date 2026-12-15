@@ -457,6 +457,7 @@ create table survey.finding_line (
   mms_reference varchar(20),
   subject varchar(500),
   body text,
+  risk_mitigation text,
   regulatory_reference text,
   severity text,
   raised_by uuid,

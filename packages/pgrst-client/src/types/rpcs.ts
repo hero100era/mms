@@ -1994,6 +1994,7 @@ export interface ApiRpcs {
       p_ship_breakdown_node_id?: string | null
       p_issued_onboard_at?: string | null
       p_flag_concurrence_doc_id?: string | null
+      p_risk_mitigation?: string | null
     }
     result: string
   }

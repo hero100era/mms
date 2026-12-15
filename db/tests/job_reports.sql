@@ -6,7 +6,7 @@
 begin;
 set search_path = extensions, public;
 
-select plan(41);
+select plan(42);
 
 -- Seed test org units, ship, users, positions, role assignments, qualifications
 do $$
@@ -661,6 +661,36 @@ select is(
   ),
   true,
   '41. job_update_dates persists commenced_date, completed_date, and location'
+);
+
+-- 42. Issuing a new condition persists Justification & Interim Risk Mitigation and exposes it in job_report_detail
+insert into _t39 (k, v)
+select 'fl_new_cond', api.job_report_finding_line_upsert(
+  (select v::uuid from _t39 where k = 'job2'),
+  null,
+  null,
+  'C', false,
+  (current_date + 60)::date,
+  'A',
+  null,
+  'Auxiliary boiler feed pump standby seal weeping',
+  'Minor mechanical seal weep observed on No. 2 feed pump during operational test.',
+  'MMS Rules Pt. 4 Ch. 4',
+  null,
+  null,
+  null,
+  null,
+  'No. 1 main feed pump fully operational; drip tray monitored every watch until dry-dock repair.'
+)::text;
+
+select is(
+  (
+    select (fl->>'riskMitigation')
+      from jsonb_array_elements(api.job_report_detail((select v::uuid from _t39 where k = 'rep2'))->'content'->'findings') fl
+     where fl->>'id' = (select v from _t39 where k = 'fl_new_cond')
+  ),
+  'No. 1 main feed pump fully operational; drip tray monitored every watch until dry-dock repair.',
+  '42. Issuing a new condition persists and exposes Justification & Interim Risk Mitigation'
 );
 
 select * from finish();
