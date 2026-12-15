@@ -68,6 +68,15 @@ function getPasswordForRole(host: string, port: string, role: string, db: string
   if (process.env.NODE_ENV === 'production' || process.env.APP_ENV === 'production') {
     return undefined
   }
+  if (role === 'authenticator' && process.env.LOCAL_AUTHENTICATOR_PASSWORD) {
+    return process.env.LOCAL_AUTHENTICATOR_PASSWORD
+  }
+  if (
+    (role === 'migrator' || role === 'worker' || role === 'auth_gateway' || role === 'audit_sealer' || role === 'authenticator') &&
+    process.env.MMS_DEV_ROLE_PASSWORD
+  ) {
+    return process.env.MMS_DEV_ROLE_PASSWORD
+  }
   if (process.env.PGPASSWORD) return process.env.PGPASSWORD
   try {
     let pgpass = path.join(os.homedir(), '.pgpass')

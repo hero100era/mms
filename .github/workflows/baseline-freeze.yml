@@ -23,6 +23,8 @@ jobs:
     environment: production-release  # Protected GitHub Environment requiring authorized reviewers
     permissions:
       contents: write
+      actions: read
+      deployments: read
     services:
       postgres:
         image: postgres:18.7
@@ -41,7 +43,8 @@ jobs:
       MMS_RELEASE_ENVIRONMENT: production-release
       MMS_RELEASE_ID: ${{ inputs.release_id }}
       MMS_RELEASE_TAG: ${{ inputs.tag_name }}
-      MMS_RELEASE_APPROVERS: ${{ github.actor }}
+      MMS_RELEASE_INITIATOR: ${{ github.actor }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:

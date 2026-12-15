@@ -175,8 +175,11 @@ export function verifyBaseline(options: VerifyBaselineOptions = {}): BaselineVer
   if (status === 'ESTABLISHED') {
     if (!baselineRecord.releaseId) errors.push('Established baseline missing releaseId in db/FIRST_PRODUCTION_BASELINE.json')
     if (!baselineRecord.commitSha) errors.push('Established baseline missing commitSha in db/FIRST_PRODUCTION_BASELINE.json')
+    if (!baselineRecord.initiator) errors.push('Established baseline missing initiator in db/FIRST_PRODUCTION_BASELINE.json')
     if (!baselineRecord.approvalDate) errors.push('Established baseline missing approvalDate in db/FIRST_PRODUCTION_BASELINE.json')
+    if (!baselineRecord.approvalTimestamp) errors.push('Established baseline missing approvalTimestamp in db/FIRST_PRODUCTION_BASELINE.json')
     if (!baselineRecord.approvers) errors.push('Established baseline missing approvers in db/FIRST_PRODUCTION_BASELINE.json')
+    if (!baselineRecord.deploymentId) errors.push('Established baseline missing deploymentId in db/FIRST_PRODUCTION_BASELINE.json')
     if (!baselineRecord.workflowRunId) errors.push('Established baseline missing workflowRunId in db/FIRST_PRODUCTION_BASELINE.json')
     if (!fs.existsSync(baselineLockFile)) {
       errors.push('Established baseline requires db/production-baseline.lock.json')

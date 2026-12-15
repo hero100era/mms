@@ -113,9 +113,33 @@ describe('FIRST_PRODUCTION_BASELINE Freeze Lifecycle Integration Test', () => {
       )
       assert.equal(fs.existsSync(path.join(dbDir, 'production-baseline.lock.json')), false)
 
-      // 3. Create annotated tag and execute freeze under protected test mode
+      // 2b. F-11: Spoofing local CI env vars without verifiable GitHub API approval MUST fail closed
       let tagName = 'v1.0.0-test'
       run('git', ['tag', '-a', tagName, '-m', 'Release v1.0.0-test: FIRST_PRODUCTION_BASELINE'], { cwd: tempDir })
+      {
+        let spoofEnv = { ...process.env }
+        process.env.GITHUB_ACTIONS = 'true'
+        process.env.MMS_RELEASE_ENVIRONMENT = 'production-release'
+        process.env.GITHUB_RUN_ID = '999999'
+        process.env.MMS_RELEASE_ID = 'REL-SPOOF-1.0.0'
+        process.env.MMS_RELEASE_TAG = tagName
+        process.env.MMS_RELEASE_APPROVERS = 'spoofed-actor'
+        delete process.env.GITHUB_TOKEN
+        delete process.env.MMS_FREEZE_TEST_MODE
+        try {
+          await assert.rejects(
+            async () => {
+              await executeBaselineFreeze({ repoRoot: tempDir })
+            },
+            /FATAL: Unverifiable CI environment/,
+          )
+        } finally {
+          process.env = spoofEnv
+        }
+        assert.equal(fs.existsSync(path.join(dbDir, 'production-baseline.lock.json')), false)
+      }
+
+      // 3. Execute freeze under isolated test mode
 
       let oldEnv = { ...process.env }
       process.env.MMS_FREEZE_TEST_MODE = 'true'
@@ -137,6 +161,9 @@ describe('FIRST_PRODUCTION_BASELINE Freeze Lifecycle Integration Test', () => {
       assert.equal(establishedRecord.status, 'ESTABLISHED')
       assert.equal(establishedRecord.releaseId, 'REL-TEST-1.0.0')
       assert.equal(establishedRecord.approvers, 'SecAuditor1,SecAuditor2')
+      assert.ok(establishedRecord.initiator, 'initiator must be recorded separately from approvers')
+      assert.ok(establishedRecord.approvalTimestamp, 'approvalTimestamp must be recorded')
+      assert.ok(establishedRecord.deploymentId, 'deploymentId must be recorded')
       assert.equal(establishedRecord.tag, tagName)
 
       // 5. Read-only verification succeeds

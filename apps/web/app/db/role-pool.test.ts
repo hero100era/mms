@@ -3,6 +3,23 @@ import { describe, it } from 'remix/test'
 
 import { createRolePool, withRole } from './role-pool.ts'
 
+function withEnv(overrides: Record<string, string | undefined>, fn: () => void): void {
+  let previous = new Map<string, string | undefined>()
+  for (let [key, value] of Object.entries(overrides)) {
+    previous.set(key, process.env[key])
+    if (value === undefined) delete process.env[key]
+    else process.env[key] = value
+  }
+  try {
+    fn()
+  } finally {
+    for (let [key, value] of previous) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+  }
+}
+
 describe('withRole', () => {
   it('swaps only the username, keeping host, port, password and database', () => {
     let url = 'postgresql://postgres:s3cret@127.0.0.1:55432/mms_dev?sslmode=disable'
@@ -16,26 +33,47 @@ describe('withRole', () => {
     assert.equal(parsed.searchParams.get('sslmode'), 'disable')
 
     // Empty password uses PGPASSWORD when configured and never falls back to a hardcoded password
-    let prevPgPassword = process.env.PGPASSWORD
-    let prevSealerUrl = process.env.AUDIT_SEALER_DATABASE_URL
-    let prevMmsSealerUrl = process.env.MMS_SEALER_DATABASE_URL
-    try {
-      delete process.env.AUDIT_SEALER_DATABASE_URL
-      delete process.env.MMS_SEALER_DATABASE_URL
-      process.env.PGPASSWORD = 'env-test-pass'
-      let urlNoPass = 'postgresql://postgres@127.0.0.1:55432/mms_dev?sslmode=disable'
-      let derivedFromEnv = withRole(urlNoPass, 'audit_sealer')
-      let parsedFromEnv = new URL(derivedFromEnv)
-      assert.equal(parsedFromEnv.username, 'audit_sealer')
-      assert.equal(parsedFromEnv.password, process.env.NODE_ENV !== 'production' ? 'env-test-pass' : '')
-    } finally {
-      if (prevPgPassword === undefined) delete process.env.PGPASSWORD
-      else process.env.PGPASSWORD = prevPgPassword
-      if (prevSealerUrl === undefined) delete process.env.AUDIT_SEALER_DATABASE_URL
-      else process.env.AUDIT_SEALER_DATABASE_URL = prevSealerUrl
-      if (prevMmsSealerUrl === undefined) delete process.env.MMS_SEALER_DATABASE_URL
-      else process.env.MMS_SEALER_DATABASE_URL = prevMmsSealerUrl
-    }
+    withEnv(
+      {
+        AUDIT_SEALER_DATABASE_URL: undefined,
+        MMS_SEALER_DATABASE_URL: undefined,
+        MMS_DEV_ROLE_PASSWORD: undefined,
+        PGPASSWORD: 'env-test-pass',
+      },
+      () => {
+        let urlNoPass = 'postgresql://postgres@127.0.0.1:55432/mms_dev?sslmode=disable'
+        let derivedFromEnv = withRole(urlNoPass, 'audit_sealer')
+        let parsedFromEnv = new URL(derivedFromEnv)
+        assert.equal(parsedFromEnv.username, 'audit_sealer')
+        assert.equal(parsedFromEnv.password, process.env.NODE_ENV !== 'production' ? 'env-test-pass' : '')
+      },
+    )
+  })
+
+  it('resolves LOCAL_AUTHENTICATOR_PASSWORD and MMS_DEV_ROLE_PASSWORD outside production', () => {
+    withEnv(
+      {
+        PGRST_DB_URI: undefined,
+        MIGRATOR_DATABASE_URL: undefined,
+        WORKER_DATABASE_URL: undefined,
+        MMS_WORKER_DATABASE_URL: undefined,
+        NODE_ENV: 'test',
+        APP_ENV: 'test',
+        LOCAL_AUTHENTICATOR_PASSWORD: 'auth-pass',
+        MMS_DEV_ROLE_PASSWORD: 'dev-role-pass',
+      },
+      () => {
+        let urlNoPass = 'postgresql://postgres@127.0.0.1:5432/mms_acceptance'
+        assert.equal(new URL(withRole(urlNoPass, 'authenticator')).password, 'auth-pass')
+        assert.equal(new URL(withRole(urlNoPass, 'migrator')).password, 'dev-role-pass')
+        assert.equal(new URL(withRole(urlNoPass, 'worker')).password, 'dev-role-pass')
+
+        process.env.APP_ENV = 'production'
+        assert.equal(new URL(withRole(urlNoPass, 'authenticator')).password, '')
+        assert.equal(new URL(withRole(urlNoPass, 'migrator')).password, '')
+        assert.equal(new URL(withRole(urlNoPass, 'worker')).password, '')
+      },
+    )
   })
 
   it('returns an unparseable URL unchanged rather than hiding a config error', () => {

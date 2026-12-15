@@ -91,10 +91,12 @@ begin
       raise exception 'unauthorized_org' using errcode = '42501';
     end if;
     if v_request_kind = 'ship' and not exists (
-      select 1 from fleet.ship_party
-       where ship_id = p_ship_id
-         and org_id = p_org_id
-         and valid @> now()
+      select 1 from fleet.ship_party sp
+      join party.organization o on o.id = sp.org_id
+       where sp.ship_id = p_ship_id
+         and sp.org_id = p_org_id
+         and sp.valid @> now()
+         and sp.party_role = any (o.portal_visible_party_roles)
     ) then
       raise exception 'unauthorized_ship_party' using errcode = '42501';
     end if;
@@ -211,10 +213,12 @@ begin
       raise exception 'unauthorized_org' using errcode = '42501';
     end if;
     if v_req.request_kind = 'ship' and not exists (
-      select 1 from fleet.ship_party
-       where ship_id = v_req.ship_id
-         and org_id = v_req.org_id
-         and valid @> now()
+      select 1 from fleet.ship_party sp
+      join party.organization o on o.id = sp.org_id
+       where sp.ship_id = v_req.ship_id
+         and sp.org_id = v_req.org_id
+         and sp.valid @> now()
+         and sp.party_role = any (o.portal_visible_party_roles)
     ) then
       raise exception 'unauthorized_ship_party' using errcode = '42501';
     end if;
@@ -400,10 +404,12 @@ begin
       raise exception 'unauthorized_org' using errcode = '42501';
     end if;
     if v_req.request_kind = 'ship' and not exists (
-      select 1 from fleet.ship_party
-       where ship_id = v_req.ship_id
-         and org_id = v_req.org_id
-         and valid @> now()
+      select 1 from fleet.ship_party sp
+      join party.organization o on o.id = sp.org_id
+       where sp.ship_id = v_req.ship_id
+         and sp.org_id = v_req.org_id
+         and sp.valid @> now()
+         and sp.party_role = any (o.portal_visible_party_roles)
     ) then
       raise exception 'unauthorized_ship_party' using errcode = '42501';
     end if;
@@ -489,10 +495,12 @@ begin
         raise exception 'unauthorized_org' using errcode = '42501';
       end if;
       if v_req.request_kind = 'ship' and not exists (
-        select 1 from fleet.ship_party
-         where ship_id = v_req.ship_id
-           and org_id = v_req.org_id
-           and valid @> now()
+        select 1 from fleet.ship_party sp
+        join party.organization o on o.id = sp.org_id
+         where sp.ship_id = v_req.ship_id
+           and sp.org_id = v_req.org_id
+           and sp.valid @> now()
+           and sp.party_role = any (o.portal_visible_party_roles)
       ) then
         raise exception 'unauthorized_ship_party' using errcode = '42501';
       end if;
@@ -1013,13 +1021,7 @@ begin
   end if;
 
   if private.active_role() = 'ext_user' then
-    if not exists (
-      select 1
-        from fleet.ship_party sp
-       where sp.ship_id = v_ship.id
-         and sp.org_id = any(private.my_org_ids())
-         and sp.valid @> now()
-    ) then
+    if not private.ext_can_read_ship(v_ship.id) then
       raise exception 'insufficient_privilege' using errcode = '42501';
     end if;
   elsif private.active_role() is not null then

@@ -1571,7 +1571,15 @@ as $$
 declare
   v_fc fleet.finding_comment;
   v_is_statutory boolean;
+  v_effective_due date;
+  v_max_due date;
 begin
+  if p_new_due_date is null then
+    raise exception 'new_due_date_required' using errcode = '22023';
+  end if;
+  if p_new_due_date <= current_date then
+    raise exception 'new_due_date_must_be_future' using errcode = '22023';
+  end if;
   if p_reason is null or btrim(p_reason) = '' then
     raise exception 'reason_required' using errcode = '22023';
   end if;
@@ -1593,12 +1601,30 @@ begin
     raise exception 'invalid_state_transition: cannot postpone closed or voided finding' using errcode = '22023';
   end if;
 
+  v_effective_due := coalesce(v_fc.postponed_due_date, v_fc.due_date);
+  if v_effective_due is not null and p_new_due_date <= v_effective_due then
+    raise exception 'new_due_date_must_exceed_current_due_date' using errcode = '22023';
+  end if;
+
   v_is_statutory := (
     v_fc.finding_type in ('S', 'SD', 'ST', 'MN')
     or v_fc.severity in ('detainable', 'major_non_conformity')
   );
-  if v_is_statutory and p_flag_concurrence_doc_id is null then
-    raise exception 'flag_concurrence_document_required' using errcode = '22023';
+  if v_is_statutory then
+    if p_flag_concurrence_doc_id is null then
+      raise exception 'flag_concurrence_document_required' using errcode = '22023';
+    end if;
+    v_max_due := (current_date + interval '5 years')::date;
+  else
+    v_max_due := (coalesce(v_effective_due, current_date) + interval '6 months')::date;
+  end if;
+
+  if p_new_due_date > v_max_due then
+    raise exception 'postponement_exceeds_maximum_window' using errcode = '22023';
+  end if;
+
+  if p_flag_concurrence_doc_id is not null then
+    perform private.assert_valid_ship_document(p_flag_concurrence_doc_id, v_fc.ship_id, v_fc.org_id, null);
   end if;
 
   perform private.set_change_context(p_reason, v_fc.org_id);
@@ -1677,7 +1703,9 @@ begin
        or v_job.reviewer_user_id = v_job.lead_user_id then
       raise exception 'approved_manual_support_job_required' using errcode = '42501';
     end if;
-    if not exists (
+    if p_evidence_doc_id is not null then
+      perform private.assert_valid_ship_document(p_evidence_doc_id, v_fc.ship_id, v_fc.org_id, p_closing_job_id);
+    elsif not exists (
       select 1
         from core.document d
        where d.entity_type = 'survey_job'
@@ -1687,7 +1715,20 @@ begin
     ) then
       raise exception 'clean_supporting_document_required' using errcode = '22023';
     end if;
-  elsif v_job.job_type not in ('survey', 'audit', 'mc_testing', 'newbuilding') then
+  elsif v_job.job_type in ('survey', 'audit', 'mc_testing', 'newbuilding') then
+    if v_job.job_status not in ('executing', 'pending_review', 'approved', 'completed') then
+      raise exception 'closing_job_not_eligible' using errcode = '22023';
+    end if;
+    if v_job.job_status not in ('approved', 'completed')
+       and not exists (select 1 from survey.attendance_record a where a.job_id = p_closing_job_id)
+       and not exists (select 1 from survey.job_report jr where jr.job_id = p_closing_job_id and jr.status in ('approved', 'released')) then
+      raise exception 'closing_job_attendance_or_approval_required' using errcode = '22023';
+    end if;
+    if p_evidence_doc_id is null then
+      raise exception 'evidence_document_required' using errcode = '22023';
+    end if;
+    perform private.assert_valid_ship_document(p_evidence_doc_id, v_fc.ship_id, v_fc.org_id, p_closing_job_id);
+  else
     raise exception 'invalid_closing_job_type' using errcode = '22023';
   end if;
 

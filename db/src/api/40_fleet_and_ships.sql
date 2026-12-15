@@ -333,6 +333,7 @@ select
   case
     when c.id is null then null
     when c.expiry_date is not null and current_date > coalesce(c.extended_date, c.expiry_date) then 'expired'
+    when coalesce(sc.is_provisional, false) is true then 'provisional'
     when sa.is_active is true
          and sa.completed_for_cycle is not true
          and sa.satisfied_by_survey_audit_id is null
@@ -422,7 +423,8 @@ select
   end as recommended_action
 from api.survey_schedule ss
 join fleet.ship s on s.id = ss.ship_id
-where ss.derived_status = 'overdue';
+where ss.derived_status = 'overdue'
+  and ss.cycle_is_provisional is false;
 
 create view api.ship_finding_comments
 with (security_invoker = true)

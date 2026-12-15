@@ -2089,7 +2089,7 @@ begin
   ) then
     raise exception 'reviewer_cannot_be_participant' using errcode = '42501';
   end if;
-  if p_reviewer_user_id is not null and v_uid <> p_reviewer_user_id then
+  if p_reviewer_user_id is null or v_uid <> p_reviewer_user_id then
     raise exception 'only_designated_reviewer_may_release' using errcode = '42501';
   end if;
 end;

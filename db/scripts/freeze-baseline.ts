@@ -90,9 +90,150 @@ function verifyReleaseTagAuthenticity(root: string, expectedTag: string, commitS
   return tagSha
 }
 
+export type ReleaseApprovalEvidence = {
+  initiator: string
+  approvers: string[]
+  approvalTimestamp: string
+  deploymentId: string
+  workflowPath: string
+}
+
+export type ReleaseApprovalContext = {
+  repository: string
+  runId: string
+  commitSha: string
+  environment: string
+  token: string
+  apiUrl: string
+}
+
 export type FreezeOptions = {
   repoRoot?: string
   migrationsDir?: string
+  verifyReleaseApproval?: (ctx: ReleaseApprovalContext) => Promise<ReleaseApprovalEvidence>
+}
+
+const EXPECTED_FREEZE_WORKFLOW_PATH = '.github/workflows/baseline-freeze.yml'
+
+async function githubApiJson<T>(url: string, token: string): Promise<T> {
+  let res = await fetch(url, {
+    headers: {
+      Accept: 'application/vnd.github+json',
+      Authorization: `Bearer ${token}`,
+      'X-GitHub-Api-Version': '2022-11-28',
+      'User-Agent': 'mms-baseline-freeze',
+    },
+  })
+  if (!res.ok) {
+    throw new Error(`FATAL: GitHub API verification failed (${res.status}) for ${url}`)
+  }
+  return (await res.json()) as T
+}
+
+export async function verifyGitHubReleaseApproval(
+  ctx: ReleaseApprovalContext,
+): Promise<ReleaseApprovalEvidence> {
+  if (!ctx.token || !ctx.repository || !ctx.runId) {
+    throw new Error(
+      'FATAL: Verifiable GitHub release approval requires GITHUB_TOKEN, GITHUB_REPOSITORY, and GITHUB_RUN_ID.',
+    )
+  }
+
+  let base = `${ctx.apiUrl.replace(/\/+$/, '')}/repos/${ctx.repository}`
+
+  let runInfo = await githubApiJson<{
+    id: number
+    status: string
+    head_sha: string
+    head_branch: string
+    path: string
+    triggering_actor?: { login?: string }
+    actor?: { login?: string }
+  }>(`${base}/actions/runs/${encodeURIComponent(ctx.runId)}`, ctx.token)
+
+  if (runInfo.status !== 'in_progress') {
+    throw new Error(`FATAL: Workflow run ${ctx.runId} is not active (status: ${runInfo.status}).`)
+  }
+  if (runInfo.head_sha !== ctx.commitSha) {
+    throw new Error(
+      `FATAL: Workflow run ${ctx.runId} head_sha (${runInfo.head_sha}) does not match HEAD (${ctx.commitSha}).`,
+    )
+  }
+  if (runInfo.head_branch !== 'main') {
+    throw new Error(`FATAL: Baseline freeze must run on branch "main", got "${runInfo.head_branch}".`)
+  }
+  if (runInfo.path !== EXPECTED_FREEZE_WORKFLOW_PATH) {
+    throw new Error(
+      `FATAL: Baseline freeze must run from "${EXPECTED_FREEZE_WORKFLOW_PATH}", got "${runInfo.path}".`,
+    )
+  }
+
+  let approvals = await githubApiJson<
+    Array<{
+      state?: string
+      user?: { login?: string }
+      environments?: Array<{ name?: string }>
+    }>
+  >(`${base}/actions/runs/${encodeURIComponent(ctx.runId)}/approvals`, ctx.token)
+
+  let approvedBy = Array.from(
+    new Set(
+      approvals
+        .filter(
+          (a) =>
+            a.state === 'approved' &&
+            Array.isArray(a.environments) &&
+            a.environments.some((e) => e.name === ctx.environment) &&
+            Boolean(a.user?.login),
+        )
+        .map((a) => a.user!.login!),
+    ),
+  )
+
+  if (approvedBy.length === 0) {
+    throw new Error(
+      `FATAL: No approved protected-environment review found for "${ctx.environment}" on run ${ctx.runId}. Configure Required Reviewers on the GitHub Environment before freezing.`,
+    )
+  }
+
+  let deployments = await githubApiJson<
+    Array<{
+      id: number
+      sha: string
+      environment: string
+      created_at: string
+    }>
+  >(
+    `${base}/deployments?sha=${encodeURIComponent(ctx.commitSha)}&environment=${encodeURIComponent(ctx.environment)}&per_page=10`,
+    ctx.token,
+  )
+
+  let deployment = deployments.find(
+    (d) => d.sha === ctx.commitSha && d.environment === ctx.environment && Boolean(d.created_at),
+  )
+  if (!deployment) {
+    throw new Error(
+      `FATAL: No verifiable GitHub deployment record found for commit ${ctx.commitSha} in environment "${ctx.environment}".`,
+    )
+  }
+
+  let initiator =
+    runInfo.triggering_actor?.login ||
+    runInfo.actor?.login ||
+    process.env.MMS_RELEASE_INITIATOR ||
+    process.env.GITHUB_ACTOR ||
+    ''
+  if (!initiator) {
+    throw new Error('FATAL: Unable to determine workflow initiator from GitHub run provenance.')
+  }
+
+  return {
+    initiator,
+    approvers: approvedBy,
+    approvalTimestamp: deployment.created_at,
+    deploymentId: String(deployment.id),
+    workflowPath: runInfo.path,
+  }
 }
 
 export async function executeBaselineFreeze(options: FreezeOptions = {}) {
@@ -157,17 +298,15 @@ See ADR-0032 and docs/plans/README.md.`,
   }
 
   let releaseId = process.env.MMS_RELEASE_ID
-  let approvers = process.env.MMS_RELEASE_APPROVERS
   let tagName = process.env.MMS_RELEASE_TAG
   let workflowRunId = process.env.GITHUB_RUN_ID || (isTestMode ? 'test-run-1' : '')
-  let approvalDate = process.env.MMS_APPROVAL_DATE || new Date().toISOString().split('T')[0]
   let ciRef = process.env.GITHUB_SERVER_URL && process.env.GITHUB_REPOSITORY
     ? `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${workflowRunId}`
     : (isTestMode ? `test://worktree/${workflowRunId}` : '')
 
-  if (!releaseId || !approvers || !tagName) {
+  if (!releaseId || !tagName) {
     throw new Error(
-      'FATAL: Missing required release provenance: MMS_RELEASE_ID, MMS_RELEASE_APPROVERS, and MMS_RELEASE_TAG must be supplied by the release environment.',
+      'FATAL: Missing required release provenance: MMS_RELEASE_ID and MMS_RELEASE_TAG must be supplied by the release environment.',
     )
   }
 
@@ -175,6 +314,56 @@ See ADR-0032 and docs/plans/README.md.`,
   console.log('Checking Git working tree cleanliness...')
   let commitSha = checkGitWorkingTreeClean(root)
   console.log(`✅ Clean git working tree at commit ${commitSha}.\n`)
+
+  // Guard 4b: Independently verify protected-environment approval provenance (F-11 & F-12)
+  let initiator: string
+  let approverList: string[]
+  let approvalTimestamp: string
+  let deploymentId: string
+
+  if (isCiRelease && !isTestMode) {
+    let token = process.env.GITHUB_TOKEN || ''
+    let repository = process.env.GITHUB_REPOSITORY || ''
+    let apiUrl = process.env.GITHUB_API_URL || 'https://api.github.com'
+    if (!token || !repository) {
+      throw new Error(
+        'FATAL: Unverifiable CI environment. GITHUB_TOKEN and GITHUB_REPOSITORY are required to verify protected-environment approvals (environment-variable spoofing is rejected).',
+      )
+    }
+    let verifier = options.verifyReleaseApproval ?? verifyGitHubReleaseApproval
+    let evidence = await verifier({
+      repository,
+      runId: workflowRunId,
+      commitSha,
+      environment: 'production-release',
+      token,
+      apiUrl,
+    })
+    if (!evidence.approvers || evidence.approvers.length === 0 || !evidence.approvalTimestamp || !evidence.deploymentId) {
+      throw new Error('FATAL: Release approval verifier returned incomplete approval provenance.')
+    }
+    initiator = evidence.initiator
+    approverList = evidence.approvers
+    approvalTimestamp = evidence.approvalTimestamp
+    deploymentId = evidence.deploymentId
+  } else {
+    // Isolated test-worktree mode only (already guarded against real repo root)
+    let rawApprovers = (process.env.MMS_RELEASE_APPROVERS || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+    if (rawApprovers.length === 0) {
+      throw new Error(
+        'FATAL: Missing required release provenance: MMS_RELEASE_APPROVERS must be supplied in isolated test mode.',
+      )
+    }
+    initiator = process.env.MMS_RELEASE_INITIATOR || 'test-initiator'
+    approverList = rawApprovers
+    approvalTimestamp = process.env.MMS_APPROVAL_TIMESTAMP || '2026-12-15T00:00:00Z'
+    deploymentId = process.env.MMS_DEPLOYMENT_ID || 'test-deployment-1'
+  }
+  let approvers = approverList.join(',')
+  let approvalDate = approvalTimestamp.split('T')[0]
 
   // Guard 5: Complete lock coverage and hash verification
   console.log('Verifying lock coverage, digests, and review completeness...')
@@ -287,8 +476,12 @@ See ADR-0032 and docs/plans/README.md.`,
     commitSha,
     tag: tagName,
     tagSha,
+    initiator,
     approvalDate,
+    approvalTimestamp,
     approvers,
+    approverList,
+    deploymentId,
     workflowRunId,
     ciReference: ciRef,
     frozenAt: new Date().toISOString(),

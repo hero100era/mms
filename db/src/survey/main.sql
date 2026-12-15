@@ -845,14 +845,8 @@ create policy job_staff_read on survey.job
 create policy job_ext_read on survey.job
   for select to ext_user
   using (
-    org_id = any ((select private.my_org_ids())::uuid[])
-    or exists (
-      select 1
-      from fleet.ship_party sp
-      where sp.ship_id = survey.job.ship_id
-        and sp.org_id = any ((select private.my_org_ids())::uuid[])
-        and sp.valid @> now()
-    )
+    (ship_id is not null and private.ext_can_read_ship(ship_id))
+    or (ship_id is null and org_id = any (private.my_org_ids()))
   );
 
 create policy job_participant_staff_read on survey.job_participant

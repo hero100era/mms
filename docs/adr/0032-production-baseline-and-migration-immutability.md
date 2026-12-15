@@ -4,7 +4,7 @@
 - Date: 2026-11-20
 - Authors: MMS Architecture & Security Team
 - State: `FIRST_PRODUCTION_BASELINE = NOT_ESTABLISHED`
-- Baseline Scope: 20 normalized migrations (`20261204T014034Z_private-and-core` through `20261208T004940Z_company-external-users-and-contacts`; count tracked in `db/FIRST_PRODUCTION_BASELINE.json`)
+- Baseline Scope: Normalized pre-production migrations tracked dynamically in `db/FIRST_PRODUCTION_BASELINE.json` and `db/migrations.lock.json`
 - Preview Manifest: `docs/review/production-baseline-preview.lock.json`
 - Policy: `PRE_PRODUCTION_NORMALIZATION`
 
@@ -20,13 +20,13 @@ Before MMS holds live, non-disposable maritime operational records (vessels, sur
 ## Decision
 
 1. **Explicit State: `FIRST_PRODUCTION_BASELINE = NOT_ESTABLISHED`**:
-   MMS remains in pre-production prototype development. The normalized baseline (`20` migrations in `db/migrations.lock.json`) is verified and maintained as an authoritative preview in `docs/review/production-baseline-preview.lock.json`. The production baseline lock file (`db/production-baseline.lock.json`) is not established until a formal production release occurs.
+   MMS remains in pre-production prototype development. The normalized baseline (all migrations tracked in `db/migrations.lock.json` and `db/FIRST_PRODUCTION_BASELINE.json`) is verified and maintained as an authoritative preview in `docs/review/production-baseline-preview.lock.json`. The production baseline lock file (`db/production-baseline.lock.json`) is not established until a formal production release occurs.
 
 2. **Strictly One-Way Freeze Procedure & Release Governance**:
    The transition to permanent immutability is executed via `npm run db:baseline:freeze`. This operation is strictly one-way and irreversible:
    - **Non-Self-Asserted Approval Governance:**
      * Self-asserted CLI execution is strictly prohibited. The irreversible freeze command rejects local CLI executions to prevent unproven baseline declarations.
-     * Must execute exclusively within an approved release workflow (GitHub Actions `.github/workflows/baseline-freeze.yml`) targeting the protected environment `production-release` with required environment reviewers and automated CI provenance (`GITHUB_RUN_ID`, `GITHUB_SHA`, `MMS_RELEASE_APPROVERS`, `MMS_RELEASE_ID`).
+     * Must execute exclusively within an approved release workflow (GitHub Actions `.github/workflows/baseline-freeze.yml`) targeting the protected environment `production-release` with required environment reviewers and independently verified GitHub Actions run and protected-environment approval provenance (`GITHUB_TOKEN` verification against `/actions/runs/{id}`, `/approvals`, and `/deployments`, recording `initiator`, `approvers`, `approvalTimestamp`, and `deploymentId`).
    - **Release Tag Authenticity (`.github/workflows/baseline-freeze.yml`):**
      * The workflow verifies that the designated release tag does **not** already exist, executes `db/scripts/freeze-baseline.ts` with `MMS_FREEZE_PRE_TAG="true"` (recording `PENDING_ANNOTATED_TAG:...`), commits the freeze manifests on the release commit, and creates & pushes the signed/annotated release tag on that commit (`git cat-file -t <tag> === 'tag'`).
    - **Unified Database Execution Model:**

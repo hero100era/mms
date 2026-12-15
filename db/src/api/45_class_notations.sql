@@ -1366,13 +1366,7 @@ begin
     raise exception 'ship_not_found' using errcode = 'P0002';
   end if;
   if private.active_role() = 'ext_user' then
-    if not exists (
-      select 1
-        from fleet.ship_party sp
-       where sp.ship_id = p_ship_id
-         and sp.org_id = any(private.my_org_ids())
-         and sp.valid @> now()
-    ) then
+    if not private.ext_can_read_ship(p_ship_id) then
       raise exception 'insufficient_privilege' using errcode = '42501';
     end if;
   end if;

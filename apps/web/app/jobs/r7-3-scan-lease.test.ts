@@ -25,16 +25,6 @@ import { getStorage, putQuarantineFile } from '../storage/service.ts'
  * worker honours it: claim before scanning, `scan_claim_unavailable` on a live
  * lease, reclaim after expiry, and `releaseClaim` on pre-scan failures.
  */
-function stripPassword(url: string): string {
-  try {
-    let parsed = new URL(url)
-    parsed.password = ''
-    return parsed.toString()
-  } catch {
-    return url
-  }
-}
-
 async function removeQuiet(storage: ReturnType<typeof getStorage>, path: string): Promise<void> {
   try {
     await storage.remove(path)
@@ -55,9 +45,9 @@ describe('ADR-0023 §8: scan claim lease (TS worker side)', () => {
   before(async () => {
     // Fixture writes run through the migrator login (which can `set role
     // mms_owner`); the worker role cannot write core tables directly.
-    let ownerUrl = process.env.MIGRATOR_DATABASE_URL || withRole(stripPassword(process.env.DATABASE_URL!), 'migrator')
+    let ownerUrl = process.env.MIGRATOR_DATABASE_URL || withRole(process.env.DATABASE_URL!, 'migrator')
     admin = new Pool({ connectionString: ownerUrl, max: 1 })
-    cap = new Pool({ connectionString: withRole(stripPassword(process.env.DATABASE_URL!), 'authenticator'), max: 1 })
+    cap = new Pool({ connectionString: process.env.PGRST_DB_URI || withRole(process.env.DATABASE_URL!, 'authenticator'), max: 1 })
     setMalwareScanner(new MockMalwareScannerClient())
   })
 
@@ -218,7 +208,7 @@ describe('ADR-0023 §8: scan claim lease (TS worker side)', () => {
   let workerAdmin: Pool
   before(async () => {
     workerAdmin = new Pool({
-      connectionString: withRole(stripPassword(process.env.DATABASE_URL!), 'worker'),
+      connectionString: process.env.WORKER_DATABASE_URL || withRole(process.env.DATABASE_URL!, 'worker'),
       max: 1,
     })
   })

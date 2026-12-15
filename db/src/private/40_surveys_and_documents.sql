@@ -616,13 +616,8 @@ as $$
                   select 1 from survey.job j
                   where j.id = d.entity_id
                     and (
-                      j.org_id = any (private.my_org_ids())
-                      or exists (
-                        select 1 from fleet.ship_party sp
-                        where sp.ship_id = j.ship_id
-                          and sp.org_id = any (private.my_org_ids())
-                          and sp.valid @> now()
-                      )
+                      (j.ship_id is not null and private.ext_can_read_ship(j.ship_id))
+                      or (j.ship_id is null and j.org_id = any (private.my_org_ids()))
                     )
                 )
               else
@@ -912,3 +907,72 @@ $$;
 
 revoke all on function private.job_missing_competence_cells(uuid, uuid) from public;
 revoke all on function private.assert_job_competence(uuid, uuid, text) from public;
+
+-- F-03/F-04: Canonical validation of a supporting/concurrence document against a ship/job/org.
+create function private.assert_valid_ship_document(
+  p_document_id uuid,
+  p_ship_id uuid,
+  p_org_id uuid default null,
+  p_job_id uuid default null
+)
+returns void
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_doc core.document;
+  v_job survey.job;
+  v_req survey.survey_request;
+begin
+  if p_document_id is null then
+    raise exception 'document_required' using errcode = '22023';
+  end if;
+
+  select * into v_doc from core.document where id = p_document_id;
+  if not found then
+    raise exception 'document_not_found' using errcode = 'P0002';
+  end if;
+  if v_doc.status <> 'active' then
+    raise exception 'document_not_active' using errcode = '22023';
+  end if;
+  if not private.document_latest_version_clean(v_doc.id) then
+    raise exception 'document_scan_not_clean' using errcode = '22023';
+  end if;
+
+  if p_job_id is not null then
+    if v_doc.entity_type <> 'survey_job' or v_doc.entity_id <> p_job_id then
+      raise exception 'document_job_mismatch' using errcode = '22023';
+    end if;
+    return;
+  end if;
+
+  if v_doc.entity_type = 'survey_job' then
+    select * into v_job from survey.job where id = v_doc.entity_id;
+    if not found then
+      raise exception 'document_entity_mismatch' using errcode = '22023';
+    end if;
+    if p_ship_id is not null and v_job.ship_id is distinct from p_ship_id then
+      raise exception 'document_ship_mismatch' using errcode = '22023';
+    end if;
+    if p_ship_id is null and p_org_id is not null and v_job.org_id is distinct from p_org_id then
+      raise exception 'document_org_mismatch' using errcode = '22023';
+    end if;
+  elsif v_doc.entity_type = 'survey_request' then
+    select * into v_req from survey.survey_request where id = v_doc.entity_id;
+    if not found then
+      raise exception 'document_entity_mismatch' using errcode = '22023';
+    end if;
+    if p_ship_id is not null and v_req.ship_id is distinct from p_ship_id then
+      raise exception 'document_ship_mismatch' using errcode = '22023';
+    end if;
+    if p_ship_id is null and p_org_id is not null and v_req.org_id is distinct from p_org_id then
+      raise exception 'document_org_mismatch' using errcode = '22023';
+    end if;
+  else
+    raise exception 'document_entity_mismatch' using errcode = '22023';
+  end if;
+end;
+$$;
+revoke all on function private.assert_valid_ship_document(uuid, uuid, uuid, uuid) from public;

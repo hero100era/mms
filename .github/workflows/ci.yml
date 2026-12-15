@@ -55,6 +55,9 @@ jobs:
       # disposable acceptance database, never mms_dev: db:seed:test refuses a
       # development database by name, and the web integration suites write to it.
       DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/mms_acceptance
+      MIGRATOR_DATABASE_URL: postgresql://migrator:postgres@127.0.0.1:5432/mms_acceptance
+      PGRST_DB_URI: postgresql://authenticator:postgres@127.0.0.1:5432/mms_acceptance
+      WORKER_DATABASE_URL: postgresql://worker:postgres@127.0.0.1:5432/mms_acceptance
       APP_ENV: test
       NODE_ENV: test
       MMS_DEV_ROLE_PASSWORD: postgres
@@ -155,6 +158,8 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -162,7 +167,21 @@ jobs:
           node-version: "24.7.0"
           cache: npm
       - run: npm ci
-      - name: Verify build artifacts & provenance
+      - name: Generate CycloneDX SBOM & Release Checksums
         run: |
-          npm run typecheck
-          npm run check:boundary
+          set -euo pipefail
+          mkdir -p dist-provenance
+          npm sbom --sbom-format=cyclonedx --workspaces > dist-provenance/sbom.cdx.json
+          sha256sum package.json package-lock.json db/migrations.lock.json db/FIRST_PRODUCTION_BASELINE.json dist-provenance/sbom.cdx.json > dist-provenance/SHA256SUMS.txt
+      - name: Upload SBOM & Checksum Manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: mms-provenance-${{ github.sha }}
+          path: dist-provenance/
+          retention-days: 90
+      - name: Attest Build Provenance (SLSA)
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            dist-provenance/sbom.cdx.json
+            dist-provenance/SHA256SUMS.txt

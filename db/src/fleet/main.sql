@@ -394,10 +394,8 @@ create policy ship_breakdown_node_ext_read on fleet.ship_breakdown_node
   using (exists (
     select 1
     from fleet.ship_breakdown sb
-    join fleet.ship_party sp on sp.ship_id = sb.ship_id
     where sb.id = fleet.ship_breakdown_node.ship_breakdown_id
-      and sp.org_id = any ((select private.my_org_ids())::uuid[])
-      and sp.valid @> now()
+      and private.ext_can_read_ship(sb.ship_id)
   ));
 
 create policy ship_breakdown_node_particular_staff_read on fleet.ship_breakdown_node_particular
@@ -413,10 +411,8 @@ create policy ship_breakdown_node_particular_ext_read on fleet.ship_breakdown_no
       select 1
       from fleet.ship_breakdown_node sbn
       join fleet.ship_breakdown sb on sb.id = sbn.ship_breakdown_id
-      join fleet.ship_party sp on sp.ship_id = sb.ship_id
       where sbn.id = fleet.ship_breakdown_node_particular.ship_breakdown_node_id
-        and sp.org_id = any ((select private.my_org_ids())::uuid[])
-        and sp.valid @> now()
+        and private.ext_can_read_ship(sb.ship_id)
     )
   );
 
@@ -427,13 +423,7 @@ create policy ship_breakdown_event_staff_read on fleet.ship_breakdown_event
 
 create policy ship_breakdown_event_ext_read on fleet.ship_breakdown_event
   for select to ext_user
-  using (exists (
-    select 1
-    from fleet.ship_party sp
-    where sp.ship_id = fleet.ship_breakdown_event.ship_id
-      and sp.org_id = any ((select private.my_org_ids())::uuid[])
-      and sp.valid @> now()
-  ));
+  using ((private.ext_can_read_ship(fleet.ship_breakdown_event.ship_id)));
 
 create policy ship_breakdown_survey_item_staff_read on fleet.ship_breakdown_survey_item
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
@@ -442,13 +432,7 @@ create policy ship_breakdown_survey_item_staff_read on fleet.ship_breakdown_surv
 
 create policy ship_breakdown_survey_item_ext_read on fleet.ship_breakdown_survey_item
   for select to ext_user
-  using (exists (
-    select 1
-    from fleet.ship_party sp
-    where sp.ship_id = fleet.ship_breakdown_survey_item.ship_id
-      and sp.org_id = any ((select private.my_org_ids())::uuid[])
-      and sp.valid @> now()
-  ));
+  using ((private.ext_can_read_ship(fleet.ship_breakdown_survey_item.ship_id)));
 
 create policy ship_breakdown_condition_staff_read on fleet.ship_breakdown_condition
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
@@ -457,13 +441,7 @@ create policy ship_breakdown_condition_staff_read on fleet.ship_breakdown_condit
 
 create policy ship_breakdown_condition_ext_read on fleet.ship_breakdown_condition
   for select to ext_user
-  using (exists (
-    select 1
-    from fleet.ship_party sp
-    where sp.ship_id = fleet.ship_breakdown_condition.ship_id
-      and sp.org_id = any ((select private.my_org_ids())::uuid[])
-      and sp.valid @> now()
-  ));
+  using ((private.ext_can_read_ship(fleet.ship_breakdown_condition.ship_id)));
 
 grant select on fleet.ship to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,

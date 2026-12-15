@@ -83,13 +83,8 @@ begin
     where jr.status = 'released'
       and (p_ship_id is null or j.ship_id = p_ship_id)
       and (
-        j.org_id = any (v_org_ids)
-        or exists (
-          select 1 from fleet.ship_party sp
-           where sp.ship_id = j.ship_id
-             and sp.org_id = any (v_org_ids)
-             and sp.valid @> now()
-        )
+        (j.ship_id is not null and private.ext_can_read_ship(j.ship_id))
+        or (j.ship_id is null and j.org_id = any (v_org_ids))
       )
     order by jr.released_at desc;
   else
@@ -253,6 +248,9 @@ begin
   end if;
   if not private.can_read_job(p_job_id) then
     raise exception 'out_of_scope' using errcode = '42501';
+  end if;
+  if v_job.lead_user_id is null or v_job.reviewer_user_id is null then
+    raise exception 'dual_assignment_required' using errcode = '22023';
   end if;
 
   select id into v_existing_id
@@ -2326,6 +2324,9 @@ begin
   if not private.can_read_job(v_job.id) then
     raise exception 'out_of_scope' using errcode = '42501';
   end if;
+  if v_job.lead_user_id is null or v_job.reviewer_user_id is null then
+    raise exception 'dual_assignment_required' using errcode = '22023';
+  end if;
   if private.uid() <> coalesce(v_job.lead_user_id, v_report.prepared_by) and private.active_role() <> 'int_manager' then
     raise exception 'insufficient_privilege: only job lead or manager may grant onboard approval' using errcode = '42501';
   end if;
@@ -2759,6 +2760,7 @@ as $$
 declare
   v_report survey.job_report;
   v_job survey.job;
+  v_wf core.report_workflow_type;
   v_auth_code text;
   v_current_hash text;
   v_round_no int;
@@ -2793,9 +2795,22 @@ begin
     raise exception 'out_of_scope' using errcode = '42501';
   end if;
 
-  v_auth_code := case when v_job.job_type = 'pac' then 'pac.job.review' else 'survey.job.review' end;
-  perform private.assert_not_break_glass(v_auth_code);
-  perform private.assert_authority(v_auth_code);
+  if v_job.lead_user_id is null or v_job.reviewer_user_id is null then
+    raise exception 'dual_assignment_required' using errcode = '22023';
+  end if;
+
+  if v_report.status = 'approved' then
+    select * into v_wf from core.report_workflow_type where code = v_report.workflow_type_code;
+    perform private.assert_not_break_glass(v_wf.release_action_code);
+    perform private.assert_authority(v_wf.release_action_code);
+    if not private.user_has_active_qualification(private.uid(), v_wf.release_action_code) then
+      raise exception 'release_qualification_required' using errcode = '42501';
+    end if;
+  else
+    v_auth_code := case when v_job.job_type = 'pac' then 'pac.job.review' else 'survey.job.review' end;
+    perform private.assert_not_break_glass(v_auth_code);
+    perform private.assert_authority(v_auth_code);
+  end if;
 
   if private.uid() = v_report.prepared_by or private.uid() = v_job.lead_user_id then
     raise exception 'lead_cannot_review_own_job' using errcode = '42501';
@@ -2803,10 +2818,7 @@ begin
   if exists (select 1 from survey.job_participant jp where jp.job_id = v_job.id and jp.user_id = private.uid()) then
     raise exception 'reviewer_cannot_be_participant' using errcode = '42501';
   end if;
-  if v_report.status = 'under_review'
-     and v_job.reviewer_user_id is not null
-     and private.uid() <> v_job.reviewer_user_id
-     and private.active_role() <> 'int_manager' then
+  if private.uid() <> v_job.reviewer_user_id then
     raise exception 'only_designated_reviewer_may_review' using errcode = '42501';
   end if;
 

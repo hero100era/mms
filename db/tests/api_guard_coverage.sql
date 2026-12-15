@@ -39,17 +39,17 @@ select is(
   'S-05: no api function is executable by PUBLIC'
 );
 
--- 4. S-05: ship_notation_preview_string and survey_request_window_check enforce ship scope/party guards
+-- 4. S-05 / F-06: ship_notation_preview_string and survey_request_window_check enforce ship scope and portal visibility guards
 select ok(
-  (select pg_get_functiondef(p.oid) ~* 'assert_ship_in_scope|my_offices|ship_party'
+  (select pg_get_functiondef(p.oid) ~* 'assert_ship_in_scope|my_offices|ext_can_read_ship'
      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'api' and p.proname = 'ship_notation_preview_string' limit 1)
   and
   (select pg_get_functiondef(p.oid) ~* 'assert_ship_in_scope'
-      and pg_get_functiondef(p.oid) ~* 'ship_party'
+      and pg_get_functiondef(p.oid) ~* 'ext_can_read_ship'
      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'api' and p.proname = 'survey_request_window_check' limit 1),
-  'S-05/SR-05: ship_notation_preview_string and survey_request_window_check enforce ship visibility guards'
+  'S-05/SR-05/F-06: ship_notation_preview_string and survey_request_window_check enforce ship visibility guards'
 );
 
 select * from finish();
