@@ -15,7 +15,7 @@ set local search_path = public, extensions;
 \i db/seed/020_iam_reference.sql
 \i db/seed/025_qual_reference.sql
 
-select plan(22);
+select plan(27);
 
 do $$
 declare
@@ -41,6 +41,8 @@ declare
   v_report_approved uuid := 'f1000000-0000-0000-0000-000000000070';
   v_cert_prov uuid := 'f1000000-0000-0000-0000-000000000080';
   v_cycle_prov uuid := 'f1000000-0000-0000-0000-000000000081';
+  v_req_ship uuid := 'f1000000-0000-0000-0000-000000000090';
+  v_doc_req uuid := 'f1000000-0000-0000-0000-000000000091';
   v_cat_id int := (select id from core.survey_audit_catalog where certificate_type_code = 'SC' and survey_audit_type_code = 'A' limit 1);
 begin
   -- Organization with portal visibility restricted to registered_owner only (excludes agent)
@@ -144,6 +146,22 @@ begin
     'Provisional annual survey', 'Shanghai',
     current_date - 40, current_date - 100, current_date - 10, 'D', v_mgr, v_mgr
   );
+
+  -- Ship-linked survey request + item + document (for F-17 negative tests)
+  insert into survey.survey_request (
+    id, request_no, request_kind, org_id, ship_id, office_unit_id, status, port_name, created_by, updated_by
+  ) values (
+    v_req_ship, 'SR-F17-001', 'ship', v_org, v_ship, v_sha, 'submitted', 'Shanghai', v_ext_user, v_ext_user
+  );
+
+  insert into survey.survey_request_item (
+    survey_request_id, survey_catalog_id, created_by, updated_by
+  ) values (
+    v_req_ship, v_cat_id, v_ext_user, v_ext_user
+  );
+
+  insert into core.document (id, entity_type, entity_id, doc_type, title, status, created_by, updated_by)
+  values (v_doc_req, 'survey_request', v_req_ship, 'application', 'Excluded Ship Request Doc', 'active', v_ext_user, v_ext_user);
 end $$;
 
 -- ============================================================================
@@ -351,6 +369,30 @@ select throws_ok(
   'F-06: ship_notation_preview_string blocks ext_user when ship party_role is excluded'
 );
 
+select is(
+  (select count(*)::int from survey.survey_request where id = 'f1000000-0000-0000-0000-000000000090'::uuid),
+  0,
+  'F-17: ext_user sees 0 ship-linked survey_request rows when ship party_role is excluded'
+);
+
+select is(
+  (select count(*)::int from survey.survey_request_item where survey_request_id = 'f1000000-0000-0000-0000-000000000090'::uuid),
+  0,
+  'F-17: ext_user sees 0 ship-linked survey_request_item rows when ship party_role is excluded'
+);
+
+select is(
+  private.can_read_document('f1000000-0000-0000-0000-000000000091'::uuid),
+  false,
+  'F-17: ext_user cannot read document attached to ship-linked survey_request when ship party_role is excluded'
+);
+
+select is(
+  (select count(*)::int from fleet.finding_comment where ship_id = 'f1000000-0000-0000-0000-000000000010'::uuid),
+  0,
+  'F-17: ext_user sees 0 ship-linked finding_comment rows even when org_id matches if party_role is excluded'
+);
+
 -- ============================================================================
 -- F-07: api.ship_certificate_create MMS issuance guard
 -- ============================================================================
@@ -377,6 +419,25 @@ select lives_ok(
     )$$,
   'F-07: int_surveyor can still onboard external-society (CCS) certificate'
 );
+
+reset role;
+select set_config('request.jwt.claims', '{"sub":"f1000000-0000-0000-0000-000000000031","role":"int_manager"}', true);
+set local role int_manager;
+
+select throws_ok(
+  $$select api.ship_certificate_create(
+      'f1000000-0000-0000-0000-000000000010'::uuid,
+      'SC', current_date, 'MMS', 'V', 'F', 'C', 'CL',
+      current_date + 365, null, null, null
+    )$$,
+  '42501',
+  'mms_certificate_requires_released_report',
+  'F-07: int_manager also cannot mint MMS certificate directly via ship_certificate_create'
+);
+
+reset role;
+select set_config('request.jwt.claims', '{"sub":"f1000000-0000-0000-0000-000000000032","role":"int_surveyor"}', true);
+set local role int_surveyor;
 
 -- ============================================================================
 -- F-08 & F-09: Unassigned SoD fail-closed, int_manager bypass removed, approved-return release authority
@@ -428,6 +489,7 @@ select is(
      from api.survey_schedule
     where ship_id = 'f1000000-0000-0000-0000-000000000010'::uuid
       and cycle_is_provisional is true
+      and derived_status = 'provisional'
       and certificate_validity_status = 'provisional')
   +
   case when (select count(*)::int

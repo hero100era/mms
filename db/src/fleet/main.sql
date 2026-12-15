@@ -935,8 +935,8 @@ create policy certificate_staff_read on fleet.certificate
 create policy certificate_ext_read on fleet.certificate
   for select to ext_user
   using (
-    org_id = any ((select private.my_org_ids())::uuid[])
-    or (private.ext_can_read_ship(fleet.certificate.ship_id))
+    (ship_id is not null and private.ext_can_read_ship(fleet.certificate.ship_id))
+    or (ship_id is null and org_id = any ((select private.my_org_ids())::uuid[]))
   );
 
 create policy survey_cycle_staff_read on fleet.survey_cycle
@@ -965,12 +965,16 @@ create policy survey_audit_staff_read on fleet.survey_audit
 create policy survey_audit_ext_read on fleet.survey_audit
   for select to ext_user
   using (
-    org_id = any ((select private.my_org_ids())::uuid[])
-    or (private.ext_can_read_ship(fleet.survey_audit.ship_id))
-    or exists (
-      select 1
-      from fleet.certificate c
-      where c.id = fleet.survey_audit.certificate_id
+    (ship_id is not null and private.ext_can_read_ship(fleet.survey_audit.ship_id))
+    or (
+      ship_id is null and (
+        org_id = any ((select private.my_org_ids())::uuid[])
+        or exists (
+          select 1
+          from fleet.certificate c
+          where c.id = fleet.survey_audit.certificate_id
+        )
+      )
     )
   );
 
@@ -984,8 +988,8 @@ create policy finding_comment_ext_read on fleet.finding_comment
   using (
     is_private is false
     and (
-      org_id = any ((select private.my_org_ids())::uuid[])
-      or (private.ext_can_read_ship(fleet.finding_comment.ship_id))
+      (ship_id is not null and private.ext_can_read_ship(fleet.finding_comment.ship_id))
+      or (ship_id is null and org_id = any ((select private.my_org_ids())::uuid[]))
     )
   );
 

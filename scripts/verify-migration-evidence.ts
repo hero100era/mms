@@ -51,6 +51,7 @@ export function collectAndVerifyEvidence(dbUrl?: string): AuditTrailEvidence {
     'change_log',
     'controlled_column',
     'crypto_shred_key',
+    'entra_sync_cursor',
     'entra_sync_run',
     'event',
     'event_type',

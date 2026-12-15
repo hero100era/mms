@@ -600,7 +600,10 @@ as $$
                 exists (
                   select 1 from survey.survey_request r
                   where r.id = d.entity_id
-                    and r.org_id = any (private.my_org_ids())
+                    and (
+                      (r.ship_id is not null and private.ext_can_read_ship(r.ship_id))
+                      or (r.ship_id is null and r.org_id = any (private.my_org_ids()))
+                    )
                 )
               else
                 exists (

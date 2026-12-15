@@ -124,6 +124,7 @@ jobs:
       - run: npm run db:migrate
       - run: npm run db:seed:test
       - run: npm run db:test
+      - run: npm run test:scripts
       - run: npm run db:verify
       - run: npm run testenv:start
       - run: npm test

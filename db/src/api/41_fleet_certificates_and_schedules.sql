@@ -114,10 +114,9 @@ begin
   v_role := private.assert_role_in(array['int_surveyor', 'int_auditor', 'int_coordinator', 'int_manager']);
   perform private.assert_authority('certificate.issue');
 
-  -- F-07: Direct registration is for external-society or manager-authorized historical backfill only.
-  -- New MMS statutory/class certificates must be issued through ADR-0039 four-eyes report release.
-  if upper(coalesce(nullif(btrim(p_issuing_society_code), ''), 'CCS')) = 'MMS'
-     and v_role not in ('int_manager', 'int_sysadmin') then
+  -- F-07: Direct registration is for external-society onboarding only.
+  -- MMS statutory/class certificates must be issued exclusively through ADR-0039 four-eyes report release.
+  if upper(coalesce(nullif(btrim(p_issuing_society_code), ''), 'CCS')) = 'MMS' then
     raise exception 'mms_certificate_requires_released_report' using errcode = '42501';
   end if;
 

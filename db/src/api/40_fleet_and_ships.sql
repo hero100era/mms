@@ -315,6 +315,7 @@ select
     when sa.completed_for_cycle is true then 'completed'
     when sa.satisfied_by_survey_audit_id is not null then 'waived'
     when sa.commenced_date is not null and (sa.last_held_date is null or sa.commenced_date > sa.last_held_date) then 'in_progress'
+    when coalesce(sc.is_provisional, false) is true then 'provisional'
     when coalesce(sa.extension_until, sa.postponement_date) is not null
          and current_date <= coalesce(sa.extension_until, sa.postponement_date)
          and coalesce(sa.window_to, sa.due_date) is not null

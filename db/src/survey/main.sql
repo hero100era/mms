@@ -73,7 +73,10 @@ create policy survey_request_staff_read on survey.survey_request
 
 create policy survey_request_ext_read on survey.survey_request
   for select to ext_user
-  using (org_id = any ((select private.my_org_ids())::uuid[]));
+  using (
+    (ship_id is not null and private.ext_can_read_ship(ship_id))
+    or (ship_id is null and org_id = any ((select private.my_org_ids())::uuid[]))
+  );
 
 grant select on survey.survey_request to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
@@ -831,7 +834,10 @@ create policy survey_request_item_ext_read on survey.survey_request_item
   using (exists (
     select 1 from survey.survey_request sr
     where sr.id = survey.survey_request_item.survey_request_id
-      and sr.org_id = any ((select private.my_org_ids())::uuid[])
+      and (
+        (sr.ship_id is not null and private.ext_can_read_ship(sr.ship_id))
+        or (sr.ship_id is null and sr.org_id = any ((select private.my_org_ids())::uuid[]))
+      )
   ));
 
 create policy job_staff_read on survey.job
