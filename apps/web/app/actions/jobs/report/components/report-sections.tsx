@@ -680,14 +680,6 @@ export function SurveyLinesPanel(handle: Handle<SurveyLinesPanelProps>) {
                 <label htmlFor="sl-completed" mix={[labelStyle]}>Completed Date (optional)</label>
                 <input id="sl-completed" name="completed_date" type="date" mix={[inputStyle]} />
               </div>
-              <div>
-                <label htmlFor="sl-credit-periodical" mix={[labelStyle]}>Periodical Crediting</label>
-                <input type="hidden" name="credit_periodical" value="false" />
-                <label htmlFor="sl-credit-periodical">
-                  <input id="sl-credit-periodical" type="checkbox" name="credit_periodical" value="true" defaultChecked />{' '}
-                  Credit periodical schedule on release
-                </label>
-              </div>
             </div>
             <button type="submit" mix={[primaryLinkButtonStyle]}>Save Survey Line</button>
           </form>

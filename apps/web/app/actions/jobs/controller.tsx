@@ -714,11 +714,6 @@ export default createController(routes.jobs, {
           creditPeriodical = true
           isAdvanceSurvey = true
           dbAdvanceMode = 'keep_expiry_add_surveys'
-        } else if (advanceMode === 'report_only') {
-          executionStatus = 'scheduled'
-          creditPeriodical = false
-          isAdvanceSurvey = false
-          dbAdvanceMode = null
         } else if (advanceMode === 'keep_expiry_add_surveys' || advanceMode === 'amend_expiry') {
           isAdvanceSurvey = true
         }

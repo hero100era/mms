@@ -1152,6 +1152,41 @@ begin
     ));
   end if;
 
+  -- 7k. Endorsing an existing certificate (EN) requires the matching periodical survey line to credit the schedule (SOLAS I/14)
+  select count(distinct cl.id)::int into v_cnt
+    from survey.certificate_line cl
+    join survey.survey_line sl
+      on sl.job_id = v_job.id
+     and sl.survey_audit_id is not null
+     and sl.credit_periodical is false
+    join fleet.survey_audit sa
+      on sa.id = sl.survey_audit_id
+   where cl.job_id = v_job.id
+     and cl.line_status = 'active'
+     and cl.action_code = 'EN'
+     and (
+       (sa.certificate_id is not null and cl.ref_certificate_id = sa.certificate_id)
+       or (sa.certificate_type_code is not null and cl.cert_code = sa.certificate_type_code)
+     )
+     and not exists (
+       select 1
+         from survey.survey_line sl_ok
+         join fleet.survey_audit sa_ok on sa_ok.id = sl_ok.survey_audit_id
+        where sl_ok.job_id = v_job.id
+          and sl_ok.credit_periodical is true
+          and (
+            (sa_ok.certificate_id is not null and cl.ref_certificate_id = sa_ok.certificate_id)
+            or (sa_ok.certificate_type_code is not null and cl.cert_code = sa_ok.certificate_type_code)
+          )
+     );
+  if v_cnt > 0 then
+    v_issues := v_issues || jsonb_build_array(jsonb_build_object(
+      'code', 'endorsement_requires_periodical_credit',
+      'count', v_cnt,
+      'message', format('%s certificate endorsement line(s) (EN) match a non-crediting periodical survey; set Credit Periodical = Yes or remove the endorsement.', v_cnt)
+    ));
+  end if;
+
   return v_issues;
 end;
 $$;

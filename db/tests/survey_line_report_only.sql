@@ -1,4 +1,5 @@
 -- pgTAP tests for report-only periodical survey lines (credit_periodical = false)
+-- and Gate 7k (endorsement_requires_periodical_credit)
 
 begin;
 set local search_path = public, extensions;
@@ -7,7 +8,7 @@ set local search_path = public, extensions;
 \i db/seed/020_iam_reference.sql
 \i db/seed/025_qual_reference.sql
 
-select plan(7);
+select plan(10);
 
 do $$
 declare
@@ -24,12 +25,24 @@ declare
   v_sa uuid := 'e2000000-0000-0000-0000-000000000070';
   v_cat_scheduled int;
   v_cat_unscheduled int;
+  v_cert_code text;
 begin
-  select id into v_cat_scheduled
+  select id, certificate_type_code into v_cat_scheduled, v_cert_code
     from core.survey_audit_catalog
-   where is_periodical is true and item_kind = 'survey'
+   where is_periodical is true
+     and item_kind = 'survey'
+     and certificate_type_code is not null
    order by id asc
    limit 1;
+
+  if v_cert_code is null then
+    select id into v_cat_scheduled
+      from core.survey_audit_catalog
+     where is_periodical is true and item_kind = 'survey'
+     order by id asc
+     limit 1;
+    select code into v_cert_code from core.certificate_type order by code asc limit 1;
+  end if;
 
   select id into v_cat_unscheduled
     from core.survey_audit_catalog
@@ -71,12 +84,12 @@ begin
   );
 
   insert into fleet.survey_audit (
-    id, ship_id, org_id, survey_catalog_id, survey_cycle_id,
+    id, ship_id, org_id, certificate_type_code, survey_catalog_id, survey_cycle_id,
     obligation_kind, cycle_anniversary_index, description,
     last_held_date, place_held, due_date, window_from, window_to,
     schedule_status, is_ordered, is_active, created_by, updated_by
   ) values (
-    v_sa, v_ship, v_org, v_cat_scheduled, v_cycle,
+    v_sa, v_ship, v_org, v_cert_code, v_cat_scheduled, v_cycle,
     'annual', 1, 'Annual Statutory Survey (In Window)',
     (current_date - interval '1 year')::date, 'Shanghai',
     current_date, (current_date - interval '3 months')::date, (current_date + interval '3 months')::date,
@@ -100,6 +113,7 @@ begin
   );
 
   perform set_config('test.unsched_cat_id', v_cat_unscheduled::text, true);
+  perform set_config('test.cert_code', v_cert_code, true);
 end $$;
 
 select set_config('request.jwt.claims', '{"sub":"e2000000-0000-0000-0000-000000000032","role":"int_surveyor"}', true);
@@ -165,8 +179,69 @@ select is(
   'Adding an unscheduled periodical catalog item with credit_periodical = false does not create fleet.survey_audit'
 );
 
--- 4. Releasing/posting the report with a completed report-only periodical line leaves fleet.survey_audit completely unchanged
+-- 4-6. Gate 7k: EN endorsement blocked on credit_periodical = false, I issuance allowed, EN allowed when credit_periodical = true
 reset role;
+insert into survey.certificate_line (
+  id, job_id, action_code, cert_code, validity_type, category, internal_category,
+  description, line_status, created_by, updated_by
+) values (
+  'e2000000-0000-0000-0000-000000000090'::uuid,
+  'e2000000-0000-0000-0000-000000000040'::uuid,
+  'EN',
+  current_setting('test.cert_code'),
+  (select code from core.certificate_validity_type limit 1),
+  (select code from core.certificate_category limit 1),
+  (select code from core.certificate_internal_category limit 1),
+  'Endorsement test',
+  'active',
+  'e2000000-0000-0000-0000-000000000032'::uuid,
+  'e2000000-0000-0000-0000-000000000032'::uuid
+);
+
+select ok(
+  exists (
+    select 1
+      from jsonb_array_elements(private.report_completeness_issues('e2000000-0000-0000-0000-000000000050'::uuid)) elem
+     where elem->>'code' = 'endorsement_requires_periodical_credit'
+  ),
+  'Gate 7k blocks EN certificate endorsement when matching periodical survey line has credit_periodical = false'
+);
+
+update survey.certificate_line
+   set action_code = 'I'
+ where id = 'e2000000-0000-0000-0000-000000000090'::uuid;
+
+select ok(
+  not exists (
+    select 1
+      from jsonb_array_elements(private.report_completeness_issues('e2000000-0000-0000-0000-000000000050'::uuid)) elem
+     where elem->>'code' = 'endorsement_requires_periodical_credit'
+  ),
+  'Gate 7k allows new certificate issuance (I, e.g. Change of Flag) when matching periodical line has credit_periodical = false'
+);
+
+update survey.certificate_line
+   set action_code = 'EN'
+ where id = 'e2000000-0000-0000-0000-000000000090'::uuid;
+
+update survey.survey_line
+   set credit_periodical = true
+ where id = current_setting('test.per_line_id')::uuid;
+
+select ok(
+  not exists (
+    select 1
+      from jsonb_array_elements(private.report_completeness_issues('e2000000-0000-0000-0000-000000000050'::uuid)) elem
+     where elem->>'code' = 'endorsement_requires_periodical_credit'
+  ),
+  'Gate 7k clears once matching periodical survey line has credit_periodical = true'
+);
+
+-- Clean up cert line and restore credit_periodical = false for release posting checks
+delete from survey.certificate_line where id = 'e2000000-0000-0000-0000-000000000090'::uuid;
+update survey.survey_line set credit_periodical = false where id = current_setting('test.per_line_id')::uuid;
+
+-- 7. Releasing/posting the report with a completed report-only periodical line leaves fleet.survey_audit completely unchanged
 do $$
 begin
   perform private.post_released_report('e2000000-0000-0000-0000-000000000050'::uuid);
@@ -182,7 +257,7 @@ select is(
   'Posting a completed report-only periodical line leaves fleet.survey_audit status and dates untouched'
 );
 
--- 5. Zero survey schedule events recorded for the non-credited periodical survey
+-- 8. Zero survey schedule events recorded for the non-credited periodical survey
 select is(
   (
     select count(*)::int
@@ -193,14 +268,14 @@ select is(
   'No fleet.survey_schedule_event is recorded for a report-only periodical survey'
 );
 
--- 6. Completed report-only survey line is sealed with posted_report_id after release
+-- 9. Completed report-only survey line is sealed with posted_report_id after release
 select is(
   (select posted_report_id from survey.survey_line where id = current_setting('test.per_line_id')::uuid),
   'e2000000-0000-0000-0000-000000000050'::uuid,
   'Completed report-only survey line is sealed with posted_report_id on release'
 );
 
--- 7. Sealed report-only survey line cannot be mutated after release
+-- 10. Sealed report-only survey line cannot be mutated after release
 select set_config('request.jwt.claims', '{"sub":"e2000000-0000-0000-0000-000000000032","role":"int_surveyor"}', true);
 set local role int_surveyor;
 
