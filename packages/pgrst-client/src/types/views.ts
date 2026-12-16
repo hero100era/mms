@@ -421,6 +421,18 @@ export interface NotationSuspensionCandidateRow {
   overdue_days: number
 }
 
+export interface ShipCertificateEndorsement {
+  id: string
+  endorsementKind: 'annual' | 'intermediate' | 'periodical' | 'bottom' | 'extension' | 'statement' | string
+  anniversaryIndex: number | null
+  surveyAuditId: string | null
+  endorsedDate: string
+  placeEndorsed: string | null
+  jobId: string | null
+  jobReportId: string | null
+  remarks: string | null
+}
+
 export interface ShipCertificateRow {
   id: string
   certificate_no: number
@@ -443,6 +455,8 @@ export interface ShipCertificateRow {
   doc_administration: string | null
   class_notation_text?: string | null
   notation_reissue_required?: boolean
+  endorsement_profile?: string | null
+  endorsements?: ShipCertificateEndorsement[] | null
   is_active: boolean
   created_at: string
   updated_at: string

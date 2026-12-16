@@ -6,7 +6,7 @@
 begin;
 set search_path = extensions, public;
 
-select plan(44);
+select plan(45);
 
 -- Seed test org units, ship, users, positions, role assignments, qualifications
 do $$
@@ -741,6 +741,34 @@ select is(
   ),
   true,
   '44. job_report_survey_line_reset cancels staged operation and resets survey line to scheduled'
+);
+
+-- 45. job_report_detail exposes internalCategory and postedReportId on certificateLines
+insert into _t39 (k, v)
+select 'cl_snap', api.job_report_certificate_line_upsert(
+  (select v::uuid from _t39 where k = 'job2'),
+  null,
+  null,
+  'I',
+  (select code from core.certificate_type order by code asc limit 1),
+  'F',
+  'IC',
+  'ST',
+  'Statutory Full Term Certificate',
+  (current_date + 365)::date,
+  null,
+  null
+)::text;
+
+select is(
+  (
+    select (cl->>'internalCategory') = 'ST'
+       and (cl ? 'postedReportId')
+      from jsonb_array_elements(api.job_report_detail((select v::uuid from _t39 where k = 'rep2'))->'content'->'certificateLines') cl
+     where cl->>'id' = (select v from _t39 where k = 'cl_snap')
+  ),
+  true,
+  '45. job_report_detail exposes internalCategory and postedReportId on certificateLines'
 );
 
 select * from finish();

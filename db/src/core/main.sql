@@ -518,7 +518,18 @@ create table core.vessel_type_mms (
 
 create table core.certificate_type (
   code varchar(10) primary key,
-  description varchar(100) not null
+  description varchar(100) not null,
+  endorsement_profile text not null default 'none',
+  constraint certificate_type_endorsement_profile_ck check (
+    endorsement_profile in (
+      'annual_3_intermediate_1',
+      'annual_3_periodical_1',
+      'annual_4',
+      'periodical_4',
+      'intermediate_1',
+      'none'
+    )
+  )
 );
 
 create table core.survey_audit_type (
@@ -885,6 +896,21 @@ create table core.checklist_section_condition (
   constraint checklist_section_condition_group_ck check (condition_group >= 1)
 );
 create index checklist_section_condition_sec_ix on core.checklist_section_condition (section_id);
+
+-- ADR-0041: Declarative section-level additive checklist composition (e.g. Intermediate includes Annual, Renewal includes Intermediate).
+create table core.checklist_section_include (
+  id integer generated always as identity primary key,
+  section_id integer not null references core.checklist_section (id) on delete cascade,
+  include_template_code varchar(10) not null references core.checklist_template (code) on delete restrict,
+  include_section_code varchar(50) not null,
+  exclude_item_codes text[] not null default '{}'::text[],
+  sort_order integer not null default 0,
+  is_active boolean not null default true,
+  created_at timestamptz not null default current_timestamp,
+  constraint checklist_section_include_uk unique (section_id, include_template_code, include_section_code)
+);
+create index checklist_section_include_sec_ix on core.checklist_section_include (section_id);
+create index checklist_section_include_tpl_ix on core.checklist_section_include (include_template_code);
 
 create table core.checklist_item (
   id integer generated always as identity primary key,
@@ -1304,6 +1330,7 @@ alter table core.checklist_item enable row level security;
 alter table core.checklist_template_version enable row level security;
 alter table core.checklist_item_particular enable row level security;
 alter table core.checklist_section_condition enable row level security;
+alter table core.checklist_section_include enable row level security;
 alter table core.checklist_item_condition enable row level security;
 alter table core.flag_cert_authorization enable row level security;
 alter table core.flag_survey_authorization enable row level security;
@@ -1466,6 +1493,10 @@ create policy checklist_section_condition_read on core.checklist_section_conditi
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
                 int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
+create policy checklist_section_include_read on core.checklist_section_include
+  for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (true);
 create policy checklist_item_condition_read on core.checklist_item_condition
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
                 int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
@@ -1559,6 +1590,7 @@ grant select on
   core.checklist_template_version,
   core.checklist_item_particular,
   core.checklist_section_condition,
+  core.checklist_section_include,
   core.checklist_item_condition,
   core.flag_cert_authorization,
   core.flag_survey_authorization,
@@ -1632,6 +1664,10 @@ create trigger checklist_section_condition_audit_capture
   after insert or update or delete on core.checklist_section_condition
   for each row execute function private.audit_capture();
 
+create trigger checklist_section_include_audit_capture
+  after insert or update or delete on core.checklist_section_include
+  for each row execute function private.audit_capture();
+
 create trigger checklist_item_condition_audit_capture
   after insert or update or delete on core.checklist_item_condition
   for each row execute function private.audit_capture();
@@ -1650,6 +1686,10 @@ create trigger checklist_item_particular_immutable_tr
 
 create trigger checklist_section_condition_immutable_tr
   before insert or update or delete on core.checklist_section_condition
+  for each row execute function private.assert_template_version_draft();
+
+create trigger checklist_section_include_immutable_tr
+  before insert or update or delete on core.checklist_section_include
   for each row execute function private.assert_template_version_draft();
 
 create trigger checklist_item_condition_immutable_tr

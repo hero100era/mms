@@ -201,11 +201,28 @@ select
   c.doc_administration,
   c.class_notation_text,
   c.notation_reissue_required,
+  coalesce(ct.endorsement_profile, 'none') as endorsement_profile,
+  coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'id', ce.id,
+      'endorsementKind', ce.endorsement_kind,
+      'anniversaryIndex', ce.anniversary_index,
+      'surveyAuditId', ce.survey_audit_id,
+      'endorsedDate', ce.endorsed_date,
+      'placeEndorsed', ce.place_endorsed,
+      'jobId', ce.job_id,
+      'jobReportId', ce.job_report_id,
+      'remarks', ce.remarks
+    ) order by ce.anniversary_index nulls last, ce.endorsed_date, ce.id)
+    from fleet.certificate_endorsement ce
+    where ce.certificate_id = c.id
+  ), '[]'::jsonb) as endorsements,
   c.is_active,
   c.created_at,
   c.updated_at
 from fleet.certificate c
-left join core.certificate_status cs on cs.code = c.status;
+left join core.certificate_status cs on cs.code = c.status
+left join core.certificate_type ct on ct.code = c.cert_code;
 
 create view api.ship_survey_audits
 with (security_invoker = true)

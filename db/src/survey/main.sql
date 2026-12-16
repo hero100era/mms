@@ -230,6 +230,9 @@ create table survey.certificate_line (
   description varchar(120),
   expiry_date date,
   extended_date date,
+  endorsement_kind text,
+  anniversary_index smallint,
+  survey_audit_id uuid,
   mlc_declaration_date date,
   mlc_declaration_place varchar(50),
   doc_administration varchar(3),
@@ -257,7 +260,15 @@ create table survey.certificate_line (
   constraint certificate_line_issued_by_fk foreign key (issued_by_user_id) references iam.app_user (id),
   constraint certificate_line_draft_doc_fk foreign key (draft_document_id) references core.document (id) on delete set null,
   constraint certificate_line_cert_doc_fk foreign key (cert_document_id) references core.document (id) on delete set null,
-  constraint certificate_line_doc_admin_fk foreign key (doc_administration) references core.flag (code)
+  constraint certificate_line_doc_admin_fk foreign key (doc_administration) references core.flag (code),
+  constraint certificate_line_sa_fk foreign key (survey_audit_id) references fleet.survey_audit (id) on delete set null,
+  constraint certificate_line_endorsement_kind_ck check (
+    endorsement_kind is null
+    or endorsement_kind in ('annual', 'intermediate', 'periodical', 'bottom', 'extension', 'statement')
+  ),
+  constraint certificate_line_anniv_ck check (
+    anniversary_index is null or anniversary_index between 1 and 4
+  )
 );
 create index certificate_line_job_ix on survey.certificate_line (job_id);
 create index certificate_line_ref_cert_ix on survey.certificate_line (ref_certificate_id);
@@ -356,6 +367,8 @@ create table survey.checklist_entry (
   completed_by uuid,
   completed_at timestamptz,
   carried_from_job_id uuid,
+  source_template_code varchar(10),
+  scope_origin varchar(20) not null default 'primary',
   metadata jsonb not null default '{}'::jsonb,
   recorded_by uuid,
   recorded_at timestamptz not null default now(),
@@ -374,6 +387,7 @@ create table survey.checklist_entry (
   constraint checklist_entry_completed_by_fk foreign key (completed_by) references iam.app_user (id),
   constraint checklist_entry_carried_job_fk foreign key (carried_from_job_id) references survey.job (id) on delete set null,
   constraint checklist_entry_completion_stage_ck check (completion_stage in ('before_approval', 'after_approval')),
+  constraint checklist_entry_scope_origin_ck check (scope_origin in ('primary', 'inherited')),
   constraint checklist_entry_result_outcome_ck check (
     result_outcome is null or result_outcome in ('satisfactory', 'deficient', 'not_applicable', 'not_examined')
   ),

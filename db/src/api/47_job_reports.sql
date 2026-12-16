@@ -801,6 +801,20 @@ begin
        and is_ad_hoc is false;
   end if;
 
+  v_app_snap := coalesce(v_app_snap, '{}'::jsonb) || jsonb_build_object(
+    'resolvedTemplates', coalesce((
+      select jsonb_agg(t order by t->>'scopeOrigin' desc, t->>'templateCode')
+      from (
+        select distinct jsonb_build_object(
+          'templateCode', r.source_template_code,
+          'versionNumber', r.source_version_number,
+          'scopeOrigin', r.scope_origin
+        ) as t
+        from private.resolve_checklist_version_items(v_ver.id) r
+      ) sub
+    ), '[]'::jsonb)
+  );
+
   insert into survey.job_checklist (
     job_id, survey_line_id, template_version_id, template_code, template_version_number,
     target_flag_code, applicability_snapshot, generated_by, generated_at, updated_at, updated_by
@@ -820,22 +834,28 @@ begin
   returning id into v_jc_id;
 
   for v_item in
-    select
-      ci.*,
-      cs.code as sec_code,
-      cs.section_number as sec_number,
-      cs.title as sec_title,
-      cs.sort_order as sec_sort
-      from core.checklist_item ci
-      join core.checklist_section cs on cs.id = ci.section_id
-     where cs.template_version_id = v_ver.id
-       and cs.is_active is true
-       and ci.is_active is true
-     order by cs.sort_order, cs.section_number, ci.sort_order, ci.item_number, ci.id
+    with resolved as (
+      select
+        r.*,
+        app.is_applicable as eval_applicable,
+        app.reason as eval_reason
+      from private.resolve_checklist_version_items(v_ver.id) r
+      cross join lateral private.evaluate_item_applicability(r.item_id, v_job.ship_id, v_norm_flag, r.host_section_id) app
+    ),
+    best_per_item as (
+      select distinct on (resolved.item_id)
+        resolved.*
+      from resolved
+      order by
+        resolved.item_id,
+        coalesce(resolved.eval_applicable, true) desc,
+        case when resolved.scope_origin = 'primary' then 0 else 1 end,
+        resolved.effective_sort_order asc
+    )
+    select *
+      from best_per_item
+     order by effective_sort_order asc
   loop
-    select * into v_app
-      from private.evaluate_item_applicability(v_item.id, v_job.ship_id, v_norm_flag);
-
     v_has_nodes := false;
 
     if (
@@ -855,10 +875,11 @@ begin
         select ins.entry_id, ins.particulars_created
           into v_entry_id, v_part_count
           from private.checklist_insert_entry_with_particulars(
-            v_sl.job_id, v_sl.id, v_jc_id, v_sl.survey_audit_id, v_item.id, v_node.id,
-            v_item.sec_code, v_item.sec_number, v_item.sec_title, v_item.code, v_item.content,
-            v_item.reg_reference, v_item.is_mandatory, v_item.completion_stage, v_item.sort_order,
-            coalesce(v_app.is_applicable, true), v_app.reason, v_last_cycle_close_at, true
+            v_sl.job_id, v_sl.id, v_jc_id, v_sl.survey_audit_id, v_item.item_id, v_node.id,
+            v_item.sec_code, v_item.sec_number, v_item.sec_title, v_item.item_code, v_item.item_content,
+            v_item.reg_reference, v_item.is_mandatory, v_item.completion_stage, v_item.effective_sort_order,
+            coalesce(v_item.eval_applicable, true), v_item.eval_reason, v_last_cycle_close_at, true,
+            v_item.source_template_code, v_item.scope_origin
           ) ins;
         if v_entry_id is not null then
           v_entries_created := v_entries_created + 1;
@@ -871,10 +892,11 @@ begin
       select ins.entry_id, ins.particulars_created
         into v_entry_id, v_part_count
         from private.checklist_insert_entry_with_particulars(
-          v_sl.job_id, v_sl.id, v_jc_id, v_sl.survey_audit_id, v_item.id, null,
-          v_item.sec_code, v_item.sec_number, v_item.sec_title, v_item.code, v_item.content,
-          v_item.reg_reference, v_item.is_mandatory, v_item.completion_stage, v_item.sort_order,
-          coalesce(v_app.is_applicable, true), v_app.reason, v_last_cycle_close_at, true
+          v_sl.job_id, v_sl.id, v_jc_id, v_sl.survey_audit_id, v_item.item_id, null,
+          v_item.sec_code, v_item.sec_number, v_item.sec_title, v_item.item_code, v_item.item_content,
+          v_item.reg_reference, v_item.is_mandatory, v_item.completion_stage, v_item.effective_sort_order,
+          coalesce(v_item.eval_applicable, true), v_item.eval_reason, v_last_cycle_close_at, true,
+          v_item.source_template_code, v_item.scope_origin
         ) ins;
       if v_entry_id is not null then
         v_entries_created := v_entries_created + 1;
@@ -2268,7 +2290,10 @@ create function api.job_report_certificate_line_upsert(
   p_description text default null,
   p_expiry_date date default null,
   p_extended_date date default null,
-  p_issued_onboard_at timestamptz default null
+  p_issued_onboard_at timestamptz default null,
+  p_endorsement_kind text default null,
+  p_anniversary_index smallint default null,
+  p_survey_audit_id uuid default null
 )
 returns uuid
 language plpgsql
@@ -2278,6 +2303,11 @@ as $$
 declare
   v_id uuid;
   v_org_id uuid;
+  v_action text := coalesce(p_action_code, 'I');
+  v_endorsement_kind text := nullif(lower(btrim(p_endorsement_kind)), '');
+  v_anniv_idx smallint := p_anniversary_index;
+  v_slot_err text;
+  v_ref_cert fleet.certificate;
 begin
   perform private.assert_not_break_glass('survey.report.prepare');
   perform private.assert_authority('survey.report.prepare');
@@ -2315,10 +2345,44 @@ begin
     raise exception 'certificate_ship_mismatch: referenced certificate must belong to the job ship'
       using errcode = '22023';
   end if;
-  if coalesce(p_action_code, 'I') in ('W', 'EX', 'EN', 'S') and p_ref_certificate_id is null and p_certificate_line_id is null then
+  if v_action in ('W', 'EX', 'EN', 'S') and p_ref_certificate_id is null and p_certificate_line_id is null then
     raise exception 'ref_certificate_id_required: action % requires ref_certificate_id', p_action_code
       using errcode = '22023';
   end if;
+
+  if v_endorsement_kind is not null and v_endorsement_kind not in ('annual', 'intermediate', 'periodical', 'bottom', 'extension', 'statement') then
+    raise exception 'invalid_endorsement_kind' using errcode = '22023';
+  end if;
+  if v_anniv_idx is not null and v_anniv_idx not between 1 and 4 then
+    raise exception 'invalid_anniversary_index' using errcode = '22023';
+  end if;
+
+  if v_action = 'EX' and v_endorsement_kind is null then
+    v_endorsement_kind := 'extension';
+    v_anniv_idx := null;
+  elsif v_action = 'S' and v_endorsement_kind is null then
+    v_endorsement_kind := 'statement';
+  end if;
+
+  if p_ref_certificate_id is not null then
+    select * into v_ref_cert from fleet.certificate where id = p_ref_certificate_id;
+    if v_action = 'EN' and v_endorsement_kind is not null then
+      v_slot_err := private.certificate_endorsement_slot_error(
+        p_job_id, p_certificate_line_id, p_ref_certificate_id, v_action, v_endorsement_kind, v_anniv_idx
+      );
+      if v_slot_err is not null then
+        raise exception '%', v_slot_err using errcode = '22023';
+      end if;
+    elsif v_action = 'EX' and p_extended_date is not null
+          and v_ref_cert.validity_type = 'F'
+          and (v_ref_cert.cert_code = 'CL' or v_ref_cert.internal_category = 'CL')
+          and v_ref_cert.expiry_date is not null
+          and p_extended_date > (v_ref_cert.expiry_date + interval '3 months')::date then
+      raise exception 'extension_exceeds_3_months_pr1c: Class renewal extension cannot exceed 3 months beyond expiry under IACS PR1C'
+        using errcode = '22023';
+    end if;
+  end if;
+
   select org_id into v_org_id from survey.job where id = p_job_id;
   perform private.set_change_context('Update report certificate line', v_org_id);
 
@@ -2329,12 +2393,16 @@ begin
     insert into survey.certificate_line (
       job_id, ref_certificate_id, action_code, cert_code, validity_type,
       category, internal_category, issued_by_user_id, issued_onboard_at,
-      description, expiry_date, extended_date, created_by, updated_by
+      description, expiry_date, extended_date,
+      endorsement_kind, anniversary_index, survey_audit_id,
+      created_by, updated_by
     ) values (
-      p_job_id, p_ref_certificate_id, coalesce(p_action_code, 'I'), p_cert_code,
+      p_job_id, p_ref_certificate_id, v_action, p_cert_code,
       coalesce(p_validity_type, 'F'), coalesce(p_category, 'IC'), coalesce(p_internal_category, 'CL'),
       private.uid(), p_issued_onboard_at, left(p_description, 120),
-      p_expiry_date, p_extended_date, private.uid(), private.uid()
+      p_expiry_date, p_extended_date,
+      v_endorsement_kind, v_anniv_idx, p_survey_audit_id,
+      private.uid(), private.uid()
     ) returning id into v_id;
   else
     update survey.certificate_line
@@ -2348,6 +2416,9 @@ begin
            description = left(p_description, 120),
            expiry_date = p_expiry_date,
            extended_date = p_extended_date,
+           endorsement_kind = coalesce(v_endorsement_kind, endorsement_kind),
+           anniversary_index = case when v_endorsement_kind is not null then v_anniv_idx else anniversary_index end,
+           survey_audit_id = coalesce(p_survey_audit_id, survey_audit_id),
            updated_by = private.uid()
      where id = p_certificate_line_id
        and job_id = p_job_id
@@ -3701,6 +3772,15 @@ begin
     where section_id = v_sec.id
     order by condition_group, id;
 
+    insert into core.checklist_section_include (
+      section_id, include_template_code, include_section_code, exclude_item_codes, sort_order, is_active
+    )
+    select
+      v_new_sec_id, include_template_code, include_section_code, exclude_item_codes, sort_order, is_active
+    from core.checklist_section_include
+    where section_id = v_sec.id
+    order by sort_order, id;
+
     for v_item in
       select * from core.checklist_item
        where section_id = v_sec.id
@@ -3775,12 +3855,69 @@ begin
       using errcode = '42501';
   end if;
 
+  -- ADR-0041: Reject circular or overly deep (> 5 hops) section include graphs before publishing.
+  if exists (
+    with recursive graph as (
+      select
+        v_ver.checklist_template_code::text as cur_tpl,
+        cs.code::text as cur_sec,
+        csi.include_template_code::text as next_tpl,
+        csi.include_section_code::text as next_sec,
+        1 as depth,
+        array[v_ver.checklist_template_code::text || ':' || cs.code::text] as path,
+        (csi.include_template_code::text || ':' || csi.include_section_code::text)
+          = (v_ver.checklist_template_code::text || ':' || cs.code::text) as is_cycle
+      from core.checklist_section cs
+      join core.checklist_section_include csi on csi.section_id = cs.id and csi.is_active is true
+      where cs.template_version_id = p_version_id
+        and cs.is_active is true
+
+      union all
+
+      select
+        g.next_tpl as cur_tpl,
+        g.next_sec as cur_sec,
+        csi2.include_template_code::text as next_tpl,
+        csi2.include_section_code::text as next_sec,
+        g.depth + 1 as depth,
+        g.path || (g.next_tpl || ':' || g.next_sec) as path,
+        (csi2.include_template_code::text || ':' || csi2.include_section_code::text) = any(
+          g.path || (g.next_tpl || ':' || g.next_sec)
+        ) as is_cycle
+      from graph g
+      join lateral (
+        select tv2.id
+        from core.checklist_template_version tv2
+        where tv2.checklist_template_code = g.next_tpl
+          and (
+            tv2.id = p_version_id
+            or (tv2.status = 'published' and (tv2.effective_from is null or tv2.effective_from <= current_date))
+            or tv2.status = 'draft'
+          )
+        order by
+          case when tv2.id = p_version_id then 0 when tv2.status = 'published' then 1 else 2 end,
+          tv2.effective_from desc nulls last,
+          tv2.version_number desc
+        limit 1
+      ) tv_next on true
+      join core.checklist_section cs2
+        on cs2.template_version_id = tv_next.id
+       and cs2.code = g.next_sec
+       and cs2.is_active is true
+      join core.checklist_section_include csi2
+        on csi2.section_id = cs2.id
+       and csi2.is_active is true
+      where not g.is_cycle
+        and g.depth < 6
+    )
+    select 1 from graph where is_cycle or depth > 5
+  ) then
+    raise exception 'checklist_include_cycle_detected: circular or overly deep section include graph detected in %', v_ver.checklist_template_code
+      using errcode = '22023';
+  end if;
+
   select count(*)::int into v_item_count
-    from core.checklist_item ci
-    join core.checklist_section cs on cs.id = ci.section_id
-   where cs.template_version_id = p_version_id
-     and cs.is_active is true
-     and ci.is_active is true;
+    from private.resolve_checklist_version_items(p_version_id);
   if v_item_count = 0 then
     raise exception 'template_version_has_no_active_items' using errcode = '22023';
   end if;
@@ -4413,8 +4550,8 @@ revoke all on function api.job_report_finding_line_remove(uuid) from public;
 grant execute on function api.job_report_finding_line_remove(uuid) to
   int_surveyor, int_auditor, int_manager;
 
-revoke all on function api.job_report_certificate_line_upsert(uuid, uuid, uuid, text, text, text, text, text, text, date, date, timestamptz) from public;
-grant execute on function api.job_report_certificate_line_upsert(uuid, uuid, uuid, text, text, text, text, text, text, date, date, timestamptz) to
+revoke all on function api.job_report_certificate_line_upsert(uuid, uuid, uuid, text, text, text, text, text, text, date, date, timestamptz, text, smallint, uuid) from public;
+grant execute on function api.job_report_certificate_line_upsert(uuid, uuid, uuid, text, text, text, text, text, text, date, date, timestamptz, text, smallint, uuid) to
   int_surveyor, int_auditor, int_manager;
 
 revoke all on function api.job_report_certificate_line_remove(uuid) from public;

@@ -89,6 +89,14 @@ export async function renderUnifiedJobDetail(
   let editFindingId = parseUuidOrNull(url.searchParams.get('edit_finding'))
   let editSurveyLineId = parseUuidOrNull(url.searchParams.get('edit_survey'))
   let extendSurveyLineId = parseUuidOrNull(url.searchParams.get('extend_survey'))
+  let editCertificateLineId = parseUuidOrNull(url.searchParams.get('edit_cert'))
+  let replaceCertificateLineId = parseUuidOrNull(url.searchParams.get('replace_cert'))
+  let vesselCertificateId = parseUuidOrNull(url.searchParams.get('vessel_cert'))
+  let rawCertAction = url.searchParams.get('cert_action')
+  let vesselCertificateAction: 'EN' | 'S' | 'EX' | 'W' | null =
+    rawCertAction === 'EN' || rawCertAction === 'S' || rawCertAction === 'EX' || rawCertAction === 'W'
+      ? rawCertAction
+      : null
   let vesselFindingId = parseUuidOrNull(url.searchParams.get('vessel_finding'))
   let rawFindingAction = url.searchParams.get('finding_action')
   let vesselFindingAction: 'close' | 'postpone' | 'amend' | null =
@@ -218,6 +226,10 @@ export async function renderUnifiedJobDetail(
       editFindingId={editFindingId}
       editSurveyLineId={editSurveyLineId}
       extendSurveyLineId={extendSurveyLineId}
+      editCertificateLineId={editCertificateLineId}
+      replaceCertificateLineId={replaceCertificateLineId}
+      vesselCertificateId={vesselCertificateId}
+      vesselCertificateAction={vesselCertificateAction}
       vesselFindingId={vesselFindingId}
       vesselFindingAction={vesselFindingAction}
       shipDetail={shipRows?.[0] ?? null}

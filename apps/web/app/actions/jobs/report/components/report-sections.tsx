@@ -4,6 +4,7 @@ import type {
   CertificateTypeRow,
   ReportAmendmentReasonRow,
   ChecklistTemplateRow,
+  ShipCertificateRow,
   ShipFindingCommentRow,
   ShipSurveyAuditRow,
   SurveyAuditCatalogRow,
@@ -1408,7 +1409,9 @@ export function ChecklistsPanel(handle: Handle<ChecklistsPanelProps>) {
                         </tr>
                       </thead>
                       <tbody>
-                        {lineEntries.map((ce) => {
+                        {(() => {
+                          let hasInheritedEntries = lineEntries.some((entry) => entry.scopeOrigin === 'inherited')
+                          return lineEntries.map((ce) => {
                           let applicable = ce.isApplicable !== false
 
                           return (
@@ -1423,6 +1426,16 @@ export function ChecklistsPanel(handle: Handle<ChecklistsPanelProps>) {
                               <td mix={[tableTdStyle]}>
                                 <div>
                                   <strong>{ce.itemCode ?? (ce.isAdHoc ? 'AD-HOC' : `#${ce.itemId ?? ce.id}`)}</strong>
+                                  {hasInheritedEntries && ce.scopeOrigin === 'inherited' && ce.sourceTemplateCode ? (
+                                    <span mix={[badgeToneStyles.neutral]} style={{ marginLeft: '0.4rem' }}>
+                                      Inherited · {ce.sourceTemplateCode}
+                                    </span>
+                                  ) : null}
+                                  {hasInheritedEntries && ce.scopeOrigin === 'primary' && !ce.isAdHoc ? (
+                                    <span mix={[badgeToneStyles.info]} style={{ marginLeft: '0.4rem' }}>
+                                      Add-on
+                                    </span>
+                                  ) : null}
                                   {ce.regReference ? (
                                     <span mix={[metaTextStyle]} style={{ marginLeft: '0.4rem' }}>[{ce.regReference}]</span>
                                   ) : null}
@@ -1566,7 +1579,8 @@ export function ChecklistsPanel(handle: Handle<ChecklistsPanelProps>) {
                               </td>
                             </tr>
                           )
-                        })}
+                        })
+                        })()}
                       </tbody>
                     </table>
                   </div>
@@ -2655,6 +2669,235 @@ export function OpenVesselFindingsPanel(handle: Handle<OpenVesselFindingsPanelPr
   }
 }
 
+function certificateActionMeta(code: string | null | undefined): {
+  label: string
+  tone: keyof typeof badgeToneStyles
+} {
+  switch (code) {
+    case 'I':
+      return { label: 'Issued', tone: 'success' }
+    case 'RI':
+      return { label: 'Reissued', tone: 'info' }
+    case 'EN':
+      return { label: 'Endorsed', tone: 'success' }
+    case 'S':
+      return { label: 'Statement for Endorsement', tone: 'info' }
+    case 'EX':
+      return { label: 'Extended', tone: 'warn' }
+    case 'W':
+      return { label: 'Withdrawn', tone: 'danger' }
+    default:
+      return { label: code ?? '—', tone: 'neutral' }
+  }
+}
+
+function certificateValidityLabel(code: string | null | undefined): string {
+  switch (code) {
+    case 'F':
+      return 'Full Term'
+    case 'S':
+      return 'Short Term'
+    case 'I':
+      return 'Interim'
+    case 'C':
+      return 'Conditional'
+    default:
+      return code ?? '—'
+  }
+}
+
+function certificateInternalCategoryLabel(code: string | null | undefined): string {
+  switch (code) {
+    case 'CL':
+      return 'Classification'
+    case 'ST':
+      return 'Statutory'
+    case 'SI':
+      return 'Statement for Issue'
+    case 'DoC':
+      return 'Document of Compliance'
+    case 'SoC':
+      return 'Statement of Compliance'
+    case 'OT':
+      return 'Other'
+    default:
+      return code ?? ''
+  }
+}
+
+function vesselCertificateExpiryMeta(cert: ShipCertificateRow): {
+  label: string
+  tone: keyof typeof badgeToneStyles
+} | null {
+  let today = new Date().toISOString().slice(0, 10)
+  let ext = cert.extended_date?.slice(0, 10) ?? null
+  let exp = cert.expiry_date?.slice(0, 10) ?? null
+  let eff = ext ?? exp
+  if (!eff) return null
+  if (today > eff) return { label: 'Expired', tone: 'danger' }
+  if (ext && (!exp || ext > exp)) return { label: 'Extended', tone: 'info' }
+  let daysLeft = Math.ceil((Date.parse(`${eff}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86400000)
+  if (daysLeft <= 90) return { label: `Expiring (${daysLeft}d)`, tone: 'warn' }
+  return { label: 'Valid', tone: 'success' }
+}
+
+interface EndorsementSlotOption {
+  value: string
+  label: string
+  kind: string
+  anniversaryIndex: number | null
+}
+
+function formatEndorsementSlotLabel(
+  kind: string | null | undefined,
+  anniversaryIndex: number | null | undefined,
+): string | null {
+  if (!kind) return null
+  let k = kind.toLowerCase()
+  if (k === 'annual') return anniversaryIndex ? `Y${anniversaryIndex} · Annual` : 'Annual'
+  if (k === 'intermediate') return anniversaryIndex ? `Y${anniversaryIndex} · Intermediate` : 'Intermediate'
+  if (k === 'periodical') return anniversaryIndex ? `Y${anniversaryIndex} · Periodical` : 'Periodical'
+  if (k === 'bottom') return 'Bottom / Dry-Dock'
+  if (k === 'extension') return 'Extension (PR1C / SOLAS)'
+  if (k === 'statement') return 'Statement for Endorsement'
+  return kind
+}
+
+function addThreeMonthsIso(dateStr: string | null | undefined): string | undefined {
+  if (!dateStr) return undefined
+  let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(dateStr)
+  if (!m) return undefined
+  let dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1 + 3, Number(m[3])))
+  if (Number.isNaN(dt.getTime())) return undefined
+  return dt.toISOString().slice(0, 10)
+}
+
+function computeAvailableEndorsementSlots(
+  cert: ShipCertificateRow,
+  stagedLines: JobReportContent['certificateLines'],
+  excludeLineId?: string | null,
+): EndorsementSlotOption[] {
+  let profile = cert.endorsement_profile ?? 'none'
+  if (cert.validity_type !== 'F' || profile === 'none') return []
+
+  type Entry = { kind: string; idx: number | null }
+  let existing: Entry[] = []
+  for (let ce of cert.endorsements ?? []) {
+    existing.push({ kind: ce.endorsementKind, idx: ce.anniversaryIndex })
+  }
+  for (let cl of stagedLines) {
+    if (cl.id === excludeLineId) continue
+    if (cl.refCertificateId !== cert.id || cl.actionCode !== 'EN' || cl.postedReportId) continue
+    if (cl.lineStatus && cl.lineStatus !== 'active') continue
+    if (cl.endorsementKind) {
+      existing.push({ kind: cl.endorsementKind, idx: cl.anniversaryIndex ?? null })
+    }
+  }
+
+  let takenYears = new Set<number>()
+  let hasIntermediate = false
+  let hasPeriodical = false
+  let y2IsAnnual = false
+  let y3IsAnnual = false
+  for (let e of existing) {
+    if ((e.kind === 'annual' || e.kind === 'intermediate' || e.kind === 'periodical') && e.idx) {
+      takenYears.add(e.idx)
+    }
+    if (e.kind === 'intermediate') hasIntermediate = true
+    if (e.kind === 'periodical') hasPeriodical = true
+    if (e.kind === 'annual' && e.idx === 2) y2IsAnnual = true
+    if (e.kind === 'annual' && e.idx === 3) y3IsAnnual = true
+  }
+
+  let options: EndorsementSlotOption[] = []
+  if (profile === 'intermediate_1') {
+    if (!hasIntermediate) {
+      options.push({
+        value: 'intermediate:',
+        label: 'Intermediate Verification (2nd–3rd Anniversary Window)',
+        kind: 'intermediate',
+        anniversaryIndex: null,
+      })
+    }
+    return options
+  }
+
+  for (let yr of [1, 2, 3, 4]) {
+    if (takenYears.has(yr)) continue
+    if (profile === 'annual_4') {
+      options.push({ value: `annual:${yr}`, label: `Year ${yr} — Annual Survey`, kind: 'annual', anniversaryIndex: yr })
+    } else if (profile === 'periodical_4') {
+      options.push({ value: `periodical:${yr}`, label: `Year ${yr} — Periodical Survey`, kind: 'periodical', anniversaryIndex: yr })
+    } else if (profile === 'annual_3_intermediate_1') {
+      let blockAnnual = (yr === 3 && y2IsAnnual) || (yr === 2 && y3IsAnnual)
+      if (!blockAnnual) {
+        options.push({ value: `annual:${yr}`, label: `Year ${yr} — Annual Survey`, kind: 'annual', anniversaryIndex: yr })
+      }
+      if ((yr === 2 || yr === 3) && !hasIntermediate) {
+        options.push({
+          value: `intermediate:${yr}`,
+          label: `Year ${yr} — Intermediate Survey`,
+          kind: 'intermediate',
+          anniversaryIndex: yr,
+        })
+      }
+    } else if (profile === 'annual_3_periodical_1') {
+      let blockAnnual = (yr === 3 && y2IsAnnual) || (yr === 2 && y3IsAnnual)
+      if (!blockAnnual) {
+        options.push({ value: `annual:${yr}`, label: `Year ${yr} — Annual Survey`, kind: 'annual', anniversaryIndex: yr })
+      }
+      if ((yr === 2 || yr === 3) && !hasPeriodical) {
+        options.push({
+          value: `periodical:${yr}`,
+          label: `Year ${yr} — Periodical Survey`,
+          kind: 'periodical',
+          anniversaryIndex: yr,
+        })
+      }
+    }
+  }
+
+  if (profile === 'annual_3_intermediate_1' && (cert.cert_code === 'CL' || cert.cert_code === 'SC')) {
+    options.push({ value: 'bottom:', label: 'Bottom / Dry-Docking Endorsement', kind: 'bottom', anniversaryIndex: null })
+  }
+  return options
+}
+
+function endorsementProgressSummary(
+  cert: ShipCertificateRow,
+): { chips: Array<{ label: string; filled: boolean; tone: 'success' | 'neutral' | 'info' }> } | null {
+  let profile = cert.endorsement_profile ?? 'none'
+  if (cert.validity_type !== 'F' || profile === 'none') return null
+
+  let byYear = new Map<number, string>()
+  let hasInt = false
+  let hasExt = false
+  for (let ce of cert.endorsements ?? []) {
+    if (ce.endorsementKind === 'extension') hasExt = true
+    if (ce.endorsementKind === 'intermediate') hasInt = true
+    if (ce.anniversaryIndex && (ce.endorsementKind === 'annual' || ce.endorsementKind === 'intermediate' || ce.endorsementKind === 'periodical')) {
+      byYear.set(ce.anniversaryIndex, ce.endorsementKind)
+    }
+  }
+
+  let chips: Array<{ label: string; filled: boolean; tone: 'success' | 'neutral' | 'info' }> = []
+  if (profile === 'intermediate_1') {
+    chips.push({ label: hasInt ? 'Int ✓' : 'Int ○', filled: hasInt, tone: hasInt ? 'success' : 'neutral' })
+  } else {
+    for (let yr of [1, 2, 3, 4]) {
+      let k = byYear.get(yr)
+      if (k === 'intermediate') chips.push({ label: `Y${yr} Int ✓`, filled: true, tone: 'success' })
+      else if (k === 'periodical') chips.push({ label: `Y${yr} Per ✓`, filled: true, tone: 'success' })
+      else if (k === 'annual') chips.push({ label: `Y${yr} Ann ✓`, filled: true, tone: 'success' })
+      else chips.push({ label: `Y${yr} ○`, filled: false, tone: 'neutral' })
+    }
+  }
+  if (hasExt) {
+    chips.push({ label: 'Ext', filled: true, tone: 'info' })
+  }
+  return { chips }
+}
+
 export interface CertificatesPanelProps {
   csrf: string
   reportId: string
@@ -2663,6 +2906,14 @@ export interface CertificatesPanelProps {
   isReportingEditable?: boolean
   canReplaceLocked?: boolean
   certificateTypes: CertificateTypeRow[]
+  shipCertificates?: ShipCertificateRow[]
+  editCertificateLineId?: string | null
+  replaceCertificateLineId?: string | null
+  vesselCertificateId?: string | null
+  vesselCertificateAction?: 'EN' | 'S' | 'EX' | 'W' | null
+  editCertificateHref?: (lineId: string) => string
+  replaceCertificateHref?: (lineId: string) => string
+  vesselCertificateActionHref?: (certId: string, action: 'EN' | 'S' | 'EX' | 'W') => string
   heading?: string
   returnTo?: string
 }
@@ -2677,156 +2928,828 @@ export function CertificatesPanel(handle: Handle<CertificatesPanelProps>) {
       isReportingEditable = false,
       canReplaceLocked = false,
       certificateTypes,
-      heading = 'Certificate Actions (Posted at Release)',
+      shipCertificates = [],
+      editCertificateLineId = null,
+      replaceCertificateLineId = null,
+      vesselCertificateId = null,
+      vesselCertificateAction = null,
+      editCertificateHref,
+      replaceCertificateHref,
+      vesselCertificateActionHref,
+      heading = 'Certificates',
       returnTo,
     } = handle.props
+
     let canAddCert = isEditable || isReportingEditable
     let showActionsCol = canAddCert || canReplaceLocked
 
-    return (
-      <section mix={[panelCardStyle]}>
-        <div mix={[sectionHeaderRowStyle]}>
-          <h2 mix={[sectionTitleStyle]}>{heading}</h2>
-          <span mix={[countPillStyle]}>{content.certificateLines.length}</span>
-        </div>
+    let certTypeMap = new Map<string, string>()
+    for (let ct of certificateTypes) certTypeMap.set(ct.code, ct.description)
 
-        {content.certificateLines.length === 0 ? (
-          <div mix={[emptyStateStyle]}>No certificate actions staged on this report.</div>
-        ) : (
-          <div mix={[tableRegionStyle]}>
-            <table mix={[dataTableStyle]}>
-              <thead mix={[tableHeadStyle]}>
-                <tr>
-                  <th mix={[tableThStyle]}>No.</th>
-                  <th mix={[tableThStyle]}>Action</th>
-                  <th mix={[tableThStyle]}>Certificate</th>
-                  <th mix={[tableThStyle]}>Validity / Category</th>
-                  <th mix={[tableThStyle]}>Expiry / Extended</th>
-                  <th mix={[tableThStyle]}>Issued Onboard</th>
-                  {showActionsCol ? <th mix={[tableThStyle]}>Actions</th> : null}
-                </tr>
-              </thead>
-              <tbody>
-                {content.certificateLines.map((cl) => {
-                  let isLocked = Boolean(cl.onboardLockedAt)
-                  let isSuperseded = Boolean(cl.lineStatus && cl.lineStatus !== 'active')
-                  return (
-                    <tr key={cl.id} mix={[tableTrStyle]}>
-                      <td mix={[tableTdStyle, monoTextStyle]}>#{cl.certificateNo}</td>
-                      <td mix={[tableTdStyle]}>
-                        <span mix={[badgeToneStyles.info]}>{cl.actionCode}</span>
-                        {isSuperseded ? <div><span mix={[badgeToneStyles.danger]}>{cl.lineStatus}</span></div> : null}
-                      </td>
-                      <td mix={[tableTdStyle]}>
-                        <strong>{cl.certCode}</strong>
-                        {cl.description ? <div mix={[metaTextStyle]}>{cl.description}</div> : null}
-                        {cl.supersededReason ? <div mix={[metaTextStyle]}>Superseded: {cl.supersededReason}</div> : null}
-                      </td>
-                      <td mix={[tableTdStyle]}>{cl.validityType} / {cl.category}</td>
-                      <td mix={[tableTdStyle]}>{cl.expiryDate ?? '—'} {cl.extendedDate ? `(Ext: ${cl.extendedDate})` : ''}</td>
-                      <td mix={[tableTdStyle]}>
-                        {cl.issuedOnboardAt ? cl.issuedOnboardAt.slice(0, 10) : '—'}
-                        {isLocked ? <div><span mix={[badgeToneStyles.warn]}>Onboard Locked</span></div> : null}
-                      </td>
-                      {showActionsCol ? (
+    let shipCertById = new Map<string, ShipCertificateRow>()
+    for (let sc of shipCertificates) shipCertById.set(sc.id, sc)
+
+    let activeVesselCerts = shipCertificates.filter((c) => c.is_active)
+
+    // Map active staged report actions by refCertificateId
+    let stagedByRefCertId = new Map<string, JobReportContent['certificateLines'][number][]>()
+    for (let cl of content.certificateLines) {
+      if (!cl.refCertificateId || (cl.lineStatus && cl.lineStatus !== 'active')) continue
+      let list = stagedByRefCertId.get(cl.refCertificateId) ?? []
+      list.push(cl)
+      stagedByRefCertId.set(cl.refCertificateId, list)
+    }
+
+    let editingCert =
+      canAddCert && editCertificateLineId
+        ? content.certificateLines.find(
+            (cl) =>
+              cl.id === editCertificateLineId &&
+              !cl.onboardLockedAt &&
+              !cl.postedReportId &&
+              (!cl.lineStatus || cl.lineStatus === 'active'),
+          ) ?? null
+        : null
+    let editingRefCert = editingCert?.refCertificateId ? shipCertById.get(editingCert.refCertificateId) : undefined
+
+    let replacingCert =
+      canReplaceLocked && replaceCertificateLineId
+        ? content.certificateLines.find(
+            (cl) =>
+              cl.id === replaceCertificateLineId &&
+              Boolean(cl.onboardLockedAt) &&
+              !cl.postedReportId &&
+              (!cl.lineStatus || cl.lineStatus === 'active'),
+          ) ?? null
+        : null
+
+    let selectedVesselCert =
+      canAddCert && vesselCertificateId && vesselCertificateAction
+        ? activeVesselCerts.find((c) => c.id === vesselCertificateId) ?? null
+        : null
+
+    let vesselActionHeading =
+      vesselCertificateAction === 'EN'
+        ? 'Stage Certificate Endorsement (EN)'
+        : vesselCertificateAction === 'S'
+          ? 'Stage Statement for Endorsement (S)'
+          : vesselCertificateAction === 'EX'
+            ? 'Stage Certificate Extension (EX)'
+            : vesselCertificateAction === 'W'
+              ? 'Stage Certificate Withdrawal (W)'
+              : ''
+
+    let vesselActionSubmitLabel =
+      vesselCertificateAction === 'EN'
+        ? 'Stage Endorsement'
+        : vesselCertificateAction === 'S'
+          ? 'Stage Statement'
+          : vesselCertificateAction === 'EX'
+            ? 'Stage Extension'
+            : 'Stage Withdrawal'
+
+    return (
+      <>
+        <section mix={[panelCardStyle]}>
+          <div mix={[sectionHeaderRowStyle]}>
+            <h2 mix={[sectionTitleStyle]}>{heading}</h2>
+            <span mix={[countPillStyle]}>{content.certificateLines.length}</span>
+          </div>
+
+          {content.certificateLines.length === 0 ? (
+            <div mix={[emptyStateStyle]}>
+              No certificate actions staged on this report yet. Issue a new/reissued certificate below or act on an active vessel certificate from the register.
+            </div>
+          ) : (
+            <div mix={[tableRegionStyle]}>
+              <table mix={[dataTableStyle]}>
+                <thead mix={[tableHeadStyle]}>
+                  <tr>
+                    <th mix={[tableThStyle]}>No.</th>
+                    <th mix={[tableThStyle]}>Action</th>
+                    <th mix={[tableThStyle]}>Certificate</th>
+                    <th mix={[tableThStyle]}>Validity / Category</th>
+                    <th mix={[tableThStyle]}>Expiry / Extended</th>
+                    <th mix={[tableThStyle]}>Stage</th>
+                    {showActionsCol ? <th mix={[tableThStyle]}>Actions</th> : null}
+                  </tr>
+                </thead>
+                <tbody>
+                  {content.certificateLines.map((cl) => {
+                    let isLocked = Boolean(cl.onboardLockedAt)
+                    let isPosted = Boolean(cl.postedReportId)
+                    let isSuperseded = Boolean(cl.lineStatus && cl.lineStatus !== 'active')
+                    let actMeta = certificateActionMeta(cl.actionCode)
+                    let certTypeName = certTypeMap.get(cl.certCode)
+                    let refCert = cl.refCertificateId ? shipCertById.get(cl.refCertificateId) : undefined
+                    let intCatLabel = certificateInternalCategoryLabel(cl.internalCategory)
+
+                    return (
+                      <tr key={cl.id} mix={[tableTrStyle]}>
+                        <td mix={[tableTdStyle, monoTextStyle]}>#{cl.certificateNo}</td>
                         <td mix={[tableTdStyle]}>
-                          {!isLocked && !isSuperseded && canAddCert ? (
-                            <form method="post" action={routes.jobReports.certificateRemove.href({ reportId })}>
-                              <input type="hidden" name="_csrf" value={csrf} />
-                              <input type="hidden" name="certificate_line_id" value={cl.id} />
-                              {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
-                              <button type="submit" mix={[compactDangerButtonStyle]}>Remove</button>
-                            </form>
-                          ) : canReplaceLocked && isLocked && !isSuperseded ? (
-                            <details>
-                              <summary mix={[metaTextStyle]}>Withdraw &amp; Replace</summary>
-                              <form method="post" action={routes.jobReports.certificateReplace.href({ reportId })} mix={[stackedFormStyle]}>
-                                <input type="hidden" name="_csrf" value={csrf} />
-                                <input type="hidden" name="certificate_line_id" value={cl.id} />
-                                {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
-                                <input name="reason" type="text" required placeholder="Correction reason (RO audit) *" mix={[inputStyle]} />
-                                <select name="validity_type" defaultValue={cl.validityType} mix={[inputStyle]}>
-                                  <option value="F">F — Full Term</option>
-                                  <option value="S">S — Short Term</option>
-                                  <option value="I">I — Interim</option>
-                                  <option value="C">C — Conditional</option>
-                                </select>
-                                <input name="expiry_date" type="date" defaultValue={cl.expiryDate ?? ''} mix={[inputStyle]} />
-                                <button type="submit" mix={[compactDangerButtonStyle]}>Confirm Replacement</button>
-                              </form>
-                            </details>
+                          <span mix={[badgeToneStyles[actMeta.tone]]}>{actMeta.label}</span>
+                          {cl.endorsementKind ? (
+                            <div mix={[findingMetaRowStyle]}>
+                              <span mix={[badgeToneStyles.info]}>
+                                {formatEndorsementSlotLabel(cl.endorsementKind, cl.anniversaryIndex)}
+                              </span>
+                            </div>
+                          ) : null}
+                          {isSuperseded ? (
+                            <div mix={[findingMetaRowStyle]}>
+                              <span mix={[badgeToneStyles.danger]}>{cl.lineStatus}</span>
+                            </div>
+                          ) : null}
+                        </td>
+                        <td mix={[tableTdStyle]}>
+                          <strong>{cl.certCode}</strong>
+                          {certTypeName ? <span> — {certTypeName}</span> : null}
+                          {refCert ? (
+                            <div mix={[metaTextStyle]}>Vessel Cert #{refCert.certificate_no}</div>
+                          ) : null}
+                          {cl.description ? <div mix={[metaTextStyle]}>{cl.description}</div> : null}
+                          {cl.supersededReason ? (
+                            <div mix={[metaTextStyle]}>Superseded: {cl.supersededReason}</div>
+                          ) : null}
+                        </td>
+                        <td mix={[tableTdStyle]}>
+                          <div>{certificateValidityLabel(cl.validityType)}</div>
+                          <div mix={[metaTextStyle]}>
+                            {cl.category}
+                            {intCatLabel ? ` · ${intCatLabel}` : ''}
+                          </div>
+                        </td>
+                        <td mix={[tableTdStyle]}>
+                          <div>{cl.expiryDate ? cl.expiryDate.slice(0, 10) : '—'}</div>
+                          {cl.extendedDate ? (
+                            <div mix={[metaTextStyle]}>Extended: {cl.extendedDate.slice(0, 10)}</div>
+                          ) : null}
+                        </td>
+                        <td mix={[tableTdStyle]}>
+                          {isPosted ? (
+                            <span mix={[badgeToneStyles.success]}>Posted</span>
+                          ) : isLocked ? (
+                            <>
+                              <span mix={[badgeToneStyles.warn]}>Onboard Locked</span>
+                              {cl.issuedOnboardAt ? (
+                                <div mix={[metaTextStyle]}>{cl.issuedOnboardAt.slice(0, 10)}</div>
+                              ) : null}
+                            </>
                           ) : (
-                            <span mix={[metaTextStyle]}>{isSuperseded ? 'Archived' : 'Locked'}</span>
+                            <span mix={[badgeToneStyles.neutral]}>Draft</span>
                           )}
                         </td>
-                      ) : null}
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-        {canAddCert ? (
-          <form method="post" action={routes.jobReports.certificateUpsert.href({ reportId })} mix={[addSectionFormStyle]}>
-            <input type="hidden" name="_csrf" value={csrf} />
-            {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
-            <h3 mix={[subHeadingStyle]}>Stage Certificate Action</h3>
-            <div mix={[formGridStyle]}>
-              <div>
-                <label htmlFor="c-action" mix={[labelStyle]}>Action *</label>
-                <select id="c-action" name="action_code" mix={[inputStyle]}>
-                  <option value="I">I — Issue</option>
-                  <option value="EN">EN — Endorse</option>
-                  <option value="EX">EX — Extend</option>
-                  <option value="S">S — Suspend</option>
-                  <option value="W">W — Withdraw</option>
-                  <option value="RI">RI — Reissue</option>
-                </select>
-              </div>
-              <div>
-                <label htmlFor="c-code" mix={[labelStyle]}>Certificate Type *</label>
-                <select id="c-code" name="cert_code" required mix={[inputStyle]}>
-                  {certificateTypes.map((ct) => (
-                    <option key={ct.code} value={ct.code}>{ct.code} — {ct.description}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label htmlFor="c-val" mix={[labelStyle]}>Validity Type</label>
-                <select id="c-val" name="validity_type" mix={[inputStyle]}>
-                  <option value="F">F — Full Term</option>
-                  <option value="S">S — Short Term</option>
-                  <option value="I">I — Interim</option>
-                  <option value="C">C — Conditional</option>
-                </select>
-              </div>
-              <div>
-                <label htmlFor="c-cat" mix={[labelStyle]}>Category</label>
-                <select id="c-cat" name="category" mix={[inputStyle]}>
-                  <option value="IC">IC — International Certificates</option>
-                  <option value="C">C — Conditional</option>
-                  <option value="SoC">SoC — Statement of Compliance</option>
-                </select>
-              </div>
-              <div>
-                <label htmlFor="c-exp" mix={[labelStyle]}>Expiry Date</label>
-                <input id="c-exp" name="expiry_date" type="date" mix={[inputStyle]} />
-              </div>
-              <div>
-                <label htmlFor="c-desc" mix={[labelStyle]}>Description</label>
-                <input id="c-desc" name="description" type="text" placeholder="Full-term certificate" mix={[inputStyle]} />
-              </div>
-              <div>
-                <label htmlFor="c-onboard" mix={[labelStyle]}>Issued Onboard At</label>
-                <input id="c-onboard" name="issued_onboard_at" type="datetime-local" mix={[inputStyle]} />
-              </div>
+                        {showActionsCol ? (
+                          <td mix={[tableTdStyle]}>
+                            {!isLocked && !isSuperseded && !isPosted && canAddCert ? (
+                              <div mix={[inlineFormStyle]}>
+                                {editCertificateHref ? (
+                                  <a href={editCertificateHref(cl.id)} mix={[compactSecondaryButtonStyle]}>
+                                    Edit
+                                  </a>
+                                ) : null}
+                                <form method="post" action={routes.jobReports.certificateRemove.href({ reportId })}>
+                                  <input type="hidden" name="_csrf" value={csrf} />
+                                  <input type="hidden" name="certificate_line_id" value={cl.id} />
+                                  {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
+                                  <button type="submit" mix={[compactDangerButtonStyle]}>Remove</button>
+                                </form>
+                              </div>
+                            ) : canReplaceLocked && isLocked && !isSuperseded && !isPosted && replaceCertificateHref ? (
+                              <a href={replaceCertificateHref(cl.id)} mix={[compactSecondaryButtonStyle]}>
+                                Withdraw &amp; Replace
+                              </a>
+                            ) : (
+                              <span mix={[metaTextStyle]}>{isSuperseded ? 'Archived' : 'Locked'}</span>
+                            )}
+                          </td>
+                        ) : null}
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
             </div>
-            <button type="submit" mix={[primaryLinkButtonStyle]}>Save Certificate Action</button>
-          </form>
+          )}
+
+          {editingCert ? (
+            <section mix={[findingEditorCardStyle]} aria-label="Edit Staged Certificate Action">
+              <div mix={[findingEditorHeaderStyle]}>
+                <div>
+                  <h3 mix={[subHeadingStyle]}>
+                    Edit Certificate #{editingCert.certificateNo} — {editingCert.certCode}
+                    {certTypeMap.get(editingCert.certCode) ? ` (${certTypeMap.get(editingCert.certCode)})` : ''}
+                  </h3>
+                  <div mix={[metaTextStyle]}>
+                    Action: {certificateActionMeta(editingCert.actionCode).label}
+                    {editingRefCert ? ` · Linked Vessel Cert #${editingRefCert.certificate_no}` : ''}
+                  </div>
+                </div>
+              </div>
+              <form method="post" action={routes.jobReports.certificateUpsert.href({ reportId })} mix={[stackedFormStyle]}>
+                <input type="hidden" name="_csrf" value={csrf} />
+                <input type="hidden" name="certificate_line_id" value={editingCert.id} />
+                {editingCert.refCertificateId ? (
+                  <>
+                    <input type="hidden" name="ref_certificate_id" value={editingCert.refCertificateId} />
+                    <input type="hidden" name="action_code" value={editingCert.actionCode} />
+                    <input type="hidden" name="cert_code" value={editingCert.certCode} />
+                    <input type="hidden" name="validity_type" value={editingCert.validityType} />
+                    <input type="hidden" name="category" value={editingCert.category} />
+                    <input type="hidden" name="internal_category" value={editingCert.internalCategory ?? 'CL'} />
+                  </>
+                ) : null}
+                {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
+
+                <div mix={[formGridStyle]}>
+                  {!editingCert.refCertificateId ? (
+                    <>
+                      <div>
+                        <label htmlFor="edit-c-action" mix={[labelStyle]}>Action *</label>
+                        <select id="edit-c-action" name="action_code" defaultValue={editingCert.actionCode} mix={[inputStyle]}>
+                          <option value="I">I — Issue New Certificate</option>
+                          <option value="RI">RI — Reissue / Renewal Certificate</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label htmlFor="edit-c-code" mix={[labelStyle]}>Certificate Type *</label>
+                        <select id="edit-c-code" name="cert_code" required defaultValue={editingCert.certCode} mix={[inputStyle]}>
+                          {certificateTypes.map((ct) => (
+                            <option key={ct.code} value={ct.code}>{ct.code} — {ct.description}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label htmlFor="edit-c-val" mix={[labelStyle]}>Validity Type</label>
+                        <select id="edit-c-val" name="validity_type" defaultValue={editingCert.validityType} mix={[inputStyle]}>
+                          <option value="F">F — Full Term</option>
+                          <option value="S">S — Short Term</option>
+                          <option value="I">I — Interim</option>
+                          <option value="C">C — Conditional</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label htmlFor="edit-c-cat" mix={[labelStyle]}>Category</label>
+                        <select id="edit-c-cat" name="category" defaultValue={editingCert.category} mix={[inputStyle]}>
+                          <option value="IC">IC — International Certificates</option>
+                          <option value="C">C — Conditional</option>
+                          <option value="SoC">SoC — Statement of Compliance</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label htmlFor="edit-c-int-cat" mix={[labelStyle]}>Internal Category</label>
+                        <select
+                          id="edit-c-int-cat"
+                          name="internal_category"
+                          defaultValue={editingCert.internalCategory ?? 'CL'}
+                          mix={[inputStyle]}
+                        >
+                          <option value="CL">CL — Classification</option>
+                          <option value="ST">ST — Statutory (Flag Authority)</option>
+                          <option value="SI">SI — Statement for Issue</option>
+                          <option value="DoC">DoC — Document of Compliance</option>
+                          <option value="SoC">SoC — Statement of Compliance</option>
+                          <option value="OT">OT — Other</option>
+                        </select>
+                      </div>
+                    </>
+                  ) : null}
+
+                  {editingCert.actionCode === 'EN' && editingRefCert ? (() => {
+                    let editSlots = computeAvailableEndorsementSlots(editingRefCert, content.certificateLines, editingCert.id)
+                    let currentSlotVal = editingCert.endorsementKind
+                      ? `${editingCert.endorsementKind}:${editingCert.anniversaryIndex ?? ''}`
+                      : ''
+                    return editSlots.length > 0 ? (
+                      <div>
+                        <label htmlFor="edit-c-slot" mix={[labelStyle]}>Endorsement Slot *</label>
+                        <select
+                          id="edit-c-slot"
+                          name="endorsement_slot"
+                          required
+                          defaultValue={currentSlotVal || editSlots[0]!.value}
+                          mix={[inputStyle]}
+                        >
+                          {editSlots.map((s) => (
+                            <option key={s.value} value={s.value}>{s.label}</option>
+                          ))}
+                        </select>
+                      </div>
+                    ) : null
+                  })() : null}
+
+                  {editingCert.actionCode !== 'W' ? (
+                    <div>
+                      <label htmlFor="edit-c-exp" mix={[labelStyle]}>Expiry Date</label>
+                      <input
+                        id="edit-c-exp"
+                        name="expiry_date"
+                        type="date"
+                        defaultValue={editingCert.expiryDate?.slice(0, 10) ?? ''}
+                        mix={[inputStyle]}
+                      />
+                    </div>
+                  ) : null}
+
+                  {editingCert.actionCode === 'EX' ? (
+                    <div>
+                      <label htmlFor="edit-c-ext" mix={[labelStyle]}>Extended Until Date *</label>
+                      <input
+                        id="edit-c-ext"
+                        name="extended_date"
+                        type="date"
+                        required
+                        defaultValue={editingCert.extendedDate?.slice(0, 10) ?? ''}
+                        mix={[inputStyle]}
+                      />
+                    </div>
+                  ) : null}
+
+                  <div mix={[findingFullRowFieldStyle]}>
+                    <label htmlFor="edit-c-desc" mix={[labelStyle]}>Description / Remarks</label>
+                    <input
+                      id="edit-c-desc"
+                      name="description"
+                      type="text"
+                      defaultValue={editingCert.description ?? ''}
+                      placeholder="Endorsement remarks, issuance notes, or withdrawal reason"
+                      mix={[inputStyle]}
+                    />
+                  </div>
+                </div>
+
+                <div mix={[actionGroupStyle]}>
+                  <button type="submit" mix={[primaryLinkButtonStyle]}>Save Changes</button>
+                  {returnTo ? <a href={returnTo} mix={[secondaryLinkButtonStyle]}>Cancel</a> : null}
+                </div>
+              </form>
+            </section>
+          ) : null}
+
+          {replacingCert ? (
+            <section mix={[findingEditorCardStyle]} aria-label="Withdraw and Replace Locked Certificate">
+              <div mix={[findingEditorHeaderStyle]}>
+                <div>
+                  <h3 mix={[subHeadingStyle]}>
+                    Controlled Withdraw &amp; Replace — #{replacingCert.certificateNo} ({replacingCert.certCode})
+                  </h3>
+                  <div mix={[metaTextStyle]}>
+                    RO Code / ADR-0039 R-19: Supersedes the onboard-locked certificate with a full audit trail and creates a linked replacement line.
+                  </div>
+                </div>
+              </div>
+              <form method="post" action={routes.jobReports.certificateReplace.href({ reportId })} mix={[stackedFormStyle]}>
+                <input type="hidden" name="_csrf" value={csrf} />
+                <input type="hidden" name="certificate_line_id" value={replacingCert.id} />
+                {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
+
+                <div mix={[formGridStyle]}>
+                  <div mix={[findingFullRowFieldStyle]}>
+                    <label htmlFor="rep-c-reason" mix={[labelStyle]}>Correction / Replacement Reason (RO Audit) *</label>
+                    <input
+                      id="rep-c-reason"
+                      name="reason"
+                      type="text"
+                      required
+                      placeholder="Explain why the onboard-locked certificate is being superseded"
+                      mix={[inputStyle]}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="rep-c-val" mix={[labelStyle]}>Validity Type</label>
+                    <select id="rep-c-val" name="validity_type" defaultValue={replacingCert.validityType} mix={[inputStyle]}>
+                      <option value="F">F — Full Term</option>
+                      <option value="S">S — Short Term</option>
+                      <option value="I">I — Interim</option>
+                      <option value="C">C — Conditional</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="rep-c-cat" mix={[labelStyle]}>Category</label>
+                    <select id="rep-c-cat" name="category" defaultValue={replacingCert.category} mix={[inputStyle]}>
+                      <option value="IC">IC — International Certificates</option>
+                      <option value="C">C — Conditional</option>
+                      <option value="SoC">SoC — Statement of Compliance</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="rep-c-int-cat" mix={[labelStyle]}>Internal Category</label>
+                    <select
+                      id="rep-c-int-cat"
+                      name="internal_category"
+                      defaultValue={replacingCert.internalCategory ?? 'CL'}
+                      mix={[inputStyle]}
+                    >
+                      <option value="CL">CL — Classification</option>
+                      <option value="ST">ST — Statutory (Flag Authority)</option>
+                      <option value="SI">SI — Statement for Issue</option>
+                      <option value="DoC">DoC — Document of Compliance</option>
+                      <option value="SoC">SoC — Statement of Compliance</option>
+                      <option value="OT">OT — Other</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="rep-c-exp" mix={[labelStyle]}>Expiry Date</label>
+                    <input
+                      id="rep-c-exp"
+                      name="expiry_date"
+                      type="date"
+                      defaultValue={replacingCert.expiryDate?.slice(0, 10) ?? ''}
+                      mix={[inputStyle]}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="rep-c-ext" mix={[labelStyle]}>Extended Date (optional)</label>
+                    <input
+                      id="rep-c-ext"
+                      name="extended_date"
+                      type="date"
+                      defaultValue={replacingCert.extendedDate?.slice(0, 10) ?? ''}
+                      mix={[inputStyle]}
+                    />
+                  </div>
+                  <div mix={[findingFullRowFieldStyle]}>
+                    <label htmlFor="rep-c-desc" mix={[labelStyle]}>Description / Remarks</label>
+                    <input
+                      id="rep-c-desc"
+                      name="description"
+                      type="text"
+                      defaultValue={replacingCert.description ?? ''}
+                      mix={[inputStyle]}
+                    />
+                  </div>
+                </div>
+
+                <div mix={[actionGroupStyle]}>
+                  <button type="submit" mix={[compactDangerButtonStyle]}>Confirm Withdraw &amp; Replace</button>
+                  {returnTo ? <a href={returnTo} mix={[secondaryLinkButtonStyle]}>Cancel</a> : null}
+                </div>
+              </form>
+            </section>
+          ) : null}
+
+          {canAddCert ? (
+            <form method="post" action={routes.jobReports.certificateUpsert.href({ reportId })} mix={[addSectionFormStyle]}>
+              <input type="hidden" name="_csrf" value={csrf} />
+              {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
+              <h3 mix={[subHeadingStyle]}>Issue / Reissue Certificate</h3>
+              <div mix={[formGridStyle]}>
+                <div>
+                  <label htmlFor="c-action" mix={[labelStyle]}>Action *</label>
+                  <select id="c-action" name="action_code" defaultValue="I" mix={[inputStyle]}>
+                    <option value="I">I — Issue New Certificate</option>
+                    <option value="RI">RI — Reissue / Renewal Certificate</option>
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="c-code" mix={[labelStyle]}>Certificate Type *</label>
+                  <select id="c-code" name="cert_code" required mix={[inputStyle]}>
+                    {certificateTypes.map((ct) => (
+                      <option key={ct.code} value={ct.code}>{ct.code} — {ct.description}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="c-val" mix={[labelStyle]}>Validity Type</label>
+                  <select id="c-val" name="validity_type" defaultValue="F" mix={[inputStyle]}>
+                    <option value="F">F — Full Term</option>
+                    <option value="S">S — Short Term</option>
+                    <option value="I">I — Interim</option>
+                    <option value="C">C — Conditional</option>
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="c-cat" mix={[labelStyle]}>Category</label>
+                  <select id="c-cat" name="category" defaultValue="IC" mix={[inputStyle]}>
+                    <option value="IC">IC — International Certificates</option>
+                    <option value="C">C — Conditional</option>
+                    <option value="SoC">SoC — Statement of Compliance</option>
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="c-int-cat" mix={[labelStyle]}>Internal Category</label>
+                  <select id="c-int-cat" name="internal_category" defaultValue="CL" mix={[inputStyle]}>
+                    <option value="CL">CL — Classification</option>
+                    <option value="ST">ST — Statutory (Flag Authority)</option>
+                    <option value="SI">SI — Statement for Issue</option>
+                    <option value="DoC">DoC — Document of Compliance</option>
+                    <option value="SoC">SoC — Statement of Compliance</option>
+                    <option value="OT">OT — Other</option>
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="c-exp" mix={[labelStyle]}>Expiry Date</label>
+                  <input id="c-exp" name="expiry_date" type="date" mix={[inputStyle]} />
+                </div>
+                <div mix={[findingFullRowFieldStyle]}>
+                  <label htmlFor="c-desc" mix={[labelStyle]}>Description / Remarks</label>
+                  <input
+                    id="c-desc"
+                    name="description"
+                    type="text"
+                    placeholder="e.g. Full-term certificate issued following renewal survey"
+                    mix={[inputStyle]}
+                  />
+                </div>
+              </div>
+              <button type="submit" mix={[primaryLinkButtonStyle]}>Stage Certificate</button>
+            </form>
+          ) : null}
+        </section>
+
+        {shipCertificates.length > 0 ? (
+          <section mix={[panelCardStyle]}>
+            <div mix={[sectionHeaderRowStyle]}>
+              <h2 mix={[sectionTitleStyle]}>Active Vessel Certificates (Register)</h2>
+              <span mix={[countPillStyle]}>{activeVesselCerts.length}</span>
+            </div>
+
+            {selectedVesselCert && vesselCertificateAction ? (
+              <section mix={[findingEditorCardStyle]} aria-label={vesselActionHeading}>
+                <div mix={[findingEditorHeaderStyle]}>
+                  <div>
+                    <h3 mix={[subHeadingStyle]}>{vesselActionHeading}</h3>
+                    <div mix={[metaTextStyle]}>
+                      #{selectedVesselCert.certificate_no} · <strong>{selectedVesselCert.cert_code}</strong>
+                      {certTypeMap.get(selectedVesselCert.cert_code)
+                        ? ` — ${certTypeMap.get(selectedVesselCert.cert_code)}`
+                        : ''}
+                      {selectedVesselCert.expiry_date
+                        ? ` · Current Expiry: ${selectedVesselCert.expiry_date.slice(0, 10)}`
+                        : ''}
+                    </div>
+                  </div>
+                </div>
+                <form method="post" action={routes.jobReports.certificateUpsert.href({ reportId })} mix={[stackedFormStyle]}>
+                  <input type="hidden" name="_csrf" value={csrf} />
+                  <input type="hidden" name="ref_certificate_id" value={selectedVesselCert.id} />
+                  <input type="hidden" name="action_code" value={vesselCertificateAction} />
+                  <input type="hidden" name="cert_code" value={selectedVesselCert.cert_code} />
+                  <input type="hidden" name="validity_type" value={selectedVesselCert.validity_type} />
+                  <input type="hidden" name="category" value={selectedVesselCert.category} />
+                  <input type="hidden" name="internal_category" value={selectedVesselCert.internal_category} />
+                  {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
+
+                  {(selectedVesselCert.endorsements ?? []).length > 0 ? (
+                    <div mix={[metaTextStyle]}>
+                      <strong>Recorded Endorsements:</strong>{' '}
+                      {(selectedVesselCert.endorsements ?? [])
+                        .map((e) => {
+                          let lbl = formatEndorsementSlotLabel(e.endorsementKind, e.anniversaryIndex) ?? e.endorsementKind
+                          let loc = e.placeEndorsed ? ` (${e.placeEndorsed})` : ''
+                          return `${lbl} on ${e.endorsedDate.slice(0, 10)}${loc}`
+                        })
+                        .join(' · ')}
+                    </div>
+                  ) : null}
+
+                  {vesselCertificateAction === 'EX' &&
+                  selectedVesselCert.validity_type === 'F' &&
+                  (selectedVesselCert.cert_code === 'CL' || selectedVesselCert.internal_category === 'CL') ? (() => {
+                    let hasCompletedAnnualScope = content.surveyLines.some(
+                      (sl) =>
+                        sl.executionStatus === 'completed' &&
+                        (sl.description?.toLowerCase().includes('annual') ||
+                          sl.description?.toLowerCase().includes('pr1c') ||
+                          sl.description?.toLowerCase().includes('extension')),
+                    )
+                    let maxPr1c = addThreeMonthsIso(selectedVesselCert.expiry_date)
+                    return (
+                      <div mix={[findingMetaRowStyle]}>
+                        <span mix={[badgeToneStyles[hasCompletedAnnualScope ? 'success' : 'warn']]}>
+                          {hasCompletedAnnualScope
+                            ? 'IACS PR1C: Completed Annual-scope survey present on job'
+                            : 'IACS PR1C: Requires completed Annual-scope survey (CL-EXT-A / CL-A) before approval'}
+                        </span>
+                        {maxPr1c ? <span mix={[metaTextStyle]}>Max 3-month ceiling: {maxPr1c}</span> : null}
+                      </div>
+                    )
+                  })() : null}
+
+                  <div mix={[formGridStyle]}>
+                    {vesselCertificateAction === 'EX' ? (() => {
+                      let isClassFt =
+                        selectedVesselCert.validity_type === 'F' &&
+                        (selectedVesselCert.cert_code === 'CL' || selectedVesselCert.internal_category === 'CL')
+                      let maxPr1c = isClassFt ? addThreeMonthsIso(selectedVesselCert.expiry_date) : undefined
+                      return (
+                        <>
+                          <div>
+                            <label htmlFor="vc-ext-date" mix={[labelStyle]}>Extended Until Date *</label>
+                            <input
+                              id="vc-ext-date"
+                              name="extended_date"
+                              type="date"
+                              max={maxPr1c}
+                              required
+                              mix={[inputStyle]}
+                            />
+                          </div>
+                          <div>
+                            <label htmlFor="vc-exp-date" mix={[labelStyle]}>Updated Expiry Date (optional)</label>
+                            <input
+                              id="vc-exp-date"
+                              name="expiry_date"
+                              type="date"
+                              defaultValue={selectedVesselCert.expiry_date?.slice(0, 10) ?? ''}
+                              mix={[inputStyle]}
+                            />
+                          </div>
+                        </>
+                      )
+                    })() : vesselCertificateAction === 'EN' || vesselCertificateAction === 'S' ? (() => {
+                      let openSlots =
+                        vesselCertificateAction === 'EN'
+                          ? computeAvailableEndorsementSlots(selectedVesselCert, content.certificateLines)
+                          : []
+                      return (
+                        <>
+                          {vesselCertificateAction === 'EN' && openSlots.length > 0 ? (
+                            <div>
+                              <label htmlFor="vc-slot" mix={[labelStyle]}>Endorsement Slot *</label>
+                              <select
+                                id="vc-slot"
+                                name="endorsement_slot"
+                                required
+                                defaultValue={openSlots[0]!.value}
+                                mix={[inputStyle]}
+                              >
+                                {openSlots.map((s) => (
+                                  <option key={s.value} value={s.value}>{s.label}</option>
+                                ))}
+                              </select>
+                            </div>
+                          ) : null}
+                          <div>
+                            <label htmlFor="vc-exp-date" mix={[labelStyle]}>Amended Expiry Date (optional, e.g. SOLAS I/14(h))</label>
+                            <input
+                              id="vc-exp-date"
+                              name="expiry_date"
+                              type="date"
+                              defaultValue={selectedVesselCert.expiry_date?.slice(0, 10) ?? ''}
+                              mix={[inputStyle]}
+                            />
+                          </div>
+                        </>
+                      )
+                    })() : null}
+
+                    <div mix={[findingFullRowFieldStyle]}>
+                      <label htmlFor="vc-desc" mix={[labelStyle]}>
+                        {vesselCertificateAction === 'W'
+                          ? 'Withdrawal Reason *'
+                          : vesselCertificateAction === 'EX'
+                            ? 'Extension Basis / Remarks'
+                            : vesselCertificateAction === 'S'
+                              ? 'Statement for Endorsement Remarks'
+                              : 'Endorsement Remarks'}
+                      </label>
+                      <input
+                        id="vc-desc"
+                        name="description"
+                        type="text"
+                        required={vesselCertificateAction === 'W'}
+                        placeholder={
+                          vesselCertificateAction === 'W'
+                            ? 'e.g. Superseded by full-term reissue or vessel class status change'
+                            : vesselCertificateAction === 'EX'
+                              ? 'e.g. Extended per SOLAS Reg. I/14(e) with Flag Administration authorisation'
+                              : vesselCertificateAction === 'S'
+                                ? 'e.g. Original certificate not onboard; Statement for Endorsement issued'
+                                : 'e.g. Annual / Intermediate survey endorsed'
+                        }
+                        mix={[inputStyle]}
+                      />
+                    </div>
+                  </div>
+
+                  <div mix={[actionGroupStyle]}>
+                    <button
+                      type="submit"
+                      mix={[vesselCertificateAction === 'W' ? compactDangerButtonStyle : primaryLinkButtonStyle]}
+                    >
+                      {vesselActionSubmitLabel}
+                    </button>
+                    {returnTo ? <a href={returnTo} mix={[secondaryLinkButtonStyle]}>Cancel</a> : null}
+                  </div>
+                </form>
+              </section>
+            ) : null}
+
+            {activeVesselCerts.length === 0 ? (
+              <div mix={[emptyStateStyle]}>No active certificates currently on this vessel&apos;s register.</div>
+            ) : (
+              <div mix={[tableRegionStyle]}>
+                <table mix={[dataTableStyle]}>
+                  <thead mix={[tableHeadStyle]}>
+                    <tr>
+                      <th mix={[tableThStyle]}>No.</th>
+                      <th mix={[tableThStyle]}>Certificate</th>
+                      <th mix={[tableThStyle]}>Validity / Category</th>
+                      <th mix={[tableThStyle]}>Issue / Expiry</th>
+                      <th mix={[tableThStyle]}>Endorsements</th>
+                      <th mix={[tableThStyle]}>Report Status</th>
+                      {canAddCert && vesselCertificateActionHref ? <th mix={[tableThStyle]}>Actions</th> : null}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {activeVesselCerts.map((sc) => {
+                      let expMeta = vesselCertificateExpiryMeta(sc)
+                      let staged = stagedByRefCertId.get(sc.id) ?? []
+                      let certName = certTypeMap.get(sc.cert_code)
+                      let intCatLabel = certificateInternalCategoryLabel(sc.internal_category)
+                      let endProgress = endorsementProgressSummary(sc)
+                      let openSlots = computeAvailableEndorsementSlots(sc, content.certificateLines)
+                      let canEndorse = openSlots.length > 0
+                      return (
+                        <tr key={sc.id} mix={[tableTrStyle]}>
+                          <td mix={[tableTdStyle, monoTextStyle]}>#{sc.certificate_no}</td>
+                          <td mix={[tableTdStyle]}>
+                            <strong>{sc.cert_code}</strong>
+                            {certName ? <span> — {certName}</span> : null}
+                            {sc.description ? <div mix={[metaTextStyle]}>{sc.description}</div> : null}
+                            <div mix={[findingMetaRowStyle]}>
+                              <span mix={[metaTextStyle]}>Issued by: {sc.issuing_society_code}</span>
+                              {sc.notation_reissue_required ? (
+                                <span mix={[badgeToneStyles.warn]}>Notation Reissue Required</span>
+                              ) : null}
+                            </div>
+                          </td>
+                          <td mix={[tableTdStyle]}>
+                            <div>{certificateValidityLabel(sc.validity_type)}</div>
+                            <div mix={[metaTextStyle]}>
+                              {sc.category}
+                              {intCatLabel ? ` · ${intCatLabel}` : ''}
+                            </div>
+                          </td>
+                          <td mix={[tableTdStyle]}>
+                            <div mix={[findingMetaRowStyle]}>
+                              <span>{sc.expiry_date ? sc.expiry_date.slice(0, 10) : 'No expiry'}</span>
+                              {expMeta ? <span mix={[badgeToneStyles[expMeta.tone]]}>{expMeta.label}</span> : null}
+                            </div>
+                            <div mix={[metaTextStyle]}>Issued: {sc.issue_date.slice(0, 10)}</div>
+                            {sc.extended_date ? (
+                              <div mix={[metaTextStyle]}>Extended: {sc.extended_date.slice(0, 10)}</div>
+                            ) : null}
+                          </td>
+                          <td mix={[tableTdStyle]}>
+                            {endProgress ? (
+                              <div mix={[findingMetaRowStyle]}>
+                                {endProgress.chips.map((ch) => (
+                                  <span key={ch.label} mix={[badgeToneStyles[ch.tone]]}>{ch.label}</span>
+                                ))}
+                              </div>
+                            ) : (
+                              <span mix={[metaTextStyle]}>—</span>
+                            )}
+                          </td>
+                          <td mix={[tableTdStyle]}>
+                            {staged.length > 0 ? (
+                              <div mix={[findingMetaRowStyle]}>
+                                {staged.map((st) => {
+                                  let m = certificateActionMeta(st.actionCode)
+                                  return (
+                                    <span key={st.id} mix={[badgeToneStyles[m.tone]]}>
+                                      Staged: {m.label}
+                                    </span>
+                                  )
+                                })}
+                              </div>
+                            ) : (
+                              <span mix={[metaTextStyle]}>No staged action</span>
+                            )}
+                          </td>
+                          {canAddCert && vesselCertificateActionHref ? (
+                            <td mix={[tableTdStyle]}>
+                              <div mix={[inlineFormStyle]}>
+                                {canEndorse ? (
+                                  <a href={vesselCertificateActionHref(sc.id, 'EN')} mix={[compactSecondaryButtonStyle]}>
+                                    Endorse
+                                  </a>
+                                ) : null}
+                                <a href={vesselCertificateActionHref(sc.id, 'S')} mix={[compactSecondaryButtonStyle]}>
+                                  Statement
+                                </a>
+                                <a href={vesselCertificateActionHref(sc.id, 'EX')} mix={[compactSecondaryButtonStyle]}>
+                                  Extend
+                                </a>
+                                <a href={vesselCertificateActionHref(sc.id, 'W')} mix={[compactDangerButtonStyle]}>
+                                  Withdraw
+                                </a>
+                              </div>
+                            </td>
+                          ) : null}
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
         ) : null}
-      </section>
+      </>
     )
   }
 }

@@ -724,22 +724,50 @@ export default createController(routes.jobReports, {
         let jobId = await loadJobIdForReport(client, reportId)
         if (!jobId) return notFoundResponse(context, 'Report not found')
 
+        let actionCode = optionalText(form, 'action_code') ?? 'I'
+        let extendedDate = optionalText(form, 'extended_date')
+        if (actionCode === 'EX' && !extendedDate) {
+          throw new ValidationError({
+            extended_date: 'Please specify the Extended Until date when extending a certificate.',
+          })
+        }
+
+        let endorsementSlot = optionalText(form, 'endorsement_slot')
+        let endorsementKind = optionalText(form, 'endorsement_kind')
+        let anniversaryIndexRaw = optionalText(form, 'anniversary_index')
+        if (endorsementSlot) {
+          let [slotKind, slotIdx] = endorsementSlot.split(':')
+          endorsementKind = slotKind?.trim() || null
+          anniversaryIndexRaw = slotIdx?.trim() || null
+        }
+        let anniversaryIndex =
+          anniversaryIndexRaw && /^[1-4]$/.test(anniversaryIndexRaw)
+            ? Number(anniversaryIndexRaw)
+            : null
+
         await client.rpc('job_report_certificate_line_upsert', {
           p_job_id: jobId,
           p_certificate_line_id: parseUuidOrNull(optionalText(form, 'certificate_line_id')),
           p_ref_certificate_id: parseUuidOrNull(optionalText(form, 'ref_certificate_id')),
-          p_action_code: optionalText(form, 'action_code') ?? 'I',
+          p_action_code: actionCode,
           p_cert_code: ensureText(form.get('cert_code'), 'cert_code'),
           p_validity_type: optionalText(form, 'validity_type') ?? 'F',
           p_category: optionalText(form, 'category') ?? 'IC',
           p_internal_category: optionalText(form, 'internal_category') ?? 'CL',
           p_description: optionalText(form, 'description'),
           p_expiry_date: optionalText(form, 'expiry_date'),
-          p_extended_date: optionalText(form, 'extended_date'),
+          p_extended_date: extendedDate,
           p_issued_onboard_at: parseOptionalIsoDateTime(optionalText(form, 'issued_onboard_at')),
+          p_endorsement_kind: endorsementKind,
+          p_anniversary_index: anniversaryIndex,
+          p_survey_audit_id: parseUuidOrNull(optionalText(form, 'survey_audit_id')),
         })
         return redirect(safeReturnTo(optionalText(form, 'return_to'), `${routes.jobReports.detail.href({ reportId })}?tab=certificates`))
       } catch (error: unknown) {
+        let returnTo = safeReturnTo(optionalText(form, 'return_to'), '')
+        if (!isJsonOrProblemRequest(context.request) && returnTo) {
+          return redirect(appendQueryParam(returnTo, 'error', safeActionError(error, 'Failed to save certificate action')), 303)
+        }
         return reportErrorResponse(context, error, 'Failed to save certificate action')
       }
     },
@@ -786,6 +814,13 @@ export default createController(routes.jobReports, {
         })
         return redirect(safeReturnTo(optionalText(form, 'return_to'), `${routes.jobReports.detail.href({ reportId })}?tab=certificates`))
       } catch (error: unknown) {
+        let returnTo = safeReturnTo(optionalText(form, 'return_to'), '')
+        if (!isJsonOrProblemRequest(context.request) && returnTo) {
+          return redirect(
+            appendQueryParam(returnTo, 'error', safeActionError(error, 'Failed to withdraw and replace locked certificate')),
+            303,
+          )
+        }
         return reportErrorResponse(context, error, 'Failed to withdraw and replace locked certificate')
       }
     },

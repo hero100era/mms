@@ -84,6 +84,54 @@ describe('ADR-0039 Survey Job Reporting Workflow, Workbench, Admin & Client Port
   let jobId: string
   let reportId: string
 
+  const allUsers = [extUserId, mgrId, jrLeadId, countersignerId, reviewerId, otherRelId]
+
+  async function cleanupTestData(ignoreErrors: boolean): Promise<void> {
+    let run = async (sql: string, params?: unknown[]) => {
+      let p = adminPool.query(sql, params)
+      return ignoreErrors ? p.catch(() => {}) : p
+    }
+    let c = await adminPool.connect()
+    try {
+      await c.query('begin')
+      await c.query("set local session_replication_role = 'replica'")
+      await c.query(
+        `delete from survey.job_report_event where job_report_id in (select id from survey.job_report where job_id in (select id from survey.job where ship_id = $1))`,
+        [shipId],
+      )
+      await c.query(`delete from survey.job_review where job_id in (select id from survey.job where ship_id = $1)`, [shipId])
+      await c.query(`delete from fleet.survey_schedule_event where ship_id = $1`, [shipId])
+      await c.query('commit')
+    } finally {
+      c.release()
+    }
+    await run(`delete from survey.checklist_entry where job_id in (select id from survey.job where ship_id = $1)`, [shipId])
+    await run(`delete from survey.job_checklist where job_id in (select id from survey.job where ship_id = $1)`, [shipId])
+    await run(`delete from survey.finding_line where job_id in (select id from survey.job where ship_id = $1)`, [shipId])
+    await run(`delete from survey.certificate_line where job_id in (select id from survey.job where ship_id = $1)`, [shipId])
+    await run(`delete from survey.survey_line where job_id in (select id from survey.job where ship_id = $1)`, [shipId])
+    await run(`delete from survey.job_report where job_id in (select id from survey.job where ship_id = $1)`, [shipId])
+    await run(`delete from survey.attendance_record where job_id in (select id from survey.job where ship_id = $1)`, [shipId])
+    await run(`delete from survey.job where ship_id = $1`, [shipId])
+    await run(`delete from fleet.certificate_endorsement where certificate_id in (select id from fleet.certificate where ship_id = $1)`, [shipId])
+    await run(`delete from fleet.survey_audit where ship_id = $1`, [shipId])
+    await run(`delete from fleet.survey_cycle where ship_id = $1`, [shipId])
+    await run(`delete from fleet.finding_comment where ship_id = $1`, [shipId])
+    await run(`delete from fleet.certificate where ship_id = $1`, [shipId])
+    await run(`delete from fleet.ship_party where ship_id = $1`, [shipId])
+    await run(`delete from fleet.ship where id = $1`, [shipId])
+    await run(`delete from iam.session where user_id = any($1::uuid[])`, [allUsers])
+    await run(`delete from qual.staff_qualification where user_id = any($1::uuid[]) or granted_by = any($1::uuid[])`, [allUsers])
+    await run(`delete from iam.role_assignment where user_id = any($1::uuid[]) or granted_by = any($1::uuid[])`, [allUsers])
+    await run(`delete from iam.staff_position where user_id = any($1::uuid[]) or set_by = any($1::uuid[])`, [allUsers])
+    await run(`delete from iam.org_membership where user_id = any($1::uuid[]) or org_id = $2`, [allUsers, orgId])
+    await run(`delete from iam.app_user where id = any($1::uuid[])`, [allUsers])
+    await run(`delete from party.organization where id = $1`, [orgId])
+    await run(`delete from core.checklist_template_version where checklist_template_code = 'TST-DRF-1'`)
+    await run(`delete from core.checklist_template where code = 'TST-DRF-1'`)
+    await run(`delete from core.report_workflow_type where code = 'test_web_wf'`)
+  }
+
   before(async () => {
     ensureTestJwtKey(import.meta.url)
     adminPool = new Pool({ connectionString: adminUrl })
@@ -91,40 +139,7 @@ describe('ADR-0039 Survey Job Reporting Workflow, Workbench, Admin & Client Port
     let uRes = await adminPool.query<{ id: string }>(`select id from core.org_unit where code = 'SHA' limit 1`)
     shaUnitId = uRes.rows[0]!.id
 
-    let allUsers = [extUserId, mgrId, jrLeadId, countersignerId, reviewerId, otherRelId]
-    {
-      let c = await adminPool.connect()
-      try {
-        await c.query('begin')
-        await c.query("set local session_replication_role = 'replica'")
-        await c.query(`delete from survey.job_report_event where job_report_id in (select id from survey.job_report where job_id in (select id from survey.job where ship_id = $1))`, [shipId])
-        await c.query(`delete from survey.job_review where job_id in (select id from survey.job where ship_id = $1)`, [shipId])
-        await c.query(`delete from fleet.survey_schedule_event where ship_id = $1`, [shipId])
-        await c.query('commit')
-      } finally {
-        c.release()
-      }
-    }
-    await adminPool.query(`delete from survey.finding_line where job_id in (select id from survey.job where ship_id = $1)`, [shipId])
-    await adminPool.query(`delete from survey.certificate_line where job_id in (select id from survey.job where ship_id = $1)`, [shipId])
-    await adminPool.query(`delete from survey.survey_line where job_id in (select id from survey.job where ship_id = $1)`, [shipId])
-    await adminPool.query(`delete from survey.job_report where job_id in (select id from survey.job where ship_id = $1)`, [shipId])
-    await adminPool.query(`delete from survey.attendance_record where job_id in (select id from survey.job where ship_id = $1)`, [shipId])
-    await adminPool.query(`delete from survey.job where ship_id = $1`, [shipId])
-    await adminPool.query(`delete from fleet.survey_audit where ship_id = $1`, [shipId])
-    await adminPool.query(`delete from fleet.survey_cycle where ship_id = $1`, [shipId])
-    await adminPool.query(`delete from fleet.finding_comment where ship_id = $1`, [shipId])
-    await adminPool.query(`delete from fleet.certificate where ship_id = $1`, [shipId])
-    await adminPool.query(`delete from fleet.ship_party where ship_id = $1`, [shipId])
-    await adminPool.query(`delete from fleet.ship where id = $1`, [shipId])
-    await adminPool.query(`delete from iam.session where user_id = any($1::uuid[])`, [allUsers])
-    await adminPool.query(`delete from qual.staff_qualification where user_id = any($1::uuid[]) or granted_by = any($1::uuid[])`, [allUsers])
-    await adminPool.query(`delete from iam.role_assignment where user_id = any($1::uuid[]) or granted_by = any($1::uuid[])`, [allUsers])
-    await adminPool.query(`delete from iam.staff_position where user_id = any($1::uuid[]) or set_by = any($1::uuid[])`, [allUsers])
-    await adminPool.query(`delete from iam.org_membership where user_id = any($1::uuid[])`, [allUsers])
-    await adminPool.query(`delete from iam.app_user where id = any($1::uuid[])`, [allUsers])
-    await adminPool.query(`delete from party.organization where id = $1`, [orgId])
-    await adminPool.query(`delete from core.report_workflow_type where code = 'test_web_wf'`)
+    await cleanupTestData(false)
 
     await adminPool.query(
       `insert into party.organization (id, name, org_type, status, responsible_office_unit_id)
@@ -193,53 +208,7 @@ describe('ADR-0039 Survey Job Reporting Workflow, Workbench, Admin & Client Port
   })
 
   after(async () => {
-    {
-      let c = await adminPool.connect()
-      try {
-        await c.query('begin')
-        await c.query("set local session_replication_role = 'replica'")
-        await c.query(`delete from survey.job_report_event where job_report_id in (select id from survey.job_report where job_id in (select id from survey.job where ship_id = $1))`, [shipId])
-        await c.query(`delete from survey.job_review where job_id in (select id from survey.job where ship_id = $1)`, [shipId])
-        await c.query(`delete from fleet.survey_schedule_event where ship_id = $1`, [shipId])
-        await c.query('commit')
-      } finally {
-        c.release()
-      }
-    }
-    await adminPool.query(`delete from survey.checklist_entry where job_id in (select id from survey.job where ship_id = $1)`, [shipId]).catch(() => {})
-    await adminPool.query(`delete from survey.job_checklist where job_id in (select id from survey.job where ship_id = $1)`, [shipId]).catch(() => {})
-    await adminPool.query(`delete from survey.finding_line where job_id in (select id from survey.job where ship_id = $1)`, [shipId]).catch(() => {})
-    await adminPool.query(`delete from survey.certificate_line where job_id in (select id from survey.job where ship_id = $1)`, [shipId]).catch(() => {})
-    await adminPool.query(`delete from survey.survey_line where job_id in (select id from survey.job where ship_id = $1)`, [shipId]).catch(() => {})
-    await adminPool.query(`delete from survey.job_report where job_id in (select id from survey.job where ship_id = $1)`, [shipId]).catch(() => {})
-    await adminPool.query(`delete from survey.attendance_record where job_id in (select id from survey.job where ship_id = $1)`, [shipId]).catch(() => {})
-    await adminPool.query(`delete from survey.job where ship_id = $1`, [shipId]).catch(() => {})
-    await adminPool.query(`delete from fleet.survey_audit where ship_id = $1`, [shipId]).catch(() => {})
-    await adminPool.query(`delete from fleet.survey_cycle where ship_id = $1`, [shipId]).catch(() => {})
-    await adminPool.query(`delete from fleet.finding_comment where ship_id = $1`, [shipId]).catch(() => {})
-    await adminPool.query(`delete from fleet.certificate where ship_id = $1`, [shipId]).catch(() => {})
-    await adminPool.query(`delete from fleet.ship_party where ship_id = $1`, [shipId]).catch(() => {})
-    await adminPool.query(`delete from fleet.ship where id = $1`, [shipId]).catch(() => {})
-    await adminPool.query(`delete from iam.org_membership where org_id = $1`, [orgId]).catch(() => {})
-    await adminPool.query(`delete from party.organization where id = $1`, [orgId]).catch(() => {})
-    await adminPool.query(`delete from core.checklist_template_version where checklist_template_code = 'TST-DRF-1'`).catch(() => {})
-    await adminPool.query(`delete from core.checklist_template where code = 'TST-DRF-1'`).catch(() => {})
-    await adminPool.query(`delete from core.report_workflow_type where code = 'test_web_wf'`).catch(() => {})
-    await adminPool.query(`delete from qual.staff_qualification where user_id = any($1::uuid[])`, [
-      [jrLeadId, countersignerId, reviewerId, otherRelId],
-    ])
-    await adminPool.query(`delete from iam.role_assignment where user_id = any($1::uuid[])`, [
-      [mgrId, jrLeadId, countersignerId, reviewerId, otherRelId],
-    ])
-    await adminPool.query(`delete from iam.staff_position where user_id = any($1::uuid[])`, [
-      [mgrId, jrLeadId, countersignerId, reviewerId, otherRelId],
-    ])
-    await adminPool.query(`delete from iam.session where user_id = any($1::uuid[])`, [
-      [extUserId, mgrId, jrLeadId, countersignerId, reviewerId, otherRelId],
-    ])
-    await adminPool.query(`delete from iam.app_user where id = any($1::uuid[])`, [
-      [extUserId, mgrId, jrLeadId, countersignerId, reviewerId, otherRelId],
-    ])
+    await cleanupTestData(true)
     await adminPool.end()
   })
 
@@ -577,6 +546,7 @@ describe('ADR-0039 Survey Job Reporting Workflow, Workbench, Admin & Client Port
         cert_code: 'CL',
         validity_type: 'F',
         category: 'IC',
+        endorsement_slot: 'annual:1',
         description: 'Annual Endorsement',
         expiry_date: '2030-12-10',
         issued_onboard_at: '2026-12-10T11:00',

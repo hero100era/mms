@@ -726,6 +726,53 @@ create table fleet.survey_audit (
 create index survey_audit_cycle_ix on fleet.survey_audit (survey_cycle_id);
 create index survey_audit_satisfied_by_ix on fleet.survey_audit (satisfied_by_survey_audit_id);
 
+-- ADR-0041: Append-only certificate endorsement ledger (HSSC Annual/Intermediate/Periodical + IACS PR1C Extension)
+create table fleet.certificate_endorsement (
+  id uuid not null default uuidv7(),
+  certificate_id uuid not null,
+  endorsement_kind text not null,
+  anniversary_index smallint,
+  survey_audit_id uuid,
+  endorsed_date date not null,
+  place_endorsed varchar(100),
+  endorsed_by_user_id uuid,
+  job_id uuid,
+  job_report_id uuid,
+  certificate_line_id uuid,
+  remarks text,
+  created_at timestamptz not null default now(),
+  created_by uuid,
+  updated_at timestamptz not null default now(),
+  updated_by uuid,
+  row_version int not null default 1,
+  constraint certificate_endorsement_pk primary key (id),
+  constraint certificate_endorsement_cert_fk foreign key (certificate_id) references fleet.certificate (id) on delete restrict,
+  constraint certificate_endorsement_sa_fk foreign key (survey_audit_id) references fleet.survey_audit (id) on delete set null,
+  constraint certificate_endorsement_user_fk foreign key (endorsed_by_user_id) references iam.app_user (id) on delete set null,
+  constraint certificate_endorsement_kind_ck check (
+    endorsement_kind in ('annual', 'intermediate', 'periodical', 'bottom', 'extension', 'statement')
+  ),
+  constraint certificate_endorsement_anniv_ck check (
+    anniversary_index is null or anniversary_index between 1 and 4
+  ),
+  constraint certificate_endorsement_interm_window_ck check (
+    endorsement_kind <> 'intermediate'
+    or anniversary_index is null
+    or anniversary_index in (2, 3)
+  )
+);
+create unique index certificate_endorsement_slot_uk
+  on fleet.certificate_endorsement (certificate_id, anniversary_index)
+  where (endorsement_kind in ('annual', 'intermediate', 'periodical') and anniversary_index is not null);
+create unique index certificate_endorsement_intermediate_uk
+  on fleet.certificate_endorsement (certificate_id)
+  where (endorsement_kind = 'intermediate');
+create unique index certificate_endorsement_cert_line_uk
+  on fleet.certificate_endorsement (certificate_line_id)
+  where (certificate_line_id is not null);
+create index certificate_endorsement_cert_ix on fleet.certificate_endorsement (certificate_id);
+create index certificate_endorsement_job_ix on fleet.certificate_endorsement (job_id);
+
 create table fleet.survey_schedule_event (
   id uuid not null default uuidv7(),
   ship_id uuid not null,
@@ -858,6 +905,14 @@ create trigger certificate_audit_capture
   after insert or update or delete on fleet.certificate
   for each row execute function private.audit_capture();
 
+create trigger certificate_endorsement_stamp
+  before insert or update on fleet.certificate_endorsement
+  for each row execute function private.stamp();
+
+create trigger certificate_endorsement_audit_capture
+  after insert or update or delete on fleet.certificate_endorsement
+  for each row execute function private.audit_capture();
+
 create trigger survey_cycle_stamp
   before insert or update on fleet.survey_cycle
   for each row execute function private.stamp();
@@ -897,6 +952,7 @@ create trigger finding_comment_survey_audit_audit_capture
 alter table fleet.ship_class_notation enable row level security;
 alter table fleet.ship_class_notation_event enable row level security;
 alter table fleet.certificate enable row level security;
+alter table fleet.certificate_endorsement enable row level security;
 alter table fleet.survey_cycle enable row level security;
 alter table fleet.survey_schedule_event enable row level security;
 alter table fleet.survey_audit enable row level security;
@@ -939,6 +995,19 @@ create policy certificate_ext_read on fleet.certificate
     (ship_id is not null and private.ext_can_read_ship(fleet.certificate.ship_id))
     or (ship_id is null and org_id = any ((select private.my_org_ids())::uuid[]))
   );
+
+create policy certificate_endorsement_staff_read on fleet.certificate_endorsement
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (true);
+
+create policy certificate_endorsement_ext_read on fleet.certificate_endorsement
+  for select to ext_user
+  using (exists (
+    select 1
+    from fleet.certificate c
+    where c.id = fleet.certificate_endorsement.certificate_id
+  ));
 
 create policy survey_cycle_staff_read on fleet.survey_cycle
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
@@ -1029,6 +1098,10 @@ grant select on fleet.ship_class_notation_event to
   int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 grant select on fleet.certificate to
+  ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
+
+grant select on fleet.certificate_endorsement to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 

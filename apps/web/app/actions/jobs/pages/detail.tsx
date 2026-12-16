@@ -190,6 +190,10 @@ export interface JobDetailPageProps {
   editFindingId?: string | null
   editSurveyLineId?: string | null
   extendSurveyLineId?: string | null
+  editCertificateLineId?: string | null
+  replaceCertificateLineId?: string | null
+  vesselCertificateId?: string | null
+  vesselCertificateAction?: 'EN' | 'S' | 'EX' | 'W' | null
   vesselFindingId?: string | null
   vesselFindingAction?: 'close' | 'postpone' | 'amend' | null
   shipDetail?: ShipRow | null
@@ -285,6 +289,10 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
       editFindingId = null,
       editSurveyLineId = null,
       extendSurveyLineId = null,
+      editCertificateLineId = null,
+      replaceCertificateLineId = null,
+      vesselCertificateId = null,
+      vesselCertificateAction = null,
       vesselFindingId = null,
       vesselFindingAction = null,
       shipDetail = null,
@@ -1967,6 +1975,16 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
               (userId === job.lead_user_id || userId === reportDetail.report.preparedBy || role === 'int_manager')
             }
             certificateTypes={certificateTypes}
+            shipCertificates={shipCertificates}
+            editCertificateLineId={editCertificateLineId}
+            replaceCertificateLineId={replaceCertificateLineId}
+            vesselCertificateId={vesselCertificateId}
+            vesselCertificateAction={vesselCertificateAction}
+            editCertificateHref={(lineId) => `${baseHref}?section=certificates&edit_cert=${lineId}`}
+            replaceCertificateHref={(lineId) => `${baseHref}?section=certificates&replace_cert=${lineId}`}
+            vesselCertificateActionHref={(certId, action) =>
+              `${baseHref}?section=certificates&vessel_cert=${certId}&cert_action=${action}`
+            }
             heading={stream.sectionLabels.certificates}
             returnTo={sectionHref('certificates')}
           />

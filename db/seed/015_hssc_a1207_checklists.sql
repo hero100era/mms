@@ -646,8 +646,10 @@ begin
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
     values (v_ver_id, 'EP-1.3.2', '1.3.2', 'For the life-saving appliances and the other equipment of cargo ships the periodical survey should consist of:', 'A.1207(34) Annex 1 (EP) 1.3.2', 20)
     returning id into v_sec_id;
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'EP-1.3.2.1', 1, 'the provisions of (EA) 1.2.2;', null, 'A.1207(34) Annex 1 (EP) 1.3.2.1', true, 'before_approval', 10);
+    -- ADR-0041: Declarative section include replacing placeholder EP-1.3.2.1 (A.1207(34) Annex 1 (EP) 1.3.2.1)
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_id, 'HSSC-SE-A', 'EA-1.2.2', '{}'::text[], 10)
+    on conflict (section_id, include_template_code, include_section_code) do nothing;
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
     values (v_sec_id, 'EP-1.3.2.2', 2, 'confirming, during the examination of the fixed fire-fighting system for the machinery, cargo, vehicle, special category and ro-ro spaces, that, as appropriate, any foam compounds and the CO2 capacity have been checked and that the distribution pipework has been proved clear (SOLAS 74/00/12/14 regs.II-2/10.4, 10.5, 10.7.1, 10.7.2 and 20.6.1; FSS Code chs.5 to 7) (SOLAS 74/88 regs.II-2/7 and 53);', null, 'A.1207(34) Annex 1 (EP) 1.3.2.2', true, 'before_approval', 20);
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
@@ -665,8 +667,10 @@ begin
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
     values (v_ver_id, 'EP-1.3.3', '1.3.3', 'For the life-saving appliances and the other equipment for the additional requirements for tankers the periodical survey should consist of:', 'A.1207(34) Annex 1 (EP) 1.3.3', 30)
     returning id into v_sec_id;
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'EP-1.3.3.1', 1, 'the provisions of (EA) 1.2.3; and', null, 'A.1207(34) Annex 1 (EP) 1.3.3.1', true, 'before_approval', 10);
+    -- ADR-0041: Declarative section include replacing placeholder EP-1.3.3.1 (A.1207(34) Annex 1 (EP) 1.3.3.1)
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_id, 'HSSC-SE-A', 'EA-1.2.3', '{}'::text[], 10)
+    on conflict (section_id, include_template_code, include_section_code) do nothing;
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
     values (v_sec_id, 'EP-1.3.3.2', 2, 'confirming during the examination of the fixed fire-fighting system for the cargo pump-rooms that, as appropriate, any foam compounds have been checked and that the distribution pipework has been proved clear (SOLAS 74/00 reg.II-2/10.9; FSS Code chs.5 to 7) (SOLAS 74/88 reg.II-2/63) and checking the operation of the remote means for closing the various openings.', null, 'A.1207(34) Annex 1 (EP) 1.3.3.2', true, 'before_approval', 20);
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -694,20 +698,26 @@ begin
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
     values (v_ver_id, 'ER-1.4.1', '1.4.1', 'For the life-saving appliances and the other equipment of cargo ships the examination of current certificates and other records should consist of:', 'A.1207(34) Annex 1 (ER) 1.4.1', 10)
     returning id into v_sec_id;
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'ER-1.4.1.1', 1, 'the provisions of (EA) 1.2.1, except for the validity of the Cargo Ship Safety Equipment Certificate.', null, 'A.1207(34) Annex 1 (ER) 1.4.1.1', true, 'before_approval', 10);
+    -- ADR-0041: Declarative section include replacing placeholder ER-1.4.1.1 (A.1207(34) Annex 1 (ER) 1.4.1.1)
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_id, 'HSSC-SE-A', 'EA-1.2.1', '{}'::text[], 10)
+    on conflict (section_id, include_template_code, include_section_code) do nothing;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
     values (v_ver_id, 'ER-1.4.2', '1.4.2', 'For the life-saving appliances and the other equipment of cargo ships the renewal survey should consist of:', 'A.1207(34) Annex 1 (ER) 1.4.2', 20)
     returning id into v_sec_id;
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'ER-1.4.2.1', 1, 'the provisions of (EP) 1.3.2; and', null, 'A.1207(34) Annex 1 (ER) 1.4.2.1', true, 'before_approval', 10);
+    -- ADR-0041: Declarative section include replacing placeholder ER-1.4.2.1 (A.1207(34) Annex 1 (ER) 1.4.2.1)
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_id, 'HSSC-SE-P', 'EP-1.3.2', '{}'::text[], 10)
+    on conflict (section_id, include_template_code, include_section_code) do nothing;
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
     values (v_sec_id, 'ER-1.4.2.2', 2, 'for ships designed to carry containers on or above the weather deck, as applicable, testing that the mobile water monitors can be securely fixed to the ship structure ensuring safe and effective operation, and testing that the mobile water monitor jets reach the top tier of containers with all required monitors and water jets from fire hoses operated simultaneously (SOLAS 74/00/14 reg.II-2/10.7.3).', null, 'A.1207(34) Annex 1 (ER) 1.4.2.2', true, 'before_approval', 20);
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
     values (v_ver_id, 'ER-1.4.3', '1.4.3', 'For the life-saving appliances and the other equipment of cargo ships, concerning the additional requirements for tankers the renewal survey should consist of:', 'A.1207(34) Annex 1 (ER) 1.4.3', 30)
     returning id into v_sec_id;
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'ER-1.4.3.1', 1, 'the provisions of (EP) 1.3.3; and', null, 'A.1207(34) Annex 1 (ER) 1.4.3.1', true, 'before_approval', 10);
+    -- ADR-0041: Declarative section include replacing placeholder ER-1.4.3.1 (A.1207(34) Annex 1 (ER) 1.4.3.1)
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_id, 'HSSC-SE-P', 'EP-1.3.3', '{}'::text[], 10)
+    on conflict (section_id, include_template_code, include_section_code) do nothing;
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
     values (v_sec_id, 'ER-1.4.3.2', 2, 'examining the deck water seal for the inert gas system internally and checking the condition of the non-return valve (FSS Code ch.15, paragraphs 2.2.3.1 and 2.3.1.6.2) (SOLAS 74/88 reg.II-2/62).', null, 'A.1207(34) Annex 1 (ER) 1.4.3.2', true, 'before_approval', 20);
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -1056,8 +1066,10 @@ begin
     returning id into v_sec_id;
     insert into core.checklist_section_condition (section_id, condition_type, condition_operator, condition_value, condition_group)
     values (v_sec_id, 'vessel_type_iacs', 'in', 'CT', 1);
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'CI-2.1.6.1', 1, 'the provisions of (CI) 2.1.5 except (CI) 2.1.5.2.', null, 'A.1207(34) Annex 1 (CI) 2.1.6.1', true, 'before_approval', 10);
+    -- ADR-0041: Declarative section include replacing placeholder CI-2.1.6.1 (A.1207(34) Annex 1 (CI) 2.1.6.1)
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_id, 'HSSC-SC-I', 'CI-2.1.5', array['CI-2.1.5.2']::text[], 10)
+    on conflict (section_id, include_template_code, include_section_code) do nothing;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
     values (v_ver_id, 'CI-2.1.7', '2.1.7', 'For the hull, machinery and equipment of cargo ships, concerning the additional requirements for the ships using natural gas as fuel other than ships covered by the IGC Code, the survey during construction and after installation should consist of:', 'A.1207(34) Annex 1 (CI) 2.1.7', 70)
     returning id into v_sec_id;
@@ -1323,8 +1335,10 @@ begin
     returning id into v_sec_id;
     insert into core.checklist_section_condition (section_id, condition_type, condition_operator, condition_value, condition_group)
     values (v_sec_id, 'vessel_type_iacs', 'in', 'CT', 1);
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'CA-2.2.4.1', 1, 'the provisions of (CA) 2.2.3 except (CA) 2.2.3.16 and (CA) 2.2.3.18.', null, 'A.1207(34) Annex 1 (CA) 2.2.4.1', true, 'before_approval', 10);
+    -- ADR-0041: Declarative section include replacing placeholder CA-2.2.4.1 (A.1207(34) Annex 1 (CA) 2.2.4.1)
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_id, 'HSSC-SC-A', 'CA-2.2.3', array['CA-2.2.3.16', 'CA-2.2.3.18']::text[], 10)
+    on conflict (section_id, include_template_code, include_section_code) do nothing;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
     values (v_ver_id, 'CA-2.2.5', '2.2.5', 'For the hull, machinery and equipment of cargo ships concerning the additional requirements for using natural gas as fuel other than ships covered by the IGC Code, the annual survey should consist of:', 'A.1207(34) Annex 1 (CA) 2.2.5', 50)
     returning id into v_sec_id;
@@ -1393,8 +1407,10 @@ begin
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
     values (v_ver_id, 'CIn-2.3.2', '2.3.2', 'For the hull,26 machinery and equipment of cargo ships the intermediate survey should consist of:', 'A.1207(34) Annex 1 (CIn) 2.3.2', 20)
     returning id into v_sec_id;
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'CIn-2.3.2.1', 1, 'the provisions of (CA) 2.2.2;', null, 'A.1207(34) Annex 1 (CIn) 2.3.2.1', true, 'before_approval', 10);
+    -- ADR-0041: Declarative section include replacing placeholder CIn-2.3.2.1 (A.1207(34) Annex 1 (CIn) 2.3.2.1)
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_id, 'HSSC-SC-A', 'CA-2.2.2', '{}'::text[], 10)
+    on conflict (section_id, include_template_code, include_section_code) do nothing;
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
     values (v_sec_id, 'CIn-2.3.2.2', 2, 'for ships over 5 years of age, an internal examination of representative spaces used for water ballast;', null, 'A.1207(34) Annex 1 (CIn) 2.3.2.2', true, 'before_approval', 20);
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
@@ -1406,8 +1422,10 @@ begin
     returning id into v_sec_id;
     insert into core.checklist_section_condition (section_id, condition_type, condition_operator, condition_value, condition_group)
     values (v_sec_id, 'vessel_type_iacs', 'in', 'OT', 1);
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'CIn-2.3.3.1', 1, 'the provisions of (CA) 2.2.3;', null, 'A.1207(34) Annex 1 (CIn) 2.3.3.1', true, 'before_approval', 10);
+    -- ADR-0041: Declarative section include replacing placeholder CIn-2.3.3.1 (A.1207(34) Annex 1 (CIn) 2.3.3.1)
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_id, 'HSSC-SC-A', 'CA-2.2.3', '{}'::text[], 10)
+    on conflict (section_id, include_template_code, include_section_code) do nothing;
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
     values (v_sec_id, 'CIn-2.3.3.2', 2, 'should there be any doubt as to its condition when examining the various piping systems, the piping may be required to be pressure tested, gauged or both; particular attention is to be paid to repairs such as welded doublers; and', null, 'A.1207(34) Annex 1 (CIn) 2.3.3.2', true, 'before_approval', 20);
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
@@ -1417,13 +1435,17 @@ begin
     returning id into v_sec_id;
     insert into core.checklist_section_condition (section_id, condition_type, condition_operator, condition_value, condition_group)
     values (v_sec_id, 'vessel_type_iacs', 'in', 'CT', 1);
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'CIn-2.3.4.1', 1, 'the provisions of (CA) 2.2.3 except (CA) 2.2.3.16 and (CA) 2.2.3.18.', null, 'A.1207(34) Annex 1 (CIn) 2.3.4.1', true, 'before_approval', 10);
+    -- ADR-0041: Declarative section include replacing placeholder CIn-2.3.4.1 (A.1207(34) Annex 1 (CIn) 2.3.4.1)
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_id, 'HSSC-SC-A', 'CA-2.2.3', array['CA-2.2.3.16', 'CA-2.2.3.18']::text[], 10)
+    on conflict (section_id, include_template_code, include_section_code) do nothing;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
     values (v_ver_id, 'CIn-2.3.5', '2.3.5', 'For the hull, machinery and equipment of cargo ships concerning the additional requirements for using natural gas as fuel other than ships covered by the IGC Code, the intermediate survey should consist of:', 'A.1207(34) Annex 1 (CIn) 2.3.5', 50)
     returning id into v_sec_id;
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'CIn-2.3.5.1', 1, 'the provisions of (CA) 2.2.5; and', null, 'A.1207(34) Annex 1 (CIn) 2.3.5.1', true, 'before_approval', 10);
+    -- ADR-0041: Declarative section include replacing placeholder CIn-2.3.5.1 (A.1207(34) Annex 1 (CIn) 2.3.5.1)
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_id, 'HSSC-SC-A', 'CA-2.2.5', '{}'::text[], 10)
+    on conflict (section_id, include_template_code, include_section_code) do nothing;
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
     values (v_sec_id, 'CIn-2.3.5.2', 2, 'testing gas detectors, temperature sensors, pressure sensors, level indicators, and other arrangement of control, monitoring and safety of fuel supply systems including proper response of the fuel safety system upon fault conditions (IGF Code ch.15).', null, 'A.1207(34) Annex 1 (CIn) 2.3.5.2', true, 'before_approval', 20);
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -1446,13 +1468,17 @@ begin
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
     values (v_ver_id, 'CR-2.4.1', '2.4.1', 'For the hull, machinery and equipment of cargo ships the examination of current certificates and other records should consist of:', 'A.1207(34) Annex 1 (CR) 2.4.1', 10)
     returning id into v_sec_id;
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'CR-2.4.1.1', 1, 'the provisions of (CA) 2.2.1, except for the validity of the Cargo Ship Safety Construction Certificate.', null, 'A.1207(34) Annex 1 (CR) 2.4.1.1', true, 'before_approval', 10);
+    -- ADR-0041: Declarative section include replacing placeholder CR-2.4.1.1 (A.1207(34) Annex 1 (CR) 2.4.1.1)
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_id, 'HSSC-SC-A', 'CA-2.2.1', '{}'::text[], 10)
+    on conflict (section_id, include_template_code, include_section_code) do nothing;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
     values (v_ver_id, 'CR-2.4.2', '2.4.2', 'For the hull,28 machinery and equipment of cargo ships the renewal survey should consist of:', 'A.1207(34) Annex 1 (CR) 2.4.2', 20)
     returning id into v_sec_id;
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'CR-2.4.2.1', 1, 'the provisions of (CIn) 2.3.2;', null, 'A.1207(34) Annex 1 (CR) 2.4.2.1', true, 'before_approval', 10);
+    -- ADR-0041: Declarative section include replacing placeholder CR-2.4.2.1 (A.1207(34) Annex 1 (CR) 2.4.2.1)
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_id, 'HSSC-SC-IN', 'CIn-2.3.2', '{}'::text[], 10)
+    on conflict (section_id, include_template_code, include_section_code) do nothing;
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
     values (v_sec_id, 'CR-2.4.2.2', 2, 'examination of sea valves and their connections to the hull (SOLAS 74/05/17 reg. II-1/15.8.3); and', null, 'A.1207(34) Annex 1 (CR) 2.4.2.2', true, 'before_approval', 20);
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
@@ -1469,8 +1495,10 @@ begin
     returning id into v_sec_id;
     insert into core.checklist_section_condition (section_id, condition_type, condition_operator, condition_value, condition_group)
     values (v_sec_id, 'vessel_type_iacs', 'in', 'CT', 1);
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'CR-2.4.4.1', 1, 'the provisions of (CA) 2.2.3 except (CA) 2.2.3.16 and (CA) 2.2.3.18.', null, 'A.1207(34) Annex 1 (CR) 2.4.4.1', true, 'before_approval', 10);
+    -- ADR-0041: Declarative section include replacing placeholder CR-2.4.4.1 (A.1207(34) Annex 1 (CR) 2.4.4.1)
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_id, 'HSSC-SC-A', 'CA-2.2.3', array['CA-2.2.3.16', 'CA-2.2.3.18']::text[], 10)
+    on conflict (section_id, include_template_code, include_section_code) do nothing;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
     values (v_ver_id, 'CR-2.4.5', '2.4.5', 'For the hull, machinery and equipment of cargo ships, concerning the additional requirements for bulk carriers the renewal survey should consist of the provisions of (CI) 2.1.4.69 and 2.1.4.71.', 'A.1207(34) Annex 1 (CR) 2.4.5', 50)
     returning id into v_sec_id;
@@ -1481,8 +1509,10 @@ begin
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
     values (v_ver_id, 'CR-2.4.6', '2.4.6', 'For the hull, machinery and equipment of cargo ships concerning the additional requirements for ships using natural gas as fuel other than ships covered by the IGC Code, the renewal survey should consist of:', 'A.1207(34) Annex 1 (CR) 2.4.6', 60)
     returning id into v_sec_id;
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'CR-2.4.6.1', 1, 'the provisions of (CIn) 2.3.5;', null, 'A.1207(34) Annex 1 (CR) 2.4.6.1', true, 'before_approval', 10);
+    -- ADR-0041: Declarative section include replacing placeholder CR-2.4.6.1 (A.1207(34) Annex 1 (CR) 2.4.6.1)
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_id, 'HSSC-SC-IN', 'CIn-2.3.5', '{}'::text[], 10)
+    on conflict (section_id, include_template_code, include_section_code) do nothing;
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
     values (v_sec_id, 'CR-2.4.6.2', 2, 'examining the storage tanks and all associated piping for fuel storage, fuel bunkering and fuel supply such as venting, compressing, refrigerating, liquefying, heating, storing, burning or otherwise handling the fuel and liquid nitrogen installations, and requiring removal of insulation from the piping and opening for examination and hydrostatic test of suspected pipeline as necessary, and leak test of complete piping after reassembly (IGF Code chs.5, 6, 7, 8, 9 and 10);', null, 'A.1207(34) Annex 1 (CR) 2.4.6.2', true, 'before_approval', 20);
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
@@ -1800,8 +1830,10 @@ begin
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
     values (v_ver_id, 'RR-4.3.1', '4.3.1', 'For the radio installations, including those used in life-saving appliances, of cargo ships the examination of current certificates and other records should consist of:', 'A.1207(34) Annex 1 (RR) 4.3.1', 10)
     returning id into v_sec_id;
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'RR-4.3.1.1', 1, 'the provisions of (RP) 4.2.1, except for the validity of the Cargo Ship Safety Radio Certificate.', null, 'A.1207(34) Annex 1 (RR) 4.3.1.1', true, 'before_approval', 10);
+    -- ADR-0041: Declarative section include replacing placeholder RR-4.3.1.1 (A.1207(34) Annex 1 (RR) 4.3.1.1)
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_id, 'HSSC-SR-P', 'RP-4.2.1', '{}'::text[], 10)
+    on conflict (section_id, include_template_code, include_section_code) do nothing;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
     values (v_ver_id, 'RR-4.3.2', '4.3.2', 'For the radio installations, including those used in radio life-saving appliances, of cargo ships the renewal survey should consist of:', 'A.1207(34) Annex 1 (RR) 4.3.2', 20)
     returning id into v_sec_id;
@@ -3152,13 +3184,17 @@ begin
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
     values (v_ver_id, 'LR-1.3.1', '1.3.1', 'For the load line the examination of current certificates and other records should consist of:', 'A.1207(34) Annex 2 (LR) 1.3.1', 10)
     returning id into v_sec_id;
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'LR-1.3.1.1', 1, 'the provisions of (LA) 1.2.1, except for the validity of the International Load Line Certificate or International Load Line Exemption Certificate.', null, 'A.1207(34) Annex 2 (LR) 1.3.1.1', true, 'before_approval', 10);
+    -- ADR-0041: Declarative section include replacing placeholder LR-1.3.1.1 (A.1207(34) Annex 2 (LR) 1.3.1.1)
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_id, 'HSSC-LL-A', 'LA-1.2.1', '{}'::text[], 10)
+    on conflict (section_id, include_template_code, include_section_code) do nothing;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
     values (v_ver_id, 'LR-1.3.2', '1.3.2', 'For the load line the renewal survey should consist of:', 'A.1207(34) Annex 2 (LR) 1.3.2', 20)
     returning id into v_sec_id;
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'LR-1.3.2.1', 1, 'the provisions of (LA) 1.2.2;', null, 'A.1207(34) Annex 2 (LR) 1.3.2.1', true, 'before_approval', 10);
+    -- ADR-0041: Declarative section include replacing placeholder LR-1.3.2.1 (A.1207(34) Annex 2 (LR) 1.3.2.1)
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_id, 'HSSC-LL-A', 'LA-1.2.2', '{}'::text[], 10)
+    on conflict (section_id, include_template_code, include_section_code) do nothing;
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
     values (v_sec_id, 'LR-1.3.2.2', 2, 'examining the hull to ensure that its strength is sufficient for the draught corresponding to the freeboard assigned (LLC 66/88 reg.1).', null, 'A.1207(34) Annex 2 (LR) 1.3.2.2', true, 'before_approval', 20);
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -3511,8 +3547,10 @@ begin
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
     values (v_ver_id, 'OIn-1.3.3', '1.3.3', 'For oil pollution prevention the intermediate survey should consist of:', 'A.1207(34) Annex 3 (OIn) 1.3.3', 30)
     returning id into v_sec_id;
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'OIn-1.3.3.1', 1, 'the provisions of (OA) 1.2.3;', null, 'A.1207(34) Annex 3 (OIn) 1.3.3.1', true, 'before_approval', 10);
+    -- ADR-0041: Declarative section include replacing placeholder OIn-1.3.3.1 (A.1207(34) Annex 3 (OIn) 1.3.3.1)
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_id, 'HSSC-OP-A', 'OA-1.2.3', '{}'::text[], 10)
+    on conflict (section_id, include_template_code, include_section_code) do nothing;
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
     values (v_sec_id, 'OIn-1.3.3.2', 2, 'examining the oily-water separating equipment or oil filtering equipment or process unit, where fitted, including associated pumps, piping and fittings for wear and corrosion (MARPOL 90/04/15 Annex I regs.14 and 15); and', null, 'A.1207(34) Annex 3 (OIn) 1.3.3.2', true, 'before_approval', 20);
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
@@ -3522,8 +3560,10 @@ begin
     returning id into v_sec_id;
     insert into core.checklist_section_condition (section_id, condition_type, condition_operator, condition_value, condition_group)
     values (v_sec_id, 'vessel_type_iacs', 'in', 'OT', 1);
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'OIn-1.3.4.1', 1, 'the provisions of (OA) 1.2.4;', null, 'A.1207(34) Annex 3 (OIn) 1.3.4.1', true, 'before_approval', 10);
+    -- ADR-0041: Declarative section include replacing placeholder OIn-1.3.4.1 (A.1207(34) Annex 3 (OIn) 1.3.4.1)
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_id, 'HSSC-OP-A', 'OA-1.2.4', '{}'::text[], 10)
+    on conflict (section_id, include_template_code, include_section_code) do nothing;
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
     values (v_sec_id, 'OIn-1.3.4.2', 2, 'examining the oil discharge monitoring and control system and the oil content meter for obvious defects, deterioration or damage, and checking the record of calibration of the meter when done in accordance with the manufacturer''s operational and instruction manual (MARPOL 90/04 Annex I reg.31);', null, 'A.1207(34) Annex 3 (OIn) 1.3.4.2', true, 'before_approval', 20);
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
@@ -3558,22 +3598,28 @@ begin
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
     values (v_ver_id, 'OR-1.4.1', '1.4.1', 'For oil pollution prevention the examination of current certificates and other records should consist of:', 'A.1207(34) Annex 3 (OR) 1.4.1', 10)
     returning id into v_sec_id;
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'OR-1.4.1.1', 1, 'the provisions of (OA) 1.2.1, except for the validity of the International Oil Pollution Prevention Certificate; and', null, 'A.1207(34) Annex 3 (OR) 1.4.1.1', true, 'before_approval', 10);
+    -- ADR-0041: Declarative section include replacing placeholder OR-1.4.1.1 (A.1207(34) Annex 3 (OR) 1.4.1.1)
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_id, 'HSSC-OP-A', 'OA-1.2.1', '{}'::text[], 10)
+    on conflict (section_id, include_template_code, include_section_code) do nothing;
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
     values (v_sec_id, 'OR-1.4.1.2', 2, 'verifying that, if applicable, the 15 ppm bilge alarm has been calibrated by the manufacturer or a person authorized by the manufacturer and that a valid calibration certificate is available on board (MARPOL 90/04/15 Annex I reg.14).52', null, 'A.1207(34) Annex 3 (OR) 1.4.1.2', true, 'before_approval', 20);
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
     values (v_ver_id, 'OR-1.4.2', '1.4.2', 'For oil pollution prevention the examination of current certificates and other records for tankers should additionally consist of:', 'A.1207(34) Annex 3 (OR) 1.4.2', 20)
     returning id into v_sec_id;
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'OR-1.4.2.1', 1, 'the provisions of (OA) 1.2.2; and', null, 'A.1207(34) Annex 3 (OR) 1.4.2.1', true, 'before_approval', 10);
+    -- ADR-0041: Declarative section include replacing placeholder OR-1.4.2.1 (A.1207(34) Annex 3 (OR) 1.4.2.1)
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_id, 'HSSC-OP-A', 'OA-1.2.2', '{}'::text[], 10)
+    on conflict (section_id, include_template_code, include_section_code) do nothing;
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
     values (v_sec_id, 'OR-1.4.2.2', 2, 'verifying that, if applicable, the oil discharge monitoring equipment has been calibrated and that a valid calibration certificate is available on board (MARPOL 90/04 Annex I reg.31).53', null, 'A.1207(34) Annex 3 (OR) 1.4.2.2', true, 'before_approval', 20);
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
     values (v_ver_id, 'OR-1.4.3', '1.4.3', 'For oil pollution prevention the renewal survey should consist of:', 'A.1207(34) Annex 3 (OR) 1.4.3', 30)
     returning id into v_sec_id;
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'OR-1.4.3.1', 1, 'the provisions of (OIn) 1.3.3;', null, 'A.1207(34) Annex 3 (OR) 1.4.3.1', true, 'before_approval', 10);
+    -- ADR-0041: Declarative section include replacing placeholder OR-1.4.3.1 (A.1207(34) Annex 3 (OR) 1.4.3.1)
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_id, 'HSSC-OP-IN', 'OIn-1.3.3', '{}'::text[], 10)
+    on conflict (section_id, include_template_code, include_section_code) do nothing;
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
     values (v_sec_id, 'OR-1.4.3.2', 2, 'confirming, if necessary by simulated test or equivalent, the satisfactory operation of the oily-water separating equipment or oil filtering equipment (MARPOL 90/04/15 Annex I reg.14);', null, 'A.1207(34) Annex 3 (OR) 1.4.3.2', true, 'before_approval', 20);
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
@@ -3587,8 +3633,10 @@ begin
     returning id into v_sec_id;
     insert into core.checklist_section_condition (section_id, condition_type, condition_operator, condition_value, condition_group)
     values (v_sec_id, 'vessel_type_iacs', 'in', 'OT', 1);
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'OR-1.4.4.1', 1, 'the provisions of (OIn) 1.3.4;', null, 'A.1207(34) Annex 3 (OR) 1.4.4.1', true, 'before_approval', 10);
+    -- ADR-0041: Declarative section include replacing placeholder OR-1.4.4.1 (A.1207(34) Annex 3 (OR) 1.4.4.1)
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_id, 'HSSC-OP-IN', 'OIn-1.3.4', '{}'::text[], 10)
+    on conflict (section_id, include_template_code, include_section_code) do nothing;
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
     values (v_sec_id, 'OR-1.4.4.2', 2, 'confirming that the arrangements of slop tanks or cargo tanks designated as slop tanks and associated piping systems are satisfactory (MARPOL 90/04/15 Annex I regs.29 and 34);', null, 'A.1207(34) Annex 3 (OR) 1.4.4.2', true, 'before_approval', 20);
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
@@ -3771,8 +3819,10 @@ begin
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
     values (v_ver_id, 'NIn-2.3.2', '2.3.2', 'For the carriage of noxious liquid substances in bulk the intermediate survey should consist of:', 'A.1207(34) Annex 3 (NIn) 2.3.2', 20)
     returning id into v_sec_id;
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'NIn-2.3.2.1', 1, 'the provisions of (NA) 2.2.2;', null, 'A.1207(34) Annex 3 (NIn) 2.3.2.1', true, 'before_approval', 10);
+    -- ADR-0041: Declarative section include replacing placeholder NIn-2.3.2.1 (A.1207(34) Annex 3 (NIn) 2.3.2.1)
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_id, 'HSSC-NL-A', 'NA-2.2.2', '{}'::text[], 10)
+    on conflict (section_id, include_template_code, include_section_code) do nothing;
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
     values (v_sec_id, 'NIn-2.3.2.2', 2, 'verifying from the Cargo Record Book or as an electronic record book that the pumping and stripping arrangements have been emptying the tanks efficiently and are all in working order (MARPOL 90/04 Annex II regs.12 and 15);', null, 'A.1207(34) Annex 3 (NIn) 2.3.2.2', true, 'before_approval', 20);
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
@@ -3799,13 +3849,17 @@ begin
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
     values (v_ver_id, 'NR-2.4.1', '2.4.1', 'For the carriage of noxious liquid substances in bulk the examination of current certificates and other records should consist of:', 'A.1207(34) Annex 3 (NR) 2.4.1', 10)
     returning id into v_sec_id;
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'NR-2.4.1.1', 1, 'the provisions of (NA) 2.2.1, except for the validity of the International Certificate for the Carriage of Noxious Liquid Substances in Bulk.', null, 'A.1207(34) Annex 3 (NR) 2.4.1.1', true, 'before_approval', 10);
+    -- ADR-0041: Declarative section include replacing placeholder NR-2.4.1.1 (A.1207(34) Annex 3 (NR) 2.4.1.1)
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_id, 'HSSC-NL-A', 'NA-2.2.1', '{}'::text[], 10)
+    on conflict (section_id, include_template_code, include_section_code) do nothing;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
     values (v_ver_id, 'NR-2.4.2', '2.4.2', 'For the carriage of noxious liquid substances in bulk the renewal survey should consist of:', 'A.1207(34) Annex 3 (NR) 2.4.2', 20)
     returning id into v_sec_id;
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'NR-2.4.2.1', 1, 'the provisions of (Nin) 2.3.2;', null, 'A.1207(34) Annex 3 (NR) 2.4.2.1', true, 'before_approval', 10);
+    -- ADR-0041: Declarative section include replacing placeholder NR-2.4.2.1 (A.1207(34) Annex 3 (NR) 2.4.2.1)
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_id, 'HSSC-NL-IN', 'NIn-2.3.2', '{}'::text[], 10)
+    on conflict (section_id, include_template_code, include_section_code) do nothing;
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
     values (v_sec_id, 'NR-2.4.2.2', 2, 'confirming that the pumping and stripping systems are satisfactory and that portable pipes or bends in sufficient number, if required, are on board (MARPOL 73/78/90/04 Annex II reg.12);', null, 'A.1207(34) Annex 3 (NR) 2.4.2.2', true, 'before_approval', 20);
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
@@ -4175,13 +4229,17 @@ begin
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
     values (v_ver_id, 'AR-4.4.1', '4.4.1', 'For air pollution prevention the examination of current certificates and other records should consist of:', 'A.1207(34) Annex 3 (AR) 4.4.1', 10)
     returning id into v_sec_id;
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'AR-4.4.1.1', 1, 'the provisions of (AA) 4.2.1 except the validity of the International Air Pollution Prevention Certificate.', null, 'A.1207(34) Annex 3 (AR) 4.4.1.1', true, 'before_approval', 10);
+    -- ADR-0041: Declarative section include replacing placeholder AR-4.4.1.1 (A.1207(34) Annex 3 (AR) 4.4.1.1)
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_id, 'HSSC-AP-A', 'AA-4.2.1', '{}'::text[], 10)
+    on conflict (section_id, include_template_code, include_section_code) do nothing;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
     values (v_ver_id, 'AR-4.4.2', '4.4.2', 'For air pollution prevention the renewal survey should consist of:', 'A.1207(34) Annex 3 (AR) 4.4.2', 20)
     returning id into v_sec_id;
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'AR-4.4.2.1', 1, 'the provisions of (AA) 4.2.2;', null, 'A.1207(34) Annex 3 (AR) 4.4.2.1', true, 'before_approval', 10);
+    -- ADR-0041: Declarative section include replacing placeholder AR-4.4.2.1 (A.1207(34) Annex 3 (AR) 4.4.2.1)
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_id, 'HSSC-AP-A', 'AA-4.2.2', '{}'::text[], 10)
+    on conflict (section_id, include_template_code, include_section_code) do nothing;
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
     values (v_sec_id, 'AR-4.4.2.2', 2, 'for each incinerator the renewal survey should consist of:', null, 'A.1207(34) Annex 3 (AR) 4.4.2.2', true, 'before_approval', 20);
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
@@ -4341,8 +4399,10 @@ begin
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
     values (v_ver_id, 'BIn-1.3.2', '1.3.2', 'For the control and management of ships'' ballast water and sediments the intermediate survey should consist of:', 'A.1207(34) Annex 4 (BIn) 1.3.2', 20)
     returning id into v_sec_id;
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'BIn-1.3.2.1', 1, 'the provisions of (BA) 1.2.2; and', null, 'A.1207(34) Annex 4 (BIn) 1.3.2.1', true, 'before_approval', 10);
+    -- ADR-0041: Declarative section include replacing placeholder BIn-1.3.2.1 (A.1207(34) Annex 4 (BIn) 1.3.2.1)
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_id, 'HSSC-BW-A', 'BA-1.2.2', '{}'::text[], 10)
+    on conflict (section_id, include_template_code, include_section_code) do nothing;
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
     values (v_sec_id, 'BIn-1.3.2.2', 2, 'examining the BWMS for obvious defects, deterioration or damage including examining associated pumps, piping and fittings for wear and corrosion (BWM Convention 04/18, regulations D-3 and D-4/Note: this survey requirement is relevant only when the performance standard according to regulation D-2 is applicable).', null, 'A.1207(34) Annex 4 (BIn) 1.3.2.2', true, 'before_approval', 20);
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -4365,13 +4425,17 @@ begin
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
     values (v_ver_id, 'BR-1.4.1', '1.4.1', 'For the control and management of ships'' ballast water and sediments the examination of current certificates and other records should consist of:', 'A.1207(34) Annex 4 (BR) 1.4.1', 10)
     returning id into v_sec_id;
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'BR-1.4.1.1', 1, 'the provisions of (BA) 1.2.1, except for the validity of the International Ballast Water Management Certificate.', null, 'A.1207(34) Annex 4 (BR) 1.4.1.1', true, 'before_approval', 10);
+    -- ADR-0041: Declarative section include replacing placeholder BR-1.4.1.1 (A.1207(34) Annex 4 (BR) 1.4.1.1)
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_id, 'HSSC-BW-A', 'BA-1.2.1', '{}'::text[], 10)
+    on conflict (section_id, include_template_code, include_section_code) do nothing;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
     values (v_ver_id, 'BR-1.4.2', '1.4.2', 'For the control and management of ships'' ballast water and sediments the renewal survey should consist of:', 'A.1207(34) Annex 4 (BR) 1.4.2', 20)
     returning id into v_sec_id;
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'BR-1.4.2.1', 1, 'the provisions of (BIn) 1.3.2; and', null, 'A.1207(34) Annex 4 (BR) 1.4.2.1', true, 'before_approval', 10);
+    -- ADR-0041: Declarative section include replacing placeholder BR-1.4.2.1 (A.1207(34) Annex 4 (BR) 1.4.2.1)
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_id, 'HSSC-BW-IN', 'BIn-1.3.2', '{}'::text[], 10)
+    on conflict (section_id, include_template_code, include_section_code) do nothing;
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
     values (v_sec_id, 'BR-1.4.2.2', 2, 'if applicable, confirming, if necessary by simulated test or equivalent, the satisfactory operation of the prototype ballast water treatment technology (BWM Convention 04, regulation. D-4).', null, 'A.1207(34) Annex 4 (BR) 1.4.2.2', true, 'before_approval', 20);
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -4424,8 +4488,10 @@ begin
     values (v_sec_id, 'DI-1.1.1.5', 5, 'examining the plans for the cargo transfer (IBC Code 83/90/00 ch.5);', null, 'A.1207(34) Annex 5 (DI) 1.1.1.5', true, 'before_approval', 50);
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
     values (v_sec_id, 'DI-1.1.1.6', 6, 'examining the plans for the mechanical ventilation in the cargo area (IBC Code 83/90/00 ch.12);', null, 'A.1207(34) Annex 5 (DI) 1.1.1.6', true, 'before_approval', 60);
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'DI-1.1.1.7', 7, 'the provisions of (NI) 2.1.1 in Annex 3;', null, 'A.1207(34) Annex 5 (DI) 1.1.1.7', true, 'before_approval', 70);
+    -- ADR-0041: Declarative section include replacing placeholder DI-1.1.1.7 (A.1207(34) Annex 5 (DI) 1.1.1.7)
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_id, 'HSSC-NL-I', 'NI-2.1.1', '{}'::text[], 70)
+    on conflict (section_id, include_template_code, include_section_code) do nothing;
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
     values (v_sec_id, 'DI-1.1.1.8', 8, 'examining, where applicable, the stability instrument (IBC Code 83/90/00/14 ch.2); and', null, 'A.1207(34) Annex 5 (DI) 1.1.1.8', true, 'before_approval', 80);
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
@@ -4515,8 +4581,10 @@ begin
     values (v_sec_id, 'DI-1.1.2.28.7', 40, 'the stowage for cargo samples is satisfactory;', null, 'A.1207(34) Annex 5 (DI) 1.1.2.28.7', true, 'before_approval', 400);
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
     values (v_sec_id, 'DI-1.1.2.29', 41, 'examining the stowage for cargo samples is satisfactory (IBC Code 83/90/00 ch.16);', null, 'A.1207(34) Annex 5 (DI) 1.1.2.29', true, 'before_approval', 410);
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'DI-1.1.2.30', 42, 'the provisions of (NI) 2.1.2 in annex 3; and', null, 'A.1207(34) Annex 5 (DI) 1.1.2.30', true, 'before_approval', 420);
+    -- ADR-0041: Declarative section include replacing placeholder DI-1.1.2.30 (A.1207(34) Annex 5 (DI) 1.1.2.30)
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_id, 'HSSC-NL-I', 'NI-2.1.2', '{}'::text[], 420)
+    on conflict (section_id, include_template_code, include_section_code) do nothing;
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
     values (v_sec_id, 'DI-1.1.2.31', 43, 'confirming that sampling points or detector heads are located in suitable positions in order that potentially dangerous leakages are readily detected (IBC Code 07 ch.11.1.4, BCH Code ch.III, E 3.13).', null, 'A.1207(34) Annex 5 (DI) 1.1.2.31', true, 'before_approval', 430);
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -4534,8 +4602,10 @@ begin
     values (v_sec_id, 'DI-1.1.3.5', 5, 'confirming that information relating to the chemical and physical properties of the products to be carried has been provided and that provision has been made for the measures to be taken in an accident (IBC Code 83/90/00/19 ch.16);', null, 'A.1207(34) Annex 5 (DI) 1.1.3.5', true, 'before_approval', 50);
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
     values (v_sec_id, 'DI-1.1.3.6', 6, 'confirming that a manual covering procedures for cargo transfer, tank cleaning, gas freeing, ballasting, etc. has been provided (IBC Code 83/90/00/19 ch.16);', null, 'A.1207(34) Annex 5 (DI) 1.1.3.6', true, 'before_approval', 60);
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'DI-1.1.3.7', 7, 'the provisions of (NI) 2.1.3 in annex 3;', null, 'A.1207(34) Annex 5 (DI) 1.1.3.7', true, 'before_approval', 70);
+    -- ADR-0041: Declarative section include replacing placeholder DI-1.1.3.7 (A.1207(34) Annex 5 (DI) 1.1.3.7)
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_id, 'HSSC-NL-I', 'NI-2.1.3', '{}'::text[], 70)
+    on conflict (section_id, include_template_code, include_section_code) do nothing;
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
     values (v_sec_id, 'DI-1.1.3.8', 8, 'confirming that compatibility information as to material of construction, protective linings and coating is provided on board (IBC Code 83/04 ch.6);', null, 'A.1207(34) Annex 5 (DI) 1.1.3.8', true, 'before_approval', 80);
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
@@ -4647,8 +4717,10 @@ begin
     values (v_sec_id, 'DA-1.2.2.20.7', 27, 'the arrangements for the stowage of cargo samples are satisfactory;', null, 'A.1207(34) Annex 5 (DA) 1.2.2.20.7', true, 'before_approval', 270);
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
     values (v_sec_id, 'DA-1.2.2.21', 28, 'examining the stowage for cargo samples is satisfactory (IBC Code 83/90/00 ch.16);', null, 'A.1207(34) Annex 5 (DA) 1.2.2.21', true, 'before_approval', 280);
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'DA-1.2.2.22', 29, 'the provisions of (NA) 2.2.2 in annex 3; and', null, 'A.1207(34) Annex 5 (DA) 1.2.2.22', true, 'before_approval', 290);
+    -- ADR-0041: Declarative section include replacing placeholder DA-1.2.2.22 (A.1207(34) Annex 5 (DA) 1.2.2.22)
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_id, 'HSSC-NL-A', 'NA-2.2.2', '{}'::text[], 290)
+    on conflict (section_id, include_template_code, include_section_code) do nothing;
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
     values (v_sec_id, 'DA-1.2.2.23', 30, 'confirming that sampling points or detector heads are located in suitable positions in order that potentially dangerous leakages are readily detected (IBC Code 07 ch.11.1.4) (BCH Code ch.IIIE 3.13).', null, 'A.1207(34) Annex 5 (DA) 1.2.2.23', true, 'before_approval', 300);
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
@@ -4676,8 +4748,10 @@ begin
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
     values (v_ver_id, 'DIn-1.3.2', '1.3.2', 'For compliance with the International Code for the Construction and Equipment of Ships Carrying Dangerous Chemicals in Bulk and the Code for the Construction and Equipment of Ships Carrying Dangerous Chemicals in Bulk the intermediate survey of the structure, equipment, fittings, arrangements and materials should consist of:', 'A.1207(34) Annex 5 (DIn) 1.3.2', 20)
     returning id into v_sec_id;
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'DIn-1.3.2.1', 1, 'the provisions of (DA) 1.2.2;', null, 'A.1207(34) Annex 5 (DIn) 1.3.2.1', true, 'before_approval', 10);
+    -- ADR-0041: Declarative section include replacing placeholder DIn-1.3.2.1 (A.1207(34) Annex 5 (DIn) 1.3.2.1)
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_id, 'HSSC-IB-A', 'DA-1.2.2', '{}'::text[], 10)
+    on conflict (section_id, include_template_code, include_section_code) do nothing;
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
     values (v_sec_id, 'DIn-1.3.2.2', 2, 'examining vent line drainage arrangements (IBC Code 83/90/00 ch.8) (BCH Code 85/90/00 ch.IIE);', null, 'A.1207(34) Annex 5 (DIn) 1.3.2.2', true, 'before_approval', 20);
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
@@ -4686,8 +4760,10 @@ begin
     values (v_sec_id, 'DIn-1.3.2.4', 4, 'generally examining the electrical equipment and cables in dangerous zones such as cargo pump-rooms and areas adjacent to cargo tanks to check for defective equipment, fixtures and wiring; the insulation resistance of the circuits should be tested and in cases where a proper record of testing is maintained, consideration should be given to accepting recent readings (IBC Code 83/90/00 ch.10) (BCH Code 85/90/00 ch.IIIB);', null, 'A.1207(34) Annex 5 (DIn) 1.3.2.4', true, 'before_approval', 40);
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
     values (v_sec_id, 'DIn-1.3.2.5', 5, 'confirming that spares are provided for cargo area mechanical ventilation fans (IBC Code 83/90/00 ch.12) (BCH Code 85/90/00 ch.IIIA); and', null, 'A.1207(34) Annex 5 (DIn) 1.3.2.5', true, 'before_approval', 50);
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'DIn-1.3.2.6', 6, 'the provisions of (NIn) 2.3.2 in annex 3.', null, 'A.1207(34) Annex 5 (DIn) 1.3.2.6', true, 'before_approval', 60);
+    -- ADR-0041: Declarative section include replacing placeholder DIn-1.3.2.6 (A.1207(34) Annex 5 (DIn) 1.3.2.6)
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_id, 'HSSC-NL-IN', 'NIn-2.3.2', '{}'::text[], 60)
+    on conflict (section_id, include_template_code, include_section_code) do nothing;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
     values (v_ver_id, 'DIn-1.3.3', '1.3.3', 'For compliance with the International Code for the Construction and Equipment of Ships Carrying Dangerous Chemicals in Bulk and the Code for the Construction and Equipment of Ships Carrying Dangerous Chemicals in Bulk the completion of the intermediate survey should consist of:', 'A.1207(34) Annex 5 (DIn) 1.3.3', 30)
     returning id into v_sec_id;
@@ -4708,15 +4784,21 @@ begin
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
     values (v_ver_id, 'DR-1.4.1', '1.4.1', 'For compliance with the International Code for the Construction and Equipment of Ships Carrying Dangerous Chemicals in Bulk and the Code for the Construction and Equipment of Ships Carrying Dangerous Chemicals in Bulk the examination of current certificates and other records should consist of:', 'A.1207(34) Annex 5 (DR) 1.4.1', 10)
     returning id into v_sec_id;
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'DR-1.4.1.1', 1, 'the provisions of (DA) 1.2.1, except the International Certificate of Fitness for the Carriage of Dangerous Chemicals in Bulk or the Certificate of Fitness for the Carriage of Dangerous Chemicals in Bulk.', null, 'A.1207(34) Annex 5 (DR) 1.4.1.1', true, 'before_approval', 10);
+    -- ADR-0041: Declarative section include replacing placeholder DR-1.4.1.1 (A.1207(34) Annex 5 (DR) 1.4.1.1)
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_id, 'HSSC-IB-A', 'DA-1.2.1', '{}'::text[], 10)
+    on conflict (section_id, include_template_code, include_section_code) do nothing;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
     values (v_ver_id, 'DR-1.4.2', '1.4.2', 'For compliance with the International Code for the Construction and Equipment of Ships Carrying Dangerous Chemicals in Bulk and the Code for the Construction and Equipment of Ships Carrying Dangerous Chemicals in Bulk the renewal survey of the structure, equipment, fittings, arrangements and materials should consist of:', 'A.1207(34) Annex 5 (DR) 1.4.2', 20)
     returning id into v_sec_id;
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'DR-1.4.2.1', 1, 'the provisions of (DIn) 1.3.3; and', null, 'A.1207(34) Annex 5 (DR) 1.4.2.1', true, 'before_approval', 10);
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'DR-1.4.2.2', 2, 'the provisions of (NR) 2.4.2 in annex 3.', null, 'A.1207(34) Annex 5 (DR) 1.4.2.2', true, 'before_approval', 20);
+    -- ADR-0041: Declarative section include replacing placeholder DR-1.4.2.1 (A.1207(34) Annex 5 (DR) 1.4.2.1)
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_id, 'HSSC-IB-IN', 'DIn-1.3.3', '{}'::text[], 10)
+    on conflict (section_id, include_template_code, include_section_code) do nothing;
+    -- ADR-0041: Declarative section include replacing placeholder DR-1.4.2.2 (A.1207(34) Annex 5 (DR) 1.4.2.2)
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_id, 'HSSC-NL-R', 'NR-2.4.2', '{}'::text[], 20)
+    on conflict (section_id, include_template_code, include_section_code) do nothing;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
     values (v_ver_id, 'DR-1.4.3', '1.4.3', 'For compliance with the International Code for the Construction and Equipment of Ships Carrying Dangerous Chemicals in Bulk and the Code for the Construction and Equipment of Ships Carrying Dangerous Chemicals in Bulk the completion of the renewal survey should consist of:', 'A.1207(34) Annex 5 (DR) 1.4.3', 30)
     returning id into v_sec_id;
@@ -5077,8 +5159,10 @@ begin
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
     values (v_ver_id, 'GIn-2.3.2', '2.3.2', 'For compliance with the International Code for the Construction and Equipment of Ships Carrying Liquefied Gases in Bulk the intermediate survey of the structure, equipment, fittings, arrangements and materials should consist of:', 'A.1207(34) Annex 5 (GIn) 2.3.2', 20)
     returning id into v_sec_id;
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'GIn-2.3.2.1', 1, 'the provisions of (GA) 2.2.2;', null, 'A.1207(34) Annex 5 (GIn) 2.3.2.1', true, 'before_approval', 10);
+    -- ADR-0041: Declarative section include replacing placeholder GIn-2.3.2.1 (A.1207(34) Annex 5 (GIn) 2.3.2.1)
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_id, 'HSSC-IG-A', 'GA-2.2.2', '{}'::text[], 10)
+    on conflict (section_id, include_template_code, include_section_code) do nothing;
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
     values (v_sec_id, 'GIn-2.3.2.2', 2, 'confirming, where applicable, that pipelines and independent cargo tanks are electrically bonded to the hull (IGC Code 83/90/00/14 ch.5 and ch.10);', null, 'A.1207(34) Annex 5 (GIn) 2.3.2.2', true, 'before_approval', 20);
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
@@ -5109,13 +5193,17 @@ begin
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
     values (v_ver_id, 'GR-2.4.1', '2.4.1', 'For compliance with the International Code for the Construction and Equipment of Ships Carrying Liquefied Gases in Bulk the examination of current certificates and other records should consist of:', 'A.1207(34) Annex 5 (GR) 2.4.1', 10)
     returning id into v_sec_id;
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'GR-2.4.1.1', 1, 'the provisions of (GA) 2.2.1, except the International Certificate of Fitness for the Carriage of Liquefied Gases in Bulk.', null, 'A.1207(34) Annex 5 (GR) 2.4.1.1', true, 'before_approval', 10);
+    -- ADR-0041: Declarative section include replacing placeholder GR-2.4.1.1 (A.1207(34) Annex 5 (GR) 2.4.1.1)
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_id, 'HSSC-IG-A', 'GA-2.2.1', '{}'::text[], 10)
+    on conflict (section_id, include_template_code, include_section_code) do nothing;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
     values (v_ver_id, 'GR-2.4.2', '2.4.2', 'For compliance with the International Code for the Construction and Equipment of Ships Carrying Liquefied Gases in Bulk the renewal survey of the structure, equipment, fittings, arrangements and materials should consist of:', 'A.1207(34) Annex 5 (GR) 2.4.2', 20)
     returning id into v_sec_id;
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'GR-2.4.2.1', 1, 'the provisions of (GIn) 2.3.2;', null, 'A.1207(34) Annex 5 (GR) 2.4.2.1', true, 'before_approval', 10);
+    -- ADR-0041: Declarative section include replacing placeholder GR-2.4.2.1 (A.1207(34) Annex 5 (GR) 2.4.2.1)
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_id, 'HSSC-IG-IN', 'GIn-2.3.2', '{}'::text[], 10)
+    on conflict (section_id, include_template_code, include_section_code) do nothing;
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
     values (v_sec_id, 'GR-2.4.2.2', 2, 'examining the insulation and means of support of the cargo tanks and confirming that the secondary barrier remains effective (IGC Code 83/90/00/14 ch.4);', null, 'A.1207(34) Annex 5 (GR) 2.4.2.2', true, 'before_approval', 20);
     insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
@@ -5487,13 +5575,17 @@ begin
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
     values (v_ver_id, 'WIn-3.3.1', '3.3.1', 'For compliance with part I-A of the International Code for Ships Operating in Polar Waters the examination of current certificates and other records should consist of:', 'A.1207(34) Annex 5 (WIn) 3.3.1', 10)
     returning id into v_sec_id;
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'WIn-3.3.1.1', 1, 'the provisions of (WA) 3.2.1 except (WA) 3.2.1.4 and (WA) 3.2.1.5. (Add. to CIn)', null, 'A.1207(34) Annex 5 (WIn) 3.3.1.1', true, 'before_approval', 10);
+    -- ADR-0041: Declarative section include replacing placeholder WIn-3.3.1.1 (A.1207(34) Annex 5 (WIn) 3.3.1.1)
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_id, 'HSSC-PL-A', 'WA-3.2.1', array['WA-3.2.1.4', 'WA-3.2.1.5']::text[], 10)
+    on conflict (section_id, include_template_code, include_section_code) do nothing;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
     values (v_ver_id, 'WIn-3.3.2', '3.3.2', 'For compliance with part I-A of the International Code for Ships Operating in Polar Waters the intermediate survey of the hull, machinery and equipment should consist of:', 'A.1207(34) Annex 5 (WIn) 3.3.2', 20)
     returning id into v_sec_id;
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'WIn-3.3.2.1', 1, 'the provisions of (WA) 3.2.2 except (WA) 3.2.2.5 to (WA) 3.2.2.36. (Add. to CIn)', null, 'A.1207(34) Annex 5 (WIn) 3.3.2.1', true, 'before_approval', 10);
+    -- ADR-0041: Declarative section include replacing placeholder WIn-3.3.2.1 (A.1207(34) Annex 5 (WIn) 3.3.2.1)
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_id, 'HSSC-PL-A', 'WA-3.2.2', array['WA-3.2.2.5', 'WA-3.2.2.6', 'WA-3.2.2.7', 'WA-3.2.2.8', 'WA-3.2.2.9', 'WA-3.2.2.10', 'WA-3.2.2.11', 'WA-3.2.2.12', 'WA-3.2.2.13', 'WA-3.2.2.14', 'WA-3.2.2.15', 'WA-3.2.2.16', 'WA-3.2.2.17', 'WA-3.2.2.18', 'WA-3.2.2.19', 'WA-3.2.2.20', 'WA-3.2.2.21', 'WA-3.2.2.22', 'WA-3.2.2.23', 'WA-3.2.2.24', 'WA-3.2.2.25', 'WA-3.2.2.26', 'WA-3.2.2.27', 'WA-3.2.2.28', 'WA-3.2.2.29', 'WA-3.2.2.30', 'WA-3.2.2.31', 'WA-3.2.2.32', 'WA-3.2.2.33', 'WA-3.2.2.34', 'WA-3.2.2.35', 'WA-3.2.2.36']::text[], 10)
+    on conflict (section_id, include_template_code, include_section_code) do nothing;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
     values (v_ver_id, 'WIn-3.3.3', '3.3.3', 'For compliance with part I-A of the International Code for Ships Operating in Polar Waters the completion of the intermediate survey should consist of:', 'A.1207(34) Annex 5 (WIn) 3.3.3', 30)
     returning id into v_sec_id;
@@ -5514,13 +5606,17 @@ begin
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
     values (v_ver_id, 'WP-3.4.1', '3.4.1', 'For compliance with part I-A of the International Code for Ships Operating in Polar Waters the examination of current certificates and other records should consist of:', 'A.1207(34) Annex 5 (WP) 3.4.1', 10)
     returning id into v_sec_id;
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'WP-3.4.1.1', 1, 'the provisions of (WA) 3.2.1 except (WA) 3.2.1.3 and (WA) 3.2.1.5. (Add. to EP)', null, 'A.1207(34) Annex 5 (WP) 3.4.1.1', true, 'before_approval', 10);
+    -- ADR-0041: Declarative section include replacing placeholder WP-3.4.1.1 (A.1207(34) Annex 5 (WP) 3.4.1.1)
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_id, 'HSSC-PL-A', 'WA-3.2.1', array['WA-3.2.1.3', 'WA-3.2.1.5']::text[], 10)
+    on conflict (section_id, include_template_code, include_section_code) do nothing;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
     values (v_ver_id, 'WP-3.4.2', '3.4.2', 'For compliance with part I-A of the International Code for Ships Operating in Polar Waters the periodical survey of the life-saving appliances and other equipment should consist of:', 'A.1207(34) Annex 5 (WP) 3.4.2', 20)
     returning id into v_sec_id;
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'WP-3.4.2.1', 1, 'the provisions of (WA) 3.2.2 except (WA) 3.2.2.1 to (WA) 3.2.2.4 and (Add. to EP) (WA) 3.2.2.32 to (WA) 3.2.2.36.', null, 'A.1207(34) Annex 5 (WP) 3.4.2.1', true, 'before_approval', 10);
+    -- ADR-0041: Declarative section include replacing placeholder WP-3.4.2.1 (A.1207(34) Annex 5 (WP) 3.4.2.1)
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_id, 'HSSC-PL-A', 'WA-3.2.2', array['WA-3.2.2.1', 'WA-3.2.2.2', 'WA-3.2.2.3', 'WA-3.2.2.4', 'WA-3.2.2.32', 'WA-3.2.2.33', 'WA-3.2.2.34', 'WA-3.2.2.35', 'WA-3.2.2.36']::text[], 10)
+    on conflict (section_id, include_template_code, include_section_code) do nothing;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
     values (v_ver_id, 'WP-3.4.3', '3.4.3', 'For compliance with part I-A of the International Code for Ships Operating in Polar Waters the completion of the periodical survey should consist of:', 'A.1207(34) Annex 5 (WP) 3.4.3', 30)
     returning id into v_sec_id;
@@ -5541,8 +5637,10 @@ begin
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
     values (v_ver_id, 'WR-3.5.1', '3.5.1', 'For compliance with part I-A of the International Code for Ships Operating in Polar Waters the examination of current certificates and other records should consist of:', 'A.1207(34) Annex 5 (WR) 3.5.1', 10)
     returning id into v_sec_id;
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'WR-3.5.1.1', 1, 'the provisions of (WA) 3.2.1, except the Polar Ship Certificate. (Add. to PR, CR, ER, RR)', null, 'A.1207(34) Annex 5 (WR) 3.5.1.1', true, 'before_approval', 10);
+    -- ADR-0041: Declarative section include replacing placeholder WR-3.5.1.1 (A.1207(34) Annex 5 (WR) 3.5.1.1)
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_id, 'HSSC-PL-A', 'WA-3.2.1', '{}'::text[], 10)
+    on conflict (section_id, include_template_code, include_section_code) do nothing;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
     values (v_ver_id, 'WR-3.5.2', '3.5.2', 'For compliance with part I-A of the International Code for Ships Operating in Polar Waters the renewal survey of the hull, machinery and equipment should consist of:', 'A.1207(34) Annex 5 (WR) 3.5.2', 20)
     returning id into v_sec_id;
@@ -5808,8 +5906,10 @@ begin
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
     values (v_ver_id, 'TIn-4.3.2', '4.3.2', 'For compliance with part II, III and IV of the International Code of Safety for Ships Carrying Industrial Personnel, the intermediate survey of the hull, machinery and equipment should consist of:', 'A.1207(34) Annex 5 (TIn) 4.3.2', 20)
     returning id into v_sec_id;
-    insert into core.checklist_item (section_id, code, item_number, content, description, reg_reference, is_mandatory, completion_stage, sort_order)
-    values (v_sec_id, 'TIn-4.3.2.1', 1, 'same as the provisions of (TA) 4.2.2, except (TA) 4.2.2.12 to (TA) 4.2.2.15.', null, 'A.1207(34) Annex 5 (TIn) 4.3.2.1', true, 'before_approval', 10);
+    -- ADR-0041: Declarative section include replacing placeholder TIn-4.3.2.1 (A.1207(34) Annex 5 (TIn) 4.3.2.1)
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_id, 'HSSC-IP-A', 'TA-4.2.2', array['TA-4.2.2.12', 'TA-4.2.2.13', 'TA-4.2.2.14', 'TA-4.2.2.15']::text[], 10)
+    on conflict (section_id, include_template_code, include_section_code) do nothing;
     insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
     values (v_ver_id, 'TIn-4.3.3', '4.3.3', 'For compliance with parts II, III and IV of the International Code of Safety for Ships Carrying Industrial Personnel, the completion of the intermediate survey should consist of:', 'A.1207(34) Annex 5 (TIn) 4.3.3', 30)
     returning id into v_sec_id;

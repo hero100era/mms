@@ -143,6 +143,8 @@ export interface JobReportChecklistEntry {
   carriedFromJobNumber?: string | null
   carriedFromLocation?: string | null
   carriedFromOfficeName?: string | null
+  sourceTemplateCode?: string | null
+  scopeOrigin?: 'primary' | 'inherited' | null
   rowVersion?: number
   metadata: Record<string, unknown>
   particulars: JobReportChecklistParticular[]
@@ -181,11 +183,16 @@ export interface JobReportCertificateLine {
   certCode: string
   validityType: string
   category: string
+  internalCategory?: string | null
   description: string | null
   expiryDate: string | null
   extendedDate: string | null
+  endorsementKind?: string | null
+  anniversaryIndex?: number | null
+  surveyAuditId?: string | null
   issuedOnboardAt: string | null
   onboardLockedAt?: string | null
+  postedReportId?: string | null
   lineStatus?: 'active' | 'superseded' | 'withdrawn'
   supersedesLineId?: string | null
   supersededReason?: string | null

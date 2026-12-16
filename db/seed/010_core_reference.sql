@@ -436,6 +436,23 @@ insert into core.certificate_type (code, description) values
   ('IP', 'Industrial Personnel Safety (SOLAS Ch. XV / IP Code)')
 on conflict (code) do update set description = excluded.description;
 
+-- ADR-0041: Declarative HSSC/Class endorsement profiles for Full-Term (5-year) certificates
+update core.certificate_type set endorsement_profile = 'annual_3_intermediate_1'
+ where code in ('CL', 'SC', 'OPP', 'OPP-T', 'NLS', 'APP', 'BWM', 'IBC', 'IGC', 'INF', 'MODU', 'POLAR', 'SPS');
+update core.certificate_type set endorsement_profile = 'annual_3_periodical_1'
+ where code in ('SE', 'CSS');
+update core.certificate_type set endorsement_profile = 'annual_4'
+ where code in ('LL', 'DOC');
+update core.certificate_type set endorsement_profile = 'periodical_4'
+ where code in ('SR', 'HSC');
+update core.certificate_type set endorsement_profile = 'intermediate_1'
+ where code in ('SMC', 'ISPS', 'MLC');
+update core.certificate_type set endorsement_profile = 'none'
+ where code not in (
+   'CL', 'SC', 'OPP', 'OPP-T', 'NLS', 'APP', 'BWM', 'IBC', 'IGC', 'INF', 'MODU', 'POLAR', 'SPS',
+   'SE', 'CSS', 'LL', 'DOC', 'SR', 'HSC', 'SMC', 'ISPS', 'MLC'
+ );
+
 insert into core.survey_audit_type (code, name, is_scheduled) values
   ('A', 'Annual', true),
   ('F', 'Final', false),
@@ -625,6 +642,7 @@ insert into core.survey_audit_catalog (
   ('CL-R', 'Classification - Special Survey (Renewal)', 'Class Rules / IACS UR Z7 5-year special hull and machinery class renewal survey', 'survey', 'CL', 'R', interval '5 years', interval '3 months', interval '0 days', false, true, true),
   ('CL-Ad', 'Classification - Occasional / Additional Survey', 'Occasional class survey for damage, repair, modification, or Condition of Class clearance', 'survey', 'CL', 'Ad', null, null, null, false, false, false),
   ('CL-O', 'Classification - Other Class Survey', 'Other non-routine classification survey or attendance', 'survey', 'CL', 'O', null, null, null, false, false, false),
+  ('CL-EXT-A', 'Classification - Renewal Extension Survey (Annual Scope, IACS PR1C)', 'IACS PR1C / UR Z7 general examination to the scope of an annual survey required prior to 3-month postponement of special/renewal survey under exceptional circumstances', 'survey', 'CL', null, null, null, null, false, false, false),
 
   -- Specialized Periodical & Machinery Class Component Surveys (linked to CL certificate)
   ('CL-CMS', 'Continuous Machinery Survey (CMS)', 'IACS UR Z16 5-year cycle continuous examination of main and auxiliary machinery items', 'survey', 'CL', null, interval '5 years', null, null, false, false, true),
@@ -1298,6 +1316,10 @@ declare
   v_sec_mach integer;
   v_sec_cof_base integer;
   v_sec_cof_flag integer;
+  v_ext_cat_id integer;
+  v_sec_ext_hull integer;
+  v_sec_ext_mach integer;
+  v_sec_ext_pr1c integer;
   v_item_id integer;
 begin
   select id into v_cat_id from core.survey_audit_catalog where code = 'CL-A' and is_active is true limit 1;
@@ -1369,6 +1391,51 @@ begin
 
     insert into core.checklist_item_condition (checklist_item_id, condition_type, condition_operator, condition_value, condition_group)
     values (v_item_id, 'flag_code', 'eq', 'PA', 1);
+  end if;
+
+  -- ADR-0041: IACS PR1C 3-month Class Renewal Extension Annual-Scope Survey (additive over CLS-AS-01)
+  select id into v_ext_cat_id from core.survey_audit_catalog where code = 'CL-EXT-A' and is_active is true limit 1;
+  if v_ext_cat_id is not null and not exists (select 1 from core.checklist_template where code = 'CLS-EXT-A') then
+    insert into core.checklist_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
+    values (
+      'CLS-EXT-A',
+      v_ext_cat_id,
+      'class_periodical',
+      'Class Renewal Extension (IACS PR1C) Annual-Scope Checklist',
+      '1.0',
+      'draft',
+      'Additive IACS PR1C 3-month Class renewal postponement checklist inheriting CLS-AS-01 Annual Hull & Machinery sections plus PR1C extension verification items'
+    );
+
+    insert into core.checklist_template_version (
+      checklist_template_code, version_number, status, effective_from, change_summary
+    ) values (
+      'CLS-EXT-A', 1, 'draft', current_date, 'Initial seeded IACS PR1C additive checklist'
+    ) returning id into v_ver_id;
+
+    insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
+    values (v_ver_id, 'EXT-HULL', '1', 'Hull Structure & Cargo Spaces (Annual Scope)', 'Inherited from CLS-AS-01 HULL section per IACS PR1C', 10)
+    returning id into v_sec_ext_hull;
+
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_ext_hull, 'CLS-AS-01', 'HULL', '{}'::text[], 10);
+
+    insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
+    values (v_ver_id, 'EXT-MACH', '2', 'Machinery & Propulsion (Annual Scope)', 'Inherited from CLS-AS-01 MACH section per IACS PR1C', 20)
+    returning id into v_sec_ext_mach;
+
+    insert into core.checklist_section_include (section_id, include_template_code, include_section_code, exclude_item_codes, sort_order)
+    values (v_sec_ext_mach, 'CLS-AS-01', 'MACH', '{}'::text[], 10);
+
+    insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
+    values (v_ver_id, 'PR1C-EXT', '3', 'IACS PR1C Renewal Extension Verification', 'Additional verification items specific to 3-month Class renewal postponement under exceptional circumstances', 30)
+    returning id into v_sec_ext_pr1c;
+
+    insert into core.checklist_item (section_id, code, item_number, content, reg_reference, is_mandatory, sort_order)
+    values
+      (v_sec_ext_pr1c, 'PR1C-01', 1, 'Headquarters / Flag Administration written authorization for up to 3-month Class renewal postponement under exceptional circumstances verified', 'IACS PR1C / UR Z7', true, 10),
+      (v_sec_ext_pr1c, 'PR1C-02', 2, 'Class status reviewed confirming no overdue Conditions of Class (CoCs), statutory deficiencies, or outstanding continuous survey items', 'IACS PR1C', true, 20),
+      (v_sec_ext_pr1c, 'PR1C-03', 3, 'Vessel confirmed fit to proceed for the extended validity period (<= 3 months) pending completion of full Special/Renewal Survey', 'IACS PR1C', true, 30);
   end if;
 
   -- Ensure previously seeded untouched starter templates are also in 'draft' status
