@@ -55,6 +55,15 @@ function parseOptionalInt(raw: string | null): number | null {
   return Number.isInteger(n) ? n : null
 }
 
+function parseOptionalBoolField(form: FormData, name: string): boolean | null {
+  let values = form
+    .getAll(name)
+    .map((v) => (typeof v === 'string' ? v.trim() : ''))
+    .filter((v) => v.length > 0)
+  if (values.length === 0) return null
+  return values.includes('true')
+}
+
 function appendQueryParam(path: string, key: 'message' | 'error', value: string): string {
   let url = new URL(path, 'http://localhost')
   url.searchParams.set(key, value)
@@ -232,37 +241,75 @@ export default createController(routes.jobReports, {
         let jobId = await loadJobIdForReport(client, reportId)
         if (!jobId) return notFoundResponse(context, 'Report not found')
 
+        let surveyLineId = parseUuidOrNull(optionalText(form, 'survey_line_id'))
+        let surveyAuditId = parseUuidOrNull(optionalText(form, 'survey_audit_id'))
+        let surveyCatalogId = parseOptionalInt(optionalText(form, 'survey_catalog_id'))
+        let description =
+          surveyLineId || surveyAuditId || surveyCatalogId
+            ? optionalText(form, 'description')
+            : ensureText(form.get('description'), 'description')
+        let executionStatus = optionalText(form, 'execution_status') ?? 'completed'
+        let postponementDate = optionalText(form, 'postponement_date')
+        if (executionStatus === 'postponed' && !postponementDate) {
+          throw new ValidationError({
+            postponement_date: 'Please specify the Postponed Until date when marking a survey as Postponed.',
+          })
+        }
+        let creditPeriodical = parseOptionalBoolField(form, 'credit_periodical')
+        let isAdvanceSurvey = parseOptionalBoolField(form, 'is_advance_survey')
+        let dispensationI14g = parseOptionalBoolField(form, 'dispensation_i_14_g')
+
         await client.rpc('job_report_survey_line_upsert', {
           p_job_id: jobId,
-          p_survey_line_id: parseUuidOrNull(optionalText(form, 'survey_line_id')),
-          p_survey_audit_id: parseUuidOrNull(optionalText(form, 'survey_audit_id')),
-          p_survey_catalog_id: parseOptionalInt(optionalText(form, 'survey_catalog_id')),
-          p_description: ensureText(form.get('description'), 'description'),
-          p_execution_status: optionalText(form, 'execution_status') ?? 'completed',
-          p_postponement_date: optionalText(form, 'postponement_date'),
-          p_credit_periodical: (() => {
-            let creditValues = form
-              .getAll('credit_periodical')
-              .map((v) => (typeof v === 'string' ? v.trim() : ''))
-              .filter((v) => v.length > 0)
-            return creditValues.length > 0 ? creditValues.includes('true') : true
-          })(),
+          p_survey_line_id: surveyLineId,
+          p_survey_audit_id: surveyAuditId,
+          p_survey_catalog_id: surveyCatalogId,
+          p_description: description,
+          p_execution_status: executionStatus,
+          p_postponement_date: executionStatus === 'postponed' ? postponementDate : null,
+          p_credit_periodical: surveyLineId ? creditPeriodical : (creditPeriodical ?? true),
           p_completed_date: optionalText(form, 'completed_date'),
           p_advance_mode: optionalText(form, 'advance_mode'),
-          p_is_advance_survey:
-            optionalText(form, 'is_advance_survey') !== null
-              ? optionalText(form, 'is_advance_survey') === 'true'
-              : null,
+          p_is_advance_survey: isAdvanceSurvey,
           p_amended_anniversary_date: optionalText(form, 'amended_anniversary_date'),
           p_advance_reason: optionalText(form, 'advance_reason'),
-          p_dispensation_i_14_g:
-            optionalText(form, 'dispensation_i_14_g') !== null
-              ? optionalText(form, 'dispensation_i_14_g') === 'true'
-              : null,
+          p_dispensation_i_14_g: dispensationI14g,
         })
         return redirect(safeReturnTo(optionalText(form, 'return_to'), `${routes.jobReports.detail.href({ reportId })}?tab=survey_lines`))
       } catch (error: unknown) {
+        let returnTo = safeReturnTo(optionalText(form, 'return_to'), '')
+        if (!isJsonOrProblemRequest(context.request) && returnTo) {
+          return redirect(appendQueryParam(returnTo, 'error', safeActionError(error, 'Failed to save survey line')), 303)
+        }
         return reportErrorResponse(context, error, 'Failed to save survey line')
+      }
+    },
+
+    async surveyLineReset(context) {
+      requireRole(context, REPORT_WRITE_ROLES)
+      let reportId = parseUuidOrNull(context.params.reportId)
+      if (!reportId) throw notFoundResponse(context)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+      let defaultReturn = `${routes.jobReports.detail.href({ reportId })}?tab=survey_lines`
+      let returnTo = safeReturnTo(optionalText(form, 'return_to'), defaultReturn)
+
+      try {
+        let surveyLineId = parseUuidOrNull(optionalText(form, 'survey_line_id'))
+        if (!surveyLineId) throw new ValidationError({ survey_line_id: 'survey_line_id is required' })
+        await client.rpc('job_report_survey_line_reset', { p_survey_line_id: surveyLineId })
+        return redirect(
+          appendQueryParam(returnTo, 'message', 'Survey operation cancelled and reset to Scheduled.'),
+          303,
+        )
+      } catch (error: unknown) {
+        if (!isJsonOrProblemRequest(context.request)) {
+          return redirect(
+            appendQueryParam(returnTo, 'error', safeActionError(error, 'Failed to cancel survey operation')),
+            303,
+          )
+        }
+        return reportErrorResponse(context, error, 'Failed to cancel survey operation')
       }
     },
 
@@ -333,6 +380,64 @@ export default createController(routes.jobReports, {
           )
         }
         return reportErrorResponse(context, error, 'Failed to initialize checklists')
+      }
+    },
+
+    async surveyExtensionGrant(context) {
+      requireRole(context, ['int_manager', 'int_compliance'])
+      let reportId = parseUuidOrNull(context.params.reportId)
+      if (!reportId) throw notFoundResponse(context)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+      let defaultReturn = `${routes.jobReports.detail.href({ reportId })}?tab=survey_lines`
+      let returnTo = safeReturnTo(optionalText(form, 'return_to'), defaultReturn)
+
+      try {
+        let surveyAuditId = parseUuidOrNull(optionalText(form, 'survey_audit_id'))
+        if (!surveyAuditId) throw new ValidationError({ survey_audit_id: 'survey_audit_id is required' })
+        let extensionUntil = ensureText(form.get('extension_until'), 'extension_until')
+        let extensionBasis = ensureText(form.get('extension_basis'), 'extension_basis')
+        let authDocId = parseUuidOrNull(optionalText(form, 'authorisation_document_id'))
+        let reason = optionalText(form, 'reason')
+        let forceMajeure = parseOptionalBoolField(form, 'force_majeure_override') ?? (extensionBasis === 'force_majeure_class')
+        let markPostponed = parseOptionalBoolField(form, 'mark_postponed') ?? true
+        let surveyLineId = parseUuidOrNull(optionalText(form, 'survey_line_id'))
+
+        await client.rpc('survey_extension_grant', {
+          p_survey_audit_id: surveyAuditId,
+          p_extension_until: extensionUntil,
+          p_extension_basis: extensionBasis,
+          p_authorisation_document_id: authDocId,
+          p_reason: reason,
+          p_force_majeure_override: forceMajeure,
+        })
+
+        if (markPostponed && surveyLineId) {
+          let jobId = await loadJobIdForReport(client, reportId)
+          if (jobId) {
+            await client.rpc('job_report_survey_line_upsert', {
+              p_job_id: jobId,
+              p_survey_line_id: surveyLineId,
+              p_survey_audit_id: surveyAuditId,
+              p_execution_status: 'postponed',
+              p_postponement_date: extensionUntil,
+              p_credit_periodical: false,
+            })
+          }
+        }
+
+        return redirect(
+          appendQueryParam(returnTo, 'message', `Survey extension granted until ${extensionUntil}.`),
+          303,
+        )
+      } catch (error: unknown) {
+        if (!isJsonOrProblemRequest(context.request)) {
+          return redirect(
+            appendQueryParam(returnTo, 'error', safeActionError(error, 'Failed to grant survey extension')),
+            303,
+          )
+        }
+        return reportErrorResponse(context, error, 'Failed to grant survey extension')
       }
     },
 

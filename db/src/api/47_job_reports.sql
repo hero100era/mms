@@ -1103,6 +1103,55 @@ begin
 end;
 $$;
 
+create function api.job_report_survey_line_reset(p_survey_line_id uuid)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_sl survey.survey_line;
+  v_org_id uuid;
+begin
+  if private.active_role() = 'int_coordinator' then
+    perform private.assert_not_break_glass('survey.job.assign');
+    perform private.assert_authority('survey.job.assign');
+  else
+    perform private.assert_not_break_glass('survey.report.prepare');
+    perform private.assert_authority('survey.report.prepare');
+  end if;
+
+  select * into v_sl from survey.survey_line where id = p_survey_line_id for update;
+  if not found then
+    raise exception 'survey_line_not_found' using errcode = 'P0002';
+  end if;
+  if v_sl.posted_report_id is not null then
+    raise exception 'survey_line_already_posted: released survey lines are immutable'
+      using errcode = '22023';
+  end if;
+  if v_sl.onboard_locked_at is not null then
+    raise exception 'survey_line_onboard_locked: onboard-approved survey lines cannot be reset'
+      using errcode = '22023';
+  end if;
+
+  v_org_id := private.assert_job_scope_editable(v_sl.job_id);
+  perform private.set_change_context('Reset staged survey execution operation', v_org_id);
+
+  update survey.survey_line
+     set execution_status = 'scheduled',
+         completed_date = null,
+         postponement_date = null,
+         advance_mode = null,
+         amended_anniversary_date = null,
+         advance_reason = null,
+         dispensation_i_14_g = false,
+         updated_by = private.uid()
+   where id = p_survey_line_id;
+
+  return p_survey_line_id;
+end;
+$$;
+
 create function api.job_report_survey_line_remove(p_survey_line_id uuid)
 returns uuid
 language plpgsql
@@ -4330,6 +4379,10 @@ grant execute on function api.job_survey_line_initialize(uuid, text, uuid, text)
 
 revoke all on function api.job_report_survey_line_upsert(uuid, uuid, uuid, integer, text, text, date, boolean, boolean, date, text, date, text, boolean) from public;
 grant execute on function api.job_report_survey_line_upsert(uuid, uuid, uuid, integer, text, text, date, boolean, boolean, date, text, date, text, boolean) to
+  int_surveyor, int_auditor, int_coordinator, int_manager;
+
+revoke all on function api.job_report_survey_line_reset(uuid) from public;
+grant execute on function api.job_report_survey_line_reset(uuid) to
   int_surveyor, int_auditor, int_coordinator, int_manager;
 
 revoke all on function api.job_report_survey_line_remove(uuid) from public;

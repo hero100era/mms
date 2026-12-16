@@ -71,6 +71,12 @@ export interface JobReportSurveyLine {
   completedDate?: string | null
   advanceMode?: string | null
   creditPeriodical: boolean
+  isAdvanceSurvey?: boolean
+  amendedAnniversaryDate?: string | null
+  advanceReason?: string | null
+  dispensationI14g?: boolean
+  initialized?: boolean
+  postedReportId?: string | null
   onboardLockedAt?: string | null
 }
 

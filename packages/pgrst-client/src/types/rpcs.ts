@@ -1874,6 +1874,10 @@ export interface ApiRpcs {
     }
     result: string
   }
+  job_report_survey_line_reset: {
+    args: { p_survey_line_id: string }
+    result: string
+  }
   job_report_survey_line_remove: {
     args: { p_survey_line_id: string }
     result: string

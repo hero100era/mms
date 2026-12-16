@@ -87,6 +87,8 @@ export async function renderUnifiedJobDetail(
   let selectedRevisionNo = parseOptionalInt(url.searchParams.get('rev'))
   let selectedNodeFilter = parseUuidOrNull(url.searchParams.get('node'))
   let editFindingId = parseUuidOrNull(url.searchParams.get('edit_finding'))
+  let editSurveyLineId = parseUuidOrNull(url.searchParams.get('edit_survey'))
+  let extendSurveyLineId = parseUuidOrNull(url.searchParams.get('extend_survey'))
   let vesselFindingId = parseUuidOrNull(url.searchParams.get('vessel_finding'))
   let rawFindingAction = url.searchParams.get('finding_action')
   let vesselFindingAction: 'close' | 'postpone' | 'amend' | null =
@@ -214,6 +216,8 @@ export async function renderUnifiedJobDetail(
       selectedRevisionNo={selectedRevisionNo}
       selectedNodeFilter={selectedNodeFilter}
       editFindingId={editFindingId}
+      editSurveyLineId={editSurveyLineId}
+      extendSurveyLineId={extendSurveyLineId}
       vesselFindingId={vesselFindingId}
       vesselFindingAction={vesselFindingAction}
       shipDetail={shipRows?.[0] ?? null}

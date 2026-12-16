@@ -188,6 +188,8 @@ export interface JobDetailPageProps {
   selectedRevisionNo?: number | null
   selectedNodeFilter?: string | null
   editFindingId?: string | null
+  editSurveyLineId?: string | null
+  extendSurveyLineId?: string | null
   vesselFindingId?: string | null
   vesselFindingAction?: 'close' | 'postpone' | 'amend' | null
   shipDetail?: ShipRow | null
@@ -281,6 +283,8 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
       selectedRevisionNo = null,
       selectedNodeFilter = null,
       editFindingId = null,
+      editSurveyLineId = null,
+      extendSurveyLineId = null,
       vesselFindingId = null,
       vesselFindingAction = null,
       shipDetail = null,
@@ -1922,19 +1926,32 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
         })() : null}
 
         {/* ── 3. EXECUTION: SURVEYS ── */}
-        {activeSection === 'surveys' && reportDetail && reportContent ? (
-          <SurveyLinesPanel
-            csrf={csrf}
-            reportId={reportDetail.report.id}
-            content={reportContent}
-            isEditable={isReportEditable}
-            surveyCatalog={surveyCatalog}
-            checklistTemplates={checklistTemplates}
-            heading={stream.sectionLabels.lines}
-            returnTo={sectionHref('surveys')}
-            checklistsReturnTo={sectionHref('checklists')}
-          />
-        ) : null}
+        {activeSection === 'surveys' && reportDetail && reportContent ? (() => {
+          let cleanJobDocs = versions
+            .filter((v) => v.scan_status === 'clean')
+            .map((v) => ({ id: v.document_id, title: v.file_name }))
+          return (
+            <SurveyLinesPanel
+              csrf={csrf}
+              reportId={reportDetail.report.id}
+              content={reportContent}
+              isEditable={isReportEditable}
+              role={role}
+              surveyCatalog={surveyCatalog}
+              checklistTemplates={checklistTemplates}
+              shipSurveyAudits={shipSurveyAudits}
+              jobDocuments={cleanJobDocs}
+              jobCompletedDate={job.completed_date}
+              editSurveyLineId={editSurveyLineId}
+              extendSurveyLineId={extendSurveyLineId}
+              editSurveyHref={(lineId) => `${baseHref}?section=surveys&edit_survey=${lineId}`}
+              extendSurveyHref={(lineId) => `${baseHref}?section=surveys&extend_survey=${lineId}`}
+              heading={stream.sectionLabels.lines}
+              returnTo={sectionHref('surveys')}
+              checklistsReturnTo={sectionHref('checklists')}
+            />
+          )
+        })() : null}
 
         {/* ── 3. EXECUTION: CERTIFICATES ── */}
         {activeSection === 'certificates' && reportDetail && reportContent ? (

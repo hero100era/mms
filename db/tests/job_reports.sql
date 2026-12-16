@@ -6,7 +6,7 @@
 begin;
 set search_path = extensions, public;
 
-select plan(42);
+select plan(44);
 
 -- Seed test org units, ship, users, positions, role assignments, qualifications
 do $$
@@ -691,6 +691,56 @@ select is(
   ),
   'No. 1 main feed pump fully operational; drip tray monitored every watch until dry-dock repair.',
   '42. Issuing a new condition persists and exposes Justification & Interim Risk Mitigation'
+);
+
+-- 43. job_report_detail exposes dispensationI14g, initialized, and postedReportId on surveyLines
+insert into _t39 (k, v)
+select 'sl_disp', api.job_report_survey_line_upsert(
+  (select v::uuid from _t39 where k = 'job2'),
+  null,
+  null,
+  null,
+  'Renewal survey with SOLAS I/14(g) dispensation',
+  'completed',
+  null,
+  true,
+  false,
+  null,
+  null,
+  '2026-06-15'::date,
+  null,
+  true
+)::text;
+
+select is(
+  (
+    select (sl->>'dispensationI14g')::boolean = true
+       and (sl->>'initialized')::boolean = false
+       and (sl ? 'postedReportId')
+      from jsonb_array_elements(api.job_report_detail((select v::uuid from _t39 where k = 'rep2'))->'content'->'surveyLines') sl
+     where sl->>'id' = (select v from _t39 where k = 'sl_disp')
+  ),
+  true,
+  '43. job_report_detail exposes dispensationI14g, initialized, and postedReportId on surveyLines'
+);
+
+-- 44. job_report_survey_line_reset cancels staged execution operation back to scheduled
+select api.job_report_survey_line_reset((select v::uuid from _t39 where k = 'sl_disp'));
+
+select is(
+  (
+    select execution_status = 'scheduled'
+       and completed_date is null
+       and postponement_date is null
+       and advance_mode is null
+       and amended_anniversary_date is null
+       and advance_reason is null
+       and dispensation_i_14_g = false
+      from survey.survey_line
+     where id = (select v::uuid from _t39 where k = 'sl_disp')
+  ),
+  true,
+  '44. job_report_survey_line_reset cancels staged operation and resets survey line to scheduled'
 );
 
 select * from finish();

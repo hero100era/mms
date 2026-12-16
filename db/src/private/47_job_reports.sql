@@ -383,7 +383,8 @@ begin
         'credit_periodical', sl.credit_periodical,
         'is_advance_survey', sl.is_advance_survey,
         'amended_anniversary_date', sl.amended_anniversary_date,
-        'advance_reason', sl.advance_reason
+        'advance_reason', sl.advance_reason,
+        'dispensation_i_14_g', sl.dispensation_i_14_g
       ) order by sl.id)
       from survey.survey_line sl
       where sl.job_id = p_job_id
@@ -525,6 +526,9 @@ begin
         'isAdvanceSurvey', sl.is_advance_survey,
         'amendedAnniversaryDate', sl.amended_anniversary_date,
         'advanceReason', sl.advance_reason,
+        'dispensationI14g', sl.dispensation_i_14_g,
+        'initialized', sl.initialized,
+        'postedReportId', sl.posted_report_id,
         'onboardLockedAt', sl.onboard_locked_at
       ) order by sl.created_at, sl.id)
       from survey.survey_line sl
