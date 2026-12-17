@@ -144,10 +144,9 @@ begin
     if v_current_unit is not null then
       perform private.assert_in_scope(v_current_unit);
     elsif not coalesce((select s.is_global from private.my_scope() s), false) then
-      perform private.emit_event(
-        'authz.denied.out_of_scope', 'denied', 'position_proposal', p_id, null, null,
-        jsonb_build_object('role', private.caller_role(), 'reason', 'global_scope_required'));
-      raise exception 'out_of_scope' using errcode = '42501';
+      raise exception 'out_of_scope' using
+        errcode = '42501',
+        detail = jsonb_build_object('event', 'authz.denied.out_of_scope', 'subject_kind', 'position_proposal', 'subject_id', p_id, 'role', private.caller_role(), 'reason', 'global_scope_required')::text;
     end if;
   end if;
 
@@ -291,9 +290,7 @@ declare
   v_readiness jsonb;
   v_override_used boolean := false;
 begin
-  if v_role not in ('int_hr', 'int_compliance', 'int_training') then
-    raise exception 'insufficient_authority' using errcode = '42501';
-  end if;
+  perform private.assert_role_in(array['int_hr', 'int_compliance', 'int_training']);
 
   perform private.assert_authority('qual.grant');
 
@@ -389,9 +386,7 @@ declare
   v_role text := private.caller_role();
   v_target_unit uuid;
 begin
-  if v_role not in ('int_hr', 'int_compliance', 'int_training') then
-    raise exception 'insufficient_authority' using errcode = '42501';
-  end if;
+  perform private.assert_role_in(array['int_hr', 'int_compliance', 'int_training']);
 
   perform private.assert_authority('qual.revoke');
 
@@ -476,12 +471,10 @@ as $$
 declare
   v_role text := private.caller_role();
 begin
-  if v_role not in (
+  perform private.assert_role_in(array[
     'int_compliance', 'int_manager', 'int_sysadmin', 'int_hr',
     'int_coordinator', 'int_surveyor', 'int_auditor', 'int_finance'
-  ) then
-    raise exception 'insufficient_privilege' using errcode = '42501';
-  end if;
+  ]);
 
   return query select * from private.explain_authority(p_action_code, p_amount, p_unit_id, p_record_id);
 end;
@@ -549,9 +542,7 @@ declare
   v_role text := private.caller_role();
   v_target_unit uuid;
 begin
-  if v_role not in ('int_hr', 'int_compliance', 'int_training') then
-    raise exception 'insufficient_authority' using errcode = '42501';
-  end if;
+  perform private.assert_role_in(array['int_hr', 'int_compliance', 'int_training']);
 
   perform private.assert_authority('qual.revoke');
 
@@ -629,9 +620,7 @@ declare
   v_role text := private.caller_role();
   v_target_unit uuid;
 begin
-  if v_role not in ('int_hr', 'int_compliance', 'int_training') then
-    raise exception 'insufficient_authority' using errcode = '42501';
-  end if;
+  perform private.assert_role_in(array['int_hr', 'int_compliance', 'int_training']);
 
   perform private.assert_authority('qual.grant');
 
@@ -789,9 +778,7 @@ declare
   v_mc text;
   v_id uuid;
 begin
-  if v_role not in ('int_hr', 'int_compliance', 'int_training') then
-    raise exception 'insufficient_authority' using errcode = '42501';
-  end if;
+  perform private.assert_role_in(array['int_hr', 'int_compliance', 'int_training']);
 
   if length(v_code) < 2 or length(v_title) < 3 then
     raise exception 'invalid_training_course' using errcode = '22023';
@@ -863,9 +850,7 @@ declare
   v_course qual.training_course;
   v_in_use boolean := false;
 begin
-  if v_role not in ('int_hr', 'int_compliance', 'int_training') then
-    raise exception 'insufficient_authority' using errcode = '42501';
-  end if;
+  perform private.assert_role_in(array['int_hr', 'int_compliance', 'int_training']);
 
   select * into v_course from qual.training_course where code = v_code for update;
   if not found then
@@ -932,17 +917,13 @@ declare
   v_valid_until date := p_valid_until;
   v_id uuid;
 begin
-  if v_role not in (
+  perform private.assert_role_in(array[
     'int_viewer', 'int_surveyor', 'int_auditor', 'int_coordinator',
     'int_manager', 'int_compliance', 'int_hr', 'int_training', 'int_finance', 'int_sysadmin'
-  ) then
-    raise exception 'insufficient_authority' using errcode = '42501';
-  end if;
+  ]);
 
   if v_target_user <> v_uid then
-    if v_role not in ('int_hr', 'int_training', 'int_compliance', 'int_manager') then
-      raise exception 'insufficient_authority' using errcode = '42501';
-    end if;
+    perform private.assert_role_in(array['int_hr', 'int_training', 'int_compliance', 'int_manager']);
     if v_role = 'int_manager' and not (v_target_user in (select private.my_reports())) then
       raise exception 'out_of_scope' using errcode = '42501';
     end if;
@@ -1031,9 +1012,7 @@ declare
   v_plan_id uuid;
   v_course_passed boolean := true;
 begin
-  if v_role not in ('int_hr', 'int_training', 'int_compliance', 'int_manager') then
-    raise exception 'insufficient_authority' using errcode = '42501';
-  end if;
+  perform private.assert_role_in(array['int_hr', 'int_training', 'int_compliance', 'int_manager']);
 
   if p_decision not in ('verified', 'rejected') then
     raise exception 'invalid_decision' using errcode = '22023';
@@ -1161,8 +1140,8 @@ create function api.practical_training_log_record(
   p_trainee_user_id uuid,
   p_mentor_user_id uuid,
   p_activity_date date,
-  p_role_performed text default 'assisted',
-  p_competency_rating text default 'satisfactory',
+  p_role_performed text default null,
+  p_competency_rating text default null,
   p_remarks text default null,
   p_survey_line_id uuid default null,
   p_sign_off boolean default false
@@ -1180,13 +1159,25 @@ declare
   v_id uuid;
   v_sign boolean := coalesce(p_sign_off, false);
 begin
-  if v_role not in ('int_surveyor', 'int_auditor', 'int_coordinator', 'int_manager', 'int_hr', 'int_training', 'int_compliance') then
-    raise exception 'insufficient_authority' using errcode = '42501';
+  perform private.assert_role_in(array['int_surveyor', 'int_auditor', 'int_coordinator', 'int_manager', 'int_hr', 'int_training', 'int_compliance']);
+
+  if p_competency_rating is null or p_competency_rating not in ('satisfactory', 'needs_improvement', 'unsatisfactory') then
+    raise exception 'competency_rating_required: must be satisfactory, needs_improvement, or unsatisfactory' using errcode = '22023';
+  end if;
+  if p_role_performed is null or p_role_performed not in ('observed', 'assisted', 'led_under_supervision') then
+    raise exception 'role_performed_required: must be observed, assisted, or led_under_supervision' using errcode = '22023';
   end if;
 
   select * into v_job from survey.job where id = p_job_id;
   if not found then
     raise exception 'job_not_found' using errcode = 'P0002';
+  end if;
+
+  -- S-2: Enforce job scope check
+  if not private.can_read_job(p_job_id) then
+    raise exception 'out_of_scope' using
+      errcode = '42501',
+      detail = jsonb_build_object('event', 'authz.denied.out_of_scope', 'subject_kind', 'survey_job', 'subject_id', p_job_id, 'role', v_role)::text;
   end if;
 
   if not exists (select 1 from qual.qualification where code = p_qualification_code) then
@@ -1205,11 +1196,38 @@ begin
     raise exception 'mentor_not_found' using errcode = 'P0002';
   end if;
 
+  -- S-2: Require trainee and mentor to be actual participants or attendees on the job
+  if p_trainee_user_id <> coalesce(v_job.lead_user_id, '00000000-0000-0000-0000-000000000000'::uuid)
+     and not exists (select 1 from survey.job_participant jp where jp.job_id = p_job_id and jp.user_id = p_trainee_user_id)
+     and not exists (select 1 from survey.attendance_record ar where ar.job_id = p_job_id and ar.user_id = p_trainee_user_id) then
+    raise exception 'trainee_not_job_participant: trainee must be assigned or have recorded attendance on the job' using errcode = '22023';
+  end if;
+
+  if p_mentor_user_id <> coalesce(v_job.lead_user_id, '00000000-0000-0000-0000-000000000000'::uuid)
+     and not exists (select 1 from survey.job_participant jp where jp.job_id = p_job_id and jp.user_id = p_mentor_user_id)
+     and not exists (select 1 from survey.attendance_record ar where ar.job_id = p_job_id and ar.user_id = p_mentor_user_id) then
+    raise exception 'mentor_not_job_participant: mentor must be assigned or have recorded attendance on the job' using errcode = '22023';
+  end if;
+
+  -- S-2: Require mentor to hold an active qualification for the qualification code being trained
+  if not exists (
+    select 1
+      from qual.staff_qualification sq
+     where sq.user_id = p_mentor_user_id
+       and sq.qualification_code = p_qualification_code
+       and sq.status = 'active'
+       and sq.revoked_at is null
+       and sq.valid @> now()
+  ) then
+    raise exception 'mentor_not_qualified: mentor must hold an active qualification for %', p_qualification_code using errcode = '42501';
+  end if;
+
   if v_sign then
     if v_uid = p_trainee_user_id then
       raise exception 'cannot_sign_off_own_training' using errcode = '42501';
     end if;
-    if v_uid <> p_mentor_user_id and v_role not in ('int_manager', 'int_hr', 'int_training', 'int_compliance') then
+    -- S-2: Restrict technical sign-off to the qualified mentor or technical manager/compliance (not HR/training)
+    if v_uid <> p_mentor_user_id and v_role not in ('int_manager', 'int_compliance') then
       raise exception 'only_mentor_or_manager_can_sign_off' using errcode = '42501';
     end if;
   end if;
@@ -1232,8 +1250,8 @@ begin
     p_mentor_user_id,
     coalesce(p_activity_date, current_date),
     v_vessel_type,
-    coalesce(p_role_performed, 'assisted'),
-    coalesce(p_competency_rating, 'satisfactory'),
+    p_role_performed,
+    p_competency_rating,
     nullif(trim(coalesce(p_remarks, '')), ''),
     case when v_sign then now() else null end,
     case when v_sign then v_uid else null end
@@ -1265,7 +1283,7 @@ grant execute on function api.practical_training_log_record(uuid, text, uuid, uu
 
 create function api.practical_training_log_sign_off(
   p_id uuid,
-  p_competency_rating text default 'satisfactory',
+  p_competency_rating text default null,
   p_remarks text default null
 )
 returns void
@@ -1279,13 +1297,21 @@ declare
   v_row qual.practical_training_log;
   v_unit uuid;
 begin
-  if v_role not in ('int_surveyor', 'int_auditor', 'int_manager', 'int_hr', 'int_training', 'int_compliance') then
-    raise exception 'insufficient_authority' using errcode = '42501';
+  perform private.assert_role_in(array['int_surveyor', 'int_auditor', 'int_manager', 'int_compliance']);
+
+  if p_competency_rating is null or p_competency_rating not in ('satisfactory', 'needs_improvement', 'unsatisfactory') then
+    raise exception 'competency_rating_required: must be satisfactory, needs_improvement, or unsatisfactory' using errcode = '22023';
   end if;
 
   select * into v_row from qual.practical_training_log where id = p_id for update;
   if not found then
     raise exception 'practical_training_log_not_found' using errcode = 'P0002';
+  end if;
+
+  if not private.can_read_job(v_row.job_id) then
+    raise exception 'out_of_scope' using
+      errcode = '42501',
+      detail = jsonb_build_object('event', 'authz.denied.out_of_scope', 'subject_kind', 'survey_job', 'subject_id', v_row.job_id, 'role', v_role)::text;
   end if;
 
   if v_row.signed_off_at is not null then
@@ -1296,7 +1322,7 @@ begin
     raise exception 'cannot_sign_off_own_training' using errcode = '42501';
   end if;
 
-  if v_uid <> v_row.mentor_user_id and v_role not in ('int_manager', 'int_hr', 'int_training', 'int_compliance') then
+  if v_uid <> v_row.mentor_user_id and v_role not in ('int_manager', 'int_compliance') then
     raise exception 'only_mentor_or_manager_can_sign_off' using errcode = '42501';
   end if;
 
@@ -1305,7 +1331,7 @@ begin
   perform private.set_change_context(coalesce(nullif(trim(coalesce(p_remarks, '')), ''), 'Practical training signed off'));
 
   update qual.practical_training_log
-     set competency_rating = coalesce(p_competency_rating, v_row.competency_rating),
+     set competency_rating = p_competency_rating,
          remarks = coalesce(nullif(trim(coalesce(p_remarks, '')), ''), v_row.remarks),
          signed_off_at = now(),
          signed_off_by = v_uid
@@ -1321,7 +1347,7 @@ $$;
 
 revoke all on function api.practical_training_log_sign_off(uuid, text, text) from public;
 grant execute on function api.practical_training_log_sign_off(uuid, text, text) to
-  int_surveyor, int_auditor, int_manager, int_hr, int_training, int_compliance;
+  int_surveyor, int_auditor, int_manager, int_compliance;
 
 create view api.activity_monitoring_records
 with (security_invoker = true) as
@@ -1379,9 +1405,7 @@ declare
   v_id uuid;
   v_unit uuid;
 begin
-  if v_role not in ('int_surveyor', 'int_auditor', 'int_manager', 'int_hr', 'int_training', 'int_compliance') then
-    raise exception 'insufficient_authority' using errcode = '42501';
-  end if;
+  perform private.assert_role_in(array['int_surveyor', 'int_auditor', 'int_manager', 'int_hr', 'int_training', 'int_compliance']);
 
   if v_uid = p_monitored_user_id then
     raise exception 'cannot_monitor_self' using errcode = '42501';
@@ -1492,9 +1516,7 @@ declare
   v_target_unit uuid;
   v_id uuid;
 begin
-  if v_role not in ('int_hr', 'int_compliance', 'int_training') then
-    raise exception 'insufficient_authority' using errcode = '42501';
-  end if;
+  perform private.assert_role_in(array['int_hr', 'int_compliance', 'int_training']);
 
   perform private.assert_authority('qual.grant');
 
@@ -1565,9 +1587,7 @@ declare
   v_row qual.flag_authorization;
   v_target_unit uuid;
 begin
-  if v_role not in ('int_hr', 'int_compliance', 'int_training') then
-    raise exception 'insufficient_authority' using errcode = '42501';
-  end if;
+  perform private.assert_role_in(array['int_hr', 'int_compliance', 'int_training']);
 
   perform private.assert_authority('qual.revoke');
 
@@ -2030,9 +2050,7 @@ declare
   v_outbox_id uuid := null;
   v_recipients text[];
 begin
-  if v_role not in ('int_hr', 'int_compliance', 'int_training') then
-    raise exception 'insufficient_authority' using errcode = '42501';
-  end if;
+  perform private.assert_role_in(array['int_hr', 'int_compliance', 'int_training']);
 
   select coalesce(jsonb_agg(jsonb_build_object(
     'user_id', sq.user_id,
@@ -2111,20 +2129,25 @@ begin
        and u.status = 'active'
        and u.email is not null;
 
-    insert into core.outbox (kind, payload, enqueued_by)
-    values (
-      'qual_expiry_reminder',
-      jsonb_build_object(
-        'within_days', v_days,
-        'recipients', to_jsonb(v_recipients),
-        'expiring_qualifications', v_expiring_quals,
-        'expiring_flags', v_expiring_flags,
-        'expiring_matrix_entries', v_expiring_matrix,
-        'due_monitoring', v_due_monitoring,
-        'total_items', v_count
-      ),
-      private.uid()
-    ) returning id into v_outbox_id;
+    -- C-6: Fan out one outbox row per recipient so retries never duplicate emails to earlier recipients.
+    with inserted as (
+      insert into core.outbox (kind, payload, enqueued_by)
+      select
+        'qual_expiry_reminder',
+        jsonb_build_object(
+          'within_days', v_days,
+          'recipient', rec.email,
+          'expiring_qualifications', v_expiring_quals,
+          'expiring_flags', v_expiring_flags,
+          'expiring_matrix_entries', v_expiring_matrix,
+          'due_monitoring', v_due_monitoring,
+          'total_items', v_count
+        ),
+        private.uid()
+      from unnest(v_recipients) with ordinality as rec(email, ord)
+      returning id
+    )
+    select id into v_outbox_id from inserted order by id desc limit 1;
 
     perform private.emit_event(
       'qual.expiry_reminder.enqueued', 'success', 'outbox', v_outbox_id, null,
@@ -2331,7 +2354,8 @@ create function api.staff_matrix_save(
   p_changes jsonb,
   p_reason text,
   p_basis_type text default 'training_and_practical',
-  p_evidence_note text default null
+  p_evidence_note text default null,
+  p_expected_row_version integer default null
 )
 returns jsonb
 language plpgsql
@@ -2350,9 +2374,8 @@ declare
   v_revoked integer := 0;
   v_changed_keys text[] := '{}'::text[];
 begin
-  if v_role not in ('int_hr', 'int_training', 'int_compliance', 'int_sysadmin') then
-    raise exception 'insufficient_authority' using errcode = '42501';
-  end if;
+  -- S-1: Remove int_sysadmin from qualification matrix authority
+  perform private.assert_role_in(array['int_hr', 'int_training', 'int_compliance']);
 
   if v_uid = p_user_id then
     raise exception 'four_eyes_violation: cannot modify own qualification matrix' using errcode = '42501';
@@ -2364,6 +2387,21 @@ begin
 
   if p_basis_type not in ('training_and_practical', 'grandfathered', 'prior_ro_transfer', 'compliance_override') then
     raise exception 'invalid_basis_type' using errcode = '22023';
+  end if;
+
+  -- S-1: compliance_override and grandfathered must go through four-eyes privileged_change approval
+  if p_basis_type in ('compliance_override', 'grandfathered') then
+    raise exception 'privileged_change_required: % requires four-eyes privileged change approval', p_basis_type using errcode = '42501';
+  end if;
+
+  if p_expected_row_version is not null and exists (
+    select 1 from qual.staff_matrix_entry e
+     where e.user_id = p_user_id
+       and e.revoked_at is null
+       and e.valid @> now()
+       and e.row_version <> p_expected_row_version
+  ) then
+    raise exception 'stale_row_version' using errcode = '40001';
   end if;
 
   if p_changes is null or jsonb_typeof(p_changes) <> 'array' then
@@ -2460,9 +2498,9 @@ begin
 end;
 $$;
 
-revoke all on function api.staff_matrix_save(uuid, jsonb, text, text, text) from public;
-grant execute on function api.staff_matrix_save(uuid, jsonb, text, text, text) to
-  int_hr, int_training, int_compliance, int_sysadmin;
+revoke all on function api.staff_matrix_save(uuid, jsonb, text, text, text, integer) from public;
+grant execute on function api.staff_matrix_save(uuid, jsonb, text, text, text, integer) to
+  int_hr, int_training, int_compliance;
 
 create function api.qual_matrix_row_upsert(
   p_code text,
@@ -2487,9 +2525,7 @@ declare
   v_role text := private.caller_role();
   v_code text := upper(trim(coalesce(p_code, '')));
 begin
-  if v_role not in ('int_training', 'int_compliance', 'int_sysadmin') then
-    raise exception 'insufficient_authority' using errcode = '42501';
-  end if;
+  perform private.assert_role_in(array['int_training', 'int_compliance', 'int_sysadmin']);
 
   if v_code = '' or p_label is null or length(trim(p_label)) < 1 then
     raise exception 'invalid_matrix_row' using errcode = '22023';
@@ -2745,9 +2781,7 @@ declare
   v_role text := private.caller_role();
   v_uid uuid := private.uid();
 begin
-  if v_role not in ('int_training', 'int_compliance', 'int_hr') then
-    raise exception 'insufficient_authority' using errcode = '42501';
-  end if;
+  perform private.assert_role_in(array['int_training', 'int_compliance', 'int_hr']);
 
   if p_verify_entry and v_uid = p_user_id then
     raise exception 'four_eyes_violation' using errcode = '42501';
@@ -2843,9 +2877,7 @@ declare
   v_rc text;
   v_pre text;
 begin
-  if v_role not in ('int_training', 'int_compliance') then
-    raise exception 'insufficient_authority' using errcode = '42501';
-  end if;
+  perform private.assert_role_in(array['int_training', 'int_compliance']);
 
   if v_code = '' or p_title is null or length(trim(p_title)) < 2 then
     raise exception 'invalid_training_module' using errcode = '22023';
@@ -2954,9 +2986,7 @@ declare
   v_enrolled_courses int := 0;
   v_grace_months int := 3;
 begin
-  if v_role not in ('int_training', 'int_compliance', 'int_manager') then
-    raise exception 'insufficient_authority' using errcode = '42501';
-  end if;
+  perform private.assert_role_in(array['int_training', 'int_compliance', 'int_manager']);
 
   if p_user_id = v_uid then
     raise exception 'four_eyes_violation' using errcode = '42501';
@@ -3538,9 +3568,7 @@ declare
   v_uid uuid := private.uid();
   v_enr qual.staff_module_enrollment;
 begin
-  if v_role not in ('int_training', 'int_compliance') then
-    raise exception 'insufficient_authority' using errcode = '42501';
-  end if;
+  perform private.assert_role_in(array['int_training', 'int_compliance']);
 
   if p_exemption_reason is null or length(trim(p_exemption_reason)) < 5 then
     raise exception 'exemption_reason_required' using errcode = '22023';
@@ -3614,9 +3642,7 @@ declare
   v_valid_until timestamptz;
   v_entry_id uuid;
 begin
-  if v_role not in ('int_training', 'int_compliance') then
-    raise exception 'insufficient_authority' using errcode = '42501';
-  end if;
+  perform private.assert_role_in(array['int_training', 'int_compliance']);
 
   select * into v_target from qual.training_plan_target where id = p_target_id for update;
   if not found then
@@ -3755,9 +3781,7 @@ declare
   v_count int := 0;
   v_u record;
 begin
-  if v_role not in ('int_training', 'int_compliance') then
-    raise exception 'insufficient_authority' using errcode = '42501';
-  end if;
+  perform private.assert_role_in(array['int_training', 'int_compliance']);
 
   if not exists (select 1 from qual.training_course where code = v_course_code) then
     raise exception 'course_not_found: %', v_course_code using errcode = 'P0002';
@@ -3848,9 +3872,7 @@ declare
   v_desc text;
   v_req_count int := 0;
 begin
-  if v_role not in ('int_training', 'int_compliance') then
-    raise exception 'insufficient_authority' using errcode = '42501';
-  end if;
+  perform private.assert_role_in(array['int_training', 'int_compliance']);
 
   if v_uid = p_user_id then
     raise exception 'four_eyes_violation' using errcode = '42501';
@@ -3961,9 +3983,7 @@ declare
   v_case qual.remedial_case;
   v_case_status text;
 begin
-  if v_role not in ('int_training', 'int_compliance') then
-    raise exception 'insufficient_authority' using errcode = '42501';
-  end if;
+  perform private.assert_role_in(array['int_training', 'int_compliance']);
 
   select * into v_req from qual.remedial_requirement where id = p_requirement_id for update;
   if not found then
@@ -4030,9 +4050,7 @@ declare
   v_pending int := 0;
   v_reinstated int := 0;
 begin
-  if v_role not in ('int_training', 'int_compliance') then
-    raise exception 'insufficient_authority' using errcode = '42501';
-  end if;
+  perform private.assert_role_in(array['int_training', 'int_compliance']);
 
   if p_closure_notes is null or length(trim(p_closure_notes)) < 5 then
     raise exception 'reason_required' using errcode = '22023';
@@ -4124,9 +4142,7 @@ declare
   v_rec record;
   v_cnt int;
 begin
-  if v_role not in ('worker', 'int_training', 'int_compliance') then
-    raise exception 'insufficient_authority' using errcode = '42501';
-  end if;
+  perform private.assert_role_in(array['worker', 'int_training', 'int_compliance']);
 
   perform private.set_change_context('Automated RO Code monitoring & refresher compliance sweep');
 
@@ -4315,9 +4331,7 @@ declare
   v_uid uuid := private.uid();
   v_plan qual.training_plan;
 begin
-  if v_role not in ('int_training', 'int_compliance', 'int_manager') then
-    raise exception 'insufficient_authority' using errcode = '42501';
-  end if;
+  perform private.assert_role_in(array['int_training', 'int_compliance', 'int_manager']);
 
   select * into v_plan from qual.training_plan where id = p_plan_id for update;
   if not found then
@@ -4372,9 +4386,7 @@ declare
   v_uid uuid := private.uid();
   v_plan qual.training_plan;
 begin
-  if v_role not in ('int_training', 'int_compliance', 'int_manager') then
-    raise exception 'insufficient_authority' using errcode = '42501';
-  end if;
+  perform private.assert_role_in(array['int_training', 'int_compliance', 'int_manager']);
 
   if p_reason is null or length(trim(p_reason)) < 5 then
     raise exception 'reason_required' using errcode = '22023';
@@ -4429,9 +4441,7 @@ declare
   v_uid uuid := private.uid();
   v_enr qual.staff_module_enrollment;
 begin
-  if v_role not in ('int_training', 'int_compliance', 'int_manager') then
-    raise exception 'insufficient_authority' using errcode = '42501';
-  end if;
+  perform private.assert_role_in(array['int_training', 'int_compliance', 'int_manager']);
 
   if p_exemption_reason is null or length(trim(p_exemption_reason)) < 10 then
     raise exception 'exemption_reason_required' using errcode = '22023';
@@ -4483,9 +4493,7 @@ declare
   v_uid uuid := private.uid();
   v_enr qual.staff_module_enrollment;
 begin
-  if v_role not in ('int_training', 'int_compliance') then
-    raise exception 'insufficient_authority' using errcode = '42501';
-  end if;
+  perform private.assert_role_in(array['int_training', 'int_compliance']);
 
   select * into v_enr from qual.staff_module_enrollment where id = p_enrollment_id for update;
   if not found then
@@ -4552,9 +4560,7 @@ declare
   v_plan qual.training_plan;
   v_incomplete int := 0;
 begin
-  if v_role not in ('int_training', 'int_compliance', 'int_manager', 'int_surveyor') then
-    raise exception 'insufficient_authority' using errcode = '42501';
-  end if;
+  perform private.assert_role_in(array['int_training', 'int_compliance', 'int_manager', 'int_surveyor']);
 
   select * into v_target from qual.training_plan_target where id = p_target_id for update;
   if not found then
@@ -4632,9 +4638,7 @@ declare
   v_uid uuid := private.uid();
   v_rec qual.activity_monitoring_record;
 begin
-  if v_role not in ('int_training', 'int_compliance', 'int_manager') then
-    raise exception 'insufficient_authority' using errcode = '42501';
-  end if;
+  perform private.assert_role_in(array['int_training', 'int_compliance', 'int_manager']);
 
   if p_review_status not in ('verified', 'remedial_opened') then
     raise exception 'invalid_review_status' using errcode = '22023';
@@ -4692,9 +4696,7 @@ declare
   v_case qual.remedial_case;
   v_pending int := 0;
 begin
-  if v_role not in ('int_training', 'int_compliance') then
-    raise exception 'insufficient_authority' using errcode = '42501';
-  end if;
+  perform private.assert_role_in(array['int_training', 'int_compliance']);
 
   if p_proposal_notes is null or length(trim(p_proposal_notes)) < 5 then
     raise exception 'reason_required' using errcode = '22023';
@@ -4761,9 +4763,7 @@ declare
   v_mod text := upper(trim(coalesce(p_module_code, '')));
   v_pre text := upper(trim(coalesce(p_prerequisite_module_code, '')));
 begin
-  if v_role not in ('int_training', 'int_compliance', 'int_hr', 'int_sysadmin') then
-    raise exception 'insufficient_authority' using errcode = '42501';
-  end if;
+  perform private.assert_role_in(array['int_training', 'int_compliance', 'int_hr', 'int_sysadmin']);
 
   if v_mod = '' or v_pre = '' or v_mod = v_pre then
     raise exception 'invalid_module_dependency' using errcode = '22023';
@@ -4806,9 +4806,7 @@ declare
   v_pre text := upper(trim(coalesce(p_prerequisite_module_code, '')));
   v_cnt int := 0;
 begin
-  if v_role not in ('int_training', 'int_compliance', 'int_hr', 'int_sysadmin') then
-    raise exception 'insufficient_authority' using errcode = '42501';
-  end if;
+  perform private.assert_role_in(array['int_training', 'int_compliance', 'int_hr', 'int_sysadmin']);
 
   perform private.set_change_context(coalesce(nullif(trim(p_reason), ''), 'Removed module dependency'));
 
@@ -4849,9 +4847,7 @@ declare
   v_col text := coalesce(nullif(upper(trim(coalesce(p_col_code, ''))), ''), '*');
   v_mod text := upper(trim(coalesce(p_module_code, '')));
 begin
-  if v_role not in ('int_training', 'int_compliance', 'int_hr', 'int_sysadmin') then
-    raise exception 'insufficient_authority' using errcode = '42501';
-  end if;
+  perform private.assert_role_in(array['int_training', 'int_compliance', 'int_hr', 'int_sysadmin']);
 
   if v_row = '' or v_mod = '' then
     raise exception 'invalid_module_mapping' using errcode = '22023';
@@ -4895,9 +4891,7 @@ declare
   v_mod text := upper(trim(coalesce(p_module_code, '')));
   v_cnt int := 0;
 begin
-  if v_role not in ('int_training', 'int_compliance', 'int_hr', 'int_sysadmin') then
-    raise exception 'insufficient_authority' using errcode = '42501';
-  end if;
+  perform private.assert_role_in(array['int_training', 'int_compliance', 'int_hr', 'int_sysadmin']);
 
   perform private.set_change_context(coalesce(nullif(trim(p_reason), ''), 'Removed matrix row module mapping'));
 

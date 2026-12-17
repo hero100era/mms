@@ -1447,7 +1447,8 @@ create function api.job_attendance_add(
   p_port_code text default null,
   p_location_detail text default null,
   p_boarding_evidence_doc_id uuid default null,
-  p_notes text default null
+  p_notes text default null,
+  p_attended_local_date date default null
 )
 returns uuid
 language plpgsql
@@ -1485,10 +1486,12 @@ begin
   end if;
 
   insert into survey.attendance_record (
-    job_id, user_id, attended_from, attended_to, attendance_mode,
+    job_id, user_id, attended_from, attended_to, attended_local_date, attendance_mode,
     port_code, location_detail, boarding_evidence_doc_id, notes, created_by
   ) values (
-    p_job_id, private.uid(), p_attended_from, p_attended_to, p_attendance_mode,
+    p_job_id, private.uid(), p_attended_from, p_attended_to,
+    coalesce(p_attended_local_date, (p_attended_to at time zone 'UTC')::date),
+    p_attendance_mode,
     p_port_code, p_location_detail, p_boarding_evidence_doc_id, p_notes, private.uid()
   ) returning id into v_id;
 
@@ -1879,8 +1882,8 @@ revoke all on function api.job_review_submit(uuid, int, text, text, text) from p
 grant execute on function api.job_review_submit(uuid, int, text, text, text) to
   int_surveyor, int_auditor, int_coordinator, int_manager;
 
-revoke all on function api.job_attendance_add(uuid, timestamptz, timestamptz, text, text, text, uuid, text) from public;
-grant execute on function api.job_attendance_add(uuid, timestamptz, timestamptz, text, text, text, uuid, text) to
+revoke all on function api.job_attendance_add(uuid, timestamptz, timestamptz, text, text, text, uuid, text, date) from public;
+grant execute on function api.job_attendance_add(uuid, timestamptz, timestamptz, text, text, text, uuid, text, date) to
   int_surveyor, int_auditor, int_coordinator, int_manager;
 
 revoke all on function api.job_billing_milestone_add(uuid, text, numeric, char, text) from public;

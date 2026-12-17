@@ -167,7 +167,17 @@ const outboxJobHandlers: Record<string, OutboxJobHandler> = {
   },
   qual_expiry_reminder: async (job, signal) => {
     let transport = createMailTransport()
-    let rawRecipients = Array.isArray(job.payload.recipients) ? job.payload.recipients : []
+    // C-6: Prefer single-recipient per-row payload from DB fan-out; keep legacy
+    // `recipients[]` fallback for any rows enqueued before migration 59.
+    let singleRecipient =
+      typeof job.payload.recipient === 'string'
+        ? sanitizeSingleLine(job.payload.recipient).toLowerCase()
+        : ''
+    let rawRecipients = singleRecipient
+      ? [singleRecipient]
+      : Array.isArray(job.payload.recipients)
+        ? job.payload.recipients
+        : []
     let recipients = [
       ...new Set(
         rawRecipients
@@ -185,7 +195,11 @@ const outboxJobHandlers: Record<string, OutboxJobHandler> = {
           to: email,
           subject,
           text: `RO Code Qualification & Monitoring Reminder: ${totalItems} item(s) due within ${withinDays} days. Please review in MMS.`,
-          payload: job.payload,
+          payload: {
+            ...job.payload,
+            recipient: email,
+            idempotency_key: `qual-expiry:${job.id}:${email}`,
+          },
         },
         signal,
       )

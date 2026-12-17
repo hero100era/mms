@@ -148,4 +148,34 @@ describe('PgrstClient', () => {
       (err: any) => err?.name === 'TimeoutError' || err?.name === 'AbortError' || err?.message?.includes('aborted') || err?.message?.includes('timeout'),
     )
   })
+
+  it('C-7: preserves repeated query parameters via array values or tuple pairs', async () => {
+    let urls: string[] = []
+    let client = new PgrstClient({
+      baseUrl: 'http://api.test',
+      token: 't',
+      fetch: (async (url: unknown) => {
+        urls.push(String(url))
+        return new Response('[]', { status: 200 })
+      }) as typeof fetch,
+    })
+
+    await client.select('ships', {
+      created_at: ['gte.2026-01-01', 'lt.2026-02-01'],
+      order: 'name.asc',
+    })
+    await client.select('ships', [
+      ['created_at', 'gte.2026-01-01'],
+      ['created_at', 'lt.2026-02-01'],
+    ])
+
+    assert.equal(
+      urls[0],
+      'http://api.test/ships?created_at=gte.2026-01-01&created_at=lt.2026-02-01&order=name.asc',
+    )
+    assert.equal(
+      urls[1],
+      'http://api.test/ships?created_at=gte.2026-01-01&created_at=lt.2026-02-01',
+    )
+  })
 })

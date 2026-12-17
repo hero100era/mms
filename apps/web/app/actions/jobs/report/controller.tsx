@@ -6,31 +6,16 @@ import { routes } from '../../../routes.ts'
 import { forbiddenResponse, getPgrst, notFoundResponse, render, requireRole } from '../../context.ts'
 import { actionStatusFor, isJsonOrProblemRequest, mutationProtocolResponse, safeActionError } from '../../errors.ts'
 import { parseUuidOrNull, safeReturnTo } from '../../utils.ts'
-import { ensureText, optionalText, validateReason, ValidationError } from '../../validation.ts'
+import { ensureText, optionalText, parseOptionalUtcDateTime, validateReason, ValidationError } from '../../validation.ts'
+import { formatDegradedBanner, softLoad } from '../../soft-load.ts'
+import { INTERNAL_JOB_ROLES as INTERNAL_REPORT_ROLES, JOB_WRITE_ROLES as REPORT_WRITE_ROLES } from '../../../auth/capabilities.ts'
 import { renderJobReportHtml, renderOnboardStatementHtml } from '../../../jobs/report-renderer.ts'
 import type { JobReportDetailPayload } from './types.ts'
 import { ReportWorklistPage } from './pages/worklist.tsx'
 import { ClientReportsPage } from './pages/client-reports.tsx'
 import { ReportWorkbenchPage, type ReportWorkbenchTab } from './pages/workbench.tsx'
 
-const INTERNAL_REPORT_ROLES = [
-  'int_viewer',
-  'int_surveyor',
-  'int_auditor',
-  'int_coordinator',
-  'int_manager',
-  'int_compliance',
-  'int_training',
-  'int_finance',
-  'int_sysadmin',
-] as const
 
-const REPORT_WRITE_ROLES = [
-  'int_surveyor',
-  'int_auditor',
-  'int_coordinator',
-  'int_manager',
-] as const
 
 const VALID_SCOPES = new Set([
   'all',
@@ -71,16 +56,7 @@ function appendQueryParam(path: string, key: 'message' | 'error', value: string)
 }
 
 function parseOptionalIsoDateTime(raw: string | null): string | null {
-  if (!raw) return null
-  let trimmed = raw.trim()
-  if (!trimmed) return null
-  let d = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(trimmed)
-    ? new Date(`${trimmed}Z`)
-    : new Date(trimmed)
-  if (Number.isNaN(d.getTime())) {
-    throw new ValidationError({ date: 'Invalid date/time format' })
-  }
-  return d.toISOString()
+  return parseOptionalUtcDateTime(raw, 'date')
 }
 
 function reportErrorResponse(context: Parameters<typeof forbiddenResponse>[0], error: unknown, fallback: string) {
@@ -203,12 +179,23 @@ export default createController(routes.jobReports, {
       let message = url.searchParams.get('message') ?? undefined
       let error = url.searchParams.get('error') ?? undefined
 
-      let [amendmentReasons, surveyCatalog, certificateTypes, checklistTemplates] = await Promise.all([
-        client.select('report_amendment_reasons', { is_active: 'eq.true', order: 'code.asc' }).catch(() => []),
-        client.select('survey_audit_catalog', { order: 'code.asc' }).catch(() => []),
-        client.select('certificate_types', { order: 'code.asc' }).catch(() => []),
-        client.select('checklist_templates', { is_active: 'eq.true', order: 'code.asc' }).catch(() => []),
+      let [amendmentReasonsRes, surveyCatalogRes, certificateTypesRes, checklistTemplatesRes] = await Promise.all([
+        softLoad(context, 'amendment reasons', () => client.select('report_amendment_reasons', { is_active: 'eq.true', order: 'code.asc' }), []),
+        softLoad(context, 'survey catalog', () => client.select('survey_audit_catalog', { order: 'code.asc' }), []),
+        softLoad(context, 'certificate types', () => client.select('certificate_types', { order: 'code.asc' }), []),
+        softLoad(context, 'checklist templates', () => client.select('checklist_templates', { is_active: 'eq.true', order: 'code.asc' }), []),
       ])
+      let amendmentReasons = amendmentReasonsRes.data
+      let surveyCatalog = surveyCatalogRes.data
+      let certificateTypes = certificateTypesRes.data
+      let checklistTemplates = checklistTemplatesRes.data
+      let degradedBanner = formatDegradedBanner([
+        amendmentReasonsRes,
+        surveyCatalogRes,
+        certificateTypesRes,
+        checklistTemplatesRes,
+      ])
+      if (!error && degradedBanner) error = degradedBanner
 
       return render(
         context,

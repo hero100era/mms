@@ -175,13 +175,13 @@ jobs:
           npm sbom --sbom-format=cyclonedx --workspaces > dist-provenance/sbom.cdx.json
           sha256sum package.json package-lock.json db/migrations.lock.json db/FIRST_PRODUCTION_BASELINE.json dist-provenance/sbom.cdx.json > dist-provenance/SHA256SUMS.txt
       - name: Upload SBOM & Checksum Manifest
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: mms-provenance-${{ github.sha }}
           path: dist-provenance/
           retention-days: 90
       - name: Attest Build Provenance (SLSA)
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
         with:
           subject-path: |
             dist-provenance/sbom.cdx.json

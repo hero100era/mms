@@ -367,11 +367,37 @@ describe('RO Code Qualifications Administration (/admin/qualifications) & Theore
     )
     testJobId = jobRes.rows[0].id as string
 
+    // S-2: Qualified technical mentor (int_surveyor) assigned alongside trainee on the job
+    let uMentor = await pool.query(
+      `insert into iam.app_user (kind, display_name, email, status, entra_tenant_id, entra_object_id)
+       values ('internal', 'QT Test Mentor Surveyor', $1, 'active', '11111111-1111-1111-1111-111111111111', gen_random_uuid())
+       returning id`,
+      [`qt-mentor-${Date.now()}-${Math.floor(Math.random() * 10000)}@mms.test`],
+    )
+    let mentorId = uMentor.rows[0].id as string
+    await pool.query(
+      `insert into iam.role_assignment (user_id, user_kind, db_role, scope_type, source, granted_by, grant_reason)
+       values ($1, 'internal', 'int_surveyor', 'global', 'manual', $2, 'QT Phase3 mentor surveyor')`,
+      [mentorId, hrId],
+    )
+    await pool.query(
+      `insert into survey.job_participant (job_id, user_id, is_trainee, is_monitor)
+       values ($1, $2, true, false), ($1, $3, false, true)
+       on conflict (job_id, user_id) do nothing`,
+      [testJobId, survId, mentorId],
+    )
+    await pool.query(
+      `insert into qual.staff_qualification (user_id, qualification_code, status, granted_by, grant_reason)
+       values ($1, 'scope.solas_statutory', 'active', $2, 'Mentor qualification for QT Phase3 test')`,
+      [mentorId, hrId],
+    )
+    let mentorSession = await createSession(mentorId, 'internal', 'int_surveyor')
+
     // Log supervised practical training on the job (pending mentor sign-off)
     let logRes = await router.fetch(
       postForm(routes.jobs.practicalLog.href({ id: testJobId }), hrSession, {
         trainee_user_id: survId,
-        mentor_user_id: hrId,
+        mentor_user_id: mentorId,
         qualification_code: 'scope.solas_statutory',
         role_performed: 'assisted',
         competency_rating: 'satisfactory',
@@ -399,9 +425,19 @@ describe('RO Code Qualifications Administration (/admin/qualifications) & Theore
     )
     assert.equal(selfSign.status, 403)
 
-    // Mentor signs off
-    let mentorSign = await router.fetch(
+    // S-2: Non-technical HR role cannot sign off technical practical competence
+    let hrSign = await router.fetch(
       postForm(routes.training.practicalSignOff.href(), hrSession, {
+        id: ptId,
+        competency_rating: 'satisfactory',
+        remarks: 'HR sign-off attempt',
+      }),
+    )
+    assert.equal(hrSign.status, 403)
+
+    // Qualified technical mentor signs off
+    let mentorSign = await router.fetch(
+      postForm(routes.training.practicalSignOff.href(), mentorSession, {
         id: ptId,
         competency_rating: 'satisfactory',
         remarks: 'Mentor verified competence',
@@ -409,7 +445,7 @@ describe('RO Code Qualifications Administration (/admin/qualifications) & Theore
     )
     assert.equal(mentorSign.status, 302)
     let afterSign = await pool.query(`select signed_off_by from qual.practical_training_log where id = $1`, [ptId])
-    assert.equal(afterSign.rows[0].signed_off_by, hrId)
+    assert.equal(afterSign.rows[0].signed_off_by, mentorId)
 
     // Witnessed activity monitoring report on the job
     let nextDue = new Date(Date.now() + 20 * 86_400_000).toISOString().slice(0, 10)

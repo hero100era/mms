@@ -17,14 +17,14 @@
   },
   "dependencies": {
     "@mms/pgrst-client": "*",
-    "@mms/test-utils": "*",
     "@mms/totp": "*",
-    "@types/pg": "8.23.1",
     "pg": "8.23.1",
     "remix": "3.3.0"
   },
   "devDependencies": {
+    "@mms/test-utils": "*",
     "@types/node": "26.6.6",
+    "@types/pg": "8.23.1",
     "playwright": "1.65.0",
     "typescript": "7.0.2"
   }

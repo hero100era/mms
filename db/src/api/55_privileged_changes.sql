@@ -59,7 +59,7 @@ begin
   if p_reason is null or btrim(p_reason) = '' then
     raise exception 'reason_required' using errcode = '22023';
   end if;
-  if p_change_kind not in ('role_grant', 'role_revoke', 'competence_bypass', 'authority_rule_change', 'break_glass_register') then
+  if p_change_kind not in ('role_grant', 'role_revoke', 'competence_bypass', 'authority_rule_change', 'break_glass_register', 'staff_matrix_override') then
     raise exception 'invalid_privileged_change_kind' using errcode = '22023';
   end if;
   if p_target_entity_type is null or btrim(p_target_entity_type) = '' then
@@ -95,6 +95,19 @@ begin
   elsif p_change_kind = 'authority_rule_change' then
     if v_role not in ('int_compliance', 'int_manager', 'int_sysadmin') then
       raise exception 'insufficient_privilege' using errcode = '42501';
+    end if;
+  elsif p_change_kind = 'staff_matrix_override' then
+    if v_role not in ('int_hr', 'int_training', 'int_compliance') then
+      raise exception 'insufficient_privilege' using errcode = '42501';
+    end if;
+    if p_target_user_id is null then
+      raise exception 'target_user_required' using errcode = '22023';
+    end if;
+    if coalesce(p_payload->>'basis_type', '') not in ('compliance_override', 'grandfathered') then
+      raise exception 'invalid_basis_type' using errcode = '22023';
+    end if;
+    if p_payload->'changes' is null or jsonb_typeof(p_payload->'changes') <> 'array' then
+      raise exception 'changes_must_be_array' using errcode = '22023';
     end if;
   end if;
 
@@ -195,6 +208,10 @@ begin
     if v_role not in ('int_compliance', 'int_manager') then
       raise exception 'insufficient_privilege' using errcode = '42501';
     end if;
+  elsif v_pc.change_kind = 'staff_matrix_override' then
+    if v_role not in ('int_compliance', 'int_manager') then
+      raise exception 'insufficient_privilege: compliance or manager required to approve matrix override' using errcode = '42501';
+    end if;
   end if;
 
   perform private.set_change_context(btrim(p_decision_note), null);
@@ -270,6 +287,69 @@ begin
       raise exception 'role_assignment_not_active' using errcode = '22023';
     end if;
     v_result := jsonb_build_object('revoked_role_assignment_id', v_pc.target_entity_id);
+  elsif v_pc.change_kind = 'staff_matrix_override' then
+    declare
+      v_item jsonb;
+      v_row_code text;
+      v_col_code text;
+      v_level text;
+      v_valid_until timestamptz;
+      v_basis text := v_pc.payload->>'basis_type';
+      v_evidence text := nullif(btrim(coalesce(v_pc.payload->>'evidence_note', '')), '');
+      v_upd integer := 0;
+      v_rev integer := 0;
+    begin
+      for v_item in select value from jsonb_array_elements(v_pc.payload->'changes') loop
+        v_row_code := upper(btrim(coalesce(v_item->>'row_code', '')));
+        v_col_code := upper(btrim(coalesce(v_item->>'col_code', '')));
+        v_level := nullif(upper(btrim(coalesce(v_item->>'level', ''))), '');
+        v_valid_until := case
+          when nullif(btrim(coalesce(v_item->>'valid_until', '')), '') is not null
+            then (v_item->>'valid_until')::timestamptz
+          else null
+        end;
+        if v_row_code = '' or v_col_code = '' then
+          raise exception 'invalid_matrix_cell' using errcode = '22023';
+        end if;
+        if v_level is not null and v_level not in ('T', 'Q', 'L') then
+          raise exception 'invalid_matrix_level: %', v_level using errcode = '22023';
+        end if;
+        update qual.staff_matrix_entry e
+           set status = 'revoked',
+               valid = tstzrange(lower(e.valid), now(), '[)'),
+               revoked_at = now(),
+               revoked_by = v_uid,
+               revoke_reason = v_pc.reason || ' — Approved: ' || btrim(p_decision_note)
+         where e.user_id = v_pc.target_user_id
+           and e.row_code = v_row_code
+           and e.col_code = v_col_code
+           and e.revoked_at is null
+           and e.valid @> now();
+        if v_level is null then
+          if found then
+            v_rev := v_rev + 1;
+          end if;
+        else
+          insert into qual.staff_matrix_entry (
+            user_id, row_code, col_code, level, status, valid,
+            basis_type, evidence_note, granted_by, grant_reason
+          ) values (
+            v_pc.target_user_id, v_row_code, v_col_code, v_level, 'active',
+            tstzrange(now(), v_valid_until, '[)'),
+            v_basis, v_evidence,
+            v_uid, v_pc.reason || ' — Approved: ' || btrim(p_decision_note)
+          );
+          v_upd := v_upd + 1;
+        end if;
+      end loop;
+      v_result := jsonb_build_object(
+        'basis_type', v_basis,
+        'updated_count', v_upd,
+        'revoked_count', v_rev,
+        'approved_by', v_uid,
+        'proposed_by', v_pc.proposed_by
+      );
+    end;
   else
     v_result := jsonb_build_object('acknowledged', true);
   end if;

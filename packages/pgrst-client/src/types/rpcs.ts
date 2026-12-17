@@ -1436,6 +1436,7 @@ export interface ApiRpcs {
       p_location_detail?: string | null
       p_boarding_evidence_doc_id?: string | null
       p_notes?: string | null
+      p_attended_local_date?: string | null
     }
     result: string
   }
@@ -1449,7 +1450,7 @@ export interface ApiRpcs {
         | 'plan_appraisal_fee'
         | 'manual_support_fee'
         | 'travel_disbursement'
-      p_amount: number
+      p_amount: number | string
       p_currency?: string
       p_description?: string | null
     }

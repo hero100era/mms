@@ -46,7 +46,7 @@ import { assertDevAuthAllowed } from './auth/dev-stub.ts'
 import { sessionCookie, sessionStorage } from './auth/session-cookie.ts'
 import { isQuarantineUpload } from './csrf-exemption.ts'
 import { ValidationError } from './actions/validation.ts'
-import { actionProblemResponse, isJsonOrProblemRequest } from './actions/errors.ts'
+import { actionProblemResponse, isJsonOrProblemRequest, persistRolledBackAuthzDenial } from './actions/errors.ts'
 import { getRequestId } from './actions/context.ts'
 import { pgrst } from './middleware/pgrst.ts'
 import { requireBreakGlass } from './middleware/require-break-glass.ts'
@@ -124,6 +124,7 @@ export const router = createRouter({
         // but the failure is the one thing the server has to record: without this
         // the stack trace of a 500 is lost entirely (the request log carries only
         // method/path/status).
+        persistRolledBackAuthzDenial(context, err)
         logUnexpectedError(context, err)
         if (isJsonOrProblemRequest(context.request)) {
           return actionProblemResponse(context, err)

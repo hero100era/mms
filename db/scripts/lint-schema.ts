@@ -101,10 +101,19 @@ function functionEntries(
   sql: string,
 ): Array<{ name: string; header: string; body: string; footer: string }> {
   let entries: Array<{ name: string; header: string; body: string; footer: string }> = []
+  let searchPathMarkers: Array<{ offset: number; schema: string }> = []
+  let spRe = /\bset\s+(?:local\s+)?search_path\s*=\s*([a-zA-Z0-9_]+)\s*;/gi
+  let spMatch: RegExpExecArray | null
+  while ((spMatch = spRe.exec(sql)) !== null) {
+    searchPathMarkers.push({ offset: spMatch.index, schema: spMatch[1]!.toLowerCase() })
+  }
   let searchPathAt = (offset: number): string | null => {
-    let prefix = sql.slice(0, offset)
-    let matches = [...prefix.matchAll(/\bset\s+(?:local\s+)?search_path\s*=\s*([a-zA-Z0-9_]+)\s*;/gi)]
-    return matches.length > 0 ? matches[matches.length - 1]![1]!.toLowerCase() : null
+    let found: string | null = null
+    for (let m of searchPathMarkers) {
+      if (m.offset > offset) break
+      found = m.schema
+    }
+    return found
   }
   let qualify = (rawName: string, offset: number): string => {
     let clean = rawName.replace(/"/g, '').toLowerCase()
@@ -115,8 +124,10 @@ function functionEntries(
   let match: RegExpExecArray | null
   // Attributes (SECURITY DEFINER, SET search_path = '') may appear either before AS
   // or after the closing body delimiter before the statement semicolon.
+  // Restricting header spans to [^;]*? prevents quadratic cross-statement backtracking
+  // on large consolidated schema files.
   let dollarPattern =
-    /\bcreate\s+(?:or\s+replace\s+)?function\s+([a-zA-Z0-9_."]+)\s*(\([\s\S]*?\)\s+[\s\S]*?\bas\s+)(\$[A-Za-z_]*\$)([\s\S]*?)\3([^;]*)/gi
+    /\bcreate\s+(?:or\s+replace\s+)?function\s+([a-zA-Z0-9_."]+)\s*(\([^;]*?\)\s+[^;]*?\bas\s+)(\$[A-Za-z_]*\$)([\s\S]*?)\3([^;]*)/gi
   while ((match = dollarPattern.exec(sql)) !== null) {
     entries.push({
       name: qualify(match[1]!, match.index),
@@ -126,7 +137,7 @@ function functionEntries(
     })
   }
   let singleQuotePattern =
-    /\bcreate\s+(?:or\s+replace\s+)?function\s+([a-zA-Z0-9_."]+)\s*(\([\s\S]*?\)\s+[\s\S]*?\bas\s+)'((?:''|[^'])*)'([^;]*)/gi
+    /\bcreate\s+(?:or\s+replace\s+)?function\s+([a-zA-Z0-9_."]+)\s*(\([^;]*?\)\s+[^;]*?\bas\s+)'((?:''|[^'])*)'([^;]*)/gi
   while ((match = singleQuotePattern.exec(sql)) !== null) {
     entries.push({
       name: qualify(match[1]!, match.index),

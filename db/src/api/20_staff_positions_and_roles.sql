@@ -479,7 +479,8 @@ create function api.organization_update(
   p_website text default null,
   p_registration_no text default null,
   p_tax_id text default null,
-  p_reason text default 'Updated organization contact profile'
+  p_reason text default 'Updated organization contact profile',
+  p_expected_row_version integer default null
 )
 returns void
 language plpgsql
@@ -503,6 +504,9 @@ begin
   select * into v_org from party.organization where id = p_org_id and status = 'active' for update;
   if not found then
     raise exception 'organization_not_found' using errcode = 'P0002';
+  end if;
+  if p_expected_row_version is not null and v_org.row_version <> p_expected_row_version then
+    raise exception 'stale_row_version' using errcode = '40001';
   end if;
 
   if v_role = 'ext_user' then
@@ -972,8 +976,8 @@ grant execute on function api.organization_create(text, text, uuid, text) to
 grant select on api.organizations, api.organization_addresses to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_training, int_finance, int_sysadmin;
-revoke all on function api.organization_update(uuid, text, text, text, text, text, text, text, text, text, text) from public;
-grant execute on function api.organization_update(uuid, text, text, text, text, text, text, text, text, text, text) to
+revoke all on function api.organization_update(uuid, text, text, text, text, text, text, text, text, text, text, integer) from public;
+grant execute on function api.organization_update(uuid, text, text, text, text, text, text, text, text, text, text, integer) to
   ext_user, int_surveyor, int_auditor, int_coordinator, int_manager, int_sysadmin;
 revoke all on function api.organization_address_upsert(uuid, text, text, text, text, text, text, text, boolean, uuid, text) from public;
 grant execute on function api.organization_address_upsert(uuid, text, text, text, text, text, text, text, boolean, uuid, text) to

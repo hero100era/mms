@@ -220,6 +220,7 @@ create table fleet.ship_breakdown_event (
   )
 );
 create index ship_breakdown_event_ship_ix on fleet.ship_breakdown_event (ship_id, recorded_at desc);
+create index ship_breakdown_event_breakdown_ix on fleet.ship_breakdown_event (ship_breakdown_id);
 create index ship_breakdown_event_node_ix on fleet.ship_breakdown_event (ship_breakdown_node_id);
 create index ship_breakdown_event_job_ix on fleet.ship_breakdown_event (job_id);
 

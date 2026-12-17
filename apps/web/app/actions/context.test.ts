@@ -100,15 +100,36 @@ describe('R3.1: Typed application context accessors', () => {
     let body = await caught403.json()
     assert.equal(body.code, 'FORBIDDEN')
     assert.equal(body.status, 403)
+    // S-6: Generic 403 body must not echo the caller's activeRole
+    assert.ok(!JSON.stringify(body).includes('int_coordinator'))
   })
 
-  it('getPgrst retrieves client or throws if not installed', () => {
-    let reqCtx = new RequestContext(new Request('http://localhost/'))
-    assert.throws(() => getPgrst(reqCtx), /PostgREST client is not installed/)
+  it('getPgrst retrieves client or fails closed with unauthorized Response when absent (S-9)', () => {
+    let jsonCtx = new RequestContext(
+      new Request('http://localhost/api/test', { headers: { accept: 'application/json' } }),
+    )
+    let caughtJson: unknown = null
+    try {
+      getPgrst(jsonCtx)
+    } catch (err) {
+      caughtJson = err
+    }
+    assert.ok(caughtJson instanceof Response)
+    assert.equal(caughtJson.status, 401)
+
+    let htmlCtx = new RequestContext(new Request('http://localhost/jobs'))
+    let caughtHtml: unknown = null
+    try {
+      getPgrst(htmlCtx)
+    } catch (err) {
+      caughtHtml = err
+    }
+    assert.ok(caughtHtml instanceof Response)
+    assert.equal(caughtHtml.status, 302)
 
     let mockClient = { select: () => {}, rpc: () => {} } as any
-    reqCtx.set(PgrstKey, mockClient)
-    assert.equal(getPgrst(reqCtx), mockClient)
+    htmlCtx.set(PgrstKey, mockClient)
+    assert.equal(getPgrst(htmlCtx), mockClient)
   })
 
   it('render invokes context.render properly', async () => {

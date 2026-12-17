@@ -790,7 +790,7 @@ describe('ADR-0039 Survey Job Reporting Workflow, Workbench, Admin & Client Port
     )
     assert.equal(addPerRes.status, 302)
 
-    // Duplicate periodical survey_audit_id on same job is rejected (409)
+    // Duplicate periodical survey_audit_id on same job is rejected (303 flash for HTML, 409 for JSON/Problem)
     let dupPerRes = await router.fetch(
       postForm(routes.jobs.scopeUpsert.href({ id: scopeJobId }), mgrSession, {
         survey_audit_id: saId,
@@ -798,7 +798,17 @@ describe('ADR-0039 Survey Job Reporting Workflow, Workbench, Admin & Client Port
         credit_periodical: 'true',
       }),
     )
-    assert.equal(dupPerRes.status, 409)
+    assert.equal(dupPerRes.status, 303)
+    assert.ok((dupPerRes.headers.get('location') ?? '').includes('error='))
+
+    let dupPerReq = postForm(routes.jobs.scopeUpsert.href({ id: scopeJobId }), mgrSession, {
+      survey_audit_id: saId,
+      execution_status: 'scheduled',
+      credit_periodical: 'true',
+    })
+    dupPerReq.headers.set('Accept', 'application/problem+json')
+    let dupPerProblemRes = await router.fetch(dupPerReq)
+    assert.equal(dupPerProblemRes.status, 409)
 
     // 2. Add Non-Periodical Survey from catalog + custom description
     let addNpRes = await router.fetch(

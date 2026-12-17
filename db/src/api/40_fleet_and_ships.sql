@@ -1088,7 +1088,8 @@ $$;
 create function api.ship_set_responsible_office(
   p_ship_id uuid,
   p_responsible_office_unit_id uuid,
-  p_reason text default 'Updated vessel responsible office'
+  p_reason text default 'Updated vessel responsible office',
+  p_expected_row_version integer default null
 )
 returns void
 language plpgsql
@@ -1106,6 +1107,9 @@ begin
   select * into v_ship from fleet.ship where id = p_ship_id for update;
   if not found then
     raise exception 'ship_not_found' using errcode = 'P0002';
+  end if;
+  if p_expected_row_version is not null and v_ship.row_version <> p_expected_row_version then
+    raise exception 'stale_row_version' using errcode = '40001';
   end if;
 
   perform private.assert_ship_in_scope(v_ship.responsible_office_unit_id);
@@ -1231,8 +1235,8 @@ grant execute on function api.ship_create(
   jsonb, uuid
 ) to
   int_surveyor, int_auditor, int_coordinator, int_manager;
-revoke all on function api.ship_set_responsible_office(uuid, uuid, text) from public;
-grant execute on function api.ship_set_responsible_office(uuid, uuid, text) to
+revoke all on function api.ship_set_responsible_office(uuid, uuid, text, integer) from public;
+grant execute on function api.ship_set_responsible_office(uuid, uuid, text, integer) to
   int_surveyor, int_auditor, int_coordinator, int_manager;
 revoke all on function api.ship_set_classification_society(uuid, text, text, text) from public;
 grant execute on function api.ship_set_classification_society(uuid, text, text, text) to

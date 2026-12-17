@@ -186,8 +186,8 @@ select is(
 select is(
   (select row(due_date, window_from, window_to)::text
      from private.survey_window('f4100000-0000-0000-0000-000000000020', 'bottom', null, date '2025-05-01')),
-  row(date '2028-05-01', date '2028-02-01', date '2028-05-01')::text,
-  '10. Bottom survey caps due_date at last_completed + 36 months when earlier than cycle expiry'
+  row(date '2028-05-01', date '2025-05-02', date '2028-05-01')::text,
+  '10. Bottom survey spans prev_bottom + 1 day through min(expiry, last + 36 months) (D-1)'
 );
 
 -- 11: Audit intermediate window (ISM/ISPS/MLC: 2nd anniv .. 3rd anniv)

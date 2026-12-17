@@ -307,3 +307,84 @@ export function validateOptionalIsoDate(value: string | null, fieldName: string)
   if (!value) return null
   return validateIsoDate(value, fieldName)
 }
+
+const BARE_DATETIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/
+const MONEY_AMOUNT_RE = /^\d{1,12}(?:\.\d{1,2})?$/
+const ISO_CURRENCY_RE = /^[A-Z]{3}$/
+
+/**
+ * M-2 / C-1: Parses a datetime string as UTC ISO-8601.
+ * Bare `datetime-local` values (without offset) are interpreted explicitly as UTC.
+ */
+export function parseUtcDateTime(raw: string, fieldName = 'date'): string {
+  let trimmed = raw.trim()
+  let d = BARE_DATETIME_RE.test(trimmed) ? new Date(`${trimmed}Z`) : new Date(trimmed)
+  if (Number.isNaN(d.getTime())) {
+    throw new ValidationError({ [fieldName]: `Invalid date/time format for ${fieldName}` })
+  }
+  return d.toISOString()
+}
+
+export function parseOptionalUtcDateTime(raw: string | null, fieldName = 'date'): string | null {
+  if (!raw || raw.trim() === '') return null
+  return parseUtcDateTime(raw, fieldName)
+}
+
+/**
+ * C-1 / D-4: Parses an attendance datetime with an optional UTC offset (in minutes,
+ * e.g. +480 for UTC+8) and preserves the surveyor's local calendar date (`YYYY-MM-DD`)
+ * so survey/certificate completion dates never drift across the UTC midnight boundary.
+ */
+export function parseLocalDateTimeWithOffset(
+  raw: string,
+  utcOffsetMinutes: number | null = null,
+  fieldName = 'date',
+): { isoUtc: string; localDate: string } {
+  let trimmed = raw.trim()
+  if (BARE_DATETIME_RE.test(trimmed)) {
+    let localDate = validateIsoDate(trimmed.slice(0, 10), fieldName)
+    let baseUtcMs = Date.parse(`${trimmed}Z`)
+    if (Number.isNaN(baseUtcMs)) {
+      throw new ValidationError({ [fieldName]: `Invalid date/time format for ${fieldName}` })
+    }
+    let offsetMin = utcOffsetMinutes ?? 0
+    if (!Number.isInteger(offsetMin) || offsetMin < -720 || offsetMin > 840) {
+      throw new ValidationError({ utc_offset_minutes: 'UTC offset must be between -720 and +840 minutes' })
+    }
+    let isoUtc = new Date(baseUtcMs - offsetMin * 60_000).toISOString()
+    return { isoUtc, localDate }
+  }
+  let d = new Date(trimmed)
+  if (Number.isNaN(d.getTime())) {
+    throw new ValidationError({ [fieldName]: `Invalid date/time format for ${fieldName}` })
+  }
+  let localDateMatch = trimmed.match(/^(\d{4}-\d{2}-\d{2})/)
+  let localDate = localDateMatch ? validateIsoDate(localDateMatch[1]!, fieldName) : d.toISOString().slice(0, 10)
+  return { isoUtc: d.toISOString(), localDate }
+}
+
+/**
+ * C-7: Validates a non-negative monetary amount as an exact decimal string (up to 2dp)
+ * to avoid IEEE-754 floating-point drift before handing off to PostgreSQL `numeric`.
+ */
+export function parseMoneyAmount(raw: unknown, fieldName = 'amount'): string {
+  let text = ensureText(raw, fieldName, { maxLength: 16 })
+  if (!MONEY_AMOUNT_RE.test(text)) {
+    throw new ValidationError({
+      [fieldName]: `${fieldName} must be a non-negative decimal with at most 2 decimal places`,
+    })
+  }
+  return text
+}
+
+/** C-7: Validates an ISO-4217 3-letter currency code. */
+export function parseIsoCurrency(raw: unknown, fieldName = 'currency', fallback = 'USD'): string {
+  if (raw === undefined || raw === null || (typeof raw === 'string' && raw.trim() === '')) {
+    return fallback
+  }
+  let text = ensureText(raw, fieldName, { minLength: 3, maxLength: 3 }).toUpperCase()
+  if (!ISO_CURRENCY_RE.test(text)) {
+    throw new ValidationError({ [fieldName]: `${fieldName} must be a 3-letter ISO currency code` })
+  }
+  return text
+}

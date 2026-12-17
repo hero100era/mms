@@ -183,25 +183,57 @@ begin
       return;
 
     elsif v_rule = 'renewal_3m' then
-      -- SOLAS I/14(b): within 3 months before expiry; early commencement allowed from 4th annual window (IACS UR Z7)
+      -- SOLAS I/14(b): within 3 months before expiry.
+      -- D-2: Early commencement from 4th annual window (IACS UR Z7) applies to class renewals only;
+      -- statutory and audit renewals have no separate early-commencement window (early completion re-dates under I/14(b)(iii)).
       v_anniv4 := private.anniversary_in_year(v_cycle.anniversary_month, v_cycle.anniversary_day, v_exp_year - 1);
       v_due := v_cycle.cycle_expiry_date;
       v_from := (v_cycle.cycle_expiry_date - interval '3 months')::date;
       v_to := v_cycle.cycle_expiry_date;
-      v_earliest := (v_anniv4 - interval '3 months')::date;
+      if v_kind = 'audit_renewal' or (v_cat.id is not null and (coalesce(v_cat.is_statutory, false) or v_cat.item_kind = 'audit')) then
+        v_earliest := v_from;
+      else
+        v_earliest := (v_anniv4 - interval '3 months')::date;
+      end if;
       return query select v_due, v_from, v_to, v_earliest;
       return;
 
-    elsif v_rule = 'bottom_36m' then
-      -- SOLAS I/10(a)(v) / IACS UR Z7: 2 in 5 years, max 36 months between inspections
+    elsif v_rule in ('bottom_36m', 'bottom_esp') then
+      -- D-1: SOLAS I/10(a)(v) / IACS UR Z3 & Z7: 2 examinations in 5 years, max 36 months interval.
+      -- No 3-month lower bound: an intermediate docking may be performed any time after previous bottom (or cycle start) up to due date.
       v_anniv3 := private.anniversary_in_year(v_cycle.anniversary_month, v_cycle.anniversary_day, v_exp_year - 2);
       v_max_36m := case
         when p_last_completed_date is not null then (p_last_completed_date + interval '36 months')::date
         else v_anniv3
       end;
       v_due := least(v_cycle.cycle_expiry_date, v_max_36m);
-      v_from := (v_due - interval '3 months')::date;
       v_to := v_due;
+      v_from := least(
+        v_to,
+        case
+          when p_last_completed_date is not null then (p_last_completed_date + interval '1 day')::date
+          else coalesce(v_cycle.cycle_start_date, (v_cycle.cycle_expiry_date - interval '5 years')::date)
+        end
+      );
+      return query select v_due, v_from, v_to, v_from;
+      return;
+
+    elsif v_rule = 'bottom_pax_annual' then
+      -- D-1: Passenger ship annual bottom examination (SOLAS I/7 / IACS UR Z3): max 12 months between inspections.
+      v_anniv_n := private.anniversary_in_year(v_cycle.anniversary_month, v_cycle.anniversary_day, v_exp_year - 4);
+      v_max_36m := case
+        when p_last_completed_date is not null then (p_last_completed_date + interval '12 months')::date
+        else v_anniv_n
+      end;
+      v_due := least(v_cycle.cycle_expiry_date, v_max_36m);
+      v_to := v_due;
+      v_from := least(
+        v_to,
+        case
+          when p_last_completed_date is not null then (p_last_completed_date + interval '1 day')::date
+          else coalesce(v_cycle.cycle_start_date, (v_cycle.cycle_expiry_date - interval '5 years')::date)
+        end
+      );
       return query select v_due, v_from, v_to, v_from;
       return;
 

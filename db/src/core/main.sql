@@ -26,6 +26,7 @@ create table core.org_unit (
   path extensions.ltree,
   active boolean not null default true,
   valid tstzrange not null default tstzrange(now(), null),
+  row_version int not null default 1,
   constraint org_unit_pk primary key (id),
   constraint org_unit_code_uk unique (code),
   constraint org_unit_type_fk foreign key (unit_type) references core.org_unit_type (code),
@@ -608,7 +609,7 @@ create table core.survey_audit_catalog (
     window_rule is null
     or window_rule in (
       'each_anniversary', 'second_or_third_anniversary', 'renewal_3m',
-      'bottom_36m', 'audit_2nd_3rd', 'interval_from_last'
+      'bottom_36m', 'bottom_pax_annual', 'bottom_esp', 'audit_2nd_3rd', 'interval_from_last'
     )
   ),
   created_at timestamptz default current_timestamp,
@@ -859,6 +860,7 @@ create table core.checklist_section (
   description text,
   sort_order integer not null default 0,
   is_active boolean not null default true,
+  row_version int not null default 1,
   constraint checklist_section_ver_code_uk unique (template_version_id, code),
   constraint checklist_section_ver_num_uk unique (template_version_id, section_number)
 );
@@ -930,6 +932,7 @@ create table core.checklist_item (
   created_at timestamptz not null default current_timestamp,
   updated_at timestamptz not null default current_timestamp,
   is_active boolean not null default true,
+  row_version int not null default 1,
   constraint checklist_item_completion_stage_ck check (completion_stage in ('before_approval', 'after_approval'))
 );
 create unique index checklist_item_section_code_uk

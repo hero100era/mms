@@ -540,7 +540,23 @@ describe('ADR-0029 Phases 1–5: Unified Survey Request, Multi-Stream Jobs, Manu
         location_detail: 'Shanghai Berth 3',
       }),
     )
-    assert.equal(attRes.status, 400)
+    assert.equal(attRes.status, 303)
+    assert.ok((attRes.headers.get('location') ?? '').includes('error='))
+
+    let attProblemRes = await router.fetch(
+      postForm(
+        routes.jobs.attendance.href({ id: surveyJobId }),
+        jrSurvSession,
+        {
+          attendance_mode: 'onboard_afloat',
+          attended_from: '2027-02-02T09:00',
+          attended_to: '2027-02-02T14:00',
+          location_detail: 'Shanghai Berth 3',
+        },
+        { Accept: 'application/problem+json' },
+      ),
+    )
+    assert.ok(attProblemRes.status === 400 || attProblemRes.status === 422, `Expected 400/422, got ${attProblemRes.status}`)
 
     let billRes = await router.fetch(
       postForm(routes.jobs.billing.href({ id: surveyJobId }), mgrSession, {

@@ -338,7 +338,7 @@ begin
     raise exception 'session_not_found' using errcode = '42501';
   end if;
   if v_step_up is null or v_step_up < now() - interval '10 minutes' then
-    raise exception 'step_up_required' using errcode = '42501';
+    raise exception 'step_up_required' using errcode = 'MMS01';
   end if;
   select status, email into v_status, v_email from iam.app_user where id = v_user and kind = 'external';
   if not found then
@@ -389,7 +389,7 @@ begin
     raise exception 'session_not_found' using errcode = '42501';
   end if;
   if v_step_up is null or v_step_up < now() - interval '10 minutes' then
-    raise exception 'step_up_required' using errcode = '42501';
+    raise exception 'step_up_required' using errcode = 'MMS01';
   end if;
   perform 1 from iam.app_user where id = v_user and kind = 'external' and status = 'active' for update;
   if not found then
@@ -501,7 +501,7 @@ begin
     raise exception 'session_not_found' using errcode = '42501';
   end if;
   if v_step_up is null or v_step_up < now() - interval '10 minutes' then
-    raise exception 'step_up_required' using errcode = '42501';
+    raise exception 'step_up_required' using errcode = 'MMS01';
   end if;
   perform 1 from iam.app_user where id = v_user and kind = 'external' and status = 'active' for update;
   if not found then

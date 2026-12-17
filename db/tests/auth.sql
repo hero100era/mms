@@ -37,7 +37,7 @@ select has_table('auth', 'config', 'auth.config exists');
 select is(
   (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'auth' and p.prokind = 'f'),
-  47::bigint, 'auth has 47 gateway functions');
+  48::bigint, 'auth has 48 gateway functions');
 
 select is(
   (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
@@ -166,7 +166,7 @@ select is(
 select throws_ok(
   format('select auth.link_identity(%L, %L, %L, %L, %L, null, null)',
     :'external_sid', 'microsoft', 'https://issuer', 'subject-1', 'external@example.com'),
-  '42501', 'step_up_required', 'linking requires a recent step-up');
+  'MMS01', 'step_up_required', 'linking requires a recent step-up');
 
 select auth.session_write(:'external_sid'::uuid, jsonb_build_object('stepUpAt', now()));
 

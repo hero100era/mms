@@ -315,3 +315,42 @@ insert into iam.app_user (id, kind, display_name, service_name, status)
 values ('00000000-0000-0000-0000-000000000001', 'service', 'Outbox Worker', 'worker', 'active')
 on conflict (service_name) do update
   set display_name = excluded.display_name, status = excluded.status;
+
+-- S-4: Canonical capability-to-role matrix (single source of truth shared with BFF capabilities.ts)
+insert into iam.capability (action_code, role, description)
+values
+  ('job.read', 'int_surveyor', 'Read internal survey jobs'),
+  ('job.read', 'int_auditor', 'Read internal survey jobs'),
+  ('job.read', 'int_coordinator', 'Read internal survey jobs'),
+  ('job.read', 'int_manager', 'Read internal survey jobs'),
+  ('job.read', 'int_compliance', 'Read internal survey jobs'),
+  ('job.read', 'int_training', 'Read internal survey jobs'),
+  ('job.read', 'int_hr', 'Read internal survey jobs'),
+  ('job.read', 'int_finance', 'Read internal survey jobs'),
+  ('qual.practical.record', 'int_surveyor', 'Record practical training log'),
+  ('qual.practical.record', 'int_auditor', 'Record practical training log'),
+  ('qual.practical.record', 'int_coordinator', 'Record practical training log'),
+  ('qual.practical.record', 'int_manager', 'Record practical training log'),
+  ('qual.practical.record', 'int_hr', 'Record practical training log'),
+  ('qual.practical.record', 'int_training', 'Record practical training log'),
+  ('qual.practical.record', 'int_compliance', 'Record practical training log'),
+  ('qual.practical.sign_off', 'int_surveyor', 'Sign off practical training log (mentor)'),
+  ('qual.practical.sign_off', 'int_auditor', 'Sign off practical training log (mentor)'),
+  ('qual.practical.sign_off', 'int_manager', 'Sign off practical training log'),
+  ('qual.practical.sign_off', 'int_compliance', 'Sign off practical training log'),
+  ('qual.monitoring.create', 'int_surveyor', 'Record activity monitoring'),
+  ('qual.monitoring.create', 'int_auditor', 'Record activity monitoring'),
+  ('qual.monitoring.create', 'int_manager', 'Record activity monitoring'),
+  ('qual.monitoring.create', 'int_hr', 'Record activity monitoring'),
+  ('qual.monitoring.create', 'int_training', 'Record activity monitoring'),
+  ('qual.monitoring.create', 'int_compliance', 'Record activity monitoring'),
+  ('qual.matrix.save', 'int_hr', 'Save standard qualification matrix entries'),
+  ('qual.matrix.save', 'int_training', 'Save standard qualification matrix entries'),
+  ('qual.matrix.save', 'int_compliance', 'Save standard qualification matrix entries'),
+  ('qual.matrix.override.propose', 'int_hr', 'Propose qualification matrix override/grandfathering'),
+  ('qual.matrix.override.propose', 'int_training', 'Propose qualification matrix override/grandfathering'),
+  ('qual.matrix.override.propose', 'int_compliance', 'Propose qualification matrix override/grandfathering'),
+  ('qual.matrix.override.approve', 'int_compliance', 'Approve qualification matrix override/grandfathering'),
+  ('qual.matrix.override.approve', 'int_manager', 'Approve qualification matrix override/grandfathering')
+on conflict (action_code, role) do update
+  set description = excluded.description;

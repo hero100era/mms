@@ -397,3 +397,33 @@ revoke all on function auth.pre_auth_delete(text) from public;
 grant execute on function auth.pre_auth_read(text) to auth_gateway;
 grant execute on function auth.pre_auth_write(text, jsonb, interval) to auth_gateway;
 grant execute on function auth.pre_auth_delete(text) to auth_gateway;
+
+-- C-8: Atomic session creation + initial data write + pre_auth cleanup in one DB transaction.
+create function auth.session_establish(
+  p_user_id uuid,
+  p_method text,
+  p_active_role text,
+  p_ip inet,
+  p_user_agent text,
+  p_id uuid,
+  p_data jsonb
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_created jsonb;
+  v_sid uuid;
+begin
+  v_created := auth.session_create(p_user_id, p_method, p_active_role, p_ip, p_user_agent, p_id);
+  v_sid := (v_created->>'session_id')::uuid;
+  perform auth.session_write(v_sid, coalesce(p_data, '{}'::jsonb));
+  perform auth.pre_auth_delete(v_sid::text);
+  return v_created;
+end;
+$$;
+
+revoke all on function auth.session_establish(uuid, text, text, inet, text, uuid, jsonb) from public;
+grant execute on function auth.session_establish(uuid, text, text, inet, text, uuid, jsonb) to auth_gateway;

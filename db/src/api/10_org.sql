@@ -113,7 +113,8 @@ create function api.org_unit_update(
   p_parent_id uuid,
   p_region_code text,
   p_function_code text,
-  p_reason text
+  p_reason text,
+  p_expected_row_version integer default null
 )
 returns void
 language plpgsql
@@ -144,11 +145,18 @@ begin
   end if;
   perform private.set_change_context(p_reason);
 
+  if p_expected_row_version is not null and exists (
+    select 1 from core.org_unit u where u.id = p_id and u.row_version <> p_expected_row_version
+  ) then
+    raise exception 'stale_row_version' using errcode = '40001';
+  end if;
+
   update core.org_unit
      set name = p_name,
          parent_id = p_parent_id,
          region_code = p_region_code,
-         function_code = p_function_code
+         function_code = p_function_code,
+         row_version = row_version + 1
    where id = p_id;
 
   if not found then
@@ -350,7 +358,7 @@ end;
 $$;
 
 revoke all on function api.org_unit_create(text, text, text, uuid, text, text, text) from public;
-revoke all on function api.org_unit_update(uuid, text, uuid, text, text, text) from public;
+revoke all on function api.org_unit_update(uuid, text, uuid, text, text, text, integer) from public;
 revoke all on function api.org_unit_close(uuid, text) from public;
 revoke all on function api.org_coverage_set(uuid, uuid, text) from public;
 revoke all on function api.org_coverage_end(uuid, text) from public;
@@ -358,7 +366,7 @@ revoke all on function api.routing_rule_set(text, text, uuid, text) from public;
 
 grant execute on function api.org_unit_create(text, text, text, uuid, text, text, text)
   to int_sysadmin, int_coordinator, int_manager;
-grant execute on function api.org_unit_update(uuid, text, uuid, text, text, text)
+grant execute on function api.org_unit_update(uuid, text, uuid, text, text, text, integer)
   to int_sysadmin, int_coordinator, int_manager;
 grant execute on function api.org_unit_close(uuid, text) to int_sysadmin, int_coordinator, int_manager;
 grant execute on function api.org_coverage_set(uuid, uuid, text) to int_sysadmin;

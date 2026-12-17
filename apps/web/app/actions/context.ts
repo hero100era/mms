@@ -108,7 +108,8 @@ export function requireAuth(context: AnyRequestContext): SessionAuth {
 export function requireRole(context: AnyRequestContext, allowedRoles: readonly string[]): SessionAuth {
   let auth = requireAuth(context)
   if (!allowedRoles.includes(auth.activeRole)) {
-    throw forbiddenResponse(context, `Role '${auth.activeRole}' is not authorized`)
+    // S-6: Generic 403 body — never echo the caller's activeRole back to the client.
+    throw forbiddenResponse(context, 'Forbidden')
   }
   return auth
 }
@@ -117,7 +118,9 @@ export function getPgrst(context: AnyRequestContext): PgrstClient {
   let ctx = context as RequestContextLike
   let client = typeof ctx.get === 'function' ? ctx.get(PgrstKey) : null
   if (!client) {
-    throw new Error('PostgREST client is not installed in request context')
+    // S-9: Fail closed with 401/login redirect instead of a raw 500 when the
+    // authenticated PostgREST client is absent from request context.
+    throw unauthorizedResponse(context)
   }
   return client as PgrstClient
 }

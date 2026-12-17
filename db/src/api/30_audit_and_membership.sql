@@ -77,10 +77,9 @@ begin
            )
       )
     ) then
-      perform private.emit_event(
-        'authz.denied.out_of_scope', 'denied', 'app_user', p_user_id, null, null,
-        jsonb_build_object('role', private.caller_role()));
-      raise exception 'out_of_scope' using errcode = '42501';
+      raise exception 'out_of_scope' using
+        errcode = '42501',
+        detail = jsonb_build_object('event', 'authz.denied.out_of_scope', 'subject_kind', 'app_user', 'subject_id', p_user_id, 'role', private.caller_role())::text;
     end if;
   end if;
   if v_user.status = 'suspended' then
@@ -145,10 +144,9 @@ begin
            )
       )
     ) then
-      perform private.emit_event(
-        'authz.denied.out_of_scope', 'denied', 'app_user', p_user_id, null, null,
-        jsonb_build_object('role', private.caller_role()));
-      raise exception 'out_of_scope' using errcode = '42501';
+      raise exception 'out_of_scope' using
+        errcode = '42501',
+        detail = jsonb_build_object('event', 'authz.denied.out_of_scope', 'subject_kind', 'app_user', 'subject_id', p_user_id, 'role', private.caller_role())::text;
     end if;
   end if;
   if v_user.status = 'active' then

@@ -145,7 +145,7 @@ export async function handleOAuthCallback(
         return redirect(safeReturnTo(returnTo ?? routes.session.profile.href()))
       } catch (err: unknown) {
         let errLike = asErrorLike(err)
-        if (errLike.message?.includes('duplicate') || errLike.code === '23505') {
+        if (errLike.code === '23505') {
           return new Response('This account is already linked to another MMS user.', { status: 409 })
         }
         return new Response(safeActionError(err, 'Failed to link account during invitation.'), { status: 400 })
@@ -178,10 +178,10 @@ export async function handleOAuthCallback(
         return redirect(safeReturnTo(returnTo ?? `${routes.session.profile.href()}?success=linked`))
       } catch (err: unknown) {
         let errLike = asErrorLike(err)
-        if (errLike.message?.includes('duplicate') || errLike.code === '23505') {
+        if (errLike.code === '23505') {
           return new Response('This account is already linked to an MMS user.', { status: 409 })
         }
-        if (errLike.message?.includes('step_up_required') || errLike.code === '42501') {
+        if (errLike.code === 'MMS01') {
           return new Response('Recent authentication is required to link an account.', { status: 403 })
         }
         return new Response(safeActionError(err, 'Failed to link account.'), { status: 400 })

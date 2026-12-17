@@ -41,10 +41,9 @@ declare
   v_existing jsonb;
 begin
   if p_reason is null or btrim(p_reason) = '' then
-    perform private.emit_event(
-      'auth.breakglass.failure', 'failure', 'user', p_user_id, null, null,
-      jsonb_build_object('reason', 'reason_required'));
-    raise exception 'reason_required' using errcode = '22023';
+    raise exception 'reason_required' using
+      errcode = '22023',
+      detail = jsonb_build_object('event', 'auth.breakglass.failure', 'outcome', 'failure', 'subject_kind', 'user', 'subject_id', p_user_id, 'reason', 'reason_required')::text;
   end if;
 
   select label, enabled into v_label, v_enabled
@@ -55,10 +54,9 @@ begin
     raise exception 'not_break_glass_account' using errcode = '42501';
   end if;
   if not v_enabled then
-    perform private.emit_event(
-      'auth.breakglass.denied', 'denied', 'user', p_user_id, null, null,
-      jsonb_build_object('reason', 'disabled'));
-    raise exception 'break_glass_disabled' using errcode = '42501';
+    raise exception 'break_glass_disabled' using
+      errcode = '42501',
+      detail = jsonb_build_object('event', 'auth.breakglass.denied', 'outcome', 'denied', 'subject_kind', 'user', 'subject_id', p_user_id, 'reason', 'disabled')::text;
   end if;
 
   -- Already active: report the window instead of stacking a second assignment.

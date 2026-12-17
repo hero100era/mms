@@ -20,12 +20,71 @@ const AUTHZ_DENIAL_EVENT_BY_TOKEN: Array<[RegExp, string]> = [
   [/\brole_not_eligible\b/i, 'authz.denied.role_not_eligible'],
 ]
 
-function persistRolledBackAuthzDenial(context: AnyRequestContext, error: unknown): void {
-  let err = error as { code?: string; message?: string; status?: number } | null | undefined
-  if (!err || (err.code !== '42501' && err.status !== 403)) return
+// S-3: Bounded per-(user, event, minute) rate limiter so an authz-denial flood
+// cannot exhaust the auth_gateway pool.
+const DENIAL_RATE_WINDOW_MS = 60_000
+const DENIAL_RATE_LIMIT_PER_MIN = 10
+const DENIAL_RATE_MAX_KEYS = 5_000
+const denialRateBuckets = new Map<string, { windowStart: number; count: number }>()
+const persistedDenialErrors = new WeakSet<object>()
+
+function allowDenialAuditWrite(userKey: string, eventType: string, now = Date.now()): boolean {
+  let key = `${userKey}:${eventType}`
+  let entry = denialRateBuckets.get(key)
+  if (!entry || now - entry.windowStart >= DENIAL_RATE_WINDOW_MS) {
+    if (denialRateBuckets.size >= DENIAL_RATE_MAX_KEYS && !denialRateBuckets.has(key)) {
+      let oldest = denialRateBuckets.keys().next().value
+      if (oldest !== undefined) denialRateBuckets.delete(oldest)
+    }
+    denialRateBuckets.set(key, { windowStart: now, count: 1 })
+    return true
+  }
+  if (entry.count >= DENIAL_RATE_LIMIT_PER_MIN) return false
+  entry.count += 1
+  return true
+}
+
+export interface ParsedDenialDetail {
+  eventType: string
+  meta: Record<string, unknown>
+}
+
+export function parseStructuredDenialDetail(error: unknown): ParsedDenialDetail | null {
+  let err = error as { code?: string; message?: string; details?: string; status?: number } | null | undefined
+  if (!err || (err.code !== '42501' && err.code !== 'MMS01' && err.status !== 403)) return null
+
+  if (typeof err.details === 'string' && err.details.trim().startsWith('{')) {
+    try {
+      let parsed = JSON.parse(err.details) as Record<string, unknown>
+      if (parsed && typeof parsed.event_type === 'string' && parsed.event_type.length > 0) {
+        let { event_type, ...rest } = parsed
+        return { eventType: event_type, meta: rest }
+      }
+    } catch {
+      // Fall through to legacy token matching
+    }
+  }
+
   let message = String(err.message ?? '')
   let matched = AUTHZ_DENIAL_EVENT_BY_TOKEN.find(([re]) => re.test(message))
-  if (!matched) return
+  if (!matched) return null
+  return { eventType: matched[1], meta: {} }
+}
+
+/**
+ * Best-effort durable denial audit record in a separate committed auth_gateway tx
+ * so PostgreSQL rollbacks on RAISE EXCEPTION cannot erase security-denial evidence (S-3).
+ */
+export function persistRolledBackAuthzDenial(context: AnyRequestContext, error: unknown): void {
+  if (error && typeof error === 'object') {
+    if (persistedDenialErrors.has(error)) return
+  }
+  let parsed = parseStructuredDenialDetail(error)
+  if (!parsed) return
+  if (error && typeof error === 'object') {
+    persistedDenialErrors.add(error)
+  }
+
   let sessionAuth = (() => {
     try {
       let session = (context as any)?.get?.('session') ?? (context as any)?.session
@@ -42,9 +101,12 @@ function persistRolledBackAuthzDenial(context: AnyRequestContext, error: unknown
       return undefined
     }
   })()
-  // Best-effort durable denial record in a separate committed auth_gateway tx
-  // so PostgreSQL rollbacks on RAISE EXCEPTION cannot erase security-denial evidence.
-  void logAuthEvent(matched[1], 'denied', sessionAuth?.userId ?? null, {
+
+  let userKey = sessionAuth?.userId ?? 'anon'
+  if (!allowDenialAuditWrite(userKey, parsed.eventType)) return
+
+  void logAuthEvent(parsed.eventType, 'denied', sessionAuth?.userId ?? null, {
+    ...parsed.meta,
     role: sessionAuth?.activeRole ?? null,
     path: path ?? null,
     request_id: getRequestId(context) ?? null,
@@ -60,6 +122,7 @@ export type DomainErrorCode =
   | 'VALIDATION_FAILED'
   | 'LOCKED'
   | 'PAYLOAD_TOO_LARGE'
+  | 'SERVICE_UNAVAILABLE'
   | 'INTERNAL_ERROR'
 
 interface DomainErrorMetadata {
@@ -109,6 +172,11 @@ export const DOMAIN_ERROR_METADATA: Record<DomainErrorCode, DomainErrorMetadata>
     title: 'Payload Too Large',
     type: 'https://mms.local/problems/payload-too-large',
   },
+  SERVICE_UNAVAILABLE: {
+    status: 503,
+    title: 'Service Unavailable',
+    type: 'https://mms.local/problems/service-unavailable',
+  },
   INTERNAL_ERROR: {
     status: 500,
     title: 'Internal Server Error',
@@ -119,13 +187,32 @@ export const DOMAIN_ERROR_METADATA: Record<DomainErrorCode, DomainErrorMetadata>
 const SQLSTATE_TO_DOMAIN_CODE: Record<string, DomainErrorCode> = {
   // Authorization / authentication
   '42501': 'FORBIDDEN',
+  MMS01: 'FORBIDDEN',
   PT401: 'UNAUTHORIZED',
   PT403: 'FORBIDDEN',
   // Not found
   PGRST116: 'NOT_FOUND',
   P0002: 'NOT_FOUND',
-  '42883': 'NOT_FOUND',
+  // Schema / RPC contract bugs must surface as 500 INTERNAL_ERROR (E-3)
+  '42883': 'INTERNAL_ERROR',
   '42P01': 'INTERNAL_ERROR',
+  PGRST202: 'INTERNAL_ERROR',
+  PGRST204: 'INTERNAL_ERROR',
+  // Transient DB / PostgREST availability failures -> 503 SERVICE_UNAVAILABLE (E-1)
+  PGRST000: 'SERVICE_UNAVAILABLE',
+  PGRST001: 'SERVICE_UNAVAILABLE',
+  PGRST003: 'SERVICE_UNAVAILABLE',
+  '57P01': 'SERVICE_UNAVAILABLE',
+  '57P02': 'SERVICE_UNAVAILABLE',
+  '57P03': 'SERVICE_UNAVAILABLE',
+  '53300': 'SERVICE_UNAVAILABLE',
+  '08000': 'SERVICE_UNAVAILABLE',
+  '08003': 'SERVICE_UNAVAILABLE',
+  '08006': 'SERVICE_UNAVAILABLE',
+  ECONNREFUSED: 'SERVICE_UNAVAILABLE',
+  ECONNRESET: 'SERVICE_UNAVAILABLE',
+  ETIMEDOUT: 'SERVICE_UNAVAILABLE',
+  UND_ERR_CONNECT_TIMEOUT: 'SERVICE_UNAVAILABLE',
   // Conflicts / constraints
   '23505': 'CONFLICT',
   '23P01': 'CONFLICT',
@@ -147,24 +234,30 @@ const SQLSTATE_TO_DOMAIN_CODE: Record<string, DomainErrorCode> = {
 export function toDomainErrorCode(error: unknown): DomainErrorCode {
   if (error instanceof ValidationError) return 'VALIDATION_FAILED'
 
-  let err = error as { status?: number; code?: string; name?: string; message?: string } | null | undefined
+  let err = error as { status?: number; code?: string; name?: string; message?: string; cause?: { code?: string } } | null | undefined
+
+  // E-3: Classify by SQLSTATE / PostgREST error code FIRST so PostgREST HTTP 400
+  // responses carrying 42883/PGRST202/PGRST204 or 23505/40001 are not collapsed
+  // into BAD_REQUEST.
+  if (typeof err?.code === 'string' && SQLSTATE_TO_DOMAIN_CODE[err.code]) {
+    return SQLSTATE_TO_DOMAIN_CODE[err.code]!
+  }
+  if (typeof err?.cause?.code === 'string' && SQLSTATE_TO_DOMAIN_CODE[err.cause.code]) {
+    return SQLSTATE_TO_DOMAIN_CODE[err.cause.code]!
+  }
+
+  let name = err?.name ?? ''
+  if (name === 'AbortError' || name === 'TimeoutError') return 'SERVICE_UNAVAILABLE'
+  if (err?.status === 502 || err?.status === 503 || err?.status === 504) return 'SERVICE_UNAVAILABLE'
+
   if (err?.status === 400) return 'BAD_REQUEST'
-  if (err?.status === 401 || err?.name === 'UnauthorizedError') return 'UNAUTHORIZED'
-  if (err?.status === 403 || err?.name === 'ForbiddenError') return 'FORBIDDEN'
+  if (err?.status === 401 || name === 'UnauthorizedError') return 'UNAUTHORIZED'
+  if (err?.status === 403 || name === 'ForbiddenError') return 'FORBIDDEN'
   if (err?.status === 404) return 'NOT_FOUND'
   if (err?.status === 409) return 'CONFLICT'
   if (err?.status === 413) return 'PAYLOAD_TOO_LARGE'
   if (err?.status === 422) return 'VALIDATION_FAILED'
   if (err?.status === 423) return 'LOCKED'
-
-  if (typeof err?.code === 'string' && SQLSTATE_TO_DOMAIN_CODE[err.code]) {
-    return SQLSTATE_TO_DOMAIN_CODE[err.code]!
-  }
-
-  // Coarse fallback on Error names if code is absent
-  let name = err?.name ?? ''
-  if (name === 'UnauthorizedError') return 'UNAUTHORIZED'
-  if (name === 'ForbiddenError') return 'FORBIDDEN'
 
   return 'INTERNAL_ERROR'
 }
@@ -190,6 +283,10 @@ function statusToDomainCode(status: number): DomainErrorCode | undefined {
       return 'LOCKED'
     case 500:
       return 'INTERNAL_ERROR'
+    case 502:
+    case 503:
+    case 504:
+      return 'SERVICE_UNAVAILABLE'
     default:
       return undefined
   }
@@ -237,10 +334,6 @@ export interface ProblemDetailsOptions {
   extra?: Record<string, unknown>
 }
 
-
-/**
- * Builds an RFC 9457 compliant Problem Details object from any error.
- */
 function redactProblemInstance(raw?: string): string | undefined {
   if (!raw) return undefined
   let pathname: string
@@ -254,6 +347,11 @@ function redactProblemInstance(raw?: string): string | undefined {
     .replace(/(\/invite\/)[^/]+/gi, '$1[redacted]')
 }
 
+/**
+ * Builds an RFC 9457 compliant Problem Details object from any error.
+ * E-4: Spreads `options.extra` BEFORE canonical RFC 9457 fields so caller extensions
+ * can never clobber `type`, `title`, `status`, `detail`, `code`, `instance`, or IDs.
+ */
 export function toProblemDetails(
   error: unknown,
   options?: ProblemDetailsOptions,
@@ -264,6 +362,7 @@ export function toProblemDetails(
     let correlationId = options?.correlationId
     let fieldErrors = error.fields ?? (error as any).errors ?? {}
     return {
+      ...(options?.extra ?? {}),
       type: options?.type ?? meta.type,
       title: options?.title ?? meta.title,
       status: options?.status ?? meta.status,
@@ -274,8 +373,7 @@ export function toProblemDetails(
       requestId: correlationId,
       errors: fieldErrors,
       fields: fieldErrors,
-      error: 'validation_failed',
-      ...(options?.extra ?? {}),
+      error: (typeof options?.extra?.error === 'string' ? options.extra.error : undefined) ?? 'validation_failed',
     }
   }
 
@@ -288,6 +386,7 @@ export function toProblemDetails(
   let correlationId = options?.correlationId
 
   return {
+    ...(options?.extra ?? {}),
     type: options?.type ?? meta.type,
     title: options?.title ?? meta.title,
     status: options?.status ?? meta.status,
@@ -296,8 +395,7 @@ export function toProblemDetails(
     instance,
     correlationId,
     requestId: correlationId,
-    error: (options?.extra?.error as string) ?? domainCode.toLowerCase(),
-    ...(options?.extra ?? {}),
+    error: (typeof options?.extra?.error === 'string' ? options.extra.error : undefined) ?? domainCode.toLowerCase(),
   }
 }
 
@@ -399,6 +497,7 @@ export function mutationProtocolResponse(
   options: MutationProtocolOptions = {},
 ): Response | null {
   if (error instanceof Response) return error
+  persistRolledBackAuthzDenial(context, error)
   if (isJsonOrProblemRequest(context.request)) {
     return actionProblemResponse(context, error)
   }
@@ -439,13 +538,35 @@ export function classifyActionError(error: unknown): ActionErrorKind {
 
 /**
  * The HTTP status for a controller's recovered failure, derived from the same
- * classification the JSON response uses. HTML re-renders previously hardcoded 422,
- * which turned a duplicate (409) or a denied role (403) into a validation error.
+ * classification the JSON response uses.
+ * E-1: Internal errors (500) and upstream unavailability (503) are never masked
+ * as 422 validation failures.
  */
-export function actionStatusFor(error: unknown, fallback = 422): number {
+export function actionStatusFor(error: unknown): number {
   let domainCode = toDomainErrorCode(error)
-  if (domainCode === 'INTERNAL_ERROR') {
-    return fallback
-  }
   return domainCodeToStatus(domainCode)
+}
+
+/**
+ * E-5 / M-3: Redirects browser HTML form submissions back to `redirectTo` with a
+ * flash error query parameter (`?error=...`) while JSON/Problem clients receive
+ * a proper RFC 9457 Problem Details response.
+ */
+export function flashErrorResponse(
+  context: AnyRequestContext,
+  error: unknown,
+  redirectTo: string,
+  fallbackMessage: string,
+): Response {
+  let proto = mutationProtocolResponse(context, error)
+  if (proto) return proto
+  let safeMsg = safeActionError(error, fallbackMessage)
+  let sep = redirectTo.includes('?') ? '&' : '?'
+  return new Response(null, {
+    status: 303,
+    headers: {
+      Location: `${redirectTo}${sep}error=${encodeURIComponent(safeMsg)}`,
+      'Cache-Control': 'no-store',
+    },
+  })
 }

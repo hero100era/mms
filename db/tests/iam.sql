@@ -57,8 +57,8 @@ select has_table('iam', 'session', 'iam.session exists');
 select has_table('iam', 'position_proposal', 'iam.position_proposal exists');
 
 select is((select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
-            where n.nspname = 'iam' and c.relkind = 'r' and c.relrowsecurity), 23::bigint,
-          'all 23 iam tables have RLS enabled');
+            where n.nspname = 'iam' and c.relkind = 'r' and c.relrowsecurity), 24::bigint,
+          'all 24 iam tables have RLS enabled');
 
 select is((select count(*) from iam.db_role), 12::bigint, '12 capability roles seeded');
 select is((select count(*) from iam.job_family), 9::bigint, '9 job families seeded');

@@ -706,10 +706,9 @@ begin
      or p_unit_id = any (private.my_offices()) then
     return;
   end if;
-  perform private.emit_event(
-    'authz.denied.out_of_scope', 'denied', 'org_unit', p_unit_id, p_unit_id, null,
-    jsonb_build_object('role', private.active_role()));
-  raise exception 'out_of_scope' using errcode = '42501';
+  raise exception 'out_of_scope' using
+    errcode = '42501',
+    detail = jsonb_build_object('event', 'authz.denied.out_of_scope', 'subject_kind', 'org_unit', 'subject_id', p_unit_id, 'org_unit_id', p_unit_id, 'role', private.active_role())::text;
 end;
 $$;
 
@@ -730,10 +729,9 @@ begin
        select 1 from iam.break_glass_forbidden_action f
         where f.action_code = p_action_code
      ) then
-    perform private.emit_event(
-      'authz.denied.break_glass_forbidden', 'denied', 'authority_rule', null, null, null,
-      jsonb_build_object('action', p_action_code, 'role', private.active_role()));
-    raise exception 'break_glass_forbidden_operation' using errcode = '42501';
+    raise exception 'break_glass_forbidden_operation' using
+      errcode = '42501',
+      detail = jsonb_build_object('event', 'authz.denied.break_glass_forbidden', 'subject_kind', 'authority_rule', 'action', p_action_code, 'role', private.active_role())::text;
   end if;
 end;
 $$;
@@ -798,10 +796,9 @@ begin
 
   select * into v_position from private.my_position();
   if not found then
-    perform private.emit_event(
-      'authz.denied.insufficient_authority', 'denied', 'authority_rule', null, null, null,
-      jsonb_build_object('action', p_action_code, 'role', private.active_role(), 'reason', 'no_position'));
-    raise exception 'insufficient_authority' using errcode = '42501';
+    raise exception 'insufficient_authority' using
+      errcode = '42501',
+      detail = jsonb_build_object('event', 'authz.denied.insufficient_authority', 'subject_kind', 'authority_rule', 'action', p_action_code, 'role', private.active_role(), 'reason', 'no_position')::text;
   end if;
 
   select r.id, r.min_grade, r.max_amount, r.requires_qualification
@@ -818,17 +815,9 @@ begin
    limit 1;
 
   if not found then
-    perform private.emit_event(
-      'authz.denied.insufficient_authority', 'denied', 'authority_rule', null,
-      v_position.unit_id, null,
-      jsonb_build_object(
-        'action', p_action_code,
-        'role', private.active_role(),
-        'title', v_position.job_title_code,
-        'grade', v_position.grade,
-        'unit_type', v_position.unit_type,
-        'amount', p_amount));
-    raise exception 'insufficient_authority' using errcode = '42501';
+    raise exception 'insufficient_authority' using
+      errcode = '42501',
+      detail = jsonb_build_object('event', 'authz.denied.insufficient_authority', 'subject_kind', 'authority_rule', 'org_unit_id', v_position.unit_id, 'action', p_action_code, 'role', private.active_role(), 'title', v_position.job_title_code, 'grade', v_position.grade, 'unit_type', v_position.unit_type, 'amount', p_amount)::text;
   end if;
 
   if v_rule.requires_qualification then
@@ -845,17 +834,9 @@ begin
            or qa.action_code = p_action_code
          )
     ) then
-      perform private.emit_event(
-        'authz.denied.insufficient_authority', 'denied', 'authority_rule', v_rule.id,
-        v_position.unit_id, null,
-        jsonb_build_object(
-          'action', p_action_code,
-          'role', private.active_role(),
-          'title', v_position.job_title_code,
-          'grade', v_position.grade,
-          'unit_type', v_position.unit_type,
-          'reason', 'qualification_required'));
-      raise exception 'insufficient_authority' using errcode = '42501';
+      raise exception 'insufficient_authority' using
+        errcode = '42501',
+        detail = jsonb_build_object('event', 'authz.denied.insufficient_authority', 'subject_kind', 'authority_rule', 'subject_id', v_rule.id, 'org_unit_id', v_position.unit_id, 'action', p_action_code, 'role', private.active_role(), 'reason', 'qualification_required')::text;
     end if;
   end if;
 
@@ -1082,10 +1063,9 @@ begin
   ) then
     return;
   end if;
-  perform private.emit_event(
-    'authz.denied.insufficient_authority', 'denied', 'app_user', p_user_id, null, null,
-    jsonb_build_object('role', p_db_role, 'reason', 'role_not_eligible'));
-  raise exception 'role_not_eligible' using errcode = '42501';
+  raise exception 'role_not_eligible' using
+    errcode = '42501',
+    detail = jsonb_build_object('event', 'authz.denied.insufficient_authority', 'subject_kind', 'app_user', 'subject_id', p_user_id, 'role', p_db_role, 'reason', 'role_not_eligible')::text;
 end;
 $$;
 
@@ -1112,3 +1092,28 @@ as $$
   );
 $$;
 revoke all on function private.document_latest_version_clean(uuid) from public;
+
+-- S-4: Enforce role membership against the single-source iam.capability table.
+create function private.assert_capability(p_action_code text)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_role text := private.active_role();
+begin
+  if v_role is null or not exists (
+    select 1
+      from iam.capability c
+     where c.action_code = p_action_code
+       and c.role = v_role
+  ) then
+    raise exception 'insufficient_privilege' using
+      errcode = '42501',
+      detail = jsonb_build_object('event', 'authz.denied.insufficient_authority', 'subject_kind', 'capability', 'action', p_action_code, 'role', v_role)::text;
+  end if;
+end;
+$$;
+
+revoke all on function private.assert_capability(text) from public;

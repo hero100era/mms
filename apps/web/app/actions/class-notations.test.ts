@@ -458,7 +458,7 @@ describe('Class Notation Lifecycle, Catalog Admin, Integration & Governance (Pha
       { expected_row_version: '2', reason_code: 'OWNER_REQUEST_WD' },
       { Accept: 'application/json' },
     )
-    assert.ok(blockedWithdraw.status === 409 || blockedWithdraw.status === 400, `Expected 409/400 for dependency guard, got ${blockedWithdraw.status}`)
+    assert.ok(blockedWithdraw.status === 409 || blockedWithdraw.status === 422 || blockedWithdraw.status === 400, `Expected 409/422/400 for dependency guard, got ${blockedWithdraw.status}`)
 
     // 10. Make UMS's linked survey_audit overdue (past window_to as well as due_date) and verify suspension candidate appears on /ships
     await adminPool.query(

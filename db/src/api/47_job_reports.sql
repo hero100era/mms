@@ -937,7 +937,8 @@ create function api.job_report_survey_line_upsert(
   p_advance_reason text default null,
   p_completed_date date default null,
   p_advance_mode text default null,
-  p_dispensation_i_14_g boolean default false
+  p_dispensation_i_14_g boolean default false,
+  p_expected_row_version integer default null
 )
 returns uuid
 language plpgsql
@@ -963,6 +964,9 @@ declare
   v_is_advance boolean := p_is_advance_survey;
   v_adv_reason text := nullif(btrim(p_advance_reason), '');
   v_adv_mode text := nullif(btrim(p_advance_mode), '');
+  v_exec_status text := p_execution_status;
+  v_credit_periodical boolean := p_credit_periodical;
+  v_existing_row_version integer;
 begin
   if private.active_role() = 'int_coordinator' then
     perform private.assert_not_break_glass('survey.job.assign');
@@ -972,8 +976,22 @@ begin
     perform private.assert_authority('survey.report.prepare');
   end if;
 
-  if v_adv_mode is not null and v_adv_mode not in ('keep_expiry_add_surveys', 'amend_expiry') then
+  -- C-4: Resolve advance-survey mode inside the DB so all clients follow the same HSSC / UR Z7 rule.
+  if v_adv_mode is not null and v_adv_mode not in ('partial', 'advance_complete', 'keep_expiry_add_surveys', 'amend_expiry') then
     raise exception 'invalid_advance_mode' using errcode = '22023';
+  end if;
+  if v_adv_mode = 'partial' then
+    v_exec_status := 'partial';
+    v_credit_periodical := false;
+    v_is_advance := true;
+    v_adv_mode := null;
+  elsif v_adv_mode = 'advance_complete' then
+    v_exec_status := coalesce(v_exec_status, 'scheduled');
+    v_credit_periodical := true;
+    v_is_advance := true;
+    v_adv_mode := 'keep_expiry_add_surveys';
+  elsif v_adv_mode in ('keep_expiry_add_surveys', 'amend_expiry') then
+    v_is_advance := true;
   end if;
 
   perform private.assert_job_scope_editable(p_job_id);
@@ -994,7 +1012,7 @@ begin
 
       if found then
         v_survey_audit_id := v_sa.id;
-      elsif coalesce(p_credit_periodical, true) is true or coalesce(p_execution_status, 'scheduled') = 'partial' then
+      elsif coalesce(v_credit_periodical, true) is true or coalesce(v_exec_status, 'scheduled') = 'partial' then
         v_obligation_kind := coalesce(
           v_cat.obligation_kind,
           private.infer_obligation_kind(v_cat.code, v_cat.survey_audit_type_code, v_cat.item_kind)
@@ -1076,9 +1094,9 @@ begin
       created_by, updated_by
     ) values (
       p_job_id, v_survey_audit_id, v_catalog_id, left(v_desc, 120),
-      coalesce(p_execution_status, 'scheduled')::core.survey_execution_status_enum,
+      coalesce(v_exec_status, 'scheduled')::core.survey_execution_status_enum,
       v_due_date, v_postponed, v_window_from, v_window_to, p_completed_date,
-      coalesce(p_credit_periodical, v_survey_audit_id is not null),
+      coalesce(v_credit_periodical, v_survey_audit_id is not null),
       coalesce(v_is_advance, false),
       v_adv_mode,
       p_amended_anniversary_date,
@@ -1096,23 +1114,35 @@ begin
       raise exception 'survey_line_already_posted: released survey lines are immutable'
         using errcode = '22023';
     end if;
+    select sl.row_version into v_existing_row_version
+      from survey.survey_line sl
+     where sl.id = p_survey_line_id
+       and sl.job_id = p_job_id
+       for update;
+    if not found then
+      raise exception 'survey_line_not_found' using errcode = 'P0002';
+    end if;
+    if p_expected_row_version is not null and v_existing_row_version <> p_expected_row_version then
+      raise exception 'stale_row_version' using errcode = '40001';
+    end if;
     update survey.survey_line
        set survey_audit_id = coalesce(v_survey_audit_id, survey_audit_id),
            survey_catalog_id = coalesce(v_catalog_id, survey_catalog_id),
            description = coalesce(left(v_desc, 120), description),
-           execution_status = coalesce(p_execution_status::core.survey_execution_status_enum, execution_status),
+           execution_status = coalesce(v_exec_status::core.survey_execution_status_enum, execution_status),
            due_date = coalesce(v_due_date, due_date),
            postponement_date = v_postponed,
            window_from = coalesce(v_window_from, window_from),
            window_to = coalesce(v_window_to, window_to),
            completed_date = coalesce(p_completed_date, completed_date),
-           credit_periodical = coalesce(p_credit_periodical, credit_periodical),
-           is_advance_survey = coalesce(p_is_advance_survey, is_advance_survey),
+           credit_periodical = coalesce(v_credit_periodical, credit_periodical),
+           is_advance_survey = coalesce(v_is_advance, is_advance_survey),
            advance_mode = coalesce(v_adv_mode, advance_mode),
            amended_anniversary_date = coalesce(p_amended_anniversary_date, amended_anniversary_date),
            advance_reason = coalesce(left(v_adv_reason, 255), advance_reason),
            dispensation_i_14_g = coalesce(p_dispensation_i_14_g, dispensation_i_14_g),
-           updated_by = private.uid()
+           updated_by = private.uid(),
+           row_version = row_version + 1
      where id = p_survey_line_id
        and job_id = p_job_id
      returning id into v_id;
@@ -1425,7 +1455,8 @@ create function api.job_checklist_section_batch_result(
   p_ship_breakdown_node_id uuid default null,
   p_section_code text default null,
   p_only_unexamined boolean default false,
-  p_not_applicable_reason text default null
+  p_not_applicable_reason text default null,
+  p_expected_row_version integer default null
 )
 returns integer
 language plpgsql
@@ -1462,6 +1493,16 @@ begin
 
   select org_id into v_org_id from survey.job where id = p_job_id;
   perform private.set_change_context('Batch update checklist results', v_org_id);
+
+  if p_expected_row_version is not null then
+    if exists (
+      select 1 from survey.job_report jr
+       where jr.job_id = p_job_id
+         and jr.row_version <> p_expected_row_version
+    ) then
+      raise exception 'stale_row_version' using errcode = '40001';
+    end if;
+  end if;
 
   update survey.checklist_entry ce
      set result = p_result,
@@ -2046,7 +2087,8 @@ create function api.job_report_finding_line_upsert(
   p_ship_breakdown_node_id uuid default null,
   p_issued_onboard_at timestamptz default null,
   p_flag_concurrence_doc_id uuid default null,
-  p_risk_mitigation text default null
+  p_risk_mitigation text default null,
+  p_expected_row_version integer default null
 )
 returns uuid
 language plpgsql
@@ -2202,6 +2244,14 @@ begin
       private.uid(), private.uid()
     ) returning id into v_id;
   else
+    if p_expected_row_version is not null and exists (
+      select 1 from survey.finding_line fl
+       where fl.id = p_finding_line_id
+         and fl.job_id = p_job_id
+         and fl.row_version <> p_expected_row_version
+    ) then
+      raise exception 'stale_row_version' using errcode = '40001';
+    end if;
     update survey.finding_line
        set finding_comment_id = coalesce(p_finding_comment_id, finding_comment_id),
            finding_type = coalesce(p_finding_type, finding_type),
@@ -2217,7 +2267,8 @@ begin
            ship_breakdown_node_id = p_ship_breakdown_node_id,
            flag_concurrence_doc_id = p_flag_concurrence_doc_id,
            issued_onboard_at = p_issued_onboard_at,
-           updated_by = private.uid()
+           updated_by = private.uid(),
+           row_version = row_version + 1
      where id = p_finding_line_id
        and job_id = p_job_id
      returning id into v_id;
@@ -2293,7 +2344,8 @@ create function api.job_report_certificate_line_upsert(
   p_issued_onboard_at timestamptz default null,
   p_endorsement_kind text default null,
   p_anniversary_index smallint default null,
-  p_survey_audit_id uuid default null
+  p_survey_audit_id uuid default null,
+  p_expected_row_version integer default null
 )
 returns uuid
 language plpgsql
@@ -2405,6 +2457,14 @@ begin
       private.uid(), private.uid()
     ) returning id into v_id;
   else
+    if p_expected_row_version is not null and exists (
+      select 1 from survey.certificate_line cl
+       where cl.id = p_certificate_line_id
+         and cl.job_id = p_job_id
+         and cl.row_version <> p_expected_row_version
+    ) then
+      raise exception 'stale_row_version' using errcode = '40001';
+    end if;
     update survey.certificate_line
        set ref_certificate_id = coalesce(p_ref_certificate_id, ref_certificate_id),
            action_code = coalesce(p_action_code, action_code),
@@ -2419,7 +2479,8 @@ begin
            endorsement_kind = coalesce(v_endorsement_kind, endorsement_kind),
            anniversary_index = case when v_endorsement_kind is not null then v_anniv_idx else anniversary_index end,
            survey_audit_id = coalesce(p_survey_audit_id, survey_audit_id),
-           updated_by = private.uid()
+           updated_by = private.uid(),
+           row_version = row_version + 1
      where id = p_certificate_line_id
        and job_id = p_job_id
      returning id into v_id;
@@ -2552,7 +2613,7 @@ begin
    where job_id = v_job.id
      and is_private is false;
 
-  select max(a.attended_to)::date into v_last_att
+  select max(coalesce(a.attended_local_date, (a.attended_to at time zone 'UTC')::date)) into v_last_att
     from survey.attendance_record a
    where a.job_id = v_job.id;
 
@@ -2777,7 +2838,7 @@ begin
   v_needs_countersign := private.report_requires_countersign(p_job_report_id);
   v_hash := private.report_content_hash(v_job.id);
 
-  select max(a.attended_to)::date into v_last_att
+  select max(coalesce(a.attended_local_date, (a.attended_to at time zone 'UTC')::date)) into v_last_att
     from survey.attendance_record a
    where a.job_id = v_job.id;
 
@@ -3567,7 +3628,8 @@ create function api.checklist_template_upsert(
   p_name text,
   p_version text default '1.0',
   p_workflow_type_code text default null,
-  p_description text default null
+  p_description text default null,
+  p_expected_row_version integer default null
 )
 returns text
 language plpgsql
@@ -3592,6 +3654,14 @@ begin
   end if;
 
   perform private.set_change_context('Upsert checklist template ' || v_code, null);
+
+  if p_expected_row_version is not null and exists (
+    select 1 from core.checklist_template ct
+     where ct.code = v_code
+       and ct.row_version <> p_expected_row_version
+  ) then
+    raise exception 'stale_row_version' using errcode = '40001';
+  end if;
 
   insert into core.checklist_template (
     code, survey_catalog_id, workflow_type_code, name, version, status, description
@@ -4073,7 +4143,8 @@ create function api.checklist_section_upsert(
   p_description text default null,
   p_section_id integer default null,
   p_template_version_id uuid default null,
-  p_sort_order integer default 0
+  p_sort_order integer default 0,
+  p_expected_row_version integer default null
 )
 returns integer
 language plpgsql
@@ -4125,12 +4196,20 @@ begin
     ) returning id into v_id;
   else
     perform private.set_change_context('Update checklist section', null);
+    if p_expected_row_version is not null and exists (
+      select 1 from core.checklist_section cs
+       where cs.id = p_section_id
+         and cs.row_version <> p_expected_row_version
+    ) then
+      raise exception 'stale_row_version' using errcode = '40001';
+    end if;
     update core.checklist_section
        set code = btrim(p_code),
            section_number = btrim(p_section_number),
            title = btrim(p_title),
            description = p_description,
-           sort_order = coalesce(p_sort_order, sort_order)
+           sort_order = coalesce(p_sort_order, sort_order),
+           row_version = row_version + 1
      where id = p_section_id
      returning id into v_id;
   end if;
@@ -4173,7 +4252,8 @@ create function api.checklist_item_upsert(
   p_item_id integer default null,
   p_completion_stage text default 'before_approval',
   p_target_space_type text default null,
-  p_target_equipment_type text default null
+  p_target_equipment_type text default null,
+  p_expected_row_version integer default null
 )
 returns integer
 language plpgsql
@@ -4198,6 +4278,13 @@ begin
       p_required_notation_id, p_reg_reference, coalesce(p_is_mandatory, true), coalesce(nullif(btrim(p_completion_stage), ''), 'before_approval'), coalesce(p_sort_order, 0)
     ) returning id into v_id;
   else
+    if p_expected_row_version is not null and exists (
+      select 1 from core.checklist_item ci
+       where ci.id = p_item_id
+         and ci.row_version <> p_expected_row_version
+    ) then
+      raise exception 'stale_row_version' using errcode = '40001';
+    end if;
     update core.checklist_item
        set code = nullif(btrim(p_code), ''),
            item_number = p_item_number,
@@ -4210,7 +4297,8 @@ begin
            is_mandatory = coalesce(p_is_mandatory, true),
            completion_stage = coalesce(nullif(btrim(p_completion_stage), ''), completion_stage),
            sort_order = coalesce(p_sort_order, 0),
-           updated_at = now()
+           updated_at = now(),
+           row_version = row_version + 1
      where id = p_item_id
      returning id into v_id;
   end if;
@@ -4514,8 +4602,8 @@ revoke all on function api.job_survey_line_initialize(uuid, text, uuid, text) fr
 grant execute on function api.job_survey_line_initialize(uuid, text, uuid, text) to
   int_surveyor, int_auditor, int_manager;
 
-revoke all on function api.job_report_survey_line_upsert(uuid, uuid, uuid, integer, text, text, date, boolean, boolean, date, text, date, text, boolean) from public;
-grant execute on function api.job_report_survey_line_upsert(uuid, uuid, uuid, integer, text, text, date, boolean, boolean, date, text, date, text, boolean) to
+revoke all on function api.job_report_survey_line_upsert(uuid, uuid, uuid, integer, text, text, date, boolean, boolean, date, text, date, text, boolean, integer) from public;
+grant execute on function api.job_report_survey_line_upsert(uuid, uuid, uuid, integer, text, text, date, boolean, boolean, date, text, date, text, boolean, integer) to
   int_surveyor, int_auditor, int_coordinator, int_manager;
 
 revoke all on function api.job_report_survey_line_reset(uuid) from public;
@@ -4534,24 +4622,24 @@ revoke all on function api.checklist_entry_set_applicability(bigint, boolean, te
 grant execute on function api.checklist_entry_set_applicability(bigint, boolean, text, integer) to
   int_surveyor, int_auditor, int_manager;
 
-revoke all on function api.job_checklist_section_batch_result(uuid, uuid, text, integer, uuid, text, boolean, text) from public;
-grant execute on function api.job_checklist_section_batch_result(uuid, uuid, text, integer, uuid, text, boolean, text) to
+revoke all on function api.job_checklist_section_batch_result(uuid, uuid, text, integer, uuid, text, boolean, text, integer) from public;
+grant execute on function api.job_checklist_section_batch_result(uuid, uuid, text, integer, uuid, text, boolean, text, integer) to
   int_surveyor, int_auditor, int_manager;
 
 revoke all on function api.job_checklist_particular_update(bigint, text, integer) from public;
 grant execute on function api.job_checklist_particular_update(bigint, text, integer) to
   int_surveyor, int_auditor, int_manager;
 
-revoke all on function api.job_report_finding_line_upsert(uuid, uuid, uuid, text, boolean, date, text, date, text, text, text, text, uuid, timestamptz, uuid, text) from public;
-grant execute on function api.job_report_finding_line_upsert(uuid, uuid, uuid, text, boolean, date, text, date, text, text, text, text, uuid, timestamptz, uuid, text) to
+revoke all on function api.job_report_finding_line_upsert(uuid, uuid, uuid, text, boolean, date, text, date, text, text, text, text, uuid, timestamptz, uuid, text, integer) from public;
+grant execute on function api.job_report_finding_line_upsert(uuid, uuid, uuid, text, boolean, date, text, date, text, text, text, text, uuid, timestamptz, uuid, text, integer) to
   int_surveyor, int_auditor, int_manager;
 
 revoke all on function api.job_report_finding_line_remove(uuid) from public;
 grant execute on function api.job_report_finding_line_remove(uuid) to
   int_surveyor, int_auditor, int_manager;
 
-revoke all on function api.job_report_certificate_line_upsert(uuid, uuid, uuid, text, text, text, text, text, text, date, date, timestamptz, text, smallint, uuid) from public;
-grant execute on function api.job_report_certificate_line_upsert(uuid, uuid, uuid, text, text, text, text, text, text, date, date, timestamptz, text, smallint, uuid) to
+revoke all on function api.job_report_certificate_line_upsert(uuid, uuid, uuid, text, text, text, text, text, text, date, date, timestamptz, text, smallint, uuid, integer) from public;
+grant execute on function api.job_report_certificate_line_upsert(uuid, uuid, uuid, text, text, text, text, text, text, date, date, timestamptz, text, smallint, uuid, integer) to
   int_surveyor, int_auditor, int_manager;
 
 revoke all on function api.job_report_certificate_line_remove(uuid) from public;
@@ -4594,8 +4682,8 @@ revoke all on function api.checklist_template_detail(text, uuid) from public;
 grant execute on function api.checklist_template_detail(text, uuid) to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager, int_compliance, int_sysadmin;
 
-revoke all on function api.checklist_template_upsert(text, integer, text, text, text, text) from public;
-grant execute on function api.checklist_template_upsert(text, integer, text, text, text, text) to
+revoke all on function api.checklist_template_upsert(text, integer, text, text, text, text, integer) from public;
+grant execute on function api.checklist_template_upsert(text, integer, text, text, text, text, integer) to
   int_manager, int_compliance, int_sysadmin;
 
 revoke all on function api.checklist_template_set_status(text, text) from public;
@@ -4606,16 +4694,16 @@ revoke all on function api.checklist_template_delete(text) from public;
 grant execute on function api.checklist_template_delete(text) to
   int_manager, int_compliance, int_sysadmin;
 
-revoke all on function api.checklist_section_upsert(text, text, text, text, text, integer, uuid, integer) from public;
-grant execute on function api.checklist_section_upsert(text, text, text, text, text, integer, uuid, integer) to
+revoke all on function api.checklist_section_upsert(text, text, text, text, text, integer, uuid, integer, integer) from public;
+grant execute on function api.checklist_section_upsert(text, text, text, text, text, integer, uuid, integer, integer) to
   int_manager, int_compliance, int_sysadmin;
 
 revoke all on function api.checklist_section_delete(integer) from public;
 grant execute on function api.checklist_section_delete(integer) to
   int_manager, int_compliance, int_sysadmin;
 
-revoke all on function api.checklist_item_upsert(integer, integer, text, text, text, integer, text, boolean, integer, integer, text, text, text) from public;
-grant execute on function api.checklist_item_upsert(integer, integer, text, text, text, integer, text, boolean, integer, integer, text, text, text) to
+revoke all on function api.checklist_item_upsert(integer, integer, text, text, text, integer, text, boolean, integer, integer, text, text, text, integer) from public;
+grant execute on function api.checklist_item_upsert(integer, integer, text, text, text, integer, text, boolean, integer, integer, text, text, text, integer) to
   int_manager, int_compliance, int_sysadmin;
 
 revoke all on function api.checklist_item_delete(integer) from public;

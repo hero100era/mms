@@ -17,6 +17,10 @@ export type PgrstClientOptions = {
   timeoutMs?: number
 }
 
+export type PgrstSelectParams =
+  | Record<string, string | readonly string[]>
+  | ReadonlyArray<readonly [string, string]>
+
 export type PgrstRequestOptions = {
   method?: string
   body?: unknown
@@ -140,26 +144,37 @@ export class PgrstClient {
 
   select<V extends keyof ApiViews>(
     view: V,
-    params?: Record<string, string>,
+    params?: PgrstSelectParams,
     options?: PgrstRequestOptions,
   ): Promise<ApiViews[V][]>
   select<T = unknown>(
     view: string,
-    params?: Record<string, string>,
+    params?: PgrstSelectParams,
     options?: PgrstRequestOptions,
   ): Promise<T[]>
   select<T = unknown>(
     view: string,
-    params?: Record<string, string>,
+    params?: PgrstSelectParams,
     options: PgrstRequestOptions = {},
   ): Promise<T[]> {
     let qs = ''
-    if (params && Object.keys(params).length > 0) {
+    if (params) {
       let sp = new URLSearchParams()
-      for (let [k, v] of Object.entries(params)) {
-        sp.set(k, v)
+      if (Array.isArray(params)) {
+        for (let [k, v] of params) {
+          sp.append(k, v)
+        }
+      } else {
+        for (let [k, v] of Object.entries(params)) {
+          if (typeof v === 'string') {
+            sp.append(k, v)
+          } else {
+            for (let item of v) sp.append(k, item)
+          }
+        }
       }
-      qs = `?${sp.toString()}`
+      let encoded = sp.toString()
+      if (encoded) qs = `?${encoded}`
     }
     if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(view)) {
       throw new Error(`Invalid PostgREST view identifier: ${view}`)
@@ -193,7 +208,11 @@ export class PgrstClient {
   }
 }
 
-/** Escapes a scalar value for a PostgREST `eq.` filter. */
+/**
+ * Formats a scalar value as a PostgREST `eq.` filter.
+ * Note: URL encoding is handled by `URLSearchParams`; this helper does not
+ * escape PostgREST logical-operator delimiters inside `or=(...)` / `and=(...)`.
+ */
 export function pgrstEq(value: string | number | boolean): string {
   return `eq.${String(value)}`
 }

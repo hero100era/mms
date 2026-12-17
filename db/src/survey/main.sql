@@ -652,6 +652,7 @@ create table survey.attendance_record (
   user_id uuid not null,
   attended_from timestamptz not null,
   attended_to timestamptz not null,
+  attended_local_date date,
   attendance_mode text not null,
   port_code text,
   location_detail text,

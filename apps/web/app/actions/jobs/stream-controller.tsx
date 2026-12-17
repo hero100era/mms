@@ -19,19 +19,8 @@ import { JobsListPage } from './pages/list.tsx'
 import { NewJobPage } from './pages/new.tsx'
 import { JobDetailPage } from './pages/detail.tsx'
 
-const INTERNAL_JOB_ROLES = [
-  'int_viewer',
-  'int_surveyor',
-  'int_auditor',
-  'int_coordinator',
-  'int_manager',
-  'int_compliance',
-  'int_training',
-  'int_finance',
-  'int_sysadmin',
-] as const
-
-const JOB_WRITE_ROLES = ['int_surveyor', 'int_auditor', 'int_coordinator', 'int_manager'] as const
+import { INTERNAL_JOB_ROLES, JOB_WRITE_ROLES } from '../../auth/capabilities.ts'
+import { softLoad } from '../soft-load.ts'
 
 const REPORT_ONLY_SECTIONS = new Set<JobWorkspaceSection>([
   'checklists',
@@ -60,18 +49,21 @@ export async function renderUnifiedJobDetail(
   let auth = requireAuth(context)
   let client = getPgrst(context)
 
-  let [detail, assignableStaff, qualificationsCatalog, staffDirectory] = await Promise.all([
+  let [detail, assignableStaffRes, qualificationsCatalogRes, staffDirectoryRes] = await Promise.all([
     client.rpc('job_detail', { p_job_id: id }),
     auth.kind === 'internal'
-      ? client.rpc('job_assignable_staff', { p_job_id: id }).catch(() => [])
-      : Promise.resolve([]),
+      ? softLoad(context, 'assignable staff', () => client.rpc('job_assignable_staff', { p_job_id: id }), [])
+      : Promise.resolve({ data: [], degraded: false }),
     auth.kind === 'internal'
-      ? client.select('qualifications', { active: 'eq.true', order: 'category.asc,code.asc' }).catch(() => [])
-      : Promise.resolve([]),
+      ? softLoad(context, 'qualifications catalog', () => client.select('qualifications', { active: 'eq.true', order: 'category.asc,code.asc' }), [])
+      : Promise.resolve({ data: [], degraded: false }),
     auth.kind === 'internal'
-      ? client.select('user_directory', { order: 'display_name.asc' }).catch(() => [])
-      : Promise.resolve([]),
+      ? softLoad(context, 'staff directory', () => client.select('user_directory', { order: 'display_name.asc' }), [])
+      : Promise.resolve({ data: [], degraded: false }),
   ])
+  let assignableStaff = assignableStaffRes.data
+  let qualificationsCatalog = qualificationsCatalogRes.data
+  let staffDirectory = staffDirectoryRes.data
   if (!detail) return notFoundResponse(context, 'Job not found')
 
   // If accessed via a stream-specific URL that doesn't match the job's actual stream,

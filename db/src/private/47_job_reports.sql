@@ -1,3 +1,76 @@
+-- C-5 & D-3: Single source of truth for renewal expiry calculation and instrument-specific legal basis citation.
+create function private.renewal_new_expiry(
+  p_done_date date,
+  p_cycle_expiry_date date,
+  p_dispensation_i_14_g boolean default false,
+  p_obligation_kind text default 'renewal',
+  p_certificate_type_code text default null
+)
+returns table (
+  new_expiry date,
+  legal_basis text
+)
+language plpgsql
+immutable
+set search_path = ''
+as $$
+declare
+  v_code text := upper(coalesce(p_certificate_type_code, ''));
+  v_is_ism boolean := p_obligation_kind = 'audit_renewal' and (v_code in ('SMC', 'DOC') or v_code like 'ISM%');
+  v_is_isps boolean := p_obligation_kind = 'audit_renewal' and (v_code in ('ISSC') or v_code like 'ISPS%');
+  v_is_mlc boolean := p_obligation_kind = 'audit_renewal' and (v_code in ('MLC', 'DMLC') or v_code like 'MLC%');
+  v_case text;
+begin
+  if p_done_date < (p_cycle_expiry_date - interval '3 months')::date then
+    new_expiry := (p_done_date + interval '5 years')::date;
+    v_case := 'early';
+  elsif p_done_date <= p_cycle_expiry_date then
+    new_expiry := (p_cycle_expiry_date + interval '5 years')::date;
+    v_case := 'within_window';
+  elsif coalesce(p_dispensation_i_14_g, false) is true then
+    new_expiry := (p_done_date + interval '5 years')::date;
+    v_case := 'dispensation';
+  else
+    new_expiry := (p_cycle_expiry_date + interval '5 years')::date;
+    v_case := 'after_expiry';
+  end if;
+
+  if v_is_ism then
+    legal_basis := case v_case
+      when 'early' then 'ISM Code Part B 13.11 (early renewal)'
+      when 'within_window' then 'ISM Code Part B 13.10'
+      when 'dispensation' then 'ISM Code Part B 13.13 (dispensation)'
+      else 'ISM Code Part B 13.11'
+    end;
+  elsif v_is_isps then
+    legal_basis := case v_case
+      when 'early' then 'ISPS Code Part A/19.3.2.2'
+      when 'within_window' then 'ISPS Code Part A/19.3.2.1'
+      when 'dispensation' then 'ISPS Code Part A/19.3.6 (dispensation)'
+      else 'ISPS Code Part A/19.3.2.2'
+    end;
+  elsif v_is_mlc then
+    legal_basis := case v_case
+      when 'early' then 'MLC, 2006 Standard A5.1.3(3)(b)'
+      when 'within_window' then 'MLC, 2006 Standard A5.1.3(3)(a)'
+      when 'dispensation' then 'MLC, 2006 Standard A5.1.3(4) (dispensation)'
+      else 'MLC, 2006 Standard A5.1.3(3)(b)'
+    end;
+  else
+    legal_basis := case v_case
+      when 'early' then 'SOLAS I/14(b)(iii)'
+      when 'within_window' then 'SOLAS I/14(b)(i)'
+      when 'dispensation' then 'SOLAS I/14(g)'
+      else 'SOLAS I/14(b)(ii)'
+    end;
+  end if;
+
+  return next;
+end;
+$$;
+
+revoke all on function private.renewal_new_expiry(date, date, boolean, text, text) from public;
+
 -- ADR-0039: Survey Job Reporting Workflow — Private Helpers, Completeness Checks,
 -- Content Hashing/Snapshotting, and Atomic Release Posting.
 
@@ -1342,7 +1415,7 @@ begin
     ));
   end if;
 
-  -- 7i. Renewal certificate line expiry must match calculated SOLAS I/14(b) expiry unless I/14(g) dispensation is flagged (V14)
+  -- 7i. Renewal certificate line expiry must match calculated renewal expiry via private.renewal_new_expiry (C-5 / V14)
   select count(*)::int into v_cnt
     from survey.survey_line sl
     join fleet.survey_audit sa on sa.id = sl.survey_audit_id
@@ -1355,19 +1428,19 @@ begin
        (sa.certificate_id is not null and cl.ref_certificate_id = sa.certificate_id)
        or (sa.certificate_type_code is not null and cl.cert_code = sa.certificate_type_code)
      )
+    cross join lateral private.renewal_new_expiry(
+      coalesce(sl.completed_date, v_report.last_attendance_date, current_date),
+      sc.cycle_expiry_date,
+      coalesce(sl.dispensation_i_14_g, false),
+      sa.obligation_kind,
+      coalesce(sa.certificate_type_code, cl.cert_code)
+    ) rne
    where sl.job_id = v_job.id
      and sl.execution_status = 'completed'
      and sl.credit_periodical is true
-     and coalesce(sl.dispensation_i_14_g, false) is false
      and sa.obligation_kind in ('renewal', 'audit_renewal')
      and cl.expiry_date is not null
-     and cl.expiry_date <> (
-       case
-         when coalesce(sl.completed_date, v_report.last_attendance_date, current_date) < (sc.cycle_expiry_date - interval '3 months')::date
-           then (coalesce(sl.completed_date, v_report.last_attendance_date, current_date) + interval '5 years')::date
-         else (sc.cycle_expiry_date + interval '5 years')::date
-       end
-     );
+     and cl.expiry_date <> rne.new_expiry;
   if v_cnt > 0 then
     v_issues := v_issues || jsonb_build_array(jsonb_build_object(
       'code', 'renewal_certificate_expiry_mismatch',
@@ -1708,24 +1781,17 @@ begin
           raise exception 'renewal_cycle_required: renewal survey requires an active survey cycle'
             using errcode = '22023';
         end if;
-        -- SOLAS I/14(b): explicit threshold against cycle_expiry_date - 3 months
+        -- C-5 & D-3: single source of truth for renewal expiry and legal basis citation
         v_completed_advance := v_line_done_date < (v_cycle.cycle_expiry_date - interval '3 months')::date;
-        if v_completed_advance then
-          v_new_expiry := (v_line_done_date + interval '5 years')::date;
-          v_legal_basis := 'SOLAS I/14(b)(iii)';
-        elsif v_line_done_date <= v_cycle.cycle_expiry_date then
-          v_new_expiry := (v_cycle.cycle_expiry_date + interval '5 years')::date;
-          v_legal_basis := 'SOLAS I/14(b)(i)';
-        else
-          v_new_expiry := case
-            when coalesce(v_sl.dispensation_i_14_g, false) is true then (v_line_done_date + interval '5 years')::date
-            else (v_cycle.cycle_expiry_date + interval '5 years')::date
-          end;
-          v_legal_basis := case
-            when coalesce(v_sl.dispensation_i_14_g, false) is true then 'SOLAS I/14(g)'
-            else 'SOLAS I/14(b)(ii)'
-          end;
-        end if;
+        select rne.new_expiry, rne.legal_basis
+          into v_new_expiry, v_legal_basis
+          from private.renewal_new_expiry(
+            v_line_done_date,
+            v_cycle.cycle_expiry_date,
+            coalesce(v_sl.dispensation_i_14_g, false),
+            v_obligation_kind,
+            v_sa.certificate_type_code
+          ) rne;
 
         -- V2: On a shared HSSC cycle, check if any other certificate on the cycle is NOT renewed in this report
         v_other_certs_count := 0;

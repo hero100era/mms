@@ -7,7 +7,8 @@ import { routes } from '../../routes.ts'
 import { forbiddenResponse, getPgrst, notFoundResponse, render, requireRole } from '../context.ts'
 import { actionStatusFor, mutationProtocolResponse, safeActionError } from '../errors.ts'
 import { parseUuidOrNull } from '../utils.ts'
-import { ensureText, optionalText, validateEnum, validateReason, validateUuid, ValidationError } from '../validation.ts'
+import { ensureText, optionalText, requireEnum, validateEnum, validateReason, validateUuid, ValidationError } from '../validation.ts'
+import { INTERNAL_STAFF_ROLES, QUAL_MONITORING_CREATE_ROLES, QUAL_PRACTICAL_SIGN_OFF_ROLES } from '../../auth/capabilities.ts'
 import { TrainingPage } from './pages/index.tsx'
 import { CompetencyDossierPage } from './pages/dossier.tsx'
 import { TrainingPlanNewPage } from './pages/plan-new.tsx'
@@ -15,18 +16,7 @@ import { TrainingPlanDetailPage } from './pages/plan-detail.tsx'
 import { MonitoringWorkflowPage } from './pages/monitoring.tsx'
 import { ComplianceWorkflowPage } from './pages/compliance.tsx'
 
-const INTERNAL_STAFF_ROLES = [
-  'int_viewer',
-  'int_surveyor',
-  'int_auditor',
-  'int_coordinator',
-  'int_manager',
-  'int_compliance',
-  'int_hr',
-  'int_training',
-  'int_finance',
-  'int_sysadmin',
-] as const
+
 
 const TRAINING_VERIFY_ROLES = ['int_hr', 'int_training', 'int_compliance', 'int_manager'] as const
 const PLAN_PREPARE_ROLES = ['int_training', 'int_manager', 'int_compliance', 'int_hr'] as const
@@ -1019,16 +1009,18 @@ export default createController(routes.training, {
     },
 
     async practicalSignOff(context) {
-      let auth = requireRole(context, ['int_surveyor', 'int_auditor', 'int_manager', 'int_hr', 'int_training', 'int_compliance'])
+      let auth = requireRole(context, QUAL_PRACTICAL_SIGN_OFF_ROLES)
       let form = (await context.get(FormData)) as FormData
       let client = getPgrst(context)
 
       try {
         let id = validateUuid(optionalText(form, 'id') ?? '', 'id')
-        let rating = (optionalText(form, 'competency_rating') ?? 'satisfactory') as
-          | 'satisfactory'
-          | 'needs_improvement'
-          | 'unsatisfactory'
+        // C-2: Explicit competency_rating is mandatory — never default to 'satisfactory'.
+        let rating = requireEnum(form, 'competency_rating', [
+          'satisfactory',
+          'needs_improvement',
+          'unsatisfactory',
+        ] as const)
         let remarks = optionalText(form, 'remarks')
         await client.rpc('practical_training_log_sign_off', {
           p_id: id,
@@ -1065,22 +1057,25 @@ export default createController(routes.training, {
     },
 
     async monitoringCreate(context) {
-      let auth = requireRole(context, ['int_surveyor', 'int_auditor', 'int_manager', 'int_hr', 'int_training', 'int_compliance'])
+      let auth = requireRole(context, QUAL_MONITORING_CREATE_ROLES)
       let form = (await context.get(FormData)) as FormData
       let client = getPgrst(context)
 
       try {
         let monitoredUserId = validateUuid(optionalText(form, 'monitored_user_id') ?? '', 'monitored_user_id')
         let monitoringDate = optionalText(form, 'monitoring_date') ?? new Date().toISOString().slice(0, 10)
-        let monitoringKind = (optionalText(form, 'monitoring_kind') ?? 'field_survey') as
-          | 'field_survey'
-          | 'audit_witness'
-          | 'plan_approval_review'
-          | 'office_review'
-        let outcome = (optionalText(form, 'outcome') ?? 'satisfactory') as
-          | 'satisfactory'
-          | 'satisfactory_with_observations'
-          | 'unsatisfactory'
+        let monitoringKind = requireEnum(form, 'monitoring_kind', [
+          'field_survey',
+          'audit_witness',
+          'plan_approval_review',
+          'office_review',
+        ] as const)
+        // C-2: Explicit outcome is mandatory — never default to 'satisfactory'.
+        let outcome = requireEnum(form, 'outcome', [
+          'satisfactory',
+          'satisfactory_with_observations',
+          'unsatisfactory',
+        ] as const)
         let nextDue = ensureText(form.get('next_monitoring_due'), 'next_monitoring_due')
         let findingsSummary = validateReason(optionalText(form, 'findings_summary') ?? '', 5)
         let correctiveAction = optionalText(form, 'corrective_action')

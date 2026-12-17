@@ -4,6 +4,14 @@ import type { QueryResultRow } from 'pg'
 
 import { createRolePool, resolveRoleDatabaseUrl } from '../db/role-pool.ts'
 
+function resolveAuthPoolMax(): number {
+  let raw = process.env.MMS_AUTH_POOL_MAX?.trim()
+  if (!raw) return 20
+  let parsed = Number.parseInt(raw, 10)
+  if (!Number.isFinite(parsed) || parsed < 1) return 20
+  return Math.min(parsed, 100)
+}
+
 const gateway = createRolePool(
   () =>
     resolveRoleDatabaseUrl({
@@ -13,7 +21,7 @@ const gateway = createRolePool(
       missingBaseMessage:
         'DATABASE_URL or AUTH_GATEWAY_DATABASE_URL is required. See docs/testing/native-environment.md',
     }),
-  5,
+  resolveAuthPoolMax(),
 )
 
 export async function authCall<T>(fn: string, args: unknown[]): Promise<T> {

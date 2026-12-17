@@ -5,7 +5,9 @@ import { RequestContext } from 'remix/router'
 import {
   actionErrorToResponse,
   actionProblemResponse,
+  actionStatusFor,
   domainCodeToStatus,
+  parseStructuredDenialDetail,
   isJsonOrProblemRequest,
   mutationProtocolResponse,
   problemResponse,
@@ -48,7 +50,7 @@ describe('R3.4: Stable domain error codes and HTTP mapping', () => {
     assert.equal(res.headers.get('X-Correlation-Id'), 'corr-123')
   })
 
-  it('maps PGRST116 and 42883 to 404 NOT_FOUND', () => {
+  it('maps PGRST116 to 404 NOT_FOUND and 42883/PGRST202/PGRST204 to 500 INTERNAL_ERROR (E-3)', () => {
     let notFoundErr = { code: 'PGRST116' }
     let code = toDomainErrorCode(notFoundErr)
     assert.equal(code, 'NOT_FOUND')
@@ -239,5 +241,61 @@ describe('R4.2: RFC 9457 Problem Details standardization', () => {
     //    table decides its status, so a renamed DB message cannot silently change it.
     let bare = new Error('duplicate')
     assert.equal(toProblemDetails(bare).code, 'INTERNAL_ERROR')
+  })
+})
+
+describe('Code review rectification: E-1, E-3, E-4, S-3', () => {
+  it('E-3: SQLSTATE/PostgREST error codes take precedence over HTTP 400 and classify schema mismatches as 500', () => {
+    assert.equal(toDomainErrorCode({ status: 400, code: '42883' }), 'INTERNAL_ERROR')
+    assert.equal(toDomainErrorCode({ status: 400, code: 'PGRST202' }), 'INTERNAL_ERROR')
+    assert.equal(toDomainErrorCode({ status: 400, code: 'PGRST204' }), 'INTERNAL_ERROR')
+    assert.equal(toDomainErrorCode({ status: 400, code: '23505' }), 'CONFLICT')
+    assert.equal(toDomainErrorCode({ status: 400, code: '40001' }), 'CONFLICT')
+  })
+
+  it('E-1: actionStatusFor returns 500 for internal errors and 503 for transient unavailability (never 422)', () => {
+    assert.equal(actionStatusFor(new Error('unexpected failure')), 500)
+    assert.equal(actionStatusFor({ code: 'PGRST000' }), 503)
+    assert.equal(actionStatusFor({ code: '57P03' }), 503)
+    assert.equal(actionStatusFor({ name: 'TimeoutError' }), 503)
+    assert.equal(actionStatusFor({ status: 503 }), 503)
+  })
+
+  it('E-4: options.extra cannot overwrite canonical RFC 9457 Problem Details fields', () => {
+    let p = toProblemDetails(new Error('boom'), {
+      status: 500,
+      correlationId: 'corr-safe',
+      extra: {
+        status: 200,
+        code: 'OK',
+        title: 'Spoofed',
+        type: 'https://evil.example/fake',
+        customField: 'preserved',
+      },
+    })
+    assert.equal(p.status, 500)
+    assert.equal(p.code, 'INTERNAL_ERROR')
+    assert.equal(p.title, 'Internal Server Error')
+    assert.equal(p.type, DOMAIN_ERROR_METADATA.INTERNAL_ERROR.type)
+    assert.equal(p.customField, 'preserved')
+  })
+
+  it('S-3: parseStructuredDenialDetail extracts JSON DETAIL metadata and falls back to message tokens', () => {
+    let structured = parseStructuredDenialDetail({
+      code: '42501',
+      message: 'out_of_scope',
+      details: JSON.stringify({
+        event_type: 'authz.denied.out_of_scope',
+        resource_type: 'ship',
+        resource_id: '11111111-1111-1111-1111-111111111111',
+      }),
+    })
+    assert.deepEqual(structured, {
+      eventType: 'authz.denied.out_of_scope',
+      meta: { resource_type: 'ship', resource_id: '11111111-1111-1111-1111-111111111111' },
+    })
+
+    let legacy = parseStructuredDenialDetail({ code: '42501', message: 'insufficient_authority' })
+    assert.deepEqual(legacy, { eventType: 'authz.denied.insufficient_authority', meta: {} })
   })
 })

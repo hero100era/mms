@@ -73,7 +73,7 @@ export default createController(routes.identity, {
         session.set('auth', { ...auth, stepUpAt: new Date().toISOString() })
         return redirect(routes.session.profile.href() + '?success=unlinked')
       } catch (err: any) {
-        if (err.code === '42501' && (err.message?.includes('step_up') || err.message?.includes('step_up_required'))) {
+        if (err?.code === 'MMS01') {
           return redirect(
             routes.mfa.stepUp.href() + '?returnTo=' + encodeURIComponent(routes.session.profile.href()),
           )

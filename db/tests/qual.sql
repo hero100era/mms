@@ -229,9 +229,14 @@ select lives_ok(
 reset role;
 insert into party.organization (id, name, org_type)
 values ('a6000000-0000-0000-0000-000000000098', 'RO Test Owner Ltd', 'other');
-insert into survey.job (id, job_type, org_id, office_unit_id, description)
-select 'a6000000-0000-0000-0000-000000000099', 'survey', 'a6000000-0000-0000-0000-000000000098', u.id, 'RO Code Practical Training Job'
+insert into survey.job (id, job_type, org_id, office_unit_id, lead_user_id, description)
+select 'a6000000-0000-0000-0000-000000000099', 'survey', 'a6000000-0000-0000-0000-000000000098', u.id, 'a6000000-0000-0000-0000-000000000001', 'RO Code Practical Training Job'
   from core.org_unit u where u.code = 'SHA' limit 1;
+insert into survey.job_participant (job_id, user_id, is_trainee)
+values ('a6000000-0000-0000-0000-000000000099', 'a6000000-0000-0000-0000-000000000002', true);
+insert into qual.staff_qualification (user_id, qualification_code, valid, granted_by, grant_reason, status)
+values ('a6000000-0000-0000-0000-000000000001', 'scope.solas_statutory', tstzrange(now() - interval '1 day', null), 'a6000000-0000-0000-0000-000000000005', 'Mentor qualification fixture', 'active')
+on conflict do nothing;
 
 set role int_surveyor;
 select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000001', 'role', 'int_surveyor')::text, true);

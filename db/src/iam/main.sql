@@ -708,7 +708,7 @@ create table iam.privileged_change (
   updated_by uuid,
   row_version int not null default 1,
   constraint privileged_change_kind_ck check (
-    change_kind in ('role_grant', 'role_revoke', 'competence_bypass', 'authority_rule_change', 'break_glass_register')
+    change_kind in ('role_grant', 'role_revoke', 'competence_bypass', 'authority_rule_change', 'break_glass_register', 'staff_matrix_override')
   ),
   constraint privileged_change_status_ck check (
     status in ('pending', 'approved', 'rejected', 'cancelled', 'expired')
@@ -741,3 +741,28 @@ for each row execute function private.stamp();
 create trigger privileged_change_audit_capture
 after insert or update or delete on iam.privileged_change
 for each row execute function private.audit_capture();
+
+-- S-4: Single-source capability matrix mapping action_code -> allowed roles.
+create table iam.capability (
+  action_code text not null,
+  role text not null,
+  description text,
+  created_at timestamptz not null default now(),
+  constraint capability_pk primary key (action_code, role),
+  constraint capability_action_ck check (btrim(action_code) <> ''),
+  constraint capability_role_ck check (btrim(role) <> '')
+);
+
+alter table iam.capability enable row level security;
+
+create policy capability_authenticated_read on iam.capability
+  for select to
+    ext_user,
+    int_surveyor, int_auditor, int_coordinator, int_manager,
+    int_hr, int_training, int_finance, int_compliance, int_sysadmin
+  using (true);
+
+grant select on iam.capability to
+  ext_user,
+  int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_hr, int_training, int_finance, int_compliance, int_sysadmin;

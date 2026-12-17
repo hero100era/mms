@@ -16,6 +16,7 @@ import {
   validateReason,
   validatePagination,
   requireRowVersion,
+  parseUtcDateTime,
   validateUuid,
   ValidationError,
 } from '../validation.ts'
@@ -24,13 +25,7 @@ import { SURVEY_REQUEST_ROLES } from '../roles.ts'
 import { cancelSurveyRequest, createSurveyRequest, recallSurveyRequest, submitSurveyRequest, updateSurveyRequest } from './mutations.ts'
 
 function parseScheduleDateTime(raw: string): Date {
-  // Bare datetime-local strings (YYYY-MM-DDTHH:MM[:SS]) carry no timezone; interpret
-  // them consistently as UTC instead of the server process's local timezone.
-  let trimmed = raw.trim()
-  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(trimmed)) {
-    return new Date(`${trimmed}Z`)
-  }
-  return new Date(trimmed)
+  return new Date(parseUtcDateTime(raw, 'schedule'))
 }
 
 const MAX_SURVEY_TYPES = 20

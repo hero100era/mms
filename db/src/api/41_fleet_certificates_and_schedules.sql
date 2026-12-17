@@ -405,7 +405,8 @@ create function api.survey_extension_grant(
   p_extension_basis text,
   p_authorisation_document_id uuid default null,
   p_reason text default null,
-  p_force_majeure_override boolean default false
+  p_force_majeure_override boolean default false,
+  p_expected_row_version integer default null
 )
 returns jsonb
 language plpgsql
@@ -440,6 +441,9 @@ begin
   select * into v_sa from fleet.survey_audit where id = p_survey_audit_id for update;
   if not found then
     raise exception 'survey_audit_not_found' using errcode = 'P0002';
+  end if;
+  if p_expected_row_version is not null and v_sa.row_version <> p_expected_row_version then
+    raise exception 'stale_row_version' using errcode = '40001';
   end if;
   if v_sa.is_active is not true or v_sa.completed_for_cycle is true then
     raise exception 'survey_obligation_not_open' using errcode = '22023';
@@ -715,7 +719,8 @@ create function api.survey_cycle_harmonise_apply(
   p_ship_id uuid,
   p_target_expiry_date date,
   p_include_class boolean default true,
-  p_basis_note text default null
+  p_basis_note text default null,
+  p_expected_row_version integer default null
 )
 returns jsonb
 language plpgsql
@@ -743,6 +748,9 @@ begin
   select * into v_ship from fleet.ship where id = p_ship_id for update;
   if not found then
     raise exception 'ship_not_found' using errcode = 'P0002';
+  end if;
+  if p_expected_row_version is not null and v_ship.row_version <> p_expected_row_version then
+    raise exception 'stale_row_version' using errcode = '40001';
   end if;
   perform private.assert_ship_in_scope(v_ship.responsible_office_unit_id);
 
@@ -868,14 +876,14 @@ begin
 end;
 $$;
 
-revoke all on function api.survey_extension_grant(uuid, date, text, uuid, text, boolean) from public;
-grant execute on function api.survey_extension_grant(uuid, date, text, uuid, text, boolean) to
+revoke all on function api.survey_extension_grant(uuid, date, text, uuid, text, boolean, integer) from public;
+grant execute on function api.survey_extension_grant(uuid, date, text, uuid, text, boolean, integer) to
   int_manager, int_compliance;
 
 revoke all on function api.survey_cycle_harmonise_preview(uuid, date) from public;
 grant execute on function api.survey_cycle_harmonise_preview(uuid, date) to
   int_surveyor, int_auditor, int_coordinator, int_manager, int_compliance;
 
-revoke all on function api.survey_cycle_harmonise_apply(uuid, date, boolean, text) from public;
-grant execute on function api.survey_cycle_harmonise_apply(uuid, date, boolean, text) to
+revoke all on function api.survey_cycle_harmonise_apply(uuid, date, boolean, text, integer) from public;
+grant execute on function api.survey_cycle_harmonise_apply(uuid, date, boolean, text, integer) to
   int_coordinator, int_manager, int_compliance;

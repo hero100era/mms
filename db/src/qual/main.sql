@@ -314,7 +314,7 @@ create table qual.practical_training_log (
   activity_date date not null,
   vessel_type_code text,
   role_performed text not null default 'assisted',
-  competency_rating text not null default 'satisfactory',
+  competency_rating text not null,
   remarks text,
   signed_off_at timestamptz,
   signed_off_by uuid,
