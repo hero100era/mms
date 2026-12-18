@@ -388,7 +388,10 @@ export function FlagDelegationsAdminPage(handle: Handle<FlagDelegationsAdminPage
       (c) => c.code !== 'CL' && (!c.flag_code || !activeFlagCode || c.flag_code === activeFlagCode),
     )
     let scopedSurveyCatalog = surveyCatalog.filter(
-      (sc) => !sc.flag_code || !activeFlagCode || sc.flag_code === activeFlagCode,
+      (sc) =>
+        Boolean(sc.survey_audit_type_code) &&
+        (Boolean(sc.certificate_type_code) || Boolean(sc.flag_code)) &&
+        (!sc.flag_code || !activeFlagCode || sc.flag_code === activeFlagCode),
     )
     let scopedPlanTypes = planTypes.filter(
       (pt) => !pt.flag_code || !activeFlagCode || pt.flag_code === activeFlagCode,
@@ -1028,7 +1031,7 @@ export function FlagDelegationsAdminPage(handle: Handle<FlagDelegationsAdminPage
                         <label mix={fieldStyle}>
                           <span>Linked Cert (Optional)</span>
                           <select name="certificate_type_code" mix={inputStyle}>
-                            <option value="">Standalone national survey</option>
+                            <option value="">—</option>
                             {statutoryCertTypes.map((ct) => (
                               <option value={ct.code}>
                                 {ct.code} — {ct.description}
@@ -1187,7 +1190,7 @@ export function FlagDelegationsAdminPage(handle: Handle<FlagDelegationsAdminPage
                         <label mix={fieldStyle}>
                           <span>Linked Cert (Optional)</span>
                           <select name="certificate_type_code" mix={inputStyle}>
-                            <option value="">Standalone national plan</option>
+                            <option value="">—</option>
                             {statutoryCertTypes.map((ct) => (
                               <option value={ct.code}>
                                 {ct.code} — {ct.description}

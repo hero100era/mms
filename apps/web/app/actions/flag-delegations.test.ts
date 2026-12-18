@@ -263,6 +263,17 @@ describe('ADR-0041 3-Grid Flag Authorization Matrix (/admin/flag-delegations)', 
     assert.ok(certGridHtml.includes('W1-NSC'))
     assert.ok(certGridHtml.includes('Add Flag-Specific National Certificate'))
 
+    let surveyGridRes = await router.fetch(
+      new Request(
+        `http://localhost:3000${routes.admin.flagDelegations.index.href()}?tab=matrix&grid=surveys&flag=W1&instrument_id=${instId}`,
+        { headers: { cookie: complianceSession.cookie } },
+      ),
+    )
+    assert.equal(surveyGridRes.status, 200)
+    let surveyGridHtml = await surveyGridRes.text()
+    assert.ok(surveyGridHtml.includes('W1-NSC-I'))
+    assert.ok(!surveyGridHtml.includes('OCC-COF'), 'unmapped occasional surveys should be hidden from Grid 2')
+
     let planGridRes = await router.fetch(
       new Request(
         `http://localhost:3000${routes.admin.flagDelegations.index.href()}?tab=matrix&grid=plans&flag=W1&instrument_id=${instId}`,
