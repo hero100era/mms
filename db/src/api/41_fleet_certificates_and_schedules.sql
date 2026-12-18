@@ -1,9 +1,9 @@
 create view api.certificate_types
 with (security_invoker = true)
 as
-select code, description, convention_code
+select code, description, convention_code, flag_code
   from core.certificate_type
- order by description, code;
+ order by flag_code nulls first, description, code;
 
 create view api.classification_societies
 with (security_invoker = true)
@@ -45,13 +45,14 @@ with (security_invoker = true)
 as
 select id, code, name, item_kind, description,
        certificate_type_code, survey_audit_type_code,
+       flag_code,
        is_statutory, is_mandatory, is_periodical,
        window_before::text as window_before,
        window_after::text as window_after,
        (window_before is not null or window_after is not null) as has_window_period
   from core.survey_audit_catalog
  where is_active is true
- order by item_kind, name, code;
+ order by flag_code nulls first, item_kind, name, code;
 
 create view api.survey_audit_statuses
 with (security_invoker = true)

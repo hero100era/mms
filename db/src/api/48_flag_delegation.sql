@@ -30,12 +30,13 @@ select
   p.certificate_type_code,
   ct.description as certificate_type_name,
   p.convention_code,
+  p.flag_code,
   p.description,
   p.is_active
 from core.plan_approval_type p
-join core.certificate_type ct on ct.code = p.certificate_type_code
+left join core.certificate_type ct on ct.code = p.certificate_type_code
 where p.is_active is true
-order by p.category, p.certificate_type_code, p.code;
+order by p.flag_code nulls first, p.category, p.certificate_type_code nulls last, p.code;
 
 create view api.flag_convention_applicabilities
   with (security_invoker = true) as
@@ -760,6 +761,15 @@ begin
     raise exception 'invalid_state: matrix can only be edited while instrument is draft' using errcode = '22023';
   end if;
 
+  if exists (
+    select 1 from core.certificate_type ct
+     where ct.code = p_cert_code
+       and ct.flag_code is not null
+       and ct.flag_code <> v_inst.flag_code
+  ) then
+    raise exception 'invalid_flag_scope: certificate % belongs to another flag administration', p_cert_code using errcode = '22023';
+  end if;
+
   if p_full_term_auth = 'none'
      and p_short_term_auth = 'none'
      and p_conditional_auth = 'none'
@@ -901,6 +911,15 @@ begin
     raise exception 'invalid_state: matrix can only be edited while instrument is draft' using errcode = '22023';
   end if;
 
+  if exists (
+    select 1 from core.survey_audit_catalog sc
+     where sc.id = p_survey_catalog_id
+       and sc.flag_code is not null
+       and sc.flag_code <> v_inst.flag_code
+  ) then
+    raise exception 'invalid_flag_scope: survey catalog item % belongs to another flag administration', p_survey_catalog_id using errcode = '22023';
+  end if;
+
   if p_auth_level = 'none' then
     delete from core.flag_survey_matrix
      where instrument_id = p_instrument_id
@@ -1005,6 +1024,15 @@ begin
     raise exception 'invalid_state: matrix can only be edited while instrument is draft' using errcode = '22023';
   end if;
 
+  if exists (
+    select 1 from core.plan_approval_type pt
+     where pt.code = p_plan_type_code
+       and pt.flag_code is not null
+       and pt.flag_code <> v_inst.flag_code
+  ) then
+    raise exception 'invalid_flag_scope: plan approval type % belongs to another flag administration', p_plan_type_code using errcode = '22023';
+  end if;
+
   if p_auth_level = 'none' then
     delete from core.flag_plan_matrix
      where instrument_id = p_instrument_id
@@ -1079,6 +1107,260 @@ end;
 $$;
 revoke all on function api.flag_plan_matrix_save_batch(uuid, jsonb) from public;
 grant execute on function api.flag_plan_matrix_save_batch(uuid, jsonb) to int_compliance, int_manager, int_sysadmin;
+
+-- ---------------------------------------------------------------------------
+-- 4b. Flag-Specific National Matrix Item Creation RPCs
+-- ---------------------------------------------------------------------------
+
+create function api.flag_national_cert_add(
+  p_instrument_id uuid,
+  p_cert_code text,
+  p_description text,
+  p_endorsement_profile text default 'none',
+  p_document_outcome_code text default 'NATIONAL_CERT',
+  p_full_term_auth text default 'none',
+  p_short_term_auth text default 'none',
+  p_conditional_auth text default 'none',
+  p_endorse_auth text default 'none',
+  p_extend_auth text default 'none',
+  p_exemption_auth text default 'none',
+  p_max_validity_months integer default null,
+  p_notes text default null
+)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_role text := coalesce(private.active_role(), '');
+  v_inst core.ro_delegation_instrument;
+  v_code text := upper(trim(coalesce(p_cert_code, '')));
+  v_desc text := trim(coalesce(p_description, ''));
+  v_existing_flag text;
+begin
+  if v_role not in ('int_compliance', 'int_manager', 'int_sysadmin') then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+
+  select * into v_inst from core.ro_delegation_instrument where id = p_instrument_id for update;
+  if not found then
+    raise exception 'not_found: delegation instrument not found' using errcode = 'P0002';
+  end if;
+  if v_inst.status <> 'draft' then
+    raise exception 'invalid_state: national items can only be added while instrument is draft' using errcode = '22023';
+  end if;
+
+  if length(v_code) = 0 or length(v_code) > 10 then
+    raise exception 'invalid_cert_code: certificate code must be 1 to 10 characters' using errcode = '22023';
+  end if;
+  if length(v_desc) = 0 or length(v_desc) > 100 then
+    raise exception 'invalid_description: description must be 1 to 100 characters' using errcode = '22023';
+  end if;
+
+  select flag_code into v_existing_flag from core.certificate_type where code = v_code;
+  if found then
+    if v_existing_flag is null or v_existing_flag <> v_inst.flag_code then
+      raise exception 'certificate_code_in_use: certificate code % already exists outside flag %', v_code, v_inst.flag_code using errcode = '23505';
+    end if;
+  else
+    insert into core.certificate_type (code, description, convention_code, flag_code, endorsement_profile)
+    values (v_code, v_desc, null, v_inst.flag_code, coalesce(nullif(trim(p_endorsement_profile), ''), 'none'));
+  end if;
+
+  perform api.flag_cert_matrix_upsert(
+    p_instrument_id,
+    v_code,
+    coalesce(nullif(trim(p_document_outcome_code), ''), 'NATIONAL_CERT'),
+    coalesce(nullif(trim(p_full_term_auth), ''), 'none'),
+    coalesce(nullif(trim(p_short_term_auth), ''), 'none'),
+    coalesce(nullif(trim(p_conditional_auth), ''), 'none'),
+    coalesce(nullif(trim(p_endorse_auth), ''), 'none'),
+    coalesce(nullif(trim(p_extend_auth), ''), 'none'),
+    coalesce(nullif(trim(p_exemption_auth), ''), 'none'),
+    null,
+    null,
+    p_max_validity_months,
+    null,
+    null,
+    null,
+    nullif(trim(coalesce(p_notes, '')), '')
+  );
+
+  perform private.emit_event(
+    'flag.matrix.updated', 'success', 'ro_delegation_instrument', p_instrument_id, null,
+    format('Added flag-specific national certificate %s (%s) for flag %s', v_code, v_desc, v_inst.flag_code),
+    jsonb_build_object('flag_code', v_inst.flag_code, 'cert_code', v_code, 'description', v_desc)
+  );
+
+  return v_code;
+end;
+$$;
+revoke all on function api.flag_national_cert_add(uuid, text, text, text, text, text, text, text, text, text, text, integer, text) from public;
+grant execute on function api.flag_national_cert_add(uuid, text, text, text, text, text, text, text, text, text, text, integer, text) to int_compliance, int_manager, int_sysadmin;
+
+create function api.flag_national_survey_add(
+  p_instrument_id uuid,
+  p_code text,
+  p_name text,
+  p_item_kind text default 'survey',
+  p_certificate_type_code text default null,
+  p_survey_audit_type_code text default 'I',
+  p_auth_level text default 'full',
+  p_description text default null,
+  p_notes text default null
+)
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_role text := coalesce(private.active_role(), '');
+  v_inst core.ro_delegation_instrument;
+  v_code text := upper(trim(coalesce(p_code, '')));
+  v_name text := trim(coalesce(p_name, ''));
+  v_cert_code text := nullif(upper(trim(coalesce(p_certificate_type_code, ''))), '');
+  v_type_code text := nullif(trim(coalesce(p_survey_audit_type_code, '')), '');
+  v_kind text := coalesce(nullif(trim(p_item_kind), ''), 'survey');
+  v_catalog_id integer;
+begin
+  if v_role not in ('int_compliance', 'int_manager', 'int_sysadmin') then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+
+  select * into v_inst from core.ro_delegation_instrument where id = p_instrument_id for update;
+  if not found then
+    raise exception 'not_found: delegation instrument not found' using errcode = 'P0002';
+  end if;
+  if v_inst.status <> 'draft' then
+    raise exception 'invalid_state: national items can only be added while instrument is draft' using errcode = '22023';
+  end if;
+
+  if length(v_code) = 0 or length(v_code) > 20 then
+    raise exception 'invalid_survey_code: survey code must be 1 to 20 characters' using errcode = '22023';
+  end if;
+  if length(v_name) = 0 or length(v_name) > 120 then
+    raise exception 'invalid_survey_name: survey name must be 1 to 120 characters' using errcode = '22023';
+  end if;
+  if v_cert_code is not null then
+    if not exists (
+      select 1 from core.certificate_type ct
+       where ct.code = v_cert_code
+         and (ct.flag_code is null or ct.flag_code = v_inst.flag_code)
+    ) then
+      raise exception 'invalid_cert_code: certificate % is not available for flag %', v_cert_code, v_inst.flag_code using errcode = '22023';
+    end if;
+  end if;
+
+  insert into core.survey_audit_catalog (
+    code, name, description, item_kind, certificate_type_code, survey_audit_type_code,
+    is_statutory, is_mandatory, is_periodical, flag_code
+  ) values (
+    v_code, v_name, nullif(trim(coalesce(p_description, '')), ''), v_kind,
+    v_cert_code, coalesce(v_type_code, 'I'),
+    true, false, true, v_inst.flag_code
+  ) returning id into v_catalog_id;
+
+  perform api.flag_survey_matrix_upsert(
+    p_instrument_id,
+    v_catalog_id,
+    coalesce(nullif(trim(p_auth_level), ''), 'none'),
+    nullif(trim(coalesce(p_notes, '')), '')
+  );
+
+  perform private.emit_event(
+    'flag.matrix.updated', 'success', 'ro_delegation_instrument', p_instrument_id, null,
+    format('Added flag-specific national survey %s (%s) for flag %s', v_code, v_name, v_inst.flag_code),
+    jsonb_build_object('flag_code', v_inst.flag_code, 'survey_catalog_id', v_catalog_id, 'code', v_code, 'name', v_name)
+  );
+
+  return v_catalog_id;
+end;
+$$;
+revoke all on function api.flag_national_survey_add(uuid, text, text, text, text, text, text, text, text) from public;
+grant execute on function api.flag_national_survey_add(uuid, text, text, text, text, text, text, text, text) to int_compliance, int_manager, int_sysadmin;
+
+create function api.flag_national_plan_add(
+  p_instrument_id uuid,
+  p_code text,
+  p_name text,
+  p_category text default 'other',
+  p_certificate_type_code text default null,
+  p_auth_level text default 'full_approval',
+  p_description text default null,
+  p_notes text default null
+)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_role text := coalesce(private.active_role(), '');
+  v_inst core.ro_delegation_instrument;
+  v_code text := upper(trim(coalesce(p_code, '')));
+  v_name text := trim(coalesce(p_name, ''));
+  v_cert_code text := nullif(upper(trim(coalesce(p_certificate_type_code, ''))), '');
+  v_cat text := coalesce(nullif(trim(p_category), ''), 'other');
+  v_existing_flag text;
+begin
+  if v_role not in ('int_compliance', 'int_manager', 'int_sysadmin') then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+
+  select * into v_inst from core.ro_delegation_instrument where id = p_instrument_id for update;
+  if not found then
+    raise exception 'not_found: delegation instrument not found' using errcode = 'P0002';
+  end if;
+  if v_inst.status <> 'draft' then
+    raise exception 'invalid_state: national items can only be added while instrument is draft' using errcode = '22023';
+  end if;
+
+  if length(v_code) = 0 or length(v_code) > 40 then
+    raise exception 'invalid_plan_code: plan code must be 1 to 40 characters' using errcode = '22023';
+  end if;
+  if length(v_name) = 0 or length(v_name) > 200 then
+    raise exception 'invalid_plan_name: plan name must be 1 to 200 characters' using errcode = '22023';
+  end if;
+  if v_cert_code is not null then
+    if not exists (
+      select 1 from core.certificate_type ct
+       where ct.code = v_cert_code
+         and (ct.flag_code is null or ct.flag_code = v_inst.flag_code)
+    ) then
+      raise exception 'invalid_cert_code: certificate % is not available for flag %', v_cert_code, v_inst.flag_code using errcode = '22023';
+    end if;
+  end if;
+
+  select flag_code into v_existing_flag from core.plan_approval_type where code = v_code;
+  if found then
+    if v_existing_flag is null or v_existing_flag <> v_inst.flag_code then
+      raise exception 'plan_code_in_use: plan code % already exists outside flag %', v_code, v_inst.flag_code using errcode = '23505';
+    end if;
+  else
+    insert into core.plan_approval_type (code, name, category, certificate_type_code, convention_code, flag_code, description)
+    values (v_code, v_name, v_cat, v_cert_code, null, v_inst.flag_code, nullif(trim(coalesce(p_description, '')), ''));
+  end if;
+
+  perform api.flag_plan_matrix_upsert(
+    p_instrument_id,
+    v_code,
+    coalesce(nullif(trim(p_auth_level), ''), 'none'),
+    nullif(trim(coalesce(p_notes, '')), '')
+  );
+
+  perform private.emit_event(
+    'flag.matrix.updated', 'success', 'ro_delegation_instrument', p_instrument_id, null,
+    format('Added flag-specific national plan %s (%s) for flag %s', v_code, v_name, v_inst.flag_code),
+    jsonb_build_object('flag_code', v_inst.flag_code, 'plan_type_code', v_code, 'name', v_name)
+  );
+
+  return v_code;
+end;
+$$;
+revoke all on function api.flag_national_plan_add(uuid, text, text, text, text, text, text, text) from public;
+grant execute on function api.flag_national_plan_add(uuid, text, text, text, text, text, text, text) to int_compliance, int_manager, int_sysadmin;
 
 -- ---------------------------------------------------------------------------
 -- 5. Vessel Case-by-Case Flag Authorization RPCs

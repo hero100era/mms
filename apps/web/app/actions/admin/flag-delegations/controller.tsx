@@ -421,6 +421,90 @@ export default createController(routes.admin.flagDelegations, {
       )
     },
 
+    async nationalCertAdd(context) {
+      requireRole(context, FLAG_DELEGATION_ADMIN_ROLES)
+      let form = (await context.get(FormData)) as FormData
+      let instrumentId = requireText(form, 'instrument_id')
+      let flag = optionalText(form, 'flag') ?? undefined
+      return handleMutation(
+        context,
+        'matrix',
+        'Flag-specific national certificate added to matrix.',
+        async () => {
+          let client = getPgrst(context)
+          return client.rpc('flag_national_cert_add', {
+            p_instrument_id: instrumentId,
+            p_cert_code: requireText(form, 'cert_code').toUpperCase(),
+            p_description: requireText(form, 'description'),
+            p_endorsement_profile: optionalText(form, 'endorsement_profile') ?? 'none',
+            p_document_outcome_code: optionalText(form, 'document_outcome_code') ?? 'NATIONAL_CERT',
+            p_full_term_auth: optionalText(form, 'full_term_auth') ?? 'none',
+            p_short_term_auth: optionalText(form, 'short_term_auth') ?? 'none',
+            p_conditional_auth: optionalText(form, 'conditional_auth') ?? 'none',
+            p_endorse_auth: optionalText(form, 'endorse_auth') ?? 'none',
+            p_extend_auth: optionalText(form, 'extend_auth') ?? 'none',
+            p_exemption_auth: optionalText(form, 'exemption_auth') ?? 'none',
+            p_max_validity_months: parseIntOrNull(optionalText(form, 'max_validity_months') ?? null),
+            p_notes: optionalText(form, 'notes') ?? null,
+          })
+        },
+        { flag, instrument_id: instrumentId, grid: 'certificates' },
+      )
+    },
+
+    async nationalSurveyAdd(context) {
+      requireRole(context, FLAG_DELEGATION_ADMIN_ROLES)
+      let form = (await context.get(FormData)) as FormData
+      let instrumentId = requireText(form, 'instrument_id')
+      let flag = optionalText(form, 'flag') ?? undefined
+      return handleMutation(
+        context,
+        'matrix',
+        'Flag-specific national survey / audit added to matrix.',
+        async () => {
+          let client = getPgrst(context)
+          return client.rpc('flag_national_survey_add', {
+            p_instrument_id: instrumentId,
+            p_code: requireText(form, 'code').toUpperCase(),
+            p_name: requireText(form, 'name'),
+            p_item_kind: optionalText(form, 'item_kind') ?? 'survey',
+            p_certificate_type_code: optionalText(form, 'certificate_type_code')?.toUpperCase() ?? null,
+            p_survey_audit_type_code: optionalText(form, 'survey_audit_type_code') ?? 'I',
+            p_auth_level: optionalText(form, 'auth_level') ?? 'full',
+            p_description: optionalText(form, 'description') ?? null,
+            p_notes: optionalText(form, 'notes') ?? null,
+          })
+        },
+        { flag, instrument_id: instrumentId, grid: 'surveys' },
+      )
+    },
+
+    async nationalPlanAdd(context) {
+      requireRole(context, FLAG_DELEGATION_ADMIN_ROLES)
+      let form = (await context.get(FormData)) as FormData
+      let instrumentId = requireText(form, 'instrument_id')
+      let flag = optionalText(form, 'flag') ?? undefined
+      return handleMutation(
+        context,
+        'matrix',
+        'Flag-specific national drawing / plan added to matrix.',
+        async () => {
+          let client = getPgrst(context)
+          return client.rpc('flag_national_plan_add', {
+            p_instrument_id: instrumentId,
+            p_code: requireText(form, 'code').toUpperCase(),
+            p_name: requireText(form, 'name'),
+            p_category: optionalText(form, 'category') ?? 'other',
+            p_certificate_type_code: optionalText(form, 'certificate_type_code')?.toUpperCase() ?? null,
+            p_auth_level: optionalText(form, 'auth_level') ?? 'full_approval',
+            p_description: optionalText(form, 'description') ?? null,
+            p_notes: optionalText(form, 'notes') ?? null,
+          })
+        },
+        { flag, instrument_id: instrumentId, grid: 'plans' },
+      )
+    },
+
     async caseAuthCreate(context) {
       requireRole(context, FLAG_DELEGATION_ADMIN_ROLES)
       let form = (await context.get(FormData)) as FormData

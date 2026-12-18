@@ -525,10 +525,20 @@ create table core.maritime_convention (
   is_active boolean not null default true
 );
 
+create table core.flag (
+  code varchar(3) primary key,
+  name varchar(20) not null,
+  fullname varchar(100) not null,
+  is_hssc boolean not null default false,
+  amend_expiry_on_advance boolean not null default false,
+  is_active boolean default true
+);
+
 create table core.certificate_type (
   code varchar(10) primary key,
   description varchar(100) not null,
   convention_code text references core.maritime_convention (code) on delete restrict,
+  flag_code varchar(3) references core.flag (code) on delete restrict,
   endorsement_profile text not null default 'none',
   constraint certificate_type_endorsement_profile_ck check (
     endorsement_profile in (
@@ -542,20 +552,12 @@ create table core.certificate_type (
   )
 );
 create index certificate_type_convention_ix on core.certificate_type (convention_code) where convention_code is not null;
+create index certificate_type_flag_ix on core.certificate_type (flag_code) where flag_code is not null;
 
 create table core.survey_audit_type (
   code varchar(2) primary key,
   name varchar(100) not null,
   is_scheduled boolean not null
-);
-
-create table core.flag (
-  code varchar(3) primary key,
-  name varchar(20) not null,
-  fullname varchar(100) not null,
-  is_hssc boolean not null default false,
-  amend_expiry_on_advance boolean not null default false,
-  is_active boolean default true
 );
 
 create table core.certificate_template (
@@ -607,11 +609,13 @@ create table core.survey_audit_catalog (
       'bottom_36m', 'bottom_pax_annual', 'bottom_esp', 'audit_2nd_3rd', 'interval_from_last'
     )
   ),
+  flag_code varchar(3) references core.flag (code) on delete restrict,
   created_at timestamptz default current_timestamp,
   updated_at timestamptz default current_timestamp,
   is_active boolean not null default true,
   constraint survey_audit_catalog_cert_type_kind_uk unique (certificate_type_code, survey_audit_type_code)
 );
+create index survey_audit_catalog_flag_ix on core.survey_audit_catalog (flag_code) where flag_code is not null;
 
 -- ADR-0039: Data-driven survey report workflow types, document requirements, and amendment reasons.
 create table core.report_workflow_type (
@@ -1677,12 +1681,14 @@ create table core.plan_approval_type (
   code text primary key,
   name text not null,
   category text not null check (category in ('stability', 'fire_safety', 'lsa', 'pollution', 'security', 'cargo', 'structural', 'energy_efficiency', 'other')),
-  certificate_type_code varchar(10) not null references core.certificate_type (code) on delete restrict,
+  certificate_type_code varchar(10) references core.certificate_type (code) on delete restrict,
   convention_code text references core.maritime_convention (code) on delete restrict,
+  flag_code varchar(3) references core.flag (code) on delete restrict,
   description text,
   is_active boolean not null default true
 );
 create index plan_approval_type_cert_ix on core.plan_approval_type (certificate_type_code);
+create index plan_approval_type_flag_ix on core.plan_approval_type (flag_code) where flag_code is not null;
 
 create table core.flag_convention_applicability (
   id uuid not null default uuidv7() primary key,

@@ -96,6 +96,18 @@ const SURVEY_COLUMNS = [
   { code: 'It', label: 'Interim (It)' },
 ] as const
 
+const PLAN_CATEGORIES = [
+  { code: 'stability', label: 'Stability' },
+  { code: 'fire_safety', label: 'Fire Safety' },
+  { code: 'lsa', label: 'LSA' },
+  { code: 'pollution', label: 'Pollution' },
+  { code: 'security', label: 'Security' },
+  { code: 'cargo', label: 'Cargo' },
+  { code: 'structural', label: 'Structural' },
+  { code: 'energy_efficiency', label: 'Energy Efficiency' },
+  { code: 'other', label: 'Other / National' },
+] as const
+
 const tabBarStyle = css({
   display: 'flex',
   flexWrap: 'wrap',
@@ -251,6 +263,25 @@ const badgeDangerStyle = css({
   color: '#991b1b',
 })
 
+const badgeNationalStyle = css({
+  backgroundColor: '#dbeafe',
+  color: '#1e40af',
+})
+
+const nationalFormCardStyle = css({
+  marginTop: '16px',
+  padding: '14px 16px',
+  borderRadius: '8px',
+  border: '1px dashed #94a3b8',
+  backgroundColor: '#f8fafc',
+})
+
+const nationalFormTitleStyle = css({
+  margin: '0 0 8px 0',
+  fontSize: '0.92rem',
+  fontWeight: 700,
+})
+
 const previewCardStyle = css({
   border: '1px solid #cbd5e1',
   borderRadius: '8px',
@@ -350,19 +381,45 @@ export function FlagDelegationsAdminPage(handle: Handle<FlagDelegationsAdminPage
     )
     let planMatrixMap = new Map<string, FlagPlanMatrixRow>(planMatrices.map((m) => [m.plan_type_code, m]))
 
-    // Group statutory survey catalog rows by certificate_type_code
-    let surveysByCert = new Map<string, SurveyAuditCatalogRow[]>()
-    for (let sc of surveyCatalog) {
-      let key = sc.certificate_type_code || 'OTHER'
-      let list = surveysByCert.get(key)
-      if (!list) {
-        list = []
-        surveysByCert.set(key, list)
-      }
-      list.push(sc)
-    }
+    let activeFlagCode = selectedInstrument?.flag_code || selectedFlag || ''
 
-    let statutoryCertTypes = certTypes.filter((c) => c.code !== 'CL')
+    // Scope catalogs to international items (flag_code = null) + this flag's national items
+    let statutoryCertTypes = certTypes.filter(
+      (c) => c.code !== 'CL' && (!c.flag_code || !activeFlagCode || c.flag_code === activeFlagCode),
+    )
+    let scopedSurveyCatalog = surveyCatalog.filter(
+      (sc) => !sc.flag_code || !activeFlagCode || sc.flag_code === activeFlagCode,
+    )
+    let scopedPlanTypes = planTypes.filter(
+      (pt) => !pt.flag_code || !activeFlagCode || pt.flag_code === activeFlagCode,
+    )
+
+    // Group statutory survey catalog rows by certificate_type_code; unlinked national surveys get their own row
+    let surveyRows: Array<{
+      key: string
+      label: string
+      subtitle: string | null
+      isNational: boolean
+      items: SurveyAuditCatalogRow[]
+    }> = []
+    let surveyRowMap = new Map<string, (typeof surveyRows)[number]>()
+    for (let sc of scopedSurveyCatalog) {
+      let key = sc.certificate_type_code ? `CERT:${sc.certificate_type_code}` : `NAT:${sc.id}`
+      let entry = surveyRowMap.get(key)
+      if (!entry) {
+        entry = {
+          key,
+          label: sc.certificate_type_code || sc.code,
+          subtitle: sc.certificate_type_code ? null : sc.name,
+          isNational: Boolean(sc.flag_code),
+          items: [],
+        }
+        surveyRowMap.set(key, entry)
+        surveyRows.push(entry)
+      }
+      if (sc.flag_code) entry.isNational = true
+      entry.items.push(sc)
+    }
 
     return (
       <AdminShell title="Flag Delegations & Authorization Matrix" role={role} activeKey="flag-delegations">
@@ -653,7 +710,10 @@ export function FlagDelegationsAdminPage(handle: Handle<FlagDelegationsAdminPage
                               <tr mix={tableTrStyle}>
                                 <td mix={matrixCertCellStyle}>
                                   <input type="hidden" name="cert_code" value={ct.code} />
-                                  <strong mix={monoTextStyle}>{ct.code}</strong>
+                                  <strong mix={monoTextStyle}>{ct.code}</strong>{' '}
+                                  {ct.flag_code ? (
+                                    <span mix={[badgeBaseStyle, badgeNationalStyle]}>National</span>
+                                  ) : null}
                                   <div mix={subMetaStyle}>{ct.description}</div>
                                 </td>
                                 <td mix={matrixTdStyle}>
@@ -733,6 +793,112 @@ export function FlagDelegationsAdminPage(handle: Handle<FlagDelegationsAdminPage
                   </form>
                 ) : null}
 
+                {activeGrid === 'certificates' && isDraft ? (
+                  <div mix={nationalFormCardStyle}>
+                    <h4 mix={nationalFormTitleStyle}>
+                      + Add Flag-Specific National Certificate ({selectedInstrument.flag_code})
+                    </h4>
+                    <form method="post" action={routes.admin.flagDelegations.nationalCertAdd.href()}>
+                      <input type="hidden" name="_csrf" value={csrf} />
+                      <input type="hidden" name="instrument_id" value={selectedInstrument.id} />
+                      <input type="hidden" name="flag" value={selectedInstrument.flag_code} />
+                      <div mix={formGridStyle}>
+                        <label mix={fieldStyle}>
+                          <span>Cert Code (max 10)</span>
+                          <input
+                            name="cert_code"
+                            required
+                            maxLength={10}
+                            placeholder={`e.g. ${selectedInstrument.flag_code}-NSC`}
+                            mix={inputStyle}
+                          />
+                        </label>
+                        <label mix={fieldStyle}>
+                          <span>Certificate Description</span>
+                          <input
+                            name="description"
+                            required
+                            maxLength={100}
+                            placeholder="e.g. National Safety Certificate"
+                            mix={inputStyle}
+                          />
+                        </label>
+                        <label mix={fieldStyle}>
+                          <span>Doc Issued</span>
+                          <select name="document_outcome_code" mix={inputStyle}>
+                            {outcomes.map((o) => (
+                              <option value={o.code} selected={o.code === 'NATIONAL_CERT'}>
+                                {o.code} — {o.name}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label mix={fieldStyle}>
+                          <span>Full-Term</span>
+                          <select name="full_term_auth" mix={inputStyle}>
+                            <option value="full" selected>Full</option>
+                            <option value="case_by_case">Case</option>
+                            <option value="admin_only">Admin</option>
+                            <option value="none">—</option>
+                          </select>
+                        </label>
+                        <label mix={fieldStyle}>
+                          <span>Short / Int.</span>
+                          <select name="short_term_auth" mix={inputStyle}>
+                            <option value="full" selected>Full</option>
+                            <option value="case_by_case">Case</option>
+                            <option value="admin_only">Admin</option>
+                            <option value="none">—</option>
+                          </select>
+                        </label>
+                        <label mix={fieldStyle}>
+                          <span>Conditional</span>
+                          <select name="conditional_auth" mix={inputStyle}>
+                            <option value="none" selected>—</option>
+                            <option value="full">Full</option>
+                            <option value="case_by_case">Case</option>
+                            <option value="admin_only">Admin</option>
+                          </select>
+                        </label>
+                        <label mix={fieldStyle}>
+                          <span>Endorse</span>
+                          <select name="endorse_auth" mix={inputStyle}>
+                            <option value="full" selected>Full</option>
+                            <option value="case_by_case">Case</option>
+                            <option value="admin_only">Admin</option>
+                            <option value="none">—</option>
+                          </select>
+                        </label>
+                        <label mix={fieldStyle}>
+                          <span>Extend</span>
+                          <select name="extend_auth" mix={inputStyle}>
+                            <option value="none" selected>—</option>
+                            <option value="full">Full</option>
+                            <option value="case_by_case">Case</option>
+                            <option value="admin_only">Admin</option>
+                          </select>
+                        </label>
+                        <label mix={fieldStyle}>
+                          <span>Exemption</span>
+                          <select name="exemption_auth" mix={inputStyle}>
+                            <option value="none" selected>—</option>
+                            <option value="full">Full</option>
+                            <option value="case_by_case">Case</option>
+                            <option value="admin_only">Admin</option>
+                          </select>
+                        </label>
+                        <label mix={fieldStyle}>
+                          <span>Max Validity (Mos.)</span>
+                          <input name="max_validity_months" type="number" min="1" max="60" placeholder="60" mix={inputStyle} />
+                        </label>
+                      </div>
+                      <button type="submit" mix={secondaryLinkButtonStyle}>
+                        Add National Certificate Row
+                      </button>
+                    </form>
+                  </div>
+                ) : null}
+
                 {/* GRID 2: SURVEYS & AUDITS MATRIX */}
                 {activeGrid === 'surveys' ? (
                   <form method="post" action={routes.admin.flagDelegations.surveyMatrixSave.href()}>
@@ -764,9 +930,9 @@ export function FlagDelegationsAdminPage(handle: Handle<FlagDelegationsAdminPage
                           </tr>
                         </thead>
                         <tbody>
-                          {Array.from(surveysByCert.entries()).map(([certGroup, items]) => {
+                          {surveyRows.map((sRow) => {
                             let byType = new Map<string, SurveyAuditCatalogRow>()
-                            for (let item of items) {
+                            for (let item of sRow.items) {
                               if (item.survey_audit_type_code) {
                                 byType.set(item.survey_audit_type_code, item)
                               }
@@ -774,7 +940,11 @@ export function FlagDelegationsAdminPage(handle: Handle<FlagDelegationsAdminPage
                             return (
                               <tr mix={tableTrStyle}>
                                 <td mix={tableTdBoldStyle}>
-                                  <span mix={monoTextStyle}>{certGroup}</span>
+                                  <span mix={monoTextStyle}>{sRow.label}</span>{' '}
+                                  {sRow.isNational ? (
+                                    <span mix={[badgeBaseStyle, badgeNationalStyle]}>National</span>
+                                  ) : null}
+                                  {sRow.subtitle ? <div mix={subMetaStyle}>{sRow.subtitle}</div> : null}
                                 </td>
                                 {SURVEY_COLUMNS.map((col) => {
                                   let cat = byType.get(col.code)
@@ -817,6 +987,79 @@ export function FlagDelegationsAdminPage(handle: Handle<FlagDelegationsAdminPage
                   </form>
                 ) : null}
 
+                {activeGrid === 'surveys' && isDraft ? (
+                  <div mix={nationalFormCardStyle}>
+                    <h4 mix={nationalFormTitleStyle}>
+                      + Add Flag-Specific National Survey / Audit ({selectedInstrument.flag_code})
+                    </h4>
+                    <form method="post" action={routes.admin.flagDelegations.nationalSurveyAdd.href()}>
+                      <input type="hidden" name="_csrf" value={csrf} />
+                      <input type="hidden" name="instrument_id" value={selectedInstrument.id} />
+                      <input type="hidden" name="flag" value={selectedInstrument.flag_code} />
+                      <div mix={formGridStyle}>
+                        <label mix={fieldStyle}>
+                          <span>Survey Code (max 20)</span>
+                          <input
+                            name="code"
+                            required
+                            maxLength={20}
+                            placeholder={`e.g. ${selectedInstrument.flag_code}-NSC-I`}
+                            mix={inputStyle}
+                          />
+                        </label>
+                        <label mix={fieldStyle}>
+                          <span>Survey / Audit Name</span>
+                          <input
+                            name="name"
+                            required
+                            maxLength={120}
+                            placeholder="e.g. National Safety Initial Survey"
+                            mix={inputStyle}
+                          />
+                        </label>
+                        <label mix={fieldStyle}>
+                          <span>Item Kind</span>
+                          <select name="item_kind" mix={inputStyle}>
+                            <option value="survey" selected>Survey</option>
+                            <option value="audit">Audit</option>
+                            <option value="doc">Document Verification</option>
+                          </select>
+                        </label>
+                        <label mix={fieldStyle}>
+                          <span>Linked Cert (Optional)</span>
+                          <select name="certificate_type_code" mix={inputStyle}>
+                            <option value="">Standalone national survey</option>
+                            {statutoryCertTypes.map((ct) => (
+                              <option value={ct.code}>
+                                {ct.code} — {ct.description}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label mix={fieldStyle}>
+                          <span>Survey Type</span>
+                          <select name="survey_audit_type_code" mix={inputStyle}>
+                            {SURVEY_COLUMNS.map((col) => (
+                              <option value={col.code}>{col.label}</option>
+                            ))}
+                          </select>
+                        </label>
+                        <label mix={fieldStyle}>
+                          <span>Authorization</span>
+                          <select name="auth_level" mix={inputStyle}>
+                            <option value="full" selected>Full</option>
+                            <option value="case_by_case">Case-by-Case</option>
+                            <option value="none">— (None)</option>
+                          </select>
+                        </label>
+                      </div>
+                      <button type="submit" mix={secondaryLinkButtonStyle}>
+                        Add National Survey Row
+                      </button>
+                    </form>
+                  </div>
+                ) : null}
+
                 {/* GRID 3: DRAWINGS & PLAN APPROVAL MATRIX */}
                 {activeGrid === 'plans' ? (
                   <form method="post" action={routes.admin.flagDelegations.planMatrixSave.href()}>
@@ -845,19 +1088,22 @@ export function FlagDelegationsAdminPage(handle: Handle<FlagDelegationsAdminPage
                           </tr>
                         </thead>
                         <tbody>
-                          {planTypes.map((pt) => {
+                          {scopedPlanTypes.map((pt) => {
                             let row = planMatrixMap.get(pt.code)
                             let val = row?.auth_level || 'none'
                             return (
                               <tr mix={tableTrStyle}>
                                 <td mix={tableTdStyle}>{pt.category}</td>
                                 <td mix={tableTdBoldStyle}>
-                                  <span mix={monoTextStyle}>{pt.certificate_type_code}</span>
+                                  <span mix={monoTextStyle}>{pt.certificate_type_code || '—'}</span>
                                 </td>
                                 <td mix={tableTdStyle}>
                                   <input type="hidden" name="plan_type_code" value={pt.code} />
                                   <strong>{pt.name}</strong>{' '}
-                                  <span mix={monoTextStyle}>({pt.code})</span>
+                                  <span mix={monoTextStyle}>({pt.code})</span>{' '}
+                                  {pt.flag_code ? (
+                                    <span mix={[badgeBaseStyle, badgeNationalStyle]}>National</span>
+                                  ) : null}
                                   {pt.description ? <div mix={subMetaStyle}>{pt.description}</div> : null}
                                 </td>
                                 <td mix={tableTdStyle}>
@@ -896,6 +1142,78 @@ export function FlagDelegationsAdminPage(handle: Handle<FlagDelegationsAdminPage
                       </table>
                     </div>
                   </form>
+                ) : null}
+
+                {activeGrid === 'plans' && isDraft ? (
+                  <div mix={nationalFormCardStyle}>
+                    <h4 mix={nationalFormTitleStyle}>
+                      + Add Flag-Specific National Drawing / Plan ({selectedInstrument.flag_code})
+                    </h4>
+                    <form method="post" action={routes.admin.flagDelegations.nationalPlanAdd.href()}>
+                      <input type="hidden" name="_csrf" value={csrf} />
+                      <input type="hidden" name="instrument_id" value={selectedInstrument.id} />
+                      <input type="hidden" name="flag" value={selectedInstrument.flag_code} />
+                      <div mix={formGridStyle}>
+                        <label mix={fieldStyle}>
+                          <span>Plan Code (max 40)</span>
+                          <input
+                            name="code"
+                            required
+                            maxLength={40}
+                            placeholder={`e.g. ${selectedInstrument.flag_code}-NAT-STAB`}
+                            mix={inputStyle}
+                          />
+                        </label>
+                        <label mix={fieldStyle}>
+                          <span>Drawing / Plan / Manual Name</span>
+                          <input
+                            name="name"
+                            required
+                            maxLength={200}
+                            placeholder="e.g. National Stability Booklet"
+                            mix={inputStyle}
+                          />
+                        </label>
+                        <label mix={fieldStyle}>
+                          <span>Category</span>
+                          <select name="category" mix={inputStyle}>
+                            {PLAN_CATEGORIES.map((cat) => (
+                              <option value={cat.code} selected={cat.code === 'other'}>
+                                {cat.label}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label mix={fieldStyle}>
+                          <span>Linked Cert (Optional)</span>
+                          <select name="certificate_type_code" mix={inputStyle}>
+                            <option value="">Standalone national plan</option>
+                            {statutoryCertTypes.map((ct) => (
+                              <option value={ct.code}>
+                                {ct.code} — {ct.description}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label mix={fieldStyle}>
+                          <span>Authorization</span>
+                          <select name="auth_level" mix={inputStyle}>
+                            <option value="full_approval" selected>Full Approval</option>
+                            <option value="review_and_recommend">Review &amp; Recommend</option>
+                            <option value="case_by_case">Case-by-Case</option>
+                            <option value="none">None</option>
+                          </select>
+                        </label>
+                        <label mix={fieldStyle}>
+                          <span>Description (Optional)</span>
+                          <input name="description" placeholder="Flag circular / domestic rule ref" mix={inputStyle} />
+                        </label>
+                      </div>
+                      <button type="submit" mix={secondaryLinkButtonStyle}>
+                        Add National Plan Row
+                      </button>
+                    </form>
+                  </div>
                 ) : null}
               </section>
             ) : null}

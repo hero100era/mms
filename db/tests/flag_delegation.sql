@@ -4,7 +4,7 @@
 begin;
 set search_path = extensions, public;
 
-select plan(15);
+select plan(19);
 
 -- 1. All obsolete legacy & superseded ADR-0041 tables are dropped
 select ok(
@@ -299,6 +299,111 @@ select throws_ok(
   '42501',
   null,
   'flag_authorization_evaluation ledger blocks DELETE'
+);
+
+-- 13. Flag-specific national certificate, survey, and plan items on draft instrument
+set local role int_compliance;
+select set_config('request.jwt.claims', jsonb_build_object('sub', (select v from _tf where k = 'comp_id'), 'role', 'int_compliance')::text, true);
+
+select is(
+  api.flag_national_cert_add(
+    (select v::uuid from _tf where k = 'inst2_id'),
+    'T1-NSC',
+    'Test Flag 1 National Safety Certificate',
+    'annual_4',
+    'NATIONAL_CERT',
+    'full', 'full', 'case_by_case', 'full', 'none', 'none', 60, 'National rule'
+  ),
+  'T1-NSC',
+  'flag_national_cert_add creates flag-specific national certificate and matrix row'
+);
+
+select ok(
+  exists (
+    select 1 from api.certificate_types
+     where code = 'T1-NSC' and flag_code = 'T1'
+  ) and exists (
+    select 1 from api.flag_cert_matrices
+     where instrument_id = (select v::uuid from _tf where k = 'inst2_id')
+       and cert_code = 'T1-NSC'
+       and document_outcome_code = 'NATIONAL_CERT'
+       and conditional_auth = 'case_by_case'
+  ),
+  'national certificate is visible in api.certificate_types with flag_code and in flag_cert_matrices'
+);
+
+do $$
+declare
+  v_sid integer;
+  v_pcode text;
+begin
+  v_sid := api.flag_national_survey_add(
+    (select v::uuid from _tf where k = 'inst2_id'),
+    'T1-NSC-I',
+    'Test Flag 1 National Safety Initial Survey',
+    'survey',
+    'T1-NSC',
+    'I',
+    'full',
+    'National initial survey',
+    null
+  );
+  v_pcode := api.flag_national_plan_add(
+    (select v::uuid from _tf where k = 'inst2_id'),
+    'T1-NAT-STAB',
+    'Test Flag 1 National Stability Booklet',
+    'stability',
+    null,
+    'full_approval',
+    'Domestic stability requirement',
+    null
+  );
+  if v_sid <= 0 or v_pcode <> 'T1-NAT-STAB' then
+    raise exception 'unexpected return values from national survey/plan add';
+  end if;
+end $$;
+
+select ok(
+  exists (
+    select 1 from api.survey_audit_catalog where code = 'T1-NSC-I' and flag_code = 'T1'
+  )
+  and exists (
+    select 1 from api.flag_survey_matrices
+     where instrument_id = (select v::uuid from _tf where k = 'inst2_id')
+       and survey_catalog_code = 'T1-NSC-I'
+       and auth_level = 'full'
+  )
+  and exists (
+    select 1 from api.plan_approval_types where code = 'T1-NAT-STAB' and flag_code = 'T1' and certificate_type_code is null
+  )
+  and exists (
+    select 1 from api.flag_plan_matrices
+     where instrument_id = (select v::uuid from _tf where k = 'inst2_id')
+       and plan_type_code = 'T1-NAT-STAB'
+       and auth_level = 'full_approval'
+  ),
+  'flag_national_survey_add and flag_national_plan_add create flag-scoped catalog items and matrix rows'
+);
+
+-- Cross-flag isolation: PA cannot add T1's national cert to PA's matrix
+do $$
+declare
+  v_t2_inst uuid;
+begin
+  v_t2_inst := api.ro_delegation_instrument_create(
+    'PA', 'ro_agreement', 'RO-PA-TEST-2026', 'Panama Isolation Test RO Agreement', now()
+  );
+  insert into _tf values ('t2_inst_id', v_t2_inst::text);
+end $$;
+
+select throws_ok(
+  $$select api.flag_cert_matrix_upsert(
+      (select v::uuid from _tf where k = 't2_inst_id'),
+      'T1-NSC', 'NATIONAL_CERT', 'full'
+    )$$,
+  '22023',
+  null,
+  'cross-flag guard blocks referencing another flag national certificate in matrix'
 );
 
 select * from finish();

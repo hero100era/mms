@@ -1263,6 +1263,7 @@ export interface CertificateTypeRow {
   code: string
   description: string
   convention_code: string | null
+  flag_code: string | null
 }
 
 export interface ClassificationSocietyRow {
@@ -1299,6 +1300,7 @@ export interface SurveyAuditCatalogRow {
   description: string | null
   certificate_type_code: string | null
   survey_audit_type_code: string | null
+  flag_code: string | null
   is_statutory: boolean
   is_mandatory: boolean
   is_periodical: boolean
@@ -2288,9 +2290,10 @@ export interface PlanApprovalTypeRow {
   code: string
   name: string
   category: string
-  certificate_type_code: string
-  certificate_type_name: string
+  certificate_type_code: string | null
+  certificate_type_name: string | null
   convention_code: string | null
+  flag_code: string | null
   description: string | null
   is_active: boolean
 }

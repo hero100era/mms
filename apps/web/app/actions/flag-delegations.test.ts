@@ -107,6 +107,9 @@ describe('ADR-0041 3-Grid Flag Authorization Matrix (/admin/flag-delegations)', 
 
   after(async () => {
     await pool.query(`delete from core.ro_delegation_instrument where flag_code = 'W1'`)
+    await pool.query(`delete from core.plan_approval_type where flag_code = 'W1'`)
+    await pool.query(`delete from core.survey_audit_catalog where flag_code = 'W1'`)
+    await pool.query(`delete from core.certificate_type where flag_code = 'W1'`)
     await pool.query(`delete from core.flag_convention_applicability where flag_code = 'W1'`)
     await pool.query(`delete from fleet.ship where imo_number = '9300001'`)
     await pool.query(`delete from core.flag where code = 'W1'`)
@@ -206,6 +209,68 @@ describe('ADR-0041 3-Grid Flag Authorization Matrix (/admin/flag-delegations)', 
       ]),
     )
     assert.equal(planSave.status, 200)
+
+    // 3b. Add flag-specific national items across all 3 grids while draft
+    let natCert = await router.fetch(
+      postJsonForm(routes.admin.flagDelegations.nationalCertAdd.href(), complianceSession, {
+        instrument_id: instId,
+        flag: 'W1',
+        cert_code: 'W1-NSC',
+        description: 'W1 National Safety Certificate',
+        document_outcome_code: 'NATIONAL_CERT',
+        full_term_auth: 'full',
+        short_term_auth: 'full',
+        conditional_auth: 'case_by_case',
+      }),
+    )
+    assert.equal(natCert.status, 200)
+
+    let natSurvey = await router.fetch(
+      postJsonForm(routes.admin.flagDelegations.nationalSurveyAdd.href(), complianceSession, {
+        instrument_id: instId,
+        flag: 'W1',
+        code: 'W1-NSC-I',
+        name: 'W1 National Safety Initial Survey',
+        item_kind: 'survey',
+        certificate_type_code: 'W1-NSC',
+        survey_audit_type_code: 'I',
+        auth_level: 'full',
+      }),
+    )
+    assert.equal(natSurvey.status, 200)
+
+    let natPlan = await router.fetch(
+      postJsonForm(routes.admin.flagDelegations.nationalPlanAdd.href(), complianceSession, {
+        instrument_id: instId,
+        flag: 'W1',
+        code: 'W1-NAT-STAB',
+        name: 'W1 National Stability Booklet',
+        category: 'stability',
+        auth_level: 'full_approval',
+      }),
+    )
+    assert.equal(natPlan.status, 200)
+
+    // Verify national items render in the 3 matrix grids
+    let certGridRes = await router.fetch(
+      new Request(
+        `http://localhost:3000${routes.admin.flagDelegations.index.href()}?tab=matrix&grid=certificates&flag=W1&instrument_id=${instId}`,
+        { headers: { cookie: complianceSession.cookie } },
+      ),
+    )
+    assert.equal(certGridRes.status, 200)
+    let certGridHtml = await certGridRes.text()
+    assert.ok(certGridHtml.includes('W1-NSC'))
+    assert.ok(certGridHtml.includes('Add Flag-Specific National Certificate'))
+
+    let planGridRes = await router.fetch(
+      new Request(
+        `http://localhost:3000${routes.admin.flagDelegations.index.href()}?tab=matrix&grid=plans&flag=W1&instrument_id=${instId}`,
+        { headers: { cookie: complianceSession.cookie } },
+      ),
+    )
+    assert.equal(planGridRes.status, 200)
+    assert.ok((await planGridRes.text()).includes('W1-NAT-STAB'))
 
     // 4. Single four-eyes Submit -> Approve for the entire 3-grid agreement
     assert.equal(

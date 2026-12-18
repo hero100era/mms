@@ -2537,6 +2537,51 @@ export interface ApiRpcs {
     }
     result: number
   }
+  flag_national_cert_add: {
+    args: {
+      p_instrument_id: string
+      p_cert_code: string
+      p_description: string
+      p_endorsement_profile?: string
+      p_document_outcome_code?: string
+      p_full_term_auth?: string
+      p_short_term_auth?: string
+      p_conditional_auth?: string
+      p_endorse_auth?: string
+      p_extend_auth?: string
+      p_exemption_auth?: string
+      p_max_validity_months?: number | null
+      p_notes?: string | null
+    }
+    result: string
+  }
+  flag_national_survey_add: {
+    args: {
+      p_instrument_id: string
+      p_code: string
+      p_name: string
+      p_item_kind?: string
+      p_certificate_type_code?: string | null
+      p_survey_audit_type_code?: string
+      p_auth_level?: string
+      p_description?: string | null
+      p_notes?: string | null
+    }
+    result: number
+  }
+  flag_national_plan_add: {
+    args: {
+      p_instrument_id: string
+      p_code: string
+      p_name: string
+      p_category?: string
+      p_certificate_type_code?: string | null
+      p_auth_level?: string
+      p_description?: string | null
+      p_notes?: string | null
+    }
+    result: string
+  }
   flag_case_authorization_create: {
     args: {
       p_ship_id: string
