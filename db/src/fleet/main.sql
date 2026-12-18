@@ -566,6 +566,89 @@ create index ship_class_notation_event_reason_ix on fleet.ship_class_notation_ev
 create index ship_class_notation_event_actor_ix on fleet.ship_class_notation_event (actor_id);
 create index ship_class_notation_event_finding_ix on fleet.ship_class_notation_event (finding_id);
 
+-- =============================================================================
+-- ADR-0041: Vessel-Scoped Flag Case Authorizations & Immutable Evaluation Ledger
+-- =============================================================================
+
+create table fleet.flag_case_authorization (
+  id uuid not null default uuidv7() primary key,
+  flag_code varchar(3) not null references core.flag (code) on delete restrict,
+  ship_id uuid not null references fleet.ship (id) on delete restrict,
+  auth_scope text not null default 'certificate' check (auth_scope in ('certificate', 'survey', 'plan')),
+  cert_code varchar(10) references core.certificate_type (code) on delete restrict,
+  survey_catalog_id integer references core.survey_audit_catalog (id) on delete restrict,
+  plan_type_code text references core.plan_approval_type (code) on delete restrict,
+  operation_code text check (operation_code is null or operation_code in ('full_term', 'short_term', 'conditional', 'endorse', 'extend', 'exemption')),
+  reference_no text not null,
+  effective_period tstzrange not null,
+  max_validity_months integer check (max_validity_months is null or max_validity_months > 0),
+  conditions_text text,
+  source_document_id uuid references core.document (id) on delete set null,
+  status text not null default 'draft' check (status in ('draft', 'pending_review', 'active', 'used', 'expired', 'revoked')),
+  created_by uuid references iam.app_user (id),
+  created_at timestamptz not null default now(),
+  submitted_by uuid references iam.app_user (id),
+  submitted_at timestamptz,
+  approved_by uuid references iam.app_user (id),
+  approved_at timestamptz,
+  updated_by uuid references iam.app_user (id),
+  updated_at timestamptz not null default now(),
+  constraint flag_case_auth_target_ck check (
+    (auth_scope = 'certificate' and cert_code is not null)
+    or (auth_scope = 'survey' and survey_catalog_id is not null)
+    or (auth_scope = 'plan' and plan_type_code is not null)
+  ),
+  constraint flag_case_auth_period_ck check (not isempty(effective_period)),
+  constraint flag_case_auth_four_eyes_ck check (
+    status not in ('active', 'used')
+    or (
+      approved_by is not null
+      and approved_at is not null
+      and (submitted_by is null or approved_by <> submitted_by)
+      and (created_by is null or approved_by <> created_by)
+    )
+  )
+);
+create index flag_case_auth_ship_ix on fleet.flag_case_authorization (ship_id, flag_code, auth_scope, status);
+create index flag_case_auth_period_gist on fleet.flag_case_authorization using gist (effective_period);
+
+create table fleet.flag_authorization_evaluation (
+  id uuid not null default uuidv7() primary key,
+  ship_id uuid not null references fleet.ship (id) on delete restrict,
+  flag_code varchar(3) not null references core.flag (code) on delete restrict,
+  eval_scope text not null default 'certificate' check (eval_scope in ('certificate', 'survey', 'plan')),
+  cert_code varchar(10) references core.certificate_type (code) on delete restrict,
+  survey_catalog_id integer references core.survey_audit_catalog (id) on delete restrict,
+  plan_type_code text references core.plan_approval_type (code) on delete restrict,
+  convention_code text references core.maritime_convention (code) on delete restrict,
+  operation_code text not null,
+  decision text not null check (decision in ('AUTHORIZED', 'NOT_AUTHORIZED', 'APPROVAL_REQUIRED', 'UNDETERMINED')),
+  auth_level text,
+  document_outcome_code text references core.certificate_document_outcome (code) on delete restrict,
+  template_code varchar(10) references core.certificate_template (code) on delete set null,
+  max_validity_months integer,
+  instrument_id uuid references core.ro_delegation_instrument (id) on delete set null,
+  instrument_version integer,
+  case_authorization_id uuid references fleet.flag_case_authorization (id) on delete set null,
+  convention_applicability_id uuid references core.flag_convention_applicability (id) on delete set null,
+  personnel_user_id uuid references iam.app_user (id),
+  personnel_authorized boolean,
+  reason_code text not null,
+  reason_detail text not null,
+  input_snapshot_json jsonb not null default '{}'::jsonb,
+  evaluated_at timestamptz not null default now(),
+  evaluated_by uuid references iam.app_user (id),
+  job_id uuid,
+  certificate_line_id uuid
+);
+create index flag_auth_eval_ship_ix on fleet.flag_authorization_evaluation (ship_id, evaluated_at desc);
+create index flag_auth_eval_job_ix on fleet.flag_authorization_evaluation (job_id) where job_id is not null;
+create index flag_auth_eval_line_ix on fleet.flag_authorization_evaluation (certificate_line_id) where certificate_line_id is not null;
+
+create trigger flag_auth_eval_immutable_tr
+  before update or delete on fleet.flag_authorization_evaluation
+  for each row execute function private.block_flag_evaluation_mutation();
+
 create table fleet.certificate (
   id uuid not null default uuidv7(),
   certificate_no bigint not null default nextval('fleet.certificate_no_seq'),
@@ -591,6 +674,9 @@ create table fleet.certificate (
   draft_document_id uuid,
   class_notation_text text,
   notation_reissue_required boolean not null default false,
+  document_outcome_code text,
+  delegation_evaluation_id uuid,
+  flag_code_at_issuance varchar(3),
   superseded_by_id uuid,
   is_active boolean not null default true,
   created_at timestamptz not null default now(),
@@ -614,8 +700,39 @@ create table fleet.certificate (
   constraint certificate_cert_doc_fk foreign key (cert_document_id) references core.document (id) on delete set null,
   constraint certificate_draft_doc_fk foreign key (draft_document_id) references core.document (id) on delete set null,
   constraint certificate_doc_admin_fk foreign key (doc_administration) references core.flag (code),
+  constraint certificate_doc_outcome_fk foreign key (document_outcome_code) references core.certificate_document_outcome (code),
+  constraint certificate_delegation_eval_fk foreign key (delegation_evaluation_id) references fleet.flag_authorization_evaluation (id) on delete set null,
+  constraint certificate_flag_at_issuance_fk foreign key (flag_code_at_issuance) references core.flag (code),
   constraint certificate_superseded_by_fk foreign key (superseded_by_id) references fleet.certificate (id) on delete set null
 );
+
+create table fleet.external_admin_certificate (
+  id uuid not null default uuidv7() primary key,
+  ship_id uuid not null references fleet.ship (id) on delete restrict,
+  flag_code varchar(3) not null references core.flag (code) on delete restrict,
+  cert_code varchar(10) not null references core.certificate_type (code) on delete restrict,
+  job_id uuid,
+  certificate_line_id uuid,
+  evaluation_id uuid references fleet.flag_authorization_evaluation (id) on delete set null,
+  status text not null default 'pending_submission' check (status in ('pending_submission', 'submitted_to_admin', 'admin_issued', 'admin_rejected', 'cancelled')),
+  submitted_at timestamptz,
+  submitted_by uuid references iam.app_user (id),
+  submission_reference text,
+  admin_response_at timestamptz,
+  admin_certificate_no text,
+  admin_issue_date date,
+  admin_expiry_date date,
+  admin_document_id uuid references core.document (id) on delete set null,
+  linked_certificate_id uuid references fleet.certificate (id) on delete set null,
+  notes text,
+  created_by uuid references iam.app_user (id),
+  created_at timestamptz not null default now(),
+  updated_by uuid references iam.app_user (id),
+  updated_at timestamptz not null default now()
+);
+create index ext_admin_cert_ship_ix on fleet.external_admin_certificate (ship_id, status);
+create index ext_admin_cert_flag_ix on fleet.external_admin_certificate (flag_code, cert_code, status);
+create index ext_admin_cert_line_ix on fleet.external_admin_certificate (certificate_line_id) where certificate_line_id is not null;
 create index certificate_ship_ix on fleet.certificate (ship_id);
 create index certificate_superseded_by_ix on fleet.certificate (superseded_by_id);
 create index certificate_org_ix on fleet.certificate (org_id);
@@ -1128,4 +1245,43 @@ grant select on fleet.finding_comment_certificate to
 
 grant select on fleet.finding_comment_survey_audit to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
+
+-- ADR-0041 triggers, RLS, and grants
+create trigger flag_case_auth_audit_capture
+  after insert or update or delete on fleet.flag_case_authorization
+  for each row execute function private.audit_capture();
+create trigger external_admin_cert_audit_capture
+  after insert or update or delete on fleet.external_admin_certificate
+  for each row execute function private.audit_capture();
+
+alter table fleet.flag_case_authorization enable row level security;
+alter table fleet.flag_authorization_evaluation enable row level security;
+alter table fleet.external_admin_certificate enable row level security;
+
+create policy flag_case_auth_staff_read on fleet.flag_case_authorization
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (true);
+
+create policy flag_auth_eval_staff_read on fleet.flag_authorization_evaluation
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (true);
+
+create policy external_admin_cert_staff_read on fleet.external_admin_certificate
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (true);
+
+grant select on fleet.flag_case_authorization to
+  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
+
+grant select on fleet.flag_authorization_evaluation to
+  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
+
+grant select on fleet.external_admin_certificate to
+  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_training, int_finance, int_sysadmin;

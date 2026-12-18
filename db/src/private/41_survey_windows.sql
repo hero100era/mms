@@ -89,6 +89,62 @@ $$;
 
 revoke all on function private.infer_cycle_kind(text, text, text, boolean) from public;
 
+-- Per-certificate / per-protocol HSSC eligibility (handles split-protocol flags such as
+-- San Marino, which ratified SOLAS Protocol 88 but not Load Lines Protocol 88).
+-- Falls back to core.flag.is_hssc when no explicit protocol applicability row is configured.
+create function private.is_cert_hssc_eligible(
+  p_flag_code text,
+  p_cert_code text,
+  p_catalog_code text default null
+)
+returns boolean
+language plpgsql
+stable
+set search_path = ''
+as $$
+declare
+  v_flag_is_hssc boolean := false;
+  v_proto_code text := null;
+  v_party_status text := null;
+begin
+  if p_flag_code is null then
+    return false;
+  end if;
+
+  select coalesce(f.is_hssc, false)
+    into v_flag_is_hssc
+    from core.flag f
+   where f.code = p_flag_code;
+
+  if coalesce(p_cert_code, '') in ('ILL', 'LL', 'ILLC') or coalesce(p_catalog_code, '') like 'LL-%' then
+    v_proto_code := 'LL_PROT_88';
+  elsif coalesce(p_cert_code, '') in ('SC', 'SE', 'SR', 'PS', 'CSSC', 'SCON', 'SEQU', 'SRAD', 'PSAF', 'SAF')
+     or coalesce(p_catalog_code, '') like 'SOLAS-%' then
+    v_proto_code := 'SOLAS_PROT_88';
+  end if;
+
+  if v_proto_code is not null then
+    select fca.party_status
+      into v_party_status
+      from core.flag_convention_applicability fca
+     where fca.flag_code = p_flag_code
+       and fca.convention_code = v_proto_code
+       and fca.status = 'active'
+       and fca.effective_period @> now()
+     order by fca.version_no desc
+     limit 1;
+
+    if v_party_status is not null then
+      return v_party_status in ('party', 'territorial_extension');
+    end if;
+  end if;
+
+  return coalesce(v_flag_is_hssc, false);
+end;
+$$;
+
+revoke all on function private.is_cert_hssc_eligible(text, text, text) from public;
+
 -- Single authoritative window calculation function.
 -- Data-driven via core.survey_audit_catalog.window_rule (V10) and exposes earliest_commencement (V15).
 create function private.survey_window(
@@ -387,7 +443,11 @@ begin
     coalesce(v_cert.cert_code, v_cat.certificate_type_code),
     v_cat.code,
     v_cat.item_kind,
-    v_flag_is_hssc
+    private.is_cert_hssc_eligible(
+      v_ship.flag_code,
+      coalesce(v_cert.cert_code, v_cat.certificate_type_code),
+      v_cat.code
+    )
   );
 
   v_expiry := coalesce(p_expiry_date, v_cert.expiry_date);

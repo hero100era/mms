@@ -1683,6 +1683,10 @@ declare
   v_prev_report_id uuid;
   v_old_cert fleet.certificate;
   v_target_cert_id uuid;
+  v_flag_eval jsonb;
+  v_eval_id uuid;
+  v_ext_admin_id uuid;
+  v_is_statutory boolean;
 begin
   select * into v_report from survey.job_report where id = p_job_report_id for update;
   if not found then
@@ -2334,7 +2338,7 @@ begin
     end if;
   end loop;
 
-  -- 3. Certificate lines -> fleet.certificate
+  -- 3. Certificate lines -> fleet.certificate (with ADR-0041 fail-closed statutory delegation guard)
   for v_cl in
     select cl.*
       from survey.certificate_line cl
@@ -2343,34 +2347,116 @@ begin
        and cl.posted_report_id is null
      order by cl.created_at, cl.id
   loop
-    if v_cl.action_code in ('I', 'RI') and v_cl.ref_certificate_id is null then
-      insert into fleet.certificate (
-        certificate_no, version, ship_id, org_id, certificate_template_code,
-        status, issuing_society_code, cert_code, validity_type, category,
-        internal_category, description, issue_date, expiry_date, extended_date,
-        mlc_declaration_date, mlc_declaration_place, doc_administration,
-        cert_document_id, draft_document_id, is_active, created_by, updated_by
-      ) values (
-        v_cl.certificate_no, v_cl.version, v_job.ship_id, v_job.org_id, v_cl.certificate_template_code,
-        'V', 'MMS', v_cl.cert_code, v_cl.validity_type, v_cl.category,
-        v_cl.internal_category, v_cl.description, coalesce(v_cl.issued_onboard_at::date, v_done_date),
-        v_cl.expiry_date, v_cl.extended_date, v_cl.mlc_declaration_date,
-        v_cl.mlc_declaration_place, v_cl.doc_administration,
-        v_cl.cert_document_id, v_cl.draft_document_id, true, private.uid(), private.uid()
-      ) returning id into v_new_cert_id;
+    v_flag_eval := null;
+    v_eval_id := null;
+    v_is_statutory := (
+      v_job.ship_id is not null
+      and v_cl.cert_code <> 'CL'
+      and coalesce(v_cl.internal_category, 'ST') <> 'CL'
+      and v_cl.action_code <> 'W'
+    );
 
-      update survey.certificate_line
-         set ref_certificate_id = v_new_cert_id,
-             posted_report_id = p_job_report_id,
-             updated_by = private.uid()
-       where id = v_cl.id;
-
-      v_posted_certs := v_posted_certs + 1;
-      perform private.emit_event(
-        'fleet.certificate.issued', 'success', 'certificate', v_new_cert_id, v_unit_id,
-        format('Issued by released report rev %s', v_report.revision_no),
-        jsonb_build_object('job_id', v_job.id, 'job_report_id', p_job_report_id, 'certificate_line_id', v_cl.id)
+    if v_is_statutory then
+      v_flag_eval := private.resolve_certificate_issuance_policy(
+        v_job.ship_id,
+        v_cl.cert_code,
+        private.map_certificate_line_operation(v_cl.action_code, v_cl.validity_type, v_cl.category),
+        now(),
+        v_cl.issued_by_user_id,
+        jsonb_build_object(
+          'job_id', v_job.id,
+          'job_report_id', p_job_report_id,
+          'certificate_line_id', v_cl.id,
+          'action_code', v_cl.action_code,
+          'validity_type', v_cl.validity_type,
+          'category', v_cl.category
+        ),
+        true
       );
+
+      if coalesce(v_flag_eval->>'decision', 'NOT_AUTHORIZED') <> 'AUTHORIZED' then
+        raise exception 'flag_delegation_denied: % (% — %)',
+          coalesce(v_flag_eval->>'decision', 'NOT_AUTHORIZED'),
+          coalesce(v_flag_eval->>'reason_code', 'unknown'),
+          coalesce(v_flag_eval->>'reason_detail', 'Statutory certificate issuance is not authorized')
+          using errcode = '42501';
+      end if;
+
+      v_eval_id := private.record_flag_authorization_evaluation(v_flag_eval, v_job.id, v_cl.id);
+    end if;
+
+    if v_cl.action_code in ('I', 'RI') and v_cl.ref_certificate_id is null then
+      if v_is_statutory and (
+        v_flag_eval->>'document_outcome_code' = 'SURVEY_RECOMMENDATION'
+        or v_flag_eval->>'auth_level' = 'admin_only'
+      ) then
+        insert into fleet.external_admin_certificate (
+          ship_id, flag_code, cert_code, job_id, certificate_line_id,
+          evaluation_id, status, created_by, updated_by
+        ) values (
+          v_job.ship_id,
+          v_flag_eval->>'flag_code',
+          v_cl.cert_code,
+          v_job.id,
+          v_cl.id,
+          v_eval_id,
+          'pending_submission',
+          private.uid(),
+          private.uid()
+        ) returning id into v_ext_admin_id;
+
+        update survey.certificate_line
+           set document_outcome_code = v_flag_eval->>'document_outcome_code',
+               delegation_evaluation_id = v_eval_id,
+               flag_code_at_issuance = v_flag_eval->>'flag_code',
+               posted_report_id = p_job_report_id,
+               updated_by = private.uid()
+         where id = v_cl.id;
+
+        v_posted_certs := v_posted_certs + 1;
+        perform private.emit_event(
+          'fleet.external_admin_certificate.created', 'success', 'external_admin_certificate', v_ext_admin_id, v_unit_id,
+          format('Survey recommendation queued for Flag Administration issuance by released report rev %s', v_report.revision_no),
+          jsonb_build_object('job_id', v_job.id, 'job_report_id', p_job_report_id, 'certificate_line_id', v_cl.id, 'evaluation_id', v_eval_id)
+        );
+      else
+        insert into fleet.certificate (
+          certificate_no, version, ship_id, org_id, certificate_template_code,
+          status, issuing_society_code, cert_code, validity_type, category,
+          internal_category, description, issue_date, expiry_date, extended_date,
+          mlc_declaration_date, mlc_declaration_place, doc_administration,
+          cert_document_id, draft_document_id,
+          document_outcome_code, delegation_evaluation_id, flag_code_at_issuance,
+          is_active, created_by, updated_by
+        ) values (
+          v_cl.certificate_no, v_cl.version, v_job.ship_id, v_job.org_id, v_cl.certificate_template_code,
+          'V', 'MMS', v_cl.cert_code, v_cl.validity_type, v_cl.category,
+          v_cl.internal_category, v_cl.description, coalesce(v_cl.issued_onboard_at::date, v_done_date),
+          v_cl.expiry_date, v_cl.extended_date, v_cl.mlc_declaration_date,
+          v_cl.mlc_declaration_place, v_cl.doc_administration,
+          v_cl.cert_document_id, v_cl.draft_document_id,
+          case when v_is_statutory then v_flag_eval->>'document_outcome_code' else null end,
+          v_eval_id,
+          case when v_is_statutory then v_flag_eval->>'flag_code' else null end,
+          true, private.uid(), private.uid()
+        ) returning id into v_new_cert_id;
+
+        update survey.certificate_line
+           set ref_certificate_id = v_new_cert_id,
+               document_outcome_code = case when v_is_statutory then v_flag_eval->>'document_outcome_code' else document_outcome_code end,
+               delegation_evaluation_id = coalesce(v_eval_id, delegation_evaluation_id),
+               flag_code_at_issuance = case when v_is_statutory then v_flag_eval->>'flag_code' else flag_code_at_issuance end,
+               posted_report_id = p_job_report_id,
+               updated_by = private.uid()
+         where id = v_cl.id;
+
+        v_posted_certs := v_posted_certs + 1;
+        perform private.emit_event(
+          'fleet.certificate.issued', 'success', 'certificate', v_new_cert_id, v_unit_id,
+          format('Issued by released report rev %s', v_report.revision_no),
+          jsonb_build_object('job_id', v_job.id, 'job_report_id', p_job_report_id, 'certificate_line_id', v_cl.id, 'evaluation_id', v_eval_id)
+        );
+      end if;
     elsif v_cl.ref_certificate_id is not null then
       if v_cl.action_code = 'W' then
         update fleet.certificate
@@ -2427,7 +2513,10 @@ begin
       end if;
 
       update survey.certificate_line
-         set posted_report_id = p_job_report_id,
+         set document_outcome_code = case when v_is_statutory then v_flag_eval->>'document_outcome_code' else document_outcome_code end,
+             delegation_evaluation_id = coalesce(v_eval_id, delegation_evaluation_id),
+             flag_code_at_issuance = case when v_is_statutory then v_flag_eval->>'flag_code' else flag_code_at_issuance end,
+             posted_report_id = p_job_report_id,
              updated_by = private.uid()
        where id = v_cl.id;
 

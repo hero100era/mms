@@ -1262,6 +1262,7 @@ export interface MyQualificationRow {
 export interface CertificateTypeRow {
   code: string
   description: string
+  convention_code: string | null
 }
 
 export interface ClassificationSocietyRow {
@@ -1424,6 +1425,17 @@ export interface ApiViews {
   practical_training_logs: PracticalTrainingLogRow
   activity_monitoring_records: ActivityMonitoringRecordRow
   flag_authorizations: FlagAuthorizationRow
+  certificate_document_outcomes: CertificateDocumentOutcomeRow
+  maritime_conventions: MaritimeConventionRow
+  plan_approval_types: PlanApprovalTypeRow
+  flag_convention_applicabilities: FlagConventionApplicabilityRow
+  ro_delegation_instruments: RoDelegationInstrumentRow
+  flag_cert_matrices: FlagCertMatrixRow
+  flag_survey_matrices: FlagSurveyMatrixRow
+  flag_plan_matrices: FlagPlanMatrixRow
+  flag_case_authorizations: FlagCaseAuthorizationRow
+  flag_authorization_evaluations: FlagAuthorizationEvaluationRow
+  external_admin_certificates: ExternalAdminCertificateRow
   qual_matrix_rows: QualMatrixRow
   qual_matrix_columns: QualMatrixColumn
   qual_matrix_cell_rules: QualMatrixCellRule
@@ -2253,4 +2265,240 @@ export interface SurveyOverdueWorklistRow {
   overdue_days: number
   certificate_validity_status: 'valid' | 'expired' | 'invalid_overdue' | null
   recommended_action: 'class_suspension_review' | 'flag_notification_invalid_cert' | 'audit_overdue_review'
+}
+
+export interface CertificateDocumentOutcomeRow {
+  code: string
+  name: string
+  description: string
+  is_statutory_certificate: boolean
+  creates_vessel_certificate: boolean
+  is_active: boolean
+}
+
+export interface MaritimeConventionRow {
+  code: string
+  name: string
+  short_name: string
+  imo_instrument: string | null
+  is_active: boolean
+}
+
+export interface PlanApprovalTypeRow {
+  code: string
+  name: string
+  category: string
+  certificate_type_code: string
+  certificate_type_name: string
+  convention_code: string | null
+  description: string | null
+  is_active: boolean
+}
+
+export interface FlagConventionApplicabilityRow {
+  id: string
+  flag_code: string
+  flag_name: string
+  convention_code: string
+  convention_short_name: string
+  convention_name: string
+  party_status: 'party' | 'non_party' | 'territorial_extension' | 'denounced' | 'unknown'
+  entry_into_force_date: string | null
+  effective_from: string | null
+  effective_to: string | null
+  domestic_legislation_ref: string | null
+  notes: string | null
+  source_document_id: string | null
+  status: 'draft' | 'pending_review' | 'active' | 'suspended' | 'superseded'
+  version_no: number
+  supersedes_id: string | null
+  created_by: string | null
+  created_at: string
+  submitted_by: string | null
+  submitted_at: string | null
+  approved_by: string | null
+  approved_at: string | null
+  updated_at: string
+}
+
+export interface RoDelegationInstrumentRow {
+  id: string
+  flag_code: string
+  flag_name: string
+  instrument_type: 'ro_agreement' | 'addendum' | 'circular' | 'authorization_letter' | 'suspension_notice'
+  reference_no: string
+  title: string
+  signed_date: string | null
+  effective_from: string | null
+  effective_to: string | null
+  contact_name: string | null
+  contact_email: string | null
+  contact_phone: string | null
+  source_document_id: string | null
+  status: 'draft' | 'pending_review' | 'active' | 'suspended' | 'superseded'
+  suspension_reason: string | null
+  suspended_at: string | null
+  suspended_by: string | null
+  version_no: number
+  supersedes_id: string | null
+  created_by: string | null
+  created_at: string
+  submitted_by: string | null
+  submitted_at: string | null
+  approved_by: string | null
+  approved_at: string | null
+  updated_at: string
+  cert_matrix_count: number
+  survey_matrix_count: number
+  plan_matrix_count: number
+}
+
+export type CertMatrixAuthLevel = 'full' | 'case_by_case' | 'admin_only' | 'none'
+export type SurveyMatrixAuthLevel = 'full' | 'case_by_case' | 'none'
+export type PlanMatrixAuthLevel = 'full_approval' | 'review_and_recommend' | 'case_by_case' | 'none'
+
+export interface FlagCertMatrixRow {
+  id: string
+  instrument_id: string
+  instrument_reference_no: string
+  instrument_status: string
+  flag_code: string
+  cert_code: string
+  cert_description: string
+  convention_code: string | null
+  document_outcome_code: string
+  document_outcome_name: string
+  full_term_auth: CertMatrixAuthLevel
+  short_term_auth: CertMatrixAuthLevel
+  conditional_auth: CertMatrixAuthLevel
+  endorse_auth: CertMatrixAuthLevel
+  extend_auth: CertMatrixAuthLevel
+  exemption_auth: CertMatrixAuthLevel
+  template_code: string | null
+  max_validity_months: number | null
+  ship_type_iacs: string | null
+  min_gt: number | null
+  max_gt: number | null
+  notes: string | null
+  updated_at: string
+}
+
+export interface FlagSurveyMatrixRow {
+  id: string
+  instrument_id: string
+  instrument_reference_no: string
+  instrument_status: string
+  flag_code: string
+  survey_catalog_id: number
+  survey_catalog_code: string
+  survey_catalog_name: string
+  certificate_type_code: string | null
+  survey_audit_type_code: string | null
+  item_kind: string
+  auth_level: SurveyMatrixAuthLevel
+  notes: string | null
+  updated_at: string
+}
+
+export interface FlagPlanMatrixRow {
+  id: string
+  instrument_id: string
+  instrument_reference_no: string
+  instrument_status: string
+  flag_code: string
+  plan_type_code: string
+  plan_type_name: string
+  plan_category: string
+  certificate_type_code: string
+  convention_code: string | null
+  auth_level: PlanMatrixAuthLevel
+  notes: string | null
+  updated_at: string
+}
+
+export interface FlagCaseAuthorizationRow {
+  id: string
+  flag_code: string
+  flag_name: string
+  ship_id: string
+  ship_name: string
+  imo_number: string
+  auth_scope: 'certificate' | 'survey' | 'plan'
+  cert_code: string | null
+  survey_catalog_id: number | null
+  survey_catalog_code: string | null
+  survey_catalog_name: string | null
+  plan_type_code: string | null
+  plan_type_name: string | null
+  operation_code: string | null
+  reference_no: string
+  effective_from: string | null
+  effective_to: string | null
+  max_validity_months: number | null
+  conditions_text: string | null
+  source_document_id: string | null
+  status: 'draft' | 'pending_review' | 'active' | 'used' | 'expired' | 'revoked'
+  created_by: string | null
+  created_at: string
+  submitted_by: string | null
+  submitted_at: string | null
+  approved_by: string | null
+  approved_at: string | null
+}
+
+export interface FlagAuthorizationEvaluationRow {
+  id: string
+  ship_id: string
+  ship_name: string
+  imo_number: string
+  flag_code: string
+  eval_scope: 'certificate' | 'survey' | 'plan'
+  cert_code: string | null
+  survey_catalog_id: number | null
+  plan_type_code: string | null
+  convention_code: string | null
+  operation_code: string
+  decision: 'AUTHORIZED' | 'NOT_AUTHORIZED' | 'APPROVAL_REQUIRED' | 'UNDETERMINED'
+  auth_level: string | null
+  document_outcome_code: string | null
+  template_code: string | null
+  max_validity_months: number | null
+  instrument_id: string | null
+  instrument_version: number | null
+  case_authorization_id: string | null
+  convention_applicability_id: string | null
+  personnel_user_id: string | null
+  personnel_authorized: boolean | null
+  reason_code: string
+  reason_detail: string
+  evaluated_at: string
+  evaluated_by: string | null
+  job_id: string | null
+  certificate_line_id: string | null
+}
+
+export interface ExternalAdminCertificateRow {
+  id: string
+  ship_id: string
+  ship_name: string
+  imo_number: string
+  flag_code: string
+  flag_name: string
+  cert_code: string
+  job_id: string | null
+  certificate_line_id: string | null
+  evaluation_id: string | null
+  status: 'pending_submission' | 'submitted_to_admin' | 'admin_issued' | 'admin_rejected' | 'cancelled'
+  submitted_at: string | null
+  submitted_by: string | null
+  submission_reference: string | null
+  admin_response_at: string | null
+  admin_certificate_no: string | null
+  admin_issue_date: string | null
+  admin_expiry_date: string | null
+  admin_document_id: string | null
+  linked_certificate_id: string | null
+  notes: string | null
+  created_at: string
+  updated_at: string
 }

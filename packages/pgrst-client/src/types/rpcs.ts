@@ -2401,4 +2401,237 @@ export interface ApiRpcs {
       }>
     }
   }
+  flag_convention_applicability_create: {
+    args: {
+      p_flag_code: string
+      p_convention_code: string
+      p_party_status: string
+      p_effective_from?: string
+      p_effective_to?: string | null
+      p_entry_into_force_date?: string | null
+      p_domestic_legislation_ref?: string | null
+      p_notes?: string | null
+      p_source_document_id?: string | null
+      p_supersedes_id?: string | null
+    }
+    result: string
+  }
+  flag_convention_applicability_submit: {
+    args: { p_id: string }
+    result: string
+  }
+  flag_convention_applicability_approve: {
+    args: { p_id: string }
+    result: string
+  }
+  ro_delegation_instrument_create: {
+    args: {
+      p_flag_code: string
+      p_instrument_type: string
+      p_reference_no: string
+      p_title: string
+      p_effective_from?: string
+      p_effective_to?: string | null
+      p_signed_date?: string | null
+      p_contact_name?: string | null
+      p_contact_email?: string | null
+      p_contact_phone?: string | null
+      p_source_document_id?: string | null
+      p_supersedes_id?: string | null
+    }
+    result: string
+  }
+  ro_delegation_instrument_submit: {
+    args: { p_id: string }
+    result: string
+  }
+  ro_delegation_instrument_approve: {
+    args: { p_id: string }
+    result: string
+  }
+  ro_delegation_instrument_suspend: {
+    args: { p_id: string; p_reason: string }
+    result: string
+  }
+  flag_cert_matrix_upsert: {
+    args: {
+      p_instrument_id: string
+      p_cert_code: string
+      p_document_outcome_code?: string
+      p_full_term_auth?: string
+      p_short_term_auth?: string
+      p_conditional_auth?: string
+      p_endorse_auth?: string
+      p_extend_auth?: string
+      p_exemption_auth?: string
+      p_convention_code?: string | null
+      p_template_code?: string | null
+      p_max_validity_months?: number | null
+      p_ship_type_iacs?: string | null
+      p_min_gt?: number | null
+      p_max_gt?: number | null
+      p_notes?: string | null
+    }
+    result: string | null
+  }
+  flag_cert_matrix_save_batch: {
+    args: {
+      p_instrument_id: string
+      p_rows: Array<{
+        cert_code: string
+        document_outcome_code: string
+        full_term_auth: string
+        short_term_auth: string
+        conditional_auth: string
+        endorse_auth: string
+        extend_auth: string
+        exemption_auth: string
+        convention_code?: string | null
+        template_code?: string | null
+        max_validity_months?: number | null
+        ship_type_iacs?: string | null
+        min_gt?: number | null
+        max_gt?: number | null
+        notes?: string | null
+      }>
+    }
+    result: number
+  }
+  flag_survey_matrix_upsert: {
+    args: {
+      p_instrument_id: string
+      p_survey_catalog_id: number
+      p_auth_level?: string
+      p_notes?: string | null
+    }
+    result: string | null
+  }
+  flag_survey_matrix_save_batch: {
+    args: {
+      p_instrument_id: string
+      p_rows: Array<{
+        survey_catalog_id: number
+        auth_level: string
+        notes?: string | null
+      }>
+    }
+    result: number
+  }
+  flag_plan_matrix_upsert: {
+    args: {
+      p_instrument_id: string
+      p_plan_type_code: string
+      p_auth_level?: string
+      p_notes?: string | null
+    }
+    result: string | null
+  }
+  flag_plan_matrix_save_batch: {
+    args: {
+      p_instrument_id: string
+      p_rows: Array<{
+        plan_type_code: string
+        auth_level: string
+        notes?: string | null
+      }>
+    }
+    result: number
+  }
+  flag_case_authorization_create: {
+    args: {
+      p_ship_id: string
+      p_auth_scope: 'certificate' | 'survey' | 'plan'
+      p_reference_no: string
+      p_cert_code?: string | null
+      p_survey_catalog_id?: number | null
+      p_plan_type_code?: string | null
+      p_operation_code?: string | null
+      p_effective_from?: string
+      p_effective_to?: string | null
+      p_max_validity_months?: number | null
+      p_conditions_text?: string | null
+      p_source_document_id?: string | null
+    }
+    result: string
+  }
+  flag_case_authorization_submit: {
+    args: { p_id: string }
+    result: string
+  }
+  flag_case_authorization_approve: {
+    args: { p_id: string }
+    result: string
+  }
+  certificate_issuance_route_preview: {
+    args: {
+      p_ship_id: string
+      p_cert_code: string
+      p_operation_code?: string
+      p_effective_at?: string
+      p_personnel_user_id?: string | null
+      p_context?: Record<string, unknown>
+    }
+    result: FlagAuthorizationPreviewResult
+  }
+  survey_authorization_preview: {
+    args: {
+      p_ship_id: string
+      p_survey_catalog_id: number
+      p_effective_at?: string
+      p_personnel_user_id?: string | null
+    }
+    result: FlagAuthorizationPreviewResult
+  }
+  plan_authorization_preview: {
+    args: {
+      p_ship_id: string
+      p_plan_type_code: string
+      p_effective_at?: string
+      p_personnel_user_id?: string | null
+    }
+    result: FlagAuthorizationPreviewResult
+  }
+  external_admin_certificate_submit: {
+    args: {
+      p_id: string
+      p_submission_reference: string
+      p_notes?: string | null
+    }
+    result: string
+  }
+  external_admin_certificate_record_issuance: {
+    args: {
+      p_id: string
+      p_admin_certificate_no: string
+      p_admin_issue_date: string
+      p_admin_expiry_date?: string | null
+      p_admin_document_id?: string | null
+      p_notes?: string | null
+    }
+    result: string
+  }
+}
+
+export interface FlagAuthorizationPreviewResult {
+  eval_scope?: 'certificate' | 'survey' | 'plan'
+  decision: 'AUTHORIZED' | 'NOT_AUTHORIZED' | 'APPROVAL_REQUIRED' | 'UNDETERMINED'
+  auth_level?: string | null
+  reason_code: string
+  reason_detail: string
+  ship_id?: string
+  flag_code?: string
+  cert_code?: string | null
+  survey_catalog_id?: number | null
+  plan_type_code?: string | null
+  convention_code?: string | null
+  operation_code?: string
+  document_outcome_code?: string | null
+  template_code?: string | null
+  max_validity_months?: number | null
+  instrument_id?: string | null
+  instrument_version?: number | null
+  case_authorization_id?: string | null
+  convention_applicability_id?: string | null
+  personnel_user_id?: string | null
+  personnel_authorized?: boolean | null
 }

@@ -1,7 +1,7 @@
 create view api.certificate_types
 with (security_invoker = true)
 as
-select code, description
+select code, description, convention_code
   from core.certificate_type
  order by description, code;
 
@@ -700,7 +700,12 @@ begin
     left join fleet.certificate c on c.id = sa.certificate_id
     left join core.survey_audit_catalog sac on sac.id = sa.survey_catalog_id
    where sa.ship_id = p_ship_id
-     and sa.is_active is true;
+     and sa.is_active is true
+     and private.is_cert_hssc_eligible(
+       v_ship.flag_code,
+       coalesce(c.cert_code, sa.certificate_type_code, sac.certificate_type_code),
+       sac.code
+     ) is true;
 
   return jsonb_build_object(
     'eligible', true,
@@ -771,6 +776,7 @@ begin
        or (p_include_class is true and c.internal_category = 'CL')
      )
      and coalesce(c.cert_code, '') not in ('DOC', 'SMC', 'ISSC', 'MLC', 'ISMC', 'ISPSC', 'MLCC')
+     and private.is_cert_hssc_eligible(v_ship.flag_code, c.cert_code, null) is true
      and c.expiry_date is distinct from p_target_expiry_date;
 
   if v_unaligned_cnt > 0 then
@@ -793,7 +799,10 @@ begin
      and cycle_kind in ('hssc', 'certificate')
      and (certificate_id is null or certificate_id in (
        select c.id from fleet.certificate c
-        where c.ship_id = p_ship_id and c.is_active is true and c.expiry_date = p_target_expiry_date
+        where c.ship_id = p_ship_id
+          and c.is_active is true
+          and c.expiry_date = p_target_expiry_date
+          and private.is_cert_hssc_eligible(v_ship.flag_code, c.cert_code, null) is true
      ));
 
   insert into fleet.survey_cycle (
@@ -815,7 +824,12 @@ begin
      and sa.is_active is true
      and sa.survey_catalog_id = sac.id
      and sac.is_statutory is true
-     and sac.item_kind = 'survey';
+     and sac.item_kind = 'survey'
+     and private.is_cert_hssc_eligible(
+       v_ship.flag_code,
+       coalesce(sa.certificate_type_code, sac.certificate_type_code),
+       sac.code
+     ) is true;
 
   if p_include_class is true then
     select id into v_class_cycle_id

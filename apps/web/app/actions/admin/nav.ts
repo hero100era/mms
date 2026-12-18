@@ -5,6 +5,7 @@ export type AdminModuleKey =
   | 'checklist-templates'
   | 'breakdown-templates'
   | 'class-notations'
+  | 'flag-delegations'
   | 'qualifications'
   | 'training-catalog'
   | 'positions'
@@ -57,6 +58,14 @@ export const ADMIN_NAV_GROUPS: readonly AdminNavGroup[] = [
         shortLabel: 'Breakdown templates',
         description: 'Manage hierarchical vessel breakdown templates, spaces, and equipment items.',
         roles: ['int_manager', 'int_compliance', 'int_sysadmin'],
+      },
+      {
+        key: 'flag-delegations',
+        href: routes.admin.flagDelegations.index.href(),
+        label: 'Flag delegations & issuance policy',
+        shortLabel: 'Flag delegations',
+        description: 'Govern convention applicability, RO legal delegation instruments, certificate issuance routes, and Administration-issued follow-ups.',
+        roles: ['int_compliance', 'int_manager', 'int_sysadmin'],
       },
       {
         key: 'class-notations',

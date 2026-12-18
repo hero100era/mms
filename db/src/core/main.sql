@@ -517,9 +517,18 @@ create table core.vessel_type_mms (
   name varchar(100) not null
 );
 
+create table core.maritime_convention (
+  code text primary key,
+  name text not null,
+  short_name text not null,
+  imo_instrument text,
+  is_active boolean not null default true
+);
+
 create table core.certificate_type (
   code varchar(10) primary key,
   description varchar(100) not null,
+  convention_code text references core.maritime_convention (code) on delete restrict,
   endorsement_profile text not null default 'none',
   constraint certificate_type_endorsement_profile_ck check (
     endorsement_profile in (
@@ -532,6 +541,7 @@ create table core.certificate_type (
     )
   )
 );
+create index certificate_type_convention_ix on core.certificate_type (convention_code) where convention_code is not null;
 
 create table core.survey_audit_type (
   code varchar(2) primary key,
@@ -546,21 +556,6 @@ create table core.flag (
   is_hssc boolean not null default false,
   amend_expiry_on_advance boolean not null default false,
   is_active boolean default true
-);
-
-create table core.flag_ro_agreement (
-  id integer generated always as identity primary key,
-  flag_code varchar(3) not null references core.flag (code) on delete cascade,
-  email varchar(50),
-  tel varchar(30),
-  fax varchar(30),
-  contact varchar(100),
-  contract_file varchar(128),
-  contract_start date,
-  contract_end date,
-  is_active boolean not null default true,
-  created_at timestamptz not null default current_timestamp,
-  updated_at timestamptz not null default current_timestamp
 );
 
 create table core.certificate_template (
@@ -991,28 +986,6 @@ create table core.checklist_item_condition (
 );
 create index checklist_item_condition_item_ix on core.checklist_item_condition (checklist_item_id);
 
-create table core.flag_cert_authorization (
-  id integer generated always as identity primary key,
-  flag_code varchar(3) not null references core.flag (code) on delete cascade,
-  cert_code varchar(10) not null references core.certificate_type (code) on delete cascade,
-  validity_type varchar(2) references core.certificate_validity_type (code),
-  category varchar(3) references core.certificate_category (code),
-  internal_category varchar(3) references core.certificate_internal_category (code),
-  created_at timestamptz default current_timestamp,
-  updated_at timestamptz default current_timestamp,
-  is_active boolean default true
-);
-
-create table core.flag_survey_authorization (
-  id integer generated always as identity primary key,
-  flag_code varchar(3) not null references core.flag (code) on delete cascade,
-  survey_catalog_id integer not null references core.survey_audit_catalog (id) on delete cascade,
-  created_at timestamptz default current_timestamp,
-  updated_at timestamptz default current_timestamp,
-  is_active boolean default true,
-  constraint flag_survey_authorization_flag_catalog_uk unique (flag_code, survey_catalog_id)
-);
-
 create table core.survey_preparation_section (
   id integer generated always as identity primary key,
   survey_catalog_id integer not null references core.survey_audit_catalog (id) on delete cascade,
@@ -1210,11 +1183,6 @@ create index checklist_item_space_type_ix on core.checklist_item (target_space_t
 create index checklist_item_equipment_type_ix on core.checklist_item (target_equipment_type) where target_equipment_type is not null;
 create index checklist_item_ref_item_id_ix on core.checklist_item (referenced_item_id);
 create index checklist_item_part_item_id_ix on core.checklist_item_particular (checklist_item_id);
-create index flag_cert_auth_flag_code_ix on core.flag_cert_authorization (flag_code);
-create index flag_cert_auth_cert_code_ix on core.flag_cert_authorization (cert_code);
-create index flag_survey_auth_flag_code_ix on core.flag_survey_authorization (flag_code);
-create index flag_survey_auth_catalog_id_ix on core.flag_survey_authorization (survey_catalog_id);
-create index flag_ro_agreement_flag_code_ix on core.flag_ro_agreement (flag_code);
 create index survey_prep_section_catalog_id_ix on core.survey_preparation_section (survey_catalog_id);
 create index survey_prep_section_id_ix on core.survey_preparation (section_id);
 create index survey_doc_catalog_id_ix on core.survey_documentation (survey_catalog_id);
@@ -1231,15 +1199,6 @@ create index class_notation_survey_req_catalog_ix on core.class_notation_survey_
 -- Wave 2 (H-13): Tier-1 audit capture on regulated core catalogue tables
 create trigger flag_audit_capture
   after insert or update or delete on core.flag
-  for each row execute function private.audit_capture();
-create trigger flag_ro_agreement_audit_capture
-  after insert or update or delete on core.flag_ro_agreement
-  for each row execute function private.audit_capture();
-create trigger flag_cert_authorization_audit_capture
-  after insert or update or delete on core.flag_cert_authorization
-  for each row execute function private.audit_capture();
-create trigger flag_survey_authorization_audit_capture
-  after insert or update or delete on core.flag_survey_authorization
   for each row execute function private.audit_capture();
 create trigger survey_audit_catalog_audit_capture
   after insert or update or delete on core.survey_audit_catalog
@@ -1314,7 +1273,6 @@ alter table core.vessel_type_mms enable row level security;
 alter table core.certificate_type enable row level security;
 alter table core.survey_audit_type enable row level security;
 alter table core.flag enable row level security;
-alter table core.flag_ro_agreement enable row level security;
 alter table core.certificate_template enable row level security;
 alter table core.survey_audit_catalog enable row level security;
 alter table core.checklist_template enable row level security;
@@ -1335,8 +1293,6 @@ alter table core.checklist_item_particular enable row level security;
 alter table core.checklist_section_condition enable row level security;
 alter table core.checklist_section_include enable row level security;
 alter table core.checklist_item_condition enable row level security;
-alter table core.flag_cert_authorization enable row level security;
-alter table core.flag_survey_authorization enable row level security;
 alter table core.survey_preparation_section enable row level security;
 alter table core.survey_preparation enable row level security;
 alter table core.survey_documentation enable row level security;
@@ -1420,10 +1376,6 @@ create policy flag_read on core.flag
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
                 int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
-create policy flag_ro_agreement_read on core.flag_ro_agreement
-  for select to int_viewer, int_surveyor, int_auditor, int_coordinator,
-                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
-  using (true);
 create policy certificate_template_read on core.certificate_template
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
                 int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
@@ -1501,14 +1453,6 @@ create policy checklist_section_include_read on core.checklist_section_include
                 int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 create policy checklist_item_condition_read on core.checklist_item_condition
-  for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
-  using (true);
-create policy flag_cert_authorization_read on core.flag_cert_authorization
-  for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
-                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
-  using (true);
-create policy flag_survey_authorization_read on core.flag_survey_authorization
   for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
                 int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
@@ -1595,8 +1539,6 @@ grant select on
   core.checklist_section_condition,
   core.checklist_section_include,
   core.checklist_item_condition,
-  core.flag_cert_authorization,
-  core.flag_survey_authorization,
   core.survey_preparation_section,
   core.survey_preparation,
   core.survey_documentation,
@@ -1700,10 +1642,253 @@ create trigger checklist_item_condition_immutable_tr
   for each row execute function private.assert_template_version_draft();
 
 grant select on
-  core.flag_ro_agreement,
   core.report_workflow_type,
   core.report_document_requirement,
   core.report_amendment_reason
+to
+  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
+
+-- =============================================================================
+-- ADR-0041: Flag Delegation 3-Grid Authorization Matrix
+-- =============================================================================
+-- Clean native schema:
+--   - Reference catalogs: core.certificate_document_outcome, core.maritime_convention,
+--     core.plan_approval_type (linked to core.certificate_type)
+--   - Background IMO ratification guardrails: core.flag_convention_applicability
+--   - Flag Agreement header (single four-eyes approval per revision):
+--     core.ro_delegation_instrument
+--   - 3 Authorization Matrices per Flag Agreement:
+--       1. core.flag_cert_matrix   (-> core.certificate_type)
+--       2. core.flag_survey_matrix (-> core.survey_audit_catalog)
+--       3. core.flag_plan_matrix   (-> core.plan_approval_type)
+-- Individual personnel delegation remains strictly in qual.flag_authorization.
+
+create table core.certificate_document_outcome (
+  code text primary key,
+  name text not null,
+  description text not null,
+  is_statutory_certificate boolean not null default false,
+  creates_vessel_certificate boolean not null default false,
+  is_active boolean not null default true
+);
+
+create table core.plan_approval_type (
+  code text primary key,
+  name text not null,
+  category text not null check (category in ('stability', 'fire_safety', 'lsa', 'pollution', 'security', 'cargo', 'structural', 'energy_efficiency', 'other')),
+  certificate_type_code varchar(10) not null references core.certificate_type (code) on delete restrict,
+  convention_code text references core.maritime_convention (code) on delete restrict,
+  description text,
+  is_active boolean not null default true
+);
+create index plan_approval_type_cert_ix on core.plan_approval_type (certificate_type_code);
+
+create table core.flag_convention_applicability (
+  id uuid not null default uuidv7() primary key,
+  flag_code varchar(3) not null references core.flag (code) on delete restrict,
+  convention_code text not null references core.maritime_convention (code) on delete restrict,
+  party_status text not null check (party_status in ('party', 'non_party', 'territorial_extension', 'denounced', 'unknown')),
+  entry_into_force_date date,
+  effective_period tstzrange not null,
+  domestic_legislation_ref text,
+  notes text,
+  source_document_id uuid references core.document (id) on delete set null,
+  status text not null default 'draft' check (status in ('draft', 'pending_review', 'active', 'suspended', 'superseded')),
+  version_no integer not null default 1 check (version_no >= 1),
+  supersedes_id uuid references core.flag_convention_applicability (id) on delete set null,
+  created_by uuid,
+  created_at timestamptz not null default now(),
+  submitted_by uuid,
+  submitted_at timestamptz,
+  approved_by uuid,
+  approved_at timestamptz,
+  updated_by uuid,
+  updated_at timestamptz not null default now(),
+  constraint flag_conv_app_period_ck check (not isempty(effective_period)),
+  constraint flag_conv_app_four_eyes_ck check (
+    status <> 'active'
+    or (
+      approved_by is not null
+      and approved_at is not null
+      and (submitted_by is null or approved_by <> submitted_by)
+      and (created_by is null or approved_by <> created_by)
+    )
+  )
+);
+create index flag_conv_app_flag_conv_ix on core.flag_convention_applicability (flag_code, convention_code, status);
+create index flag_conv_app_period_gist on core.flag_convention_applicability using gist (effective_period);
+
+create table core.ro_delegation_instrument (
+  id uuid not null default uuidv7() primary key,
+  flag_code varchar(3) not null references core.flag (code) on delete restrict,
+  instrument_type text not null check (instrument_type in ('ro_agreement', 'addendum', 'circular', 'authorization_letter', 'suspension_notice')),
+  reference_no text not null,
+  title text not null,
+  signed_date date,
+  effective_period tstzrange not null,
+  contact_name text,
+  contact_email text,
+  contact_phone text,
+  source_document_id uuid references core.document (id) on delete set null,
+  status text not null default 'draft' check (status in ('draft', 'pending_review', 'active', 'suspended', 'superseded')),
+  suspension_reason text,
+  suspended_at timestamptz,
+  suspended_by uuid,
+  version_no integer not null default 1 check (version_no >= 1),
+  supersedes_id uuid references core.ro_delegation_instrument (id) on delete set null,
+  created_by uuid,
+  created_at timestamptz not null default now(),
+  submitted_by uuid,
+  submitted_at timestamptz,
+  approved_by uuid,
+  approved_at timestamptz,
+  updated_by uuid,
+  updated_at timestamptz not null default now(),
+  constraint ro_delegation_instrument_period_ck check (not isempty(effective_period)),
+  constraint ro_delegation_instrument_four_eyes_ck check (
+    status <> 'active'
+    or (
+      approved_by is not null
+      and approved_at is not null
+      and (submitted_by is null or approved_by <> submitted_by)
+      and (created_by is null or approved_by <> created_by)
+    )
+  )
+);
+create index ro_delegation_instrument_flag_status_ix on core.ro_delegation_instrument (flag_code, status);
+create index ro_delegation_instrument_period_gist on core.ro_delegation_instrument using gist (effective_period);
+
+create table core.flag_cert_matrix (
+  id uuid not null default uuidv7() primary key,
+  instrument_id uuid not null references core.ro_delegation_instrument (id) on delete cascade,
+  flag_code varchar(3) not null references core.flag (code) on delete restrict,
+  cert_code varchar(10) not null references core.certificate_type (code) on delete restrict,
+  convention_code text references core.maritime_convention (code) on delete restrict,
+  document_outcome_code text not null default 'CONVENTION_CERT' references core.certificate_document_outcome (code) on delete restrict,
+  full_term_auth text not null default 'none' check (full_term_auth in ('full', 'case_by_case', 'admin_only', 'none')),
+  short_term_auth text not null default 'none' check (short_term_auth in ('full', 'case_by_case', 'admin_only', 'none')),
+  conditional_auth text not null default 'none' check (conditional_auth in ('full', 'case_by_case', 'admin_only', 'none')),
+  endorse_auth text not null default 'none' check (endorse_auth in ('full', 'case_by_case', 'admin_only', 'none')),
+  extend_auth text not null default 'none' check (extend_auth in ('full', 'case_by_case', 'admin_only', 'none')),
+  exemption_auth text not null default 'none' check (exemption_auth in ('full', 'case_by_case', 'admin_only', 'none')),
+  template_code varchar(10) references core.certificate_template (code) on delete set null,
+  max_validity_months integer check (max_validity_months is null or max_validity_months > 0),
+  ship_type_iacs varchar(2) references core.vessel_type_iacs (code) on delete restrict,
+  min_gt numeric(12, 2),
+  max_gt numeric(12, 2),
+  notes text,
+  created_by uuid,
+  created_at timestamptz not null default now(),
+  updated_by uuid,
+  updated_at timestamptz not null default now(),
+  constraint flag_cert_matrix_uk unique (instrument_id, cert_code),
+  constraint flag_cert_matrix_gt_ck check (min_gt is null or max_gt is null or min_gt <= max_gt)
+);
+create index flag_cert_matrix_flag_cert_ix on core.flag_cert_matrix (flag_code, cert_code);
+
+create table core.flag_survey_matrix (
+  id uuid not null default uuidv7() primary key,
+  instrument_id uuid not null references core.ro_delegation_instrument (id) on delete cascade,
+  flag_code varchar(3) not null references core.flag (code) on delete restrict,
+  survey_catalog_id integer not null references core.survey_audit_catalog (id) on delete restrict,
+  auth_level text not null default 'none' check (auth_level in ('full', 'case_by_case', 'none')),
+  notes text,
+  created_by uuid,
+  created_at timestamptz not null default now(),
+  updated_by uuid,
+  updated_at timestamptz not null default now(),
+  constraint flag_survey_matrix_uk unique (instrument_id, survey_catalog_id)
+);
+create index flag_survey_matrix_flag_cat_ix on core.flag_survey_matrix (flag_code, survey_catalog_id);
+
+create table core.flag_plan_matrix (
+  id uuid not null default uuidv7() primary key,
+  instrument_id uuid not null references core.ro_delegation_instrument (id) on delete cascade,
+  flag_code varchar(3) not null references core.flag (code) on delete restrict,
+  plan_type_code text not null references core.plan_approval_type (code) on delete restrict,
+  auth_level text not null default 'none' check (auth_level in ('full_approval', 'review_and_recommend', 'case_by_case', 'none')),
+  notes text,
+  created_by uuid,
+  created_at timestamptz not null default now(),
+  updated_by uuid,
+  updated_at timestamptz not null default now(),
+  constraint flag_plan_matrix_uk unique (instrument_id, plan_type_code)
+);
+create index flag_plan_matrix_flag_plan_ix on core.flag_plan_matrix (flag_code, plan_type_code);
+
+create trigger flag_conv_app_audit_capture
+  after insert or update or delete on core.flag_convention_applicability
+  for each row execute function private.audit_capture();
+create trigger ro_delegation_instrument_audit_capture
+  after insert or update or delete on core.ro_delegation_instrument
+  for each row execute function private.audit_capture();
+create trigger flag_cert_matrix_audit_capture
+  after insert or update or delete on core.flag_cert_matrix
+  for each row execute function private.audit_capture();
+create trigger flag_survey_matrix_audit_capture
+  after insert or update or delete on core.flag_survey_matrix
+  for each row execute function private.audit_capture();
+create trigger flag_plan_matrix_audit_capture
+  after insert or update or delete on core.flag_plan_matrix
+  for each row execute function private.audit_capture();
+
+alter table core.certificate_document_outcome enable row level security;
+alter table core.maritime_convention enable row level security;
+alter table core.plan_approval_type enable row level security;
+alter table core.flag_convention_applicability enable row level security;
+alter table core.ro_delegation_instrument enable row level security;
+alter table core.flag_cert_matrix enable row level security;
+alter table core.flag_survey_matrix enable row level security;
+alter table core.flag_plan_matrix enable row level security;
+
+create policy certificate_document_outcome_read on core.certificate_document_outcome
+  for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (true);
+create policy maritime_convention_read on core.maritime_convention
+  for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (true);
+create policy plan_approval_type_read on core.plan_approval_type
+  for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (true);
+create policy flag_conv_app_read on core.flag_convention_applicability
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator,
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (true);
+create policy ro_delegation_instrument_read on core.ro_delegation_instrument
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator,
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (true);
+create policy flag_cert_matrix_read on core.flag_cert_matrix
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator,
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (true);
+create policy flag_survey_matrix_read on core.flag_survey_matrix
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator,
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (true);
+create policy flag_plan_matrix_read on core.flag_plan_matrix
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator,
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (true);
+
+grant select on
+  core.certificate_document_outcome,
+  core.maritime_convention,
+  core.plan_approval_type
+to
+  ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
+
+grant select on
+  core.flag_convention_applicability,
+  core.ro_delegation_instrument,
+  core.flag_cert_matrix,
+  core.flag_survey_matrix,
+  core.flag_plan_matrix
 to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_training, int_finance, int_sysadmin;

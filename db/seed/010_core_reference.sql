@@ -1525,3 +1525,138 @@ update core.survey_audit_catalog
            else 'interval_from_last'
          end
        );
+
+
+-- =============================================================================
+-- ADR-0041: Flag Delegation 3-Grid Authorization Matrix Reference Catalogs
+-- (Catalog codes ONLY — zero default real Flag Administration permissions.)
+-- =============================================================================
+
+insert into core.certificate_document_outcome
+  (code, name, description, is_statutory_certificate, creates_vessel_certificate)
+values
+  ('CONVENTION_CERT', 'Convention Certificate', 'Formal statutory certificate issued under an applicable international convention.', true, true),
+  ('SOC', 'Statement of Compliance', 'Voluntary or non-party Statement of Compliance issued against convention technical requirements.', false, true),
+  ('NATIONAL_CERT', 'National Certificate', 'Flag-specific national statutory certificate.', true, true),
+  ('EXEMPTION_CERT', 'Exemption Certificate', 'Statutory exemption certificate issued under Flag Administration authorization.', true, true),
+  ('SURVEY_RECOMMENDATION', 'Survey Report / Recommendation to Administration', 'Survey completion and technical recommendation transmitted to the Flag Administration for external issuance.', false, false)
+on conflict (code) do update
+  set name = excluded.name,
+      description = excluded.description,
+      is_statutory_certificate = excluded.is_statutory_certificate,
+      creates_vessel_certificate = excluded.creates_vessel_certificate;
+
+insert into core.maritime_convention (code, name, short_name, imo_instrument)
+values
+  ('SOLAS', 'International Convention for the Safety of Life at Sea, 1974', 'SOLAS 1974', 'SOLAS 1974'),
+  ('SOLAS_PROT_78', 'Protocol of 1978 relating to the International Convention for the Safety of Life at Sea, 1974', 'SOLAS Protocol 78', 'SOLAS Protocol 1978'),
+  ('SOLAS_PROT_88', 'Protocol of 1988 relating to the International Convention for the Safety of Life at Sea, 1974 (HSSC)', 'SOLAS Protocol 88', 'SOLAS Protocol 1988'),
+  ('MARPOL_I', 'MARPOL Annex I — Prevention of Pollution by Oil', 'MARPOL Annex I', 'MARPOL 73/78 Annex I'),
+  ('MARPOL_II', 'MARPOL Annex II — Noxious Liquid Substances in Bulk', 'MARPOL Annex II', 'MARPOL 73/78 Annex II'),
+  ('MARPOL_IV', 'MARPOL Annex IV — Sewage from Ships', 'MARPOL Annex IV', 'MARPOL 73/78 Annex IV'),
+  ('MARPOL_V', 'MARPOL Annex V — Garbage from Ships', 'MARPOL Annex V', 'MARPOL 73/78 Annex V'),
+  ('MARPOL_VI', 'MARPOL Annex VI — Air Pollution from Ships', 'MARPOL Annex VI', 'MARPOL 73/78 Annex VI'),
+  ('LOAD_LINES', 'International Convention on Load Lines, 1966', 'ILLC 1966', 'LL 1966'),
+  ('LL_PROT_88', 'Protocol of 1988 relating to the International Convention on Load Lines, 1966 (HSSC)', 'LL Protocol 88', 'LL Protocol 1988'),
+  ('TONNAGE_69', 'International Convention on Tonnage Measurement of Ships, 1969', 'ITC 1969', 'TONNAGE 1969'),
+  ('COLREG_72', 'Convention on the International Regulations for Preventing Collisions at Sea, 1972', 'COLREG 1972', 'COLREG 1972'),
+  ('AFS', 'International Convention on the Control of Harmful Anti-fouling Systems on Ships, 2001', 'AFS 2001', 'AFS 2001'),
+  ('BWM', 'International Convention for the Control and Management of Ships'' Ballast Water and Sediments, 2004', 'BWM 2004', 'BWM 2004'),
+  ('ISM', 'International Management Code for the Safe Operation of Ships and for Pollution Prevention', 'ISM Code', 'SOLAS Ch. IX / Res. A.741(18)'),
+  ('ISPS', 'International Ship and Port Facility Security Code', 'ISPS Code', 'SOLAS Ch. XI-2'),
+  ('MLC_2006', 'Maritime Labour Convention, 2006', 'MLC 2006', 'ILO MLC 2006'),
+  ('HONG_KONG', 'Hong Kong International Convention for the Safe and Environmentally Sound Recycling of Ships, 2009', 'HKC 2009', 'HONG KONG 2009'),
+  ('NAIROBI_WRC', 'Nairobi International Convention on the Removal of Wrecks, 2007', 'WRC 2007', 'NAIROBI WRC 2007'),
+  ('CLC_92', 'International Convention on Civil Liability for Oil Pollution Damage, 1992', 'CLC 1992', 'CLC 1992'),
+  ('BUNKER_2001', 'International Convention on Civil Liability for Bunker Oil Pollution Damage, 2001', 'BUNKERS 2001', 'BUNKERS 2001'),
+  ('PAL_2002', 'Athens Convention relating to the Carriage of Passengers and their Luggage by Sea, 2002', 'PAL 2002', 'PAL 2002'),
+  ('STCW', 'International Convention on Standards of Training, Certification and Watchkeeping for Seafarers, 1978', 'STCW 1978', 'STCW 1978')
+on conflict (code) do update
+  set name = excluded.name,
+      short_name = excluded.short_name,
+      imo_instrument = excluded.imo_instrument;
+
+update core.certificate_type
+   set convention_code = case code
+     when 'SC' then 'SOLAS'
+     when 'SE' then 'SOLAS'
+     when 'SR' then 'SOLAS'
+     when 'CSS' then 'SOLAS'
+     when 'PSS' then 'SOLAS'
+     when 'DG' then 'SOLAS'
+     when 'HSC' then 'SOLAS'
+     when 'DSC' then 'SOLAS'
+     when 'IMSBC' then 'SOLAS'
+     when 'INF' then 'SOLAS'
+     when 'IP' then 'SOLAS'
+     when 'MODU' then 'SOLAS'
+     when 'POLAR' then 'SOLAS'
+     when 'SPS' then 'SOLAS'
+     when 'IGC' then 'SOLAS'
+     when 'LL' then 'LOAD_LINES'
+     when 'TM' then 'TONNAGE_69'
+     when 'OPP' then 'MARPOL_I'
+     when 'OPP-T' then 'MARPOL_I'
+     when 'NLS' then 'MARPOL_II'
+     when 'IBC' then 'MARPOL_II'
+     when 'SPP' then 'MARPOL_IV'
+     when 'GPP' then 'MARPOL_V'
+     when 'APP' then 'MARPOL_VI'
+     when 'EE' then 'MARPOL_VI'
+     when 'FDCS' then 'MARPOL_VI'
+     when 'AFS' then 'AFS'
+     when 'BWM' then 'BWM'
+     when 'DOC' then 'ISM'
+     when 'SMC' then 'ISM'
+     when 'ISPS' then 'ISPS'
+     when 'MLC' then 'MLC_2006'
+     when 'RECYCL_HKC' then 'HONG_KONG'
+     else null
+   end;
+
+insert into core.plan_approval_type (code, name, category, certificate_type_code, convention_code, description)
+values
+  ('INTACT_STAB', 'Intact Stability Booklet', 'stability', 'LL', 'LOAD_LINES', 'Intact stability booklet and inclining experiment / lightweight survey report.'),
+  ('DAMAGE_STAB', 'Damage Stability & Control Plan', 'stability', 'SC', 'SOLAS', 'Probabilistic/deterministic damage stability calculations and damage control booklet/plan.'),
+  ('FREEBOARD_CALC', 'Freeboard Assignment & Conditions of Assignment', 'stability', 'LL', 'LOAD_LINES', 'Load line freeboard calculation and closing appliances plan.'),
+  ('TONNAGE_CALC', 'International Tonnage Calculation', 'structural', 'TM', 'TONNAGE_69', 'Gross and net tonnage calculation under ITC 1969.'),
+  ('STRUCTURAL_FIRE_PROT', 'Structural Fire Protection & Escape Plan', 'fire_safety', 'SC', 'SOLAS', 'Fire integrity divisions, insulation, ventilation, and means of escape drawings.'),
+  ('FIRE_CONTROL_PLAN', 'Fire Control & Fire-Fighting Arrangement Plan', 'fire_safety', 'SE', 'SOLAS', 'Fire detection, fixed extinguishing systems, and fire-fighting equipment arrangement.'),
+  ('LSA_ARRANGEMENT', 'Life-Saving Appliances Arrangement Plan', 'lsa', 'SE', 'SOLAS', 'Lifeboats, liferafts, rescue boats, launching appliances, and muster station arrangement.'),
+  ('NAV_LIGHTS_ARR', 'Navigation Lights, Shapes & Sound Signals Plan', 'lsa', 'SE', 'COLREG_72', 'COLREG navigation lights and shapes arrangement drawings.'),
+  ('SOPEP', 'Shipboard Oil Pollution Emergency Plan (SOPEP)', 'pollution', 'OPP', 'MARPOL_I', 'MARPOL Annex I Reg. 37 shipboard oil pollution emergency plan.'),
+  ('SMPEP', 'Shipboard Marine Pollution Emergency Plan (SMPEP)', 'pollution', 'NLS', 'MARPOL_II', 'MARPOL Annex II Reg. 17 marine pollution emergency plan for noxious liquid substances.'),
+  ('ODME_MANUAL', 'Oil Discharge Monitoring & Control Manual (ODME)', 'pollution', 'OPP-T', 'MARPOL_I', 'MARPOL Annex I oil discharge monitoring and control system operational manual.'),
+  ('COW_MANUAL', 'Crude Oil Washing Operations & Equipment Manual', 'pollution', 'OPP-T', 'MARPOL_I', 'MARPOL Annex I crude oil washing system operations manual.'),
+  ('P_AND_A_MANUAL', 'Procedures and Arrangements (P&A) Manual', 'pollution', 'NLS', 'MARPOL_II', 'MARPOL Annex II Procedures and Arrangements Manual for chemical tankers.'),
+  ('BWMP', 'Ballast Water Management Plan (BWMP)', 'pollution', 'BWM', 'BWM', 'BWM Convention Reg. B-1 ship-specific ballast water management plan.'),
+  ('SEEMP', 'Ship Energy Efficiency Management Plan (SEEMP)', 'energy_efficiency', 'EE', 'MARPOL_VI', 'MARPOL Annex VI SEEMP Part I/II/III confirmation and plan review.'),
+  ('EEDI_EEXI_FILE', 'EEDI / EEXI Technical File', 'energy_efficiency', 'EE', 'MARPOL_VI', 'MARPOL Annex VI Attained EEDI/EEXI Technical File and power limitation documentation.'),
+  ('NOX_TECH_FILE', 'NOx Technical File / EIAPP', 'energy_efficiency', 'APP', 'MARPOL_VI', 'MARPOL Annex VI NOx Technical Code engine technical file approval.'),
+  ('SSP', 'Ship Security Plan (SSP)', 'security', 'ISPS', 'ISPS', 'ISPS Code Part A Ship Security Plan review and approval.'),
+  ('CSM', 'Cargo Securing Manual (CSM)', 'cargo', 'SC', 'SOLAS', 'SOLAS Ch. VI/VII Cargo Securing Manual for non-bulk cargoes.'),
+  ('GRAIN_MANUAL', 'Grain Loading Stability Manual', 'cargo', 'SC', 'SOLAS', 'SOLAS Ch. VI International Grain Code loading manual.'),
+  ('DG_ARRANGEMENT', 'Dangerous Goods Arrangement & Equipment Plan', 'cargo', 'DG', 'SOLAS', 'SOLAS Reg. II-2/19 dangerous goods spaces and equipment compliance drawings.'),
+  ('IHM_PART_I', 'Inventory of Hazardous Materials (IHM Part I)', 'pollution', 'RECYCL_HKC', 'HONG_KONG', 'Hong Kong Convention / EU SRR Inventory of Hazardous Materials Part I verification.')
+on conflict (code) do update
+  set name = excluded.name,
+      category = excluded.category,
+      certificate_type_code = excluded.certificate_type_code,
+      convention_code = excluded.convention_code,
+      description = excluded.description;
+
+insert into audit_trail.event_type (code, description, regulated, reason_required, retention_class) values
+  ('flag.convention_applicability.created', 'Flag convention applicability draft created', true, false, 'RC-1'),
+  ('flag.convention_applicability.submitted', 'Flag convention applicability submitted for four-eyes review', true, false, 'RC-1'),
+  ('flag.convention_applicability.approved', 'Flag convention applicability approved and activated', true, false, 'RC-1'),
+  ('flag.ro_instrument.created', 'RO legal delegation instrument draft created', true, false, 'RC-1'),
+  ('flag.ro_instrument.submitted', 'RO legal delegation instrument submitted for four-eyes review', true, false, 'RC-1'),
+  ('flag.ro_instrument.approved', 'RO legal delegation instrument approved and activated', true, false, 'RC-1'),
+  ('flag.ro_instrument.suspended', 'RO legal delegation instrument suspended', true, true, 'RC-1'),
+  ('flag.matrix.updated', 'Flag delegation authorization matrix updated on draft instrument', true, false, 'RC-1'),
+  ('flag.case_authorization.created', 'Vessel case-by-case flag authorization draft created', true, false, 'RC-1'),
+  ('flag.case_authorization.approved', 'Vessel case-by-case flag authorization approved and activated', true, false, 'RC-1'),
+  ('fleet.external_admin_certificate.created', 'Survey recommendation queued for Flag Administration issuance', true, false, 'RC-2'),
+  ('fleet.external_admin_certificate.submitted', 'Survey recommendation submitted to Flag Administration', true, false, 'RC-2'),
+  ('fleet.external_admin_certificate.issued', 'Flag Administration certificate issuance recorded', true, false, 'RC-2')
+on conflict (code) do nothing;

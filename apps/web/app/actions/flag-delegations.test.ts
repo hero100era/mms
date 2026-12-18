@@ -1,0 +1,252 @@
+import * as assert from 'remix/assert'
+import { after, before, describe, it } from 'remix/test'
+import { Pool } from 'pg'
+import { ensureTestJwtKey, extractFirstCookie, getTestDbUrl } from '@mms/test-utils'
+
+import { sessionStorage } from '../auth/session-cookie.ts'
+import { sessionCreate } from '../auth/service.ts'
+import { router } from '../router.ts'
+import { makeSignedSessionCookie } from './test-helpers.ts'
+import { routes } from '../routes.ts'
+
+const adminUrl = getTestDbUrl()
+
+interface TestUserSession {
+  userId: string
+  cookie: string
+  csrf: string
+}
+
+async function createSession(
+  userId: string,
+  kind: 'internal' | 'external',
+  role: string,
+): Promise<TestUserSession> {
+  let created = await sessionCreate(userId, kind === 'internal' ? 'entra' : 'pwd', role, '127.0.0.1', 'test-agent')
+  let session = await sessionStorage.read(created.session_id)
+  let csrf = 'csrf-' + userId
+  session.set('_csrf', csrf)
+  session.set('auth', {
+    userId,
+    kind,
+    activeRole: role,
+    authMethod: kind === 'internal' ? 'entra' : 'pwd',
+    mfaVerifiedAt: kind === 'internal' ? undefined : new Date().toISOString(),
+    authTime: new Date().toISOString(),
+    assignableRoles: [role],
+  })
+  await sessionStorage.save(session)
+  let cookieVal = await makeSignedSessionCookie(created.session_id)
+  return { userId, cookie: extractFirstCookie(cookieVal) || cookieVal, csrf }
+}
+
+function postJsonForm(
+  path: string,
+  session: TestUserSession,
+  fields: Array<[string, string]> | Record<string, string>,
+): Request {
+  let body = new URLSearchParams()
+  body.set('_csrf', session.csrf)
+  let entries = Array.isArray(fields) ? fields : Object.entries(fields)
+  for (let [k, v] of entries) {
+    body.append(k, v)
+  }
+  return new Request(`http://localhost:3000${path}`, {
+    method: 'POST',
+    headers: {
+      cookie: session.cookie,
+      'content-type': 'application/x-www-form-urlencoded',
+      accept: 'application/json',
+    },
+    body: body.toString(),
+  })
+}
+
+describe('ADR-0041 3-Grid Flag Authorization Matrix (/admin/flag-delegations)', () => {
+  let pool: Pool
+  let complianceSession: TestUserSession
+  let managerSession: TestUserSession
+  let surveyorSession: TestUserSession
+  let testShipId: string
+  let bwmAnnualId: number
+
+  before(async () => {
+    await ensureTestJwtKey()
+    pool = new Pool({ connectionString: adminUrl })
+
+    let users = await pool.query<{ email: string; id: string }>(
+      `select email, id from iam.app_user where email in (
+         'compliance.ho@test.mms.local',
+         'manager.shanghai@test.mms.local',
+         'surveyor.shanghai@test.mms.local'
+       )`,
+    )
+    let byEmail = new Map(users.rows.map((r) => [r.email, r.id]))
+    complianceSession = await createSession(byEmail.get('compliance.ho@test.mms.local')!, 'internal', 'int_compliance')
+    managerSession = await createSession(byEmail.get('manager.shanghai@test.mms.local')!, 'internal', 'int_manager')
+    surveyorSession = await createSession(byEmail.get('surveyor.shanghai@test.mms.local')!, 'internal', 'int_surveyor')
+
+    let catRes = await pool.query<{ id: number }>(
+      `select id from core.survey_audit_catalog where code = 'BWM-A' limit 1`,
+    )
+    bwmAnnualId = catRes.rows[0]!.id
+
+    await pool.query(
+      `insert into core.flag (code, name, fullname, is_hssc)
+       values ('W1', 'WebTestFlag', 'Synthetic Web Test Flag W1', true)
+       on conflict (code) do nothing`,
+    )
+    let shipRes = await pool.query<{ id: string }>(
+      `insert into fleet.ship (imo_number, name, gross_tonnage, type_iacs, type_mms, flag_code)
+       values ('9300001', 'MV WEB FLAG TEST', 18000, 'BC', 'BC', 'W1')
+       on conflict (imo_number) do update set flag_code = 'W1'
+       returning id`,
+    )
+    testShipId = shipRes.rows[0]!.id
+  })
+
+  after(async () => {
+    await pool.query(`delete from core.ro_delegation_instrument where flag_code = 'W1'`)
+    await pool.query(`delete from core.flag_convention_applicability where flag_code = 'W1'`)
+    await pool.query(`delete from fleet.ship where imo_number = '9300001'`)
+    await pool.query(`delete from core.flag where code = 'W1'`)
+    await pool.end()
+  })
+
+  it('enforces RBAC: int_surveyor is forbidden, int_compliance gets 200 with strict CSP HTML', async () => {
+    let denied = await router.fetch(
+      new Request(`http://localhost:3000${routes.admin.flagDelegations.index.href()}`, {
+        headers: { cookie: surveyorSession.cookie },
+      }),
+    )
+    assert.equal(denied.status, 403)
+
+    let ok = await router.fetch(
+      new Request(`http://localhost:3000${routes.admin.flagDelegations.index.href()}`, {
+        headers: { cookie: complianceSession.cookie },
+      }),
+    )
+    assert.equal(ok.status, 200)
+    let html = await ok.text()
+    assert.ok(html.includes('Flag Delegations &amp; Authorization Matrix'))
+    assert.ok(!html.includes('<script>'), 'strict CSP: no inline script tags')
+  })
+
+  it('saves all 3 matrices on one draft RO Agreement, approves via four-eyes, and previews AUTHORIZED across cert/survey/plan', async () => {
+    // 1. Activate BWM convention applicability for W1
+    let convCreate = await router.fetch(
+      postJsonForm(routes.admin.flagDelegations.conventionCreate.href(), complianceSession, {
+        flag_code: 'W1',
+        convention_code: 'BWM',
+        party_status: 'party',
+      }),
+    )
+    assert.equal(convCreate.status, 200)
+    let convId = ((await convCreate.json()) as { id: string }).id
+    assert.equal(
+      (await router.fetch(postJsonForm(routes.admin.flagDelegations.conventionSubmit.href(), complianceSession, { id: convId }))).status,
+      200,
+    )
+    assert.equal(
+      (await router.fetch(postJsonForm(routes.admin.flagDelegations.conventionApprove.href(), complianceSession, { id: convId }))).status,
+      403,
+      'four-eyes self-approval blocked',
+    )
+    assert.equal(
+      (await router.fetch(postJsonForm(routes.admin.flagDelegations.conventionApprove.href(), managerSession, { id: convId }))).status,
+      200,
+    )
+
+    // 2. Create ONE draft RO Agreement
+    let instCreate = await router.fetch(
+      postJsonForm(routes.admin.flagDelegations.instrumentCreate.href(), complianceSession, {
+        flag_code: 'W1',
+        instrument_type: 'ro_agreement',
+        reference_no: 'RO-W1-2026',
+        title: 'Web Test 3-Grid RO Agreement',
+      }),
+    )
+    assert.equal(instCreate.status, 200)
+    let instId = ((await instCreate.json()) as { id: string }).id
+
+    // 3. Batch-save Grid 1 (Certificates), Grid 2 (Surveys), Grid 3 (Plans)
+    let certSave = await router.fetch(
+      postJsonForm(routes.admin.flagDelegations.certMatrixSave.href(), complianceSession, [
+        ['instrument_id', instId],
+        ['flag', 'W1'],
+        ['cert_code', 'BWM'],
+        ['outcome__BWM', 'CONVENTION_CERT'],
+        ['full_term__BWM', 'full'],
+        ['short_term__BWM', 'full'],
+        ['conditional__BWM', 'case_by_case'],
+        ['endorse__BWM', 'full'],
+        ['extend__BWM', 'none'],
+        ['exemption__BWM', 'admin_only'],
+        ['max_validity__BWM', '60'],
+      ]),
+    )
+    assert.equal(certSave.status, 200)
+
+    let surveySave = await router.fetch(
+      postJsonForm(routes.admin.flagDelegations.surveyMatrixSave.href(), complianceSession, [
+        ['instrument_id', instId],
+        ['flag', 'W1'],
+        ['survey_catalog_id', String(bwmAnnualId)],
+        [`survey_auth__${bwmAnnualId}`, 'full'],
+      ]),
+    )
+    assert.equal(surveySave.status, 200)
+
+    let planSave = await router.fetch(
+      postJsonForm(routes.admin.flagDelegations.planMatrixSave.href(), complianceSession, [
+        ['instrument_id', instId],
+        ['flag', 'W1'],
+        ['plan_type_code', 'BWMP'],
+        ['plan_auth__BWMP', 'full_approval'],
+      ]),
+    )
+    assert.equal(planSave.status, 200)
+
+    // 4. Single four-eyes Submit -> Approve for the entire 3-grid agreement
+    assert.equal(
+      (await router.fetch(postJsonForm(routes.admin.flagDelegations.instrumentSubmit.href(), complianceSession, { id: instId }))).status,
+      200,
+    )
+    assert.equal(
+      (await router.fetch(postJsonForm(routes.admin.flagDelegations.instrumentApprove.href(), managerSession, { id: instId }))).status,
+      200,
+    )
+
+    // 5. Preview Certificate, Survey, and Plan
+    let certPreview = await router.fetch(
+      new Request(
+        `http://localhost:3000${routes.admin.flagDelegations.index.href()}?tab=preview&preview_scope=certificate&ship_id=${testShipId}&cert_code=BWM&operation_code=full_term`,
+        { headers: { cookie: complianceSession.cookie } },
+      ),
+    )
+    assert.equal(certPreview.status, 200)
+    let certHtml = await certPreview.text()
+    assert.ok(certHtml.includes('AUTHORIZED'))
+    assert.ok(certHtml.includes('CONVENTION_CERT'))
+
+    let surveyPreview = await router.fetch(
+      new Request(
+        `http://localhost:3000${routes.admin.flagDelegations.index.href()}?tab=preview&preview_scope=survey&ship_id=${testShipId}&survey_catalog_id=${bwmAnnualId}`,
+        { headers: { cookie: complianceSession.cookie } },
+      ),
+    )
+    assert.equal(surveyPreview.status, 200)
+    assert.ok((await surveyPreview.text()).includes('AUTHORIZED'))
+
+    let planPreview = await router.fetch(
+      new Request(
+        `http://localhost:3000${routes.admin.flagDelegations.index.href()}?tab=preview&preview_scope=plan&ship_id=${testShipId}&plan_type_code=BWMP`,
+        { headers: { cookie: complianceSession.cookie } },
+      ),
+    )
+    assert.equal(planPreview.status, 200)
+    let planHtml = await planPreview.text()
+    assert.ok(planHtml.includes('AUTHORIZED'))
+    assert.ok(planHtml.includes('full_approval'))
+  })
+})

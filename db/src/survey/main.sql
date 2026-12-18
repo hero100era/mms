@@ -239,6 +239,9 @@ create table survey.certificate_line (
   version integer not null default 1,
   draft_document_id uuid,
   cert_document_id uuid,
+  document_outcome_code text,
+  delegation_evaluation_id uuid,
+  flag_code_at_issuance varchar(3),
   posted_report_id uuid,
   created_at timestamptz not null default now(),
   created_by uuid,
@@ -261,6 +264,9 @@ create table survey.certificate_line (
   constraint certificate_line_draft_doc_fk foreign key (draft_document_id) references core.document (id) on delete set null,
   constraint certificate_line_cert_doc_fk foreign key (cert_document_id) references core.document (id) on delete set null,
   constraint certificate_line_doc_admin_fk foreign key (doc_administration) references core.flag (code),
+  constraint certificate_line_doc_outcome_fk foreign key (document_outcome_code) references core.certificate_document_outcome (code),
+  constraint certificate_line_delegation_eval_fk foreign key (delegation_evaluation_id) references fleet.flag_authorization_evaluation (id) on delete set null,
+  constraint certificate_line_flag_at_issuance_fk foreign key (flag_code_at_issuance) references core.flag (code),
   constraint certificate_line_sa_fk foreign key (survey_audit_id) references fleet.survey_audit (id) on delete set null,
   constraint certificate_line_endorsement_kind_ck check (
     endorsement_kind is null
