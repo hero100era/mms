@@ -16,12 +16,7 @@ import {
 const FLAG_DELEGATION_ADMIN_ROLES = ['int_compliance', 'int_manager', 'int_sysadmin'] as const
 
 function parseTab(raw: string | null): FlagDelegationAdminTab {
-  if (
-    raw === 'case-auth' ||
-    raw === 'external-certs' ||
-    raw === 'preview' ||
-    raw === 'conventions'
-  ) {
+  if (raw === 'preview' || raw === 'conventions') {
     return raw
   }
   return 'matrix'
@@ -85,7 +80,14 @@ export default createController(routes.admin.flagDelegations, {
     async index(context) {
       let auth = requireRole(context, FLAG_DELEGATION_ADMIN_ROLES)
       let url = context.url ?? new URL(context.request.url)
-      let activeTab = parseTab(url.searchParams.get('tab'))
+      let rawTab = url.searchParams.get('tab')
+      if (rawTab === 'case-auth' || rawTab === 'external-certs') {
+        let qs = new URLSearchParams({ tab: rawTab })
+        let flagParam = (url.searchParams.get('flag') || '').trim().toUpperCase()
+        if (flagParam) qs.set('flag', flagParam)
+        return redirect(`${routes.flagOperations.index.href()}?${qs.toString()}`, 302)
+      }
+      let activeTab = parseTab(rawTab)
       let activeGrid = parseGrid(url.searchParams.get('grid'))
       let message = url.searchParams.get('message') ?? undefined
       let error = url.searchParams.get('error') ?? undefined
@@ -114,8 +116,6 @@ export default createController(routes.admin.flagDelegations, {
         planTypes,
         ships,
         instruments,
-        caseAuthorizations,
-        externalAdminCerts,
         evaluations,
       ] = await Promise.all([
         client.select('flags', { order: 'code.asc' }).catch(() => []),
@@ -133,8 +133,6 @@ export default createController(routes.admin.flagDelegations, {
             order: 'flag_code.asc,version_no.desc,created_at.desc',
           })
           .catch(() => []),
-        client.select('flag_case_authorizations', { order: 'created_at.desc' }).catch(() => []),
-        client.select('external_admin_certificates', { order: 'created_at.desc' }).catch(() => []),
         client.select('flag_authorization_evaluations', { order: 'evaluated_at.desc', limit: '50' }).catch(() => []),
       ])
 
@@ -229,8 +227,6 @@ export default createController(routes.admin.flagDelegations, {
           certMatrices={certMatrices || []}
           surveyMatrices={surveyMatrices || []}
           planMatrices={planMatrices || []}
-          caseAuthorizations={caseAuthorizations || []}
-          externalAdminCerts={externalAdminCerts || []}
           evaluations={evaluations || []}
           previewScope={previewScope}
           previewShipId={previewShipId}
@@ -505,58 +501,6 @@ export default createController(routes.admin.flagDelegations, {
       )
     },
 
-    async caseAuthCreate(context) {
-      requireRole(context, FLAG_DELEGATION_ADMIN_ROLES)
-      let form = (await context.get(FormData)) as FormData
-      return handleMutation(context, 'case-auth', 'Case-by-case flag authorization draft created.', async () => {
-        let scope = requireText(form, 'auth_scope') as 'certificate' | 'survey' | 'plan'
-        let certCode = optionalText(form, 'cert_code') ?? null
-        let surveyCatalogId = parseIntOrNull(optionalText(form, 'survey_catalog_id') ?? null)
-        let planTypeCode = optionalText(form, 'plan_type_code') ?? null
-
-        if (scope === 'certificate' && !certCode) {
-          throw new ValidationError({ cert_code: 'Select a Certificate Type for certificate scope.' })
-        }
-        if (scope === 'survey' && surveyCatalogId === null) {
-          throw new ValidationError({ survey_catalog_id: 'Select a Survey Catalog item for survey scope.' })
-        }
-        if (scope === 'plan' && !planTypeCode) {
-          throw new ValidationError({ plan_type_code: 'Select a Plan Approval Type for plan scope.' })
-        }
-
-        let client = getPgrst(context)
-        return client.rpc('flag_case_authorization_create', {
-          p_ship_id: requireText(form, 'ship_id'),
-          p_auth_scope: scope,
-          p_reference_no: requireText(form, 'reference_no'),
-          p_cert_code: scope === 'certificate' ? certCode : null,
-          p_survey_catalog_id: scope === 'survey' ? surveyCatalogId : null,
-          p_plan_type_code: scope === 'plan' ? planTypeCode : null,
-          p_operation_code: scope === 'certificate' ? optionalText(form, 'operation_code') ?? null : null,
-          p_max_validity_months: parseIntOrNull(optionalText(form, 'max_validity_months') ?? null),
-          p_conditions_text: optionalText(form, 'conditions_text') ?? null,
-        })
-      })
-    },
-
-    async caseAuthSubmit(context) {
-      requireRole(context, FLAG_DELEGATION_ADMIN_ROLES)
-      let form = (await context.get(FormData)) as FormData
-      return handleMutation(context, 'case-auth', 'Case-by-case authorization submitted for approval.', async () => {
-        let client = getPgrst(context)
-        return client.rpc('flag_case_authorization_submit', { p_id: requireText(form, 'id') })
-      })
-    },
-
-    async caseAuthApprove(context) {
-      requireRole(context, FLAG_DELEGATION_ADMIN_ROLES)
-      let form = (await context.get(FormData)) as FormData
-      return handleMutation(context, 'case-auth', 'Case-by-case authorization approved and activated.', async () => {
-        let client = getPgrst(context)
-        return client.rpc('flag_case_authorization_approve', { p_id: requireText(form, 'id') })
-      })
-    },
-
     async conventionCreate(context) {
       requireRole(context, FLAG_DELEGATION_ADMIN_ROLES)
       let form = (await context.get(FormData)) as FormData
@@ -598,32 +542,5 @@ export default createController(routes.admin.flagDelegations, {
       })
     },
 
-    async externalAdminSubmit(context) {
-      requireRole(context, FLAG_DELEGATION_ADMIN_ROLES)
-      let form = (await context.get(FormData)) as FormData
-      return handleMutation(context, 'external-certs', 'Submitted survey recommendation to Flag Administration.', async () => {
-        let client = getPgrst(context)
-        return client.rpc('external_admin_certificate_submit', {
-          p_id: requireText(form, 'id'),
-          p_submission_reference: requireText(form, 'submission_reference'),
-          p_notes: optionalText(form, 'notes') ?? null,
-        })
-      })
-    },
-
-    async externalAdminRecord(context) {
-      requireRole(context, FLAG_DELEGATION_ADMIN_ROLES)
-      let form = (await context.get(FormData)) as FormData
-      return handleMutation(context, 'external-certs', 'Flag Administration certificate issuance recorded.', async () => {
-        let client = getPgrst(context)
-        return client.rpc('external_admin_certificate_record_issuance', {
-          p_id: requireText(form, 'id'),
-          p_admin_certificate_no: requireText(form, 'admin_certificate_no'),
-          p_admin_issue_date: requireText(form, 'admin_issue_date'),
-          p_admin_expiry_date: optionalText(form, 'admin_expiry_date') ?? null,
-          p_notes: optionalText(form, 'notes') ?? null,
-        })
-      })
-    },
   },
 })

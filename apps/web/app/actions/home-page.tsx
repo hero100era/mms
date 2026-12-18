@@ -153,6 +153,13 @@ function sectionsFor(auth: SessionAuth | null): NavSection[] {
       description: 'Survey, audit, PAC, newbuilding, and support jobs',
     })
   }
+  if (role === 'int_compliance' || role === 'int_manager' || role === 'int_sysadmin') {
+    operations.push({
+      href: routes.flagOperations.index.href(),
+      label: 'Flag operations',
+      description: 'Vessel case-by-case Flag authorizations and Flag Admin-issued certificate queue',
+    })
+  }
   sections.push({ key: 'operations', title: 'Operations & Fleet', items: operations })
 
   // 2. Service Streams
@@ -239,11 +246,6 @@ export function HomePage(handle: Handle<HomePageProps>) {
             </div>
             {auth ? (
               <div mix={headerActionsStyle}>
-                {adminModules.length > 0 ? (
-                  <a href={routes.admin.index.href()} mix={primaryLinkButtonStyle}>
-                    Administration ({adminModules.length})
-                  </a>
-                ) : null}
                 <form method="post" action={routes.session.logout.href()}>
                   <input type="hidden" name="_csrf" value={csrf} />
                   <button type="submit" mix={secondaryLinkButtonStyle}>

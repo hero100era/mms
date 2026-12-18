@@ -40,8 +40,6 @@ import { routes } from '../../../routes.ts'
 import { formatDate, formatNumber, formatText, SHIP_STATUS_LABELS } from '../presenters.ts'
 import type { ShipsListProps } from '../types.ts'
 
-const CATALOG_ADMIN_ROLES = new Set(['int_manager', 'int_compliance', 'int_sysadmin'])
-
 const filterFormStyle = css({
   display: 'grid',
   gridTemplateColumns: 'minmax(12rem, 2fr) minmax(10rem, 1.2fr) repeat(2, minmax(9rem, 1fr)) auto auto',
@@ -85,7 +83,6 @@ export function ShipsListPage(handle: Handle<ShipsListProps>) {
     let isInternal = role.startsWith('int_')
     let canRegisterShip = FLEET_MANAGER_ROLE_SET.has(role)
     let canCreateSurvey = SURVEY_REQUEST_ROLE_SET.has(role)
-    let canManageCatalog = CATALOG_ADMIN_ROLES.has(role)
     let inServiceCount = ships.filter((s) => s.status === 'in_service').length
     let distinctTypeCount = new Set(ships.map((s) => s.type_iacs).filter(Boolean)).size
     let candidates = suspensionCandidates ?? []
@@ -103,14 +100,6 @@ export function ShipsListPage(handle: Handle<ShipsListProps>) {
               <>
                 <span aria-hidden="true">&middot;</span>
                 <a href={routes.triage.queue.href()}>Triage Queue</a>
-              </>
-            ) : null}
-            {canManageCatalog ? (
-              <>
-                <span aria-hidden="true">&middot;</span>
-                <a href={routes.admin.classNotations.index.href()}>Class Notation Catalog</a>
-                <span aria-hidden="true">&middot;</span>
-                <a href={routes.admin.breakdownTemplates.index.href()}>Breakdown Templates</a>
               </>
             ) : null}
           </nav>
@@ -136,11 +125,6 @@ export function ShipsListPage(handle: Handle<ShipsListProps>) {
                   mix={canRegisterShip ? secondaryLinkButtonStyle : primaryLinkButtonStyle}
                 >
                   + New Survey Request
-                </a>
-              ) : null}
-              {canManageCatalog ? (
-                <a href={routes.admin.classNotations.index.href()} mix={secondaryLinkButtonStyle}>
-                  Notation Catalog
                 </a>
               ) : null}
               <a href={routes.requests.index.href()} mix={secondaryLinkButtonStyle}>

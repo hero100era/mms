@@ -106,6 +106,7 @@ describe('ADR-0041 3-Grid Flag Authorization Matrix (/admin/flag-delegations)', 
   })
 
   after(async () => {
+    await pool.query(`delete from fleet.flag_case_authorization where flag_code = 'W1'`)
     await pool.query(`delete from core.ro_delegation_instrument where flag_code = 'W1'`)
     await pool.query(`delete from core.plan_approval_type where flag_code = 'W1'`)
     await pool.query(`delete from core.survey_audit_catalog where flag_code = 'W1'`)
@@ -324,5 +325,44 @@ describe('ADR-0041 3-Grid Flag Authorization Matrix (/admin/flag-delegations)', 
     let planHtml = await planPreview.text()
     assert.ok(planHtml.includes('AUTHORIZED'))
     assert.ok(planHtml.includes('full_approval'))
+
+    // 6. Legacy admin case-auth tab redirects cleanly to /flag-operations, and Case-by-Case workflow works there
+    let legacyRedirect = await router.fetch(
+      new Request(
+        `http://localhost:3000${routes.admin.flagDelegations.index.href()}?tab=case-auth&flag=W1`,
+        { headers: { cookie: complianceSession.cookie } },
+      ),
+    )
+    assert.equal(legacyRedirect.status, 302)
+    assert.equal(legacyRedirect.headers.get('location'), '/flag-operations?tab=case-auth&flag=W1')
+
+    let flagOpsRes = await router.fetch(
+      new Request(`http://localhost:3000${routes.flagOperations.index.href()}?tab=case-auth&flag=W1`, {
+        headers: { cookie: complianceSession.cookie },
+      }),
+    )
+    assert.equal(flagOpsRes.status, 200)
+    assert.ok((await flagOpsRes.text()).includes('Vessel Case-by-Case Flag Authorizations'))
+
+    let caseCreate = await router.fetch(
+      postJsonForm(routes.flagOperations.caseAuthCreate.href(), complianceSession, {
+        ship_id: testShipId,
+        auth_scope: 'certificate',
+        reference_no: 'FLAG-W1-CASE-01',
+        cert_code: 'BWM',
+        operation_code: 'conditional',
+        flag: 'W1',
+      }),
+    )
+    assert.equal(caseCreate.status, 200)
+    let caseId = ((await caseCreate.json()) as { id: string }).id
+    assert.equal(
+      (await router.fetch(postJsonForm(routes.flagOperations.caseAuthSubmit.href(), complianceSession, { id: caseId }))).status,
+      200,
+    )
+    assert.equal(
+      (await router.fetch(postJsonForm(routes.flagOperations.caseAuthApprove.href(), managerSession, { id: caseId }))).status,
+      200,
+    )
   })
 })

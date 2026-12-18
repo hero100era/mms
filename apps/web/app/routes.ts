@@ -149,14 +149,9 @@ export const routes = route({
       nationalSurveyAdd: post('/admin/flag-delegations/matrix/surveys/national-add'),
       planMatrixSave: post('/admin/flag-delegations/matrix/plans/save'),
       nationalPlanAdd: post('/admin/flag-delegations/matrix/plans/national-add'),
-      caseAuthCreate: post('/admin/flag-delegations/case-authorizations/create'),
-      caseAuthSubmit: post('/admin/flag-delegations/case-authorizations/submit'),
-      caseAuthApprove: post('/admin/flag-delegations/case-authorizations/approve'),
       conventionCreate: post('/admin/flag-delegations/conventions/create'),
       conventionSubmit: post('/admin/flag-delegations/conventions/submit'),
       conventionApprove: post('/admin/flag-delegations/conventions/approve'),
-      externalAdminSubmit: post('/admin/flag-delegations/external-admin/submit'),
-      externalAdminRecord: post('/admin/flag-delegations/external-admin/record'),
     },
     qualifications: {
       index: get('/admin/qualifications'),
@@ -433,6 +428,15 @@ export const routes = route({
     release: post('/reports/:reportId/release'),
     approveAndRelease: post('/reports/:reportId/approve-and-release'),
     amend: post('/reports/:reportId/amend'),
+  },
+  // Operational per-vessel Flag queues (Case-by-Case authorizations & Flag Admin-issued certificates).
+  flagOperations: {
+    index: get('/flag-operations'),
+    caseAuthCreate: post('/flag-operations/case-authorizations/create'),
+    caseAuthSubmit: post('/flag-operations/case-authorizations/submit'),
+    caseAuthApprove: post('/flag-operations/case-authorizations/approve'),
+    externalAdminSubmit: post('/flag-operations/external-admin/submit'),
+    externalAdminRecord: post('/flag-operations/external-admin/record'),
   },
   triage: {
     queue: get('/triage'),

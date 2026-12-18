@@ -64,7 +64,7 @@ export const ADMIN_NAV_GROUPS: readonly AdminNavGroup[] = [
         href: routes.admin.flagDelegations.index.href(),
         label: 'Flag delegations & issuance policy',
         shortLabel: 'Flag delegations',
-        description: 'Govern convention applicability, RO legal delegation instruments, certificate issuance routes, and Administration-issued follow-ups.',
+        description: 'Govern each Flag Administration RO Agreement, 3-grid authorization matrix, IMO ratifications, and live authorization preview.',
         roles: ['int_compliance', 'int_manager', 'int_sysadmin'],
       },
       {
