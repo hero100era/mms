@@ -27,7 +27,7 @@
     "@mms/test-utils": "*",
     "@types/node": "26.6.6",
     "@types/pg": "8.23.1",
-    "playwright": "1.65.0",
+    "playwright": "1.66.0",
     "typescript": "7.0.2"
   }
 }
