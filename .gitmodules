@@ -1,3 +1,6 @@
 [submodule "packages/rml2pdf"]
 	path = packages/rml2pdf
 	url = https://github.com/hero100era/rml2pdf.git
+[submodule "packages/pdf-signer"]
+	path = packages/pdf-signer
+	url = https://github.com/hero100era/pdf-signer.git

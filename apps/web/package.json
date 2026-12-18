@@ -18,6 +18,7 @@
   "dependencies": {
     "@mms/pgrst-client": "*",
     "@mms/totp": "*",
+    "pdf-signer": "*",
     "pg": "8.23.1",
     "remix": "3.3.0",
     "rml2pdf": "*"
