@@ -2084,6 +2084,19 @@ begin
                  updated_by = private.uid()
            where id = v_cycle.id;
 
+          if (v_advance_mode = 'amend_expiry' or v_flag_amend_expiry is true) and v_new_expiry is not null then
+            update fleet.certificate
+               set expiry_date = v_new_expiry,
+                   updated_by = private.uid()
+             where is_active is true
+               and validity_type = 'F'
+               and (
+                 (v_sa.certificate_id is not null and id = v_sa.certificate_id)
+                 or (v_sa.certificate_id is null and ship_id = v_job.ship_id and cert_code = v_sa.certificate_type_code)
+               )
+               and (expiry_date is null or expiry_date > v_new_expiry);
+          end if;
+
           perform private.recompute_cycle_survey_windows(v_cycle.id, true);
 
           perform private.record_survey_schedule_event(

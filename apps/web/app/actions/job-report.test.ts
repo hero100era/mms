@@ -1012,6 +1012,91 @@ describe('ADR-0039 Survey Job Reporting Workflow, Workbench, Admin & Client Port
         [claSlId],
       )
       assert.equal(jcRes.rows[0]?.template_code, 'CLS-AS-01')
+
+      // Verify certificate action form UX:
+      // 1. Auto-calculated Endorsement Slot on EN & no Amended Expiry Date input
+      // 2. No Updated Expiry Date on EX and no Amended Expiry Date on S
+      // 3. Action form card renders BELOW the Active Vessel Certificates (Register) table
+      let certRow = await adminPool.query<{ id: string }>(
+        `select id from fleet.certificate where ship_id = $1 and is_active is true and validity_type = 'F' limit 1`,
+        [shipId],
+      )
+      if (certRow.rows[0]) {
+        let vcId = certRow.rows[0].id
+        let enPage = await router.fetch(
+          new Request(
+            `http://localhost:3000${routes.surveys.detail.href({ id: claJobId })}?section=certificates&vessel_cert=${vcId}&cert_action=EN`,
+            { headers: { Cookie: jrLeadSession.cookie } },
+          ),
+        )
+        assert.equal(enPage.status, 200)
+        let enHtml = await enPage.text()
+        assert.ok(enHtml.includes('id="vc-slot"'), 'EN form should render overridable Endorsement Slot select')
+        assert.ok(
+          enHtml.includes('Auto-selected from job survey scope'),
+          'EN form should indicate auto-selected slot reason',
+        )
+        assert.ok(!enHtml.includes('Amended Expiry Date'), 'EN form should not show manual Amended Expiry Date input')
+
+        // Mid-cycle TOCA vessel with zero prior endorsements: expiry_date ~2 years ahead should auto-select Year 3 (not Year 1)
+        let tocaExpDate = new Date()
+        tocaExpDate.setUTCFullYear(tocaExpDate.getUTCFullYear() + 2)
+        let tocaExpIso = tocaExpDate.toISOString().slice(0, 10)
+        let tocaCert = await adminPool.query<{ id: string }>(
+          `insert into fleet.certificate (
+             certificate_no, version, ship_id, org_id, status, issuing_society_code,
+             cert_code, validity_type, category, internal_category, description, issue_date, expiry_date, is_active, created_by, updated_by
+           ) values (
+             900099, 1, $1, $2, 'V', 'MMS',
+             'BWM', 'F', 'IC', 'ST', 'TOCA Mid-Cycle BWM Certificate', '2026-01-01', $3::date, true, $4, $4
+           ) returning id`,
+          [shipId, orgId, tocaExpIso, jrLeadId],
+        )
+        let tocaCertId = tocaCert.rows[0]!.id
+        let tocaPage = await router.fetch(
+          new Request(
+            `http://localhost:3000${routes.surveys.detail.href({ id: claJobId })}?section=certificates&vessel_cert=${tocaCertId}&cert_action=EN`,
+            { headers: { Cookie: jrLeadSession.cookie } },
+          ),
+        )
+        assert.equal(tocaPage.status, 200)
+        let tocaHtml = await tocaPage.text()
+        assert.ok(
+          tocaHtml.includes('value="annual:3" selected'),
+          'TOCA mid-cycle certificate with no prior endorsements should auto-select Year 3 from expiry cycle',
+        )
+        assert.ok(
+          tocaHtml.includes('value="intermediate:3"'),
+          'TOCA mid-cycle certificate should still allow overriding to Year 3 Intermediate',
+        )
+        let registerIdx = enHtml.indexOf('Active Vessel Certificates (Register)')
+        let tableEndIdx = enHtml.indexOf('</table>', registerIdx)
+        let formIdx = enHtml.indexOf('id="vessel-cert-action-form"')
+        assert.ok(registerIdx > -1 && tableEndIdx > registerIdx && formIdx > tableEndIdx, 'Action form should render below the Active Vessel Certificates table')
+
+        let exPage = await router.fetch(
+          new Request(
+            `http://localhost:3000${routes.surveys.detail.href({ id: claJobId })}?section=certificates&vessel_cert=${vcId}&cert_action=EX`,
+            { headers: { Cookie: jrLeadSession.cookie } },
+          ),
+        )
+        assert.equal(exPage.status, 200)
+        let exHtml = await exPage.text()
+        assert.ok(exHtml.includes('Extended Until Date *'), 'EX form should require Extended Until Date')
+        assert.ok(!exHtml.includes('Updated Expiry Date (optional)'), 'EX form should not show Updated Expiry Date input')
+
+        let stPage = await router.fetch(
+          new Request(
+            `http://localhost:3000${routes.surveys.detail.href({ id: claJobId })}?section=certificates&vessel_cert=${vcId}&cert_action=S`,
+            { headers: { Cookie: jrLeadSession.cookie } },
+          ),
+        )
+        assert.equal(stPage.status, 200)
+        let stHtml = await stPage.text()
+        assert.ok(stHtml.includes('Statement for Endorsement Remarks'), 'S form should show statement remarks')
+        assert.ok(!stHtml.includes('Amended Expiry Date'), 'S form should not show Amended Expiry Date input')
+        assert.ok(!stHtml.includes('Updated Expiry Date'), 'S form should not show Updated Expiry Date input')
+      }
     } finally {
       if (prevTpl.rows[0]) {
         await adminPool.query(`update core.checklist_template set status = $1 where code = 'CLS-AS-01'`, [

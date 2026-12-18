@@ -2898,6 +2898,172 @@ function endorsementProgressSummary(
   return { chips }
 }
 
+function mapObligationToEndorsementKind(obligationKind: string | null | undefined): string | null {
+  if (!obligationKind) return null
+  let k = obligationKind.toLowerCase()
+  if (k === 'annual') return 'annual'
+  if (k === 'intermediate' || k === 'audit_intermediate') return 'intermediate'
+  if (k === 'periodical') return 'periodical'
+  return null
+}
+
+function mapCatalogToEndorsementKind(cat: SurveyAuditCatalogRow): string | null {
+  let t = cat.survey_audit_type_code
+  if (t === 'A') return 'annual'
+  if (t === 'In') return 'intermediate'
+  if (t === 'P') return 'periodical'
+  if (cat.code === 'CL-DS' || cat.code === 'CL-UWILD' || cat.code === 'SC-DS' || cat.code === 'SC-UWILD') {
+    return 'bottom'
+  }
+  return null
+}
+
+function inferTargetAnniversaryYear(
+  expiryDateIso: string | null | undefined,
+  refDateIso?: string | null,
+): number | null {
+  if (!expiryDateIso) return null
+  let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(expiryDateIso)
+  if (!m) return null
+  let expYear = Number(m[1])
+  let expMonth = Number(m[2])
+  let expDay = Number(m[3])
+  let refStr = refDateIso?.slice(0, 10) ?? new Date().toISOString().slice(0, 10)
+  let refMs = Date.parse(`${refStr}T00:00:00Z`)
+  if (Number.isNaN(refMs)) return null
+
+  let bestYr: number | null = null
+  let bestDiff = Number.POSITIVE_INFINITY
+  for (let yr of [1, 2, 3, 4]) {
+    let annivYear = expYear - (5 - yr)
+    let daysInMonth = new Date(Date.UTC(annivYear, expMonth, 0)).getUTCDate()
+    let clampedDay = Math.min(expDay, daysInMonth)
+    let annivMs = Date.UTC(annivYear, expMonth - 1, clampedDay)
+    let diff = Math.abs(refMs - annivMs)
+    if (diff < bestDiff) {
+      bestDiff = diff
+      bestYr = yr
+    }
+  }
+  return bestYr
+}
+
+function resolveAutoEndorsementSlot(
+  cert: ShipCertificateRow,
+  openSlots: EndorsementSlotOption[],
+  surveyLines: JobReportContent['surveyLines'],
+  shipSurveyAudits: ShipSurveyAuditRow[],
+  surveyCatalog: SurveyAuditCatalogRow[],
+): { autoSlot: EndorsementSlotOption | null; reason: string | null } {
+  if (openSlots.length === 0) return { autoSlot: null, reason: null }
+  if (openSlots.length === 1) {
+    return { autoSlot: openSlots[0]!, reason: 'Only remaining open slot' }
+  }
+
+  let saById = new Map<string, ShipSurveyAuditRow>()
+  for (let sa of shipSurveyAudits) saById.set(sa.id, sa)
+
+  let catById = new Map<number, SurveyAuditCatalogRow>()
+  for (let cat of surveyCatalog) catById.set(cat.id, cat)
+
+  let targetYear = inferTargetAnniversaryYear(cert.expiry_date)
+
+  let pickByKindAndYear = (kind: string, explicitYear: number | null | undefined): EndorsementSlotOption | undefined => {
+    if (explicitYear != null) {
+      let exact = openSlots.find((s) => s.kind === kind && s.anniversaryIndex === explicitYear)
+      if (exact) return exact
+    }
+    if (targetYear != null) {
+      let byExpiry = openSlots.find((s) => s.kind === kind && s.anniversaryIndex === targetYear)
+      if (byExpiry) return byExpiry
+    }
+    return openSlots.find((s) => s.kind === kind)
+  }
+
+  let collectMatches = (requireCrediting: boolean): EndorsementSlotOption[] => {
+    let candidates: EndorsementSlotOption[] = []
+    for (let sl of surveyLines) {
+      if (requireCrediting && sl.creditPeriodical === false) continue
+      let sa = sl.surveyAuditId ? saById.get(sl.surveyAuditId) : undefined
+      if (sa) {
+        let matchesCert =
+          (sa.certificate_id && sa.certificate_id === cert.id) ||
+          (!sa.certificate_id && sa.certificate_type_code === cert.cert_code) ||
+          sa.certificate_type_code === cert.cert_code
+        if (!matchesCert) continue
+        let kind = mapObligationToEndorsementKind(sa.obligation_kind)
+        if (!kind) continue
+        let picked = pickByKindAndYear(kind, sa.cycle_anniversary_index)
+        if (picked && !candidates.some((c) => c.value === picked.value)) {
+          candidates.push(picked)
+        }
+        continue
+      }
+
+      let cat = sl.surveyCatalogId != null ? catById.get(sl.surveyCatalogId) : undefined
+      if (cat && cat.certificate_type_code === cert.cert_code) {
+        let kind = mapCatalogToEndorsementKind(cat)
+        if (!kind) continue
+        let picked = pickByKindAndYear(kind, null)
+        if (picked && !candidates.some((c) => c.value === picked.value)) {
+          candidates.push(picked)
+        }
+      }
+    }
+    return candidates
+  }
+
+  let matchedCandidates = collectMatches(true)
+  if (matchedCandidates.length === 0) {
+    matchedCandidates = collectMatches(false)
+  }
+  if (matchedCandidates.length === 1) {
+    return { autoSlot: matchedCandidates[0]!, reason: 'Auto-selected from job survey scope' }
+  }
+
+  let numbered = openSlots.filter((s) => s.anniversaryIndex !== null)
+  if (targetYear != null && numbered.length > 0) {
+    let targetYearSlots = numbered.filter((s) => s.anniversaryIndex === targetYear)
+    if (targetYearSlots.length === 1) {
+      return { autoSlot: targetYearSlots[0]!, reason: 'Auto-selected from certificate expiry cycle' }
+    }
+    if (targetYearSlots.length > 1) {
+      return {
+        autoSlot: targetYearSlots[0]!,
+        reason: 'Suggested from certificate expiry cycle (override if Intermediate/Periodical)',
+      }
+    }
+  }
+
+  if (numbered.length > 0) {
+    let minYear = Math.min(...numbered.map((s) => s.anniversaryIndex!))
+    let earliestYearSlots = numbered.filter((s) => s.anniversaryIndex === minYear)
+    if (earliestYearSlots.length > 0) {
+      return { autoSlot: earliestYearSlots[0]!, reason: 'Next open anniversary slot' }
+    }
+  }
+
+  return { autoSlot: openSlots[0]!, reason: null }
+}
+
+function hasAmendExpiryAdvanceSurvey(
+  cert: ShipCertificateRow,
+  surveyLines: JobReportContent['surveyLines'],
+  shipSurveyAudits: ShipSurveyAuditRow[],
+): boolean {
+  let saById = new Map<string, ShipSurveyAuditRow>()
+  for (let sa of shipSurveyAudits) saById.set(sa.id, sa)
+  return surveyLines.some((sl) => {
+    if (sl.advanceMode !== 'amend_expiry' || sl.creditPeriodical === false || !sl.surveyAuditId) return false
+    let sa = saById.get(sl.surveyAuditId)
+    if (!sa) return false
+    return (
+      (sa.certificate_id && sa.certificate_id === cert.id) ||
+      sa.certificate_type_code === cert.cert_code
+    )
+  })
+}
+
 export interface CertificatesPanelProps {
   csrf: string
   reportId: string
@@ -2907,6 +3073,8 @@ export interface CertificatesPanelProps {
   canReplaceLocked?: boolean
   certificateTypes: CertificateTypeRow[]
   shipCertificates?: ShipCertificateRow[]
+  shipSurveyAudits?: ShipSurveyAuditRow[]
+  surveyCatalog?: SurveyAuditCatalogRow[]
   editCertificateLineId?: string | null
   replaceCertificateLineId?: string | null
   vesselCertificateId?: string | null
@@ -2929,6 +3097,8 @@ export function CertificatesPanel(handle: Handle<CertificatesPanelProps>) {
       canReplaceLocked = false,
       certificateTypes,
       shipCertificates = [],
+      shipSurveyAudits = [],
+      surveyCatalog = [],
       editCertificateLineId = null,
       replaceCertificateLineId = null,
       vesselCertificateId = null,
@@ -3239,7 +3409,7 @@ export function CertificatesPanel(handle: Handle<CertificatesPanelProps>) {
                     ) : null
                   })() : null}
 
-                  {editingCert.actionCode !== 'W' ? (
+                  {editingCert.actionCode === 'I' || editingCert.actionCode === 'RI' ? (
                     <div>
                       <label htmlFor="edit-c-exp" mix={[labelStyle]}>Expiry Date</label>
                       <input
@@ -3465,178 +3635,6 @@ export function CertificatesPanel(handle: Handle<CertificatesPanelProps>) {
               <span mix={[countPillStyle]}>{activeVesselCerts.length}</span>
             </div>
 
-            {selectedVesselCert && vesselCertificateAction ? (
-              <section mix={[findingEditorCardStyle]} aria-label={vesselActionHeading}>
-                <div mix={[findingEditorHeaderStyle]}>
-                  <div>
-                    <h3 mix={[subHeadingStyle]}>{vesselActionHeading}</h3>
-                    <div mix={[metaTextStyle]}>
-                      #{selectedVesselCert.certificate_no} · <strong>{selectedVesselCert.cert_code}</strong>
-                      {certTypeMap.get(selectedVesselCert.cert_code)
-                        ? ` — ${certTypeMap.get(selectedVesselCert.cert_code)}`
-                        : ''}
-                      {selectedVesselCert.expiry_date
-                        ? ` · Current Expiry: ${selectedVesselCert.expiry_date.slice(0, 10)}`
-                        : ''}
-                    </div>
-                  </div>
-                </div>
-                <form method="post" action={routes.jobReports.certificateUpsert.href({ reportId })} mix={[stackedFormStyle]}>
-                  <input type="hidden" name="_csrf" value={csrf} />
-                  <input type="hidden" name="ref_certificate_id" value={selectedVesselCert.id} />
-                  <input type="hidden" name="action_code" value={vesselCertificateAction} />
-                  <input type="hidden" name="cert_code" value={selectedVesselCert.cert_code} />
-                  <input type="hidden" name="validity_type" value={selectedVesselCert.validity_type} />
-                  <input type="hidden" name="category" value={selectedVesselCert.category} />
-                  <input type="hidden" name="internal_category" value={selectedVesselCert.internal_category} />
-                  {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
-
-                  {(selectedVesselCert.endorsements ?? []).length > 0 ? (
-                    <div mix={[metaTextStyle]}>
-                      <strong>Recorded Endorsements:</strong>{' '}
-                      {(selectedVesselCert.endorsements ?? [])
-                        .map((e) => {
-                          let lbl = formatEndorsementSlotLabel(e.endorsementKind, e.anniversaryIndex) ?? e.endorsementKind
-                          let loc = e.placeEndorsed ? ` (${e.placeEndorsed})` : ''
-                          return `${lbl} on ${e.endorsedDate.slice(0, 10)}${loc}`
-                        })
-                        .join(' · ')}
-                    </div>
-                  ) : null}
-
-                  {vesselCertificateAction === 'EX' &&
-                  selectedVesselCert.validity_type === 'F' &&
-                  (selectedVesselCert.cert_code === 'CL' || selectedVesselCert.internal_category === 'CL') ? (() => {
-                    let hasCompletedAnnualScope = content.surveyLines.some(
-                      (sl) =>
-                        sl.executionStatus === 'completed' &&
-                        (sl.description?.toLowerCase().includes('annual') ||
-                          sl.description?.toLowerCase().includes('pr1c') ||
-                          sl.description?.toLowerCase().includes('extension')),
-                    )
-                    let maxPr1c = addThreeMonthsIso(selectedVesselCert.expiry_date)
-                    return (
-                      <div mix={[findingMetaRowStyle]}>
-                        <span mix={[badgeToneStyles[hasCompletedAnnualScope ? 'success' : 'warn']]}>
-                          {hasCompletedAnnualScope
-                            ? 'IACS PR1C: Completed Annual-scope survey present on job'
-                            : 'IACS PR1C: Requires completed Annual-scope survey (CL-EXT-A / CL-A) before approval'}
-                        </span>
-                        {maxPr1c ? <span mix={[metaTextStyle]}>Max 3-month ceiling: {maxPr1c}</span> : null}
-                      </div>
-                    )
-                  })() : null}
-
-                  <div mix={[formGridStyle]}>
-                    {vesselCertificateAction === 'EX' ? (() => {
-                      let isClassFt =
-                        selectedVesselCert.validity_type === 'F' &&
-                        (selectedVesselCert.cert_code === 'CL' || selectedVesselCert.internal_category === 'CL')
-                      let maxPr1c = isClassFt ? addThreeMonthsIso(selectedVesselCert.expiry_date) : undefined
-                      return (
-                        <>
-                          <div>
-                            <label htmlFor="vc-ext-date" mix={[labelStyle]}>Extended Until Date *</label>
-                            <input
-                              id="vc-ext-date"
-                              name="extended_date"
-                              type="date"
-                              max={maxPr1c}
-                              required
-                              mix={[inputStyle]}
-                            />
-                          </div>
-                          <div>
-                            <label htmlFor="vc-exp-date" mix={[labelStyle]}>Updated Expiry Date (optional)</label>
-                            <input
-                              id="vc-exp-date"
-                              name="expiry_date"
-                              type="date"
-                              defaultValue={selectedVesselCert.expiry_date?.slice(0, 10) ?? ''}
-                              mix={[inputStyle]}
-                            />
-                          </div>
-                        </>
-                      )
-                    })() : vesselCertificateAction === 'EN' || vesselCertificateAction === 'S' ? (() => {
-                      let openSlots =
-                        vesselCertificateAction === 'EN'
-                          ? computeAvailableEndorsementSlots(selectedVesselCert, content.certificateLines)
-                          : []
-                      return (
-                        <>
-                          {vesselCertificateAction === 'EN' && openSlots.length > 0 ? (
-                            <div>
-                              <label htmlFor="vc-slot" mix={[labelStyle]}>Endorsement Slot *</label>
-                              <select
-                                id="vc-slot"
-                                name="endorsement_slot"
-                                required
-                                defaultValue={openSlots[0]!.value}
-                                mix={[inputStyle]}
-                              >
-                                {openSlots.map((s) => (
-                                  <option key={s.value} value={s.value}>{s.label}</option>
-                                ))}
-                              </select>
-                            </div>
-                          ) : null}
-                          <div>
-                            <label htmlFor="vc-exp-date" mix={[labelStyle]}>Amended Expiry Date (optional, e.g. SOLAS I/14(h))</label>
-                            <input
-                              id="vc-exp-date"
-                              name="expiry_date"
-                              type="date"
-                              defaultValue={selectedVesselCert.expiry_date?.slice(0, 10) ?? ''}
-                              mix={[inputStyle]}
-                            />
-                          </div>
-                        </>
-                      )
-                    })() : null}
-
-                    <div mix={[findingFullRowFieldStyle]}>
-                      <label htmlFor="vc-desc" mix={[labelStyle]}>
-                        {vesselCertificateAction === 'W'
-                          ? 'Withdrawal Reason *'
-                          : vesselCertificateAction === 'EX'
-                            ? 'Extension Basis / Remarks'
-                            : vesselCertificateAction === 'S'
-                              ? 'Statement for Endorsement Remarks'
-                              : 'Endorsement Remarks'}
-                      </label>
-                      <input
-                        id="vc-desc"
-                        name="description"
-                        type="text"
-                        required={vesselCertificateAction === 'W'}
-                        placeholder={
-                          vesselCertificateAction === 'W'
-                            ? 'e.g. Superseded by full-term reissue or vessel class status change'
-                            : vesselCertificateAction === 'EX'
-                              ? 'e.g. Extended per SOLAS Reg. I/14(e) with Flag Administration authorisation'
-                              : vesselCertificateAction === 'S'
-                                ? 'e.g. Original certificate not onboard; Statement for Endorsement issued'
-                                : 'e.g. Annual / Intermediate survey endorsed'
-                        }
-                        mix={[inputStyle]}
-                      />
-                    </div>
-                  </div>
-
-                  <div mix={[actionGroupStyle]}>
-                    <button
-                      type="submit"
-                      mix={[vesselCertificateAction === 'W' ? compactDangerButtonStyle : primaryLinkButtonStyle]}
-                    >
-                      {vesselActionSubmitLabel}
-                    </button>
-                    {returnTo ? <a href={returnTo} mix={[secondaryLinkButtonStyle]}>Cancel</a> : null}
-                  </div>
-                </form>
-              </section>
-            ) : null}
-
             {activeVesselCerts.length === 0 ? (
               <div mix={[emptyStateStyle]}>No active certificates currently on this vessel&apos;s register.</div>
             ) : (
@@ -3747,6 +3745,177 @@ export function CertificatesPanel(handle: Handle<CertificatesPanelProps>) {
                 </table>
               </div>
             )}
+
+            {selectedVesselCert && vesselCertificateAction ? (
+              <section id="vessel-cert-action-form" mix={[findingEditorCardStyle]} aria-label={vesselActionHeading}>
+                <div mix={[findingEditorHeaderStyle]}>
+                  <div>
+                    <h3 mix={[subHeadingStyle]}>{vesselActionHeading}</h3>
+                    <div mix={[metaTextStyle]}>
+                      #{selectedVesselCert.certificate_no} · <strong>{selectedVesselCert.cert_code}</strong>
+                      {certTypeMap.get(selectedVesselCert.cert_code)
+                        ? ` — ${certTypeMap.get(selectedVesselCert.cert_code)}`
+                        : ''}
+                      {selectedVesselCert.expiry_date
+                        ? ` · Current Expiry: ${selectedVesselCert.expiry_date.slice(0, 10)}`
+                        : ''}
+                    </div>
+                  </div>
+                </div>
+                <form method="post" action={routes.jobReports.certificateUpsert.href({ reportId })} mix={[stackedFormStyle]}>
+                  <input type="hidden" name="_csrf" value={csrf} />
+                  <input type="hidden" name="ref_certificate_id" value={selectedVesselCert.id} />
+                  <input type="hidden" name="action_code" value={vesselCertificateAction} />
+                  <input type="hidden" name="cert_code" value={selectedVesselCert.cert_code} />
+                  <input type="hidden" name="validity_type" value={selectedVesselCert.validity_type} />
+                  <input type="hidden" name="category" value={selectedVesselCert.category} />
+                  <input type="hidden" name="internal_category" value={selectedVesselCert.internal_category} />
+                  {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
+
+                  {(selectedVesselCert.endorsements ?? []).length > 0 ? (
+                    <div mix={[metaTextStyle]}>
+                      <strong>Recorded Endorsements:</strong>{' '}
+                      {(selectedVesselCert.endorsements ?? [])
+                        .map((e) => {
+                          let lbl = formatEndorsementSlotLabel(e.endorsementKind, e.anniversaryIndex) ?? e.endorsementKind
+                          let loc = e.placeEndorsed ? ` (${e.placeEndorsed})` : ''
+                          return `${lbl} on ${e.endorsedDate.slice(0, 10)}${loc}`
+                        })
+                        .join(' · ')}
+                    </div>
+                  ) : null}
+
+                  {vesselCertificateAction === 'EX' &&
+                  selectedVesselCert.validity_type === 'F' &&
+                  (selectedVesselCert.cert_code === 'CL' || selectedVesselCert.internal_category === 'CL') ? (() => {
+                    let hasCompletedAnnualScope = content.surveyLines.some(
+                      (sl) =>
+                        sl.executionStatus === 'completed' &&
+                        (sl.description?.toLowerCase().includes('annual') ||
+                          sl.description?.toLowerCase().includes('pr1c') ||
+                          sl.description?.toLowerCase().includes('extension')),
+                    )
+                    let maxPr1c = addThreeMonthsIso(selectedVesselCert.expiry_date)
+                    return (
+                      <div mix={[findingMetaRowStyle]}>
+                        <span mix={[badgeToneStyles[hasCompletedAnnualScope ? 'success' : 'warn']]}>
+                          {hasCompletedAnnualScope
+                            ? 'IACS PR1C: Completed Annual-scope survey present on job'
+                            : 'IACS PR1C: Requires completed Annual-scope survey (CL-EXT-A / CL-A) before approval'}
+                        </span>
+                        {maxPr1c ? <span mix={[metaTextStyle]}>Max 3-month ceiling: {maxPr1c}</span> : null}
+                      </div>
+                    )
+                  })() : null}
+
+                  <div mix={[formGridStyle]}>
+                    {vesselCertificateAction === 'EX' ? (() => {
+                      let isClassFt =
+                        selectedVesselCert.validity_type === 'F' &&
+                        (selectedVesselCert.cert_code === 'CL' || selectedVesselCert.internal_category === 'CL')
+                      let maxPr1c = isClassFt ? addThreeMonthsIso(selectedVesselCert.expiry_date) : undefined
+                      return (
+                        <div>
+                          <label htmlFor="vc-ext-date" mix={[labelStyle]}>Extended Until Date *</label>
+                          <input
+                            id="vc-ext-date"
+                            name="extended_date"
+                            type="date"
+                            max={maxPr1c}
+                            required
+                            mix={[inputStyle]}
+                          />
+                        </div>
+                      )
+                    })() : vesselCertificateAction === 'EN' ? (() => {
+                      let openSlots = computeAvailableEndorsementSlots(selectedVesselCert, content.certificateLines)
+                      let { autoSlot, reason } = resolveAutoEndorsementSlot(
+                        selectedVesselCert,
+                        openSlots,
+                        content.surveyLines,
+                        shipSurveyAudits,
+                        surveyCatalog,
+                      )
+                      let showAmendExpiryNote = hasAmendExpiryAdvanceSurvey(
+                        selectedVesselCert,
+                        content.surveyLines,
+                        shipSurveyAudits,
+                      )
+                      return (
+                        <>
+                          {openSlots.length > 0 ? (
+                            <div>
+                              <label htmlFor="vc-slot" mix={[labelStyle]}>Endorsement Slot *</label>
+                              <select
+                                id="vc-slot"
+                                name="endorsement_slot"
+                                required
+                                defaultValue={autoSlot?.value ?? openSlots[0]!.value}
+                                mix={[inputStyle]}
+                              >
+                                {openSlots.map((s) => (
+                                  <option key={s.value} value={s.value}>{s.label}</option>
+                                ))}
+                              </select>
+                              {reason ? (
+                                <div mix={[metaTextStyle]}>
+                                  {reason} — override if TOCA mid-cycle or bottom survey.
+                                </div>
+                              ) : null}
+                            </div>
+                          ) : null}
+                          {showAmendExpiryNote ? (
+                            <div mix={[findingFullRowFieldStyle]}>
+                              <span mix={[badgeToneStyles.info]}>
+                                SOLAS I/14(h): Amended expiry date will be auto-calculated on report release
+                              </span>
+                            </div>
+                          ) : null}
+                        </>
+                      )
+                    })() : null}
+
+                    <div mix={[findingFullRowFieldStyle]}>
+                      <label htmlFor="vc-desc" mix={[labelStyle]}>
+                        {vesselCertificateAction === 'W'
+                          ? 'Withdrawal Reason *'
+                          : vesselCertificateAction === 'EX'
+                            ? 'Extension Basis / Remarks'
+                            : vesselCertificateAction === 'S'
+                              ? 'Statement for Endorsement Remarks'
+                              : 'Endorsement Remarks'}
+                      </label>
+                      <input
+                        id="vc-desc"
+                        name="description"
+                        type="text"
+                        required={vesselCertificateAction === 'W'}
+                        placeholder={
+                          vesselCertificateAction === 'W'
+                            ? 'e.g. Superseded by full-term reissue or vessel class status change'
+                            : vesselCertificateAction === 'EX'
+                              ? 'e.g. Extended per SOLAS Reg. I/14(e) with Flag Administration authorisation'
+                              : vesselCertificateAction === 'S'
+                                ? 'e.g. Original certificate not onboard; Statement for Endorsement issued'
+                                : 'e.g. Annual / Intermediate survey endorsed'
+                        }
+                        mix={[inputStyle]}
+                      />
+                    </div>
+                  </div>
+
+                  <div mix={[actionGroupStyle]}>
+                    <button
+                      type="submit"
+                      mix={[vesselCertificateAction === 'W' ? compactDangerButtonStyle : primaryLinkButtonStyle]}
+                    >
+                      {vesselActionSubmitLabel}
+                    </button>
+                    {returnTo ? <a href={returnTo} mix={[secondaryLinkButtonStyle]}>Cancel</a> : null}
+                  </div>
+                </form>
+              </section>
+            ) : null}
           </section>
         ) : null}
       </>

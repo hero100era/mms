@@ -1976,6 +1976,8 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
             }
             certificateTypes={certificateTypes}
             shipCertificates={shipCertificates}
+            shipSurveyAudits={shipSurveyAudits}
+            surveyCatalog={surveyCatalog}
             editCertificateLineId={editCertificateLineId}
             replaceCertificateLineId={replaceCertificateLineId}
             vesselCertificateId={vesselCertificateId}
@@ -1983,7 +1985,7 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
             editCertificateHref={(lineId) => `${baseHref}?section=certificates&edit_cert=${lineId}`}
             replaceCertificateHref={(lineId) => `${baseHref}?section=certificates&replace_cert=${lineId}`}
             vesselCertificateActionHref={(certId, action) =>
-              `${baseHref}?section=certificates&vessel_cert=${certId}&cert_action=${action}`
+              `${baseHref}?section=certificates&vessel_cert=${certId}&cert_action=${action}#vessel-cert-action-form`
             }
             heading={stream.sectionLabels.certificates}
             returnTo={sectionHref('certificates')}
