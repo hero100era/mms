@@ -19,7 +19,8 @@
     "@mms/pgrst-client": "*",
     "@mms/totp": "*",
     "pg": "8.23.1",
-    "remix": "3.3.0"
+    "remix": "3.3.0",
+    "rml2pdf": "*"
   },
   "devDependencies": {
     "@mms/test-utils": "*",

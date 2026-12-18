@@ -1,0 +1,3 @@
+[submodule "packages/rml2pdf"]
+	path = packages/rml2pdf
+	url = https://github.com/hero100era/rml2pdf.git

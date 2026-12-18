@@ -27,7 +27,7 @@ describe('R8.3 toolchain pins', () => {
   // Third-party toolchain versions must be pinned. Workspace-internal packages
   // are deliberately `"*"`: npm links them from the local workspace and their
   // version is the one in the repository, not a registry range.
-  const WORKSPACE_INTERNAL = /^@mms\//
+  const WORKSPACE_INTERNAL = /^(@mms\/|rml2pdf$)/
 
   it('declares no floating or wildcard third-party dependency', () => {
     for (let [name, manifest] of Object.entries(manifests)) {
