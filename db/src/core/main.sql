@@ -881,12 +881,23 @@ create table core.checklist_section_condition (
       'vessel_type_mms',
       'gt_gte',
       'gt_lt',
+      'dwt_gte',
+      'dwt_lt',
       'length_gte',
       'length_lt',
+      'length_oa_gte',
+      'length_oa_lt',
       'keel_laid_on_or_after',
       'keel_laid_before',
+      'contract_date_on_or_after',
+      'contract_date_before',
+      'build_date_on_or_after',
+      'build_date_before',
+      'ship_age_gte',
+      'ship_age_lt',
       'flag_code',
       'notation_code',
+      'certificate_code',
       'space_type',
       'equipment_type'
     )
@@ -973,12 +984,23 @@ create table core.checklist_item_condition (
       'vessel_type_mms',
       'gt_gte',
       'gt_lt',
+      'dwt_gte',
+      'dwt_lt',
       'length_gte',
       'length_lt',
+      'length_oa_gte',
+      'length_oa_lt',
       'keel_laid_on_or_after',
       'keel_laid_before',
+      'contract_date_on_or_after',
+      'contract_date_before',
+      'build_date_on_or_after',
+      'build_date_before',
+      'ship_age_gte',
+      'ship_age_lt',
       'flag_code',
       'notation_code',
+      'certificate_code',
       'space_type',
       'equipment_type'
     )
@@ -1896,5 +1918,161 @@ grant select on
   core.flag_survey_matrix,
   core.flag_plan_matrix
 to
+  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
+
+-- =============================================================================
+-- ADR-0043: Retroactive Requirements Catalog
+-- Central rule catalog, DNF applicability conditions, and affected certificates.
+-- =============================================================================
+
+create table core.retroactive_requirement (
+  id uuid not null default uuidv7(),
+  code varchar(60) not null,
+  title varchar(250) not null,
+  description text not null,
+  verification_guidance text,
+  source_authority text not null,
+  requirement_category text not null,
+  convention_code text references core.maritime_convention (code) on delete restrict,
+  flag_code varchar(3) references core.flag (code) on delete restrict,
+  regulatory_reference text not null,
+  effective_date date not null,
+  due_rule_type text not null,
+  due_survey_catalog_id integer references core.survey_audit_catalog (id) on delete restrict,
+  fixed_due_date date,
+  not_later_than_date date,
+  requires_plan_approval boolean not null default false,
+  plan_approval_type_code text references core.plan_approval_type (code) on delete restrict,
+  status text not null default 'draft',
+  supersedes_id uuid references core.retroactive_requirement (id) on delete set null,
+  approved_by uuid,
+  approved_at timestamptz,
+  approval_reason text,
+  published_at timestamptz,
+  withdrawn_by uuid,
+  withdrawn_at timestamptz,
+  withdrawal_reason text,
+  created_at timestamptz not null default now(),
+  created_by uuid,
+  updated_at timestamptz not null default now(),
+  updated_by uuid,
+  row_version int not null default 1,
+  constraint retroactive_requirement_pk primary key (id),
+  constraint retroactive_requirement_code_uk unique (code),
+  constraint retroactive_requirement_source_ck check (
+    source_authority in ('imo', 'iacs', 'flag', 'class_rule')
+  ),
+  constraint retroactive_requirement_category_ck check (
+    requirement_category in ('statutory', 'class')
+  ),
+  constraint retroactive_requirement_due_rule_ck check (
+    due_rule_type in (
+      'fixed_date',
+      'first_survey_on_or_after',
+      'first_survey_any_on_or_after',
+      'first_intermediate_or_renewal_on_or_after',
+      'next_drydock_on_or_after',
+      'immediate'
+    )
+  ),
+  constraint retroactive_requirement_due_rule_fields_ck check (
+    (due_rule_type = 'fixed_date' and fixed_due_date is not null)
+    or (due_rule_type = 'first_survey_on_or_after' and due_survey_catalog_id is not null)
+    or due_rule_type in (
+      'first_survey_any_on_or_after',
+      'first_intermediate_or_renewal_on_or_after',
+      'next_drydock_on_or_after',
+      'immediate'
+    )
+  ),
+  constraint retroactive_requirement_status_ck check (
+    status in ('draft', 'published', 'superseded', 'withdrawn')
+  ),
+  constraint retroactive_requirement_four_eyes_ck check (
+    approved_by is null or created_by is null or approved_by <> created_by
+  )
+);
+create index retroactive_requirement_status_ix on core.retroactive_requirement (status);
+create index retroactive_requirement_effective_ix on core.retroactive_requirement (effective_date);
+create index retroactive_requirement_flag_ix on core.retroactive_requirement (flag_code) where (flag_code is not null);
+
+create table core.retroactive_requirement_condition (
+  id integer generated always as identity primary key,
+  retroactive_requirement_id uuid not null references core.retroactive_requirement (id) on delete cascade,
+  condition_type varchar(40) not null,
+  condition_operator varchar(10) not null default 'eq',
+  condition_value text not null,
+  condition_group integer not null default 1,
+  created_at timestamptz not null default current_timestamp,
+  constraint retroactive_req_cond_type_ck check (
+    condition_type in (
+      'vessel_type_iacs',
+      'vessel_type_mms',
+      'gt_gte',
+      'gt_lt',
+      'dwt_gte',
+      'dwt_lt',
+      'length_gte',
+      'length_lt',
+      'length_oa_gte',
+      'length_oa_lt',
+      'keel_laid_on_or_after',
+      'keel_laid_before',
+      'contract_date_on_or_after',
+      'contract_date_before',
+      'build_date_on_or_after',
+      'build_date_before',
+      'ship_age_gte',
+      'ship_age_lt',
+      'flag_code',
+      'notation_code',
+      'certificate_code',
+      'space_type',
+      'equipment_type'
+    )
+  ),
+  constraint retroactive_req_cond_op_ck check (
+    condition_operator in ('eq', 'neq', 'in', 'not_in')
+  ),
+  constraint retroactive_req_cond_group_ck check (condition_group >= 1)
+);
+create index retroactive_req_cond_req_ix on core.retroactive_requirement_condition (retroactive_requirement_id);
+
+create table core.retroactive_requirement_certificate (
+  retroactive_requirement_id uuid not null references core.retroactive_requirement (id) on delete cascade,
+  certificate_type_code varchar(10) not null references core.certificate_type (code) on delete restrict,
+  created_at timestamptz not null default now(),
+  constraint retroactive_req_cert_pk primary key (retroactive_requirement_id, certificate_type_code)
+);
+
+alter table core.retroactive_requirement enable row level security;
+alter table core.retroactive_requirement_condition enable row level security;
+alter table core.retroactive_requirement_certificate enable row level security;
+
+create policy retroactive_req_staff_read on core.retroactive_requirement
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator,
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (true);
+
+create policy retroactive_req_ext_read on core.retroactive_requirement
+  for select to ext_user
+  using (status in ('published', 'superseded'));
+
+create policy retroactive_req_cond_staff_read on core.retroactive_requirement_condition
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator,
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (true);
+
+create policy retroactive_req_cert_read on core.retroactive_requirement_certificate
+  for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (true);
+
+grant select on core.retroactive_requirement, core.retroactive_requirement_certificate to
+  ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
+
+grant select on core.retroactive_requirement_condition to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_training, int_finance, int_sysadmin;

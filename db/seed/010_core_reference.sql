@@ -1660,3 +1660,15 @@ insert into audit_trail.event_type (code, description, regulated, reason_require
   ('fleet.external_admin_certificate.submitted', 'Survey recommendation submitted to Flag Administration', true, false, 'RC-2'),
   ('fleet.external_admin_certificate.issued', 'Flag Administration certificate issuance recorded', true, false, 'RC-2')
 on conflict (code) do nothing;
+
+-- ADR-0043: Retroactive Requirements Management audit event types
+insert into audit_trail.event_type (code, description, regulated, reason_required, retention_class) values
+  ('core.retroactive_requirement.created', 'Retroactive requirement draft created', true, false, 'RC-1'),
+  ('core.retroactive_requirement.updated', 'Retroactive requirement draft updated', true, false, 'RC-1'),
+  ('core.retroactive_requirement.published', 'Retroactive requirement approved and published', true, true, 'RC-1'),
+  ('core.retroactive_requirement.withdrawn', 'Retroactive requirement withdrawn', true, true, 'RC-1'),
+  ('core.retroactive_requirement.superseded', 'Retroactive requirement superseded', true, true, 'RC-1'),
+  ('core.retroactive_requirement.rolled_out', 'Retroactive requirement rolled out to fleet', true, false, 'RC-2'),
+  ('fleet.ship.retroactive_requirements_synced', 'Published retroactive requirements re-evaluated for ship', true, false, 'RC-2'),
+  ('fleet.ship_retroactive_requirement.status_changed', 'Ship retroactive requirement applicability or exemption status updated', true, true, 'RC-2')
+on conflict (code) do nothing;

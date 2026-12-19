@@ -1296,3 +1296,59 @@ grant select on fleet.flag_authorization_evaluation to
 grant select on fleet.external_admin_certificate to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_training, int_finance, int_sysadmin;
+
+-- =============================================================================
+-- ADR-0043: Ship-Level Retroactive Requirement Ledger
+-- Bridges core.retroactive_requirement to fleet.finding_comment (type 'R').
+-- =============================================================================
+
+create table fleet.ship_retroactive_requirement (
+  id uuid not null default uuidv7(),
+  ship_id uuid not null references fleet.ship (id) on delete cascade,
+  retroactive_requirement_id uuid not null references core.retroactive_requirement (id) on delete restrict,
+  applicability_status text not null default 'applicable',
+  applicability_reason text,
+  applicability_snapshot jsonb not null default '{}'::jsonb,
+  computed_due_date date,
+  due_survey_audit_id uuid references fleet.survey_audit (id) on delete set null,
+  finding_comment_id uuid references fleet.finding_comment (id) on delete set null,
+  exemption_document_id uuid references core.document (id) on delete set null,
+  exclusion_reason text,
+  evaluated_at timestamptz not null default now(),
+  evaluated_by uuid references iam.app_user (id),
+  closed_job_id uuid,
+  closed_report_id uuid,
+  closed_at timestamptz,
+  created_at timestamptz not null default now(),
+  created_by uuid references iam.app_user (id),
+  updated_at timestamptz not null default now(),
+  updated_by uuid references iam.app_user (id),
+  row_version int not null default 1,
+  constraint ship_retroactive_req_pk primary key (id),
+  constraint ship_retroactive_req_uk unique (ship_id, retroactive_requirement_id),
+  constraint ship_retroactive_req_status_ck check (
+    applicability_status in ('applicable', 'not_applicable_verified', 'exempted', 'superseded')
+  )
+);
+create index ship_retroactive_req_ship_ix on fleet.ship_retroactive_requirement (ship_id);
+create index ship_retroactive_req_req_ix on fleet.ship_retroactive_requirement (retroactive_requirement_id);
+create index ship_retroactive_req_fc_ix on fleet.ship_retroactive_requirement (finding_comment_id) where (finding_comment_id is not null);
+
+create trigger ship_retroactive_req_audit_capture
+  after insert or update or delete on fleet.ship_retroactive_requirement
+  for each row execute function private.audit_capture();
+
+alter table fleet.ship_retroactive_requirement enable row level security;
+
+create policy ship_retroactive_req_staff_read on fleet.ship_retroactive_requirement
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (true);
+
+create policy ship_retroactive_req_ext_read on fleet.ship_retroactive_requirement
+  for select to ext_user
+  using (private.ext_can_read_ship(ship_id));
+
+grant select on fleet.ship_retroactive_requirement to
+  ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;

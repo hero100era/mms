@@ -1633,6 +1633,47 @@ begin
     ));
   end if;
 
+  -- 7o. ADR-0043: Overdue retroactive requirements block full-term issuance/endorsement
+  -- of affected certificates unless closed or validly postponed in this report.
+  if v_job.ship_id is not null then
+    select count(distinct srr.id)::int into v_cnt
+      from fleet.ship_retroactive_requirement srr
+      join fleet.finding_comment fc on fc.id = srr.finding_comment_id
+      join core.retroactive_requirement_certificate rrc
+        on rrc.retroactive_requirement_id = srr.retroactive_requirement_id
+      join survey.certificate_line cl
+        on cl.job_id = v_job.id
+       and cl.line_status = 'active'
+       and cl.cert_code = rrc.certificate_type_code
+       and cl.validity_type = 'FT'
+       and cl.action_code in ('IS', 'EN')
+     where srr.ship_id = v_job.ship_id
+       and srr.applicability_status = 'applicable'
+       and fc.finding_type = 'R'
+       and fc.is_active is true
+       and (
+         fc.status = 'O'
+         or (fc.status in ('A', 'P') and coalesce(fc.postponed_due_date, fc.due_date) < current_date)
+       )
+       and not exists (
+         select 1
+           from survey.finding_line fl
+          where fl.job_id = v_job.id
+            and fl.finding_comment_id = fc.id
+            and (
+              fl.status = 'C'
+              or (fl.status = 'P' and fl.postponed_due_date >= current_date)
+            )
+       );
+    if v_cnt > 0 then
+      v_issues := v_issues || jsonb_build_array(jsonb_build_object(
+        'code', 'overdue_retroactive_requirement',
+        'count', v_cnt,
+        'message', format('%s overdue retroactive requirement(s) affect full-term certificate(s) in this report. Close or postpone with concurrence, or issue a short-term/conditional certificate.', v_cnt)
+      ));
+    end if;
+  end if;
+
   return v_issues;
 end;
 $$;
@@ -1692,6 +1733,15 @@ begin
          is_active = false,
          updated_by = private.uid()
    where id = p_finding_id;
+
+  update fleet.ship_retroactive_requirement
+     set closed_job_id = p_closing_job_id,
+         closed_at = now(),
+         updated_by = private.uid(),
+         updated_at = now(),
+         row_version = row_version + 1
+   where finding_comment_id = p_finding_id
+     and closed_at is null;
 
   perform private.emit_event(
     'fleet.finding.closed', 'success', 'finding_comment', p_finding_id,
@@ -2376,6 +2426,9 @@ begin
         format('Closed by released report rev %s', v_report.revision_no),
         v_fl.flag_concurrence_doc_id
       );
+      update fleet.ship_retroactive_requirement
+         set closed_report_id = p_job_report_id
+       where finding_comment_id = v_fl.finding_comment_id;
       update survey.finding_line
          set posted_report_id = p_job_report_id,
              updated_by = private.uid()
@@ -2884,7 +2937,12 @@ create function private.evaluate_condition_clause(
   p_eff_len numeric,
   p_condition_type text,
   p_condition_operator text,
-  p_condition_value text
+  p_condition_value text,
+  p_deadweight numeric default null,
+  p_length_oa numeric default null,
+  p_contract_date date default null,
+  p_build_date date default null,
+  p_ship_age numeric default null
 )
 returns boolean
 language plpgsql
@@ -2921,14 +2979,56 @@ begin
       v_cond_pass := p_gross_tonnage is null or p_gross_tonnage >= p_condition_value::numeric;
     when 'gt_lt' then
       v_cond_pass := p_gross_tonnage is null or p_gross_tonnage < p_condition_value::numeric;
+    when 'dwt_gte' then
+      v_cond_pass := p_deadweight is null or p_deadweight >= p_condition_value::numeric;
+    when 'dwt_lt' then
+      v_cond_pass := p_deadweight is null or p_deadweight < p_condition_value::numeric;
     when 'length_gte' then
       v_cond_pass := p_eff_len is null or p_eff_len >= p_condition_value::numeric;
     when 'length_lt' then
       v_cond_pass := p_eff_len is null or p_eff_len < p_condition_value::numeric;
+    when 'length_oa_gte' then
+      v_cond_pass := p_length_oa is null or p_length_oa >= p_condition_value::numeric;
+    when 'length_oa_lt' then
+      v_cond_pass := p_length_oa is null or p_length_oa < p_condition_value::numeric;
     when 'keel_laid_on_or_after' then
       v_cond_pass := p_keel_laid_date is null or p_keel_laid_date >= p_condition_value::date;
     when 'keel_laid_before' then
       v_cond_pass := p_keel_laid_date is null or p_keel_laid_date < p_condition_value::date;
+    when 'contract_date_on_or_after' then
+      v_cond_pass := p_contract_date is null or p_contract_date >= p_condition_value::date;
+    when 'contract_date_before' then
+      v_cond_pass := p_contract_date is null or p_contract_date < p_condition_value::date;
+    when 'build_date_on_or_after' then
+      v_cond_pass := p_build_date is null or p_build_date >= p_condition_value::date;
+    when 'build_date_before' then
+      v_cond_pass := p_build_date is null or p_build_date < p_condition_value::date;
+    when 'ship_age_gte' then
+      v_cond_pass := p_ship_age is null or p_ship_age >= p_condition_value::numeric;
+    when 'ship_age_lt' then
+      v_cond_pass := p_ship_age is null or p_ship_age < p_condition_value::numeric;
+    when 'certificate_code' then
+      if p_condition_operator in ('eq', 'in') then
+        v_cond_pass := exists (
+          select 1
+            from fleet.certificate fc
+           where fc.ship_id = p_ship_id
+             and fc.is_active = true
+             and fc.superseded_by_id is null
+             and fc.status = 'V'
+             and upper(fc.cert_code) = any (v_vals)
+        );
+      else
+        v_cond_pass := not exists (
+          select 1
+            from fleet.certificate fc
+           where fc.ship_id = p_ship_id
+             and fc.is_active = true
+             and fc.superseded_by_id is null
+             and fc.status = 'V'
+             and upper(fc.cert_code) = any (v_vals)
+        );
+      end if;
     when 'notation_code' then
       if p_condition_operator in ('eq', 'in') then
         v_cond_pass := exists (
@@ -3014,6 +3114,8 @@ declare
   v_eval_section_id integer;
   v_eff_flag text;
   v_eff_len numeric;
+  v_eff_build_date date;
+  v_ship_age numeric;
   v_has_sec_conditions boolean := false;
   v_sec_passed boolean := false;
   v_has_conditions boolean := false;
@@ -3043,6 +3145,8 @@ begin
 
   v_eff_flag := upper(nullif(btrim(coalesce(p_target_flag_code, v_ship.flag_code, '')), ''));
   v_eff_len := coalesce(v_ship.length, v_ship.length_bp, v_ship.length_oa);
+  v_eff_build_date := coalesce(v_ship.build_date, case when v_ship.build_year is not null then make_date(v_ship.build_year, 1, 1) end);
+  v_ship_age := case when v_eff_build_date is not null then greatest(0, extract(year from age(current_date, v_eff_build_date))::numeric) end;
 
   -- 1. Evaluate section-level applicability conditions first (OR across groups, AND within group).
   -- For composed/inherited items, if the host section defines its own conditions, those govern applicability.
@@ -3075,15 +3179,26 @@ begin
       loop
         if v_cond.condition_type in ('gt_gte', 'gt_lt') and v_ship.gross_tonnage is null then
           v_missing_warnings := array_append(v_missing_warnings, 'gross_tonnage');
+        elsif v_cond.condition_type in ('dwt_gte', 'dwt_lt') and v_ship.deadweight is null then
+          v_missing_warnings := array_append(v_missing_warnings, 'deadweight');
         elsif v_cond.condition_type in ('length_gte', 'length_lt') and v_eff_len is null then
           v_missing_warnings := array_append(v_missing_warnings, 'length');
+        elsif v_cond.condition_type in ('length_oa_gte', 'length_oa_lt') and v_ship.length_oa is null then
+          v_missing_warnings := array_append(v_missing_warnings, 'length_oa');
         elsif v_cond.condition_type in ('keel_laid_on_or_after', 'keel_laid_before') and v_ship.keel_laid_date is null then
           v_missing_warnings := array_append(v_missing_warnings, 'keel_laid_date');
+        elsif v_cond.condition_type in ('contract_date_on_or_after', 'contract_date_before') and v_ship.contract_date is null then
+          v_missing_warnings := array_append(v_missing_warnings, 'contract_date');
+        elsif v_cond.condition_type in ('build_date_on_or_after', 'build_date_before') and v_ship.build_date is null then
+          v_missing_warnings := array_append(v_missing_warnings, 'build_date');
+        elsif v_cond.condition_type in ('ship_age_gte', 'ship_age_lt') and v_ship_age is null then
+          v_missing_warnings := array_append(v_missing_warnings, 'build_date');
         end if;
         v_cond_pass := private.evaluate_condition_clause(
           p_ship_id, v_ship.type_iacs, v_ship.type_mms, v_ship.gross_tonnage, v_ship.keel_laid_date,
           v_eff_flag, v_eff_len,
-          v_cond.condition_type, v_cond.condition_operator, v_cond.condition_value
+          v_cond.condition_type, v_cond.condition_operator, v_cond.condition_value,
+          v_ship.deadweight, v_ship.length_oa, v_ship.contract_date, v_ship.build_date, v_ship_age
         );
         if not v_cond_pass then
           v_group_pass := false;
@@ -3152,15 +3267,26 @@ begin
     loop
       if v_cond.condition_type in ('gt_gte', 'gt_lt') and v_ship.gross_tonnage is null then
         v_missing_warnings := array_append(v_missing_warnings, 'gross_tonnage');
+      elsif v_cond.condition_type in ('dwt_gte', 'dwt_lt') and v_ship.deadweight is null then
+        v_missing_warnings := array_append(v_missing_warnings, 'deadweight');
       elsif v_cond.condition_type in ('length_gte', 'length_lt') and v_eff_len is null then
         v_missing_warnings := array_append(v_missing_warnings, 'length');
+      elsif v_cond.condition_type in ('length_oa_gte', 'length_oa_lt') and v_ship.length_oa is null then
+        v_missing_warnings := array_append(v_missing_warnings, 'length_oa');
       elsif v_cond.condition_type in ('keel_laid_on_or_after', 'keel_laid_before') and v_ship.keel_laid_date is null then
         v_missing_warnings := array_append(v_missing_warnings, 'keel_laid_date');
+      elsif v_cond.condition_type in ('contract_date_on_or_after', 'contract_date_before') and v_ship.contract_date is null then
+        v_missing_warnings := array_append(v_missing_warnings, 'contract_date');
+      elsif v_cond.condition_type in ('build_date_on_or_after', 'build_date_before') and v_ship.build_date is null then
+        v_missing_warnings := array_append(v_missing_warnings, 'build_date');
+      elsif v_cond.condition_type in ('ship_age_gte', 'ship_age_lt') and v_ship_age is null then
+        v_missing_warnings := array_append(v_missing_warnings, 'build_date');
       end if;
       v_cond_pass := private.evaluate_condition_clause(
         p_ship_id, v_ship.type_iacs, v_ship.type_mms, v_ship.gross_tonnage, v_ship.keel_laid_date,
         v_eff_flag, v_eff_len,
-        v_cond.condition_type, v_cond.condition_operator, v_cond.condition_value
+        v_cond.condition_type, v_cond.condition_operator, v_cond.condition_value,
+        v_ship.deadweight, v_ship.length_oa, v_ship.contract_date, v_ship.build_date, v_ship_age
       );
       if not v_cond_pass then
         v_group_pass := false;
@@ -3286,8 +3412,12 @@ declare
 begin
   if v_type not in (
     'vessel_type_iacs', 'vessel_type_mms', 'gt_gte', 'gt_lt',
-    'length_gte', 'length_lt', 'keel_laid_on_or_after', 'keel_laid_before',
-    'flag_code', 'notation_code', 'space_type', 'equipment_type'
+    'dwt_gte', 'dwt_lt', 'length_gte', 'length_lt', 'length_oa_gte', 'length_oa_lt',
+    'keel_laid_on_or_after', 'keel_laid_before',
+    'contract_date_on_or_after', 'contract_date_before',
+    'build_date_on_or_after', 'build_date_before',
+    'ship_age_gte', 'ship_age_lt',
+    'flag_code', 'notation_code', 'certificate_code', 'space_type', 'equipment_type'
   ) then
     raise exception 'invalid_condition_type: %', v_type using errcode = '22023';
   end if;
@@ -3300,7 +3430,7 @@ begin
     raise exception 'condition_value_required' using errcode = '22023';
   end if;
 
-  if v_type in ('gt_gte', 'gt_lt', 'length_gte', 'length_lt') then
+  if v_type in ('gt_gte', 'gt_lt', 'dwt_gte', 'dwt_lt', 'length_gte', 'length_lt', 'length_oa_gte', 'length_oa_lt', 'ship_age_gte', 'ship_age_lt') then
     begin
       v_num := v_val::numeric;
     exception when others then
@@ -3309,7 +3439,7 @@ begin
     if v_num < 0 then
       raise exception 'invalid_condition_numeric_value: threshold must be non-negative' using errcode = '22023';
     end if;
-  elsif v_type in ('keel_laid_on_or_after', 'keel_laid_before') then
+  elsif v_type in ('keel_laid_on_or_after', 'keel_laid_before', 'contract_date_on_or_after', 'contract_date_before', 'build_date_on_or_after', 'build_date_before') then
     begin
       v_dt := v_val::date;
     exception when others then
@@ -3628,7 +3758,7 @@ end;
 $$;
 
 revoke all on function private.assert_template_version_draft() from public;
-revoke all on function private.evaluate_condition_clause(uuid, text, text, numeric, date, text, numeric, text, text, text) from public;
+revoke all on function private.evaluate_condition_clause(uuid, text, text, numeric, date, text, numeric, text, text, text, numeric, numeric, date, date, numeric) from public;
 revoke all on function private.evaluate_item_applicability(integer, uuid, text, integer) from public;
 revoke all on function private.validate_particular_value(text, jsonb, text) from public;
 revoke all on function private.validate_condition_definition(text, text, text) from public;

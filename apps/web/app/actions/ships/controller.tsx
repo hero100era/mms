@@ -7,12 +7,13 @@ import { type AnyRequestContext,
   forbiddenResponse,
   getPgrst,
   render,
-  requireAuth, notFoundResponse } from '../context.ts'
+  requireAuth, notFoundResponse , requireRole } from '../context.ts'
 import { classifyActionError, isJsonOrProblemRequest, mutationProtocolResponse, safeActionError, actionStatusFor } from '../errors.ts'
 import { parseUuidOrNull } from '../utils.ts'
 import {
   optionalText,
   optionalUuid,
+  requireUuid,
   requireBoundedReason,
   requireEnum,
   requireText,
@@ -582,6 +583,13 @@ export default createController(routes.ships, {
         notationReasons,
       } = await loadShipDetailViewData(client, detail.ship, auth.activeRole)
       let canRequestSurvey = SURVEY_REQUEST_ROLES.has(auth.activeRole)
+      let canManageRetroactiveRequirements = ['int_compliance', 'int_manager', 'int_surveyor', 'int_coordinator', 'int_sysadmin'].includes(auth.activeRole)
+      let retroactiveRequirements = await client
+        .select('ship_retroactive_requirements', {
+          ship_id: `eq.${id}`,
+          order: 'computed_due_date.asc.nullslast,requirement_code.asc',
+        })
+        .catch(() => [])
       let url = context.url ?? new URL(context.request.url)
       let notice = url.searchParams.get('notice')
       let errorCode = url.searchParams.get('error')
@@ -618,6 +626,8 @@ export default createController(routes.ships, {
           certificates={detail.certificates}
           surveyAudits={detail.surveyAudits}
           findings={detail.findings}
+          retroactiveRequirements={retroactiveRequirements}
+          canManageRetroactiveRequirements={canManageRetroactiveRequirements}
           breakdownSummary={detail.breakdownSummary ?? null}
           espAdvisories={detail.espAdvisories ?? []}
           surveyRequests={detail.surveyRequests}
@@ -1242,6 +1252,69 @@ export default createController(routes.ships, {
           auth.userId,
           err,
           'Unable to complete Transfer of Class bulk notation request.',
+        )
+      }
+    },
+
+    async syncRetroactiveRequirements(context) {
+      let auth = requireRole(context, ['int_compliance', 'int_manager', 'int_coordinator', 'int_surveyor', 'int_sysadmin'])
+      if (auth instanceof Response) return auth
+      let id = parseUuidOrNull(context.params.id)
+      if (!id) throw notFoundResponse(context)
+      let client = getPgrst(context)
+      try {
+        let summary = await client.rpc('ship_retroactive_requirements_sync', { p_ship_id: id })
+        if (isJsonOrProblemRequest(context.request)) {
+          return Response.json(summary, { status: 200, headers: { 'Cache-Control': 'no-store' } })
+        }
+        return redirect(`${routes.ships.detail.href({ id })}?notice=rr_synced#ship-retroactive-heading`)
+      } catch (err) {
+        return handleScheduleMutationError(
+          context,
+          client,
+          id,
+          auth.activeRole,
+          auth.userId,
+          err,
+          'Unable to re-evaluate retroactive requirements.',
+        )
+      }
+    },
+
+    async setRetroactiveRequirementStatus(context) {
+      let auth = requireRole(context, ['int_compliance', 'int_manager', 'int_surveyor', 'int_sysadmin'])
+      if (auth instanceof Response) return auth
+      let id = parseUuidOrNull(context.params.id)
+      if (!id) throw notFoundResponse(context)
+      let client = getPgrst(context)
+      try {
+        let formData = (await context.get(FormData)) as FormData
+        let shipReqId = requireUuid(formData, 'ship_req_id')
+        let status = requireText(formData, 'status')
+        if (status !== 'applicable' && status !== 'not_applicable_verified' && status !== 'exempted') {
+          throw new ValidationError({ status: 'Invalid retroactive requirement status.' })
+        }
+        let reason = requireText(formData, 'reason', { minLength: 5 })
+        let exemptionDocId = optionalUuid(formData, 'exemption_document_id')
+        let updatedId = await client.rpc('ship_retroactive_requirement_set_status', {
+          p_ship_req_id: shipReqId,
+          p_status: status,
+          p_reason: reason,
+          p_exemption_document_id: exemptionDocId,
+        })
+        if (isJsonOrProblemRequest(context.request)) {
+          return Response.json({ id: updatedId }, { status: 200, headers: { 'Cache-Control': 'no-store' } })
+        }
+        return redirect(`${routes.ships.detail.href({ id })}?notice=rr_status_updated#ship-retroactive-heading`)
+      } catch (err) {
+        return handleScheduleMutationError(
+          context,
+          client,
+          id,
+          auth.activeRole,
+          auth.userId,
+          err,
+          'Unable to update retroactive requirement status.',
         )
       }
     },

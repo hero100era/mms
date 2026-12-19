@@ -1442,6 +1442,9 @@ export interface ApiViews {
   flag_case_authorizations: FlagCaseAuthorizationRow
   flag_authorization_evaluations: FlagAuthorizationEvaluationRow
   external_admin_certificates: ExternalAdminCertificateRow
+  retroactive_requirements: RetroactiveRequirementRow
+  retroactive_requirement_conditions: RetroactiveRequirementConditionRow
+  ship_retroactive_requirements: ShipRetroactiveRequirementRow
   qual_matrix_rows: QualMatrixRow
   qual_matrix_columns: QualMatrixColumn
   qual_matrix_cell_rules: QualMatrixCellRule
@@ -2508,4 +2511,101 @@ export interface ExternalAdminCertificateRow {
   notes: string | null
   created_at: string
   updated_at: string
+}
+
+export interface RetroactiveRequirementRow {
+  id: string
+  code: string
+  title: string
+  description: string
+  verification_guidance: string | null
+  source_authority: 'imo' | 'iacs' | 'flag' | 'class_rule'
+  requirement_category: 'statutory' | 'class'
+  convention_code: string | null
+  convention_short_name: string | null
+  flag_code: string | null
+  flag_name: string | null
+  regulatory_reference: string
+  effective_date: string
+  due_rule_type: 'fixed_date' | 'first_survey_on_or_after' | 'first_survey_any_on_or_after' | 'first_intermediate_or_renewal_on_or_after' | 'next_drydock_on_or_after' | 'immediate'
+  due_survey_catalog_id: number | null
+  due_survey_catalog_code: string | null
+  due_survey_catalog_name: string | null
+  fixed_due_date: string | null
+  not_later_than_date: string | null
+  requires_plan_approval: boolean
+  plan_approval_type_code: string | null
+  status: 'draft' | 'published' | 'superseded' | 'withdrawn'
+  supersedes_id: string | null
+  approved_by: string | null
+  approved_at: string | null
+  approval_reason: string | null
+  published_at: string | null
+  withdrawn_by: string | null
+  withdrawn_at: string | null
+  withdrawal_reason: string | null
+  created_at: string
+  created_by: string | null
+  updated_at: string
+  updated_by: string | null
+  row_version: number
+  affected_certificate_codes: string[]
+  condition_count: number
+  applicable_count: number
+  closed_count: number
+  overdue_count: number
+  exempted_count: number
+  not_applicable_count: number
+}
+
+export interface RetroactiveRequirementConditionRow {
+  id: number
+  retroactive_requirement_id: string
+  condition_type: string
+  condition_operator: 'eq' | 'neq' | 'in' | 'not_in'
+  condition_value: string
+  condition_group: number
+  created_at: string
+}
+
+export interface ShipRetroactiveRequirementRow {
+  id: string
+  ship_id: string
+  imo_number: string
+  ship_name: string
+  retroactive_requirement_id: string
+  requirement_code: string
+  requirement_title: string
+  requirement_description: string
+  verification_guidance: string | null
+  source_authority: 'imo' | 'iacs' | 'flag' | 'class_rule'
+  requirement_category: 'statutory' | 'class'
+  convention_code: string | null
+  requirement_flag_code: string | null
+  regulatory_reference: string
+  effective_date: string
+  due_rule_type: string
+  requires_plan_approval: boolean
+  plan_approval_type_code: string | null
+  requirement_status: string
+  applicability_status: 'applicable' | 'not_applicable_verified' | 'exempted' | 'superseded'
+  applicability_reason: string | null
+  applicability_snapshot: Record<string, unknown>
+  computed_due_date: string | null
+  due_survey_audit_id: string | null
+  due_survey_description: string | null
+  due_survey_catalog_code: string | null
+  finding_comment_id: string | null
+  finding_status: string | null
+  finding_due_date: string | null
+  finding_postponed_due_date: string | null
+  flag_concurrence_doc_id: string | null
+  compliance_state: 'open' | 'postponed' | 'overdue' | 'closed' | 'exempted' | 'not_applicable' | 'superseded'
+  exemption_document_id: string | null
+  exclusion_reason: string | null
+  evaluated_at: string
+  closed_job_id: string | null
+  closed_report_id: string | null
+  closed_at: string | null
+  row_version: number
 }

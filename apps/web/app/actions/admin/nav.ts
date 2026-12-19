@@ -6,6 +6,7 @@ export type AdminModuleKey =
   | 'breakdown-templates'
   | 'class-notations'
   | 'flag-delegations'
+  | 'retroactive-requirements'
   | 'qualifications'
   | 'training-catalog'
   | 'positions'
@@ -58,6 +59,14 @@ export const ADMIN_NAV_GROUPS: readonly AdminNavGroup[] = [
         shortLabel: 'Breakdown templates',
         description: 'Manage hierarchical vessel breakdown templates, spaces, and equipment items.',
         roles: ['int_manager', 'int_compliance', 'int_sysadmin'],
+      },
+      {
+        key: 'retroactive-requirements',
+        href: routes.admin.retroactiveRequirements.index.href(),
+        label: 'Retroactive requirements',
+        shortLabel: 'Retroactive reqs',
+        description: 'Author IMO, IACS, Flag, and Class retroactive rules, preview affected vessels, and roll out fleet compliance.',
+        roles: ['int_compliance', 'int_manager', 'int_sysadmin'],
       },
       {
         key: 'flag-delegations',

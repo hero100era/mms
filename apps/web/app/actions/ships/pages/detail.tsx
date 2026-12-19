@@ -21,6 +21,7 @@ import {
   monoTextStyle,
   mutedNoteStyle,
   pageShellStyle,
+  compactSecondaryButtonStyle,
   panelCardStyle,
   primaryLinkButtonStyle,
   secondaryLinkButtonStyle,
@@ -198,6 +199,8 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
       certificates,
       surveyAudits,
       findings,
+      retroactiveRequirements = [],
+      canManageRetroactiveRequirements = false,
       breakdownSummary,
       espAdvisories,
       surveyRequests,
@@ -833,6 +836,83 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
                         </tr>
                       )
                     })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+
+          <section mix={panelCardStyle} aria-labelledby="ship-retroactive-heading">
+            <div mix={css({ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', marginBottom: '0.75rem' })}>
+              <h2 id="ship-retroactive-heading" mix={cardHeadingStyle}>
+                Retroactive Requirements ({retroactiveRequirements.length})
+              </h2>
+              {canManageRetroactiveRequirements ? (
+                <form method="post" action={routes.ships.syncRetroactiveRequirements.href({ id: ship.id })}>
+                  <input type="hidden" name="_csrf" value={csrf} />
+                  <button type="submit" mix={compactSecondaryButtonStyle}>
+                    Re-evaluate RRs
+                  </button>
+                </form>
+              ) : null}
+            </div>
+            {retroactiveRequirements.length === 0 ? (
+              <p mix={css({ color: 'var(--muted)', margin: 0, fontSize: '0.9rem' })}>
+                No published retroactive requirements currently apply to this vessel.
+              </p>
+            ) : (
+              <div mix={tableRegionStyle}>
+                <table mix={dataTableStyle}>
+                  <thead mix={tableHeadStyle}>
+                    <tr>
+                      <th mix={tableThStyle}>Code & Title</th>
+                      <th mix={tableThStyle}>Authority / Ref</th>
+                      <th mix={tableThStyle}>Due Date</th>
+                      <th mix={tableThStyle}>Compliance State</th>
+                      {canManageRetroactiveRequirements ? <th mix={tableThStyle}>Override / Exemption</th> : null}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {retroactiveRequirements.map((rr) => (
+                      <tr key={rr.id} mix={tableTrStyle}>
+                        <td mix={tableTdBoldStyle}>
+                          <div mix={monoTextStyle}>{rr.requirement_code}</div>
+                          <div>{rr.requirement_title}</div>
+                        </td>
+                        <td mix={tableTdStyle}>
+                          <div>{rr.source_authority.toUpperCase()} · {rr.requirement_category}</div>
+                          <div>{rr.regulatory_reference}</div>
+                        </td>
+                        <td mix={tableTdStyle}>
+                          {formatDate(rr.finding_postponed_due_date ?? rr.finding_due_date ?? rr.computed_due_date)}
+                          {rr.due_survey_catalog_code ? ` (${rr.due_survey_catalog_code})` : ''}
+                        </td>
+                        <td mix={tableTdStyle}>
+                          <div>{rr.compliance_state}</div>
+                          {rr.exclusion_reason ? <div>{rr.exclusion_reason}</div> : null}
+                        </td>
+                        {canManageRetroactiveRequirements ? (
+                          <td mix={tableTdStyle}>
+                            <form
+                              method="post"
+                              action={routes.ships.setRetroactiveRequirementStatus.href({ id: ship.id })}
+                              mix={css({ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', alignItems: 'center' })}
+                            >
+                              <input type="hidden" name="_csrf" value={csrf} />
+                              <input type="hidden" name="ship_req_id" value={rr.id} />
+                              <select name="status" defaultValue={rr.applicability_status === 'applicable' ? 'not_applicable_verified' : 'applicable'}>
+                                <option value="not_applicable_verified">Mark N/A Verified</option>
+                                <option value="exempted">Mark Flag Exempted</option>
+                                <option value="applicable">Restore Applicable</option>
+                              </select>
+                              <input type="text" name="reason" required minLength={5} placeholder="Reason (min 5 chars)" />
+                              <button type="submit" mix={compactSecondaryButtonStyle}>Apply</button>
+                            </form>
+                          </td>
+                        ) : null}
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
               </div>

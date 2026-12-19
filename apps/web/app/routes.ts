@@ -137,6 +137,13 @@ export const routes = route({
       aliasDelete: post('/admin/org-units/aliases/delete'),
       bulkSync: post('/admin/org-units/bulk-sync'),
     },
+    retroactiveRequirements: {
+      index: get('/admin/retroactive-requirements'),
+      save: post('/admin/retroactive-requirements/save'),
+      publish: post('/admin/retroactive-requirements/publish'),
+      withdraw: post('/admin/retroactive-requirements/withdraw'),
+      rollout: post('/admin/retroactive-requirements/rollout'),
+    },
     flagDelegations: {
       index: get('/admin/flag-delegations'),
       instrumentCreate: post('/admin/flag-delegations/instruments/create'),
@@ -304,6 +311,8 @@ export const routes = route({
     setClassificationSociety: post('/ships/:id/classification-society'),
     addCertificate: post('/ships/:id/certificates'),
     addSurveyAudit: post('/ships/:id/survey-audits'),
+    syncRetroactiveRequirements: post('/ships/:id/retroactive-requirements/sync'),
+    setRetroactiveRequirementStatus: post('/ships/:id/retroactive-requirements/status'),
     notationRequest: post('/ships/:id/notations/request'),
     notationAssign: post('/ships/:id/notations/:notationId/assign'),
     notationSuspend: post('/ships/:id/notations/:notationId/suspend'),

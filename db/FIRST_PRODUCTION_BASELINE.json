@@ -3,12 +3,12 @@
   "status": "NOT_ESTABLISHED",
   "policy": "PRE_PRODUCTION_NORMALIZATION",
   "previewManifest": "docs/review/production-baseline-preview.lock.json",
-  "totalNormalizedMigrations": 10,
+  "totalNormalizedMigrations": 13,
   "firstMigration": "20261217T092001Z_private-and-core",
-  "lastMigration": "20261219T100508Z_continuous-survey-items",
+  "lastMigration": "20261219T125522Z_rr-due-date-rules",
   "schemas": {
     "technicalAudit": "audit_trail",
     "reservedMaritimeCompanyAudit": "audit"
   },
-  "note": "MMS is in pre-production prototype development. All pre-production migrations (1-10) conform to the normalized audit_trail schema and are previewed in docs/review/production-baseline-preview.lock.json. FIRST_PRODUCTION_BASELINE will be established only through an approved production release workflow (npm run db:baseline:freeze -- --release-id <id> --approvers <list>)."
+  "note": "MMS is in pre-production prototype development. All pre-production migrations (1-13) conform to the normalized audit_trail schema and are previewed in docs/review/production-baseline-preview.lock.json. FIRST_PRODUCTION_BASELINE will be established only through an approved production release workflow (npm run db:baseline:freeze -- --release-id <id> --approvers <list>)."
 }

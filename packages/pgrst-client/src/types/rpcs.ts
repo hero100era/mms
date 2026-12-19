@@ -2683,6 +2683,105 @@ export interface ApiRpcs {
     }
     result: string
   }
+  retroactive_requirement_save: {
+    args: {
+      p_id?: string | null
+      p_code: string
+      p_title: string
+      p_description: string
+      p_verification_guidance?: string | null
+      p_source_authority: string
+      p_requirement_category: string
+      p_convention_code?: string | null
+      p_flag_code?: string | null
+      p_regulatory_reference: string
+      p_effective_date: string
+      p_due_rule_type: string
+      p_due_survey_catalog_id?: number | null
+      p_fixed_due_date?: string | null
+      p_not_later_than_date?: string | null
+      p_requires_plan_approval?: boolean
+      p_plan_approval_type_code?: string | null
+      p_certificate_codes?: string[] | null
+      p_conditions?: Array<{
+        condition_type: string
+        condition_operator: string
+        condition_value: string
+        condition_group: number
+      }>
+    }
+    result: string
+  }
+  retroactive_requirement_publish: {
+    args: {
+      p_req_id: string
+      p_reason: string
+    }
+    result: string
+  }
+  retroactive_requirement_withdraw: {
+    args: {
+      p_req_id: string
+      p_status: 'withdrawn' | 'superseded'
+      p_reason: string
+    }
+    result: string
+  }
+  retroactive_requirement_preview_fleet: {
+    args: {
+      p_req_id: string
+    }
+    result: RetroactiveRequirementFleetPreviewRow[]
+  }
+  retroactive_requirement_rollout: {
+    args: {
+      p_req_id: string
+    }
+    result: {
+      retroactive_requirement_id: string
+      code: string
+      created: number
+      updated: number
+      superseded: number
+      skipped: number
+    }
+  }
+  ship_retroactive_requirements_sync: {
+    args: {
+      p_ship_id: string
+    }
+    result: {
+      ship_id: string
+      created: number
+      updated: number
+      superseded: number
+      skipped: number
+    }
+  }
+  ship_retroactive_requirement_set_status: {
+    args: {
+      p_ship_req_id: string
+      p_status: 'applicable' | 'not_applicable_verified' | 'exempted'
+      p_reason: string
+      p_exemption_document_id?: string | null
+    }
+    result: string
+  }
+}
+
+export interface RetroactiveRequirementFleetPreviewRow {
+  ship_id: string
+  imo_number: string
+  ship_name: string
+  flag_code: string
+  type_iacs: string
+  gross_tonnage: number | null
+  keel_laid_date: string | null
+  match_reason: string
+  computed_due_date: string | null
+  due_survey_catalog_code: string | null
+  already_assigned: boolean
+  current_applicability_status: string | null
 }
 
 export interface FlagAuthorizationPreviewResult {

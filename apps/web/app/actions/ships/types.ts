@@ -18,6 +18,7 @@ import type {
   ShipClassNotationEventRow,
   ShipClassNotationRow,
   ShipFindingCommentRow,
+  ShipRetroactiveRequirementRow,
   ShipPartyRow,
   ShipRow,
   ShipStatusRow,
@@ -121,6 +122,8 @@ export type ShipDetailProps = {
   certificates: ShipCertificateRow[]
   surveyAudits: ShipSurveyAuditRow[]
   findings: ShipFindingCommentRow[]
+  retroactiveRequirements?: ShipRetroactiveRequirementRow[]
+  canManageRetroactiveRequirements?: boolean
   breakdownSummary: ShipBreakdownSummary | null
   espAdvisories: ShipEspAdvisory[]
   surveyRequests: SurveyRequestRow[]
