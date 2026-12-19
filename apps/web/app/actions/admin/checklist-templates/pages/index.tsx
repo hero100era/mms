@@ -11,6 +11,7 @@ import type {
 } from '@mms/pgrst-client'
 
 import { routes } from '../../../../routes.ts'
+import { roleLabel } from '../../../roles.ts'
 import { AdminQuickNavBar } from '../../components/admin-shell.tsx'
 import {
   actionGroupStyle,
@@ -1202,6 +1203,7 @@ export function ChecklistTemplatesAdminPage(handle: Handle<ChecklistTemplatesAdm
           { label: 'Administration', href: routes.admin.index.href() },
           { label: 'Checklist Templates & Workflows' },
         ]}
+        breadcrumbRight={<span mix={[badgeToneStyles.info]}>{roleLabel(handle.props.role)}</span>}
         header={<><AdminQuickNavBar role={handle.props.role} activeKey="checklist-templates" />{header}</>}
         message={message}
         error={error}

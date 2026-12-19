@@ -30,74 +30,37 @@ export interface AdminShellProps {
 export function AdminShell(handle: Handle<AdminShellProps>) {
   return () => {
     let { title, role, activeKey, breadcrumbs = [], children } = handle.props
-    let groups = adminGroupsForRole(role)
     let isHub = activeKey === 'hub'
 
     return (
       <Document title={title}>
         <main mix={[pageShellStyle, adminShellContainerStyle]}>
-          <nav aria-label="Breadcrumb" mix={breadcrumbNavStyle}>
-            <a href={routes.session.home.href()}>Home</a>
-            <span aria-hidden="true">/</span>
-            {isHub ? (
-              <span aria-current="page">Administration</span>
-            ) : (
-              <a href={routes.admin.index.href()}>Administration</a>
-            )}
-            {breadcrumbs.map((crumb, idx) => (
-              <span key={`${crumb.label}-${idx}`} mix={crumbSegmentStyle}>
-                <span aria-hidden="true">/</span>
-                {crumb.href ? (
-                  <a href={crumb.href}>{crumb.label}</a>
-                ) : (
-                  <span aria-current="page">{crumb.label}</span>
-                )}
-              </span>
-            ))}
-          </nav>
-
-          <div mix={adminLayoutGridStyle}>
-            <aside aria-label="Administration navigation" mix={adminRailStyle}>
-              <div mix={adminRailCardStyle}>
-                <div mix={adminRailHeaderStyle}>
-                  <span mix={adminRailBrandStyle}>Admin Console</span>
-                  <span mix={badgeToneStyles.info}>{roleLabel(role)}</span>
-                </div>
-
-                <a
-                  href={routes.admin.index.href()}
-                  aria-current={isHub ? 'page' : undefined}
-                  mix={isHub ? railLinkActiveStyle : railLinkStyle}
-                >
-                  Overview
-                </a>
-
-                {groups.map((group) => (
-                  <div key={group.key} mix={railGroupStyle}>
-                    <div mix={railGroupHeadingStyle}>{group.label}</div>
-                    <ul mix={railListStyle}>
-                      {group.items.map((item) => {
-                        let isActive = item.key === activeKey
-                        return (
-                          <li key={item.key}>
-                            <a
-                              href={item.href}
-                              aria-current={isActive ? 'page' : undefined}
-                              mix={isActive ? railLinkActiveStyle : railLinkStyle}
-                            >
-                              {item.shortLabel}
-                            </a>
-                          </li>
-                        )
-                      })}
-                    </ul>
-                  </div>
-                ))}
-              </div>
-            </aside>
-
-            <div mix={adminContentStyle}>{children}</div>
+          <div mix={breadcrumbRowStyle}>
+            <nav aria-label="Breadcrumb" mix={[breadcrumbNavStyle, breadcrumbNavInlineStyle]}>
+              <a href={routes.session.home.href()}>Home</a>
+              <span aria-hidden="true">/</span>
+              {isHub ? (
+                <span aria-current="page">Administration</span>
+              ) : (
+                <a href={routes.admin.index.href()}>Administration</a>
+              )}
+              {breadcrumbs.map((crumb, idx) => (
+                <span key={`${crumb.label}-${idx}`} mix={crumbSegmentStyle}>
+                  <span aria-hidden="true">/</span>
+                  {crumb.href ? (
+                    <a href={crumb.href}>{crumb.label}</a>
+                  ) : (
+                    <span aria-current="page">{crumb.label}</span>
+                  )}
+                </span>
+              ))}
+            </nav>
+            <span mix={[badgeToneStyles.info, roleBadgeStyle]}>{roleLabel(role)}</span>
           </div>
+
+          <AdminQuickNavBar role={role} activeKey={activeKey} />
+
+          <div mix={adminContentStyle}>{children}</div>
         </main>
       </Document>
     )
@@ -110,8 +73,8 @@ export interface AdminQuickNavBarProps {
 }
 
 /**
- * Compact horizontal admin switcher for full-width two-column admin workspaces
- * (e.g. Checklist Templates) that already reserve the left rail for domain items.
+ * Unified horizontal admin navigation bar shared by AdminShell and full-width
+ * two-column admin workspaces (e.g. Checklist Templates).
  */
 export function AdminQuickNavBar(handle: Handle<AdminQuickNavBarProps>) {
   return () => {
@@ -147,113 +110,31 @@ export function AdminQuickNavBar(handle: Handle<AdminQuickNavBarProps>) {
 }
 
 const adminShellContainerStyle = css({
-  maxWidth: '92rem',
+  maxWidth: '94rem',
+})
+
+const breadcrumbRowStyle = css({
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'space-between',
+  flexWrap: 'wrap',
+  gap: '0.5rem 1rem',
+  marginBottom: '1rem',
+})
+
+const breadcrumbNavInlineStyle = css({
+  marginBottom: 0,
+})
+
+const roleBadgeStyle = css({
+  marginLeft: 'auto',
+  flexShrink: 0,
 })
 
 const crumbSegmentStyle = css({
   display: 'inline-flex',
   alignItems: 'center',
   gap: '0.5rem',
-})
-
-const adminLayoutGridStyle = css({
-  display: 'grid',
-  gridTemplateColumns: 'minmax(14.5rem, 16.5rem) minmax(0, 1fr)',
-  gap: '1.25rem',
-  alignItems: 'start',
-  '@media (max-width: 960px)': {
-    gridTemplateColumns: '1fr',
-  },
-})
-
-const adminRailStyle = css({
-  position: 'sticky',
-  insetBlockStart: '1rem',
-  '@media (max-width: 960px)': {
-    position: 'static',
-  },
-})
-
-const adminRailCardStyle = css({
-  backgroundColor: 'var(--panel)',
-  border: '1px solid var(--line)',
-  borderRadius: '10px',
-  padding: '0.9rem',
-  display: 'flex',
-  flexDirection: 'column',
-  gap: '0.4rem',
-})
-
-const adminRailHeaderStyle = css({
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'space-between',
-  gap: '0.5rem',
-  paddingBottom: '0.6rem',
-  marginBottom: '0.2rem',
-  borderBottom: '1px solid var(--line)',
-})
-
-const adminRailBrandStyle = css({
-  fontSize: '0.82rem',
-  fontWeight: 700,
-  textTransform: 'uppercase',
-  letterSpacing: '0.04em',
-  color: 'var(--muted)',
-})
-
-const railGroupStyle = css({
-  marginTop: '0.55rem',
-  paddingTop: '0.55rem',
-  borderTop: '1px solid var(--line)',
-})
-
-const railGroupHeadingStyle = css({
-  fontSize: '0.74rem',
-  fontWeight: 700,
-  textTransform: 'uppercase',
-  letterSpacing: '0.04em',
-  color: 'var(--muted)',
-  paddingInline: '0.55rem',
-  marginBottom: '0.3rem',
-})
-
-const railListStyle = css({
-  listStyle: 'none',
-  margin: 0,
-  padding: 0,
-  display: 'flex',
-  flexDirection: 'column',
-  gap: '0.15rem',
-})
-
-const railLinkBase = {
-  display: 'block',
-  padding: '0.45rem 0.65rem',
-  borderRadius: '7px',
-  textDecoration: 'none',
-  fontSize: '0.87rem',
-  lineHeight: 1.35,
-  borderLeftWidth: '3px',
-  borderLeftStyle: 'solid',
-}
-
-const railLinkStyle = css({
-  ...railLinkBase,
-  color: 'var(--ink)',
-  fontWeight: 500,
-  borderLeftColor: 'transparent',
-  '&:hover': {
-    backgroundColor: 'var(--row-hover)',
-  },
-})
-
-const railLinkActiveStyle = css({
-  ...railLinkBase,
-  color: 'var(--accent)',
-  fontWeight: 700,
-  borderLeftColor: 'var(--accent)',
-  backgroundColor: 'var(--accent-soft)',
 })
 
 const adminContentStyle = css({

@@ -544,6 +544,7 @@ export function RailGroupedNav(handle: Handle<RailGroupedNavProps>) {
 export interface TwoColumnWorkspaceProps {
   documentTitle: string
   breadcrumbs: BreadcrumbItem[]
+  breadcrumbRight?: RemixNode
   header: RemixNode
   message?: string
   error?: string
@@ -552,20 +553,52 @@ export interface TwoColumnWorkspaceProps {
   children: RemixNode
 }
 
+const workspaceBreadcrumbRowStyle = css({
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'space-between',
+  flexWrap: 'wrap',
+  gap: '0.5rem 1rem',
+  marginBottom: '1rem',
+})
+
+const workspaceBreadcrumbInlineStyle = css({
+  marginBottom: 0,
+})
+
+const workspaceBreadcrumbRightStyle = css({
+  marginLeft: 'auto',
+  flexShrink: 0,
+})
+
 export function TwoColumnWorkspace(handle: Handle<TwoColumnWorkspaceProps>) {
   return () => {
-    let { documentTitle, breadcrumbs, header, message, error, notice, rail, children } = handle.props
+    let { documentTitle, breadcrumbs, breadcrumbRight, header, message, error, notice, rail, children } = handle.props
     return (
       <Document title={documentTitle}>
         <main mix={[pageShellStyle, workspaceShellStyle]}>
-          <nav aria-label="Breadcrumb" mix={[breadcrumbNavStyle]}>
-            {breadcrumbs.map((crumb, idx) => (
-              <span key={`${crumb.label}-${idx}`}>
-                {idx > 0 ? <span aria-hidden="true"> / </span> : null}
-                {crumb.href ? <a href={crumb.href}>{crumb.label}</a> : <span aria-current="page">{crumb.label}</span>}
-              </span>
-            ))}
-          </nav>
+          {breadcrumbRight ? (
+            <div mix={[workspaceBreadcrumbRowStyle]}>
+              <nav aria-label="Breadcrumb" mix={[breadcrumbNavStyle, workspaceBreadcrumbInlineStyle]}>
+                {breadcrumbs.map((crumb, idx) => (
+                  <span key={`${crumb.label}-${idx}`}>
+                    {idx > 0 ? <span aria-hidden="true"> / </span> : null}
+                    {crumb.href ? <a href={crumb.href}>{crumb.label}</a> : <span aria-current="page">{crumb.label}</span>}
+                  </span>
+                ))}
+              </nav>
+              <div mix={[workspaceBreadcrumbRightStyle]}>{breadcrumbRight}</div>
+            </div>
+          ) : (
+            <nav aria-label="Breadcrumb" mix={[breadcrumbNavStyle]}>
+              {breadcrumbs.map((crumb, idx) => (
+                <span key={`${crumb.label}-${idx}`}>
+                  {idx > 0 ? <span aria-hidden="true"> / </span> : null}
+                  {crumb.href ? <a href={crumb.href}>{crumb.label}</a> : <span aria-current="page">{crumb.label}</span>}
+                </span>
+              ))}
+            </nav>
+          )}
 
           {header}
 
