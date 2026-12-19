@@ -2007,6 +2007,34 @@ export interface ApiRpcs {
     args: { p_finding_line_id: string }
     result: string
   }
+  job_report_continuous_survey_upsert: {
+    args: {
+      p_job_id: string
+      p_ship_breakdown_survey_item_id: string
+      p_action?: string
+      p_credit_method?: string | null
+      p_examination_date?: string | null
+      p_ce_overhaul_date?: string | null
+      p_postpone_to?: string | null
+      p_postponement_reason?: string | null
+      p_linked_finding_line_id?: string | null
+      p_evidence_document_id?: string | null
+      p_remarks?: string | null
+      p_expected_row_version?: number | null
+    }
+    result: string
+  }
+  job_report_continuous_survey_bulk_stage: {
+    args: {
+      p_job_id: string
+      p_horizon_days?: number
+    }
+    result: number
+  }
+  job_report_continuous_survey_remove: {
+    args: { p_line_id: string }
+    result: void
+  }
   job_report_certificate_line_upsert: {
     args: {
       p_job_id: string

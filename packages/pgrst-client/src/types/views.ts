@@ -739,9 +739,13 @@ export interface ShipBreakdownSurveyItemRow {
   interval_months: number
   last_credited_date: string | null
   last_credited_job_id: string | null
+  last_credit_method: 'surveyor_open_up' | 'surveyor_external_running' | 'ce_confirmatory' | 'pms_audit' | 'checklist_auto' | null
   next_due_date: string | null
   postponed_to: string | null
   effective_due_date: string | null
+  ce_eligible: boolean
+  equipment_cms_eligible: boolean
+  postponement_count: number
   status: 'active' | 'retired'
   created_at: string
   updated_at: string

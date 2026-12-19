@@ -1077,3 +1077,73 @@ for each row execute function private.stamp();
 create trigger job_competence_bypass_audit_capture
 after insert or update or delete on survey.job_competence_bypass
 for each row execute function private.audit_capture();
+-- ADR-0042: Report-scoped staging table for Continuous Survey Items (CSM / CSH / Periodic).
+create table survey.job_continuous_survey_item (
+  id uuid not null default uuidv7(),
+  job_id uuid not null,
+  ship_breakdown_survey_item_id uuid not null,
+  action varchar(30) not null default 'credit',
+  credit_method varchar(30),
+  examination_date date,
+  ce_overhaul_date date,
+  postpone_to date,
+  postponement_reason text,
+  linked_finding_line_id uuid,
+  evidence_document_id uuid,
+  remarks text,
+  posted_report_id uuid,
+  created_at timestamptz not null default now(),
+  created_by uuid,
+  updated_at timestamptz not null default now(),
+  updated_by uuid,
+  row_version int not null default 1,
+  constraint job_continuous_survey_item_pk primary key (id),
+  constraint job_continuous_survey_item_job_item_uk unique (job_id, ship_breakdown_survey_item_id),
+  constraint job_continuous_survey_item_job_fk foreign key (job_id) references survey.job (id) on delete restrict,
+  constraint job_continuous_survey_item_sbsi_fk foreign key (ship_breakdown_survey_item_id) references fleet.ship_breakdown_survey_item (id) on delete restrict,
+  constraint job_continuous_survey_item_finding_fk foreign key (linked_finding_line_id) references survey.finding_line (id) on delete set null,
+  constraint job_continuous_survey_item_doc_fk foreign key (evidence_document_id) references core.document (id) on delete set null,
+  constraint job_continuous_survey_item_report_fk foreign key (posted_report_id) references survey.job_report (id) on delete set null,
+  constraint job_continuous_survey_item_action_ck check (
+    action in ('credit', 'postpone', 'defer_with_coc', 'not_examined')
+  ),
+  constraint job_continuous_survey_item_method_ck check (
+    credit_method is null
+    or credit_method in ('surveyor_open_up', 'surveyor_external_running', 'ce_confirmatory', 'pms_audit')
+  ),
+  constraint job_continuous_survey_item_credit_req_ck check (
+    action <> 'credit' or credit_method is not null
+  ),
+  constraint job_continuous_survey_item_ce_date_ck check (
+    credit_method <> 'ce_confirmatory' or ce_overhaul_date is not null
+  ),
+  constraint job_continuous_survey_item_postpone_req_ck check (
+    action <> 'postpone'
+    or (postpone_to is not null and postponement_reason is not null and btrim(postponement_reason) <> '')
+  )
+);
+
+create index job_continuous_survey_item_job_ix on survey.job_continuous_survey_item (job_id);
+create index job_continuous_survey_item_sbsi_ix on survey.job_continuous_survey_item (ship_breakdown_survey_item_id);
+create index job_continuous_survey_item_finding_ix on survey.job_continuous_survey_item (linked_finding_line_id);
+create index job_continuous_survey_item_doc_ix on survey.job_continuous_survey_item (evidence_document_id);
+create index job_continuous_survey_item_report_ix on survey.job_continuous_survey_item (posted_report_id);
+
+alter table survey.job_continuous_survey_item enable row level security;
+
+create policy job_continuous_survey_item_staff_read on survey.job_continuous_survey_item
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (private.can_read_job(job_id));
+
+grant select on survey.job_continuous_survey_item to
+  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
+
+create trigger job_continuous_survey_item_stamp
+  before insert or update on survey.job_continuous_survey_item
+  for each row execute function private.stamp();
+
+create trigger job_continuous_survey_item_audit_capture
+  after insert or update or delete on survey.job_continuous_survey_item
+  for each row execute function private.audit_capture();

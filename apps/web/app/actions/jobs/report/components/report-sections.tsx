@@ -1240,6 +1240,8 @@ export interface ChecklistsPanelProps {
   isPostApprovalEditable?: boolean
   selectedNodeFilter: string | null
   nodeFilterHref: (nodeId: string | null) => string
+  showNotApplicable?: boolean
+  toggleNotApplicableHref?: string
   heading?: string
   returnTo?: string
   previousParticulars?: PreviousChecklistParticular[]
@@ -1266,6 +1268,8 @@ export function ChecklistsPanel(handle: Handle<ChecklistsPanelProps>) {
       isPostApprovalEditable = false,
       selectedNodeFilter,
       nodeFilterHref,
+      showNotApplicable = false,
+      toggleNotApplicableHref,
       heading = 'Checklists & Breakdown Verification',
       returnTo,
       previousParticulars = [],
@@ -1283,9 +1287,13 @@ export function ChecklistsPanel(handle: Handle<ChecklistsPanelProps>) {
       ).entries(),
     )
 
-    let filteredChecklists = selectedNodeFilter
+    let nodeScopedChecklists = selectedNodeFilter
       ? content.checklistEntries.filter((e) => e.shipBreakdownNodeId === selectedNodeFilter)
       : content.checklistEntries
+    let notApplicableCount = nodeScopedChecklists.filter((e) => e.isApplicable === false).length
+    let filteredChecklists = showNotApplicable
+      ? nodeScopedChecklists
+      : nodeScopedChecklists.filter((e) => e.isApplicable !== false)
 
     let checklistHeadersByLine = new Map(
       (content.jobChecklists ?? []).map((jc) => [jc.surveyLineId, jc]),
@@ -1319,6 +1327,11 @@ export function ChecklistsPanel(handle: Handle<ChecklistsPanelProps>) {
           <div mix={[inlineFormStyle]}>
             <span mix={[countPillStyle]}>{totalExamined} / {totalApplicable} examined</span>
             {totalDeficient > 0 ? <span mix={[badgeToneStyles.danger]}>{totalDeficient} deficient</span> : null}
+            {notApplicableCount > 0 && toggleNotApplicableHref ? (
+              <a href={toggleNotApplicableHref} mix={[secondaryLinkButtonStyle]}>
+                {showNotApplicable ? `Hide N/A (${notApplicableCount})` : `Show N/A (${notApplicableCount})`}
+              </a>
+            ) : null}
           </div>
         </div>
 

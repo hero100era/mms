@@ -85,6 +85,7 @@ import {
   SurveyLineInitForm,
   SurveyLinesPanel,
 } from '../report/components/report-sections.tsx'
+import { ContinuousSurveyPanel } from '../report/components/continuous-survey-panel.tsx'
 
 export type { JobWorkspaceSection }
 
@@ -187,7 +188,12 @@ export interface JobDetailPageProps {
   activeSection?: JobWorkspaceSection
   selectedRevisionNo?: number | null
   selectedNodeFilter?: string | null
+  showNotApplicableChecklists?: boolean
   editFindingId?: string | null
+  editContinuousSurveyId?: string | null
+  csSchemeFilter?: string
+  csStatusFilter?: string
+  csSearchQuery?: string
   editSurveyLineId?: string | null
   extendSurveyLineId?: string | null
   editCertificateLineId?: string | null
@@ -286,7 +292,12 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
       activeSection = 'job_info',
       selectedRevisionNo = null,
       selectedNodeFilter = null,
+      showNotApplicableChecklists = false,
       editFindingId = null,
+      editContinuousSurveyId = null,
+      csSchemeFilter = 'all',
+      csStatusFilter = 'all',
+      csSearchQuery = '',
       editSurveyLineId = null,
       extendSurveyLineId = null,
       editCertificateLineId = null,
@@ -1811,62 +1822,30 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
 
         {/* ── 2. PREPARATION: CONTINUOUS SURVEY ITEMS ── */}
         {activeSection === 'continuous_survey' ? (
-          <section mix={[panelCardStyle]}>
-            <div mix={[sectionHeaderRowStyle]}>
-              <h2 mix={[sectionTitleStyle]}>Continuous Survey &amp; Breakdown Items (CSM / CSH)</h2>
-              <div mix={[actionGroupStyle]}>
-                <span mix={[countPillStyle]}>{continuousSurveyItems.length}</span>
-                {job.ship_id ? (
-                  <a href={routes.shipBreakdown.index.href({ id: job.ship_id })} mix={[secondaryLinkButtonStyle]}>
-                    Open Ship Breakdown &rarr;
-                  </a>
-                ) : null}
-              </div>
-            </div>
-            {continuousSurveyItems.length === 0 ? (
-              <div mix={[emptyStateStyle]}>
-                No active continuous survey or breakdown survey items registered for this vessel.
-              </div>
-            ) : (
-              <div mix={[tableRegionStyle]}>
-                <table mix={[dataTableStyle]}>
-                  <thead mix={[tableHeadStyle]}>
-                    <tr>
-                      <th mix={[tableThStyle]}>Breakdown Node</th>
-                      <th mix={[tableThStyle]}>Survey Item</th>
-                      <th mix={[tableThStyle]}>Scheme</th>
-                      <th mix={[tableThStyle]}>Interval</th>
-                      <th mix={[tableThStyle]}>Last Credited</th>
-                      <th mix={[tableThStyle]}>Next Due</th>
-                      <th mix={[tableThStyle]}>Effective Due</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {continuousSurveyItems.map((item) => (
-                      <tr key={item.id} mix={[tableTrStyle]}>
-                        <td mix={[tableTdBoldStyle]}>
-                          <span mix={[monoTextStyle]}>{item.node_code}</span> — {item.node_name}
-                        </td>
-                        <td mix={[tableTdStyle]}>
-                          {item.survey_catalog_code} — {item.survey_catalog_name}
-                        </td>
-                        <td mix={[tableTdStyle]}>
-                          <span mix={[badgeToneStyles.info]}>{item.scheme}</span>
-                        </td>
-                        <td mix={[tableTdStyle]}>{item.interval_months ? `${item.interval_months}m` : '—'}</td>
-                        <td mix={[tableTdStyle]}>{formatDateCell(item.last_credited_date)}</td>
-                        <td mix={[tableTdStyle]}>{formatDateCell(item.next_due_date)}</td>
-                        <td mix={[tableTdStyle]}>
-                          {formatDateCell(item.effective_due_date)}
-                          {item.postponed_to ? ` (Postponed: ${formatDateCell(item.postponed_to)})` : ''}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
+          <ContinuousSurveyPanel
+            csrf={csrf}
+            baseHref={baseHref}
+            shipId={job.ship_id}
+            reportId={reportDetail?.report.id ?? null}
+            isEditable={isReportEditable}
+            attendanceDate={
+              reportDetail?.report.lastAttendanceDate ??
+              attendanceRecords[attendanceRecords.length - 1]?.attended_to ??
+              null
+            }
+            shipHasEspNotation={Boolean(reportDetail?.job.shipHasEspNotation)}
+            shipHasPmsNotation={Boolean(reportDetail?.job.shipHasPmsNotation)}
+            registerItems={continuousSurveyItems}
+            stagedItems={reportContent?.continuousSurveyItems ?? []}
+            jobFindings={reportContent?.findings ?? []}
+            jobDocuments={versions
+              .filter((v) => v.scan_status === 'clean')
+              .map((v) => ({ id: v.document_id, title: v.file_name }))}
+            schemeFilter={csSchemeFilter}
+            statusFilter={csStatusFilter}
+            searchQuery={csSearchQuery}
+            editLineId={editContinuousSurveyId}
+          />
         ) : null}
 
         {/* ── 3. EXECUTION: CHECKLISTS ── */}
@@ -1878,8 +1857,16 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
             isEditable={isReportEditable}
             isPostApprovalEditable={reportDetail.report.status === 'onboard_approved' || reportDetail.report.status === 'approved'}
             selectedNodeFilter={selectedNodeFilter}
+            showNotApplicable={showNotApplicableChecklists}
+            toggleNotApplicableHref={
+              `${baseHref}?section=checklists` +
+              (selectedNodeFilter ? `&node=${selectedNodeFilter}` : '') +
+              (showNotApplicableChecklists ? '' : '&show_na=1')
+            }
             nodeFilterHref={(nodeId) =>
-              nodeId ? `${baseHref}?section=checklists&node=${nodeId}` : `${baseHref}?section=checklists`
+              `${baseHref}?section=checklists` +
+              (nodeId ? `&node=${nodeId}` : '') +
+              (showNotApplicableChecklists ? '&show_na=1' : '')
             }
             heading={stream.sectionLabels.checklists}
             returnTo={sectionHref('checklists')}

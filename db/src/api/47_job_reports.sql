@@ -480,6 +480,28 @@ begin
       'shipId', v_job.ship_id,
       'shipName', v_ship.name,
       'shipImoNumber', v_ship.imo_number,
+      'shipHasEspNotation', (
+        v_job.ship_id is not null and exists (
+          select 1
+            from fleet.ship_class_notation scn
+            join core.class_notation cn on cn.id = scn.notation_id
+           where scn.ship_id = v_job.ship_id
+             and scn.is_current is true
+             and scn.status = 'active'
+             and upper(cn.notation_code) = 'ESP'
+        )
+      ),
+      'shipHasPmsNotation', (
+        v_job.ship_id is not null and exists (
+          select 1
+            from fleet.ship_class_notation scn
+            join core.class_notation cn on cn.id = scn.notation_id
+           where scn.ship_id = v_job.ship_id
+             and scn.is_current is true
+             and scn.status = 'active'
+             and upper(cn.notation_code) = 'PMS'
+        )
+      ),
       'leadUserId', v_job.lead_user_id,
       'leadUserName', (select display_name from iam.app_user where id = v_job.lead_user_id),
       'reviewerUserId', v_job.reviewer_user_id,
@@ -4786,3 +4808,351 @@ grant execute on function api.checklist_section_condition_delete(integer) to
 revoke all on function api.job_checklist_post_approval_update(bigint, text, text, text, integer) from public;
 grant execute on function api.job_checklist_post_approval_update(bigint, text, text, text, integer) to
   int_surveyor, int_auditor, int_manager;
+-- =============================================================================
+-- ADR-0042: Continuous Survey Items (CSM / CSH / Periodic) Staging RPCs
+-- =============================================================================
+
+create function api.job_report_continuous_survey_upsert(
+  p_job_id uuid,
+  p_ship_breakdown_survey_item_id uuid,
+  p_action text default 'credit',
+  p_credit_method text default 'surveyor_open_up',
+  p_examination_date date default null,
+  p_ce_overhaul_date date default null,
+  p_postpone_to date default null,
+  p_postponement_reason text default null,
+  p_linked_finding_line_id uuid default null,
+  p_evidence_document_id uuid default null,
+  p_remarks text default null,
+  p_expected_row_version integer default null
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_job survey.job;
+  v_sbsi fleet.ship_breakdown_survey_item;
+  v_eq_cms_eligible boolean := false;
+  v_has_esp boolean := false;
+  v_has_pms boolean := false;
+  v_existing survey.job_continuous_survey_item;
+  v_id uuid;
+  v_action text := lower(btrim(coalesce(p_action, 'credit')));
+  v_method text := nullif(lower(btrim(coalesce(p_credit_method, ''))), '');
+  v_exam_date date;
+  v_base_due date;
+  v_max_postpone date;
+begin
+  perform private.assert_not_break_glass('survey.report.prepare');
+  perform private.assert_authority('survey.report.prepare');
+  perform private.assert_report_editable(p_job_id);
+
+  select * into v_job from survey.job where id = p_job_id;
+  if not found then
+    raise exception 'job_not_found' using errcode = 'P0002';
+  end if;
+  if v_job.ship_id is null then
+    raise exception 'continuous_survey_requires_ship: job has no associated vessel' using errcode = '22023';
+  end if;
+
+  select sbsi.*
+    into v_sbsi
+    from fleet.ship_breakdown_survey_item sbsi
+   where sbsi.id = p_ship_breakdown_survey_item_id
+     and sbsi.ship_id = v_job.ship_id
+     and sbsi.status = 'active';
+  if not found then
+    raise exception 'continuous_survey_item_not_found: active survey item does not belong to this vessel'
+      using errcode = 'P0002';
+  end if;
+
+  select coalesce(et.cms_eligible, false)
+    into v_eq_cms_eligible
+    from fleet.ship_breakdown_node sbn
+    left join core.equipment_type et on et.code = sbn.equipment_type
+   where sbn.id = v_sbsi.ship_breakdown_node_id;
+
+  if v_action not in ('credit', 'postpone', 'defer_with_coc', 'not_examined') then
+    raise exception 'invalid_continuous_survey_action: %', v_action using errcode = '22023';
+  end if;
+
+  -- IACS UR Z7 / Z10: Continuous Hull Survey (CHS) is not permitted for ESP vessels
+  select exists (
+    select 1
+      from fleet.ship_class_notation scn
+      join core.class_notation cn on cn.id = scn.notation_id
+     where scn.ship_id = v_job.ship_id
+       and scn.is_current is true
+       and scn.status = 'active'
+       and upper(cn.notation_code) = 'ESP'
+  ) into v_has_esp;
+
+  if v_sbsi.scheme = 'CHS' and v_has_esp and v_action in ('credit', 'postpone') then
+    raise exception 'chs_not_permitted_for_esp: Continuous Hull Survey (CHS) is not permitted on ESP vessels under IACS UR Z7 / Z10'
+      using errcode = '22023';
+  end if;
+
+  -- Default examination date from latest attendance or current_date
+  if p_examination_date is not null then
+    v_exam_date := p_examination_date;
+  else
+    select coalesce(max(a.attended_to)::date, current_date)
+      into v_exam_date
+      from survey.attendance_record a
+     where a.job_id = p_job_id;
+  end if;
+
+  if v_action = 'credit' then
+    if v_method is null then
+      v_method := 'surveyor_open_up';
+    end if;
+    if v_method not in ('surveyor_open_up', 'surveyor_external_running', 'ce_confirmatory', 'pms_audit') then
+      raise exception 'invalid_credit_method: %', v_method using errcode = '22023';
+    end if;
+
+    if v_method = 'ce_confirmatory' then
+      if not (v_sbsi.ce_eligible or (v_sbsi.scheme = 'CMS' and v_eq_cms_eligible)) then
+        raise exception 'ce_confirmatory_not_eligible: this item is not eligible for Chief Engineer confirmatory survey'
+          using errcode = '22023';
+      end if;
+      if p_ce_overhaul_date is null then
+        raise exception 'ce_overhaul_date_required: Chief Engineer overhaul date is required for confirmatory survey'
+          using errcode = '22023';
+      end if;
+      if p_ce_overhaul_date > v_exam_date then
+        raise exception 'ce_overhaul_date_after_examination: Chief Engineer overhaul date cannot be after the confirmatory examination date'
+          using errcode = '22023';
+      end if;
+      if (v_exam_date - p_ce_overhaul_date) > 90 then
+        raise exception 'ce_confirmatory_window_exceeded: confirmatory survey must occur within 90 days of the Chief Engineer overhaul'
+          using errcode = '22023';
+      end if;
+    end if;
+
+    if v_method = 'pms_audit' then
+      select exists (
+        select 1
+          from fleet.ship_class_notation scn
+          join core.class_notation cn on cn.id = scn.notation_id
+         where scn.ship_id = v_job.ship_id
+           and scn.is_current is true
+           and scn.status = 'active'
+           and upper(cn.notation_code) = 'PMS'
+      ) into v_has_pms;
+      if not v_has_pms then
+        raise exception 'pms_notation_required: PMS audit credit requires an active PMS class notation (IACS UR Z20)'
+          using errcode = '22023';
+      end if;
+    end if;
+  else
+    v_method := null;
+  end if;
+
+  if v_action = 'postpone' then
+    if p_postpone_to is null then
+      raise exception 'postpone_to_required: postponement target date is required' using errcode = '22023';
+    end if;
+    if nullif(btrim(coalesce(p_postponement_reason, '')), '') is null then
+      raise exception 'postponement_reason_required: a justification is required to postpone a continuous survey item'
+        using errcode = '22023';
+    end if;
+    if v_sbsi.postponement_count >= 1 then
+      raise exception 'postponement_limit_exceeded: this item has already been postponed once since its last credit; examine or defer with a Condition of Class'
+        using errcode = '22023';
+    end if;
+    v_base_due := coalesce(v_sbsi.next_due_date, v_exam_date);
+    v_max_postpone := (v_base_due + interval '3 months')::date;
+    if p_postpone_to <= coalesce(v_sbsi.postponed_to, v_base_due) then
+      raise exception 'postpone_to_must_extend_due: postponement date must be later than the current due date'
+        using errcode = '22023';
+    end if;
+    if p_postpone_to > v_max_postpone then
+      raise exception 'postponement_exceeds_3_months: continuous survey items may be postponed by at most 3 months (max %)', v_max_postpone
+        using errcode = '22023';
+    end if;
+  end if;
+
+  if p_linked_finding_line_id is not null and not exists (
+    select 1 from survey.finding_line fl
+     where fl.id = p_linked_finding_line_id
+       and fl.job_id = p_job_id
+  ) then
+    raise exception 'finding_line_not_in_job: linked finding does not belong to this job' using errcode = '22023';
+  end if;
+
+  select * into v_existing
+    from survey.job_continuous_survey_item
+   where job_id = p_job_id
+     and ship_breakdown_survey_item_id = p_ship_breakdown_survey_item_id;
+
+  if found then
+    if v_existing.posted_report_id is not null then
+      raise exception 'continuous_survey_item_already_posted: posted item cannot be modified'
+        using errcode = '22023';
+    end if;
+    if p_expected_row_version is not null and v_existing.row_version <> p_expected_row_version then
+      raise exception 'stale_row_version' using errcode = '40001';
+    end if;
+
+    update survey.job_continuous_survey_item
+       set action = v_action,
+           credit_method = v_method,
+           examination_date = case when v_action = 'credit' then v_exam_date else null end,
+           ce_overhaul_date = case when v_action = 'credit' and v_method = 'ce_confirmatory' then p_ce_overhaul_date else null end,
+           postpone_to = case when v_action = 'postpone' then p_postpone_to else null end,
+           postponement_reason = case when v_action = 'postpone' then nullif(btrim(p_postponement_reason), '') else null end,
+           linked_finding_line_id = p_linked_finding_line_id,
+           evidence_document_id = p_evidence_document_id,
+           remarks = nullif(btrim(coalesce(p_remarks, '')), ''),
+           updated_by = private.uid()
+     where id = v_existing.id
+    returning id into v_id;
+  else
+    insert into survey.job_continuous_survey_item (
+      job_id,
+      ship_breakdown_survey_item_id,
+      action,
+      credit_method,
+      examination_date,
+      ce_overhaul_date,
+      postpone_to,
+      postponement_reason,
+      linked_finding_line_id,
+      evidence_document_id,
+      remarks,
+      created_by,
+      updated_by
+    ) values (
+      p_job_id,
+      p_ship_breakdown_survey_item_id,
+      v_action,
+      v_method,
+      case when v_action = 'credit' then v_exam_date else null end,
+      case when v_action = 'credit' and v_method = 'ce_confirmatory' then p_ce_overhaul_date else null end,
+      case when v_action = 'postpone' then p_postpone_to else null end,
+      case when v_action = 'postpone' then nullif(btrim(p_postponement_reason), '') else null end,
+      p_linked_finding_line_id,
+      p_evidence_document_id,
+      nullif(btrim(coalesce(p_remarks, '')), ''),
+      private.uid(),
+      private.uid()
+    ) returning id into v_id;
+  end if;
+
+  return v_id;
+end;
+$$;
+
+create function api.job_report_continuous_survey_bulk_stage(
+  p_job_id uuid,
+  p_horizon_days integer default 90
+)
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_job survey.job;
+  v_exam_date date;
+  v_has_esp boolean := false;
+  v_horizon integer := greatest(0, least(coalesce(p_horizon_days, 90), 365));
+  v_inserted integer := 0;
+begin
+  perform private.assert_not_break_glass('survey.report.prepare');
+  perform private.assert_authority('survey.report.prepare');
+  perform private.assert_report_editable(p_job_id);
+
+  select * into v_job from survey.job where id = p_job_id;
+  if not found or v_job.ship_id is null then
+    raise exception 'job_not_found' using errcode = 'P0002';
+  end if;
+
+  select coalesce(max(a.attended_to)::date, current_date)
+    into v_exam_date
+    from survey.attendance_record a
+   where a.job_id = p_job_id;
+
+  select exists (
+    select 1
+      from fleet.ship_class_notation scn
+      join core.class_notation cn on cn.id = scn.notation_id
+     where scn.ship_id = v_job.ship_id
+       and scn.is_current is true
+       and scn.status = 'active'
+       and upper(cn.notation_code) = 'ESP'
+  ) into v_has_esp;
+
+  insert into survey.job_continuous_survey_item (
+    job_id,
+    ship_breakdown_survey_item_id,
+    action,
+    credit_method,
+    examination_date,
+    created_by,
+    updated_by
+  )
+  select
+    p_job_id,
+    sbsi.id,
+    'credit',
+    'surveyor_open_up',
+    v_exam_date,
+    private.uid(),
+    private.uid()
+    from fleet.ship_breakdown_survey_item sbsi
+   where sbsi.ship_id = v_job.ship_id
+     and sbsi.status = 'active'
+     and not (v_has_esp and sbsi.scheme = 'CHS')
+     and coalesce(sbsi.postponed_to, sbsi.next_due_date) is not null
+     and coalesce(sbsi.postponed_to, sbsi.next_due_date) <= (v_exam_date + v_horizon)
+     and not exists (
+       select 1 from survey.job_continuous_survey_item jcsi
+        where jcsi.job_id = p_job_id
+          and jcsi.ship_breakdown_survey_item_id = sbsi.id
+     );
+
+  get diagnostics v_inserted = row_count;
+  return v_inserted;
+end;
+$$;
+
+create function api.job_report_continuous_survey_remove(p_line_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_row survey.job_continuous_survey_item;
+begin
+  perform private.assert_not_break_glass('survey.report.prepare');
+  perform private.assert_authority('survey.report.prepare');
+
+  select * into v_row from survey.job_continuous_survey_item where id = p_line_id;
+  if not found then
+    raise exception 'continuous_survey_line_not_found' using errcode = 'P0002';
+  end if;
+  perform private.assert_report_editable(v_row.job_id);
+  if v_row.posted_report_id is not null then
+    raise exception 'continuous_survey_item_already_posted: posted item cannot be removed'
+      using errcode = '22023';
+  end if;
+
+  delete from survey.job_continuous_survey_item where id = p_line_id;
+end;
+$$;
+
+revoke all on function api.job_report_continuous_survey_upsert(uuid, uuid, text, text, date, date, date, text, uuid, uuid, text, integer) from public;
+grant execute on function api.job_report_continuous_survey_upsert(uuid, uuid, text, text, date, date, date, text, uuid, uuid, text, integer) to
+  int_surveyor, int_auditor, int_coordinator, int_manager;
+
+revoke all on function api.job_report_continuous_survey_bulk_stage(uuid, integer) from public;
+grant execute on function api.job_report_continuous_survey_bulk_stage(uuid, integer) to
+  int_surveyor, int_auditor, int_coordinator, int_manager;
+
+revoke all on function api.job_report_continuous_survey_remove(uuid) from public;
+grant execute on function api.job_report_continuous_survey_remove(uuid) to
+  int_surveyor, int_auditor, int_coordinator, int_manager;

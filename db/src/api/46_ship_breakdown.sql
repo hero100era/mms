@@ -201,16 +201,21 @@ select
   si.interval_months,
   si.last_credited_date,
   si.last_credited_job_id,
+  si.last_credit_method,
   si.next_due_date,
   si.postponed_to,
   coalesce(si.postponed_to, si.next_due_date) as effective_due_date,
+  si.ce_eligible,
+  coalesce(et.cms_eligible, false) as equipment_cms_eligible,
+  si.postponement_count,
   si.status,
   si.created_at,
   si.updated_at,
   si.row_version
 from fleet.ship_breakdown_survey_item si
 join fleet.ship_breakdown_node sbn on sbn.id = si.ship_breakdown_node_id
-join core.survey_audit_catalog sac on sac.id = si.survey_catalog_id;
+join core.survey_audit_catalog sac on sac.id = si.survey_catalog_id
+left join core.equipment_type et on et.code = sbn.equipment_type;
 
 create view api.ship_breakdown_conditions
 with (security_invoker = true)

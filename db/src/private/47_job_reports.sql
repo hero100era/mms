@@ -1007,6 +1007,48 @@ begin
       ) order by a.attended_from)
       from survey.attendance_record a
       where a.job_id = p_job_id
+    ), '[]'::jsonb),
+    'continuousSurveyItems', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', jcsi.id,
+        'shipBreakdownSurveyItemId', jcsi.ship_breakdown_survey_item_id,
+        'shipBreakdownNodeId', sbsi.ship_breakdown_node_id,
+        'nodeCode', sbn.code,
+        'nodeName', sbn.name,
+        'surveyCatalogId', sbsi.survey_catalog_id,
+        'surveyCatalogCode', sac.code,
+        'surveyCatalogName', sac.name,
+        'scheme', sbsi.scheme,
+        'intervalMonths', sbsi.interval_months,
+        'ceEligible', (sbsi.ce_eligible or (sbsi.scheme = 'CMS' and coalesce(et.cms_eligible, false))),
+        'lastCreditedDate', sbsi.last_credited_date,
+        'nextDueDate', sbsi.next_due_date,
+        'effectiveDueDate', coalesce(sbsi.postponed_to, sbsi.next_due_date),
+        'postponementCount', sbsi.postponement_count,
+        'action', jcsi.action,
+        'creditMethod', jcsi.credit_method,
+        'examinationDate', jcsi.examination_date,
+        'ceOverhaulDate', jcsi.ce_overhaul_date,
+        'postponeTo', jcsi.postpone_to,
+        'postponementReason', jcsi.postponement_reason,
+        'linkedFindingLineId', jcsi.linked_finding_line_id,
+        'linkedFindingSubject', fl.subject,
+        'evidenceDocumentId', jcsi.evidence_document_id,
+        'evidenceDocumentTitle', doc.title,
+        'remarks', jcsi.remarks,
+        'postedReportId', jcsi.posted_report_id,
+        'updatedByName', upd.display_name,
+        'rowVersion', jcsi.row_version
+      ) order by sbn.code, sac.code, jcsi.id)
+      from survey.job_continuous_survey_item jcsi
+      join fleet.ship_breakdown_survey_item sbsi on sbsi.id = jcsi.ship_breakdown_survey_item_id
+      join fleet.ship_breakdown_node sbn on sbn.id = sbsi.ship_breakdown_node_id
+      join core.survey_audit_catalog sac on sac.id = sbsi.survey_catalog_id
+      left join core.equipment_type et on et.code = sbn.equipment_type
+      left join survey.finding_line fl on fl.id = jcsi.linked_finding_line_id
+      left join core.document doc on doc.id = jcsi.evidence_document_id
+      left join iam.app_user upd on upd.id = jcsi.updated_by
+      where jcsi.job_id = p_job_id
     ), '[]'::jsonb)
   );
 end;
@@ -1560,6 +1602,34 @@ begin
       'code', 'renewal_extension_requires_annual_scope_survey',
       'count', v_cnt,
       'message', format('%s Class renewal extension(s) (EX) exceed 3 months or lack a completed Annual-scope survey (CL-EXT-A / CL-A) required under IACS PR1C.', v_cnt)
+    ));
+  end if;
+
+  -- 7n. ADR-0042: Staged continuous survey item completeness checks
+  select count(*)::int into v_cnt
+    from survey.job_continuous_survey_item jcsi
+   where jcsi.job_id = v_job.id
+     and jcsi.action = 'defer_with_coc'
+     and jcsi.linked_finding_line_id is null;
+  if v_cnt > 0 then
+    v_issues := v_issues || jsonb_build_array(jsonb_build_object(
+      'code', 'continuous_survey_coc_required',
+      'count', v_cnt,
+      'message', format('%s deferred continuous survey item(s) require a linked Condition of Class / Finding.', v_cnt)
+    ));
+  end if;
+
+  select count(*)::int into v_cnt
+    from survey.job_continuous_survey_item jcsi
+   where jcsi.job_id = v_job.id
+     and jcsi.action = 'credit'
+     and jcsi.credit_method = 'ce_confirmatory'
+     and jcsi.evidence_document_id is null;
+  if v_cnt > 0 then
+    v_issues := v_issues || jsonb_build_array(jsonb_build_object(
+      'code', 'continuous_survey_ce_evidence_required',
+      'count', v_cnt,
+      'message', format('%s Chief Engineer confirmatory credit item(s) require an attached CE overhaul report document.', v_cnt)
     ));
   end if;
 
@@ -2533,7 +2603,7 @@ begin
   end loop;
 
   -- 4. Breakdown credits (R3: moved from approve to release, idempotent per job)
-  v_credited_breakdown := private.credit_ship_breakdown_items_for_job(v_job.id);
+  v_credited_breakdown := private.credit_ship_breakdown_items_for_job(v_job.id, p_job_report_id);
 
   -- 5. Supersede any previous released revision for this job
   select id into v_prev_report_id

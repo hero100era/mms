@@ -700,6 +700,93 @@ export default createController(routes.jobReports, {
       }
     },
 
+    async continuousSurveyUpsert(context) {
+      requireRole(context, REPORT_WRITE_ROLES)
+      let reportId = parseUuidOrNull(context.params.reportId)
+      if (!reportId) throw notFoundResponse(context)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+      let returnTo = safeReturnTo(optionalText(form, 'return_to'), routes.jobReports.detail.href({ reportId }))
+
+      try {
+        let jobId = await loadJobIdForReport(client, reportId)
+        if (!jobId) return notFoundResponse(context, 'Report not found')
+        let sbsiId = parseUuidOrNull(optionalText(form, 'ship_breakdown_survey_item_id'))
+        if (!sbsiId) {
+          throw new ValidationError({ ship_breakdown_survey_item_id: 'Continuous survey item is required' })
+        }
+        await client.rpc('job_report_continuous_survey_upsert', {
+          p_job_id: jobId,
+          p_ship_breakdown_survey_item_id: sbsiId,
+          p_action: optionalText(form, 'action') ?? 'credit',
+          p_credit_method: optionalText(form, 'credit_method'),
+          p_examination_date: optionalText(form, 'examination_date'),
+          p_ce_overhaul_date: optionalText(form, 'ce_overhaul_date'),
+          p_postpone_to: optionalText(form, 'postpone_to'),
+          p_postponement_reason: optionalText(form, 'postponement_reason'),
+          p_linked_finding_line_id: parseUuidOrNull(optionalText(form, 'linked_finding_line_id')),
+          p_evidence_document_id: parseUuidOrNull(optionalText(form, 'evidence_document_id')),
+          p_remarks: optionalText(form, 'remarks'),
+          p_expected_row_version: parseOptionalInt(optionalText(form, 'expected_row_version')),
+        })
+        return redirect(appendQueryParam(returnTo, 'message', 'Continuous survey item saved to job scope.'))
+      } catch (error: unknown) {
+        if (!isJsonOrProblemRequest(context.request)) {
+          return redirect(appendQueryParam(returnTo, 'error', safeActionError(error, 'Failed to save continuous survey item')))
+        }
+        return reportErrorResponse(context, error, 'Failed to save continuous survey item')
+      }
+    },
+
+    async continuousSurveyBulkStage(context) {
+      requireRole(context, REPORT_WRITE_ROLES)
+      let reportId = parseUuidOrNull(context.params.reportId)
+      if (!reportId) throw notFoundResponse(context)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+      let returnTo = safeReturnTo(optionalText(form, 'return_to'), routes.jobReports.detail.href({ reportId }))
+
+      try {
+        let jobId = await loadJobIdForReport(client, reportId)
+        if (!jobId) return notFoundResponse(context, 'Report not found')
+        let horizonDays = parseOptionalInt(optionalText(form, 'horizon_days')) ?? 90
+        let count = await client.rpc('job_report_continuous_survey_bulk_stage', {
+          p_job_id: jobId,
+          p_horizon_days: horizonDays,
+        })
+        let msg = count > 0
+          ? `Added ${count} overdue / due-soon continuous survey item(s) to this job.`
+          : 'No additional overdue or due-soon continuous survey items to add.'
+        return redirect(appendQueryParam(returnTo, 'message', msg))
+      } catch (error: unknown) {
+        if (!isJsonOrProblemRequest(context.request)) {
+          return redirect(appendQueryParam(returnTo, 'error', safeActionError(error, 'Failed to stage due continuous survey items')))
+        }
+        return reportErrorResponse(context, error, 'Failed to stage due continuous survey items')
+      }
+    },
+
+    async continuousSurveyRemove(context) {
+      requireRole(context, REPORT_WRITE_ROLES)
+      let reportId = parseUuidOrNull(context.params.reportId)
+      if (!reportId) throw notFoundResponse(context)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+      let returnTo = safeReturnTo(optionalText(form, 'return_to'), routes.jobReports.detail.href({ reportId }))
+
+      try {
+        let lineId = parseUuidOrNull(optionalText(form, 'line_id'))
+        if (!lineId) throw new ValidationError({ line_id: 'line_id is required' })
+        await client.rpc('job_report_continuous_survey_remove', { p_line_id: lineId })
+        return redirect(appendQueryParam(returnTo, 'message', 'Continuous survey item removed from job scope.'))
+      } catch (error: unknown) {
+        if (!isJsonOrProblemRequest(context.request)) {
+          return redirect(appendQueryParam(returnTo, 'error', safeActionError(error, 'Failed to remove continuous survey item')))
+        }
+        return reportErrorResponse(context, error, 'Failed to remove continuous survey item')
+      }
+    },
+
     async certificateUpsert(context) {
       requireRole(context, REPORT_WRITE_ROLES)
       let reportId = parseUuidOrNull(context.params.reportId)

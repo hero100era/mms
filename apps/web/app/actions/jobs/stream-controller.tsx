@@ -78,7 +78,12 @@ export async function renderUnifiedJobDetail(
   let activeSection: JobWorkspaceSection = resolveWorkspaceSection(url.searchParams.get('section'))
   let selectedRevisionNo = parseOptionalInt(url.searchParams.get('rev'))
   let selectedNodeFilter = parseUuidOrNull(url.searchParams.get('node'))
+  let showNotApplicableChecklists = url.searchParams.get('show_na') === '1'
   let editFindingId = parseUuidOrNull(url.searchParams.get('edit_finding'))
+  let editContinuousSurveyId = parseUuidOrNull(url.searchParams.get('edit_cs'))
+  let csSchemeFilter = url.searchParams.get('cs_scheme') ?? 'all'
+  let csStatusFilter = url.searchParams.get('cs_status') ?? 'all'
+  let csSearchQuery = url.searchParams.get('cs_q') ?? ''
   let editSurveyLineId = parseUuidOrNull(url.searchParams.get('edit_survey'))
   let extendSurveyLineId = parseUuidOrNull(url.searchParams.get('extend_survey'))
   let editCertificateLineId = parseUuidOrNull(url.searchParams.get('edit_cert'))
@@ -215,7 +220,12 @@ export async function renderUnifiedJobDetail(
       activeSection={activeSection}
       selectedRevisionNo={selectedRevisionNo}
       selectedNodeFilter={selectedNodeFilter}
+      showNotApplicableChecklists={showNotApplicableChecklists}
       editFindingId={editFindingId}
+      editContinuousSurveyId={editContinuousSurveyId}
+      csSchemeFilter={csSchemeFilter}
+      csStatusFilter={csStatusFilter}
+      csSearchQuery={csSearchQuery}
       editSurveyLineId={editSurveyLineId}
       extendSurveyLineId={extendSurveyLineId}
       editCertificateLineId={editCertificateLineId}

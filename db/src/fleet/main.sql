@@ -215,7 +215,8 @@ create table fleet.ship_breakdown_event (
     event_type in (
       'instantiated', 'cloned', 'node_added', 'node_updated', 'node_moved',
       'particulars_updated', 'node_removed', 'node_replaced',
-      'template_upgraded', 'condition_recorded'
+      'template_upgraded', 'condition_recorded',
+      'survey_item_credited', 'survey_item_postponed'
     )
   )
 );
@@ -235,6 +236,9 @@ create table fleet.ship_breakdown_survey_item (
   last_credited_job_id uuid,
   next_due_date date,
   postponed_to date,
+  ce_eligible boolean not null default false,
+  postponement_count integer not null default 0,
+  last_credit_method varchar(30),
   status varchar(20) not null default 'active',
   created_at timestamptz not null default now(),
   created_by uuid,
@@ -244,6 +248,13 @@ create table fleet.ship_breakdown_survey_item (
   constraint uq_ship_breakdown_survey_item unique (ship_breakdown_node_id, survey_catalog_id, scheme),
   constraint chk_sbsi_scheme check (scheme in ('CMS', 'CHS', 'PERIODIC')),
   constraint chk_sbsi_interval check (interval_months between 1 and 120),
+  constraint chk_sbsi_postponement_count check (postponement_count >= 0),
+  constraint chk_sbsi_last_credit_method check (
+    last_credit_method is null
+    or last_credit_method in (
+      'surveyor_open_up', 'surveyor_external_running', 'ce_confirmatory', 'pms_audit', 'checklist_auto'
+    )
+  ),
   constraint chk_sbsi_status check (status in ('active', 'retired'))
 );
 create index ship_breakdown_survey_item_ship_ix on fleet.ship_breakdown_survey_item (ship_id, status, next_due_date);

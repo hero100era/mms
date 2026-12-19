@@ -49,6 +49,8 @@ export interface JobReportJobSummary {
   shipId: string | null
   shipName: string | null
   shipImoNumber: string | null
+  shipHasEspNotation?: boolean
+  shipHasPmsNotation?: boolean
   leadUserId: string | null
   leadUserName: string | null
   reviewerUserId: string | null
@@ -207,6 +209,38 @@ export interface JobReportAttendance {
   locationDetail: string | null
 }
 
+export interface JobReportContinuousSurveyItem {
+  id: string
+  shipBreakdownSurveyItemId: string
+  shipBreakdownNodeId: string
+  nodeCode: string
+  nodeName: string
+  surveyCatalogId: number
+  surveyCatalogCode: string
+  surveyCatalogName: string
+  scheme: 'CMS' | 'CHS' | 'PERIODIC'
+  intervalMonths: number
+  ceEligible: boolean
+  lastCreditedDate: string | null
+  nextDueDate: string | null
+  effectiveDueDate: string | null
+  postponementCount: number
+  action: 'credit' | 'postpone' | 'defer_with_coc' | 'not_examined'
+  creditMethod: 'surveyor_open_up' | 'surveyor_external_running' | 'ce_confirmatory' | 'pms_audit' | null
+  examinationDate: string | null
+  ceOverhaulDate: string | null
+  postponeTo: string | null
+  postponementReason: string | null
+  linkedFindingLineId: string | null
+  linkedFindingSubject: string | null
+  evidenceDocumentId: string | null
+  evidenceDocumentTitle: string | null
+  remarks: string | null
+  postedReportId: string | null
+  updatedByName: string | null
+  rowVersion: number
+}
+
 export interface JobReportContent {
   surveyLines: JobReportSurveyLine[]
   jobChecklists?: JobChecklistHeader[]
@@ -215,6 +249,7 @@ export interface JobReportContent {
   publicFindings: JobReportFindingLine[]
   certificateLines: JobReportCertificateLine[]
   attendance: JobReportAttendance[]
+  continuousSurveyItems?: JobReportContinuousSurveyItem[]
 }
 
 export interface JobReportCompletenessIssue {

@@ -710,8 +710,11 @@ grant execute on function private.ship_breakdown_path(uuid) to
   int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 revoke execute on function private.ship_breakdown_path(uuid) from public;
 
--- Phase 4: Credit CMS/CHS/periodic ship breakdown survey items when a job is approved.
-create function private.credit_ship_breakdown_items_for_job(p_job_id uuid)
+-- Phase 4 & ADR-0042: Commit staged continuous survey decisions and fallback checklist credits on report release.
+create function private.credit_ship_breakdown_items_for_job(
+  p_job_id uuid,
+  p_job_report_id uuid default null
+)
 returns integer
 language plpgsql
 security definer
@@ -721,6 +724,8 @@ declare
   v_credit_date date;
   v_count integer := 0;
   v_rec record;
+  v_new_credit_date date;
+  v_new_next_due date;
 begin
   -- Prefer latest attendance date on the job, falling back to current_date
   select coalesce(max(a.attended_to)::date, current_date)
@@ -728,7 +733,125 @@ begin
     from survey.attendance_record a
    where a.job_id = p_job_id;
 
-  -- ADR-0040: Credit active items whose node has a local (non-carried) checklist entry with credits_breakdown_item = true
+  -- Step 1 (ADR-0042): Apply explicit staged continuous survey item decisions for this job
+  for v_rec in
+    select
+      jcsi.id as line_id,
+      jcsi.action,
+      jcsi.credit_method,
+      jcsi.examination_date,
+      jcsi.ce_overhaul_date,
+      jcsi.postpone_to,
+      jcsi.postponement_reason,
+      jcsi.linked_finding_line_id,
+      jcsi.remarks,
+      sbsi.id as sbsi_id,
+      sbsi.ship_id,
+      sbsi.ship_breakdown_node_id,
+      sbsi.scheme,
+      sbsi.interval_months,
+      sbsi.last_credited_date,
+      sbsi.next_due_date,
+      sbsi.postponed_to,
+      sbsi.postponement_count,
+      sbn.ship_breakdown_id,
+      sbn.code as node_code,
+      sbn.name as node_name
+      from survey.job_continuous_survey_item jcsi
+      join fleet.ship_breakdown_survey_item sbsi
+        on sbsi.id = jcsi.ship_breakdown_survey_item_id
+       and sbsi.status = 'active'
+      join fleet.ship_breakdown_node sbn
+        on sbn.id = sbsi.ship_breakdown_node_id
+     where jcsi.job_id = p_job_id
+       and jcsi.posted_report_id is null
+     order by jcsi.created_at, jcsi.id
+  loop
+    if v_rec.action = 'credit' then
+      -- Per Class CMS rules, CE confirmatory credits anchor to the Chief Engineer overhaul date
+      v_new_credit_date := case
+        when v_rec.credit_method = 'ce_confirmatory'
+          then coalesce(v_rec.ce_overhaul_date, v_rec.examination_date, v_credit_date)
+        else coalesce(v_rec.examination_date, v_credit_date)
+      end;
+      v_new_credit_date := greatest(coalesce(v_rec.last_credited_date, v_new_credit_date), v_new_credit_date);
+      v_new_next_due := case
+        when v_rec.interval_months is not null
+          then (v_new_credit_date + make_interval(months => v_rec.interval_months))::date
+        else v_rec.next_due_date
+      end;
+
+      update fleet.ship_breakdown_survey_item
+         set last_credited_date = v_new_credit_date,
+             last_credited_job_id = p_job_id,
+             last_credit_method = v_rec.credit_method,
+             next_due_date = v_new_next_due,
+             postponed_to = null,
+             postponement_count = 0
+       where id = v_rec.sbsi_id;
+
+      insert into fleet.ship_breakdown_event (
+        ship_id, ship_breakdown_id, ship_breakdown_node_id, event_type,
+        public_summary, internal_note, job_id, old_values, new_values, recorded_by
+      ) values (
+        v_rec.ship_id, v_rec.ship_breakdown_id, v_rec.ship_breakdown_node_id, 'survey_item_credited',
+        format('%s item credited (%s) on %s; next due %s', v_rec.scheme, v_rec.credit_method, v_new_credit_date, coalesce(v_new_next_due::text, 'N/A')),
+        v_rec.remarks,
+        p_job_id,
+        jsonb_build_object(
+          'last_credited_date', v_rec.last_credited_date,
+          'next_due_date', v_rec.next_due_date,
+          'postponed_to', v_rec.postponed_to
+        ),
+        jsonb_build_object(
+          'last_credited_date', v_new_credit_date,
+          'next_due_date', v_new_next_due,
+          'credit_method', v_rec.credit_method,
+          'ce_overhaul_date', v_rec.ce_overhaul_date
+        ),
+        private.uid()
+      );
+
+      v_count := v_count + 1;
+
+    elsif v_rec.action = 'postpone' then
+      update fleet.ship_breakdown_survey_item
+         set postponed_to = v_rec.postpone_to,
+             postponement_count = postponement_count + 1
+       where id = v_rec.sbsi_id;
+
+      insert into fleet.ship_breakdown_event (
+        ship_id, ship_breakdown_id, ship_breakdown_node_id, event_type,
+        public_summary, internal_note, job_id, old_values, new_values, recorded_by
+      ) values (
+        v_rec.ship_id, v_rec.ship_breakdown_id, v_rec.ship_breakdown_node_id, 'survey_item_postponed',
+        format('%s item postponed to %s (%s)', v_rec.scheme, v_rec.postpone_to, v_rec.postponement_reason),
+        v_rec.remarks,
+        p_job_id,
+        jsonb_build_object(
+          'postponed_to', v_rec.postponed_to,
+          'postponement_count', v_rec.postponement_count
+        ),
+        jsonb_build_object(
+          'postponed_to', v_rec.postpone_to,
+          'postponement_count', v_rec.postponement_count + 1,
+          'postponement_reason', v_rec.postponement_reason
+        ),
+        private.uid()
+      );
+
+      v_count := v_count + 1;
+    end if;
+
+    if p_job_report_id is not null then
+      update survey.job_continuous_survey_item
+         set posted_report_id = p_job_report_id,
+             updated_by = private.uid()
+       where id = v_rec.line_id;
+    end if;
+  end loop;
+
+  -- Step 2 (ADR-0040 fallback): Credit active unstaged items whose node has a local checklist entry with credits_breakdown_item = true
   for v_rec in
     select
       sbsi.id,
@@ -747,17 +870,24 @@ begin
        and ce.ship_breakdown_node_id is not null
        and ce.carried_from_job_id is null
        and (sl.survey_catalog_id is null or sl.survey_catalog_id = sbsi.survey_catalog_id)
+       and not exists (
+         select 1 from survey.job_continuous_survey_item jcsi
+          where jcsi.job_id = p_job_id
+            and jcsi.ship_breakdown_survey_item_id = sbsi.id
+       )
      group by sbsi.id, sbsi.interval_months
   loop
     update fleet.ship_breakdown_survey_item
        set last_credited_date = greatest(coalesce(last_credited_date, v_rec.item_credit_date), v_rec.item_credit_date),
            last_credited_job_id = p_job_id,
+           last_credit_method = 'checklist_auto',
            next_due_date = case
              when v_rec.interval_months is not null
                then (greatest(coalesce(last_credited_date, v_rec.item_credit_date), v_rec.item_credit_date) + make_interval(months => v_rec.interval_months))::date
              else next_due_date
            end,
-           postponed_to = null
+           postponed_to = null,
+           postponement_count = 0
      where id = v_rec.id
        and last_credited_job_id is distinct from p_job_id
        and (last_credited_date is null or v_rec.item_credit_date >= last_credited_date);
@@ -769,7 +899,7 @@ begin
   return v_count;
 end;
 $$;
-revoke all on function private.credit_ship_breakdown_items_for_job(uuid) from public;
+revoke all on function private.credit_ship_breakdown_items_for_job(uuid, uuid) from public;
 
 -- Phase 5: Non-blocking ESP advisories for ballast spaces with poor/uncoated coating or substantial corrosion.
 create function private.ship_esp_advisories(p_ship_id uuid)
