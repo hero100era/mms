@@ -198,6 +198,14 @@ export interface JobReportCertificateLine {
   lineStatus?: 'active' | 'superseded' | 'withdrawn'
   supersedesLineId?: string | null
   supersededReason?: string | null
+  certificateTemplateCode?: string | null
+  formData?: Record<string, unknown> | null
+  utn?: string | null
+  placeOfIssue?: string | null
+  pdfSha256?: string | null
+  signedAt?: string | null
+  signerSubject?: string | null
+  signatureLevel?: string | null
 }
 
 export interface JobReportAttendance {

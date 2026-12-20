@@ -2405,7 +2405,10 @@ create function api.job_report_certificate_line_upsert(
   p_endorsement_kind text default null,
   p_anniversary_index smallint default null,
   p_survey_audit_id uuid default null,
-  p_expected_row_version integer default null
+  p_expected_row_version integer default null,
+  p_certificate_template_code text default null,
+  p_form_data jsonb default null,
+  p_place_of_issue text default null
 )
 returns uuid
 language plpgsql
@@ -2503,17 +2506,19 @@ begin
       raise exception 'cert_code_required' using errcode = '22023';
     end if;
     insert into survey.certificate_line (
-      job_id, ref_certificate_id, action_code, cert_code, validity_type,
+      job_id, ref_certificate_id, action_code, certificate_template_code, cert_code, validity_type,
       category, internal_category, issued_by_user_id, issued_onboard_at,
       description, expiry_date, extended_date,
       endorsement_kind, anniversary_index, survey_audit_id,
+      form_data, place_of_issue,
       created_by, updated_by
     ) values (
-      p_job_id, p_ref_certificate_id, v_action, p_cert_code,
+      p_job_id, p_ref_certificate_id, v_action, nullif(btrim(p_certificate_template_code), ''), p_cert_code,
       coalesce(p_validity_type, 'F'), coalesce(p_category, 'IC'), coalesce(p_internal_category, 'CL'),
       private.uid(), p_issued_onboard_at, left(p_description, 120),
       p_expiry_date, p_extended_date,
       v_endorsement_kind, v_anniv_idx, p_survey_audit_id,
+      coalesce(p_form_data, '{}'::jsonb), left(nullif(btrim(p_place_of_issue), ''), 100),
       private.uid(), private.uid()
     ) returning id into v_id;
   else
@@ -2539,6 +2544,15 @@ begin
            endorsement_kind = coalesce(v_endorsement_kind, endorsement_kind),
            anniversary_index = case when v_endorsement_kind is not null then v_anniv_idx else anniversary_index end,
            survey_audit_id = coalesce(p_survey_audit_id, survey_audit_id),
+           certificate_template_code = case
+             when p_certificate_template_code is not null then nullif(btrim(p_certificate_template_code), '')
+             else certificate_template_code
+           end,
+           form_data = coalesce(p_form_data, form_data),
+           place_of_issue = case
+             when p_place_of_issue is not null then left(nullif(btrim(p_place_of_issue), ''), 100)
+             else place_of_issue
+           end,
            updated_by = private.uid(),
            row_version = row_version + 1
      where id = p_certificate_line_id
@@ -5005,8 +5019,8 @@ revoke all on function api.job_report_finding_line_remove(uuid) from public;
 grant execute on function api.job_report_finding_line_remove(uuid) to
   int_surveyor, int_auditor, int_manager;
 
-revoke all on function api.job_report_certificate_line_upsert(uuid, uuid, uuid, text, text, text, text, text, text, date, date, timestamptz, text, smallint, uuid, integer) from public;
-grant execute on function api.job_report_certificate_line_upsert(uuid, uuid, uuid, text, text, text, text, text, text, date, date, timestamptz, text, smallint, uuid, integer) to
+revoke all on function api.job_report_certificate_line_upsert(uuid, uuid, uuid, text, text, text, text, text, text, date, date, timestamptz, text, smallint, uuid, integer, text, jsonb, text) from public;
+grant execute on function api.job_report_certificate_line_upsert(uuid, uuid, uuid, text, text, text, text, text, text, date, date, timestamptz, text, smallint, uuid, integer, text, jsonb, text) to
   int_surveyor, int_auditor, int_manager;
 
 revoke all on function api.job_report_certificate_line_remove(uuid) from public;

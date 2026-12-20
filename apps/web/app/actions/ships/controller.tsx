@@ -3,6 +3,7 @@ import { getCsrfToken } from 'remix/middleware/csrf'
 import { redirect } from 'remix/response/redirect'
 
 import { routes } from '../../routes.ts'
+import { buildCertificatePdfResponse } from '../../certificates/certificate-pdf-http.ts'
 import { type AnyRequestContext,
   forbiddenResponse,
   getPgrst,
@@ -270,6 +271,18 @@ function wantsJsonPayload(request?: Request | null): boolean {
 
 export default createController(routes.ships, {
   actions: {
+    async certificatePdf(context) {
+      let auth = requireRole(context, [
+        'int_viewer', 'int_surveyor', 'int_auditor', 'int_coordinator',
+        'int_manager', 'int_compliance', 'int_sysadmin', 'ext_user',
+      ])
+      if (auth instanceof Response) return auth
+      let certId = parseUuidOrNull(context.params.certificateId)
+      if (!certId) throw notFoundResponse(context)
+      let client = getPgrst(context)
+      let origin = new URL(context.request.url).origin
+      return buildCertificatePdfResponse(client, origin, { certificateId: certId })
+    },
     async index(context) {
       let auth = requireAuth(context)
       let client = getPgrst(context)

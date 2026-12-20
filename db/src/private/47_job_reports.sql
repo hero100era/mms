@@ -991,7 +991,15 @@ begin
         'postedReportId', cl.posted_report_id,
         'lineStatus', cl.line_status,
         'supersedesLineId', cl.supersedes_line_id,
-        'supersededReason', cl.superseded_reason
+        'supersededReason', cl.superseded_reason,
+        'certificateTemplateCode', cl.certificate_template_code,
+        'formData', cl.form_data,
+        'utn', cl.utn,
+        'placeOfIssue', cl.place_of_issue,
+        'pdfSha256', cl.pdf_sha256,
+        'signedAt', cl.signed_at,
+        'signerSubject', cl.signer_subject,
+        'signatureLevel', cl.signature_level
       ) order by cl.created_at, cl.id)
       from survey.certificate_line cl
       where cl.job_id = p_job_id
@@ -2568,6 +2576,8 @@ begin
           mlc_declaration_date, mlc_declaration_place, doc_administration,
           cert_document_id, draft_document_id,
           document_outcome_code, delegation_evaluation_id, flag_code_at_issuance,
+          utn, place_of_issue, form_data, data_snapshot,
+          pdf_sha256, signed_at, signer_subject, signature_level,
           is_active, created_by, updated_by
         ) values (
           v_cl.certificate_no, v_cl.version, v_job.ship_id, v_job.org_id, v_cl.certificate_template_code,
@@ -2579,8 +2589,26 @@ begin
           case when v_is_statutory then v_flag_eval->>'document_outcome_code' else null end,
           v_eval_id,
           case when v_is_statutory then v_flag_eval->>'flag_code' else null end,
+          v_cl.utn, v_cl.place_of_issue, coalesce(v_cl.form_data, '{}'::jsonb), v_cl.data_snapshot,
+          v_cl.pdf_sha256, v_cl.signed_at, v_cl.signer_subject, v_cl.signature_level,
           true, private.uid(), private.uid()
         ) returning id into v_new_cert_id;
+
+        -- Layer 2 write-back: persist living ship certificate technical data for future renewals/reissues
+        if v_job.ship_id is not null and v_cl.form_data is not null and v_cl.form_data <> '{}'::jsonb then
+          insert into fleet.ship_certificate_data (
+            ship_id, cert_code, form_data, last_certificate_id, last_template_code, created_by, updated_by
+          ) values (
+            v_job.ship_id, v_cl.cert_code, v_cl.form_data, v_new_cert_id, v_cl.certificate_template_code, private.uid(), private.uid()
+          )
+          on conflict (ship_id, cert_code) do update
+             set form_data = fleet.ship_certificate_data.form_data || excluded.form_data,
+                 last_certificate_id = excluded.last_certificate_id,
+                 last_template_code = coalesce(excluded.last_template_code, fleet.ship_certificate_data.last_template_code),
+                 updated_by = private.uid(),
+                 updated_at = now(),
+                 row_version = fleet.ship_certificate_data.row_version + 1;
+        end if;
 
         update survey.certificate_line
            set ref_certificate_id = v_new_cert_id,

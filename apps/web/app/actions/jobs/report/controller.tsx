@@ -3,6 +3,7 @@ import { getCsrfToken } from 'remix/middleware/csrf'
 import { redirect } from 'remix/response/redirect'
 
 import { routes } from '../../../routes.ts'
+import { buildCertificatePdfResponse } from '../../../certificates/certificate-pdf-http.ts'
 import { forbiddenResponse, getPgrst, notFoundResponse, render, requireRole } from '../../context.ts'
 import { actionStatusFor, isJsonOrProblemRequest, mutationProtocolResponse, safeActionError } from '../../errors.ts'
 import { parseUuidOrNull, safeReturnTo } from '../../utils.ts'
@@ -80,6 +81,34 @@ async function loadJobIdForReport(
     p_job_report_id: reportId,
   })) as JobReportDetailPayload | null
   return detail?.job?.id ?? null
+}
+
+
+function parseCertificateFormData(form: FormData): Record<string, unknown> | null {
+  let out: Record<string, unknown> = {}
+  let hasAny = false
+  let rawJson = optionalText(form, 'form_data_json')
+  if (rawJson) {
+    try {
+      let parsed = JSON.parse(rawJson)
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        Object.assign(out, parsed as Record<string, unknown>)
+        hasAny = true
+      }
+    } catch {
+      throw new ValidationError({ form_data_json: 'Certificate form data must be a valid JSON object.' })
+    }
+  }
+  for (let [k, v] of form.entries()) {
+    if (k.startsWith('form_field__') && typeof v === 'string') {
+      let key = k.slice('form_field__'.length).trim()
+      if (key) {
+        out[key] = v.trim()
+        hasAny = true
+      }
+    }
+  }
+  return hasAny ? out : null
 }
 
 export default createController(routes.jobReports, {
@@ -206,21 +235,43 @@ export default createController(routes.jobReports, {
       let message = url.searchParams.get('message') ?? undefined
       let error = url.searchParams.get('error') ?? undefined
 
-      let [amendmentReasonsRes, surveyCatalogRes, certificateTypesRes, checklistTemplatesRes] = await Promise.all([
+      let reportShipId = rawDetail.job.shipId
+      let [
+        amendmentReasonsRes,
+        surveyCatalogRes,
+        certificateTypesRes,
+        checklistTemplatesRes,
+        certificateTemplatesRes,
+        shipCertificateDataRes,
+      ] = await Promise.all([
         softLoad(context, 'amendment reasons', () => client.select('report_amendment_reasons', { is_active: 'eq.true', order: 'code.asc' }), []),
         softLoad(context, 'survey catalog', () => client.select('survey_audit_catalog', { order: 'code.asc' }), []),
         softLoad(context, 'certificate types', () => client.select('certificate_types', { order: 'code.asc' }), []),
         softLoad(context, 'checklist templates', () => client.select('checklist_templates', { is_active: 'eq.true', order: 'code.asc' }), []),
+        softLoad(context, 'certificate templates', () => client.select('certificate_templates', { status: 'eq.published', order: 'cert_code.asc,code.asc' }), []),
+        softLoad(
+          context,
+          'ship certificate profile',
+          () =>
+            reportShipId
+              ? client.select('ship_certificate_data', { ship_id: `eq.${reportShipId}`, order: 'cert_code.asc' })
+              : Promise.resolve([]),
+          [],
+        ),
       ])
       let amendmentReasons = amendmentReasonsRes.data
       let surveyCatalog = surveyCatalogRes.data
       let certificateTypes = certificateTypesRes.data
       let checklistTemplates = checklistTemplatesRes.data
+      let certificateTemplates = certificateTemplatesRes.data
+      let shipCertificateData = shipCertificateDataRes.data
       let degradedBanner = formatDegradedBanner([
         amendmentReasonsRes,
         surveyCatalogRes,
         certificateTypesRes,
         checklistTemplatesRes,
+        certificateTemplatesRes,
+        shipCertificateDataRes,
       ])
       if (!error && degradedBanner) error = degradedBanner
 
@@ -237,6 +288,8 @@ export default createController(routes.jobReports, {
           amendmentReasons={amendmentReasons || []}
           surveyCatalog={surveyCatalog || []}
           certificateTypes={certificateTypes || []}
+          certificateTemplates={certificateTemplates || []}
+          shipCertificateData={shipCertificateData || []}
           checklistTemplates={checklistTemplates || []}
           message={message}
           error={error}
@@ -862,6 +915,9 @@ export default createController(routes.jobReports, {
           p_endorsement_kind: endorsementKind,
           p_anniversary_index: anniversaryIndex,
           p_survey_audit_id: parseUuidOrNull(optionalText(form, 'survey_audit_id')),
+          p_certificate_template_code: optionalText(form, 'certificate_template_code')?.toUpperCase() ?? null,
+          p_form_data: parseCertificateFormData(form),
+          p_place_of_issue: optionalText(form, 'place_of_issue'),
         })
         return redirect(safeReturnTo(optionalText(form, 'return_to'), `${routes.jobReports.detail.href({ reportId })}?tab=certificates`))
       } catch (error: unknown) {
@@ -924,6 +980,15 @@ export default createController(routes.jobReports, {
         }
         return reportErrorResponse(context, error, 'Failed to withdraw and replace locked certificate')
       }
+    },
+
+    async certificatePdf(context) {
+      requireRole(context, INTERNAL_REPORT_ROLES)
+      let lineId = parseUuidOrNull(context.params.lineId)
+      if (!lineId) throw notFoundResponse(context)
+      let client = getPgrst(context)
+      let origin = new URL(context.request.url).origin
+      return buildCertificatePdfResponse(client, origin, { certificateLineId: lineId })
     },
 
     async onboardApprove(context) {

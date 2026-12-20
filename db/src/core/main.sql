@@ -561,22 +561,40 @@ create table core.survey_audit_type (
 );
 
 create table core.certificate_template (
-  code varchar(10) primary key,
+  code varchar(32) primary key,
   name varchar(100) not null,
   version varchar(20) not null,
   cert_code varchar(10) references core.certificate_type (code),
+  flag_code varchar(3) references core.flag (code),
   validity_type varchar(2) references core.certificate_validity_type (code),
+  document_outcome_code text,
   category varchar(3) references core.certificate_category (code),
   internal_category varchar(3) references core.certificate_internal_category (code),
-  file_path_xml varchar(255),
-  file_path_html varchar(255),
-  file_path_pdf varchar(255),
+  status text not null default 'draft',
+  rml_content text,
+  rml_sha256 text,
+  field_schema jsonb not null default '[]'::jsonb,
+  parent_template_code varchar(32) references core.certificate_template (code) on delete set null,
   description text,
   applicability core.certificate_applicability_enum,
+  published_at timestamptz,
+  published_by uuid,
+  retired_at timestamptz,
+  retired_by uuid,
   created_at timestamptz default current_timestamp,
+  created_by uuid,
   updated_at timestamptz default current_timestamp,
-  is_active boolean default true
+  updated_by uuid,
+  row_version int not null default 1,
+  is_active boolean default true,
+  constraint certificate_template_status_ck check (status in ('draft', 'published', 'retired')),
+  constraint certificate_template_field_schema_ck check (jsonb_typeof(field_schema) = 'array')
 );
+create index certificate_template_cert_status_ix
+  on core.certificate_template (cert_code, status);
+create index certificate_template_resolve_ix
+  on core.certificate_template (cert_code, flag_code, validity_type, document_outcome_code)
+  where status = 'published' and is_active = true;
 
 create table core.survey_audit_catalog (
   id integer generated always as identity primary key,
@@ -2076,3 +2094,22 @@ grant select on core.retroactive_requirement, core.retroactive_requirement_certi
 grant select on core.retroactive_requirement_condition to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_training, int_finance, int_sysadmin;
+
+alter table core.certificate_template
+  add constraint certificate_template_doc_outcome_fk
+  foreign key (document_outcome_code) references core.certificate_document_outcome (code);
+
+create trigger certificate_template_stamp
+  before insert or update on core.certificate_template
+  for each row execute function private.stamp();
+
+create trigger certificate_template_audit_capture
+  after insert or update or delete on core.certificate_template
+  for each row execute function private.audit_capture();
+
+alter table core.certificate_template enable row level security;
+
+create policy certificate_template_staff_read on core.certificate_template
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (true);

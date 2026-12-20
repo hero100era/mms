@@ -201,6 +201,17 @@ select
   c.doc_administration,
   c.class_notation_text,
   c.notation_reissue_required,
+  c.utn,
+  c.place_of_issue,
+  c.form_data,
+  c.pdf_sha256,
+  c.signed_at,
+  c.signer_subject,
+  c.signature_level,
+  c.cert_document_id,
+  c.draft_document_id,
+  c.document_outcome_code,
+  c.flag_code_at_issuance,
   coalesce(ct.endorsement_profile, 'none') as endorsement_profile,
   coalesce((
     select jsonb_agg(jsonb_build_object(

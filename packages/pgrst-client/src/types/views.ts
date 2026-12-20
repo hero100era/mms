@@ -457,6 +457,17 @@ export interface ShipCertificateRow {
   notation_reissue_required?: boolean
   endorsement_profile?: string | null
   endorsements?: ShipCertificateEndorsement[] | null
+  utn?: string | null
+  place_of_issue?: string | null
+  form_data?: Record<string, unknown> | null
+  pdf_sha256?: string | null
+  signed_at?: string | null
+  signer_subject?: string | null
+  signature_level?: string | null
+  cert_document_id?: string | null
+  draft_document_id?: string | null
+  document_outcome_code?: string | null
+  flag_code_at_issuance?: string | null
   is_active: boolean
   created_at: string
   updated_at: string
@@ -1356,6 +1367,47 @@ export interface OrgUnitAliasRow {
   created_at: string
 }
 
+export interface CertificateTemplateRow {
+  code: string
+  name: string
+  version: string
+  cert_code: string | null
+  cert_type_description: string | null
+  flag_code: string | null
+  flag_name: string | null
+  flag_fullname: string | null
+  validity_type: string | null
+  validity_type_name: string | null
+  document_outcome_code: string | null
+  document_outcome_name: string | null
+  category: string | null
+  internal_category: string | null
+  status: 'draft' | 'published' | 'retired'
+  rml_content: string | null
+  rml_sha256: string | null
+  field_schema: unknown[]
+  parent_template_code: string | null
+  description: string | null
+  published_at: string | null
+  published_by: string | null
+  retired_at: string | null
+  retired_by: string | null
+  is_active: boolean
+  row_version: number
+  created_at: string
+  updated_at: string
+}
+
+export interface ShipCertificateDataRow {
+  id: string
+  ship_id: string
+  cert_code: string
+  form_data: Record<string, unknown>
+  last_certificate_id: string | null
+  last_template_code: string | null
+  updated_at: string
+}
+
 export interface ApiViews {
   survey_requests: SurveyRequestRow
   ships: ShipRow
@@ -1394,6 +1446,8 @@ export interface ApiViews {
   ship_breakdown_survey_items: ShipBreakdownSurveyItemRow
   ship_breakdown_conditions: ShipBreakdownConditionRow
   certificate_types: CertificateTypeRow
+  certificate_templates: CertificateTemplateRow
+  ship_certificate_data: ShipCertificateDataRow
   classification_societies: ClassificationSocietyRow
   certificate_statuses: CertificateStatusRow
   certificate_validity_types: CertificateValidityTypeRow

@@ -9,7 +9,7 @@ import type { ApiRpcs } from './types/rpcs.ts'
 
 export type PgrstClientOptions = {
   baseUrl: string
-  token: string
+  token?: string
   requestId?: string
   traceparent?: string
   clientIp?: string
@@ -31,7 +31,7 @@ export type PgrstRequestOptions = {
 
 export class PgrstClient {
   readonly baseUrl: string
-  readonly token: string
+  readonly token: string | undefined
   readonly requestId: string | undefined
   readonly traceparent: string | undefined
   readonly clientIp: string | undefined
@@ -39,7 +39,7 @@ export class PgrstClient {
   readonly timeoutMs: number
 
   constructor(options: PgrstClientOptions) {
-    if (/[\r\n\x00-\x1f\x7f\s]/.test(options.token)) {
+    if (options.token !== undefined && /[\r\n\x00-\x1f\x7f\s]/.test(options.token)) {
       throw new Error('PgrstClient token must not contain whitespace or control characters')
     }
     this.baseUrl = options.baseUrl.replace(/\/+$/, '')
@@ -70,7 +70,7 @@ export class PgrstClient {
         headers[k] = v
       }
     }
-    headers['Authorization'] = `Bearer ${this.token}`
+    if (this.token) headers['Authorization'] = `Bearer ${this.token}`
     if (this.requestId) headers['X-Request-Id'] = this.requestId
     if (this.traceparent) headers['traceparent'] = this.traceparent
     if (this.clientIp) headers['X-Client-Ip'] = this.clientIp

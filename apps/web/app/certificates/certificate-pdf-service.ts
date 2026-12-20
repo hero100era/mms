@@ -1,0 +1,219 @@
+import { createHash, randomBytes } from 'node:crypto'
+import { RML2PDF } from 'rml2pdf'
+import {
+  EIDAS_LEVELS,
+  P12Provider,
+  PdfSigner,
+  PemProvider,
+  type SigningProvider,
+  type VerificationResult,
+} from 'pdf-signer'
+
+import {
+  bindCertificateRml,
+  type CertificateRenderContext,
+} from './rml-template-binder.ts'
+
+export interface CertificateSigningConfig {
+  provider: SigningProvider
+  signerSubject: string
+  signatureLevel: string
+}
+
+export interface RenderedCertificatePdf {
+  pdf: Buffer
+  pdfSha256: string
+  signedAt: string | null
+  signerSubject: string | null
+  signatureLevel: string
+  boundRml: string
+}
+
+/**
+ * Generates an IMO FAL.5/Circ.39/Rev.2 Unique Tracking Number (UTN).
+ * Format: MMS-YYYY-XXXXXXXX (8 uppercase hex chars = 4 billion combinations/year).
+ */
+export function generateUtn(year = new Date().getUTCFullYear()): string {
+  let token = randomBytes(4).toString('hex').toUpperCase()
+  return `MMS-${year}-${token}`
+}
+
+let cachedDevSigningConfig: Promise<CertificateSigningConfig> | null = null
+
+async function createDevSelfSignedConfig(): Promise<CertificateSigningConfig> {
+  if (!cachedDevSigningConfig) {
+    cachedDevSigningConfig = (async () => {
+      // Dynamic import of node-forge (installed as a dependency of pdf-signer)
+      let forgeMod = (await import('node-forge' as string)) as { default?: any } & Record<string, any>
+      let forge = forgeMod.default ?? forgeMod
+      let caKeys = forge.pki.rsa.generateKeyPair(2048)
+      let caCert = forge.pki.createCertificate()
+      caCert.publicKey = caKeys.publicKey
+      caCert.serialNumber = '01'
+      caCert.validity.notBefore = new Date(Date.now() - 60_000)
+      caCert.validity.notAfter = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000)
+      let caAttrs = [
+        { name: 'commonName', value: 'MMS Root CA (Dev)' },
+        { name: 'organizationName', value: 'Maritime Management Society' },
+        { name: 'countryName', value: 'SG' },
+      ]
+      caCert.setSubject(caAttrs)
+      caCert.setIssuer(caAttrs)
+      caCert.setExtensions([
+        { name: 'basicConstraints', cA: true },
+        { name: 'keyUsage', keyCertSign: true, cRLSign: true },
+        { name: 'subjectKeyIdentifier' },
+      ])
+      caCert.sign(caKeys.privateKey, forge.md.sha256.create())
+
+      let leafKeys = forge.pki.rsa.generateKeyPair(2048)
+      let leafCert = forge.pki.createCertificate()
+      leafCert.publicKey = leafKeys.publicKey
+      leafCert.serialNumber = '02'
+      leafCert.validity.notBefore = new Date(Date.now() - 60_000)
+      leafCert.validity.notAfter = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000)
+      let leafAttrs = [
+        { name: 'commonName', value: 'MMS Electronic Certificate Authority (Dev)' },
+        { name: 'organizationName', value: 'Maritime Management Society' },
+        { name: 'countryName', value: 'SG' },
+      ]
+      leafCert.setSubject(leafAttrs)
+      leafCert.setIssuer(caAttrs)
+      leafCert.setExtensions([
+        { name: 'basicConstraints', cA: false },
+        { name: 'keyUsage', digitalSignature: true, nonRepudiation: true },
+        { name: 'subjectKeyIdentifier' },
+      ])
+      leafCert.sign(caKeys.privateKey, forge.md.sha256.create())
+
+      let certPem = forge.pki.certificateToPem(leafCert)
+      let chainPem = forge.pki.certificateToPem(caCert)
+      let keyPem = forge.pki.privateKeyToPem(leafKeys.privateKey)
+      let provider = new PemProvider({ certPem, chainPem, keyPem, trustedRoots: [chainPem] })
+      await provider.initialize()
+      return {
+        provider,
+        signerSubject: 'CN=MMS Electronic Certificate Authority (Dev), O=Maritime Management Society',
+        signatureLevel: EIDAS_LEVELS.BASELINE,
+      }
+    })()
+  }
+  return cachedDevSigningConfig
+}
+
+/**
+ * Resolves the PAdES signing provider from environment variables:
+ * 1. MMS_CERT_SIGN_P12_PATH (+ optional MMS_CERT_SIGN_P12_PASSWORD)
+ * 2. MMS_CERT_SIGN_CERT_PEM + MMS_CERT_SIGN_KEY_PEM (or *_PATH variants)
+ * 3. MMS_CERT_SIGN_DEV_SELF_SIGNED=1 (ephemeral dev/test self-signed RSA-2048 cert)
+ * Returns null if signing is not configured (graceful unsigned fallback).
+ */
+export async function resolveSigningConfig(): Promise<CertificateSigningConfig | null> {
+  let p12Path = process.env.MMS_CERT_SIGN_P12_PATH?.trim()
+  if (p12Path) {
+    let provider = new P12Provider({
+      p12Path,
+      password: process.env.MMS_CERT_SIGN_P12_PASSWORD ?? '',
+    })
+    await provider.initialize()
+    return {
+      provider,
+      signerSubject:
+        process.env.MMS_CERT_SIGN_SUBJECT?.trim() || 'Maritime Management Society (P12)',
+      signatureLevel: EIDAS_LEVELS.BASELINE,
+    }
+  }
+
+  let certPem = process.env.MMS_CERT_SIGN_CERT_PEM?.trim()
+  let keyPem = process.env.MMS_CERT_SIGN_KEY_PEM?.trim()
+  let certPath = process.env.MMS_CERT_SIGN_CERT_PATH?.trim()
+  let keyPath = process.env.MMS_CERT_SIGN_KEY_PATH?.trim()
+  if ((certPem && keyPem) || (certPath && keyPath)) {
+    let provider = new PemProvider({
+      certPem,
+      keyPem,
+      certPath,
+      keyPath,
+      keyPassphrase: process.env.MMS_CERT_SIGN_KEY_PASSPHRASE,
+    })
+    await provider.initialize()
+    return {
+      provider,
+      signerSubject:
+        process.env.MMS_CERT_SIGN_SUBJECT?.trim() || 'Maritime Management Society (PEM)',
+      signatureLevel: EIDAS_LEVELS.BASELINE,
+    }
+  }
+
+  if (process.env.MMS_CERT_SIGN_DEV_SELF_SIGNED === '1') {
+    return createDevSelfSignedConfig()
+  }
+
+  return null
+}
+
+/**
+ * Renders a bound RML certificate to PDF via packages/rml2pdf and optionally signs it
+ * using packages/pdf-signer (PAdES Baseline).
+ */
+export async function renderAndSignCertificatePdf(
+  rml: string,
+  context: CertificateRenderContext,
+  options?: {
+    watermark?: string | null
+    skipSign?: boolean
+    signingConfig?: CertificateSigningConfig | null
+  },
+): Promise<RenderedCertificatePdf> {
+  let boundRml = bindCertificateRml(rml, context, { watermark: options?.watermark })
+  let converter = new RML2PDF()
+  let unsignedPdf = await converter.fromString(boundRml)
+
+  let finalPdf = unsignedPdf
+  let signedAt: string | null = null
+  let signerSubject: string | null = null
+  let signatureLevel = 'unsigned'
+
+  let shouldSign = !options?.skipSign && !context.cert.isDraft
+  if (shouldSign) {
+    let signing =
+      options?.signingConfig !== undefined
+        ? options.signingConfig
+        : await resolveSigningConfig()
+    if (signing) {
+      let signer = new PdfSigner({
+        eidasLevel: EIDAS_LEVELS.BASELINE,
+      })
+      finalPdf = await signer.sign(unsignedPdf, signing.provider, {
+        name: signing.signerSubject,
+        reason: `Official e-Certificate ${context.cert.certificateNo ?? ''} (UTN ${context.cert.utn ?? ''})`.trim(),
+        location: context.cert.placeOfIssue || context.flag.fullname || 'Head Office',
+      })
+      signedAt = new Date().toISOString()
+      signerSubject = signing.signerSubject
+      signatureLevel = signing.signatureLevel
+    }
+  }
+
+  let pdfSha256 = createHash('sha256').update(finalPdf).digest('hex')
+
+  return {
+    pdf: finalPdf,
+    pdfSha256,
+    signedAt,
+    signerSubject,
+    signatureLevel,
+    boundRml,
+  }
+}
+
+export async function verifySignedCertificatePdf(
+  pdfBuffer: Buffer,
+  options?: { verifyChain?: boolean; trustedCerts?: unknown[] },
+): Promise<VerificationResult> {
+  let signer = new PdfSigner({
+    verifyChain: options?.verifyChain ?? false,
+    trustedCerts: options?.trustedCerts,
+  })
+  return signer.verify(pdfBuffer)
+}

@@ -1,14 +1,24 @@
+import { spawn } from 'node:child_process'
 import * as fs from 'node:fs'
+import * as net from 'node:net'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import { Client } from 'pg'
 import { runRemixTest } from 'remix/test/cli'
-import { parseDatabaseUrl, probePostgrest } from '../db/scripts/lib.ts'
+import {
+  getPostgrestPidFile,
+  listMigrationDirectories,
+  parseDatabaseUrl,
+  probePostgrest,
+  psql,
+  withDatabase,
+} from '../db/scripts/lib.ts'
 import {
   isAllowedHost,
   isDisposableDatabaseName,
   isSafeAppEnv,
 } from '../db/scripts/testenv-safety.ts'
+import { ensureAcceptanceKeys } from './lib/test-keys.ts'
 import { startAcceptanceEnvironment } from './testenv-start.ts'
 import { stopPostgrestDaemon } from './testenv-stop.ts'
 
@@ -194,7 +204,161 @@ if (unitOnly) {
 
 const UNIT_FILE_SET = new Set(UNIT_FILES)
 
+const ISOLATED_DB_URL_ENV_VARS = [
+  'MIGRATOR_DATABASE_URL',
+  'AUTH_GATEWAY_DATABASE_URL',
+  'MMS_GATEWAY_DATABASE_URL',
+  'WORKER_DATABASE_URL',
+  'MMS_WORKER_DATABASE_URL',
+  'AUDIT_SEALER_DATABASE_URL',
+  'MMS_SEALER_DATABASE_URL',
+  'PGRST_DB_URI',
+] as const
+
+let isolatedTestDbName: string | undefined
+
+function configureIsolatedTestDatabase(): void {
+  let testDbUrl = process.env.MMS_TEST_DATABASE_URL
+  if (!testDbUrl) return
+
+  let testParts = parseDatabaseUrl(testDbUrl)
+  let baseDbName = process.env.DATABASE_URL
+    ? parseDatabaseUrl(process.env.DATABASE_URL).database
+    : undefined
+  let pgrstDbName = process.env.PGRST_DB_URI
+    ? parseDatabaseUrl(process.env.PGRST_DB_URI).database
+    : undefined
+
+  if (testParts.database === baseDbName && (!pgrstDbName || testParts.database === pgrstDbName)) {
+    return
+  }
+
+  if (!isSafeAppEnv(process.env.APP_ENV) || !isAllowedHost(testParts.host) || !isDisposableDatabaseName(testParts.database)) {
+    throw new Error(
+      `Refusing to isolate tests onto database "${testParts.database}" on host "${testParts.host}" (APP_ENV=${process.env.APP_ENV ?? 'undefined'}).`,
+    )
+  }
+
+  process.env.DATABASE_URL = testDbUrl
+  for (let envVar of ISOLATED_DB_URL_ENV_VARS) {
+    let val = process.env[envVar]
+    if (val) {
+      process.env[envVar] = withDatabase(val, testParts.database)
+    }
+  }
+  isolatedTestDbName = testParts.database
+}
+
+function assertTestDatabaseUpToDate(dbUrl: string, dbName: string): void {
+  let expected = listMigrationDirectories()
+  let res = psql(
+    dbUrl,
+    ['-tA', '-c', 'SELECT directory FROM public.schema_migrations ORDER BY directory;'],
+    { allowFailure: true },
+  )
+  if (res.status !== 0) {
+    throw new Error(
+      `Test database "${dbName}" is not initialized or unreachable. Run: npm run testenv:reset -- --database ${dbName}`,
+    )
+  }
+  let applied = new Set(
+    res.stdout
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean),
+  )
+  let missing = expected.filter((dir) => !applied.has(dir))
+  if (missing.length > 0) {
+    throw new Error(
+      `Test database "${dbName}" is missing ${missing.length} migration(s) (first: ${missing[0]}). Run: npm run testenv:reset -- --database ${dbName}`,
+    )
+  }
+}
+
+async function findFreeLocalPort(): Promise<number> {
+  return await new Promise((resolve, reject) => {
+    let server = net.createServer()
+    server.unref()
+    server.on('error', reject)
+    server.listen(0, '127.0.0.1', () => {
+      let addr = server.address()
+      let port = typeof addr === 'object' && addr ? addr.port : 0
+      server.close((err) => (err ? reject(err) : resolve(port)))
+    })
+  })
+}
+
+async function startIsolatedPostgrest(dbName: string): Promise<() => void> {
+  let testDbUrl = process.env.MMS_TEST_DATABASE_URL ?? process.env.DATABASE_URL!
+  let parsed = parseDatabaseUrl(testDbUrl)
+  let port = await findFreeLocalPort()
+  let pgrstUrl = `http://127.0.0.1:${port}`
+  let keySet = ensureAcceptanceKeys()
+  let pgrstDbUri =
+    process.env.PGRST_DB_URI ??
+    (process.env.LOCAL_AUTHENTICATOR_PASSWORD
+      ? `postgres://authenticator:${encodeURIComponent(process.env.LOCAL_AUTHENTICATOR_PASSWORD)}@${parsed.host}:${parsed.port}/${dbName}`
+      : `postgres://authenticator@${parsed.host}:${parsed.port}/${dbName}`)
+
+  let pgrstLogPath = path.join(path.dirname(getPostgrestPidFile()), 'postgrest-test.log')
+  let pgrstLogFd = fs.openSync(pgrstLogPath, 'a')
+  let pgrstProc = spawn('postgrest', [], {
+    env: {
+      ...(process.env as Record<string, string>),
+      PGRST_DB_URI: pgrstDbUri,
+      PGRST_DB_SCHEMAS: 'api',
+      PGRST_DB_ANON_ROLE: 'web_anon',
+      PGRST_SERVER_PORT: String(port),
+      PGRST_JWT_AUD: 'mms-api',
+      PGRST_JWT_ROLE_CLAIM_KEY: '$.role',
+      PGRST_DB_PRE_REQUEST: 'private.pre_request',
+      PGRST_OPENAPI_MODE: 'disabled',
+      PGRST_JWT_SECRET: process.env.PGRST_JWT_SECRET || `@${keySet.jwksPath}`,
+    },
+    stdio: ['ignore', pgrstLogFd, pgrstLogFd],
+  })
+  fs.closeSync(pgrstLogFd)
+
+  let stop = () => {
+    if (pgrstProc.exitCode === null && !pgrstProc.killed) {
+      pgrstProc.kill('SIGTERM')
+    }
+  }
+  process.on('exit', stop)
+
+  let ready = false
+  for (let attempt = 0; attempt < 40; attempt++) {
+    if (pgrstProc.exitCode !== null) break
+    if ((await probePostgrest(pgrstUrl, 1000)).alive) {
+      ready = true
+      break
+    }
+    await new Promise((r) => setTimeout(r, 250))
+  }
+  if (!ready) {
+    stop()
+    process.off('exit', stop)
+    let logTail = fs.existsSync(pgrstLogPath)
+      ? fs.readFileSync(pgrstLogPath, 'utf8').slice(-2000)
+      : '(no log output)'
+    throw new Error(`Isolated test PostgREST failed to start at ${pgrstUrl}:\n${logTail}`)
+  }
+
+  process.env.MMS_PGRST_URL = pgrstUrl
+  console.log(`[testenv] Isolated test DB: ${dbName} | PostgREST: ${pgrstUrl}`)
+
+  return () => {
+    stop()
+    process.off('exit', stop)
+  }
+}
+
 async function ensurePostgrestForTests(): Promise<() => void> {
+  if (isolatedTestDbName) {
+    let testDbUrl = process.env.MMS_TEST_DATABASE_URL ?? process.env.DATABASE_URL!
+    assertTestDatabaseUpToDate(testDbUrl, isolatedTestDbName)
+    return await startIsolatedPostgrest(isolatedTestDbName)
+  }
   let pgrstUrl = process.env.MMS_PGRST_URL ?? 'http://127.0.0.1:3001'
   let probe = await probePostgrest(pgrstUrl, 1500)
   if (probe.alive) {
@@ -249,6 +413,7 @@ async function resetAuditTrailForPhase3(): Promise<void> {
 
 if (customFiles) {
   let needsDb = customFiles.some((file) => !UNIT_FILE_SET.has(file.replace(/^\.\//, '')))
+  if (needsDb) configureIsolatedTestDatabase()
   let cleanup = needsDb ? await ensurePostgrestForTests() : () => {}
   let exitCode = 1
   try {
@@ -265,6 +430,7 @@ if (customFiles) {
   process.exit(exitCode)
 }
 
+configureIsolatedTestDatabase()
 let cleanup = await ensurePostgrestForTests()
 let exitCode = 1
 try {

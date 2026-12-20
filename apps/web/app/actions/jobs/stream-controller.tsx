@@ -190,7 +190,14 @@ export async function renderUnifiedJobDetail(
   ])
 
   let needsReportCatalogs = Boolean(reportDetail && auth.kind === 'internal')
-  let [surveyCatalog, amendmentReasons, certificateTypes, checklistTemplates] = await Promise.all([
+  let [
+    surveyCatalog,
+    amendmentReasons,
+    certificateTypes,
+    checklistTemplates,
+    certificateTemplates,
+    shipCertificateData,
+  ] = await Promise.all([
     auth.kind === 'internal'
       ? client.select('survey_audit_catalog', { order: 'name.asc,code.asc' }).catch(() => [])
       : Promise.resolve([]),
@@ -202,6 +209,16 @@ export async function renderUnifiedJobDetail(
       : Promise.resolve([]),
     needsReportCatalogs
       ? client.select('checklist_templates', { is_active: 'eq.true', order: 'code.asc' }).catch(() => [])
+      : Promise.resolve([]),
+    needsReportCatalogs
+      ? client
+          .select('certificate_templates', { status: 'eq.published', order: 'cert_code.asc,code.asc' })
+          .catch(() => [])
+      : Promise.resolve([]),
+    needsReportCatalogs && shipId
+      ? client
+          .select('ship_certificate_data', { ship_id: `eq.${shipId}`, order: 'cert_code.asc' })
+          .catch(() => [])
       : Promise.resolve([]),
   ])
 
@@ -258,6 +275,8 @@ export async function renderUnifiedJobDetail(
       amendmentReasons={amendmentReasons || []}
       surveyCatalog={surveyCatalog || []}
       certificateTypes={certificateTypes || []}
+      certificateTemplates={certificateTemplates || []}
+      shipCertificateData={shipCertificateData || []}
       checklistTemplates={checklistTemplates || []}
       message={message}
       error={error}

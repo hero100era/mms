@@ -2,6 +2,7 @@ import { routes } from '../../routes.ts'
 
 export type AdminModuleKey =
   | 'hub'
+  | 'certificate-templates'
   | 'checklist-templates'
   | 'breakdown-templates'
   | 'class-notations'
@@ -44,6 +45,14 @@ export const ADMIN_NAV_GROUPS: readonly AdminNavGroup[] = [
     label: 'Technical & Survey Standards',
     description: 'Survey checklists, ship breakdown templates, and class notation catalogues.',
     items: [
+      {
+        key: 'certificate-templates',
+        href: routes.admin.certificateTemplates.index.href(),
+        label: 'Certificate templates (RML)',
+        shortLabel: 'Certificate templates',
+        description: 'Upload and version RML certificate templates, configure reusable form fields, preview sample PDFs, and publish.',
+        roles: ['int_compliance', 'int_manager', 'int_sysadmin'],
+      },
       {
         key: 'checklist-templates',
         href: routes.admin.checklistTemplates.index.href(),

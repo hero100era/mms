@@ -666,7 +666,7 @@ create table fleet.certificate (
   version integer not null default 1,
   ship_id uuid,
   org_id uuid,
-  certificate_template_code varchar(10),
+  certificate_template_code varchar(32),
   status varchar(2) not null,
   remarks text,
   issuing_society_code varchar(20) not null,
@@ -689,6 +689,14 @@ create table fleet.certificate (
   delegation_evaluation_id uuid,
   flag_code_at_issuance varchar(3),
   superseded_by_id uuid,
+  utn text,
+  place_of_issue varchar(100),
+  form_data jsonb not null default '{}'::jsonb,
+  data_snapshot jsonb,
+  pdf_sha256 text,
+  signed_at timestamptz,
+  signer_subject text,
+  signature_level text,
   is_active boolean not null default true,
   created_at timestamptz not null default now(),
   created_by uuid,
@@ -714,8 +722,34 @@ create table fleet.certificate (
   constraint certificate_doc_outcome_fk foreign key (document_outcome_code) references core.certificate_document_outcome (code),
   constraint certificate_delegation_eval_fk foreign key (delegation_evaluation_id) references fleet.flag_authorization_evaluation (id) on delete set null,
   constraint certificate_flag_at_issuance_fk foreign key (flag_code_at_issuance) references core.flag (code),
-  constraint certificate_superseded_by_fk foreign key (superseded_by_id) references fleet.certificate (id) on delete set null
+  constraint certificate_superseded_by_fk foreign key (superseded_by_id) references fleet.certificate (id) on delete set null,
+  constraint certificate_form_data_ck check (jsonb_typeof(form_data) = 'object')
 );
+create unique index certificate_utn_uk
+  on fleet.certificate (utn)
+  where utn is not null;
+
+create table fleet.ship_certificate_data (
+  id uuid not null default uuidv7(),
+  ship_id uuid not null,
+  cert_code varchar(10) not null,
+  form_data jsonb not null default '{}'::jsonb,
+  last_certificate_id uuid,
+  last_template_code varchar(32),
+  created_at timestamptz not null default now(),
+  created_by uuid,
+  updated_at timestamptz not null default now(),
+  updated_by uuid,
+  row_version int not null default 1,
+  constraint ship_certificate_data_pk primary key (id),
+  constraint ship_certificate_data_uk unique (ship_id, cert_code),
+  constraint ship_certificate_data_ship_fk foreign key (ship_id) references fleet.ship (id) on delete restrict,
+  constraint ship_certificate_data_cert_type_fk foreign key (cert_code) references core.certificate_type (code) on delete restrict,
+  constraint ship_certificate_data_last_cert_fk foreign key (last_certificate_id) references fleet.certificate (id) on delete set null,
+  constraint ship_certificate_data_last_tpl_fk foreign key (last_template_code) references core.certificate_template (code) on delete set null,
+  constraint ship_certificate_data_json_ck check (jsonb_typeof(form_data) = 'object')
+);
+create index ship_certificate_data_ship_ix on fleet.ship_certificate_data (ship_id);
 
 create table fleet.external_admin_certificate (
   id uuid not null default uuidv7() primary key,
@@ -1352,3 +1386,18 @@ create policy ship_retroactive_req_ext_read on fleet.ship_retroactive_requiremen
 grant select on fleet.ship_retroactive_requirement to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_training, int_finance, int_sysadmin;
+
+create trigger ship_certificate_data_stamp
+  before insert or update on fleet.ship_certificate_data
+  for each row execute function private.stamp();
+
+create trigger ship_certificate_data_audit_capture
+  after insert or update or delete on fleet.ship_certificate_data
+  for each row execute function private.audit_capture();
+
+alter table fleet.ship_certificate_data enable row level security;
+
+create policy ship_certificate_data_staff_read on fleet.ship_certificate_data
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (true);

@@ -666,6 +666,7 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
                       <th scope="col" mix={tableThStyle}>Issue Date</th>
                       <th scope="col" mix={tableThStyle}>Expiry Date</th>
                       <th scope="col" mix={tableThStyle}>Status</th>
+                      <th scope="col" mix={tableThStyle}>e-Certificate</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -692,6 +693,28 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
                           {c.notation_reissue_required ? (
                             <span mix={subMetaStyle}>
                               <span mix={badgeToneStyles.warn}>Reissue Required</span>
+                            </span>
+                          ) : null}
+                        </td>
+                        <td mix={tableTdStyle}>
+                          <a
+                            href={routes.ships.certificatePdf.href({ id: ship.id, certificateId: c.id })}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            PDF
+                          </a>
+                          {c.utn ? (
+                            <span mix={subMetaStyle}>
+                              <a
+                                href={routes.verify.lookup.href({ utn: c.utn })}
+                                target="_blank"
+                                rel="noreferrer"
+                                mix={monoTextStyle}
+                              >
+                                {c.utn}
+                              </a>
+                              {c.signature_level && c.signature_level !== 'unsigned' ? ' · PAdES' : ''}
                             </span>
                           ) : null}
                         </td>

@@ -1675,3 +1675,198 @@ insert into audit_trail.event_type (code, description, regulated, reason_require
   ('fleet.ship.retroactive_requirements_synced', 'Published retroactive requirements re-evaluated for ship', true, false, 'RC-2'),
   ('fleet.ship_retroactive_requirement.status_changed', 'Ship retroactive requirement applicability or exemption status updated', true, true, 'RC-2')
 on conflict (code) do nothing;
+
+-- ADR-0045 starter published RML certificate templates
+insert into core.certificate_template (
+  code, name, version, cert_code, flag_code, validity_type, document_outcome_code,
+  category, internal_category, status, rml_content, rml_sha256, field_schema,
+  description, published_at, is_active
+) values (
+  'CL-STD',
+  'Standard Certificate of Classification',
+  '1.0',
+  'CL',
+  null,
+  null,
+  null,
+  'IC',
+  'CL',
+  'published',
+  $rml_cl$<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<document filename="classification-certificate.pdf">
+  <docinit>
+    <color id="navy" value="#0f2942"/>
+    <color id="slate" value="#475569"/>
+    <color id="line" value="#cbd5e1"/>
+    <color id="bg" value="#f8fafc"/>
+  </docinit>
+  <template pageSize="(595.27, 841.89)" leftMargin="42" rightMargin="42" topMargin="46" bottomMargin="56">
+    <pageTemplate id="main">
+      <frame id="body" x1="42" y1="62" width="511.27" height="726"/>
+      <pageGraphics>
+        <stroke color="navy"/>
+        <lines>42 54 553.27 54</lines>
+        <setFont name="Helvetica" size="7.5"/>
+        <fill color="slate"/>
+        <drawString x="42" y="40">UTN: {{cert.utn}}  |  Verify: {{verify.url}}</drawString>
+        <drawRightString x="553.27" y="40">Certificate No. {{cert.certificateNo}} (Rev {{cert.version}}) — Page <pageNumber/> of <pageCount/></drawRightString>
+      </pageGraphics>
+    </pageTemplate>
+  </template>
+  <stylesheet>
+    <paraStyle name="Society" fontName="Helvetica-Bold" fontSize="13" leading="16" alignment="CENTER" textColor="navy"/>
+    <paraStyle name="Title" fontName="Helvetica-Bold" fontSize="16" leading="20" alignment="CENTER" textColor="navy" spaceBefore="6" spaceAfter="4"/>
+    <paraStyle name="Subtitle" fontName="Helvetica" fontSize="9.5" leading="13" alignment="CENTER" textColor="slate" spaceAfter="10"/>
+    <paraStyle name="Heading" fontName="Helvetica-Bold" fontSize="10" leading="13" textColor="navy" spaceBefore="10" spaceAfter="4"/>
+    <paraStyle name="Body" fontName="Helvetica" fontSize="9" leading="13" textColor="#0f172a"/>
+    <paraStyle name="Small" fontName="Helvetica" fontSize="8" leading="11" textColor="slate"/>
+    <blockTableStyle id="Grid">
+      <lineStyle kind="GRID" colorName="line" thickness="0.5"/>
+      <blockBackground colorName="bg" start="0,0" stop="0,-1"/>
+      <blockBackground colorName="bg" start="2,0" stop="2,-1"/>
+      <blockPadding length="5"/>
+      <blockValign value="MIDDLE"/>
+    </blockTableStyle>
+    <blockTableStyle id="EndorseTable">
+      <lineStyle kind="GRID" colorName="line" thickness="0.5"/>
+      <blockBackground colorName="navy" start="0,0" stop="-1,0"/>
+      <blockTextColor colorName="#ffffff" start="0,0" stop="-1,0"/>
+      <blockFont name="Helvetica-Bold" size="8" start="0,0" stop="-1,0"/>
+      <blockFont name="Helvetica" size="8" start="0,1" stop="-1,-1"/>
+      <blockPadding length="4"/>
+    </blockTableStyle>
+  </stylesheet>
+  <story>
+    <para style="Society">MARITIME MANAGEMENT SOCIETY ({{cert.issuingSocietyCode}})</para>
+    <para style="Title">CERTIFICATE OF CLASSIFICATION</para>
+    <para style="Subtitle">{{cert.validityTypeName}} Certificate  ·  No. {{cert.certificateNo}}  ·  UTN {{cert.utn}}</para>
+    <hr width="100%" thickness="1.2" color="navy" spaceAfter="8"/>
+    <para style="Heading">1. Particulars of Ship</para>
+    <blockTable colWidths="110,145,110,146" style="Grid">
+      <tr><td><b>Name of Ship</b></td><td>{{ship.name}}</td><td><b>IMO Number</b></td><td>{{ship.imoNumber}}</td></tr>
+      <tr><td><b>Distinctive No. / Letters</b></td><td>{{ship.callSign}}</td><td><b>Port of Registry</b></td><td>{{ship.portOfRegistry}}</td></tr>
+      <tr><td><b>Flag</b></td><td>{{flag.fullname}}</td><td><b>Gross Tonnage</b></td><td>{{ship.grossTonnage}}</td></tr>
+      <tr><td><b>Date of Build</b></td><td>{{ship.buildDate}}</td><td><b>Registered Owner</b></td><td>{{party.owner.name}}</td></tr>
+    </blockTable>
+    <para style="Heading">2. Class Notations &amp; Service Restrictions</para>
+    <para style="Body"><b>Assigned Class Notations:</b> {{ship.classNotations}}</para>
+    <para style="Body"><b>Trading / Navigation Area:</b> {{form.navigation_area}}</para>
+    <para style="Body"><b>Special Remarks:</b> {{form.special_remarks}}</para>
+    <para style="Heading">3. Certification &amp; Validity</para>
+    <para style="Body">This is to certify that the above-mentioned ship has been surveyed in accordance with the Rules of {{cert.issuingSocietyCode}} and found to be in compliance with the requirements for the class assigned.</para>
+    <spacer length="6"/>
+    <blockTable colWidths="120,135,120,136" style="Grid">
+      <tr><td><b>Date of Issue</b></td><td>{{cert.issueDate}}</td><td><b>Valid Until</b></td><td>{{cert.expiryDate}}</td></tr>
+      <tr><td><b>Place of Issue</b></td><td>{{cert.placeOfIssue}}</td><td><b>Extended Until</b></td><td>{{cert.extendedDate}}</td></tr>
+    </blockTable>
+    <para style="Heading">4. Endorsements</para>
+    <blockTable colWidths="110,95,120,186" style="EndorseTable">
+      <tr><td>Survey / Kind</td><td>Date</td><td>Place</td><td>Remarks</td></tr>
+      {{#each endorsements}}
+      <tr><td>{{this.kind}}</td><td>{{this.endorsedDate}}</td><td>{{this.placeEndorsed}}</td><td>{{this.remarks}}</td></tr>
+      {{/each}}
+    </blockTable>
+    <spacer length="12"/>
+    <blockTable colWidths="390,121">
+      <tr>
+        <td>
+          <para style="Small"><b>Electronic Certificate Verification (IMO FAL.5/Circ.39/Rev.2)</b></para>
+          <para style="Small">Scan the QR code or visit {{verify.url}} with UTN {{cert.utn}} to verify authenticity and current status.</para>
+        </td>
+        <td><barCode type="qrcode" text="false" height="72" width="72">{{verify.url}}</barCode></td>
+      </tr>
+    </blockTable>
+  </story>
+</document>$rml_cl$,
+  'e47973f63f159b914c6784e8a86e268255be762e4b0aa269c7ee42de23ba4a53',
+  '[{"key":"navigation_area","label":"Trading / Navigation Area","type":"text","section":"Class Particulars","required":false,"defaultValue":"Unrestricted Navigation"},{"key":"special_remarks","label":"Special Remarks","type":"textarea","section":"Class Particulars","required":false}]'::jsonb,
+  'Standard Classification Certificate template with endorsements table and IMO FAL.5/Circ.39/Rev.2 QR verification.',
+  now(),
+  true
+), (
+  'LL-STD',
+  'International Load Line Certificate (1966)',
+  '1.0',
+  'LL',
+  null,
+  null,
+  'CONVENTION_CERT',
+  'IC',
+  'ST',
+  'published',
+  $rml_ll$<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<document filename="load-line-certificate.pdf">
+  <docinit>
+    <color id="navy" value="#0f2942"/>
+    <color id="slate" value="#475569"/>
+    <color id="line" value="#cbd5e1"/>
+    <color id="bg" value="#f8fafc"/>
+  </docinit>
+  <template pageSize="(595.27, 841.89)" leftMargin="42" rightMargin="42" topMargin="46" bottomMargin="56">
+    <pageTemplate id="main">
+      <frame id="body" x1="42" y1="62" width="511.27" height="726"/>
+      <pageGraphics>
+        <stroke color="navy"/>
+        <lines>42 54 553.27 54</lines>
+        <setFont name="Helvetica" size="7.5"/>
+        <fill color="slate"/>
+        <drawString x="42" y="40">UTN: {{cert.utn}}  |  Verify: {{verify.url}}</drawString>
+        <drawRightString x="553.27" y="40">ILLC No. {{cert.certificateNo}} — Page <pageNumber/> of <pageCount/></drawRightString>
+      </pageGraphics>
+    </pageTemplate>
+  </template>
+  <stylesheet>
+    <paraStyle name="Society" fontName="Helvetica-Bold" fontSize="11" leading="14" alignment="CENTER" textColor="navy"/>
+    <paraStyle name="Title" fontName="Helvetica-Bold" fontSize="15" leading="19" alignment="CENTER" textColor="navy" spaceBefore="4" spaceAfter="4"/>
+    <paraStyle name="Subtitle" fontName="Helvetica" fontSize="9" leading="12" alignment="CENTER" textColor="slate" spaceAfter="8"/>
+    <paraStyle name="Heading" fontName="Helvetica-Bold" fontSize="10" leading="13" textColor="navy" spaceBefore="8" spaceAfter="4"/>
+    <paraStyle name="Body" fontName="Helvetica" fontSize="9" leading="12.5" textColor="#0f172a"/>
+    <paraStyle name="Small" fontName="Helvetica" fontSize="8" leading="11" textColor="slate"/>
+    <blockTableStyle id="Grid">
+      <lineStyle kind="GRID" colorName="line" thickness="0.5"/>
+      <blockBackground colorName="bg" start="0,0" stop="0,-1"/>
+      <blockBackground colorName="bg" start="2,0" stop="2,-1"/>
+      <blockPadding length="5"/>
+    </blockTableStyle>
+  </stylesheet>
+  <story>
+    <para style="Society">ISSUED UNDER THE AUTHORITY OF THE GOVERNMENT OF {{flag.fullname}}</para>
+    <para style="Title">INTERNATIONAL LOAD LINE CERTIFICATE (1966)</para>
+    <para style="Subtitle">{{cert.validityTypeName}}  ·  Certificate No. {{cert.certificateNo}}  ·  UTN {{cert.utn}}</para>
+    <hr width="100%" thickness="1.2" color="navy" spaceAfter="8"/>
+    <para style="Heading">1. Ship Particulars</para>
+    <blockTable colWidths="115,140,115,141" style="Grid">
+      <tr><td><b>Name of Ship</b></td><td>{{ship.name}}</td><td><b>IMO Number</b></td><td>{{ship.imoNumber}}</td></tr>
+      <tr><td><b>Port of Registry</b></td><td>{{ship.portOfRegistry}}</td><td><b>Length (L)</b></td><td>{{ship.length}} m</td></tr>
+      <tr><td><b>Freeboard Assigned As</b></td><td>{{form.freeboard_ship_type}}</td><td><b>Type of Ship</b></td><td>{{form.illc_type}}</td></tr>
+    </blockTable>
+    <para style="Heading">2. Freeboard from Deck Line (mm)</para>
+    <blockTable colWidths="140,115,140,116" style="Grid">
+      <tr><td><b>Tropical (T)</b></td><td>{{form.freeboard_tropical_mm}} mm</td><td><b>Summer (S)</b></td><td>{{form.freeboard_summer_mm}} mm</td></tr>
+      <tr><td><b>Winter (W)</b></td><td>{{form.freeboard_winter_mm}} mm</td><td><b>Winter North Atlantic (WNA)</b></td><td>{{form.freeboard_wna_mm}} mm</td></tr>
+      <tr><td><b>Fresh Water Allowance (FWA)</b></td><td>{{form.fresh_water_allowance_mm}} mm</td><td><b>Deck Line Position</b></td><td>{{form.deck_line_position}}</td></tr>
+    </blockTable>
+    <para style="Heading">3. Validity</para>
+    <blockTable colWidths="120,135,120,136" style="Grid">
+      <tr><td><b>Date of Issue</b></td><td>{{cert.issueDate}}</td><td><b>Valid Until</b></td><td>{{cert.expiryDate}}</td></tr>
+      <tr><td><b>Place of Issue</b></td><td>{{cert.placeOfIssue}}</td><td><b>Extended Until</b></td><td>{{cert.extendedDate}}</td></tr>
+    </blockTable>
+    <spacer length="12"/>
+    <blockTable colWidths="390,121">
+      <tr>
+        <td>
+          <para style="Small"><b>Electronic Certificate Verification (IMO FAL.5/Circ.39/Rev.2)</b></para>
+          <para style="Small">Verify online at {{verify.url}} using UTN {{cert.utn}}.</para>
+        </td>
+        <td><barCode type="qrcode" text="false" height="72" width="72">{{verify.url}}</barCode></td>
+      </tr>
+    </blockTable>
+  </story>
+</document>$rml_ll$,
+  'f02df8116d51652185994cfa9b619c994a0599be09be21135f93215229d01740',
+  '[{"key":"freeboard_ship_type","label":"Freeboard Assigned As","type":"text","section":"Load Line Particulars","required":true,"defaultValue":"New Ship"},{"key":"illc_type","label":"Type of Ship (A / B / B-60 / B-100)","type":"text","section":"Load Line Particulars","required":true,"defaultValue":"Type B"},{"key":"freeboard_tropical_mm","label":"Tropical Freeboard (mm)","type":"number","section":"Freeboards","required":true},{"key":"freeboard_summer_mm","label":"Summer Freeboard (mm)","type":"number","section":"Freeboards","required":true},{"key":"freeboard_winter_mm","label":"Winter Freeboard (mm)","type":"number","section":"Freeboards","required":true},{"key":"freeboard_wna_mm","label":"Winter North Atlantic (mm)","type":"number","section":"Freeboards","required":false},{"key":"fresh_water_allowance_mm","label":"Fresh Water Allowance (mm)","type":"number","section":"Freeboards","required":true},{"key":"deck_line_position","label":"Deck Line Position","type":"text","section":"Freeboards","required":false,"defaultValue":"Upper edge of freeboard deck"}]'::jsonb,
+  'Standard ILLC 1966 Load Line Certificate template with reusable freeboard profile fields and QR verification.',
+  now(),
+  true
+)
+on conflict (code) do nothing;

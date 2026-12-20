@@ -34,6 +34,9 @@ grant usage on schema audit_trail to
   int_compliance, int_sysadmin, int_manager, audit_sealer, worker;
 grant usage on schema auth to auth_gateway, worker;
 grant usage on schema private to web_anon, worker, audit_sealer, auth_gateway;
+-- ADR-0045: web_anon needs USAGE on schema api solely to invoke api.certificate_verify_public
+-- (public IMO FAL.5/Circ.39/Rev.2 UTN verification). No table/view SELECT is granted to web_anon.
+grant usage on schema api to web_anon;
 grant usage on schema iam to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_training, int_finance, int_sysadmin;

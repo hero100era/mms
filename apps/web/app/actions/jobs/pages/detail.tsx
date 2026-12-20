@@ -4,6 +4,7 @@ import type {
   AttendanceRecordRow,
   AuditEventRow,
   BillingMilestoneRow,
+  CertificateTemplateRow,
   CertificateTypeRow,
   DocumentVersionRow,
   JobAssignableStaffRow,
@@ -15,6 +16,7 @@ import type {
   ChecklistTemplateRow,
   ShipBreakdownNodeRow,
   ShipBreakdownSurveyItemRow,
+  ShipCertificateDataRow,
   ShipCertificateRow,
   ShipFindingCommentRow,
   ShipRow,
@@ -226,6 +228,8 @@ export interface JobDetailPageProps {
   amendmentReasons?: ReportAmendmentReasonRow[]
   surveyCatalog?: SurveyAuditCatalogRow[]
   certificateTypes?: CertificateTypeRow[]
+  certificateTemplates?: CertificateTemplateRow[]
+  shipCertificateData?: ShipCertificateDataRow[]
   checklistTemplates?: ChecklistTemplateRow[]
   message?: string
   error?: string
@@ -330,6 +334,8 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
       amendmentReasons = [],
       surveyCatalog = [],
       certificateTypes = [],
+      certificateTemplates = [],
+      shipCertificateData = [],
       checklistTemplates = [],
       message,
       error,
@@ -1962,6 +1968,9 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
               (userId === job.lead_user_id || userId === reportDetail.report.preparedBy || role === 'int_manager')
             }
             certificateTypes={certificateTypes}
+            certificateTemplates={certificateTemplates}
+            shipCertificateData={shipCertificateData}
+            shipFlagCode={shipDetail?.flag_code ?? null}
             shipCertificates={shipCertificates}
             shipSurveyAudits={shipSurveyAudits}
             surveyCatalog={surveyCatalog}

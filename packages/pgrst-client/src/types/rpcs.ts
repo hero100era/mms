@@ -2049,6 +2049,13 @@ export interface ApiRpcs {
       p_expiry_date?: string | null
       p_extended_date?: string | null
       p_issued_onboard_at?: string | null
+      p_endorsement_kind?: string | null
+      p_anniversary_index?: number | null
+      p_survey_audit_id?: string | null
+      p_expected_row_version?: number | null
+      p_certificate_template_code?: string | null
+      p_form_data?: Record<string, unknown> | null
+      p_place_of_issue?: string | null
     }
     result: string
   }
@@ -2797,6 +2804,142 @@ export interface ApiRpcs {
       p_exemption_document_id?: string | null
     }
     result: string
+  }
+  certificate_template_upsert: {
+    args: {
+      p_code: string
+      p_name: string
+      p_version?: string | null
+      p_cert_code?: string | null
+      p_flag_code?: string | null
+      p_validity_type?: string | null
+      p_document_outcome_code?: string | null
+      p_category?: string | null
+      p_internal_category?: string | null
+      p_description?: string | null
+      p_rml_content?: string | null
+      p_rml_sha256?: string | null
+      p_field_schema?: unknown[] | null
+      p_expected_row_version?: number | null
+    }
+    result: string
+  }
+  certificate_template_publish: {
+    args: { p_code: string }
+    result: string
+  }
+  certificate_template_retire: {
+    args: { p_code: string }
+    result: string
+  }
+  certificate_template_clone: {
+    args: {
+      p_source_code: string
+      p_new_code: string
+      p_new_version?: string | null
+    }
+    result: string
+  }
+  certificate_template_resolve: {
+    args: {
+      p_cert_code: string
+      p_flag_code?: string | null
+      p_validity_type?: string | null
+      p_document_outcome_code?: string | null
+    }
+    result: Array<{
+      code: string
+      name: string
+      version: string
+      certCode: string
+      flagCode: string | null
+      validityType: string | null
+      documentOutcomeCode: string | null
+      fieldSchema: unknown[]
+      rmlSha256: string | null
+      publishedAt: string | null
+    }>
+  }
+  ship_certificate_data_get: {
+    args: {
+      p_ship_id: string
+      p_cert_code: string
+    }
+    result: {
+      source: 'ship_certificate_data' | 'none'
+      formData: Record<string, unknown>
+      lastCertificateId: string | null
+      lastCertificateNo: number | null
+      lastIssueDate: string | null
+      lastTemplateCode: string | null
+      updatedAt: string | null
+    }
+  }
+  certificate_render_context: {
+    args: {
+      p_certificate_id?: string | null
+      p_certificate_line_id?: string | null
+    }
+    result: Record<string, unknown>
+  }
+  certificate_record_issued_pdf: {
+    args: {
+      p_certificate_id?: string | null
+      p_certificate_line_id?: string | null
+      p_template_code?: string | null
+      p_utn?: string | null
+      p_data_snapshot?: Record<string, unknown> | null
+      p_form_data?: Record<string, unknown> | null
+      p_pdf_sha256?: string | null
+      p_signed_at?: string | null
+      p_signer_subject?: string | null
+      p_signature_level?: string | null
+      p_place_of_issue?: string | null
+    }
+    result: {
+      utn: string | null
+      pdfSha256: string | null
+      signatureLevel: string | null
+    }
+  }
+  certificate_verify_public: {
+    args: {
+      p_utn: string
+      p_imo_number?: string | null
+    }
+    result: {
+      found: boolean
+      utn?: string
+      certificateNo?: number
+      version?: number
+      status?: string
+      statusLabel?: string
+      isValid?: boolean
+      certCode?: string
+      certTypeName?: string
+      validityType?: string
+      validityTypeName?: string
+      issuingSocietyCode?: string
+      shipName?: string | null
+      imoNumber?: string | null
+      flagCode?: string | null
+      flagName?: string | null
+      issueDate?: string
+      expiryDate?: string | null
+      extendedDate?: string | null
+      placeOfIssue?: string | null
+      pdfSha256?: string | null
+      signedAt?: string | null
+      signerSubject?: string | null
+      signatureLevel?: string | null
+      supersededByUtn?: string | null
+      endorsements?: Array<{
+        kind: string
+        anniversaryIndex: number | null
+        endorsedDate: string
+        placeEndorsed: string | null
+      }>
+    }
   }
 }
 

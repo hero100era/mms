@@ -30,6 +30,12 @@ export const routes = route({
   // must be reachable without a session and must never include private material.
   jwks: get('/.well-known/jwks.json'),
 
+  // Public IMO FAL.5/Circ.39/Rev.2 e-Certificate verification portal (unauthenticated).
+  verify: {
+    index: get('/verify'),
+    lookup: get('/verify/:utn'),
+  },
+
   // The root controller: the shell pages and the staff/password sign-in surface.
   session: {
     home: get('/'),
@@ -215,6 +221,14 @@ export const routes = route({
       surveyItemUpsert: post('/admin/breakdown-templates/survey-items/upsert'),
       surveyItemDelete: post('/admin/breakdown-templates/survey-items/delete'),
     },
+    certificateTemplates: {
+      index: get('/admin/certificate-templates'),
+      upsert: post('/admin/certificate-templates/upsert'),
+      publish: post('/admin/certificate-templates/publish'),
+      retire: post('/admin/certificate-templates/retire'),
+      clone: post('/admin/certificate-templates/clone'),
+      preview: get('/admin/certificate-templates/:code/preview'),
+    },
     checklistTemplates: {
       legacyRedirect: get('/admin/report-templates'),
       index: get('/admin/checklist-templates'),
@@ -303,6 +317,7 @@ export const routes = route({
 
   // Fleet / vessel register and particulars.
   ships: {
+    certificatePdf: get('/ships/:id/certificates/:certificateId/pdf'),
     index: get('/ships'),
     new: get('/ships/new'),
     create: post('/ships/create'),
@@ -433,6 +448,7 @@ export const routes = route({
     certificateUpsert: post('/reports/:reportId/certificates/upsert'),
     certificateRemove: post('/reports/:reportId/certificates/remove'),
     certificateReplace: post('/reports/:reportId/certificates/replace'),
+    certificatePdf: get('/reports/:reportId/certificates/:lineId/pdf'),
     onboardApprove: post('/reports/:reportId/onboard-approve'),
     statementAcknowledge: post('/reports/:reportId/statements/acknowledge'),
     statementReissue: post('/reports/:reportId/statements/reissue'),
