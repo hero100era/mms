@@ -10,6 +10,7 @@ import { ensureText, optionalText, parseOptionalUtcDateTime, validateReason, Val
 import { formatDegradedBanner, softLoad } from '../../soft-load.ts'
 import { INTERNAL_JOB_ROLES as INTERNAL_REPORT_ROLES, JOB_WRITE_ROLES as REPORT_WRITE_ROLES } from '../../../auth/capabilities.ts'
 import { renderJobReportHtml, renderOnboardStatementHtml } from '../../../jobs/report-renderer.ts'
+import { renderOnboardStatementPdf } from '../../../jobs/statement-pdf-renderer.ts'
 import type { JobReportDetailPayload } from './types.ts'
 import { ReportWorklistPage } from './pages/worklist.tsx'
 import { ClientReportsPage } from './pages/client-reports.tsx'
@@ -161,14 +162,40 @@ export default createController(routes.jobReports, {
 
       if (format === 'statement') {
         let jobDetail = await client.rpc('job_detail', { p_job_id: rawDetail.job.id }).catch(() => null)
+        let statementId = parseUuidOrNull(url.searchParams.get('statement'))
         let html = renderOnboardStatementHtml(rawDetail, jobDetail?.attendanceRecords ?? [], {
           revisionNo: rawRev,
+          statementId,
         })
         return new Response(html, {
           status: 200,
           headers: {
             'Content-Type': 'text/html; charset=utf-8',
             'Cache-Control': 'no-store',
+          },
+        })
+      }
+
+      if (format === 'statement_pdf') {
+        let jobDetail = await client.rpc('job_detail', { p_job_id: rawDetail.job.id }).catch(() => null)
+        let statementId = parseUuidOrNull(url.searchParams.get('statement'))
+        let pdfBuffer = await renderOnboardStatementPdf(rawDetail, jobDetail?.attendanceRecords ?? [], {
+          revisionNo: rawRev ?? undefined,
+          statementId: statementId ?? undefined,
+        })
+        let statements = rawDetail.statements ?? []
+        let targetStmt = statementId
+          ? statements.find((st) => st.id === statementId) ?? null
+          : statements.find((st) => st.status !== 'superseded') ?? statements[0] ?? null
+        let baseName = (targetStmt?.statementNo ?? `draft-${rawDetail.job.id.slice(0, 8)}`).replace(/[^A-Za-z0-9._-]/g, '_')
+        let disposition = url.searchParams.get('download') === '1' ? 'attachment' : 'inline'
+        return new Response(new Uint8Array(pdfBuffer), {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/pdf',
+            'Content-Disposition': `${disposition}; filename="onboard-statement-${baseName}.pdf"`,
+            'Cache-Control': 'no-store',
+            'X-Content-Type-Options': 'nosniff',
           },
         })
       }
@@ -914,10 +941,69 @@ export default createController(routes.jobReports, {
           p_job_report_id: reportId,
           p_expected_row_version: rowVersion,
           p_reason: reason,
+          p_issued_place: optionalText(form, 'issued_place'),
+          p_class_status: optionalText(form, 'class_status'),
+          p_master_name: optionalText(form, 'master_name'),
+          p_master_rank: optionalText(form, 'master_rank'),
+          p_remarks: optionalText(form, 'remarks'),
         })
         return redirect(safeReturnTo(optionalText(form, 'return_to'), `${routes.jobReports.detail.href({ reportId })}?tab=review`))
       } catch (error: unknown) {
-        return reportErrorResponse(context, error, 'Failed to grant Stage 1 onboard approval')
+        return reportErrorResponse(context, error, 'Failed to issue onboard survey statement and grant Stage 1 approval')
+      }
+    },
+
+    async statementAcknowledge(context) {
+      requireRole(context, REPORT_WRITE_ROLES)
+      let reportId = parseUuidOrNull(context.params.reportId)
+      if (!reportId) throw notFoundResponse(context)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let statementId = parseUuidOrNull(optionalText(form, 'statement_id'))
+        if (!statementId) throw new ValidationError({ statement_id: 'Valid statement_id is required' })
+        let masterName = optionalText(form, 'master_name')
+        if (!masterName) throw new ValidationError({ master_name: 'Master or representative name is required' })
+        let signedDocRaw = optionalText(form, 'signed_document_id')
+        let signedDocumentId = signedDocRaw ? parseUuidOrNull(signedDocRaw) : null
+        if (signedDocRaw && !signedDocumentId) {
+          throw new ValidationError({ signed_document_id: 'Invalid signed_document_id' })
+        }
+        await client.rpc('job_survey_statement_acknowledge', {
+          p_statement_id: statementId,
+          p_master_name: masterName,
+          p_master_rank: optionalText(form, 'master_rank') ?? 'Master',
+          p_signed_document_id: signedDocumentId,
+          p_notes: optionalText(form, 'notes'),
+        })
+        return redirect(safeReturnTo(optionalText(form, 'return_to'), `${routes.jobReports.detail.href({ reportId })}?tab=review`))
+      } catch (error: unknown) {
+        return reportErrorResponse(context, error, 'Failed to record Master acknowledgment for survey statement')
+      }
+    },
+
+    async statementReissue(context) {
+      requireRole(context, REPORT_WRITE_ROLES)
+      let reportId = parseUuidOrNull(context.params.reportId)
+      if (!reportId) throw notFoundResponse(context)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let reason = validateReason(optionalText(form, 'reason') ?? '')
+        await client.rpc('job_survey_statement_reissue', {
+          p_job_report_id: reportId,
+          p_reason: reason,
+          p_issued_place: optionalText(form, 'issued_place'),
+          p_class_status: optionalText(form, 'class_status'),
+          p_master_name: optionalText(form, 'master_name'),
+          p_master_rank: optionalText(form, 'master_rank'),
+          p_remarks: optionalText(form, 'remarks'),
+        })
+        return redirect(safeReturnTo(optionalText(form, 'return_to'), `${routes.jobReports.detail.href({ reportId })}?tab=review`))
+      } catch (error: unknown) {
+        return reportErrorResponse(context, error, 'Failed to issue revised onboard survey statement')
       }
     },
 

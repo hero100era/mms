@@ -2057,7 +2057,38 @@ export interface ApiRpcs {
     result: string
   }
   job_report_onboard_approve: {
-    args: { p_job_report_id: string; p_expected_row_version: number; p_reason: string }
+    args: {
+      p_job_report_id: string
+      p_expected_row_version: number
+      p_reason: string
+      p_issued_place?: string | null
+      p_class_status?: string | null
+      p_master_name?: string | null
+      p_master_rank?: string | null
+      p_remarks?: string | null
+    }
+    result: string
+  }
+  job_survey_statement_acknowledge: {
+    args: {
+      p_statement_id: string
+      p_master_name: string
+      p_master_rank?: string | null
+      p_signed_document_id?: string | null
+      p_notes?: string | null
+    }
+    result: string
+  }
+  job_survey_statement_reissue: {
+    args: {
+      p_job_report_id: string
+      p_reason: string
+      p_issued_place?: string | null
+      p_class_status?: string | null
+      p_master_name?: string | null
+      p_master_rank?: string | null
+      p_remarks?: string | null
+    }
     result: string
   }
   job_certificate_line_withdraw_and_replace: {

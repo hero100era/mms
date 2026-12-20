@@ -1468,6 +1468,9 @@ begin
 end $$;
 
 insert into audit_trail.event_type (code, description, regulated, reason_required, retention_class) values
+  ('survey.report.onboard_approved', 'Survey report Stage 1 onboard approval granted and official Onboard Survey Statement issued', true, true, 'RC-2'),
+  ('survey.statement.acknowledged', 'Onboard Survey Statement acknowledged by vessel Master or representative', true, false, 'RC-2'),
+  ('survey.statement.revised', 'Revised Onboard Survey Statement issued prior to Head Office release, superseding prior statement', true, true, 'RC-2'),
   ('survey.report.submitted', 'Survey report revision submitted for countersign or review', true, true, 'RC-2'),
   ('survey.report.countersigned', 'Survey report revision countersigned', true, false, 'RC-2'),
   ('survey.report.countersign_returned', 'Survey report revision returned by countersigner', true, false, 'RC-2'),

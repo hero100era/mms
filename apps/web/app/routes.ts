@@ -434,6 +434,8 @@ export const routes = route({
     certificateRemove: post('/reports/:reportId/certificates/remove'),
     certificateReplace: post('/reports/:reportId/certificates/replace'),
     onboardApprove: post('/reports/:reportId/onboard-approve'),
+    statementAcknowledge: post('/reports/:reportId/statements/acknowledge'),
+    statementReissue: post('/reports/:reportId/statements/reissue'),
     submit: post('/reports/:reportId/submit'),
     countersign: post('/reports/:reportId/countersign'),
     review: post('/reports/:reportId/review'),

@@ -1049,6 +1049,24 @@ begin
       left join core.document doc on doc.id = jcsi.evidence_document_id
       left join iam.app_user upd on upd.id = jcsi.updated_by
       where jcsi.job_id = p_job_id
+    ), '[]'::jsonb),
+    'retroactiveRequirements', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', srr.id,
+        'requirementCode', rr.code,
+        'subject', rr.title,
+        'sourceAuthority', rr.source_authority,
+        'regulatoryReference', rr.regulatory_reference,
+        'applicabilityStatus', srr.applicability_status,
+        'computedDueDate', srr.computed_due_date,
+        'closedAt', srr.closed_at,
+        'closedJobId', srr.closed_job_id
+      ) order by srr.computed_due_date nulls last, rr.code)
+      from fleet.ship_retroactive_requirement srr
+      join core.retroactive_requirement rr on rr.id = srr.retroactive_requirement_id
+      where v_job.ship_id is not null
+        and srr.ship_id = v_job.ship_id
+        and srr.applicability_status in ('applicable', 'exempted')
     ), '[]'::jsonb)
   );
 end;

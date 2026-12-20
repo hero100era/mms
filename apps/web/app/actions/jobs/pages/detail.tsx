@@ -1980,18 +1980,35 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
         ) : null}
 
         {/* ── 3. EXECUTION: ONBOARD STATEMENT ── */}
-        {activeSection === 'statement' && reportDetail && reportContent ? (
-          <OnboardStatementPanel
-            csrf={csrf}
-            reportId={reportDetail.report.id}
-            content={reportContent}
-            isEditable={isReportEditable}
-            attendanceCount={attendanceRecords.length}
-            statementHref={`${routes.jobReports.detail.href({ reportId: reportDetail.report.id })}?format=statement${viewingHistorical && selectedRevisionNo ? `&rev=${selectedRevisionNo}` : ''}`}
-            heading={stream.sectionLabels.statement}
-            returnTo={sectionHref('statement')}
-          />
-        ) : null}
+        {activeSection === 'statement' && reportDetail && reportContent ? (() => {
+          let latestAttendance = attendanceRecords[attendanceRecords.length - 1]
+          let defaultIssuedPlace =
+            [latestAttendance?.port_code, latestAttendance?.location_detail].filter(Boolean).join(' — ') ||
+            job.location ||
+            null
+          let cleanJobDocs = versions
+            .filter((v) => v.scan_status === 'clean')
+            .map((v) => ({ id: v.document_id, title: v.file_name }))
+          return (
+            <OnboardStatementPanel
+              csrf={csrf}
+              reportId={reportDetail.report.id}
+              content={reportContent}
+              isEditable={isReportEditable}
+              attendanceCount={attendanceRecords.length}
+              statementHref={`${routes.jobReports.detail.href({ reportId: reportDetail.report.id })}?format=statement${viewingHistorical && selectedRevisionNo ? `&rev=${selectedRevisionNo}` : ''}`}
+              heading={stream.sectionLabels.statement}
+              returnTo={sectionHref('statement')}
+              detail={reportDetail}
+              userId={userId}
+              role={role}
+              defaultIssuedPlace={defaultIssuedPlace}
+              jobDocuments={cleanJobDocs}
+              attachDocsHref={sectionHref('attach_docs')}
+              approvalSectionHref={sectionHref('approval')}
+            />
+          )
+        })() : null}
 
         {/* ── 4. CONCLUSION: JOB APPROVAL ── */}
         {activeSection === 'approval' ? (
@@ -2007,6 +2024,7 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
                     amendmentReasons={amendmentReasons}
                     viewingHistorical={viewingHistorical}
                     returnTo={sectionHref('approval')}
+                    statementSectionHref={sectionHref('statement')}
                   />
                   <ReportCompletenessRailCard detail={reportDetail} viewingHistorical={viewingHistorical} />
                 </div>

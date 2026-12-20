@@ -110,6 +110,7 @@ describe('ADR-0039 Survey Job Reporting Workflow, Workbench, Admin & Client Port
     await run(`delete from survey.finding_line where job_id in (select id from survey.job where ship_id = $1)`, [shipId])
     await run(`delete from survey.certificate_line where job_id in (select id from survey.job where ship_id = $1)`, [shipId])
     await run(`delete from survey.survey_line where job_id in (select id from survey.job where ship_id = $1)`, [shipId])
+    await run(`delete from survey.survey_statement where job_id in (select id from survey.job where ship_id = $1)`, [shipId])
     await run(`delete from survey.job_report where job_id in (select id from survey.job where ship_id = $1)`, [shipId])
     await run(`delete from survey.attendance_record where job_id in (select id from survey.job where ship_id = $1)`, [shipId])
     await run(`delete from survey.job where ship_id = $1`, [shipId])
@@ -706,7 +707,7 @@ describe('ADR-0039 Survey Job Reporting Workflow, Workbench, Admin & Client Port
     assert.equal(stmtPageRes.status, 200)
     let stmtPageHtml = await stmtPageRes.text()
     assert.ok(stmtPageHtml.includes('Onboard Survey Statement'))
-    assert.ok(stmtPageHtml.includes('Generate / Print Onboard Statement (HTML)'))
+    assert.ok(stmtPageHtml.includes('Preview Draft Statement (Watermarked)'))
     assert.ok(stmtPageHtml.includes('Public Hatch Coaming Wastage'))
     assert.ok(!stmtPageHtml.includes('Secret Internal Note'))
 
@@ -1110,5 +1111,265 @@ describe('ADR-0039 Survey Job Reporting Workflow, Workbench, Admin & Client Port
         )
       }
     }
+  })
+
+  it('ADR-0044 Onboard Survey Statement: Stage 1 issuance, Master acknowledgment, pre-release reissue, and immutable snapshot HTML', async () => {
+    let createStmtJobRes = await router.fetch(
+      postForm(routes.jobs.create.href(), mgrSession, {
+        job_type: 'survey',
+        office_unit_id: shaUnitId,
+        ship_id: shipId,
+        org_id: orgId,
+        description: 'ADR-0044 Statement Lifecycle Test',
+        reason: 'Test onboard survey statement lifecycle',
+      }),
+    )
+    assert.equal(createStmtJobRes.status, 302)
+    let stmtJobId = (createStmtJobRes.headers.get('location') || '').split('/').pop()!
+
+    let assignStmtRes = await router.fetch(
+      postForm(routes.jobs.assign.href({ id: stmtJobId }), mgrSession, {
+        row_version: '1',
+        lead_user_id: jrLeadId,
+        reviewer_user_id: reviewerId,
+        reason: 'Assign surveyor for statement lifecycle test',
+      }),
+    )
+    assert.equal(assignStmtRes.status, 302)
+
+    let startStmtRes = await router.fetch(
+      postForm(routes.jobs.start.href({ id: stmtJobId }), jrLeadSession, {
+        row_version: '2',
+        reason: 'Start survey for statement lifecycle test',
+      }),
+    )
+    assert.equal(startStmtRes.status, 302)
+    let reportRow = await adminPool.query<{ id: string }>(
+      `select id from survey.job_report where job_id = $1`,
+      [stmtJobId],
+    )
+    let stmtReportId = reportRow.rows[0]!.id
+
+    // Add survey line + executive summary + attendance + public CoC + private memo
+    let surveyLineRes = await router.fetch(
+      postForm(routes.jobReports.surveyLineUpsert.href({ reportId: stmtReportId }), jrLeadSession, {
+        description: 'Annual Classification Survey (Afloat)',
+        execution_status: 'completed',
+        credit_periodical: 'true',
+      }),
+    )
+    assert.equal(surveyLineRes.status, 302)
+
+    let attRes = await router.fetch(
+      postForm(routes.jobs.attendance.href({ id: stmtJobId }), jrLeadSession, {
+        attendance_mode: 'onboard_afloat',
+        attended_from: '2026-12-10T08:00',
+        attended_to: '2026-12-10T16:00',
+        port_code: 'SGSIN',
+        location_detail: 'Singapore Anchorage A',
+      }),
+    )
+    assert.equal(attRes.status, 302)
+
+    let cocRes = await router.fetch(
+      postForm(routes.jobReports.findingUpsert.href({ reportId: stmtReportId }), jrLeadSession, {
+        finding_type: 'C',
+        is_private: 'false',
+        subject: 'Port Anchor Windlass Brake Lining',
+        body: 'Renew brake lining before next voyage.',
+        due_date: '2027-02-01',
+      }),
+    )
+    assert.equal(cocRes.status, 302)
+
+    let privRes = await router.fetch(
+      postForm(routes.jobReports.findingUpsert.href({ reportId: stmtReportId }), jrLeadSession, {
+        finding_type: 'M',
+        is_private: 'true',
+        subject: 'Internal Only Crew Observation',
+        body: 'Do not include on onboard statement.',
+      }),
+    )
+    assert.equal(privRes.status, 302)
+
+    // Draft preview HTML has DRAFT PREVIEW watermark and hides private memo
+    let draftStmtRes = await router.fetch(
+      new Request(`http://localhost:3000${routes.jobReports.detail.href({ reportId: stmtReportId })}?format=statement`, {
+        headers: { Cookie: jrLeadSession.cookie },
+      }),
+    )
+    assert.equal(draftStmtRes.status, 200)
+    let draftStmtHtml = await draftStmtRes.text()
+    assert.ok(draftStmtHtml.includes('DRAFT PREVIEW — NOT ISSUED ONBOARD'))
+    assert.ok(draftStmtHtml.includes('Port Anchor Windlass Brake Lining'))
+    assert.ok(!draftStmtHtml.includes('Internal Only Crew Observation'))
+
+    // Stage 1 Onboard Approval = Issue Official Onboard Survey Statement (-01)
+    let issueRes = await router.fetch(
+      postForm(routes.jobReports.onboardApprove.href({ reportId: stmtReportId }), jrLeadSession, {
+        row_version: '1',
+        reason: 'Issue official onboard survey statement and grant Stage 1 approval',
+        issued_place: 'Singapore Anchorage A',
+        class_status: 'maintained_with_conditions',
+        master_name: 'Capt. Elena Rostova',
+        master_rank: 'Master',
+        remarks: 'Hull and machinery inspected afloat.',
+      }),
+    )
+    assert.equal(issueRes.status, 302, await issueRes.clone().text())
+    assert.ok(!(issueRes.headers.get('location') ?? '').includes('error='), `Unexpected error redirect: ${issueRes.headers.get('location')}`)
+
+    let stmt1Rows = await adminPool.query<{
+      id: string
+      statement_no: string
+      sequence_no: number
+      statement_kind: string
+      status: string
+      class_status: string
+      content_hash: string
+    }>(
+      `select id, statement_no, sequence_no, statement_kind, status, class_status, content_hash
+         from survey.survey_statement
+        where job_report_id = $1
+        order by sequence_no asc`,
+      [stmtReportId],
+    )
+    assert.equal(stmt1Rows.rows.length, 1)
+    let stmt1 = stmt1Rows.rows[0]!
+    assert.equal(stmt1.sequence_no, 1)
+    assert.equal(stmt1.statement_kind, 'final_onboard')
+    assert.equal(stmt1.status, 'issued')
+    assert.equal(stmt1.class_status, 'maintained_with_conditions')
+    assert.ok(stmt1.statement_no.endsWith('-01'))
+    assert.equal(stmt1.content_hash.length, 64)
+
+    // Statement section page displays active statement + Master acknowledgment + Reissue disclosure
+    let sectionRes = await router.fetch(
+      new Request(`http://localhost:3000${routes.surveys.detail.href({ id: stmtJobId })}?section=statement`, {
+        headers: { Cookie: jrLeadSession.cookie },
+      }),
+    )
+    assert.equal(sectionRes.status, 200)
+    let sectionHtml = await sectionRes.text()
+    assert.ok(sectionHtml.includes(stmt1.statement_no))
+    assert.ok(sectionHtml.includes('Record Master Acknowledgment'))
+    assert.ok(sectionHtml.includes('Issue Revised Onboard Statement'))
+
+    // Official statement HTML has no DRAFT PREVIEW watermark and shows Statement No. & Class Status
+    let officialHtmlRes = await router.fetch(
+      new Request(`http://localhost:3000${routes.jobReports.detail.href({ reportId: stmtReportId })}?format=statement`, {
+        headers: { Cookie: jrLeadSession.cookie },
+      }),
+    )
+    assert.equal(officialHtmlRes.status, 200)
+    let officialHtml = await officialHtmlRes.text()
+    assert.ok(!officialHtml.includes('DRAFT PREVIEW'))
+    assert.ok(officialHtml.includes(`OFFICIAL ONBOARD SURVEY STATEMENT (${stmt1.statement_no})`))
+    assert.ok(officialHtml.includes('Class Maintained Subject to Conditions of Class'))
+    assert.ok(officialHtml.includes('Singapore Anchorage A'))
+    assert.ok(!officialHtml.includes('Internal Only Crew Observation'))
+
+    // Master Acknowledgment
+    let ackRes = await router.fetch(
+      postForm(routes.jobReports.statementAcknowledge.href({ reportId: stmtReportId }), jrLeadSession, {
+        statement_id: stmt1.id,
+        master_name: 'Capt. Elena Rostova',
+        master_rank: 'Master',
+        notes: 'Counter-signed by Master onboard.',
+      }),
+    )
+    assert.equal(ackRes.status, 302)
+    assert.ok(!(ackRes.headers.get('location') ?? '').includes('error='), `Unexpected ack error: ${ackRes.headers.get('location')}`)
+
+    let ackCheck = await adminPool.query<{ status: string; master_acknowledged_at: string | null }>(
+      `select status, master_acknowledged_at::text from survey.survey_statement where id = $1`,
+      [stmt1.id],
+    )
+    assert.equal(ackCheck.rows[0]!.status, 'acknowledged')
+    assert.ok(Boolean(ackCheck.rows[0]!.master_acknowledged_at))
+
+    // Pre-release Reissue supersedes -01 and creates -02
+    let reissueRes = await router.fetch(
+      postForm(routes.jobReports.statementReissue.href({ reportId: stmtReportId }), jrLeadSession, {
+        reason: 'Updated berth location and Master remarks before sailing',
+        issued_place: 'Singapore Jurong Berth 4',
+        class_status: 'maintained_with_conditions',
+        master_name: 'Capt. Elena Rostova',
+        master_rank: 'Master',
+        remarks: 'Revised statement issued prior to vessel departure.',
+      }),
+    )
+    assert.equal(reissueRes.status, 302)
+    assert.ok(!(reissueRes.headers.get('location') ?? '').includes('error='), `Unexpected reissue error: ${reissueRes.headers.get('location')}`)
+
+    let allStmts = await adminPool.query<{
+      id: string
+      statement_no: string
+      sequence_no: number
+      statement_kind: string
+      status: string
+      supersedes_statement_id: string | null
+    }>(
+      `select id, statement_no, sequence_no, statement_kind, status, supersedes_statement_id
+         from survey.survey_statement
+        where job_report_id = $1
+        order by sequence_no asc`,
+      [stmtReportId],
+    )
+    assert.equal(allStmts.rows.length, 2)
+    assert.equal(allStmts.rows[0]!.status, 'superseded')
+    let stmt2 = allStmts.rows[1]!
+    assert.equal(stmt2.sequence_no, 2)
+    assert.equal(stmt2.statement_kind, 'revised')
+    assert.equal(stmt2.status, 'issued')
+    assert.equal(stmt2.supersedes_statement_id, stmt1.id)
+
+    // Default ?format=statement renders revised active statement -02
+    let revisedHtmlRes = await router.fetch(
+      new Request(`http://localhost:3000${routes.jobReports.detail.href({ reportId: stmtReportId })}?format=statement`, {
+        headers: { Cookie: jrLeadSession.cookie },
+      }),
+    )
+    assert.equal(revisedHtmlRes.status, 200)
+    let revisedHtml = await revisedHtmlRes.text()
+    assert.ok(revisedHtml.includes(`REVISED ONBOARD SURVEY STATEMENT (${stmt2.statement_no}, SUPERSEDES ${stmt1.statement_no})`))
+    assert.ok(revisedHtml.includes('Singapore Jurong Berth 4'))
+
+    // Historical ?format=statement&statement=<stmt1.id> renders superseded statement -01
+    let histHtmlRes = await router.fetch(
+      new Request(`http://localhost:3000${routes.jobReports.detail.href({ reportId: stmtReportId })}?format=statement&statement=${stmt1.id}`, {
+        headers: { Cookie: jrLeadSession.cookie },
+      }),
+    )
+    assert.equal(histHtmlRes.status, 200)
+    let histHtml = await histHtmlRes.text()
+    assert.ok(histHtml.includes(`SUPERSEDED ONBOARD STATEMENT (${stmt1.statement_no})`))
+    assert.ok(histHtml.includes('Singapore Anchorage A'))
+
+    // RML2PDF PDF endpoints (?format=statement_pdf) for active revised statement and historical statement
+    let activePdfRes = await router.fetch(
+      new Request(`http://localhost:3000${routes.jobReports.detail.href({ reportId: stmtReportId })}?format=statement_pdf`, {
+        headers: { Cookie: jrLeadSession.cookie },
+      }),
+    )
+    assert.equal(activePdfRes.status, 200)
+    assert.equal(activePdfRes.headers.get('content-type'), 'application/pdf')
+    assert.equal(activePdfRes.headers.get('cache-control'), 'no-store')
+    assert.ok((activePdfRes.headers.get('content-disposition') ?? '').includes(`onboard-statement-${stmt2.statement_no}.pdf`))
+    let activePdfBytes = Buffer.from(await activePdfRes.arrayBuffer())
+    assert.equal(activePdfBytes.subarray(0, 5).toString('ascii'), '%PDF-')
+    assert.ok(activePdfBytes.length > 1500)
+
+    let histPdfRes = await router.fetch(
+      new Request(`http://localhost:3000${routes.jobReports.detail.href({ reportId: stmtReportId })}?format=statement_pdf&statement=${stmt1.id}&download=1`, {
+        headers: { Cookie: jrLeadSession.cookie },
+      }),
+    )
+    assert.equal(histPdfRes.status, 200)
+    assert.equal(histPdfRes.headers.get('content-type'), 'application/pdf')
+    assert.ok((histPdfRes.headers.get('content-disposition') ?? '').startsWith('attachment;'))
+    assert.ok((histPdfRes.headers.get('content-disposition') ?? '').includes(`onboard-statement-${stmt1.statement_no}.pdf`))
+    let histPdfBytes = Buffer.from(await histPdfRes.arrayBuffer())
+    assert.equal(histPdfBytes.subarray(0, 5).toString('ascii'), '%PDF-')
   })
 })

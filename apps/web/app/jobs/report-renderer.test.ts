@@ -233,8 +233,114 @@ describe('ADR-0039 Deterministic HTML Report Renderer', () => {
     assert.ok(html.includes('Annual Classification Survey'))
     assert.ok(html.includes('Hatch coaming bracket wastage'))
     assert.ok(html.includes('Class Certificate Endorsed'))
+    assert.ok(html.includes('DRAFT PREVIEW — NOT ISSUED ONBOARD'))
     assert.ok(html.includes('Attending Surveyor'))
     assert.ok(html.includes('Master'))
     assert.ok(!html.includes('Internal surveyor handover note'))
+  })
+
+  it('renders official Onboard Survey Statement from immutable snapshot with seal hash, class status, CoC vs Memo, endorsement kind, retroactive requirements, and Master acknowledgment', () => {
+    let detail = makeSampleDetail({ status: 'onboard_approved' })
+    let extraFindings = [
+      {
+        id: '33333333-3333-4333-8333-333333333334',
+        findingType: 'C',
+        subject: 'Cleared Steering Gear Leak',
+        body: 'Repaired and tested to satisfaction.',
+        isPrivate: false,
+        status: 'C',
+        dueDate: '2026-12-01',
+        postponedDueDate: null,
+        regulatoryReference: 'SOLAS II-1/29',
+        issuedOnboardAt: '2026-12-09T15:00:00Z',
+        findingCommentId: null,
+        severity: null,
+        shipBreakdownNodeId: null,
+      },
+      {
+        id: '33333333-3333-4333-8333-333333333335',
+        findingType: 'M',
+        subject: 'Ballast Tank Coating Memo',
+        body: 'Monitor at next dry-docking.',
+        isPrivate: false,
+        status: 'A',
+        dueDate: null,
+        postponedDueDate: null,
+        regulatoryReference: null,
+        issuedOnboardAt: '2026-12-09T15:00:00Z',
+        findingCommentId: null,
+        severity: null,
+        shipBreakdownNodeId: null,
+      },
+    ]
+    detail.content.findings.push(...extraFindings)
+    detail.content.publicFindings.push(...extraFindings)
+    detail.content.certificateLines[0]!.endorsementKind = 'Annual Endorsement (Year 2)'
+    detail.content.retroactiveRequirements = [
+      {
+        id: '55555555-5555-4555-8555-555555555555',
+        requirementCode: 'RR-IMO-2026-01',
+        subject: 'Enclosed Space Entry Drill Equipment',
+        sourceAuthority: 'IMO',
+        regulatoryReference: 'MSC.532(107)',
+        applicabilityStatus: 'applicable',
+        computedDueDate: '2027-01-01',
+        closedAt: null,
+        closedJobId: null,
+      },
+    ]
+
+    let issuedStatement = {
+      id: '66666666-6666-4666-8666-666666666666',
+      jobId: detail.job.id,
+      jobReportId: detail.report.id,
+      statementNo: 'STMT-44444444-01',
+      sequenceNo: 1,
+      statementKind: 'final_onboard' as const,
+      status: 'acknowledged' as const,
+      classStatus: 'maintained_with_conditions' as const,
+      issuedPlace: 'Singapore Anchorage A',
+      issuedAt: '2026-12-09T16:00:00Z',
+      issuedBy: '77777777-7777-4777-8777-777777777777',
+      issuedByName: 'Alex Surveyor',
+      reason: 'Stage 1 onboard approval',
+      remarks: 'All hull items examined afloat.',
+      masterName: 'Capt. Henrik Lindqvist',
+      masterRank: 'Master',
+      masterAcknowledgedAt: '2026-12-09T16:30:00Z',
+      masterAcknowledgedBy: '77777777-7777-4777-8777-777777777777',
+      masterAcknowledgedByName: 'Alex Surveyor',
+      signedDocumentId: null,
+      signedDocumentTitle: null,
+      supersedesStatementId: null,
+      supersedesStatementNo: null,
+      supersededAt: null,
+      supersededReason: null,
+      contentHash: '9999888877776666555544443333222211110000aaaabbbbccccddddeeeeffff',
+      contentSnapshot: detail.content,
+      rowVersion: 1,
+    }
+    detail.statements = [issuedStatement]
+
+    let html = renderOnboardStatementHtml(detail, [], { statementId: issuedStatement.id })
+    assert.ok(!html.includes('DRAFT PREVIEW'))
+    assert.ok(html.includes('OFFICIAL ONBOARD SURVEY STATEMENT (STMT-44444444-01)'))
+    assert.ok(html.includes('Class Maintained Subject to Conditions of Class'))
+    assert.ok(html.includes('Singapore Anchorage A'))
+    assert.ok(html.includes('9999888877776666'))
+    assert.ok(html.includes('2A. Conditions of Class &amp; Statutory Deficiencies'))
+    assert.ok(html.includes('2B. Memos &amp; Recommendations'))
+    assert.ok(html.includes('Cleared / Closed Onboard'))
+    assert.ok(html.includes('Ballast Tank Coating Memo'))
+    assert.ok(html.includes('Annual Endorsement (Year 2)'))
+    assert.ok(html.includes('4. Applicable Retroactive Requirements Status'))
+    assert.ok(html.includes('RR-IMO-2026-01'))
+    assert.ok(html.includes('Capt. Henrik Lindqvist'))
+    assert.ok(html.includes('All hull items examined afloat.'))
+    assert.ok(!html.includes('Internal surveyor handover note'))
+
+    detail.statements = [{ ...issuedStatement, status: 'superseded' }]
+    let supersededHtml = renderOnboardStatementHtml(detail, [], { statementId: issuedStatement.id })
+    assert.ok(supersededHtml.includes('SUPERSEDED ONBOARD STATEMENT (STMT-44444444-01)'))
   })
 })

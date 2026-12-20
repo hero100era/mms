@@ -613,7 +613,8 @@ create table survey.job_report_event (
   occurred_at timestamptz not null default now(),
   constraint job_report_event_pk primary key (id),
   constraint job_report_event_type_ck check (event_type in (
-    'created', 'onboard_approved', 'certificate_superseded', 'submitted', 'countersigned',
+    'created', 'onboard_approved', 'statement_acknowledged', 'statement_revised',
+    'certificate_superseded', 'submitted', 'countersigned',
     'countersign_returned', 'review_approved', 'revision_requested', 'rejected', 'released',
     'amendment_opened', 'superseded'
   )),
@@ -622,6 +623,68 @@ create table survey.job_report_event (
 );
 create index job_report_event_report_ix on survey.job_report_event (job_report_id, occurred_at);
 create index job_report_event_actor_ix on survey.job_report_event (actor_id);
+
+-- ADR-0044: First-class Onboard Survey Statement issued at Stage 1 Onboard Approval
+-- (and revised if an onboard-locked certificate is withdrawn & replaced before HO release).
+create table survey.survey_statement (
+  id uuid not null default uuidv7(),
+  job_id uuid not null,
+  job_report_id uuid not null,
+  statement_no varchar(40) not null,
+  sequence_no integer not null,
+  statement_kind text not null default 'final_onboard',
+  status text not null default 'issued',
+  class_status text not null default 'maintained',
+  issued_place text,
+  issued_at timestamptz not null default now(),
+  issued_by uuid not null,
+  reason text not null,
+  remarks text,
+  master_name text,
+  master_rank text,
+  master_acknowledged_at timestamptz,
+  master_acknowledged_by uuid,
+  signed_document_id uuid,
+  supersedes_statement_id uuid,
+  superseded_at timestamptz,
+  superseded_reason text,
+  content_hash text not null,
+  content_snapshot jsonb not null,
+  created_at timestamptz not null default now(),
+  created_by uuid,
+  updated_at timestamptz not null default now(),
+  updated_by uuid,
+  row_version int not null default 1,
+  constraint survey_statement_pk primary key (id),
+  constraint survey_statement_no_uk unique (statement_no),
+  constraint survey_statement_job_seq_uk unique (job_id, sequence_no),
+  constraint survey_statement_seq_ck check (sequence_no >= 1),
+  constraint survey_statement_kind_ck check (statement_kind in ('final_onboard', 'revised')),
+  constraint survey_statement_status_ck check (status in ('issued', 'acknowledged', 'superseded')),
+  constraint survey_statement_class_status_ck check (class_status in (
+    'maintained', 'maintained_with_conditions', 'suspended', 'withdrawn', 'not_applicable'
+  )),
+  constraint survey_statement_superseded_ck check (
+    (status = 'superseded') = (superseded_at is not null)
+  ),
+  constraint survey_statement_ack_ck check (
+    (status = 'acknowledged') <= (master_acknowledged_at is not null)
+  ),
+  constraint survey_statement_job_fk foreign key (job_id) references survey.job (id) on delete restrict,
+  constraint survey_statement_report_fk foreign key (job_report_id) references survey.job_report (id) on delete restrict,
+  constraint survey_statement_issued_by_fk foreign key (issued_by) references iam.app_user (id),
+  constraint survey_statement_ack_by_fk foreign key (master_acknowledged_by) references iam.app_user (id),
+  constraint survey_statement_signed_doc_fk foreign key (signed_document_id) references core.document (id) on delete set null,
+  constraint survey_statement_supersedes_fk foreign key (supersedes_statement_id) references survey.survey_statement (id) on delete restrict
+);
+create unique index survey_statement_active_uk on survey.survey_statement (job_report_id)
+  where (status in ('issued', 'acknowledged'));
+create index survey_statement_job_ix on survey.survey_statement (job_id, sequence_no desc);
+create index survey_statement_report_ix on survey.survey_statement (job_report_id, sequence_no desc);
+create index survey_statement_issued_by_ix on survey.survey_statement (issued_by);
+create index survey_statement_ack_by_ix on survey.survey_statement (master_acknowledged_by);
+create index survey_statement_signed_doc_ix on survey.survey_statement (signed_document_id);
+create index survey_statement_supersedes_ix on survey.survey_statement (supersedes_statement_id);
 
 -- Append-only technical review round log (ADR-0029 §3.5, ADR-0039)
 create table survey.job_review (
@@ -810,6 +873,14 @@ create trigger job_report_event_append_only
   before update or delete on survey.job_report_event
   for each row execute function private.job_report_event_append_only();
 
+create trigger survey_statement_stamp
+  before insert or update on survey.survey_statement
+  for each row execute function private.stamp();
+
+create trigger survey_statement_audit_capture
+  after insert or update or delete on survey.survey_statement
+  for each row execute function private.audit_capture();
+
 create trigger job_review_stamp
   before insert or update on survey.job_review
   for each row execute function private.stamp();
@@ -841,6 +912,7 @@ create trigger billing_milestone_audit_capture
 alter table survey.finding_line enable row level security;
 alter table survey.job_report enable row level security;
 alter table survey.job_report_event enable row level security;
+alter table survey.survey_statement enable row level security;
 alter table survey.job_review enable row level security;
 alter table survey.attendance_record enable row level security;
 alter table survey.billing_milestone enable row level security;
@@ -942,6 +1014,11 @@ create policy job_report_event_staff_read on survey.job_report_event
       and private.can_read_job(jr.job_id)
   ));
 
+create policy survey_statement_staff_read on survey.survey_statement
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (private.can_read_job(job_id));
+
 grant select on survey.survey_request_item to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_training, int_finance, int_sysadmin;
@@ -987,6 +1064,10 @@ grant select on survey.job_report to
   int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 grant select on survey.job_report_event to
+  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
+
+grant select on survey.survey_statement to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 

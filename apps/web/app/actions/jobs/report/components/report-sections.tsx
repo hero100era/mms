@@ -150,6 +150,19 @@ const hashNoteStyle = css({
   color: 'var(--muted)',
   wordBreak: 'break-all',
 })
+const disclosureStyle = css({
+  border: '1px solid var(--line)',
+  borderRadius: '10px',
+  padding: '0.85rem 1rem',
+  backgroundColor: 'var(--panel-subtle)',
+  marginTop: '0.85rem',
+})
+const disclosureSummaryStyle = css({
+  cursor: 'pointer',
+  fontWeight: 700,
+  fontSize: '0.9rem',
+  color: 'var(--ink)',
+})
 
 export function reportStatusTone(status: string): keyof typeof badgeToneStyles {
   if (status === 'released' || status === 'approved') return 'success'
@@ -285,11 +298,13 @@ export interface ReportWorkflowActionCardProps {
   amendmentReasons: ReportAmendmentReasonRow[]
   viewingHistorical?: boolean
   returnTo?: string
+  statementSectionHref?: string
 }
 
 export function ReportWorkflowActionCard(handle: Handle<ReportWorkflowActionCardProps>) {
   return () => {
-    let { csrf, userId, role, detail, amendmentReasons, viewingHistorical = false, returnTo } = handle.props
+    let { csrf, userId, role, detail, amendmentReasons, viewingHistorical = false, returnTo, statementSectionHref } = handle.props
+    let activeStatement = (detail.statements ?? []).find((st) => st.status !== 'superseded') ?? null
     let { report, job, completeness } = detail
     if (viewingHistorical) return null
 
@@ -327,36 +342,54 @@ export function ReportWorkflowActionCard(handle: Handle<ReportWorkflowActionCard
         </div>
 
         {canOnboardApprove ? (
-          <form method="post" action={routes.jobReports.onboardApprove.href({ reportId: report.id })} mix={[stackedFormStyle]}>
-            <input type="hidden" name="_csrf" value={csrf} />
-            <input type="hidden" name="row_version" value={String(report.rowVersion)} />
-            {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
-            <div>
-              <label htmlFor="onboard-approve-reason" mix={[labelStyle]}>
-                Stage 1 — Onboard Approval Statement *
-              </label>
-              <input
-                id="onboard-approve-reason"
-                name="reason"
-                type="text"
-                required
-                defaultValue="Onboard survey completed; certificates and statement issued to Master"
-                mix={[inputStyle]}
-              />
+          statementSectionHref ? (
+            <div mix={[stackedFormStyle]}>
               <div mix={[metaTextStyle]}>
-                Locks survey actions, onboard certificates, public findings, and before-approval checklists while keeping post-attendance reporting open.
+                <strong>Stage 1 — Onboard Approval</strong> is completed by issuing the signed Onboard Survey Statement (locks survey actions, active certificates, public findings, and before-approval checklists).
               </div>
+              <a href={statementSectionHref} mix={[primaryLinkButtonStyle, fullWidthButtonStyle]}>
+                Go to Onboard Statement (Stage 1)
+              </a>
             </div>
-            <button type="submit" mix={[primaryLinkButtonStyle, fullWidthButtonStyle]}>
-              Stage 1: Grant Onboard Approval &amp; Lock
-            </button>
-          </form>
+          ) : (
+            <form method="post" action={routes.jobReports.onboardApprove.href({ reportId: report.id })} mix={[stackedFormStyle]}>
+              <input type="hidden" name="_csrf" value={csrf} />
+              <input type="hidden" name="row_version" value={String(report.rowVersion)} />
+              {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
+              <div>
+                <label htmlFor="onboard-approve-reason" mix={[labelStyle]}>
+                  Stage 1 — Onboard Approval Statement *
+                </label>
+                <input
+                  id="onboard-approve-reason"
+                  name="reason"
+                  type="text"
+                  required
+                  defaultValue="Onboard survey completed; certificates and statement issued to Master"
+                  mix={[inputStyle]}
+                />
+                <div mix={[metaTextStyle]}>
+                  Locks survey actions, onboard certificates, public findings, and before-approval checklists while keeping post-attendance reporting open.
+                </div>
+              </div>
+              <button type="submit" mix={[primaryLinkButtonStyle, fullWidthButtonStyle]}>
+                Stage 1: Issue Onboard Statement &amp; Lock
+              </button>
+            </form>
+          )
         ) : null}
 
         {isOnboardApproved ? (
           <div mix={[gateOkBoxStyle]}>
             Stage 1 Onboard Approved{report.onboardApprovedAt ? ` on ${report.onboardApprovedAt.slice(0, 10)}` : ''}
-            {report.onboardApprovedByName ? ` by ${report.onboardApprovedByName}` : ''}. Survey actions, onboard certificates, and public findings are locked.
+            {report.onboardApprovedByName ? ` by ${report.onboardApprovedByName}` : ''}
+            {activeStatement ? ` (${activeStatement.statementNo})` : ''}. Survey actions, onboard certificates, and public findings are locked.
+            {statementSectionHref ? (
+              <>
+                {' '}
+                <a href={statementSectionHref}>Manage Statement</a>
+              </>
+            ) : null}
           </div>
         ) : null}
 
@@ -4081,6 +4114,38 @@ export function ReviewHistoryPanel(handle: Handle<ReviewHistoryPanelProps>) {
   }
 }
 
+const CLASS_STATUS_OPTIONS = [
+  { value: 'maintained', label: 'Class Maintained' },
+  { value: 'maintained_with_conditions', label: 'Class Maintained Subject to Conditions of Class' },
+  { value: 'suspended', label: 'Class Suspended' },
+  { value: 'withdrawn', label: 'Class Withdrawn' },
+  { value: 'not_applicable', label: 'Not Applicable (Statutory / Non-Class)' },
+] as const
+
+const MASTER_RANK_OPTIONS = [
+  'Master',
+  'Chief Engineer',
+  'Chief Officer',
+  "Owner's Representative",
+  'Superintendent',
+] as const
+
+function classStatusLabel(code: string | null | undefined): string {
+  return CLASS_STATUS_OPTIONS.find((o) => o.value === code)?.label ?? 'Class Maintained'
+}
+
+function statementStatusTone(status: string): keyof typeof badgeToneStyles {
+  if (status === 'acknowledged') return 'success'
+  if (status === 'superseded') return 'neutral'
+  return 'info'
+}
+
+function statementStatusLabel(status: string): string {
+  if (status === 'acknowledged') return 'Master Acknowledged'
+  if (status === 'superseded') return 'Superseded'
+  return 'Issued Onboard'
+}
+
 export interface OnboardStatementPanelProps {
   csrf: string
   reportId: string
@@ -4090,6 +4155,13 @@ export interface OnboardStatementPanelProps {
   statementHref: string
   heading?: string
   returnTo?: string
+  detail?: JobReportDetailPayload
+  userId?: string
+  role?: string
+  defaultIssuedPlace?: string | null
+  jobDocuments?: Array<{ id: string; title: string }>
+  attachDocsHref?: string
+  approvalSectionHref?: string
 }
 
 export function OnboardStatementPanel(handle: Handle<OnboardStatementPanelProps>) {
@@ -4098,18 +4170,59 @@ export function OnboardStatementPanel(handle: Handle<OnboardStatementPanelProps>
       csrf,
       reportId,
       content,
-      isEditable,
       attendanceCount,
       statementHref,
       heading = 'Onboard Survey Statement',
       returnTo,
+      detail,
+      userId,
+      role,
+      defaultIssuedPlace,
+      jobDocuments = [],
+      attachDocsHref,
+      approvalSectionHref,
     } = handle.props
 
-    let publicFindings = content.publicFindings ?? content.findings.filter((f) => !f.isPrivate)
-    let privateCount = content.findings.length - publicFindings.length
-    let onboardFindingsCount = publicFindings.filter((f) => Boolean(f.issuedOnboardAt)).length
-    let onboardCertsCount = content.certificateLines.filter((c) => Boolean(c.issuedOnboardAt)).length
-    let nowIso = new Date().toISOString()
+    let report = detail?.report ?? null
+    let job = detail?.job ?? null
+    let completeness = detail?.completeness ?? null
+    let statements = detail?.statements ?? []
+    let activeStatement = statements.find((st) => st.status !== 'superseded') ?? null
+
+    let effectiveContent: JobReportContent = activeStatement?.contentSnapshot ?? content
+    let publicFindings = effectiveContent.publicFindings ?? effectiveContent.findings.filter((f) => !f.isPrivate)
+    let privateCount = effectiveContent.findings.length - publicFindings.length
+    let activeCerts = effectiveContent.certificateLines.filter((c) => (c.lineStatus ?? 'active') === 'active')
+    let retroReqs = effectiveContent.retroactiveRequirements ?? []
+
+    let isDraft = report ? report.status === 'draft' : true
+    let isOnboardApproved = report?.status === 'onboard_approved'
+    let isLeadOrManager = Boolean(
+      (userId && job?.leadUserId && userId === job.leadUserId) || role === 'int_manager',
+    )
+    let isAuthor = Boolean(isLeadOrManager || (userId && report?.preparedBy && userId === report.preparedBy))
+    let canIssueStatement = Boolean(report && isDraft && isAuthor)
+    let canAcknowledge = Boolean(
+      activeStatement &&
+        role &&
+        ['int_surveyor', 'int_auditor', 'int_coordinator', 'int_manager'].includes(role),
+    )
+    let canReissue = Boolean(report && isOnboardApproved && isLeadOrManager)
+
+    let hasOpenCoc = publicFindings.some(
+      (f) => (f.findingType ?? '').toUpperCase() === 'C' && (f.status ?? 'A').toUpperCase() !== 'C',
+    )
+    let defaultClassStatus = hasOpenCoc ? 'maintained_with_conditions' : 'maintained'
+    let resolvedPlace = defaultIssuedPlace ?? job?.location ?? ''
+    let activeStatementHref = activeStatement
+      ? `${statementHref}${statementHref.includes('?') ? '&' : '?'}statement=${encodeURIComponent(activeStatement.id)}`
+      : statementHref
+    let statementPdfHref = statementHref.includes('format=statement')
+      ? statementHref.replace('format=statement', 'format=statement_pdf')
+      : `${statementHref}${statementHref.includes('?') ? '&' : '?'}format=statement_pdf`
+    let activeStatementPdfHref = activeStatement
+      ? `${statementPdfHref}${statementPdfHref.includes('?') ? '&' : '?'}statement=${encodeURIComponent(activeStatement.id)}`
+      : statementPdfHref
 
     return (
       <>
@@ -4118,31 +4231,58 @@ export function OnboardStatementPanel(handle: Handle<OnboardStatementPanelProps>
             <div>
               <h2 mix={[sectionTitleStyle]}>{heading}</h2>
               <p mix={[metaTextStyle]}>
-                Issued immediately upon completing onboard survey attendance as the signed onboard baseline (surveys attended, public findings/conditions issued onboard, and certificate actions). Official vessel register posting occurs at Head Office release.
+                Issuing the Onboard Survey Statement completes <strong>Stage 1 Onboard Approval</strong>: it locks survey actions, active certificates, public findings, and before-approval checklists into an immutable sealed baseline for the Master &amp; Port State Control while keeping Stage 2 post-attendance reporting open.
               </p>
             </div>
-            <a
-              href={statementHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              mix={[primaryLinkButtonStyle]}
-            >
-              Generate / Print Onboard Statement (HTML)
-            </a>
+            <div mix={[actionGroupStyle]}>
+              <a
+                href={activeStatementPdfHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                mix={[activeStatement ? primaryLinkButtonStyle : secondaryLinkButtonStyle]}
+              >
+                {activeStatement ? 'Download Official Statement (PDF)' : 'Preview Draft Statement (PDF)'}
+              </a>
+              <a
+                href={activeStatementHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                mix={[secondaryLinkButtonStyle]}
+              >
+                {activeStatement ? 'View HTML' : 'Preview Draft Statement (Watermarked)'}
+              </a>
+              {isOnboardApproved && approvalSectionHref ? (
+                <a href={approvalSectionHref} mix={[secondaryLinkButtonStyle]}>
+                  Stage 2: Review &amp; Release →
+                </a>
+              ) : null}
+            </div>
           </div>
 
           <div mix={[kpiGridStyle]}>
             <div mix={[kpiCardStyle]}>
+              <p mix={[kpiLabelStyle]}>Statement Status</p>
+              <p mix={[kpiValueStyle]}>
+                {activeStatement ? (
+                  <span mix={[badgeToneStyles[statementStatusTone(activeStatement.status)]]}>
+                    {statementStatusLabel(activeStatement.status)}
+                  </span>
+                ) : (
+                  <span mix={[badgeToneStyles.warn]}>Draft — Not Issued</span>
+                )}
+              </p>
+            </div>
+            <div mix={[kpiCardStyle]}>
               <p mix={[kpiLabelStyle]}>Surveys Attended</p>
-              <p mix={[kpiValueStyle]}>{content.surveyLines.length}</p>
+              <p mix={[kpiValueStyle]}>{effectiveContent.surveyLines.length}</p>
             </div>
             <div mix={[kpiCardStyle]}>
-              <p mix={[kpiLabelStyle]}>Findings Issued Onboard</p>
-              <p mix={[kpiValueStyle]}>{onboardFindingsCount} / {publicFindings.length}</p>
+              <p mix={[kpiLabelStyle]}>Public Findings / CoCs</p>
+              <p mix={[kpiValueStyle]}>{publicFindings.length}</p>
             </div>
             <div mix={[kpiCardStyle]}>
-              <p mix={[kpiLabelStyle]}>Certificates Issued Onboard</p>
-              <p mix={[kpiValueStyle]}>{onboardCertsCount} / {content.certificateLines.length}</p>
+              <p mix={[kpiLabelStyle]}>Active Certificates</p>
+              <p mix={[kpiValueStyle]}>{activeCerts.length}</p>
             </div>
             <div mix={[kpiCardStyle]}>
               <p mix={[kpiLabelStyle]}>Attendance Logs</p>
@@ -4157,12 +4297,353 @@ export function OnboardStatementPanel(handle: Handle<OnboardStatementPanelProps>
           ) : null}
         </section>
 
+        {/* Stage 1: Issue Onboard Statement & Grant Onboard Approval (Draft) */}
+        {canIssueStatement && report ? (
+          <section mix={[panelCardStyle]}>
+            <div mix={[sectionHeaderRowStyle]}>
+              <h3 mix={[sectionTitleStyle]}>Stage 1 — Issue Onboard Survey Statement &amp; Grant Onboard Approval</h3>
+              <span mix={[badgeToneStyles.info]}>v{report.rowVersion}</span>
+            </div>
+
+            {completeness && !completeness.isComplete && completeness.issues.length > 0 ? (
+              <div mix={[gateWarnBoxStyle]}>
+                <strong>Stage 1 Readiness Checks Pending ({completeness.issues.length})</strong>
+                <ul mix={[gateWarnListStyle]}>
+                  {completeness.issues.map((iss, idx) => (
+                    <li key={`${iss.code}-${idx}`}>{iss.message}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : (
+              <div mix={[gateOkBoxStyle]}>
+                Stage 1 readiness checks passed. Issuing the statement will automatically stamp and lock all survey lines, active certificate actions, public findings, and before-approval checklists.
+              </div>
+            )}
+
+            <form
+              method="post"
+              action={routes.jobReports.onboardApprove.href({ reportId })}
+              mix={[stackedFormStyle]}
+            >
+              <input type="hidden" name="_csrf" value={csrf} />
+              <input type="hidden" name="row_version" value={String(report.rowVersion)} />
+              {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
+
+              <div mix={[formGridStyle]}>
+                <div>
+                  <label htmlFor="stmt-issued-place" mix={[labelStyle]}>
+                    Port / Place of Issuance
+                  </label>
+                  <input
+                    id="stmt-issued-place"
+                    name="issued_place"
+                    type="text"
+                    defaultValue={resolvedPlace}
+                    placeholder="e.g. CNSHA — Shanghai Waigaoqiao"
+                    mix={[inputStyle]}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="stmt-class-status" mix={[labelStyle]}>
+                    Class Status Declaration *
+                  </label>
+                  <select
+                    id="stmt-class-status"
+                    name="class_status"
+                    defaultValue={defaultClassStatus}
+                    mix={[inputStyle]}
+                  >
+                    {CLASS_STATUS_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="stmt-master-name" mix={[labelStyle]}>
+                    Master / Owner&apos;s Rep Name
+                  </label>
+                  <input
+                    id="stmt-master-name"
+                    name="master_name"
+                    type="text"
+                    placeholder="e.g. Capt. Zhang Wei"
+                    mix={[inputStyle]}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="stmt-master-rank" mix={[labelStyle]}>
+                    Recipient Rank
+                  </label>
+                  <select id="stmt-master-rank" name="master_rank" defaultValue="Master" mix={[inputStyle]}>
+                    {MASTER_RANK_OPTIONS.map((r) => (
+                      <option key={r} value={r}>
+                        {r}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="stmt-approve-reason" mix={[labelStyle]}>
+                  Onboard Approval &amp; Issuance Statement *
+                </label>
+                <input
+                  id="stmt-approve-reason"
+                  name="reason"
+                  type="text"
+                  required
+                  defaultValue="Onboard survey completed; certificates and statement issued to Master"
+                  mix={[inputStyle]}
+                />
+              </div>
+
+              <div>
+                <label htmlFor="stmt-remarks" mix={[labelStyle]}>
+                  Attending Surveyor Remarks (Printed on Statement)
+                </label>
+                <textarea
+                  id="stmt-remarks"
+                  name="remarks"
+                  rows={2}
+                  placeholder="Optional operational notes or instructions for the Master / Port State Control..."
+                  mix={[findingTextareaStyle]}
+                />
+              </div>
+
+              <div mix={[actionGroupStyle]}>
+                <button type="submit" mix={[primaryLinkButtonStyle]}>
+                  Issue Onboard Statement &amp; Grant Onboard Approval (Stage 1)
+                </button>
+              </div>
+            </form>
+          </section>
+        ) : null}
+
+        {/* Active Issued Statement Metadata + Master Acknowledgment + Reissue */}
+        {activeStatement ? (
+          <section mix={[panelCardStyle]}>
+            <div mix={[sectionHeaderRowStyle]}>
+              <div>
+                <h3 mix={[sectionTitleStyle]}>
+                  Active Statement · <span mix={[monoTextStyle]}>{activeStatement.statementNo}</span>
+                </h3>
+                <p mix={[metaTextStyle]}>
+                  {activeStatement.statementKind === 'revised'
+                    ? `Revised Onboard Statement${activeStatement.supersedesStatementNo ? ` (supersedes ${activeStatement.supersedesStatementNo})` : ''}`
+                    : 'Final Onboard Statement'}{' '}
+                  · {classStatusLabel(activeStatement.classStatus)}
+                  {activeStatement.issuedPlace ? ` · ${activeStatement.issuedPlace}` : ''}
+                </p>
+              </div>
+              <span mix={[badgeToneStyles[statementStatusTone(activeStatement.status)]]}>
+                {statementStatusLabel(activeStatement.status)}
+              </span>
+            </div>
+
+            <div mix={[gateOkBoxStyle]}>
+              Issued on <strong>{activeStatement.issuedAt.slice(0, 16).replace('T', ' ')} UTC</strong>
+              {activeStatement.issuedByName ? ` by ${activeStatement.issuedByName}` : ''} · Onboard Seal:{' '}
+              <span mix={[monoTextStyle]}>{activeStatement.contentHash.slice(0, 20)}…</span>
+              {activeStatement.masterAcknowledgedAt ? (
+                <div>
+                  Acknowledged by <strong>{activeStatement.masterName}</strong> ({activeStatement.masterRank ?? 'Master'}) on{' '}
+                  {activeStatement.masterAcknowledgedAt.slice(0, 16).replace('T', ' ')} UTC
+                  {activeStatement.signedDocumentTitle ? ` · Signed copy: ${activeStatement.signedDocumentTitle}` : ''}
+                </div>
+              ) : null}
+            </div>
+
+            {activeStatement.remarks ? (
+              <p mix={[metaTextStyle]}>
+                <strong>Surveyor Remarks:</strong> {activeStatement.remarks}
+              </p>
+            ) : null}
+
+            {canAcknowledge ? (
+              <details open={activeStatement.status === 'issued'} mix={[disclosureStyle]}>
+                <summary mix={[disclosureSummaryStyle]}>
+                  {activeStatement.status === 'acknowledged'
+                    ? 'Update Master Acknowledgment & Signed Copy'
+                    : 'Record Master Acknowledgment & Attach Signed Copy'}
+                </summary>
+                <form
+                  method="post"
+                  action={routes.jobReports.statementAcknowledge.href({ reportId })}
+                  mix={[stackedFormStyle]}
+                >
+                  <input type="hidden" name="_csrf" value={csrf} />
+                  <input type="hidden" name="statement_id" value={activeStatement.id} />
+                  {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
+                  <div mix={[formGridStyle]}>
+                    <div>
+                      <label htmlFor="ack-master-name" mix={[labelStyle]}>
+                        Master / Owner&apos;s Rep Name *
+                      </label>
+                      <input
+                        id="ack-master-name"
+                        name="master_name"
+                        type="text"
+                        required
+                        defaultValue={activeStatement.masterName ?? ''}
+                        placeholder="Capt. Zhang Wei"
+                        mix={[inputStyle]}
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="ack-master-rank" mix={[labelStyle]}>
+                        Rank
+                      </label>
+                      <select
+                        id="ack-master-rank"
+                        name="master_rank"
+                        defaultValue={activeStatement.masterRank ?? 'Master'}
+                        mix={[inputStyle]}
+                      >
+                        {MASTER_RANK_OPTIONS.map((r) => (
+                          <option key={r} value={r}>
+                            {r}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label htmlFor="ack-signed-doc" mix={[labelStyle]}>
+                        Master-Countersigned PDF (Clean Job Document)
+                      </label>
+                      <select
+                        id="ack-signed-doc"
+                        name="signed_document_id"
+                        defaultValue={activeStatement.signedDocumentId ?? ''}
+                        mix={[inputStyle]}
+                      >
+                        <option value="">— No signed scan attached yet —</option>
+                        {jobDocuments.map((d) => (
+                          <option key={d.id} value={d.id}>
+                            {d.title}
+                          </option>
+                        ))}
+                      </select>
+                      {attachDocsHref ? (
+                        <div mix={[metaTextStyle]}>
+                          Need to upload the scanned signed copy? <a href={attachDocsHref}>Upload in Attach Documents</a>.
+                        </div>
+                      ) : null}
+                    </div>
+                    <div>
+                      <label htmlFor="ack-notes" mix={[labelStyle]}>
+                        Acknowledgment Notes
+                      </label>
+                      <input
+                        id="ack-notes"
+                        name="notes"
+                        type="text"
+                        placeholder="Signed hard copy received onboard / vessel stamped"
+                        mix={[inputStyle]}
+                      />
+                    </div>
+                  </div>
+                  <div mix={[actionGroupStyle]}>
+                    <button type="submit" mix={[primaryLinkButtonStyle]}>
+                      {activeStatement.status === 'acknowledged'
+                        ? 'Update Acknowledgment'
+                        : 'Record Master Acknowledgment'}
+                    </button>
+                  </div>
+                </form>
+              </details>
+            ) : null}
+
+            {canReissue ? (
+              <details mix={[disclosureStyle]}>
+                <summary mix={[disclosureSummaryStyle]}>
+                  Issue Revised Onboard Statement (Supersedes {activeStatement.statementNo})
+                </summary>
+                <p mix={[metaTextStyle]}>
+                  Use when an onboard-locked certificate has been withdrawn &amp; replaced or a controlled pre-release correction is required while the report is still in <strong>onboard_approved</strong> status. The prior statement is preserved as superseded.
+                </p>
+                <form
+                  method="post"
+                  action={routes.jobReports.statementReissue.href({ reportId })}
+                  mix={[stackedFormStyle]}
+                >
+                  <input type="hidden" name="_csrf" value={csrf} />
+                  {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
+                  <div mix={[formGridStyle]}>
+                    <div>
+                      <label htmlFor="reissue-place" mix={[labelStyle]}>
+                        Port / Place of Issuance
+                      </label>
+                      <input
+                        id="reissue-place"
+                        name="issued_place"
+                        type="text"
+                        defaultValue={activeStatement.issuedPlace ?? resolvedPlace}
+                        mix={[inputStyle]}
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="reissue-class-status" mix={[labelStyle]}>
+                        Class Status Declaration
+                      </label>
+                      <select
+                        id="reissue-class-status"
+                        name="class_status"
+                        defaultValue={activeStatement.classStatus}
+                        mix={[inputStyle]}
+                      >
+                        {CLASS_STATUS_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  <div>
+                    <label htmlFor="reissue-reason" mix={[labelStyle]}>
+                      Reason for Revised Statement *
+                    </label>
+                    <input
+                      id="reissue-reason"
+                      name="reason"
+                      type="text"
+                      required
+                      placeholder="e.g. Withdrew and replaced interim certificate expiry date prior to HO submission"
+                      mix={[inputStyle]}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="reissue-remarks" mix={[labelStyle]}>
+                      Updated Surveyor Remarks
+                    </label>
+                    <textarea
+                      id="reissue-remarks"
+                      name="remarks"
+                      rows={2}
+                      defaultValue={activeStatement.remarks ?? ''}
+                      mix={[findingTextareaStyle]}
+                    />
+                  </div>
+                  <div mix={[actionGroupStyle]}>
+                    <button type="submit" mix={[compactSecondaryButtonStyle]}>
+                      Issue Revised Statement &amp; Supersede {activeStatement.statementNo}
+                    </button>
+                  </div>
+                </form>
+              </details>
+            ) : null}
+          </section>
+        ) : null}
+
         <section mix={[panelCardStyle]}>
           <div mix={[sectionHeaderRowStyle]}>
             <h3 mix={[sectionTitleStyle]}>1. Survey / Audit Actions in Statement</h3>
-            <span mix={[countPillStyle]}>{content.surveyLines.length}</span>
+            <span mix={[countPillStyle]}>{effectiveContent.surveyLines.length}</span>
           </div>
-          {content.surveyLines.length === 0 ? (
+          {effectiveContent.surveyLines.length === 0 ? (
             <div mix={[emptyStateStyle]}>No survey lines recorded yet.</div>
           ) : (
             <div mix={[tableRegionStyle]}>
@@ -4176,7 +4657,7 @@ export function OnboardStatementPanel(handle: Handle<OnboardStatementPanelProps>
                   </tr>
                 </thead>
                 <tbody>
-                  {content.surveyLines.map((sl) => (
+                  {effectiveContent.surveyLines.map((sl) => (
                     <tr key={sl.id} mix={[tableTrStyle]}>
                       <td mix={[tableTdStyle]}><strong>{sl.description ?? '—'}</strong></td>
                       <td mix={[tableTdStyle]}><span mix={[badgeToneStyles.info]}>{sl.executionStatus ?? 'pending'}</span></td>
@@ -4192,7 +4673,7 @@ export function OnboardStatementPanel(handle: Handle<OnboardStatementPanelProps>
 
         <section mix={[panelCardStyle]}>
           <div mix={[sectionHeaderRowStyle]}>
-            <h3 mix={[sectionTitleStyle]}>2. Public Findings &amp; Conditions Issued Onboard</h3>
+            <h3 mix={[sectionTitleStyle]}>2. Public Findings, Conditions of Class &amp; Deficiencies</h3>
             <span mix={[countPillStyle]}>{publicFindings.length}</span>
           </div>
           {publicFindings.length === 0 ? (
@@ -4204,53 +4685,39 @@ export function OnboardStatementPanel(handle: Handle<OnboardStatementPanelProps>
                   <tr>
                     <th mix={[tableThStyle]}>Type</th>
                     <th mix={[tableThStyle]}>Subject</th>
+                    <th mix={[tableThStyle]}>Onboard Action</th>
                     <th mix={[tableThStyle]}>Due Date</th>
                     <th mix={[tableThStyle]}>Onboard Baseline Status</th>
-                    {isEditable ? <th mix={[tableThStyle]}>Action</th> : null}
                   </tr>
                 </thead>
                 <tbody>
-                  {publicFindings.map((f) => (
-                    <tr key={f.id} mix={[tableTrStyle]}>
-                      <td mix={[tableTdStyle, monoTextStyle]}><strong>{f.findingType ?? '—'}</strong></td>
-                      <td mix={[tableTdStyle]}>
-                        <strong>{f.subject ?? '—'}</strong>
-                        {f.body ? <div mix={[metaTextStyle]}>{f.body}</div> : null}
-                      </td>
-                      <td mix={[tableTdStyle]}>{f.dueDate ?? '—'}</td>
-                      <td mix={[tableTdStyle]}>
-                        {f.issuedOnboardAt ? (
-                          <span mix={[badgeToneStyles.success]}>
-                            Issued {f.issuedOnboardAt.slice(0, 16).replace('T', ' ')}
-                          </span>
-                        ) : (
-                          <span mix={[badgeToneStyles.warn]}>Not Yet Stamped Onboard</span>
-                        )}
-                      </td>
-                      {isEditable ? (
+                  {publicFindings.map((f) => {
+                    let isCleared = (f.status ?? 'A').toUpperCase() === 'C'
+                    return (
+                      <tr key={f.id} mix={[tableTrStyle]}>
+                        <td mix={[tableTdStyle, monoTextStyle]}><strong>{f.findingType ?? '—'}</strong></td>
                         <td mix={[tableTdStyle]}>
-                          <form method="post" action={routes.jobReports.findingUpsert.href({ reportId })}>
-                            <input type="hidden" name="_csrf" value={csrf} />
-                            <input type="hidden" name="finding_line_id" value={f.id} />
-                            {f.findingCommentId ? <input type="hidden" name="finding_comment_id" value={f.findingCommentId} /> : null}
-                            <input type="hidden" name="finding_type" value={f.findingType ?? 'C'} />
-                            <input type="hidden" name="is_private" value="false" />
-                            <input type="hidden" name="status" value={f.status ?? 'A'} />
-                            <input type="hidden" name="subject" value={f.subject ?? 'Finding'} />
-                            {f.body ? <input type="hidden" name="body" value={f.body} /> : null}
-                            {f.dueDate ? <input type="hidden" name="due_date" value={f.dueDate} /> : null}
-                            {f.regulatoryReference ? <input type="hidden" name="regulatory_reference" value={f.regulatoryReference} /> : null}
-                            {f.shipBreakdownNodeId ? <input type="hidden" name="ship_breakdown_node_id" value={f.shipBreakdownNodeId} /> : null}
-                            <input type="hidden" name="issued_onboard_at" value={f.issuedOnboardAt ? '' : nowIso} />
-                            {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
-                            <button type="submit" mix={[compactSecondaryButtonStyle]}>
-                              {f.issuedOnboardAt ? 'Clear Stamp' : 'Stamp Issued Onboard'}
-                            </button>
-                          </form>
+                          <strong>{f.subject ?? '—'}</strong>
+                          {f.body ? <div mix={[metaTextStyle]}>{f.body}</div> : null}
                         </td>
-                      ) : null}
-                    </tr>
-                  ))}
+                        <td mix={[tableTdStyle]}>
+                          <span mix={[badgeToneStyles[isCleared ? 'success' : 'warn']]}>
+                            {isCleared ? 'Cleared Onboard' : 'Imposed / Open'}
+                          </span>
+                        </td>
+                        <td mix={[tableTdStyle]}>{f.postponedDueDate ?? f.dueDate ?? '—'}</td>
+                        <td mix={[tableTdStyle]}>
+                          {f.issuedOnboardAt ? (
+                            <span mix={[badgeToneStyles.success]}>
+                              Locked {f.issuedOnboardAt.slice(0, 16).replace('T', ' ')}
+                            </span>
+                          ) : (
+                            <span mix={[badgeToneStyles.neutral]}>Included on Stage 1 Issuance</span>
+                          )}
+                        </td>
+                      </tr>
+                    )
+                  })}
                 </tbody>
               </table>
             </div>
@@ -4260,28 +4727,30 @@ export function OnboardStatementPanel(handle: Handle<OnboardStatementPanelProps>
         <section mix={[panelCardStyle]}>
           <div mix={[sectionHeaderRowStyle]}>
             <h3 mix={[sectionTitleStyle]}>3. Certificate Actions Issued / Endorsed Onboard</h3>
-            <span mix={[countPillStyle]}>{content.certificateLines.length}</span>
+            <span mix={[countPillStyle]}>{activeCerts.length}</span>
           </div>
-          {content.certificateLines.length === 0 ? (
-            <div mix={[emptyStateStyle]}>No certificate actions staged.</div>
+          {activeCerts.length === 0 ? (
+            <div mix={[emptyStateStyle]}>No active certificate actions staged.</div>
           ) : (
             <div mix={[tableRegionStyle]}>
               <table mix={[dataTableStyle]}>
                 <thead mix={[tableHeadStyle]}>
                   <tr>
                     <th mix={[tableThStyle]}>No.</th>
-                    <th mix={[tableThStyle]}>Action</th>
+                    <th mix={[tableThStyle]}>Action / Endorsement</th>
                     <th mix={[tableThStyle]}>Certificate</th>
                     <th mix={[tableThStyle]}>Expiry</th>
                     <th mix={[tableThStyle]}>Onboard Baseline Status</th>
-                    {isEditable ? <th mix={[tableThStyle]}>Action</th> : null}
                   </tr>
                 </thead>
                 <tbody>
-                  {content.certificateLines.map((cl) => (
+                  {activeCerts.map((cl) => (
                     <tr key={cl.id} mix={[tableTrStyle]}>
                       <td mix={[tableTdStyle, monoTextStyle]}>#{cl.certificateNo}</td>
-                      <td mix={[tableTdStyle]}><span mix={[badgeToneStyles.info]}>{cl.actionCode}</span></td>
+                      <td mix={[tableTdStyle]}>
+                        <span mix={[badgeToneStyles.info]}>{cl.actionCode}</span>
+                        {cl.endorsementKind ? <div mix={[metaTextStyle]}>{cl.endorsementKind}</div> : null}
+                      </td>
                       <td mix={[tableTdStyle]}>
                         <strong>{cl.certCode}</strong>
                         {cl.description ? <div mix={[metaTextStyle]}>{cl.description}</div> : null}
@@ -4290,33 +4759,12 @@ export function OnboardStatementPanel(handle: Handle<OnboardStatementPanelProps>
                       <td mix={[tableTdStyle]}>
                         {cl.issuedOnboardAt ? (
                           <span mix={[badgeToneStyles.success]}>
-                            Issued {cl.issuedOnboardAt.slice(0, 16).replace('T', ' ')}
+                            Locked {cl.issuedOnboardAt.slice(0, 16).replace('T', ' ')}
                           </span>
                         ) : (
-                          <span mix={[badgeToneStyles.warn]}>Not Yet Stamped Onboard</span>
+                          <span mix={[badgeToneStyles.neutral]}>Included on Stage 1 Issuance</span>
                         )}
                       </td>
-                      {isEditable ? (
-                        <td mix={[tableTdStyle]}>
-                          <form method="post" action={routes.jobReports.certificateUpsert.href({ reportId })}>
-                            <input type="hidden" name="_csrf" value={csrf} />
-                            <input type="hidden" name="certificate_line_id" value={cl.id} />
-                            {cl.refCertificateId ? <input type="hidden" name="ref_certificate_id" value={cl.refCertificateId} /> : null}
-                            <input type="hidden" name="action_code" value={cl.actionCode} />
-                            <input type="hidden" name="cert_code" value={cl.certCode} />
-                            <input type="hidden" name="validity_type" value={cl.validityType} />
-                            <input type="hidden" name="category" value={cl.category} />
-                            {cl.description ? <input type="hidden" name="description" value={cl.description} /> : null}
-                            {cl.expiryDate ? <input type="hidden" name="expiry_date" value={cl.expiryDate} /> : null}
-                            {cl.extendedDate ? <input type="hidden" name="extended_date" value={cl.extendedDate} /> : null}
-                            <input type="hidden" name="issued_onboard_at" value={cl.issuedOnboardAt ? '' : nowIso} />
-                            {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
-                            <button type="submit" mix={[compactSecondaryButtonStyle]}>
-                              {cl.issuedOnboardAt ? 'Clear Stamp' : 'Stamp Issued Onboard'}
-                            </button>
-                          </form>
-                        </td>
-                      ) : null}
                     </tr>
                   ))}
                 </tbody>
@@ -4324,6 +4772,113 @@ export function OnboardStatementPanel(handle: Handle<OnboardStatementPanelProps>
             </div>
           )}
         </section>
+
+        {retroReqs.length > 0 ? (
+          <section mix={[panelCardStyle]}>
+            <div mix={[sectionHeaderRowStyle]}>
+              <h3 mix={[sectionTitleStyle]}>4. Applicable Retroactive Requirements</h3>
+              <span mix={[countPillStyle]}>{retroReqs.length}</span>
+            </div>
+            <div mix={[tableRegionStyle]}>
+              <table mix={[dataTableStyle]}>
+                <thead mix={[tableHeadStyle]}>
+                  <tr>
+                    <th mix={[tableThStyle]}>Code</th>
+                    <th mix={[tableThStyle]}>Requirement</th>
+                    <th mix={[tableThStyle]}>Authority / Reference</th>
+                    <th mix={[tableThStyle]}>Status</th>
+                    <th mix={[tableThStyle]}>Due Date</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {retroReqs.map((rr) => (
+                    <tr key={rr.id} mix={[tableTrStyle]}>
+                      <td mix={[tableTdStyle, monoTextStyle]}><strong>{rr.requirementCode}</strong></td>
+                      <td mix={[tableTdStyle]}>{rr.subject}</td>
+                      <td mix={[tableTdStyle]}>
+                        {rr.sourceAuthority} · <span mix={[monoTextStyle]}>{rr.regulatoryReference}</span>
+                      </td>
+                      <td mix={[tableTdStyle]}>
+                        <span mix={[badgeToneStyles[rr.closedAt ? 'success' : 'warn']]}>
+                          {rr.closedAt ? `Closed ${rr.closedAt.slice(0, 10)}` : rr.applicabilityStatus}
+                        </span>
+                      </td>
+                      <td mix={[tableTdStyle]}>{rr.computedDueDate ?? '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        ) : null}
+
+        {statements.length > 0 ? (
+          <section mix={[panelCardStyle]}>
+            <div mix={[sectionHeaderRowStyle]}>
+              <h3 mix={[sectionTitleStyle]}>Statement Issuance History</h3>
+              <span mix={[countPillStyle]}>{statements.length}</span>
+            </div>
+            <div mix={[tableRegionStyle]}>
+              <table mix={[dataTableStyle]}>
+                <thead mix={[tableHeadStyle]}>
+                  <tr>
+                    <th mix={[tableThStyle]}>Statement No.</th>
+                    <th mix={[tableThStyle]}>Kind</th>
+                    <th mix={[tableThStyle]}>Status</th>
+                    <th mix={[tableThStyle]}>Class Status</th>
+                    <th mix={[tableThStyle]}>Issued</th>
+                    <th mix={[tableThStyle]}>Acknowledgment</th>
+                    <th mix={[tableThStyle]}>Document</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {statements.map((st) => {
+                    let rowHref = `${statementHref}${statementHref.includes('?') ? '&' : '?'}statement=${encodeURIComponent(st.id)}`
+                    let rowPdfHref = `${statementPdfHref}${statementPdfHref.includes('?') ? '&' : '?'}statement=${encodeURIComponent(st.id)}`
+                    return (
+                      <tr key={st.id} mix={[tableTrStyle]}>
+                        <td mix={[tableTdStyle, monoTextStyle]}><strong>{st.statementNo}</strong></td>
+                        <td mix={[tableTdStyle]}>{st.statementKind === 'revised' ? 'Revised' : 'Final Onboard'}</td>
+                        <td mix={[tableTdStyle]}>
+                          <span mix={[badgeToneStyles[statementStatusTone(st.status)]]}>
+                            {statementStatusLabel(st.status)}
+                          </span>
+                        </td>
+                        <td mix={[tableTdStyle]}>{classStatusLabel(st.classStatus)}</td>
+                        <td mix={[tableTdStyle]}>
+                          {st.issuedAt.slice(0, 16).replace('T', ' ')}
+                          {st.issuedByName ? <div mix={[metaTextStyle]}>{st.issuedByName}</div> : null}
+                        </td>
+                        <td mix={[tableTdStyle]}>
+                          {st.masterAcknowledgedAt ? (
+                            <>
+                              <strong>{st.masterName}</strong>
+                              <div mix={[metaTextStyle]}>
+                                {st.masterRank ?? 'Master'} · {st.masterAcknowledgedAt.slice(0, 10)}
+                              </div>
+                            </>
+                          ) : (
+                            <span mix={[metaTextStyle]}>Pending</span>
+                          )}
+                        </td>
+                        <td mix={[tableTdStyle]}>
+                          <div mix={[actionGroupStyle]}>
+                            <a href={rowPdfHref} target="_blank" rel="noopener noreferrer" mix={[compactSecondaryButtonStyle]}>
+                              PDF
+                            </a>
+                            <a href={rowHref} target="_blank" rel="noopener noreferrer" mix={[compactSecondaryButtonStyle]}>
+                              HTML
+                            </a>
+                          </div>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        ) : null}
       </>
     )
   }

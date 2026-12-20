@@ -240,38 +240,89 @@ export interface OnboardAttendanceSummary {
   location_detail: string | null
 }
 
+function formatClassStatusLabel(code: string | null | undefined): string {
+  switch (code) {
+    case 'maintained':
+      return 'Class Maintained'
+    case 'maintained_with_conditions':
+      return 'Class Maintained Subject to Conditions of Class'
+    case 'suspended':
+      return 'Class Suspended'
+    case 'withdrawn':
+      return 'Class Withdrawn'
+    case 'not_applicable':
+      return 'Not Applicable (Statutory / Non-Class)'
+    default:
+      return 'Class Maintained'
+  }
+}
+
+function formatFindingActionStatus(status: string | null | undefined): string {
+  let code = (status ?? 'A').toUpperCase()
+  if (code === 'C') return 'Cleared / Closed Onboard'
+  if (code === 'P') return 'Postponed'
+  return 'Imposed / Open'
+}
+
 /**
- * Deterministic, CSP-safe HTML renderer for the Onboard Survey Statement.
- * Issued immediately after completing onboard attendance as the signed onboard baseline
- * (surveys attended, non-private findings/conditions issued onboard, and certificate actions).
- * Official posting to fleet.* still occurs exclusively at Head Office final release (OD-2).
+ * Deterministic, CSP-safe HTML renderer for the Onboard Survey Statement (ADR-0044).
+ * When an official statement has been issued (Stage 1 Onboard Approval), renders strictly
+ * from its immutable contentSnapshot with Statement No., Class Status, and SHA-256 seal hash.
+ * Before Stage 1 issuance, renders a prominently watermarked DRAFT PREVIEW.
  */
 export function renderOnboardStatementHtml(
   detail: JobReportDetailPayload,
   attendanceRecords: OnboardAttendanceSummary[] = [],
-  options: { revisionNo?: number | null } = {},
+  options: { revisionNo?: number | null; statementId?: string | null } = {},
 ): string {
   let { report, job, revisions } = detail
+  let statements = detail.statements ?? []
+  let targetStatement = options.statementId
+    ? statements.find((st) => st.id === options.statementId) ?? null
+    : statements.find((st) => st.status !== 'superseded') ?? statements[0] ?? null
+
   let targetRev =
-    options.revisionNo && options.revisionNo !== report.revisionNo
+    !targetStatement && options.revisionNo && options.revisionNo !== report.revisionNo
       ? revisions.find((r) => r.revisionNo === options.revisionNo) ?? null
       : null
 
   let revisionNo = targetRev ? targetRev.revisionNo : report.revisionNo
   let status = targetRev ? targetRev.status : report.status
-  let content: JobReportContent = targetRev?.contentSnapshot ?? detail.content
+  let content: JobReportContent =
+    targetStatement?.contentSnapshot ?? targetRev?.contentSnapshot ?? detail.content
 
   // Never include internal-only private findings on an onboard statement handed to the vessel Master.
   let publicFindings = content.publicFindings ?? content.findings.filter((f) => !f.isPrivate)
-  let findingsToShow = publicFindings.filter((f) => Boolean(f.issuedOnboardAt))
+  let isDraftPreview = !targetStatement && status === 'draft'
+  let findingsToShow = targetStatement
+    ? publicFindings
+    : isDraftPreview
+      ? publicFindings
+      : publicFindings.filter((f) => Boolean(f.issuedOnboardAt))
 
-  let certsToShow = content.certificateLines.filter((c) => Boolean(c.issuedOnboardAt))
+  let cocAndDefFindings = findingsToShow.filter((f) => {
+    let t = (f.findingType ?? 'C').toUpperCase()
+    return t === 'C' || t === 'S' || t === 'NC' || t === 'MNC' || t === 'D'
+  })
+  let memoAndRecFindings = findingsToShow.filter((f) => !cocAndDefFindings.includes(f))
+
+  let activeCerts = content.certificateLines.filter((c) => (c.lineStatus ?? 'active') === 'active')
+  let certsToShow = targetStatement
+    ? activeCerts
+    : isDraftPreview
+      ? activeCerts
+      : activeCerts.filter((c) => Boolean(c.issuedOnboardAt))
+
+  let retroReqs = content.retroactiveRequirements ?? []
 
   let portSummary =
+    targetStatement?.issuedPlace ||
     attendanceRecords
       .map((a) => [a.port_code, a.location_detail].filter(Boolean).join(' — '))
       .filter(Boolean)
-      .join('; ') || '—'
+      .join('; ') ||
+    job.location ||
+    '—'
 
   let dateRange =
     attendanceRecords.length > 0
@@ -293,20 +344,23 @@ export function renderOnboardStatementHtml(
           )
           .join('\n')
 
-  let findingRows =
-    findingsToShow.length === 0
-      ? '<tr><td colspan="5" class="muted">No findings or conditions of class issued onboard.</td></tr>'
-      : findingsToShow
+  let renderFindingRows = (rows: typeof findingsToShow, emptyLabel: string) =>
+    rows.length === 0
+      ? `<tr><td colspan="5" class="muted">${emptyLabel}</td></tr>`
+      : rows
           .map(
             (f) => `<tr>
   <td class="mono"><strong>${escapeHtml(f.findingType ?? '—')}</strong></td>
   <td><strong>${escapeHtml(f.subject ?? '—')}</strong>${f.body ? `<div>${escapeHtml(f.body)}</div>` : ''}${f.regulatoryReference ? `<div class="mono">${escapeHtml(f.regulatoryReference)}</div>` : ''}</td>
-  <td>${escapeHtml(f.status ?? '—')}</td>
-  <td>${escapeHtml(fmtDate(f.dueDate))}</td>
-  <td>${f.issuedOnboardAt ? escapeHtml(fmtDateTime(f.issuedOnboardAt)) : 'Pending Onboard Stamp'}</td>
+  <td>${escapeHtml(formatFindingActionStatus(f.status))}</td>
+  <td>${escapeHtml(fmtDate(f.postponedDueDate ?? f.dueDate))}</td>
+  <td>${f.issuedOnboardAt ? escapeHtml(fmtDateTime(f.issuedOnboardAt)) : 'Pending Stage 1 Issuance'}</td>
 </tr>`,
           )
           .join('\n')
+
+  let cocRows = renderFindingRows(cocAndDefFindings, 'No Conditions of Class or statutory deficiencies recorded.')
+  let memoRows = renderFindingRows(memoAndRecFindings, 'No memos or recommendations issued onboard.')
 
   let certRows =
     certsToShow.length === 0
@@ -315,37 +369,84 @@ export function renderOnboardStatementHtml(
           .map(
             (cl) => `<tr>
   <td class="mono">#${escapeHtml(cl.certificateNo)}</td>
-  <td><strong>${escapeHtml(cl.actionCode)}</strong></td>
+  <td><strong>${escapeHtml(cl.actionCode)}</strong>${cl.endorsementKind ? `<div class="muted">${escapeHtml(cl.endorsementKind)}</div>` : ''}</td>
   <td><strong>${escapeHtml(cl.certCode)}</strong>${cl.description ? ` — ${escapeHtml(cl.description)}` : ''}</td>
   <td>${escapeHtml(cl.validityType)} / ${escapeHtml(cl.category)}</td>
   <td>${escapeHtml(fmtDate(cl.expiryDate))}${cl.extendedDate ? ` (Ext: ${escapeHtml(fmtDate(cl.extendedDate))})` : ''}</td>
-  <td>${cl.issuedOnboardAt ? escapeHtml(fmtDateTime(cl.issuedOnboardAt)) : 'Pending Onboard Stamp'}</td>
+  <td>${cl.issuedOnboardAt ? escapeHtml(fmtDateTime(cl.issuedOnboardAt)) : 'Pending Stage 1 Issuance'}</td>
 </tr>`,
           )
           .join('\n')
 
-  let statusBanner =
-    status === 'released'
-      ? 'ONBOARD BASELINE — OFFICIALLY RELEASED &amp; POSTED TO VESSEL REGISTER'
-      : 'ONBOARD SURVEY STATEMENT (BASELINE) — SUBJECT TO HEAD OFFICE TECHNICAL REVIEW &amp; RELEASE'
+  let retroSection =
+    retroReqs.length === 0
+      ? ''
+      : `  <h2>4. Applicable Retroactive Requirements Status</h2>
+  <table>
+    <thead><tr><th>Code</th><th>Requirement</th><th>Authority / Reference</th><th>Status</th><th>Due Date</th></tr></thead>
+    <tbody>${retroReqs
+      .map(
+        (rr) => `<tr>
+  <td class="mono"><strong>${escapeHtml(rr.requirementCode)}</strong></td>
+  <td>${escapeHtml(rr.subject)}</td>
+  <td>${escapeHtml(rr.sourceAuthority)} · <span class="mono">${escapeHtml(rr.regulatoryReference)}</span></td>
+  <td>${rr.closedAt ? `Verified / Closed (${escapeHtml(fmtDate(rr.closedAt))})` : escapeHtml(rr.applicabilityStatus)}</td>
+  <td>${escapeHtml(fmtDate(rr.computedDueDate))}</td>
+</tr>`,
+      )
+      .join('\n')}</tbody>
+  </table>`
+
+  let bannerClass = 'banner'
+  let statusBanner: string
+  if (targetStatement?.status === 'superseded') {
+    bannerClass = 'banner superseded'
+    statusBanner = `SUPERSEDED ONBOARD STATEMENT (${escapeHtml(targetStatement.statementNo)}) — REPLACED BY SUBSEQUENT REVISED STATEMENT`
+  } else if (isDraftPreview) {
+    bannerClass = 'banner draft'
+    statusBanner = 'DRAFT PREVIEW — NOT ISSUED ONBOARD (COMPLETE STAGE 1 ONBOARD APPROVAL TO ISSUE OFFICIAL STATEMENT)'
+  } else if (status === 'released') {
+    bannerClass = 'banner released'
+    statusBanner = targetStatement
+      ? `OFFICIAL ONBOARD SURVEY STATEMENT (${escapeHtml(targetStatement.statementNo)}) — OFFICIALLY RELEASED &amp; POSTED TO VESSEL REGISTER`
+      : 'ONBOARD BASELINE — OFFICIALLY RELEASED &amp; POSTED TO VESSEL REGISTER'
+  } else if (targetStatement) {
+    let kindPrefix =
+      targetStatement.statementKind === 'revised'
+        ? `REVISED ONBOARD SURVEY STATEMENT (${escapeHtml(targetStatement.statementNo)}${targetStatement.supersedesStatementNo ? `, SUPERSEDES ${escapeHtml(targetStatement.supersedesStatementNo)}` : ''})`
+        : `OFFICIAL ONBOARD SURVEY STATEMENT (${escapeHtml(targetStatement.statementNo)})`
+    statusBanner = `${kindPrefix} — STAGE 1 ONBOARD APPROVED; SUBJECT TO HEAD OFFICE TECHNICAL REVIEW &amp; RELEASE`
+  } else {
+    statusBanner = 'ONBOARD SURVEY STATEMENT (BASELINE) — SUBJECT TO HEAD OFFICE TECHNICAL REVIEW &amp; RELEASE'
+  }
+
+  let hasOpenCoc = cocAndDefFindings.some((f) => (f.findingType ?? '').toUpperCase() === 'C' && (f.status ?? 'A').toUpperCase() !== 'C')
+  let classStatusText = formatClassStatusLabel(
+    targetStatement?.classStatus ?? (hasOpenCoc ? 'maintained_with_conditions' : 'maintained'),
+  )
+  let sealHash = targetStatement?.contentHash ?? report.onboardContentHash ?? null
 
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Onboard Statement — ${escapeHtml(job.shipName ?? job.id.slice(0, 8))} — Rev ${revisionNo}</title>
+<title>Onboard Statement${targetStatement ? ` ${escapeHtml(targetStatement.statementNo)}` : ''} — ${escapeHtml(job.shipName ?? job.id.slice(0, 8))} — Rev ${revisionNo}</title>
 <style>
   body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; color: #16202a; background: #fff; margin: 0; padding: 28px; line-height: 1.45; }
   .sheet { max-width: 960px; margin: 0 auto; }
-  .banner { padding: 8px 12px; border-radius: 6px; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; margin-bottom: 16px; border: 1px solid #93c5fd; background: #eff6ff; color: #1e3a8a; }
+  .banner { padding: 9px 13px; border-radius: 6px; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; margin-bottom: 16px; border: 1px solid #93c5fd; background: #eff6ff; color: #1e3a8a; }
   .banner.released { border-color: #86efac; background: #dcfce7; color: #14532d; }
+  .banner.draft { border-color: #f59e0b; background: #fef3c7; color: #92400e; }
+  .banner.superseded { border-color: #fca5a5; background: #fee2e2; color: #991b1b; }
   header { border-bottom: 2px solid #0b6bcb; padding-bottom: 12px; margin-bottom: 18px; display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
   h1 { margin: 0; font-size: 21px; }
   .sub { margin: 4px 0 0; color: #52606d; font-size: 13px; }
   .meta-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; background: #f8fafc; border: 1px solid #d5dde5; border-radius: 8px; padding: 12px 14px; margin-bottom: 18px; font-size: 13px; }
   .meta-label { color: #52606d; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; font-weight: 700; }
+  .remarks-box { background: #f8fafc; border: 1px solid #d5dde5; border-left: 3px solid #0b6bcb; border-radius: 6px; padding: 10px 14px; margin: 14px 0; font-size: 13px; }
   h2 { font-size: 15px; margin: 20px 0 8px; border-bottom: 1px solid #d5dde5; padding-bottom: 4px; }
+  h3 { font-size: 13px; margin: 14px 0 6px; color: #334155; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 12px; }
   th, td { border: 1px solid #d5dde5; padding: 7px 9px; text-align: left; vertical-align: top; }
   th { background: #f1f5f9; font-size: 11px; text-transform: uppercase; letter-spacing: 0.03em; color: #334155; }
@@ -354,30 +455,35 @@ export function renderOnboardStatementHtml(
   .sig-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 28px; }
   .sig-box { border: 1px solid #9aa5b1; border-radius: 8px; padding: 14px; min-height: 115px; display: flex; flex-direction: column; justify-content: space-between; }
   .sig-title { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; font-weight: 700; color: #334155; }
-  .sig-line { border-top: 1px solid #64748b; padding-top: 6px; margin-top: 42px; font-size: 12px; color: #52606d; }
+  .sig-meta { font-size: 12px; color: #334155; margin-top: 6px; }
+  .sig-line { border-top: 1px solid #64748b; padding-top: 6px; margin-top: 32px; font-size: 12px; color: #52606d; }
   footer { margin-top: 22px; font-size: 11px; color: #64748b; border-top: 1px solid #e2e8f0; padding-top: 10px; }
   @media print { body { padding: 0; } .sheet { max-width: none; } }
 </style>
 </head>
 <body>
 <div class="sheet">
-  <div class="banner${status === 'released' ? ' released' : ''}">${statusBanner}</div>
+  <div class="${bannerClass}">${statusBanner}</div>
   <header>
     <div>
       <h1>Onboard Survey Statement</h1>
-      <p class="sub">${escapeHtml(report.workflowTypeName)} · Job <span class="mono">${escapeHtml(job.id.slice(0, 8))}</span> · Rev ${revisionNo}</p>
+      <p class="sub">${escapeHtml(report.workflowTypeName)} · Job <span class="mono">${escapeHtml(job.id.slice(0, 8))}</span> · Rev ${revisionNo}${targetStatement ? ` · Statement <span class="mono">${escapeHtml(targetStatement.statementNo)}</span>` : ''}</p>
     </div>
-    <div class="mono">Generated: ${escapeHtml(fmtDateTime(new Date().toISOString()))}</div>
+    <div class="mono">${targetStatement ? `Issued: ${escapeHtml(fmtDateTime(targetStatement.issuedAt))}` : `Previewed: ${escapeHtml(fmtDateTime(new Date().toISOString()))}`}</div>
   </header>
 
   <section class="meta-grid">
     <div><div class="meta-label">Vessel Name</div><div><strong>${escapeHtml(job.shipName ?? '—')}</strong></div></div>
     <div><div class="meta-label">IMO Number</div><div class="mono">${escapeHtml(job.shipImoNumber ?? '—')}</div></div>
-    <div><div class="meta-label">Port / Location</div><div>${escapeHtml(portSummary)}</div></div>
+    <div><div class="meta-label">Class Status</div><div><strong>${escapeHtml(classStatusText)}</strong></div></div>
+    <div><div class="meta-label">Port / Place of Issuance</div><div>${escapeHtml(portSummary)}</div></div>
     <div><div class="meta-label">Attendance Dates</div><div>${escapeHtml(dateRange)}</div></div>
-    <div><div class="meta-label">Attending Surveyor (Lead)</div><div>${escapeHtml(job.leadUserName ?? report.preparedByName ?? '—')}</div></div>
+    <div><div class="meta-label">Attending Surveyor (Lead)</div><div>${escapeHtml(targetStatement?.issuedByName ?? job.leadUserName ?? report.preparedByName ?? '—')}</div></div>
     <div><div class="meta-label">Designated Reviewer</div><div>${escapeHtml(job.reviewerUserName ?? 'Unassigned')}</div></div>
+    ${sealHash ? `<div><div class="meta-label">Onboard Seal (SHA-256)</div><div class="mono">${escapeHtml(sealHash.slice(0, 24))}…</div></div>` : ''}
   </section>
+
+  ${targetStatement?.remarks ? `<div class="remarks-box"><strong>Attending Surveyor Remarks:</strong> ${escapeHtml(targetStatement.remarks)}</div>` : ''}
 
   <h2>1. Surveys / Audits Attended Onboard</h2>
   <table>
@@ -386,30 +492,44 @@ export function renderOnboardStatementHtml(
   </table>
 
   <h2>2. Findings, Conditions of Class &amp; Deficiencies Issued Onboard</h2>
+  <h3>2A. Conditions of Class &amp; Statutory Deficiencies</h3>
   <table>
-    <thead><tr><th>Type</th><th>Subject &amp; Details</th><th>Status</th><th>Due Date</th><th>Issued Onboard</th></tr></thead>
-    <tbody>${findingRows}</tbody>
+    <thead><tr><th>Type</th><th>Subject &amp; Details</th><th>Onboard Action</th><th>Due Date</th><th>Issued Onboard</th></tr></thead>
+    <tbody>${cocRows}</tbody>
   </table>
+  ${memoAndRecFindings.length > 0 ? `<h3>2B. Memos &amp; Recommendations</h3>
+  <table>
+    <thead><tr><th>Type</th><th>Subject &amp; Details</th><th>Onboard Action</th><th>Due Date</th><th>Issued Onboard</th></tr></thead>
+    <tbody>${memoRows}</tbody>
+  </table>` : ''}
 
   <h2>3. Certificate Actions Issued / Endorsed Onboard</h2>
   <table>
-    <thead><tr><th>No.</th><th>Action</th><th>Certificate</th><th>Validity / Category</th><th>Expiry / Extended</th><th>Issued Onboard</th></tr></thead>
+    <thead><tr><th>No.</th><th>Action / Endorsement</th><th>Certificate</th><th>Validity / Category</th><th>Expiry / Extended</th><th>Issued Onboard</th></tr></thead>
     <tbody>${certRows}</tbody>
   </table>
 
+  ${retroSection}
+
   <section class="sig-grid">
     <div class="sig-box">
-      <div class="sig-title">Attending Surveyor / Auditor</div>
-      <div class="sig-line">Signature, Name (${escapeHtml(job.leadUserName ?? report.preparedByName ?? '—')}) &amp; Date</div>
+      <div>
+        <div class="sig-title">Attending Surveyor / Auditor</div>
+        ${targetStatement ? `<div class="sig-meta">Issued by ${escapeHtml(targetStatement.issuedByName ?? job.leadUserName ?? '—')} on ${escapeHtml(fmtDateTime(targetStatement.issuedAt))}</div>` : ''}
+      </div>
+      <div class="sig-line">Signature, Name (${escapeHtml(targetStatement?.issuedByName ?? job.leadUserName ?? report.preparedByName ?? '—')}) &amp; Date</div>
     </div>
     <div class="sig-box">
-      <div class="sig-title">Master / Owner&rsquo;s Representative Acknowledgment</div>
+      <div>
+        <div class="sig-title">Master / Owner&rsquo;s Representative Acknowledgment</div>
+        ${targetStatement?.masterAcknowledgedAt ? `<div class="sig-meta">Acknowledged by <strong>${escapeHtml(targetStatement.masterName ?? '—')}</strong> (${escapeHtml(targetStatement.masterRank ?? 'Master')}) on ${escapeHtml(fmtDateTime(targetStatement.masterAcknowledgedAt))}</div>` : targetStatement?.masterName ? `<div class="sig-meta">Recipient: ${escapeHtml(targetStatement.masterName)}${targetStatement.masterRank ? ` (${escapeHtml(targetStatement.masterRank)})` : ''}</div>` : ''}
+      </div>
       <div class="sig-line">Signature, Name, Vessel Stamp &amp; Date</div>
     </div>
   </section>
 
   <footer>
-    This Onboard Survey Statement records the attendance baseline completed onboard. Final official vessel register updates (survey credits, certificates, and findings) are confirmed upon Head Office technical review and official report release.
+    This Onboard Survey Statement records the attendance baseline completed onboard${targetStatement ? ` (Statement ${escapeHtml(targetStatement.statementNo)}, SHA-256 ${escapeHtml(targetStatement.contentHash)})` : ''}. Final official vessel register updates (survey credits, certificates, and findings) are confirmed upon Head Office technical review and official report release.
   </footer>
 </div>
 </body>

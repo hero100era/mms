@@ -514,7 +514,45 @@ begin
     'completeness', v_check,
     'revisions', v_revisions,
     'events', v_events,
-    'reviews', v_reviews
+    'reviews', v_reviews,
+    'statements', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', ss.id,
+        'jobId', ss.job_id,
+        'jobReportId', ss.job_report_id,
+        'statementNo', ss.statement_no,
+        'sequenceNo', ss.sequence_no,
+        'statementKind', ss.statement_kind,
+        'status', ss.status,
+        'classStatus', ss.class_status,
+        'issuedPlace', ss.issued_place,
+        'issuedAt', ss.issued_at,
+        'issuedBy', ss.issued_by,
+        'issuedByName', iu.display_name,
+        'reason', ss.reason,
+        'remarks', ss.remarks,
+        'masterName', ss.master_name,
+        'masterRank', ss.master_rank,
+        'masterAcknowledgedAt', ss.master_acknowledged_at,
+        'masterAcknowledgedBy', ss.master_acknowledged_by,
+        'masterAcknowledgedByName', au.display_name,
+        'signedDocumentId', ss.signed_document_id,
+        'signedDocumentTitle', sd.title,
+        'supersedesStatementId', ss.supersedes_statement_id,
+        'supersedesStatementNo', prev.statement_no,
+        'supersededAt', ss.superseded_at,
+        'supersededReason', ss.superseded_reason,
+        'contentHash', ss.content_hash,
+        'contentSnapshot', ss.content_snapshot,
+        'rowVersion', ss.row_version
+      ) order by ss.sequence_no desc)
+      from survey.survey_statement ss
+      left join iam.app_user iu on iu.id = ss.issued_by
+      left join iam.app_user au on au.id = ss.master_acknowledged_by
+      left join core.document sd on sd.id = ss.signed_document_id
+      left join survey.survey_statement prev on prev.id = ss.supersedes_statement_id
+      where ss.job_report_id = v_report.id
+    ), '[]'::jsonb)
   );
 end;
 $$;
@@ -2565,7 +2603,12 @@ $$;
 create function api.job_report_onboard_approve(
   p_job_report_id uuid,
   p_expected_row_version int,
-  p_reason text
+  p_reason text,
+  p_issued_place text default null,
+  p_class_status text default null,
+  p_master_name text default null,
+  p_master_rank text default null,
+  p_remarks text default null
 )
 returns uuid
 language plpgsql
@@ -2578,6 +2621,12 @@ declare
   v_onboard_hash text;
   v_onboard_snap jsonb;
   v_last_att date;
+  v_default_place text;
+  v_class_status text;
+  v_has_open_coc boolean;
+  v_seq integer;
+  v_statement_no text;
+  v_statement_id uuid;
   v_now timestamptz := now();
   v_changed int;
 begin
@@ -2613,6 +2662,23 @@ begin
   -- Verify Stage 1 readiness (attendance, survey lines, mandatory before_approval checklists)
   perform private.assert_report_complete(p_job_report_id);
 
+  -- Resolve & validate class_status (auto-derive when omitted)
+  select exists (
+    select 1 from survey.finding_line fl
+     where fl.job_id = v_job.id
+       and fl.is_private is false
+       and fl.finding_type = 'C'
+       and coalesce(fl.status, 'A') <> 'C'
+  ) into v_has_open_coc;
+
+  v_class_status := coalesce(
+    nullif(btrim(p_class_status), ''),
+    case when v_has_open_coc then 'maintained_with_conditions' else 'maintained' end
+  );
+  if v_class_status not in ('maintained', 'maintained_with_conditions', 'suspended', 'withdrawn', 'not_applicable') then
+    raise exception 'invalid_class_status: %', v_class_status using errcode = '22023';
+  end if;
+
   perform private.set_change_context(p_reason, v_job.org_id);
 
   -- Lock onboard-committed survey actions, active certificates, and public findings
@@ -2639,6 +2705,18 @@ begin
     from survey.attendance_record a
    where a.job_id = v_job.id;
 
+  select coalesce(
+    nullif(btrim(p_issued_place), ''),
+    (
+      select nullif(btrim(concat_ws(' — ', nullif(a.port_code, ''), nullif(a.location_detail, ''))), '')
+        from survey.attendance_record a
+       where a.job_id = v_job.id
+       order by a.attended_to desc nulls last, a.created_at desc
+       limit 1
+    ),
+    nullif(btrim(v_job.location), '')
+  ) into v_default_place;
+
   v_onboard_hash := private.report_content_hash(v_job.id);
   v_onboard_snap := private.report_build_snapshot(v_job.id, p_job_report_id);
 
@@ -2657,10 +2735,39 @@ begin
     raise exception 'workflow_conflict' using errcode = '40001';
   end if;
 
-  insert into survey.job_report_event (
-    job_report_id, event_type, from_status, to_status, reason, actor_id
+  -- ADR-0044: Atomically issue the immutable Onboard Survey Statement record
+  select coalesce(max(sequence_no), 0) + 1 into v_seq
+    from survey.survey_statement
+   where job_id = v_job.id;
+
+  v_statement_no := 'STMT-' || upper(left(replace(v_job.id::text, '-', ''), 8)) || '-' || lpad(v_seq::text, 2, '0');
+
+  -- Supersede any prior active statement on this report (defensive)
+  update survey.survey_statement
+     set status = 'superseded',
+         superseded_at = v_now,
+         superseded_reason = 'Superseded by new Stage 1 onboard approval',
+         updated_by = private.uid()
+   where job_report_id = p_job_report_id
+     and status in ('issued', 'acknowledged');
+
+  insert into survey.survey_statement (
+    job_id, job_report_id, statement_no, sequence_no, statement_kind, status,
+    class_status, issued_place, issued_at, issued_by, reason, remarks,
+    master_name, master_rank, content_hash, content_snapshot, created_by, updated_by
   ) values (
-    p_job_report_id, 'onboard_approved', 'draft', 'onboard_approved', p_reason, private.uid()
+    v_job.id, p_job_report_id, v_statement_no, v_seq, 'final_onboard', 'issued',
+    v_class_status, v_default_place, v_now, private.uid(), btrim(p_reason), nullif(btrim(p_remarks), ''),
+    nullif(btrim(p_master_name), ''), nullif(btrim(p_master_rank), ''),
+    v_onboard_hash, v_onboard_snap, private.uid(), private.uid()
+  )
+  returning id into v_statement_id;
+
+  insert into survey.job_report_event (
+    job_report_id, event_type, from_status, to_status, reason, notes, actor_id
+  ) values (
+    p_job_report_id, 'onboard_approved', 'draft', 'onboard_approved', btrim(p_reason),
+    'Issued ' || v_statement_no || ' (' || v_class_status || ')', private.uid()
   );
 
   perform private.emit_event(
@@ -2669,11 +2776,249 @@ begin
     jsonb_build_object(
       'job_id', v_job.id,
       'revision_no', v_report.revision_no,
+      'statement_id', v_statement_id,
+      'statement_no', v_statement_no,
+      'class_status', v_class_status,
       'onboard_content_hash', v_onboard_hash
     )
   );
 
   return p_job_report_id;
+end;
+$$;
+
+-- ADR-0044: Record Master / Owner's Representative acknowledgment and optional signed PDF for an issued statement.
+create function api.job_survey_statement_acknowledge(
+  p_statement_id uuid,
+  p_master_name text,
+  p_master_rank text default 'Master',
+  p_signed_document_id uuid default null,
+  p_notes text default null
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_stmt survey.survey_statement;
+  v_report survey.job_report;
+  v_job survey.job;
+  v_now timestamptz := now();
+begin
+  if p_master_name is null or btrim(p_master_name) = '' then
+    raise exception 'master_name_required' using errcode = '22023';
+  end if;
+
+  perform private.assert_not_break_glass('survey.report.prepare');
+  perform private.assert_authority('survey.report.prepare');
+
+  select * into v_stmt from survey.survey_statement where id = p_statement_id for update;
+  if not found then
+    raise exception 'survey_statement_not_found' using errcode = 'P0002';
+  end if;
+  if v_stmt.status = 'superseded' then
+    raise exception 'invalid_state_transition: superseded survey statement cannot be acknowledged' using errcode = '22023';
+  end if;
+
+  select * into v_report from survey.job_report where id = v_stmt.job_report_id;
+  select * into v_job from survey.job where id = v_stmt.job_id;
+  if not private.can_read_job(v_job.id) then
+    raise exception 'out_of_scope' using errcode = '42501';
+  end if;
+
+  if p_signed_document_id is not null then
+    if not exists (select 1 from core.document where id = p_signed_document_id) then
+      raise exception 'signed_document_not_found' using errcode = 'P0002';
+    end if;
+  end if;
+
+  perform private.set_change_context(
+    coalesce(nullif(btrim(p_notes), ''), 'Master acknowledgment recorded for ' || v_stmt.statement_no),
+    v_job.org_id
+  );
+
+  update survey.survey_statement
+     set status = 'acknowledged',
+         master_name = btrim(p_master_name),
+         master_rank = coalesce(nullif(btrim(p_master_rank), ''), 'Master'),
+         master_acknowledged_at = coalesce(master_acknowledged_at, v_now),
+         master_acknowledged_by = private.uid(),
+         signed_document_id = coalesce(p_signed_document_id, signed_document_id),
+         updated_by = private.uid()
+   where id = p_statement_id;
+
+  insert into survey.job_report_event (
+    job_report_id, event_type, from_status, to_status, reason, notes, actor_id
+  ) values (
+    v_report.id, 'statement_acknowledged', v_report.status, v_report.status,
+    v_stmt.statement_no || ' acknowledged by ' || btrim(p_master_name) || ' (' || coalesce(nullif(btrim(p_master_rank), ''), 'Master') || ')',
+    nullif(btrim(p_notes), ''),
+    private.uid()
+  );
+
+  perform private.emit_event(
+    'survey.statement.acknowledged', 'success', 'survey_statement', p_statement_id,
+    coalesce(v_job.handling_unit_id, v_job.office_unit_id),
+    'Master acknowledgment recorded for ' || v_stmt.statement_no,
+    jsonb_build_object(
+      'job_id', v_job.id,
+      'job_report_id', v_report.id,
+      'statement_no', v_stmt.statement_no,
+      'master_name', btrim(p_master_name),
+      'signed_document_id', p_signed_document_id
+    )
+  );
+
+  return p_statement_id;
+end;
+$$;
+
+-- ADR-0044: Issue a Revised Onboard Survey Statement while the report is in onboard_approved status
+-- (e.g. after withdrawing and replacing an onboard-locked certificate before Head Office release).
+create function api.job_survey_statement_reissue(
+  p_job_report_id uuid,
+  p_reason text,
+  p_issued_place text default null,
+  p_class_status text default null,
+  p_master_name text default null,
+  p_master_rank text default null,
+  p_remarks text default null
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_report survey.job_report;
+  v_job survey.job;
+  v_prev survey.survey_statement;
+  v_onboard_hash text;
+  v_onboard_snap jsonb;
+  v_class_status text;
+  v_seq integer;
+  v_statement_no text;
+  v_new_id uuid;
+  v_now timestamptz := now();
+begin
+  if p_reason is null or btrim(p_reason) = '' then
+    raise exception 'reason_required' using errcode = '22023';
+  end if;
+
+  perform private.assert_not_break_glass('survey.report.prepare');
+  perform private.assert_authority('survey.report.prepare');
+
+  select * into v_report from survey.job_report where id = p_job_report_id for update;
+  if not found then
+    raise exception 'job_report_not_found' using errcode = 'P0002';
+  end if;
+  if v_report.status <> 'onboard_approved' then
+    raise exception 'invalid_state_transition: revised statements may only be issued while report is onboard_approved' using errcode = '22023';
+  end if;
+
+  select * into v_job from survey.job where id = v_report.job_id for update;
+  if not private.can_read_job(v_job.id) then
+    raise exception 'out_of_scope' using errcode = '42501';
+  end if;
+  if private.uid() <> coalesce(v_job.lead_user_id, v_report.prepared_by) and private.active_role() <> 'int_manager' then
+    raise exception 'insufficient_privilege: only job lead or manager may reissue an onboard statement' using errcode = '42501';
+  end if;
+
+  select * into v_prev
+    from survey.survey_statement
+   where job_report_id = p_job_report_id
+     and status in ('issued', 'acknowledged')
+   for update;
+
+  v_class_status := coalesce(
+    nullif(btrim(p_class_status), ''),
+    v_prev.class_status,
+    'maintained'
+  );
+  if v_class_status not in ('maintained', 'maintained_with_conditions', 'suspended', 'withdrawn', 'not_applicable') then
+    raise exception 'invalid_class_status: %', v_class_status using errcode = '22023';
+  end if;
+
+  perform private.set_change_context(p_reason, v_job.org_id);
+
+  -- Ensure any newly drafted active certificates or public findings are stamped & locked
+  update survey.certificate_line
+     set onboard_locked_at = coalesce(onboard_locked_at, v_now),
+         issued_onboard_at = coalesce(issued_onboard_at, v_now),
+         updated_by = private.uid()
+   where job_id = v_job.id
+     and line_status = 'active';
+
+  update survey.finding_line
+     set onboard_locked_at = coalesce(onboard_locked_at, v_now),
+         issued_onboard_at = coalesce(issued_onboard_at, v_now),
+         updated_by = private.uid()
+   where job_id = v_job.id
+     and is_private is false;
+
+  if v_prev.id is not null then
+    update survey.survey_statement
+       set status = 'superseded',
+           superseded_at = v_now,
+           superseded_reason = btrim(p_reason),
+           updated_by = private.uid()
+     where id = v_prev.id;
+  end if;
+
+  v_onboard_hash := private.report_content_hash(v_job.id);
+  v_onboard_snap := private.report_build_snapshot(v_job.id, p_job_report_id);
+
+  update survey.job_report
+     set onboard_content_hash = v_onboard_hash,
+         onboard_snapshot = v_onboard_snap,
+         updated_by = private.uid()
+   where id = p_job_report_id;
+
+  select coalesce(max(sequence_no), 0) + 1 into v_seq
+    from survey.survey_statement
+   where job_id = v_job.id;
+
+  v_statement_no := 'STMT-' || upper(left(replace(v_job.id::text, '-', ''), 8)) || '-' || lpad(v_seq::text, 2, '0');
+
+  insert into survey.survey_statement (
+    job_id, job_report_id, statement_no, sequence_no, statement_kind, status,
+    class_status, issued_place, issued_at, issued_by, reason, remarks,
+    master_name, master_rank, supersedes_statement_id,
+    content_hash, content_snapshot, created_by, updated_by
+  ) values (
+    v_job.id, p_job_report_id, v_statement_no, v_seq, 'revised', 'issued',
+    v_class_status, coalesce(nullif(btrim(p_issued_place), ''), v_prev.issued_place, nullif(btrim(v_job.location), '')),
+    v_now, private.uid(), btrim(p_reason), coalesce(nullif(btrim(p_remarks), ''), v_prev.remarks),
+    coalesce(nullif(btrim(p_master_name), ''), v_prev.master_name),
+    coalesce(nullif(btrim(p_master_rank), ''), v_prev.master_rank),
+    v_prev.id,
+    v_onboard_hash, v_onboard_snap, private.uid(), private.uid()
+  )
+  returning id into v_new_id;
+
+  insert into survey.job_report_event (
+    job_report_id, event_type, from_status, to_status, reason, notes, actor_id
+  ) values (
+    p_job_report_id, 'statement_revised', 'onboard_approved', 'onboard_approved', btrim(p_reason),
+    'Issued revised statement ' || v_statement_no || coalesce(' superseding ' || v_prev.statement_no, ''),
+    private.uid()
+  );
+
+  perform private.emit_event(
+    'survey.statement.revised', 'success', 'survey_statement', v_new_id,
+    coalesce(v_job.handling_unit_id, v_job.office_unit_id), p_reason,
+    jsonb_build_object(
+      'job_id', v_job.id,
+      'job_report_id', p_job_report_id,
+      'statement_no', v_statement_no,
+      'supersedes_statement_id', v_prev.id,
+      'supersedes_statement_no', v_prev.statement_no,
+      'onboard_content_hash', v_onboard_hash
+    )
+  );
+
+  return v_new_id;
 end;
 $$;
 
@@ -4668,8 +5013,16 @@ revoke all on function api.job_report_certificate_line_remove(uuid) from public;
 grant execute on function api.job_report_certificate_line_remove(uuid) to
   int_surveyor, int_auditor, int_manager;
 
-revoke all on function api.job_report_onboard_approve(uuid, int, text) from public;
-grant execute on function api.job_report_onboard_approve(uuid, int, text) to
+revoke all on function api.job_report_onboard_approve(uuid, int, text, text, text, text, text, text) from public;
+grant execute on function api.job_report_onboard_approve(uuid, int, text, text, text, text, text, text) to
+  int_surveyor, int_auditor, int_manager;
+
+revoke all on function api.job_survey_statement_acknowledge(uuid, text, text, uuid, text) from public;
+grant execute on function api.job_survey_statement_acknowledge(uuid, text, text, uuid, text) to
+  int_surveyor, int_auditor, int_coordinator, int_manager;
+
+revoke all on function api.job_survey_statement_reissue(uuid, text, text, text, text, text, text) from public;
+grant execute on function api.job_survey_statement_reissue(uuid, text, text, text, text, text, text) to
   int_surveyor, int_auditor, int_manager;
 
 revoke all on function api.job_certificate_line_withdraw_and_replace(uuid, text, text, text, text, text, text, text, date, date) from public;

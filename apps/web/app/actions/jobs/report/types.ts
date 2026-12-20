@@ -241,6 +241,18 @@ export interface JobReportContinuousSurveyItem {
   rowVersion: number
 }
 
+export interface JobReportRetroactiveRequirement {
+  id: string
+  requirementCode: string
+  subject: string
+  sourceAuthority: string
+  regulatoryReference: string
+  applicabilityStatus: string
+  computedDueDate: string | null
+  closedAt: string | null
+  closedJobId: string | null
+}
+
 export interface JobReportContent {
   surveyLines: JobReportSurveyLine[]
   jobChecklists?: JobChecklistHeader[]
@@ -250,6 +262,45 @@ export interface JobReportContent {
   certificateLines: JobReportCertificateLine[]
   attendance: JobReportAttendance[]
   continuousSurveyItems?: JobReportContinuousSurveyItem[]
+  retroactiveRequirements?: JobReportRetroactiveRequirement[]
+}
+
+export type SurveyStatementClassStatus =
+  | 'maintained'
+  | 'maintained_with_conditions'
+  | 'suspended'
+  | 'withdrawn'
+  | 'not_applicable'
+
+export interface JobSurveyStatement {
+  id: string
+  jobId: string
+  jobReportId: string
+  statementNo: string
+  sequenceNo: number
+  statementKind: 'final_onboard' | 'revised'
+  status: 'issued' | 'acknowledged' | 'superseded'
+  classStatus: SurveyStatementClassStatus
+  issuedPlace: string | null
+  issuedAt: string
+  issuedBy: string
+  issuedByName: string | null
+  reason: string
+  remarks: string | null
+  masterName: string | null
+  masterRank: string | null
+  masterAcknowledgedAt: string | null
+  masterAcknowledgedBy: string | null
+  masterAcknowledgedByName: string | null
+  signedDocumentId: string | null
+  signedDocumentTitle: string | null
+  supersedesStatementId: string | null
+  supersedesStatementNo: string | null
+  supersededAt: string | null
+  supersededReason: string | null
+  contentHash: string
+  contentSnapshot: JobReportContent | null
+  rowVersion: number
 }
 
 export interface JobReportCompletenessIssue {
@@ -307,4 +358,5 @@ export interface JobReportDetailPayload {
   revisions: JobReportRevisionSummary[]
   events: JobReportEventItem[]
   reviews: JobReportReviewItem[]
+  statements?: JobSurveyStatement[]
 }
