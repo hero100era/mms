@@ -19,6 +19,10 @@ as $$
 declare
   v_ship fleet.ship;
   v_role text := private.active_role();
+  v_eff_ts timestamptz := case
+    when p_effective_date = current_date then now()
+    else (p_effective_date + 1)::timestamptz - interval '1 microsecond'
+  end;
   v_ct record;
   v_eval record;
   v_flag_ratified boolean;
@@ -80,7 +84,7 @@ begin
        where fca.flag_code = v_ship.flag_code
          and fca.convention_code = v_ct.convention_code
          and fca.status = 'active'
-         and fca.effective_period @> p_effective_date::timestamptz;
+         and fca.effective_period @> v_eff_ts;
       -- If no ratification table row exists at all for this flag/convention, treat as unverified/applicable
       if not exists (
         select 1 from core.flag_convention_applicability fca
@@ -107,7 +111,7 @@ begin
         join core.flag_cert_matrix fcm on fcm.instrument_id = rdi.id
        where rdi.flag_code = v_ship.flag_code
          and rdi.status = 'active'
-         and rdi.effective_period @> p_effective_date::timestamptz
+         and rdi.effective_period @> v_eff_ts
          and fcm.cert_code = v_ct.code
        order by lower(rdi.effective_period) desc nulls last
        limit 1;

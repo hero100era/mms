@@ -5,7 +5,7 @@
 begin;
 set search_path = extensions, public;
 
-select plan(43);
+select plan(45);
 
 -- Helper temp KV store for IDs across role switches
 create temp table _tf (k text primary key, v text) on commit drop;
@@ -847,6 +847,54 @@ select ok(
   and (select state = 'UNKNOWN' and missing_field = 'is_international_voyage'
      from private.evaluate_ship_condition(pg_temp._get('ship_null_stat_id'), 'is_international_voyage', 'eq', 'true')),
   '43. UNIFY-05: Direct private.evaluate_ship_condition returns Kleene TRUE, FALSE, and UNKNOWN+missing_field'
+);
+
+-- =============================================================================
+-- 9. Regression: Mid-day RO delegation instrument matches current_date preview
+-- =============================================================================
+reset role;
+do $$
+declare
+  v_inst_id uuid;
+begin
+  -- Test runs with PA having no active instrument; create one starting at exact now() (mid-day)
+  insert into core.ro_delegation_instrument (
+    flag_code, instrument_type, reference_no, title,
+    effective_period, status, created_by, submitted_by, approved_by, approved_at
+  ) values (
+    'PA', 'ro_agreement', 'RO-MIDDAY-TEST', 'Mid-day Activation Regression Test',
+    tstzrange(now(), null, '[)'), 'active',
+    pg_temp._get('coord_id'), pg_temp._get('coord_id'), pg_temp._get('mgr_id'), now()
+  ) returning id into v_inst_id;
+
+  insert into core.flag_cert_matrix (
+    instrument_id, flag_code, cert_code, full_term_auth, short_term_auth
+  ) values (
+    v_inst_id, 'PA', 'SC', 'full', 'full'
+  );
+end $$;
+
+select pg_temp._set_ctx(pg_temp._get('coord_id'), 'int_coordinator');
+set local role int_coordinator;
+
+select ok(
+  exists (
+    select 1
+      from jsonb_array_elements(api.ship_applicability_preview(pg_temp._get('ship_und_id'), current_date)->'decisions') as it
+     where it->>'targetCode' = 'SC'
+       and it->>'delegationRoute' = 'full'
+  ),
+  '44. REG-07: Active RO delegation instrument starting at now() resolves delegationRoute on current_date'
+);
+
+select ok(
+  exists (
+    select 1
+      from jsonb_array_elements(api.ship_applicability_preview(pg_temp._get('ship_und_id'), (current_date - 1)::date)->'decisions') as it
+     where it->>'targetCode' = 'SC'
+       and it->>'delegationRoute' = 'not_delegated'
+  ),
+  '45. REG-08: Active RO delegation instrument starting at now() does not apply on current_date - 1'
 );
 
 select * from finish();
