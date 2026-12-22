@@ -69,6 +69,17 @@ const SHIP_NOTICE_MESSAGES: Record<string, string> = {
   notation_amended: 'Class notation parameters amended.',
   notation_converted: 'Class notation converted and superseded.',
   notation_bulk_transferred: 'Transfer of Class notations requested.',
+  particulars_updated: 'Vessel statutory particulars updated.',
+  applicability_created: 'Regulatory applicability evaluation created.',
+  applicability_submitted: 'Applicability assessment submitted for HO approval.',
+  applicability_approved: 'Applicability assessment approved by HO.',
+  applicability_activated: 'Approved applicability activated into survey cycles and schedule.',
+  admission_created: 'Class admission / transfer assessment created.',
+  admission_submitted: 'Class admission scope submitted for HO approval.',
+  admission_approved: 'Class admission scope approved by HO.',
+  admission_req_updated: 'Class admission requirement status updated.',
+  admission_pushed: 'Approved class admission scope pushed to survey request.',
+  admission_decided: 'Class admission decision recorded.',
 }
 
 const SHIP_ERROR_MESSAGES: Record<string, string> = {
@@ -603,6 +614,39 @@ export default createController(routes.ships, {
           order: 'computed_due_date.asc.nullslast,requirement_code.asc',
         })
         .catch(() => [])
+      let canManageApplicability = ['int_surveyor', 'int_coordinator', 'int_manager'].includes(auth.activeRole)
+      let canApproveApplicability = ['int_manager', 'int_compliance'].includes(auth.activeRole)
+      let canManageAdmission = ['int_surveyor', 'int_coordinator', 'int_manager'].includes(auth.activeRole)
+      let canDecideAdmission = ['int_manager', 'int_compliance'].includes(auth.activeRole)
+      let [applicabilityAssessments, classAdmissionAssessments] = await Promise.all([
+        client
+          .select('ship_applicability_assessments', { ship_id: `eq.${id}`, order: 'revision_no.desc' })
+          .catch(() => []),
+        auth.activeRole === 'ext_user'
+          ? Promise.resolve([])
+          : client
+              .select('class_admission_assessments', { ship_id: `eq.${id}`, order: 'assessment_revision.desc' })
+              .catch(() => []),
+      ])
+      let latestAppId = applicabilityAssessments[0]?.id
+      let latestAdmId = classAdmissionAssessments[0]?.id
+      let [applicabilityDecisions, classAdmissionRequirements, classAdmissionDecisions] = await Promise.all([
+        latestAppId
+          ? client
+              .select('ship_applicability_decisions', { assessment_id: `eq.${latestAppId}`, order: 'target_code.asc' })
+              .catch(() => [])
+          : Promise.resolve([]),
+        latestAdmId
+          ? client
+              .select('class_admission_requirements', { assessment_id: `eq.${latestAdmId}`, order: 'blocks_stage.asc,requirement_code.asc' })
+              .catch(() => [])
+          : Promise.resolve([]),
+        latestAdmId
+          ? client
+              .select('class_admission_decisions', { assessment_id: `eq.${latestAdmId}`, order: 'approved_at.desc' })
+              .catch(() => [])
+          : Promise.resolve([]),
+      ])
       let url = context.url ?? new URL(context.request.url)
       let notice = url.searchParams.get('notice')
       let errorCode = url.searchParams.get('error')
@@ -641,6 +685,15 @@ export default createController(routes.ships, {
           findings={detail.findings}
           retroactiveRequirements={retroactiveRequirements}
           canManageRetroactiveRequirements={canManageRetroactiveRequirements}
+          applicabilityAssessments={applicabilityAssessments}
+          applicabilityDecisions={applicabilityDecisions}
+          classAdmissionAssessments={classAdmissionAssessments}
+          classAdmissionRequirements={classAdmissionRequirements}
+          classAdmissionDecisions={classAdmissionDecisions}
+          canManageApplicability={canManageApplicability}
+          canApproveApplicability={canApproveApplicability}
+          canManageAdmission={canManageAdmission}
+          canDecideAdmission={canDecideAdmission}
           breakdownSummary={detail.breakdownSummary ?? null}
           espAdvisories={detail.espAdvisories ?? []}
           surveyRequests={detail.surveyRequests}
@@ -1329,6 +1382,242 @@ export default createController(routes.ships, {
           err,
           'Unable to update retroactive requirement status.',
         )
+      }
+    },
+
+    async updateParticulars(context) {
+      let auth = requireRole(context, ['int_surveyor', 'int_coordinator', 'int_manager'])
+      if (auth instanceof Response) return auth
+      let id = parseUuidOrNull(context.params.id)
+      if (!id) throw notFoundResponse(context)
+      let client = getPgrst(context)
+      try {
+        let fd = (await context.get(FormData)) as FormData
+        let expectedRowVersion = Number(requireText(fd, 'expected_row_version'))
+        let reason = requireText(fd, 'reason', { minLength: 3 })
+        let optNum = (k: string) => {
+          let raw = String(fd.get(k) ?? '').trim()
+          return raw ? Number(raw) : null
+        }
+        let optBool = (k: string) => {
+          let raw = String(fd.get(k) ?? '').trim()
+          return raw === 'true' ? true : raw === 'false' ? false : null
+        }
+        let deliveryDate = String(fd.get('delivery_date') ?? '').trim() || null
+        await client.rpc('ship_update_particulars', {
+          p_ship_id: id,
+          p_expected_row_version: expectedRowVersion,
+          p_reason: reason,
+          p_delivery_date: deliveryDate,
+          p_gross_tonnage: optNum('gross_tonnage'),
+          p_length: optNum('length'),
+          p_max_passengers: optNum('max_passengers'),
+          p_certified_persons_count: optNum('certified_persons_count'),
+          p_propulsion_power_kw: optNum('propulsion_power_kw'),
+          p_is_international_voyage: optBool('is_international_voyage'),
+          p_is_commercial: optBool('is_commercial'),
+          p_has_ballast_water_tanks: optBool('has_ballast_water_tanks'),
+        })
+        return redirect(`${routes.ships.detail.href({ id })}?notice=particulars_updated#ship-particulars-update-heading`)
+      } catch (err) {
+        return handleScheduleMutationError(context, client, id, auth.activeRole, auth.userId, err, 'Unable to update vessel particulars.')
+      }
+    },
+
+    async applicabilityCreate(context) {
+      let auth = requireRole(context, ['int_surveyor', 'int_coordinator', 'int_manager'])
+      if (auth instanceof Response) return auth
+      let id = parseUuidOrNull(context.params.id)
+      if (!id) throw notFoundResponse(context)
+      let client = getPgrst(context)
+      try {
+        let fd = (await context.get(FormData)) as FormData
+        let ctxName = String(fd.get('context') ?? 'registration').trim() || 'registration'
+        await client.rpc('ship_applicability_create', { p_ship_id: id, p_context: ctxName })
+        return redirect(`${routes.ships.detail.href({ id })}?notice=applicability_created#ship-applicability-heading`)
+      } catch (err) {
+        return handleScheduleMutationError(context, client, id, auth.activeRole, auth.userId, err, 'Unable to evaluate applicability.')
+      }
+    },
+
+    async applicabilitySubmit(context) {
+      let auth = requireRole(context, ['int_surveyor', 'int_coordinator', 'int_manager'])
+      if (auth instanceof Response) return auth
+      let id = parseUuidOrNull(context.params.id)
+      let assessmentId = parseUuidOrNull(context.params.assessmentId)
+      if (!id || !assessmentId) throw notFoundResponse(context)
+      let client = getPgrst(context)
+      try {
+        let fd = (await context.get(FormData)) as FormData
+        let expectedVersion = Number(requireText(fd, 'expected_version'))
+        await client.rpc('ship_applicability_submit', { p_assessment_id: assessmentId, p_expected_version: expectedVersion })
+        return redirect(`${routes.ships.detail.href({ id })}?notice=applicability_submitted#ship-applicability-heading`)
+      } catch (err) {
+        return handleScheduleMutationError(context, client, id, auth.activeRole, auth.userId, err, 'Unable to submit applicability assessment.')
+      }
+    },
+
+    async applicabilityApprove(context) {
+      let auth = requireRole(context, ['int_manager', 'int_compliance'])
+      if (auth instanceof Response) return auth
+      let id = parseUuidOrNull(context.params.id)
+      let assessmentId = parseUuidOrNull(context.params.assessmentId)
+      if (!id || !assessmentId) throw notFoundResponse(context)
+      let client = getPgrst(context)
+      try {
+        let fd = (await context.get(FormData)) as FormData
+        let expectedVersion = Number(requireText(fd, 'expected_version'))
+        await client.rpc('ship_applicability_approve', { p_assessment_id: assessmentId, p_expected_version: expectedVersion })
+        return redirect(`${routes.ships.detail.href({ id })}?notice=applicability_approved#ship-applicability-heading`)
+      } catch (err) {
+        return handleScheduleMutationError(context, client, id, auth.activeRole, auth.userId, err, 'Unable to approve applicability assessment.')
+      }
+    },
+
+    async applicabilityActivate(context) {
+      let auth = requireRole(context, ['int_coordinator', 'int_manager'])
+      if (auth instanceof Response) return auth
+      let id = parseUuidOrNull(context.params.id)
+      let assessmentId = parseUuidOrNull(context.params.assessmentId)
+      if (!id || !assessmentId) throw notFoundResponse(context)
+      let client = getPgrst(context)
+      try {
+        let fd = (await context.get(FormData)) as FormData
+        let idempotencyKey = requireText(fd, 'idempotency_key')
+        await client.rpc('ship_applicability_activate', { p_assessment_id: assessmentId, p_idempotency_key: idempotencyKey })
+        return redirect(`${routes.ships.detail.href({ id })}?notice=applicability_activated#ship-applicability-heading`)
+      } catch (err) {
+        return handleScheduleMutationError(context, client, id, auth.activeRole, auth.userId, err, 'Unable to activate applicability.')
+      }
+    },
+
+    async admissionCreate(context) {
+      let auth = requireRole(context, ['int_surveyor', 'int_coordinator', 'int_manager'])
+      if (auth instanceof Response) return auth
+      let id = parseUuidOrNull(context.params.id)
+      if (!id) throw notFoundResponse(context)
+      let client = getPgrst(context)
+      try {
+        let fd = (await context.get(FormData)) as FormData
+        let previousSociety = String(fd.get('previous_society') ?? '').trim() || null
+        let previousClassStatus = String(fd.get('previous_class_status') ?? 'active').trim() || 'active'
+        let withdrawnDate = String(fd.get('previous_class_withdrawn_date') ?? '').trim() || null
+        let alteredSinceWithdrawal = String(fd.get('altered_since_withdrawal') ?? 'false') === 'true'
+        let statusSource = String(fd.get('status_source') ?? 'losing_society').trim()
+        let hasOverdue = String(fd.get('has_overdue_surveys_or_cocs') ?? 'false') === 'true'
+        let proposedFlag = String(fd.get('proposed_flag_code') ?? '').trim().toUpperCase() || null
+        let inputs: Record<string, unknown> = {
+          previous_society: previousSociety,
+          previous_class_status: previousClassStatus,
+          altered_since_withdrawal: alteredSinceWithdrawal,
+          status_source: statusSource,
+          has_overdue_surveys_or_cocs: hasOverdue,
+        }
+        if (withdrawnDate) inputs.previous_class_withdrawn_date = withdrawnDate
+        if (proposedFlag) inputs.proposed_flag_code = proposedFlag
+        await client.rpc('class_admission_create', { p_ship_id: id, p_inputs: inputs })
+        return redirect(`${routes.ships.detail.href({ id })}?notice=admission_created#ship-admission-heading`)
+      } catch (err) {
+        return handleScheduleMutationError(context, client, id, auth.activeRole, auth.userId, err, 'Unable to create class admission assessment.')
+      }
+    },
+
+    async admissionSubmit(context) {
+      let auth = requireRole(context, ['int_surveyor', 'int_coordinator', 'int_manager'])
+      if (auth instanceof Response) return auth
+      let id = parseUuidOrNull(context.params.id)
+      let assessmentId = parseUuidOrNull(context.params.assessmentId)
+      if (!id || !assessmentId) throw notFoundResponse(context)
+      let client = getPgrst(context)
+      try {
+        let fd = (await context.get(FormData)) as FormData
+        let expectedVersion = Number(requireText(fd, 'expected_version'))
+        await client.rpc('class_admission_submit', { p_assessment_id: assessmentId, p_expected_version: expectedVersion })
+        return redirect(`${routes.ships.detail.href({ id })}?notice=admission_submitted#ship-admission-heading`)
+      } catch (err) {
+        return handleScheduleMutationError(context, client, id, auth.activeRole, auth.userId, err, 'Unable to submit class admission scope.')
+      }
+    },
+
+    async admissionApproveScope(context) {
+      let auth = requireRole(context, ['int_manager', 'int_compliance'])
+      if (auth instanceof Response) return auth
+      let id = parseUuidOrNull(context.params.id)
+      let assessmentId = parseUuidOrNull(context.params.assessmentId)
+      if (!id || !assessmentId) throw notFoundResponse(context)
+      let client = getPgrst(context)
+      try {
+        let fd = (await context.get(FormData)) as FormData
+        let expectedVersion = Number(requireText(fd, 'expected_version'))
+        await client.rpc('class_admission_approve_scope', { p_assessment_id: assessmentId, p_expected_version: expectedVersion })
+        return redirect(`${routes.ships.detail.href({ id })}?notice=admission_approved#ship-admission-heading`)
+      } catch (err) {
+        return handleScheduleMutationError(context, client, id, auth.activeRole, auth.userId, err, 'Unable to approve class admission scope.')
+      }
+    },
+
+    async admissionUpdateRequirement(context) {
+      let auth = requireRole(context, ['int_surveyor', 'int_coordinator', 'int_manager', 'int_compliance'])
+      if (auth instanceof Response) return auth
+      let id = parseUuidOrNull(context.params.id)
+      let requirementId = parseUuidOrNull(context.params.requirementId)
+      if (!id || !requirementId) throw notFoundResponse(context)
+      let client = getPgrst(context)
+      try {
+        let fd = (await context.get(FormData)) as FormData
+        let status = requireText(fd, 'status')
+        let reason = requireText(fd, 'reason', { minLength: 3 })
+        await client.rpc('class_admission_update_requirement', {
+          p_requirement_id: requirementId,
+          p_status: status,
+          p_reason: reason,
+        })
+        return redirect(`${routes.ships.detail.href({ id })}?notice=admission_req_updated#ship-admission-heading`)
+      } catch (err) {
+        return handleScheduleMutationError(context, client, id, auth.activeRole, auth.userId, err, 'Unable to update admission requirement.')
+      }
+    },
+
+    async admissionAddToRequest(context) {
+      let auth = requireRole(context, ['int_coordinator', 'int_manager'])
+      if (auth instanceof Response) return auth
+      let id = parseUuidOrNull(context.params.id)
+      let assessmentId = parseUuidOrNull(context.params.assessmentId)
+      if (!id || !assessmentId) throw notFoundResponse(context)
+      let client = getPgrst(context)
+      try {
+        let fd = (await context.get(FormData)) as FormData
+        let requestId = requireUuid(fd, 'request_id')
+        await client.rpc('class_admission_add_to_request', { p_assessment_id: assessmentId, p_request_id: requestId })
+        return redirect(`${routes.ships.detail.href({ id })}?notice=admission_pushed#ship-admission-heading`)
+      } catch (err) {
+        return handleScheduleMutationError(context, client, id, auth.activeRole, auth.userId, err, 'Unable to push admission scope to survey request.')
+      }
+    },
+
+    async admissionDecide(context) {
+      let auth = requireRole(context, ['int_manager', 'int_compliance'])
+      if (auth instanceof Response) return auth
+      let id = parseUuidOrNull(context.params.id)
+      let assessmentId = parseUuidOrNull(context.params.assessmentId)
+      if (!id || !assessmentId) throw notFoundResponse(context)
+      let client = getPgrst(context)
+      try {
+        let fd = (await context.get(FormData)) as FormData
+        let decision = requireText(fd, 'decision') as 'issue_interim' | 'withdraw_interim' | 'final_entry' | 'reject' | 'defer'
+        let expectedVersion = Number(requireText(fd, 'expected_version'))
+        let decisionBasis = requireText(fd, 'decision_basis', { minLength: 3 })
+        let effectiveDate = new Date().toISOString().slice(0, 10)
+        await client.rpc('class_admission_decide', {
+          p_assessment_id: assessmentId,
+          p_decision: decision,
+          p_effective_date: effectiveDate,
+          p_decision_basis: decisionBasis,
+          p_expected_version: expectedVersion,
+        })
+        return redirect(`${routes.ships.detail.href({ id })}?notice=admission_decided#ship-admission-heading`)
+      } catch (err) {
+        return handleScheduleMutationError(context, client, id, auth.activeRole, auth.userId, err, 'Unable to record class admission decision.')
       }
     },
   },

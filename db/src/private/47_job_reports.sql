@@ -1394,8 +1394,15 @@ begin
     from survey.survey_line sl
    where sl.job_id = v_job.id
      and sl.execution_status = 'completed'
-     and sl.credit_periodical is true
      and sl.survey_catalog_id is not null
+     and (
+       sl.credit_periodical is true
+       or exists (
+         select 1 from core.survey_audit_catalog c_occ
+          where c_occ.id = sl.survey_catalog_id
+            and c_occ.code in ('OCC-TOCA', 'OCC-COF')
+       )
+     )
      and exists (
        select 1
          from core.checklist_template rt
@@ -3158,15 +3165,12 @@ declare
   v_ship fleet.ship;
   v_item core.checklist_item;
   v_eval_section_id integer;
-  v_eff_flag text;
-  v_eff_len numeric;
-  v_eff_build_date date;
-  v_ship_age numeric;
   v_has_sec_conditions boolean := false;
   v_sec_passed boolean := false;
   v_has_conditions boolean := false;
   v_grp integer;
   v_cond record;
+  v_eval record;
   v_group_pass boolean;
   v_cond_pass boolean;
   v_fail_reasons text[] := array[]::text[];
@@ -3188,11 +3192,6 @@ begin
     return query select true, null::text;
     return;
   end if;
-
-  v_eff_flag := upper(nullif(btrim(coalesce(p_target_flag_code, v_ship.flag_code, '')), ''));
-  v_eff_len := coalesce(v_ship.length, v_ship.length_bp, v_ship.length_oa);
-  v_eff_build_date := coalesce(v_ship.build_date, case when v_ship.build_year is not null then make_date(v_ship.build_year, 1, 1) end);
-  v_ship_age := case when v_eff_build_date is not null then greatest(0, extract(year from age(current_date, v_eff_build_date))::numeric) end;
 
   -- 1. Evaluate section-level applicability conditions first (OR across groups, AND within group).
   -- For composed/inherited items, if the host section defines its own conditions, those govern applicability.
@@ -3223,29 +3222,26 @@ begin
            and sc.condition_group = v_grp
          order by sc.id
       loop
-        if v_cond.condition_type in ('gt_gte', 'gt_lt') and v_ship.gross_tonnage is null then
-          v_missing_warnings := array_append(v_missing_warnings, 'gross_tonnage');
-        elsif v_cond.condition_type in ('dwt_gte', 'dwt_lt') and v_ship.deadweight is null then
-          v_missing_warnings := array_append(v_missing_warnings, 'deadweight');
-        elsif v_cond.condition_type in ('length_gte', 'length_lt') and v_eff_len is null then
-          v_missing_warnings := array_append(v_missing_warnings, 'length');
-        elsif v_cond.condition_type in ('length_oa_gte', 'length_oa_lt') and v_ship.length_oa is null then
-          v_missing_warnings := array_append(v_missing_warnings, 'length_oa');
-        elsif v_cond.condition_type in ('keel_laid_on_or_after', 'keel_laid_before') and v_ship.keel_laid_date is null then
-          v_missing_warnings := array_append(v_missing_warnings, 'keel_laid_date');
-        elsif v_cond.condition_type in ('contract_date_on_or_after', 'contract_date_before') and v_ship.contract_date is null then
-          v_missing_warnings := array_append(v_missing_warnings, 'contract_date');
-        elsif v_cond.condition_type in ('build_date_on_or_after', 'build_date_before') and v_ship.build_date is null then
-          v_missing_warnings := array_append(v_missing_warnings, 'build_date');
-        elsif v_cond.condition_type in ('ship_age_gte', 'ship_age_lt') and v_ship_age is null then
-          v_missing_warnings := array_append(v_missing_warnings, 'build_date');
+        select * into v_eval
+          from private.evaluate_ship_condition(
+            p_ship_id, v_cond.condition_type, v_cond.condition_operator, v_cond.condition_value,
+            current_date, p_target_flag_code
+          );
+        if v_eval.state = 'TRUE' then
+          v_cond_pass := true;
+        elsif v_eval.state = 'FALSE' then
+          v_cond_pass := false;
+        else
+          -- UNKNOWN: preserve fail-closed on missing vessel_type/flag for eq/in, fail-open with missing-particular notice otherwise
+          if v_cond.condition_type in ('vessel_type_iacs', 'vessel_type_mms', 'flag_code') then
+            v_cond_pass := v_cond.condition_operator in ('neq', 'not_in');
+          else
+            v_cond_pass := true;
+            if v_eval.missing_field is not null then
+              v_missing_warnings := array_append(v_missing_warnings, v_eval.missing_field);
+            end if;
+          end if;
         end if;
-        v_cond_pass := private.evaluate_condition_clause(
-          p_ship_id, v_ship.type_iacs, v_ship.type_mms, v_ship.gross_tonnage, v_ship.keel_laid_date,
-          v_eff_flag, v_eff_len,
-          v_cond.condition_type, v_cond.condition_operator, v_cond.condition_value,
-          v_ship.deadweight, v_ship.length_oa, v_ship.contract_date, v_ship.build_date, v_ship_age
-        );
         if not v_cond_pass then
           v_group_pass := false;
           v_fail_reasons := array_append(
@@ -3311,29 +3307,25 @@ begin
          and c.condition_group = v_grp
        order by c.id
     loop
-      if v_cond.condition_type in ('gt_gte', 'gt_lt') and v_ship.gross_tonnage is null then
-        v_missing_warnings := array_append(v_missing_warnings, 'gross_tonnage');
-      elsif v_cond.condition_type in ('dwt_gte', 'dwt_lt') and v_ship.deadweight is null then
-        v_missing_warnings := array_append(v_missing_warnings, 'deadweight');
-      elsif v_cond.condition_type in ('length_gte', 'length_lt') and v_eff_len is null then
-        v_missing_warnings := array_append(v_missing_warnings, 'length');
-      elsif v_cond.condition_type in ('length_oa_gte', 'length_oa_lt') and v_ship.length_oa is null then
-        v_missing_warnings := array_append(v_missing_warnings, 'length_oa');
-      elsif v_cond.condition_type in ('keel_laid_on_or_after', 'keel_laid_before') and v_ship.keel_laid_date is null then
-        v_missing_warnings := array_append(v_missing_warnings, 'keel_laid_date');
-      elsif v_cond.condition_type in ('contract_date_on_or_after', 'contract_date_before') and v_ship.contract_date is null then
-        v_missing_warnings := array_append(v_missing_warnings, 'contract_date');
-      elsif v_cond.condition_type in ('build_date_on_or_after', 'build_date_before') and v_ship.build_date is null then
-        v_missing_warnings := array_append(v_missing_warnings, 'build_date');
-      elsif v_cond.condition_type in ('ship_age_gte', 'ship_age_lt') and v_ship_age is null then
-        v_missing_warnings := array_append(v_missing_warnings, 'build_date');
+      select * into v_eval
+        from private.evaluate_ship_condition(
+          p_ship_id, v_cond.condition_type, v_cond.condition_operator, v_cond.condition_value,
+          current_date, p_target_flag_code
+        );
+      if v_eval.state = 'TRUE' then
+        v_cond_pass := true;
+      elsif v_eval.state = 'FALSE' then
+        v_cond_pass := false;
+      else
+        if v_cond.condition_type in ('vessel_type_iacs', 'vessel_type_mms', 'flag_code') then
+          v_cond_pass := v_cond.condition_operator in ('neq', 'not_in');
+        else
+          v_cond_pass := true;
+          if v_eval.missing_field is not null then
+            v_missing_warnings := array_append(v_missing_warnings, v_eval.missing_field);
+          end if;
+        end if;
       end if;
-      v_cond_pass := private.evaluate_condition_clause(
-        p_ship_id, v_ship.type_iacs, v_ship.type_mms, v_ship.gross_tonnage, v_ship.keel_laid_date,
-        v_eff_flag, v_eff_len,
-        v_cond.condition_type, v_cond.condition_operator, v_cond.condition_value,
-        v_ship.deadweight, v_ship.length_oa, v_ship.contract_date, v_ship.build_date, v_ship_age
-      );
       if not v_cond_pass then
         v_group_pass := false;
         v_fail_reasons := array_append(
@@ -3435,63 +3427,6 @@ begin
   end if;
 
   return v_trimmed;
-end;
-$$;
-
--- F15: Authoring-time validation of checklist applicability condition definitions
-create function private.validate_condition_definition(
-  p_condition_type text,
-  p_condition_operator text,
-  p_condition_value text
-)
-returns void
-language plpgsql
-immutable
-set search_path = ''
-as $$
-declare
-  v_type text := btrim(coalesce(p_condition_type, ''));
-  v_op text := coalesce(nullif(btrim(p_condition_operator), ''), 'eq');
-  v_val text := btrim(coalesce(p_condition_value, ''));
-  v_num numeric;
-  v_dt date;
-begin
-  if v_type not in (
-    'vessel_type_iacs', 'vessel_type_mms', 'gt_gte', 'gt_lt',
-    'dwt_gte', 'dwt_lt', 'length_gte', 'length_lt', 'length_oa_gte', 'length_oa_lt',
-    'keel_laid_on_or_after', 'keel_laid_before',
-    'contract_date_on_or_after', 'contract_date_before',
-    'build_date_on_or_after', 'build_date_before',
-    'ship_age_gte', 'ship_age_lt',
-    'flag_code', 'notation_code', 'certificate_code', 'space_type', 'equipment_type'
-  ) then
-    raise exception 'invalid_condition_type: %', v_type using errcode = '22023';
-  end if;
-
-  if v_op not in ('eq', 'neq', 'in', 'not_in') then
-    raise exception 'invalid_condition_operator: %', v_op using errcode = '22023';
-  end if;
-
-  if v_val = '' then
-    raise exception 'condition_value_required' using errcode = '22023';
-  end if;
-
-  if v_type in ('gt_gte', 'gt_lt', 'dwt_gte', 'dwt_lt', 'length_gte', 'length_lt', 'length_oa_gte', 'length_oa_lt', 'ship_age_gte', 'ship_age_lt') then
-    begin
-      v_num := v_val::numeric;
-    exception when others then
-      raise exception 'invalid_condition_numeric_value: % requires a numeric threshold', v_type using errcode = '22023';
-    end;
-    if v_num < 0 then
-      raise exception 'invalid_condition_numeric_value: threshold must be non-negative' using errcode = '22023';
-    end if;
-  elsif v_type in ('keel_laid_on_or_after', 'keel_laid_before', 'contract_date_on_or_after', 'contract_date_before', 'build_date_on_or_after', 'build_date_before') then
-    begin
-      v_dt := v_val::date;
-    exception when others then
-      raise exception 'invalid_condition_date_value: % requires a YYYY-MM-DD date', v_type using errcode = '22023';
-    end;
-  end if;
 end;
 $$;
 
@@ -3807,7 +3742,6 @@ revoke all on function private.assert_template_version_draft() from public;
 revoke all on function private.evaluate_condition_clause(uuid, text, text, numeric, date, text, numeric, text, text, text, numeric, numeric, date, date, numeric) from public;
 revoke all on function private.evaluate_item_applicability(integer, uuid, text, integer) from public;
 revoke all on function private.validate_particular_value(text, jsonb, text) from public;
-revoke all on function private.validate_condition_definition(text, text, text) from public;
 revoke all on function private.resolve_checklist_version_items(uuid) from public;
 revoke all on function private.checklist_insert_entry_with_particulars(uuid, uuid, uuid, uuid, integer, uuid, text, text, text, text, text, text, boolean, text, integer, boolean, text, timestamptz, boolean, text, text) from public;
 

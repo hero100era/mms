@@ -43,6 +43,7 @@ import { ResponsibleOfficeEditor } from '../../public/responsible-office-editor.
 import { StatusBadge } from '../../requests/components/status-badge.tsx'
 import { ShipStatusBadge } from '../components/ship-status-badge.tsx'
 import { ShipNotationsSection } from '../components/ship-notations-section.tsx'
+import { ApplicabilityAndAdmissionPanels } from '../components/applicability-and-admission-panels.tsx'
 import {
   evaluateSurveyScheduleWindow,
   formatDate,
@@ -201,6 +202,15 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
       findings,
       retroactiveRequirements = [],
       canManageRetroactiveRequirements = false,
+      applicabilityAssessments = [],
+      applicabilityDecisions = [],
+      classAdmissionAssessments = [],
+      classAdmissionRequirements = [],
+      classAdmissionDecisions = [],
+      canManageApplicability = false,
+      canApproveApplicability = false,
+      canManageAdmission = false,
+      canDecideAdmission = false,
       breakdownSummary,
       espAdvisories,
       surveyRequests,
@@ -963,6 +973,23 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
                       </tr>
                     ))}
           </DataTableSection>
+
+          <ApplicabilityAndAdmissionPanels
+            ship={ship}
+            csrf={csrf}
+            currentUserId={currentUserId}
+            applicabilityAssessments={applicabilityAssessments}
+            applicabilityDecisions={applicabilityDecisions}
+            classAdmissionAssessments={classAdmissionAssessments}
+            classAdmissionRequirements={classAdmissionRequirements}
+            classAdmissionDecisions={classAdmissionDecisions}
+            classificationSocieties={classificationSocieties ?? lookups?.classificationSocieties ?? []}
+            surveyRequests={surveyRequests}
+            canManageApplicability={canManageApplicability}
+            canApproveApplicability={canApproveApplicability}
+            canManageAdmission={canManageAdmission}
+            canDecideAdmission={canDecideAdmission}
+          />
 
           <DataTableSection
             headingId="ship-requests-heading"

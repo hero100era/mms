@@ -1,3 +1,4 @@
+import { SHIP_CONDITION_OPERATORS, SHIP_CONDITION_TYPE_GROUPS } from '../../condition-types.ts'
 import type { Handle } from 'remix/component'
 import { css } from 'remix/component'
 import type {
@@ -46,33 +47,7 @@ import {
   type RailNavItem,
 } from '../../../components/two-column-workspace.tsx'
 
-const CONDITION_TYPES = [
-  'vessel_type_iacs',
-  'vessel_type_mms',
-  'notation_code',
-  'certificate_code',
-  'flag_code',
-  'gt_gte',
-  'gt_lt',
-  'dwt_gte',
-  'dwt_lt',
-  'length_gte',
-  'length_lt',
-  'length_oa_gte',
-  'length_oa_lt',
-  'keel_laid_on_or_after',
-  'keel_laid_before',
-  'contract_date_on_or_after',
-  'contract_date_before',
-  'build_date_on_or_after',
-  'build_date_before',
-  'ship_age_gte',
-  'ship_age_lt',
-  'space_type',
-  'equipment_type',
-] as const
-
-const CONDITION_OPERATORS = ['eq', 'neq', 'in', 'not_in'] as const
+const CONDITION_OPERATORS = SHIP_CONDITION_OPERATORS
 const PARTICULAR_DATA_TYPES = ['text', 'decimal', 'integer', 'boolean', 'date', 'selection'] as const
 
 const visuallyHiddenStyle = css({
@@ -1612,8 +1587,14 @@ export function ChecklistTemplatesAdminPage(handle: Handle<ChecklistTemplatesAdm
                                     <div>
                                       <label htmlFor={`sec-${sec.id}-cond-type`} mix={[compactLabelStyle]}>Rule Field</label>
                                       <select id={`sec-${sec.id}-cond-type`} name="condition_type" mix={[compactInputStyle]}>
-                                        {CONDITION_TYPES.map((ct) => (
-                                          <option key={ct} value={ct}>{ct}</option>
+                                        {SHIP_CONDITION_TYPE_GROUPS.map((grp) => (
+                                          <optgroup key={grp.group} label={grp.group}>
+                                            {grp.options.map((opt) => (
+                                              <option key={opt.value} value={opt.value}>
+                                                {opt.label} ({opt.example})
+                                              </option>
+                                            ))}
+                                          </optgroup>
                                         ))}
                                       </select>
                                     </div>
@@ -1779,10 +1760,15 @@ export function ChecklistTemplatesAdminPage(handle: Handle<ChecklistTemplatesAdm
                                                     <input type="hidden" name="checklist_item_id" value={String(it.id)} />
                                                     <div>
                                                       <label htmlFor={`item-${it.id}-cond-type`} mix={[compactLabelStyle]}>Rule Field</label>
-                                                      <select id={`item-${it.id}-cond-type`} name="condition_type" mix={[compactInputStyle]}>
-                                                        <option value="flag_code">flag_code</option>
-                                                        {CONDITION_TYPES.filter((ct) => ct !== 'flag_code').map((ct) => (
-                                                          <option key={ct} value={ct}>{ct}</option>
+                                                      <select id={`item-${it.id}-cond-type`} name="condition_type" defaultValue="flag_code" mix={[compactInputStyle]}>
+                                                        {SHIP_CONDITION_TYPE_GROUPS.map((grp) => (
+                                                          <optgroup key={grp.group} label={grp.group}>
+                                                            {grp.options.map((opt) => (
+                                                              <option key={opt.value} value={opt.value}>
+                                                                {opt.label} ({opt.example})
+                                                              </option>
+                                                            ))}
+                                                          </optgroup>
                                                         ))}
                                                       </select>
                                                     </div>

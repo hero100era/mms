@@ -350,21 +350,24 @@ insert into core.finding_status (code, name) values
   ('X', 'Voided/Deleted')
 on conflict (code) do update set name = excluded.name;
 
-insert into core.classification_society (code, name) values
-  ('ABS', 'American Bureau of Shipping'),
-  ('BV', 'Bureau Veritas'),
-  ('CCS', 'China Classification Society'),
-  ('CRS', 'Croatian Register of Shipping'),
-  ('IRS', 'Indian Register of Shipping'),
-  ('KR', 'Korean Register of Shipping'),
-  ('LR', 'Lloyd''s Register of Shipping'),
-  ('MMS', 'MMS Classification'),
-  ('NK', 'Nippon Kaiji Kyokai'),
-  ('PRS', 'Polish Register of Shipping'),
-  ('RINA', 'RINA Services S.p.A.'),
-  ('RS', 'Russian Maritime Register of Shipping'),
-  ('VL', 'DNV GL')
-on conflict (code) do update set name = excluded.name;
+insert into core.classification_society (code, name, is_iacs_member, is_qscs_compliant) values
+  ('ABS', 'American Bureau of Shipping', true, true),
+  ('BV', 'Bureau Veritas', true, true),
+  ('CCS', 'China Classification Society', true, true),
+  ('CRS', 'Croatian Register of Shipping', true, true),
+  ('IRS', 'Indian Register of Shipping', true, true),
+  ('KR', 'Korean Register of Shipping', true, true),
+  ('LR', 'Lloyd''s Register of Shipping', true, true),
+  ('MMS', 'MMS Classification', true, true),
+  ('NK', 'Nippon Kaiji Kyokai', true, true),
+  ('PRS', 'Polish Register of Shipping', true, true),
+  ('RINA', 'RINA Services S.p.A.', true, true),
+  ('RS', 'Russian Maritime Register of Shipping', false, false),
+  ('VL', 'DNV GL', true, true)
+on conflict (code) do update
+  set name = excluded.name,
+      is_iacs_member = excluded.is_iacs_member,
+      is_qscs_compliant = excluded.is_qscs_compliant;
 
 insert into core.vessel_type_iacs (code, name) values
   ('BC', 'Bulk carrier (all combinations OB, OBO,OO)'),
@@ -1977,3 +1980,148 @@ insert into core.certificate_template (
   true
 )
 on conflict (code) do nothing;
+
+-- ============================================================================
+-- ADR-0046: Audit events, IMO Certificate Applicability Rules, & TOCA-01
+-- ============================================================================
+insert into audit_trail.event_type (code, description, regulated, reason_required, retention_class) values
+  ('fleet.ship.particulars_updated', 'Vessel particulars, delivery date, or flag updated via controlled RPC', true, true, 'RC-3'),
+  ('fleet.ship.applicability_assessed', 'Vessel regulatory applicability assessment created', true, false, 'RC-2'),
+  ('fleet.ship.applicability_approved', 'Vessel regulatory applicability assessment approved by Head Office', true, true, 'RC-2'),
+  ('fleet.ship.applicability_activated', 'Approved vessel regulatory applicability materialized to survey cycles', true, true, 'RC-2'),
+  ('survey.class_admission.created', 'Class admission / TOCA / Change of Flag assessment created', true, false, 'RC-2'),
+  ('survey.class_admission.scope_approved', 'Class admission / TOCA survey scope approved by Head Office', true, true, 'RC-2'),
+  ('survey.class_admission.decided', 'Staged class admission decision recorded (interim, final entry, withdraw, reject)', true, true, 'RC-1'),
+  ('core.certificate_applicability_rule.created', 'Certificate applicability condition rule created', true, true, 'RC-2'),
+  ('core.certificate_applicability_rule.deleted', 'Certificate applicability condition rule deleted', true, true, 'RC-2')
+on conflict (code) do update
+  set description = excluded.description,
+      regulated = excluded.regulated,
+      reason_required = excluded.reason_required,
+      retention_class = excluded.retention_class;
+
+do $$
+declare
+  v_toca_cat_id integer;
+  v_toca_ver_id uuid;
+  v_sec_hull integer;
+  v_sec_mach integer;
+  v_sec_docs integer;
+begin
+  -- Seed canonical IMO certificate applicability conditions (idempotent)
+  if not exists (select 1 from core.certificate_type_applicability_condition) then
+    insert into core.certificate_type_applicability_condition
+      (certificate_type_code, condition_type, condition_operator, condition_value, condition_group, clause_reference)
+    values
+      -- Class (CL): all classed/applicant vessels > 0 GT
+      ('CL', 'gt_gte', 'eq', '1', 1, 'Classification Rules'),
+      -- SOLAS Cargo Ship Safety Construction (SC): international, >= 500 GT, <= 12 passengers
+      ('SC', 'is_international_voyage', 'eq', 'true', 1, 'SOLAS Ch. I Reg. 12'),
+      ('SC', 'gt_gte', 'eq', '500', 1, 'SOLAS Ch. I Reg. 12'),
+      ('SC', 'max_passengers_lte', 'eq', '12', 1, 'SOLAS Ch. I Reg. 2(f)'),
+      -- SOLAS Cargo Ship Safety Equipment (SE): international, >= 500 GT, <= 12 passengers
+      ('SE', 'is_international_voyage', 'eq', 'true', 1, 'SOLAS Ch. I Reg. 12'),
+      ('SE', 'gt_gte', 'eq', '500', 1, 'SOLAS Ch. I Reg. 12'),
+      ('SE', 'max_passengers_lte', 'eq', '12', 1, 'SOLAS Ch. I Reg. 2(f)'),
+      -- SOLAS Cargo Ship Safety Radio (SR): international, >= 300 GT, <= 12 passengers
+      ('SR', 'is_international_voyage', 'eq', 'true', 1, 'SOLAS Ch. IV Reg. 1'),
+      ('SR', 'gt_gte', 'eq', '300', 1, 'SOLAS Ch. IV Reg. 1'),
+      ('SR', 'max_passengers_lte', 'eq', '12', 1, 'SOLAS Ch. I Reg. 2(f)'),
+      -- SOLAS Passenger Ship Safety (PSS): international, > 12 passengers
+      ('PSS', 'is_international_voyage', 'eq', 'true', 1, 'SOLAS Ch. I Reg. 12'),
+      ('PSS', 'max_passengers_gt', 'eq', '12', 1, 'SOLAS Ch. I Reg. 2(f)'),
+      -- ILLC 1966/1988 (LL): international, Length >= 24 m
+      ('LL', 'is_international_voyage', 'eq', 'true', 1, 'ILLC 1966 Art. 4 / 5'),
+      ('LL', 'length_gte', 'eq', '24', 1, 'ILLC 1966 Art. 5(2)(c)'),
+      -- ITC 1969 (TM): international, Length >= 24 m
+      ('TM', 'is_international_voyage', 'eq', 'true', 1, 'ITC 1969 Art. 4(1)(b)'),
+      ('TM', 'length_gte', 'eq', '24', 1, 'ITC 1969 Art. 4(1)(b)'),
+      -- MARPOL Annex I IOPP Form A (OPP): international, non-oil-tanker >= 400 GT
+      ('OPP', 'is_international_voyage', 'eq', 'true', 1, 'MARPOL Annex I Reg. 7'),
+      ('OPP', 'gt_gte', 'eq', '400', 1, 'MARPOL Annex I Reg. 7'),
+      ('OPP', 'vessel_type_iacs', 'neq', 'OT', 1, 'MARPOL Annex I Form A'),
+      -- MARPOL Annex I IOPP Form B (OPP-T): international oil tanker >= 150 GT
+      ('OPP-T', 'is_international_voyage', 'eq', 'true', 1, 'MARPOL Annex I Reg. 7'),
+      ('OPP-T', 'gt_gte', 'eq', '150', 1, 'MARPOL Annex I Reg. 7'),
+      ('OPP-T', 'vessel_type_iacs', 'eq', 'OT', 1, 'MARPOL Annex I Form B'),
+      -- MARPOL Annex II (NLS) & IBC: chemical tankers
+      ('NLS', 'is_international_voyage', 'eq', 'true', 1, 'MARPOL Annex II Reg. 9'),
+      ('NLS', 'vessel_type_iacs', 'eq', 'CT', 1, 'MARPOL Annex II Reg. 9'),
+      ('IBC', 'is_international_voyage', 'eq', 'true', 1, 'IBC Code Ch. 1'),
+      ('IBC', 'vessel_type_iacs', 'eq', 'CT', 1, 'IBC Code Ch. 1'),
+      -- IGC: gas carriers
+      ('IGC', 'is_international_voyage', 'eq', 'true', 1, 'IGC Code Ch. 1'),
+      ('IGC', 'vessel_type_iacs', 'eq', 'GT', 1, 'IGC Code Ch. 1'),
+      -- MARPOL Annex IV ISPP (SPP): Group 1 (>= 400 GT) OR Group 2 (> 15 persons)
+      ('SPP', 'is_international_voyage', 'eq', 'true', 1, 'MARPOL Annex IV Reg. 2.1.1'),
+      ('SPP', 'gt_gte', 'eq', '400', 1, 'MARPOL Annex IV Reg. 2.1.1'),
+      ('SPP', 'is_international_voyage', 'eq', 'true', 2, 'MARPOL Annex IV Reg. 2.1.2'),
+      ('SPP', 'certified_persons_gt', 'eq', '15', 2, 'MARPOL Annex IV Reg. 2.1.2'),
+      -- MARPOL Annex VI IAPP (APP) & IEE (EE): international >= 400 GT
+      ('APP', 'is_international_voyage', 'eq', 'true', 1, 'MARPOL Annex VI Reg. 6'),
+      ('APP', 'gt_gte', 'eq', '400', 1, 'MARPOL Annex VI Reg. 6'),
+      ('EE', 'is_international_voyage', 'eq', 'true', 1, 'MARPOL Annex VI Reg. 6.4'),
+      ('EE', 'gt_gte', 'eq', '400', 1, 'MARPOL Annex VI Reg. 6.4'),
+      -- BWM: international, >= 400 GT, has ballast water tanks
+      ('BWM', 'is_international_voyage', 'eq', 'true', 1, 'BWM Convention Reg. E-1'),
+      ('BWM', 'gt_gte', 'eq', '400', 1, 'BWM Convention Reg. E-1'),
+      ('BWM', 'has_ballast_water_tanks', 'eq', 'true', 1, 'BWM Convention Art. 3'),
+      -- AFS: international >= 400 GT
+      ('AFS', 'is_international_voyage', 'eq', 'true', 1, 'AFS Convention Annex 4 Reg. 2'),
+      ('AFS', 'gt_gte', 'eq', '400', 1, 'AFS Convention Annex 4 Reg. 2'),
+      -- ISM (SMC): Group 1 (cargo >= 500 GT) OR Group 2 (passenger > 12)
+      ('SMC', 'is_international_voyage', 'eq', 'true', 1, 'SOLAS Ch. IX Reg. 2'),
+      ('SMC', 'gt_gte', 'eq', '500', 1, 'SOLAS Ch. IX Reg. 2'),
+      ('SMC', 'is_international_voyage', 'eq', 'true', 2, 'SOLAS Ch. IX Reg. 2'),
+      ('SMC', 'max_passengers_gt', 'eq', '12', 2, 'SOLAS Ch. IX Reg. 2'),
+      -- ISPS: Group 1 (cargo >= 500 GT) OR Group 2 (passenger > 12)
+      ('ISPS', 'is_international_voyage', 'eq', 'true', 1, 'SOLAS Ch. XI-2 Reg. 2'),
+      ('ISPS', 'gt_gte', 'eq', '500', 1, 'SOLAS Ch. XI-2 Reg. 2'),
+      ('ISPS', 'is_international_voyage', 'eq', 'true', 2, 'SOLAS Ch. XI-2 Reg. 2'),
+      ('ISPS', 'max_passengers_gt', 'eq', '12', 2, 'SOLAS Ch. XI-2 Reg. 2'),
+      -- MLC 2006: international commercial >= 500 GT
+      ('MLC', 'is_international_voyage', 'eq', 'true', 1, 'MLC 2006 Reg. 5.1.3'),
+      ('MLC', 'is_commercial', 'eq', 'true', 1, 'MLC 2006 Art. II(4)'),
+      ('MLC', 'gt_gte', 'eq', '500', 1, 'MLC 2006 Reg. 5.1.3');
+  end if;
+
+  -- Seed TOCA-01 checklist template (PR1A / PR1D Class Entry Survey)
+  select id into v_toca_cat_id from core.survey_audit_catalog where code = 'OCC-TOCA' limit 1;
+  if v_toca_cat_id is not null and not exists (select 1 from core.checklist_template where code = 'TOCA-01') then
+    insert into core.checklist_template (code, survey_catalog_id, workflow_type_code, name, version, status, description)
+    values ('TOCA-01', v_toca_cat_id, 'occasional_damage', 'Transfer of Class / Class Entry Survey Checklist (PR1A / PR1D)', '1.0', 'draft', 'Mandatory PR1A B.2.1 / PR1D B.2.1 hull, machinery, overdue/CoC, and plan verification checklist');
+
+    insert into core.checklist_template_version (checklist_template_code, version_number, status, effective_from, change_summary)
+    values ('TOCA-01', 1, 'draft', current_date, 'Initial published PR1A/PR1D class entry checklist')
+    returning id into v_toca_ver_id;
+
+    insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
+    values (v_toca_ver_id, 'TOCA-HULL', '1', 'Hull Class Entry Examination (PR1A B.2.1.1 / PR1D B.2.1)', 'Hull structure, cargo/ballast spaces, and dry-docking verification', 10)
+    returning id into v_sec_hull;
+
+    insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
+    values (v_toca_ver_id, 'TOCA-MACH', '2', 'Machinery & Electrical Examination (PR1A B.2.1.2 i-ix)', 'Main propulsion, auxiliaries, boilers, electrical, and automation verification', 20)
+    returning id into v_sec_mach;
+
+    insert into core.checklist_section (template_version_id, code, section_number, title, description, sort_order)
+    values (v_toca_ver_id, 'TOCA-DOCS', '3', 'Records, Overdue Clearance, Conditions & Plans (PR1A A.1 / B.1)', 'Form L status, overdue/CoC verification, and Section C plans', 30)
+    returning id into v_sec_docs;
+
+    insert into core.checklist_item (section_id, code, item_number, content, reg_reference, is_mandatory, sort_order)
+    values
+      (v_sec_hull, 'TOCA-H1', 1, 'General examination of hull structure, weather deck, hatch covers, and closing appliances (Annual Hull scope).', 'IACS PR1A B.2.1.1', true, 10),
+      (v_sec_hull, 'TOCA-H2', 2, 'Internal examination of representative ballast spaces and/or cargo spaces as required by vessel age band.', 'IACS PR1A B.2.1.1(ii-v)', true, 20),
+      (v_sec_hull, 'TOCA-H3', 3, 'Confirm UTM / thickness measurements, dry-docking / underwater examination status and structural diminution allowances.', 'IACS PR1A B.2.1.1 / PR1D B.2.1', true, 30),
+      (v_sec_mach, 'TOCA-M1', 1, 'General examination of main propulsion, auxiliary machinery, steering gear, bilge, and fire-fighting systems.', 'IACS PR1A B.2.1.2(i-iv)', true, 10),
+      (v_sec_mach, 'TOCA-M2', 2, 'Verification of boilers, pressure vessels, electrical installations, insulation resistance, and UMS/automation alarms.', 'IACS PR1A B.2.1.2(v-ix)', true, 20),
+      (v_sec_docs, 'TOCA-D1', 1, 'Verify Form L survey status, clearance of all overdue surveys/CoCs (by gaining <15y or losing >=15y), and carryover of not-yet-due CoCs.', 'IACS PR1A A.1.4.1 / A.1.5', true, 10),
+      (v_sec_docs, 'TOCA-D2', 2, 'Verify required Section C plans / approved statutory manuals on board and Flag Administration 3-working-day notification.', 'IACS PR1A A.1.4.3 / B.1.1', true, 20);
+
+    update core.checklist_template_version
+       set status = 'published', published_at = now()
+     where id = v_toca_ver_id;
+    update core.checklist_template
+       set status = 'published'
+     where code = 'TOCA-01';
+  end if;
+end $$;

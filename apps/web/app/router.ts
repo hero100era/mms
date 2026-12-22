@@ -19,6 +19,7 @@ import adminExternalUsersController from './actions/admin/external-users/control
 import adminOrganizationsController from './actions/admin/organizations/controller.tsx'
 import adminOrgUnitsController from './actions/admin/org-units/controller.tsx'
 import adminFlagDelegationsController from './actions/admin/flag-delegations/controller.tsx'
+import { adminApplicabilityRulesController } from './actions/admin/applicability-rules/controller.tsx'
 import adminRetroactiveRequirementsController from './actions/admin/retroactive-requirements/controller.tsx'
 import flagOperationsController from './actions/flag-operations/controller.tsx'
 import adminQualificationsController from './actions/admin/qualifications/controller.tsx'
@@ -205,6 +206,7 @@ router.map(routes.admin.externalUsers, adminExternalUsersController)
 router.map(routes.admin.organizations, adminOrganizationsController)
 router.map(routes.admin.orgUnits, adminOrgUnitsController)
 router.map(routes.admin.flagDelegations, adminFlagDelegationsController)
+router.map(routes.admin.applicabilityRules, adminApplicabilityRulesController)
 router.map(routes.admin.retroactiveRequirements, adminRetroactiveRequirementsController)
 router.map(routes.flagOperations, flagOperationsController)
 router.map(routes.admin.qualifications, adminQualificationsController)

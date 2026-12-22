@@ -723,61 +723,168 @@ begin
       jsonb_build_object('job_type', 'audit', 'survey_request_id', p_id, 'request_no', v_req.request_no)
     );
   else
-    select
-      coalesce(bool_or(coalesce(cat.item_kind, 'survey') = 'survey'), false),
-      coalesce(bool_or(cat.item_kind in ('audit', 'doc')), false)
-      into v_has_survey, v_has_audit
-      from unnest(v_req.survey_types) as st(code)
-      left join core.survey_audit_catalog cat on cat.code = st.code;
+    if exists (select 1 from survey.survey_request_item sri where sri.survey_request_id = p_id) then
+      select
+        coalesce(bool_or(coalesce(cat.item_kind, 'survey') = 'survey'), false),
+        coalesce(bool_or(cat.item_kind in ('audit', 'doc')), false)
+        into v_has_survey, v_has_audit
+        from survey.survey_request_item sri
+        left join fleet.survey_audit sa on sa.id = sri.survey_audit_id
+        left join core.survey_audit_catalog cat on cat.id = coalesce(sri.survey_catalog_id, sa.survey_catalog_id)
+       where sri.survey_request_id = p_id;
 
-    if not v_has_survey and not v_has_audit then
-      v_has_survey := true;
-    end if;
+      if not v_has_survey and not v_has_audit then
+        v_has_survey := true;
+      end if;
 
-    if v_has_survey then
-      insert into survey.job (
-        job_type, survey_request_id, ship_id, org_id, office_unit_id,
-        job_status, description, location, created_by
-      ) values (
-        'survey', p_id, v_req.ship_id, v_req.org_id, v_req.office_unit_id,
-        'draft', left(coalesce(v_req.scope_description, 'Ship Survey (' || v_req.request_no || ')'), 200),
-        left(v_req.port_name, 100), private.uid()
-      ) returning id into v_job_id;
+      if v_has_survey then
+        insert into survey.job (
+          job_type, survey_request_id, ship_id, org_id, office_unit_id,
+          job_status, description, location, created_by
+        ) values (
+          'survey', p_id, v_req.ship_id, v_req.org_id, v_req.office_unit_id,
+          'draft', left(coalesce(v_req.scope_description, 'Ship Survey (' || v_req.request_no || ')'), 200),
+          left(v_req.port_name, 100), private.uid()
+        ) returning id into v_job_id;
 
-      insert into survey.survey_line (job_id, survey_catalog_id, description, created_by)
-      select v_job_id, cat.id, left(coalesce(cat.name, st.code), 120), private.uid()
-        from unnest(v_req.survey_types) with ordinality as st(code, ord)
-        left join core.survey_audit_catalog cat on cat.code = st.code
-       where coalesce(cat.item_kind, 'survey') = 'survey'
-       order by st.ord;
+        insert into survey.survey_line (
+          job_id, survey_audit_id, survey_catalog_id, description,
+          due_date, window_from, window_to, credit_periodical, created_by
+        )
+        select
+          v_job_id,
+          sri.survey_audit_id,
+          coalesce(sri.survey_catalog_id, sa.survey_catalog_id),
+          left(coalesce(sa.description, cat.name, 'Survey Item'), 120),
+          sa.due_date,
+          sa.window_from,
+          sa.window_to,
+          (sri.survey_audit_id is not null and coalesce(cat.is_periodical, false)),
+          private.uid()
+          from survey.survey_request_item sri
+          left join fleet.survey_audit sa on sa.id = sri.survey_audit_id
+          left join core.survey_audit_catalog cat on cat.id = coalesce(sri.survey_catalog_id, sa.survey_catalog_id)
+         where sri.survey_request_id = p_id
+           and (sri.survey_audit_id is not null or sri.survey_catalog_id is not null)
+           and coalesce(cat.item_kind, 'survey') = 'survey'
+         order by sri.created_at, sri.id;
 
-      perform private.emit_event(
-        'survey.job.created', 'success', 'survey_job', v_job_id, v_req.office_unit_id, p_reason,
-        jsonb_build_object('job_type', 'survey', 'survey_request_id', p_id, 'request_no', v_req.request_no)
-      );
-    end if;
+        -- Link any class_admission_requirement pointing to these request items to the spawned survey_line
+        update survey.class_admission_requirement car
+           set linked_survey_line_id = sl.id,
+               status = case when car.status = 'open' then 'in_progress' else car.status end,
+               updated_by = private.uid()
+          from survey.survey_request_item sri
+          join survey.survey_line sl
+            on sl.job_id = v_job_id
+           and (
+             (sri.survey_audit_id is not null and sl.survey_audit_id = sri.survey_audit_id)
+             or (sri.survey_audit_id is null and sri.survey_catalog_id is not null and sl.survey_catalog_id = sri.survey_catalog_id)
+           )
+         where car.linked_request_item_id = sri.id
+           and sri.survey_request_id = p_id
+           and car.linked_survey_line_id is null;
 
-    if v_has_audit then
-      insert into survey.job (
-        job_type, survey_request_id, ship_id, org_id, office_unit_id,
-        job_status, description, location, created_by
-      ) values (
-        'audit', p_id, v_req.ship_id, v_req.org_id, v_req.office_unit_id,
-        'draft', left(coalesce(v_req.scope_description, 'Shipboard Audit (' || v_req.request_no || ')'), 200),
-        left(v_req.port_name, 100), private.uid()
-      ) returning id into v_job_id;
+        perform private.emit_event(
+          'survey.job.created', 'success', 'survey_job', v_job_id, v_req.office_unit_id, p_reason,
+          jsonb_build_object('job_type', 'survey', 'survey_request_id', p_id, 'request_no', v_req.request_no)
+        );
+      end if;
 
-      insert into survey.survey_line (job_id, survey_catalog_id, description, created_by)
-      select v_job_id, cat.id, left(coalesce(cat.name, st.code), 120), private.uid()
-        from unnest(v_req.survey_types) with ordinality as st(code, ord)
-        left join core.survey_audit_catalog cat on cat.code = st.code
-       where cat.item_kind in ('audit', 'doc')
-       order by st.ord;
+      if v_has_audit then
+        insert into survey.job (
+          job_type, survey_request_id, ship_id, org_id, office_unit_id,
+          job_status, description, location, created_by
+        ) values (
+          'audit', p_id, v_req.ship_id, v_req.org_id, v_req.office_unit_id,
+          'draft', left(coalesce(v_req.scope_description, 'Shipboard Audit (' || v_req.request_no || ')'), 200),
+          left(v_req.port_name, 100), private.uid()
+        ) returning id into v_job_id;
 
-      perform private.emit_event(
-        'survey.job.created', 'success', 'survey_job', v_job_id, v_req.office_unit_id, p_reason,
-        jsonb_build_object('job_type', 'audit', 'survey_request_id', p_id, 'request_no', v_req.request_no)
-      );
+        insert into survey.survey_line (
+          job_id, survey_audit_id, survey_catalog_id, description,
+          due_date, window_from, window_to, credit_periodical, created_by
+        )
+        select
+          v_job_id,
+          sri.survey_audit_id,
+          coalesce(sri.survey_catalog_id, sa.survey_catalog_id),
+          left(coalesce(sri.notes, sa.description, cat.name, 'Audit Item'), 120),
+          sa.due_date,
+          sa.window_from,
+          sa.window_to,
+          (sri.survey_audit_id is not null and coalesce(cat.is_periodical, false)),
+          private.uid()
+          from survey.survey_request_item sri
+          left join fleet.survey_audit sa on sa.id = sri.survey_audit_id
+          left join core.survey_audit_catalog cat on cat.id = coalesce(sri.survey_catalog_id, sa.survey_catalog_id)
+         where sri.survey_request_id = p_id
+           and (sri.survey_audit_id is not null or sri.survey_catalog_id is not null)
+           and cat.item_kind in ('audit', 'doc')
+         order by sri.created_at, sri.id;
+
+        perform private.emit_event(
+          'survey.job.created', 'success', 'survey_job', v_job_id, v_req.office_unit_id, p_reason,
+          jsonb_build_object('job_type', 'audit', 'survey_request_id', p_id, 'request_no', v_req.request_no)
+        );
+      end if;
+    else
+      select
+        coalesce(bool_or(coalesce(cat.item_kind, 'survey') = 'survey'), false),
+        coalesce(bool_or(cat.item_kind in ('audit', 'doc')), false)
+        into v_has_survey, v_has_audit
+        from unnest(v_req.survey_types) as st(code)
+        left join core.survey_audit_catalog cat on cat.code = st.code;
+
+      if not v_has_survey and not v_has_audit then
+        v_has_survey := true;
+      end if;
+
+      if v_has_survey then
+        insert into survey.job (
+          job_type, survey_request_id, ship_id, org_id, office_unit_id,
+          job_status, description, location, created_by
+        ) values (
+          'survey', p_id, v_req.ship_id, v_req.org_id, v_req.office_unit_id,
+          'draft', left(coalesce(v_req.scope_description, 'Ship Survey (' || v_req.request_no || ')'), 200),
+          left(v_req.port_name, 100), private.uid()
+        ) returning id into v_job_id;
+
+        insert into survey.survey_line (job_id, survey_catalog_id, description, credit_periodical, created_by)
+        select v_job_id, cat.id, left(coalesce(cat.name, st.code), 120), coalesce(cat.is_periodical, false), private.uid()
+          from unnest(v_req.survey_types) with ordinality as st(code, ord)
+          left join core.survey_audit_catalog cat on cat.code = st.code
+         where coalesce(cat.item_kind, 'survey') = 'survey'
+         order by st.ord;
+
+        perform private.emit_event(
+          'survey.job.created', 'success', 'survey_job', v_job_id, v_req.office_unit_id, p_reason,
+          jsonb_build_object('job_type', 'survey', 'survey_request_id', p_id, 'request_no', v_req.request_no)
+        );
+      end if;
+
+      if v_has_audit then
+        insert into survey.job (
+          job_type, survey_request_id, ship_id, org_id, office_unit_id,
+          job_status, description, location, created_by
+        ) values (
+          'audit', p_id, v_req.ship_id, v_req.org_id, v_req.office_unit_id,
+          'draft', left(coalesce(v_req.scope_description, 'Shipboard Audit (' || v_req.request_no || ')'), 200),
+          left(v_req.port_name, 100), private.uid()
+        ) returning id into v_job_id;
+
+        insert into survey.survey_line (job_id, survey_catalog_id, description, credit_periodical, created_by)
+        select v_job_id, cat.id, left(coalesce(cat.name, st.code), 120), coalesce(cat.is_periodical, false), private.uid()
+          from unnest(v_req.survey_types) with ordinality as st(code, ord)
+          left join core.survey_audit_catalog cat on cat.code = st.code
+         where cat.item_kind in ('audit', 'doc')
+         order by st.ord;
+
+        perform private.emit_event(
+          'survey.job.created', 'success', 'survey_job', v_job_id, v_req.office_unit_id, p_reason,
+          jsonb_build_object('job_type', 'audit', 'survey_request_id', p_id, 'request_no', v_req.request_no)
+        );
+      end if;
     end if;
   end if;
 end;
@@ -1109,3 +1216,99 @@ $$;
 revoke all on function api.survey_request_window_check(uuid, uuid[], date) from public;
 grant execute on function api.survey_request_window_check(uuid, uuid[], date) to
   ext_user, int_surveyor, int_auditor, int_coordinator, int_manager, int_compliance, int_sysadmin;
+
+-- ADR-0046 (WP1): Add a typed item (obligation, catalog, finding, or CSM item) to a draft/submitted survey request.
+create function api.survey_request_item_add(
+  p_request_id uuid,
+  p_survey_audit_id uuid default null,
+  p_survey_catalog_id integer default null,
+  p_finding_comment_id uuid default null,
+  p_ship_breakdown_survey_item_id uuid default null,
+  p_notes text default null
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_req survey.survey_request;
+  v_role text := private.active_role();
+  v_id uuid;
+begin
+  if num_nonnulls(p_survey_audit_id, p_survey_catalog_id, p_finding_comment_id, p_ship_breakdown_survey_item_id) <> 1 then
+    raise exception 'exactly_one_request_item_target_required' using errcode = '22023';
+  end if;
+
+  select * into v_req from survey.survey_request where id = p_request_id for update;
+  if not found then
+    raise exception 'survey_request_not_found' using errcode = 'P0002';
+  end if;
+  if v_req.status not in ('draft', 'clarification_requested', 'submitted') then
+    raise exception 'survey_request_not_editable' using errcode = '22023';
+  end if;
+
+  if v_role = 'ext_user' then
+    if not (v_req.org_id = any (private.my_writable_org_ids())) then
+      raise exception 'unauthorized_org' using errcode = '42501';
+    end if;
+  elsif v_role in ('int_coordinator', 'int_manager', 'int_surveyor', 'int_auditor') then
+    perform private.assert_in_scope(v_req.office_unit_id);
+  else
+    raise exception 'insufficient_privilege' using errcode = '42501';
+  end if;
+
+  -- Cross-ship guard
+  if p_survey_audit_id is not null and not exists (
+    select 1 from fleet.survey_audit sa where sa.id = p_survey_audit_id and sa.ship_id = v_req.ship_id
+  ) then
+    raise exception 'survey_audit_ship_mismatch' using errcode = '22023';
+  end if;
+  if p_finding_comment_id is not null and not exists (
+    select 1 from fleet.finding_comment fc where fc.id = p_finding_comment_id and fc.ship_id = v_req.ship_id
+  ) then
+    raise exception 'finding_comment_ship_mismatch' using errcode = '22023';
+  end if;
+
+  -- Idempotent deduplication by target
+  select id into v_id
+    from survey.survey_request_item
+   where survey_request_id = p_request_id
+     and (
+       (p_survey_audit_id is not null and survey_audit_id = p_survey_audit_id)
+       or (p_survey_catalog_id is not null and survey_catalog_id = p_survey_catalog_id)
+       or (p_finding_comment_id is not null and finding_comment_id = p_finding_comment_id)
+       or (p_ship_breakdown_survey_item_id is not null and ship_breakdown_survey_item_id = p_ship_breakdown_survey_item_id)
+     )
+   limit 1;
+  if v_id is not null then
+    return v_id;
+  end if;
+
+  -- Idempotently reuse an existing identical request item if already attached to this request
+  select id into v_id
+    from survey.survey_request_item
+   where survey_request_id = p_request_id
+     and survey_audit_id is not distinct from p_survey_audit_id
+     and survey_catalog_id is not distinct from p_survey_catalog_id
+     and finding_comment_id is not distinct from p_finding_comment_id
+     and ship_breakdown_survey_item_id is not distinct from p_ship_breakdown_survey_item_id
+   limit 1;
+
+  if v_id is null then
+    insert into survey.survey_request_item (
+      survey_request_id, survey_audit_id, survey_catalog_id,
+      finding_comment_id, ship_breakdown_survey_item_id, created_by
+    ) values (
+      p_request_id, p_survey_audit_id, p_survey_catalog_id,
+      p_finding_comment_id, p_ship_breakdown_survey_item_id, private.uid()
+    ) returning id into v_id;
+  end if;
+
+  return v_id;
+end;
+$$;
+
+revoke all on function api.survey_request_item_add(uuid, uuid, integer, uuid, uuid, text) from public;
+grant execute on function api.survey_request_item_add(uuid, uuid, integer, uuid, uuid, text) to
+  ext_user, int_surveyor, int_auditor, int_coordinator, int_manager;

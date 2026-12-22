@@ -657,6 +657,7 @@ export function RetroactiveRequirementsAdminPage(handle: Handle<RetroactiveRequi
                     <div><strong>Tonnage &amp; Length:</strong> gt_gte, gt_lt, dwt_gte, dwt_lt, length_gte, length_lt, length_oa_gte, length_oa_lt</div>
                     <div><strong>Dates &amp; Age:</strong> keel_laid_*, contract_date_*, build_date_*, ship_age_gte, ship_age_lt</div>
                     <div><strong>Class &amp; Breakdown:</strong> notation_code, certificate_code, space_type, equipment_type</div>
+                    <div><strong>Statutory &amp; Ops:</strong> is_international_voyage, is_commercial, is_inland_waterway, max_passengers_gt, max_passengers_lte, certified_persons_gt, has_ballast_water_tanks, propulsion_power_kw_gt</div>
                   </div>
                 </div>
               </fieldset>

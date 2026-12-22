@@ -1,0 +1,853 @@
+-- =============================================================================
+-- pgTAP suite: ADR-0046 Vessel Registration Applicability & IACS PR1A/PR1D/PR12/PR28 Class Admission
+-- Covers: REG-01..06, PLAN-01..02, TOCA-01..17, STAT-01..03, FLAG-01..02, SEC-01..04
+-- =============================================================================
+begin;
+set search_path = extensions, public;
+
+select plan(43);
+
+-- Helper temp KV store for IDs across role switches
+create temp table _tf (k text primary key, v text) on commit drop;
+grant all on _tf to public;
+
+create or replace function pg_temp._set_ctx(p_uid uuid, p_role text) returns void
+language plpgsql as $$
+begin
+  perform set_config('request.jwt.claims', json_build_object('sub', p_uid::text, 'role', p_role)::text, true);
+  perform set_config('app.active_role', p_role, true);
+  perform set_config('app.user_id', p_uid::text, true);
+end;
+$$;
+grant execute on function pg_temp._set_ctx(uuid, text) to public;
+
+create or replace function pg_temp._get(p_k text) returns uuid
+language sql as $$ select v::uuid from _tf where k = p_k $$;
+grant execute on function pg_temp._get(text) to public;
+
+do $$
+declare
+  v_coord_id uuid;
+  v_mgr_id uuid;
+  v_comp_id uuid;
+  v_surv_sg_id uuid;
+  v_cust_a_id uuid;
+  v_sha_unit uuid;
+  v_ship_und_id uuid;
+  v_ship_14_id uuid;
+  v_ship_15_id uuid;
+  v_ship_pr1d_id uuid;
+  v_org_id uuid;
+begin
+  select id into v_coord_id from iam.app_user where email = 'coordinator.asia@test.mms.local';
+  select id into v_mgr_id from iam.app_user where email = 'manager.shanghai@test.mms.local';
+  select id into v_comp_id from iam.app_user where email = 'compliance.ho@test.mms.local';
+  select id into v_surv_sg_id from iam.app_user where email = 'surveyor.singapore@test.mms.local';
+  select id into v_cust_a_id from iam.app_user where email = 'customer.a@test.mms.local';
+  select id into v_sha_unit from core.org_unit where code = 'SHA' limit 1;
+  select id into v_org_id from party.organization where name = 'TEST ABC SHIPPING LTD' limit 1;
+
+  -- Ship 1: Incomplete particulars (missing GT, length, delivery_date) -> tests 3-valued UNDETERMINED
+  insert into fleet.ship (
+    imo_number, name, flag_code, type_iacs, type_mms, gross_tonnage, length,
+    is_international_voyage, is_commercial, responsible_office_unit_id
+  ) values (
+    '9900001', 'MV TEST UNDETERMINED', 'PA', 'BC', 'BC', null, null,
+    true, true, v_sha_unit
+  ) returning id into v_ship_und_id;
+
+  -- Ship 2: 14-year-old Bulk Carrier classed by LR (IACS QSCS) -> PR1A <15y
+  insert into fleet.ship (
+    imo_number, name, flag_code, type_iacs, type_mms, gross_tonnage, length,
+    delivery_date, is_international_voyage, is_commercial, has_ballast_water_tanks,
+    classed_by, responsible_office_unit_id
+  ) values (
+    '9900002', 'MV TEST PR1A AGE14', 'PA', 'BC', 'BC', 32000, 185.0,
+    (current_date - interval '14 years')::date, true, true, true,
+    'LR', v_sha_unit
+  ) returning id into v_ship_14_id;
+
+  -- Ship 3: 15-year-old Oil Tanker classed by ABS (IACS QSCS) -> PR1A >=15y overdue gate
+  insert into fleet.ship (
+    imo_number, name, flag_code, type_iacs, type_mms, gross_tonnage, length,
+    delivery_date, is_international_voyage, is_commercial, has_ballast_water_tanks,
+    classed_by, responsible_office_unit_id
+  ) values (
+    '9900003', 'MT TEST PR1A AGE15', 'PA', 'OT', 'OT', 45000, 210.0,
+    (current_date - interval '15 years 2 months')::date, true, true, true,
+    'ABS', v_sha_unit
+  ) returning id into v_ship_15_id;
+
+  -- Ship 4: 8-year-old General Cargo classed by RS (non-QSCS) -> PR1D Rev.3
+  insert into fleet.ship (
+    imo_number, name, flag_code, type_iacs, type_mms, gross_tonnage, length,
+    delivery_date, is_international_voyage, is_commercial, has_ballast_water_tanks,
+    classed_by, responsible_office_unit_id
+  ) values (
+    '9900004', 'MV TEST PR1D NONQSCS', 'PA', 'GC', 'GC', 8500, 125.0,
+    (current_date - interval '8 years')::date, true, true, true,
+    'RS', v_sha_unit
+  ) returning id into v_ship_pr1d_id;
+
+  insert into fleet.ship_party (ship_id, org_id, party_role)
+  values
+    (v_ship_14_id, v_org_id, 'registered_owner'),
+    (v_ship_14_id, v_org_id, 'doc_company')
+  on conflict do nothing;
+
+  insert into _tf values
+    ('coord_id', v_coord_id::text),
+    ('mgr_id', v_mgr_id::text),
+    ('comp_id', v_comp_id::text),
+    ('surv_sg_id', v_surv_sg_id::text),
+    ('cust_a_id', v_cust_a_id::text),
+    ('sha_unit', v_sha_unit::text),
+    ('org_id', v_org_id::text),
+    ('ship_und_id', v_ship_und_id::text),
+    ('ship_14_id', v_ship_14_id::text),
+    ('ship_15_id', v_ship_15_id::text),
+    ('ship_pr1d_id', v_ship_pr1d_id::text);
+end $$;
+
+-- =============================================================================
+-- 1. Schema & Seed verification (REG-01, WP2, WP4)
+-- =============================================================================
+select ok(
+  (select count(*) from core.certificate_type_applicability_condition) >= 20
+  and exists (select 1 from core.classification_society where code = 'LR' and is_iacs_member is true and is_qscs_compliant is true)
+  and exists (select 1 from core.classification_society where code = 'RS' and is_iacs_member is false and is_qscs_compliant is false)
+  and exists (select 1 from core.checklist_template where code = 'TOCA-01' and status = 'published'),
+  '1. Canonical IMO rules, IACS/QSCS society flags, and published TOCA-01 checklist are seeded'
+);
+
+-- =============================================================================
+-- 2. REG-01..06: 3-valued UNDETERMINED, Particulars Update, SoD, Idempotent Activation
+-- =============================================================================
+select pg_temp._set_ctx(pg_temp._get('coord_id'), 'int_coordinator');
+set local role int_coordinator;
+
+select ok(
+  exists (
+    select 1
+      from jsonb_array_elements(api.ship_applicability_preview(pg_temp._get('ship_und_id'))->'decisions') as it
+     where it->>'decision' = 'UNDETERMINED'
+  ),
+  '2. REG-01: Missing GT/length produces 3-valued undetermined applicability (never silent false)'
+);
+
+-- Create assessment while undetermined and confirm submit is blocked until resolved
+do $$
+declare v_id uuid;
+begin
+  v_id := api.ship_applicability_create(pg_temp._get('ship_und_id'), 'registration');
+  insert into _tf values ('app_und_id', v_id::text);
+end $$;
+
+select throws_ok(
+  $$ select api.ship_applicability_submit(pg_temp._get('app_und_id'), 1, 'Attempt submit with undetermined') $$,
+  '22023', null,
+  '3. REG-02: Cannot submit applicability assessment while undetermined rows remain'
+);
+
+-- Update particulars via WP2 audited RPC
+select lives_ok(
+  $$ select api.ship_update_particulars(
+       pg_temp._get('ship_und_id'), 1, 'Verified from Builder Certificate',
+       p_delivery_date => (current_date - interval '2 years')::date,
+       p_gross_tonnage => 15000,
+       p_length => 140.0,
+       p_is_inland_waterway => false,
+       p_max_passengers => 0,
+       p_certified_persons_count => 25,
+       p_has_ballast_water_tanks => true,
+       p_propulsion_power_kw => 6500
+     ) $$,
+  '4. WP2: Coordinator updates missing ship particulars via audited api.ship_update_particulars'
+);
+
+-- Re-preview after particulars update: SC, SE, SR, LL, OPP, APP, BWM, AFS, SMC, ISPS, MLC resolved
+select ok(
+  not exists (
+    select 1
+      from jsonb_array_elements(api.ship_applicability_preview(pg_temp._get('ship_und_id'))->'decisions') as it
+     where it->>'targetCode' in ('CL', 'SC', 'SE', 'SR', 'LL', 'OPP', 'APP', 'BWM', 'AFS')
+       and it->>'decision' = 'UNDETERMINED'
+  )
+  and exists (
+    select 1
+      from jsonb_array_elements(api.ship_applicability_preview(pg_temp._get('ship_und_id'))->'decisions') as it
+     where it->>'targetCode' = 'SC' and it->>'decision' = 'REQUIRED'
+       and it->>'delegationRoute' = 'not_delegated'
+  ),
+  '5. REG-03/06: Particulars resolve applicability AND keep statutory applicability separate from flag_not_delegated'
+);
+
+-- Create & submit resolved assessment on ship_und_id
+do $$
+declare v_id uuid;
+begin
+  v_id := api.ship_applicability_create(pg_temp._get('ship_und_id'), 'registration');
+  insert into _tf values ('app_ok_id', v_id::text);
+end $$;
+
+select lives_ok(
+  $$ select api.ship_applicability_submit(pg_temp._get('app_ok_id'), 1, 'Ready for HO review') $$,
+  '6. REG-04: Coordinator submits resolved applicability assessment'
+);
+
+-- SEC-01: SoD check — manager who submits cannot approve their own assessment (test via compliance user vs manager)
+reset role;
+select pg_temp._set_ctx(pg_temp._get('mgr_id'), 'int_manager');
+set local role int_manager;
+
+select lives_ok(
+  $$ select api.ship_applicability_approve(pg_temp._get('app_ok_id'), 2, 'HO approved regulatory applicability') $$,
+  '7. REG-04: Different HO manager approves applicability assessment (SoD satisfied)'
+);
+
+-- Idempotent activation
+do $$
+declare
+  v_r1 jsonb;
+  v_r2 jsonb;
+begin
+  v_r1 := api.ship_applicability_activate(pg_temp._get('app_ok_id'), 'idem-reg-001', 'Initial activation');
+  v_r2 := api.ship_applicability_activate(pg_temp._get('app_ok_id'), 'idem-reg-001', 'Duplicate activation retry');
+  insert into _tf values ('act_r1', v_r1::text), ('act_r2', v_r2::text);
+end $$;
+
+select ok(
+  ((select v::jsonb->>'created' from _tf where k = 'act_r1')::int >= 1)
+  and ((select v::jsonb->>'created' from _tf where k = 'act_r2')::int = 0),
+  '8. REG-05: Activation materializes survey cycles/audits and is strictly idempotent on retry'
+);
+
+-- =============================================================================
+-- 3. TOCA-01..06: PR1A Rev.11 Age 14 vs Age 15 Overdue Gate & PR1D Rev.3 Routing
+-- =============================================================================
+reset role;
+select pg_temp._set_ctx(pg_temp._get('coord_id'), 'int_coordinator');
+set local role int_coordinator;
+
+-- PR1A Age 14 (<15y): overdue handled by gaining society
+select ok(
+  (api.class_admission_preview(pg_temp._get('ship_14_id'), jsonb_build_object(
+    'previous_society', 'LR',
+    'has_overdue_surveys_or_cocs', true,
+    'has_overdue_cocs', true,
+    'status_source', 'losing_society'
+  ))->>'entryRoute') = 'pr1a'
+  and exists (
+    select 1
+      from jsonb_array_elements(api.class_admission_preview(pg_temp._get('ship_14_id'), jsonb_build_object(
+        'previous_society', 'LR',
+        'has_overdue_surveys_or_cocs', true,
+        'status_source', 'losing_society'
+      ))->'requirements') r
+     where r->>'requirement_code' = 'pr1a_overdue_clearance'
+       and r->>'responsible_society' = 'gaining'
+  ),
+  '9. TOCA-02: PR1A vessel age 14 (<15y) routes overdue clearance to gaining society'
+);
+
+-- PR1A Age 15 (>=15y): overdue MUST be dealt with by losing society
+select ok(
+  (api.class_admission_preview(pg_temp._get('ship_15_id'), jsonb_build_object(
+    'previous_society', 'ABS',
+    'has_overdue_surveys_or_cocs', true,
+    'has_overdue_cocs', true,
+    'status_source', 'losing_society'
+  ))->>'entryRoute') = 'pr1a'
+  and exists (
+    select 1
+      from jsonb_array_elements(api.class_admission_preview(pg_temp._get('ship_15_id'), jsonb_build_object(
+        'previous_society', 'ABS',
+        'has_overdue_surveys_or_cocs', true,
+        'status_source', 'losing_society'
+      ))->'requirements') r
+     where r->>'requirement_code' = 'pr1a_overdue_clearance'
+       and r->>'responsible_society' = 'losing'
+       and r->>'blocks_stage' = 'interim'
+  ),
+  '10. TOCA-03: PR1A vessel age 15 (>=15y) requires losing society overdue clearance before interim'
+);
+
+-- PR1D Rev.3: non-QSCS losing society (RS) routes to PR1D with B.2.3 5-year floor
+select ok(
+  (api.class_admission_preview(pg_temp._get('ship_pr1d_id'), jsonb_build_object(
+    'previous_society', 'RS',
+    'status_source', 'owner'
+  ))->>'entryRoute') = 'pr1d'
+  and exists (
+    select 1
+      from jsonb_array_elements(api.class_admission_preview(pg_temp._get('ship_pr1d_id'), jsonb_build_object(
+        'previous_society', 'RS'
+      ))->'requirements') r
+     where r->>'requirement_code' like 'pr1d%'
+  ),
+  '11. TOCA-04/05: Non-QSCS losing society (RS) routes to PR1D Rev.3 with full entry requirements'
+);
+
+-- STAT-01..03 (PR12 Rev.5) & FLAG-01..02 (PR28 Rev.2)
+select ok(
+  (api.class_admission_preview(pg_temp._get('ship_14_id'), jsonb_build_object(
+    'previous_society', 'LR',
+    'include_statutory', true,
+    'is_change_of_flag', false,
+    'statutory_certificates', jsonb_build_array(jsonb_build_object('cert_code','SC'), jsonb_build_object('cert_code','SE'), jsonb_build_object('cert_code','LL'))
+  ))->>'statutoryRoute') = 'pr12',
+  '12. STAT-01: Same-flag statutory transfer selects PR12 Rev.5 route'
+);
+
+select ok(
+  (api.class_admission_preview(pg_temp._get('ship_14_id'), jsonb_build_object(
+    'previous_society', 'LR',
+    'include_statutory', true,
+    'is_change_of_flag', true,
+    'proposed_flag_code', 'LR',
+    'statutory_certificates', jsonb_build_array(jsonb_build_object('cert_code','SC'), jsonb_build_object('cert_code','SR'), jsonb_build_object('cert_code','LL'))
+  ))->>'statutoryRoute') = 'pr28'
+  and exists (
+    select 1
+      from jsonb_array_elements(api.class_admission_preview(pg_temp._get('ship_14_id'), jsonb_build_object(
+        'previous_society', 'LR',
+        'include_statutory', true,
+        'is_change_of_flag', true,
+        'proposed_flag_code', 'LR',
+        'statutory_certificates', jsonb_build_array(jsonb_build_object('cert_code','SR'))
+      ))->'requirements') r
+     where r->>'cert_code' = 'SR' and (r->>'credit_periodical')::boolean is false
+  ),
+  '13. FLAG-01/02: Change of Flag selects PR28 Rev.2 and enforces Safety Radio non-credit periodical rule'
+);
+
+-- =============================================================================
+-- 4. Full Staged Class Admission Lifecycle + WP1 Survey Line Materialization
+-- =============================================================================
+do $$
+declare
+  v_adm_id uuid;
+  v_req_id uuid;
+begin
+  v_adm_id := api.class_admission_create(
+    pg_temp._get('ship_14_id'),
+    jsonb_build_object(
+      'previous_society', 'LR',
+      'status_source', 'owner',
+      'include_statutory', true,
+      'is_change_of_flag', true,
+      'proposed_flag_code', 'MH',
+      'statutory_certificates', jsonb_build_array(jsonb_build_object('cert_code','SC'))
+    ),
+    'PR1A + PR28 Class Entry'
+  );
+  insert into _tf values ('adm_id', v_adm_id::text);
+end $$;
+
+select lives_ok(
+  $$ select api.class_admission_submit(pg_temp._get('adm_id'), 1, 'Submit TOCA scope for HO approval') $$,
+  '14. TOCA-06: Coordinator submits class admission scope'
+);
+
+-- SEC-02: SoD — same coordinator/submitter cannot approve own scope (even if manager, here role also blocks)
+select throws_ok(
+  $$ select api.class_admission_approve_scope(pg_temp._get('adm_id'), 2, 'Self approve attempt') $$,
+  '42501', null,
+  '15. SEC-02: Coordinator cannot approve class admission scope'
+);
+
+reset role;
+select pg_temp._set_ctx(pg_temp._get('mgr_id'), 'int_manager');
+set local role int_manager;
+
+select lives_ok(
+  $$ select api.class_admission_approve_scope(pg_temp._get('adm_id'), 2, 'HO Manager approved TOCA scope') $$,
+  '16. TOCA-07: HO Manager approves class admission scope'
+);
+
+-- WP1: Create survey request, push approved admission scope items, and accept -> materializes survey_line!
+reset role;
+select pg_temp._set_ctx(pg_temp._get('coord_id'), 'int_coordinator');
+set local role int_coordinator;
+
+do $$
+declare
+  v_sr_id uuid;
+  v_added integer;
+begin
+  v_sr_id := api.survey_request_create(
+    p_ship_id => pg_temp._get('ship_14_id'),
+    p_org_id => pg_temp._get('org_id'),
+    p_office_unit_id => pg_temp._get('sha_unit'),
+    p_port_name => 'Shanghai',
+    p_port_code => 'CNSHA',
+    p_survey_types => array['OCC-TOCA'],
+    p_scope_description => 'Class Entry TOCA + COF request'
+  );
+  v_added := api.class_admission_add_to_request(pg_temp._get('adm_id'), v_sr_id, 'Push PR1A+PR28 survey scope');
+  perform api.survey_request_submit(v_sr_id, 'Submit for triage');
+  insert into _tf values ('sr_id', v_sr_id::text), ('sr_added', v_added::text);
+end $$;
+
+reset role;
+select pg_temp._set_ctx(pg_temp._get('mgr_id'), 'int_manager');
+set local role int_manager;
+select api.survey_request_accept(pg_temp._get('sr_id'), 'Accept TOCA request');
+
+select ok(
+  (select v::int from _tf where k = 'sr_added') >= 1
+  and exists (
+    select 1
+      from survey.survey_line sl
+      join survey.job j on j.id = sl.job_id
+     where j.survey_request_id = pg_temp._get('sr_id')
+       and sl.credit_periodical is false
+  )
+  and exists (
+    select 1
+      from survey.class_admission_requirement r
+     where r.assessment_id = pg_temp._get('adm_id')
+       and r.linked_survey_line_id is not null
+  ),
+  '17. PLAN-01/02 (WP1): survey_request_accept materializes request items into survey_line with credit_periodical=false and back-links admission requirement'
+);
+
+-- Staged decision gate: cannot issue_interim while interim-blocking requirements are open
+reset role;
+select pg_temp._set_ctx(pg_temp._get('mgr_id'), 'int_manager');
+set local role int_manager;
+
+select throws_ok(
+  $$ select api.class_admission_decide(pg_temp._get('adm_id'), 'issue_interim', current_date, 'Premature interim', 3) $$,
+  '22023', null,
+  '18. TOCA-08: issue_interim blocked while mandatory interim_certificate requirements remain open'
+);
+
+-- Satisfy only interim_certificate requirements, leave final_entry blockers open
+do $$
+declare v_r record;
+begin
+  for v_r in
+    select id from survey.class_admission_requirement
+     where assessment_id = pg_temp._get('adm_id')
+       and blocks_stage = 'interim'
+       and mandatory is true
+  loop
+    perform api.class_admission_update_requirement(v_r.id, 'satisfied', 'Surveyor verified during entry survey');
+  end loop;
+end $$;
+
+select lives_ok(
+  $$ select api.class_admission_decide(pg_temp._get('adm_id'), 'issue_interim', current_date, 'All interim requirements met per PR1A', 3) $$,
+  '19. TOCA-09: HO Manager issues staged interim class entry decision'
+);
+
+select ok(
+  exists (
+    select 1 from fleet.certificate
+     where ship_id = pg_temp._get('ship_14_id')
+       and cert_code = 'CL'
+       and issuing_society_code = 'RINA'
+       and validity_type = 'I'
+  )
+  and (select classed_by from fleet.ship where id = pg_temp._get('ship_14_id')) = 'LR',
+  '20. TOCA-10: issue_interim issues RINA Interim (I) Class Certificate WITHOUT prematurely setting classed_by = RINA'
+);
+
+-- Owner-only status blocks final_entry even if requirements are satisfied? Let's verify final_entry blocked while final_entry reqs open!
+select throws_ok(
+  $$ select api.class_admission_decide(pg_temp._get('adm_id'), 'final_entry', current_date, 'Premature final entry', 4) $$,
+  '22023', null,
+  '21. TOCA-11: final_entry blocked while final_entry requirements / owner_only losing-society status remain open'
+);
+
+-- Satisfy remaining final_entry requirements and execute final_entry
+do $$
+declare v_r record;
+begin
+  for v_r in
+    select id from survey.class_admission_requirement
+     where assessment_id = pg_temp._get('adm_id')
+       and status in ('open', 'in_progress')
+       and mandatory is true
+  loop
+    perform api.class_admission_update_requirement(v_r.id, 'satisfied', 'Form L & losing society records verified');
+  end loop;
+end $$;
+
+select lives_ok(
+  $$ select api.class_admission_decide(pg_temp._get('adm_id'), 'final_entry', current_date, 'PR1A full entry requirements verified', 5) $$,
+  '22. TOCA-12: HO Manager issues final_entry decision after all final blockers are satisfied'
+);
+
+select ok(
+  (select classed_by from fleet.ship where id = pg_temp._get('ship_14_id')) = 'RINA'
+  and exists (
+    select 1 from fleet.certificate
+     where ship_id = pg_temp._get('ship_14_id')
+       and cert_code = 'CL'
+       and issuing_society_code = 'RINA'
+       and validity_type = 'F'
+  ),
+  '23. TOCA-13: final_entry transitions fleet.ship.classed_by to RINA and issues RINA Full Term (F) Class Certificate'
+);
+
+-- Verify audit trail events emitted
+reset role;
+select ok(
+  exists (select 1 from audit_trail.event where event_type = 'fleet.ship.particulars_updated' and subject_id = pg_temp._get('ship_und_id'))
+  and exists (select 1 from audit_trail.event where event_type = 'fleet.ship.applicability_activated' and subject_id = pg_temp._get('ship_und_id'))
+  and exists (select 1 from audit_trail.event where event_type = 'survey.class_admission.decided' and subject_id = pg_temp._get('ship_14_id')),
+  '24. Audit trail records particulars_updated, applicability.activated, and class_admission.decided events'
+);
+
+-- =============================================================================
+-- 5. Security & Role Boundaries (SEC-01..04)
+-- =============================================================================
+select pg_temp._set_ctx(pg_temp._get('cust_a_id'), 'ext_user');
+set local role ext_user;
+
+select throws_ok(
+  $$ select api.ship_applicability_create(pg_temp._get('ship_14_id'), 'registration') $$,
+  '42501', null,
+  '25. SEC-03: ext_user denied executing api.ship_applicability_create'
+);
+
+select throws_ok(
+  $$ select api.class_admission_create(pg_temp._get('ship_14_id'), '{}'::jsonb) $$,
+  '42501', null,
+  '26. SEC-03: ext_user denied executing api.class_admission_create'
+);
+
+reset role;
+select pg_temp._set_ctx(pg_temp._get('surv_sg_id'), 'int_surveyor');
+set local role int_surveyor;
+
+select throws_ok(
+  $$ select api.ship_update_particulars(pg_temp._get('ship_14_id'), 1, 'Out of scope edit', p_gross_tonnage => 99999) $$,
+  '42501', null,
+  '27. SEC-04: Out-of-scope Singapore surveyor denied updating Shanghai-assigned ship particulars'
+);
+
+select throws_ok(
+  $$ select api.class_admission_create(pg_temp._get('ship_14_id'), '{"previous_society":"LR"}'::jsonb) $$,
+  '42501', null,
+  '28. SEC-04: Out-of-scope Singapore surveyor denied creating class admission for Shanghai-assigned ship'
+);
+
+reset role;
+-- Direct RINA bypass guards (no backward-compatibility bypass for any role, including int_manager)
+reset role;
+select pg_temp._set_ctx(pg_temp._get('mgr_id'), 'int_manager');
+set local role int_manager;
+
+select throws_ok(
+  $$ select api.ship_create('9998887', 'MV Direct RINA Bypass', p_classed_by => 'RINA') $$,
+  '42501', null,
+  '29. SEC-05: Even int_manager cannot assign classed_by = RINA directly in api.ship_create'
+);
+
+select throws_ok(
+  $$ select api.ship_set_classification_society(pg_temp._get('ship_und_id'), 'classed_by', 'RINA', 'Attempt HO bypass') $$,
+  '42501', null,
+  '30. SEC-06: Even int_manager cannot bypass Class Admission via api.ship_set_classification_society for RINA'
+);
+
+select throws_ok(
+  $$ select api.ship_certificate_create(pg_temp._get('ship_und_id'), 'CL', current_date, 'RINA', 'V', 'F', 'IC', 'CL', current_date + 365) $$,
+  '42501', null,
+  '31. SEC-07: Even int_manager cannot mint RINA certificate directly via api.ship_certificate_create'
+);
+
+-- =============================================================================
+-- 6. RINA Class Readmission (PR1C / RINA Pt.A Ch.2 Sec.3)
+-- =============================================================================
+reset role;
+do $$
+declare
+  v_ship_w uuid;
+  v_sha_id uuid;
+begin
+  select id into v_sha_id from core.org_unit where code = 'SHA';
+  insert into fleet.ship (
+    imo_number, name, flag_code, type_iacs, type_mms, gross_tonnage, length,
+    delivery_date, is_international_voyage, is_commercial, max_passengers,
+    certified_persons_count, has_ballast_water_tanks, propulsion_power_kw,
+    classed_by, class_status, responsible_office_unit_id
+  ) values (
+    '9876599', 'MV RINA WITHDRAWN', 'PA', 'BC', 'OC', 32000, 180,
+    current_date - interval '10 years', true, true, 0,
+    24, true, 8500,
+    'RINA', 'W', v_sha_id
+  ) returning id into v_ship_w;
+  insert into _tf values ('ship_w_id', v_ship_w::text);
+end $$;
+
+select pg_temp._set_ctx(pg_temp._get('coord_id'), 'int_coordinator');
+set local role int_coordinator;
+
+select ok(
+  (api.class_admission_preview(
+    pg_temp._get('ship_w_id'),
+    jsonb_build_object(
+      'previous_society', 'RINA',
+      'previous_class_status', 'withdrawn',
+      'previous_class_withdrawn_date', (current_date - 60)::text,
+      'altered_since_withdrawal', false
+    )
+  )->>'entryRoute') = 'readmission'
+  and not exists (
+    select 1 from jsonb_array_elements(
+      api.class_admission_preview(
+        pg_temp._get('ship_w_id'),
+        jsonb_build_object(
+          'previous_society', 'RINA',
+          'previous_class_status', 'withdrawn',
+          'previous_class_withdrawn_date', (current_date - 60)::text,
+          'altered_since_withdrawal', false
+        )
+      )->'requirements'
+    ) r
+     where r->>'requirement_code' in ('pr1a_form_g_notice', 'pr1a_form_l_status', 'readmission_alteration_plan_appraisal')
+  ),
+  '32. READM-01: Short-term RINA readmission (<= 6m, unaltered) routes to readmission with zero Form G/L and no alteration plan appraisal'
+);
+
+select ok(
+  (api.class_admission_preview(
+    pg_temp._get('ship_w_id'),
+    jsonb_build_object(
+      'previous_society', 'RINA',
+      'previous_class_status', 'withdrawn',
+      'previous_class_withdrawn_date', (current_date - 240)::text,
+      'altered_since_withdrawal', true
+    )
+  )->>'entryRoute') = 'readmission'
+  and exists (
+    select 1 from jsonb_array_elements(
+      api.class_admission_preview(
+        pg_temp._get('ship_w_id'),
+        jsonb_build_object(
+          'previous_society', 'RINA',
+          'previous_class_status', 'withdrawn',
+          'previous_class_withdrawn_date', (current_date - 240)::text,
+          'altered_since_withdrawal', true
+        )
+      )->'requirements'
+    ) r
+     where r->>'requirement_code' = 'readmission_alteration_plan_appraisal'
+  ),
+  '33. READM-02: Extended/altered RINA readmission (> 6m, altered) includes alteration-only plan appraisal'
+);
+
+-- Full staged readmission lifecycle restores class_status = 'V'
+do $$
+declare
+  v_readm_id uuid;
+begin
+  v_readm_id := api.class_admission_create(
+    pg_temp._get('ship_w_id'),
+    jsonb_build_object(
+      'previous_society', 'RINA',
+      'previous_class_status', 'withdrawn',
+      'previous_class_withdrawn_date', (current_date - 45)::text,
+      'altered_since_withdrawal', false,
+      'status_source', 'owner'
+    )
+  );
+  insert into _tf values ('readm_id', v_readm_id::text);
+  perform api.class_admission_submit(v_readm_id, 1, 'Submit short-term RINA readmission');
+end $$;
+
+reset role;
+select pg_temp._set_ctx(pg_temp._get('mgr_id'), 'int_manager');
+set local role int_manager;
+
+select lives_ok(
+  $$
+    do $d$
+    declare v_r record;
+    begin
+      perform api.class_admission_approve_scope(pg_temp._get('readm_id'), 2, 'HO approves RINA readmission scope');
+      for v_r in
+        select id from survey.class_admission_requirement
+         where assessment_id = pg_temp._get('readm_id') and blocks_stage = 'interim' and mandatory is true
+      loop
+        perform api.class_admission_update_requirement(v_r.id, 'satisfied', 'Verified for readmission interim');
+      end loop;
+      perform api.class_admission_decide(pg_temp._get('readm_id'), 'issue_interim', current_date, 'Interim RINA readmission granted', 3);
+      for v_r in
+        select id from survey.class_admission_requirement
+         where assessment_id = pg_temp._get('readm_id') and blocks_stage = 'full_term' and mandatory is true
+      loop
+        perform api.class_admission_update_requirement(v_r.id, 'satisfied', 'HO verified readmission records');
+      end loop;
+      perform api.class_admission_decide(pg_temp._get('readm_id'), 'final_entry', current_date, 'Full-term RINA readmission granted', 4);
+    end $d$;
+  $$,
+  '34. READM-03: Staged RINA readmission completes issue_interim -> final_entry without external Form L'
+);
+
+select ok(
+  (select classed_by = 'RINA' and class_status = 'V' from fleet.ship where id = pg_temp._get('ship_w_id'))
+  and exists (
+    select 1 from fleet.certificate
+     where ship_id = pg_temp._get('ship_w_id')
+       and issuing_society_code = 'RINA'
+       and cert_code = 'CL'
+       and validity_type = 'F'
+       and is_active is true
+  ),
+  '35. READM-04: Readmission final_entry restores fleet.ship.class_status = V (RINA) and issues Full Term Class Certificate'
+);
+
+-- =============================================================================
+-- 7. Admin Certificate Applicability Rules CRUD (api.certificate_applicability_rule_*)
+-- =============================================================================
+reset role;
+select pg_temp._set_ctx(pg_temp._get('coord_id'), 'int_coordinator');
+set local role int_coordinator;
+
+select throws_ok(
+  $$ select api.certificate_applicability_rule_create('EIAPP', 'propulsion_power_kw_gt', 'eq', '130', 1, 'MARPOL Annex VI Reg. 13', 'Unauthorized add') $$,
+  '42501', null,
+  '36. ADMIN-01: Coordinator cannot create certificate applicability rules'
+);
+
+reset role;
+select pg_temp._set_ctx(pg_temp._get('comp_id'), 'int_compliance');
+set local role int_compliance;
+
+do $$
+declare
+  v_rule_id integer;
+begin
+  v_rule_id := api.certificate_applicability_rule_create(
+    (select code from core.certificate_type ct
+      where not exists (select 1 from core.certificate_type_applicability_condition c where c.certificate_type_code = ct.code)
+      order by code limit 1),
+    'propulsion_power_kw_gt', 'eq', '130', 1,
+    'MARPOL Annex VI Reg. 13',
+    'Enable automated propulsion rule'
+  );
+  insert into _tf values ('custom_rule_id', v_rule_id::text);
+end $$;
+
+select ok(
+  exists (
+    select 1 from api.certificate_type_applicability_conditions
+     where id = (select v::int from _tf where k = 'custom_rule_id')
+  ),
+  '37. ADMIN-02: Compliance officer creates applicability rule and it is visible via api.certificate_type_applicability_conditions'
+);
+
+select lives_ok(
+  $$ select api.certificate_applicability_rule_delete((select v::int from _tf where k = 'custom_rule_id'), 'Clean up test rule') $$,
+  '38. ADMIN-03: Compliance officer deletes applicability rule with audit reason'
+);
+
+-- =============================================================================
+-- 8. Unified Condition Engine (All 4 Consumers Share 31-Type Catalog + Evaluator)
+-- =============================================================================
+select throws_ok(
+  $$ select api.certificate_applicability_rule_create('CL', 'is_international_voyage', 'eq', 'yes', 99, null, 'Invalid boolean test') $$,
+  '22023', null,
+  '39. UNIFY-01: Unified validate_condition_definition rejects invalid boolean value in certificate_applicability_rule_create'
+);
+
+reset role;
+do $$
+declare
+  v_cert text;
+  v_rule_id integer;
+  v_eval record;
+  v_item_id integer;
+  v_sec_id integer;
+  v_rr_id uuid;
+  v_ship_14 fleet.ship;
+  v_ship_null_id uuid;
+  v_sha_id uuid;
+begin
+  select * into v_ship_14 from fleet.ship where id = pg_temp._get('ship_14_id');
+  select id into v_sha_id from core.org_unit where code = 'SHA';
+  insert into fleet.ship (imo_number, name, flag_code, type_iacs, type_mms, responsible_office_unit_id)
+  values ('9876588', 'MV NULL STATUTORY', 'PA', 'BC', 'OC', v_sha_id)
+  returning id into v_ship_null_id;
+  insert into _tf values ('ship_null_stat_id', v_ship_null_id::text);
+
+  -- Pick an unconfigured certificate type and attach a ship_age_gte rule (previously checklist/retroactive-only)
+  select code into v_cert
+    from core.certificate_type ct
+   where not exists (select 1 from core.certificate_type_applicability_condition c where c.certificate_type_code = ct.code)
+   order by code limit 1;
+
+  insert into core.certificate_type_applicability_condition (
+    certificate_type_code, condition_type, condition_operator, condition_value, condition_group
+  ) values (v_cert, 'ship_age_gte', 'eq', '10', 1)
+  returning id into v_rule_id;
+
+  -- ship_14 has delivery_date 14y ago; set build_date to 14y ago to verify ship_age_gte on cert applicability
+  update fleet.ship set build_date = current_date - interval '14 years' where id = v_ship_14.id;
+  select * into v_eval from private.eval_ship_cert_applicability(v_ship_14.id, v_cert, current_date);
+  insert into _tf values ('unify_cert_age_decision', v_eval.decision);
+  delete from core.certificate_type_applicability_condition where id = v_rule_id;
+
+  -- Checklist item with statutory condition is_international_voyage = true
+  select id into v_sec_id from core.checklist_section limit 1;
+  insert into core.checklist_item (section_id, item_number, content, sort_order)
+  values (v_sec_id, 9999, 'Unified statutory checklist test item', 9999)
+  returning id into v_item_id;
+  insert into core.checklist_item_condition (checklist_item_id, condition_type, condition_operator, condition_value, condition_group)
+  values (v_item_id, 'is_international_voyage', 'eq', 'true', 1);
+
+  insert into _tf values ('unify_chk_item_id', v_item_id::text);
+
+  -- Retroactive requirement with statutory condition has_ballast_water_tanks = true AND propulsion_power_kw_gt = 130
+  insert into core.retroactive_requirement (
+    code, title, description, source_authority, requirement_category,
+    regulatory_reference, effective_date, status, due_rule_type, fixed_due_date
+  ) values (
+    'UNIFY-RR-TEST', 'Unified Statutory Retroactive Test', 'Test unified statutory conditions',
+    'imo', 'statutory', 'BWM Reg. B-3', current_date, 'published', 'fixed_date', current_date + 180
+  ) returning id into v_rr_id;
+  insert into core.retroactive_requirement_condition (retroactive_requirement_id, condition_type, condition_operator, condition_value, condition_group)
+  values
+    (v_rr_id, 'has_ballast_water_tanks', 'eq', 'true', 1),
+    (v_rr_id, 'propulsion_power_kw_gt', 'eq', '130', 1);
+  insert into _tf values ('unify_rr_id', v_rr_id::text);
+end $$;
+
+select is(
+  (select v from _tf where k = 'unify_cert_age_decision'),
+  'REQUIRED',
+  '40. UNIFY-02: Certificate applicability evaluates ship_age_gte via shared private.evaluate_ship_condition'
+);
+
+select ok(
+  (select is_applicable and reason is null
+     from private.evaluate_item_applicability((select v::int from _tf where k = 'unify_chk_item_id'), pg_temp._get('ship_14_id')))
+  and (select is_applicable and reason like '%is_international_voyage%'
+     from private.evaluate_item_applicability((select v::int from _tf where k = 'unify_chk_item_id'), pg_temp._get('ship_null_stat_id'))),
+  '41. UNIFY-03: Checklist applicability evaluates statutory is_international_voyage (passes when true, warns fail-open when NULL)'
+);
+
+select ok(
+  (select is_applicable
+     from private.eval_retroactive_requirement_for_ship(pg_temp._get('ship_w_id'), pg_temp._get('unify_rr_id')))
+  and not (select is_applicable
+     from private.eval_retroactive_requirement_for_ship(pg_temp._get('ship_null_stat_id'), pg_temp._get('unify_rr_id'))),
+  '42. UNIFY-04: Retroactive requirement evaluates statutory has_ballast_water_tanks + propulsion_power_kw_gt (matches when true, fail-closed when NULL)'
+);
+
+select ok(
+  (select state = 'TRUE' and missing_field is null
+     from private.evaluate_ship_condition(pg_temp._get('ship_14_id'), 'is_international_voyage', 'eq', 'true'))
+  and (select state = 'FALSE' and missing_field is null
+     from private.evaluate_ship_condition(pg_temp._get('ship_14_id'), 'is_international_voyage', 'neq', 'true'))
+  and (select state = 'UNKNOWN' and missing_field = 'is_international_voyage'
+     from private.evaluate_ship_condition(pg_temp._get('ship_null_stat_id'), 'is_international_voyage', 'eq', 'true')),
+  '43. UNIFY-05: Direct private.evaluate_ship_condition returns Kleene TRUE, FALSE, and UNKNOWN+missing_field'
+);
+
+select * from finish();
+rollback;

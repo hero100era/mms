@@ -1,7 +1,7 @@
 begin;
 set search_path = extensions, public;
 
-select plan(180);
+select plan(181);
 
 \i db/fixtures/org.sql
 delete from survey.survey_request;
@@ -1731,9 +1731,15 @@ select throws_ok(
   'ship_set_classification_society rejects unknown classification society code'
 );
 
+select throws_ok(
+  $$ select api.ship_set_classification_society(_get_test_id('ship_office_only'), 'classed_by', 'RINA', 'Attempt direct RINA class') $$,
+  '42501', null,
+  'In-scope coordinator cannot bypass Class Admission to set classed_by = RINA directly (ADR-0046)'
+);
+
 select lives_ok(
-  $$ select api.ship_set_classification_society(_get_test_id('ship_office_only'), 'classed_by', 'MMS', 'Assigned MMS class') $$,
-  'In-scope coordinator can set ship classed_by'
+  $$ select api.ship_set_classification_society(_get_test_id('ship_office_only'), 'classed_by', 'ABS', 'Recorded existing class') $$,
+  'In-scope coordinator can set ship classed_by to non-RINA society'
 );
 
 select lives_ok(
@@ -1748,7 +1754,7 @@ select lives_ok(
 
 select is(
   (select classed_by || ':' || previous_society || ':' || dual_class from api.ships where id = _get_test_id('ship_office_only')),
-  'MMS:CCS:LR',
+  'ABS:CCS:LR',
   'api.ships reflects updated classed_by, previous_society, and dual_class'
 );
 

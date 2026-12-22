@@ -34,8 +34,7 @@ declare
   v_grp integer;
   v_grp_ok boolean;
   v_cond record;
-  v_vals text[];
-  v_val text;
+  v_eval record;
   v_cond_ok boolean;
   v_reason text;
 begin
@@ -96,6 +95,13 @@ begin
     'contract_date', v_ship.contract_date,
     'build_date', v_ship.build_date,
     'ship_age_years', v_ship_age,
+    'is_international_voyage', v_ship.is_international_voyage,
+    'is_commercial', v_ship.is_commercial,
+    'is_inland_waterway', v_ship.is_inland_waterway,
+    'max_passengers', v_ship.max_passengers,
+    'certified_persons_count', v_ship.certified_persons_count,
+    'has_ballast_water_tanks', v_ship.has_ballast_water_tanks,
+    'propulsion_power_kw', v_ship.propulsion_power_kw,
     'notations', to_jsonb(v_notations),
     'active_certificate_codes', to_jsonb(v_certs),
     'space_types', to_jsonb(v_spaces),
@@ -126,6 +132,7 @@ begin
   end if;
 
   -- DNF evaluation: OR across distinct condition_group, AND within each group
+  -- Delegates to unified private.evaluate_ship_condition (fail-closed on UNKNOWN).
   for v_grp in
     select distinct c.condition_group
       from core.retroactive_requirement_condition c
@@ -140,102 +147,20 @@ begin
          and c.condition_group = v_grp
        order by c.id
     loop
-      v_val := trim(v_cond.condition_value);
-      v_vals := array(select trim(x) from unnest(string_to_array(v_val, ',')) as x where trim(x) <> '');
-      v_cond_ok := false;
-
-      case v_cond.condition_type
-        when 'vessel_type_iacs' then
-          v_cond_ok := case v_cond.condition_operator
-            when 'eq' then v_ship.type_iacs = v_val
-            when 'neq' then v_ship.type_iacs is distinct from v_val
-            when 'in' then v_ship.type_iacs = any(v_vals)
-            when 'not_in' then v_ship.type_iacs is null or not (v_ship.type_iacs = any(v_vals))
-            else false
-          end;
-        when 'vessel_type_mms' then
-          v_cond_ok := case v_cond.condition_operator
-            when 'eq' then v_ship.type_mms = v_val
-            when 'neq' then v_ship.type_mms is distinct from v_val
-            when 'in' then v_ship.type_mms = any(v_vals)
-            when 'not_in' then v_ship.type_mms is null or not (v_ship.type_mms = any(v_vals))
-            else false
-          end;
-        when 'flag_code' then
-          v_cond_ok := case v_cond.condition_operator
-            when 'eq' then v_ship.flag_code = v_val
-            when 'neq' then v_ship.flag_code is distinct from v_val
-            when 'in' then v_ship.flag_code = any(v_vals)
-            when 'not_in' then v_ship.flag_code is null or not (v_ship.flag_code = any(v_vals))
-            else false
-          end;
-        when 'gt_gte' then
-          v_cond_ok := v_ship.gross_tonnage is not null and v_ship.gross_tonnage >= v_val::numeric;
-        when 'gt_lt' then
-          v_cond_ok := v_ship.gross_tonnage is not null and v_ship.gross_tonnage < v_val::numeric;
-        when 'dwt_gte' then
-          v_cond_ok := v_ship.deadweight is not null and v_ship.deadweight >= v_val::numeric;
-        when 'dwt_lt' then
-          v_cond_ok := v_ship.deadweight is not null and v_ship.deadweight < v_val::numeric;
-        when 'length_gte' then
-          v_cond_ok := v_ship.length is not null and v_ship.length >= v_val::numeric;
-        when 'length_lt' then
-          v_cond_ok := v_ship.length is not null and v_ship.length < v_val::numeric;
-        when 'length_oa_gte' then
-          v_cond_ok := v_ship.length_oa is not null and v_ship.length_oa >= v_val::numeric;
-        when 'length_oa_lt' then
-          v_cond_ok := v_ship.length_oa is not null and v_ship.length_oa < v_val::numeric;
-        when 'keel_laid_on_or_after' then
-          v_cond_ok := v_ship.keel_laid_date is not null and v_ship.keel_laid_date >= v_val::date;
-        when 'keel_laid_before' then
-          v_cond_ok := v_ship.keel_laid_date is not null and v_ship.keel_laid_date < v_val::date;
-        when 'contract_date_on_or_after' then
-          v_cond_ok := v_ship.contract_date is not null and v_ship.contract_date >= v_val::date;
-        when 'contract_date_before' then
-          v_cond_ok := v_ship.contract_date is not null and v_ship.contract_date < v_val::date;
-        when 'build_date_on_or_after' then
-          v_cond_ok := v_ship.build_date is not null and v_ship.build_date >= v_val::date;
-        when 'build_date_before' then
-          v_cond_ok := v_ship.build_date is not null and v_ship.build_date < v_val::date;
-        when 'ship_age_gte' then
-          v_cond_ok := v_ship_age is not null and v_ship_age >= v_val::numeric;
-        when 'ship_age_lt' then
-          v_cond_ok := v_ship_age is not null and v_ship_age < v_val::numeric;
-        when 'certificate_code' then
-          v_cond_ok := case v_cond.condition_operator
-            when 'eq' then upper(v_val) = any(v_certs)
-            when 'neq' then not (upper(v_val) = any(v_certs))
-            when 'in' then v_certs && array(select upper(x) from unnest(v_vals) as x)
-            when 'not_in' then not (v_certs && array(select upper(x) from unnest(v_vals) as x))
-            else false
-          end;
-        when 'notation_code' then
-          v_cond_ok := case v_cond.condition_operator
-            when 'eq' then v_val = any(v_notations)
-            when 'neq' then not (v_val = any(v_notations))
-            when 'in' then v_notations && v_vals
-            when 'not_in' then not (v_notations && v_vals)
-            else false
-          end;
-        when 'space_type' then
-          v_cond_ok := case v_cond.condition_operator
-            when 'eq' then v_val = any(v_spaces)
-            when 'neq' then not (v_val = any(v_spaces))
-            when 'in' then v_spaces && v_vals
-            when 'not_in' then not (v_spaces && v_vals)
-            else false
-          end;
-        when 'equipment_type' then
-          v_cond_ok := case v_cond.condition_operator
-            when 'eq' then v_val = any(v_equips)
-            when 'neq' then not (v_val = any(v_equips))
-            when 'in' then v_equips && v_vals
-            when 'not_in' then not (v_equips && v_vals)
-            else false
-          end;
-        else
-          v_cond_ok := false;
-      end case;
+      select * into v_eval
+        from private.evaluate_ship_condition(
+          p_ship_id, v_cond.condition_type, v_cond.condition_operator, v_cond.condition_value,
+          current_date, null
+        );
+      if v_eval.state = 'TRUE' then
+        v_cond_ok := true;
+      elsif v_eval.state = 'UNKNOWN'
+        and v_cond.condition_type in ('vessel_type_iacs', 'vessel_type_mms', 'flag_code')
+        and v_cond.condition_operator in ('neq', 'not_in') then
+        v_cond_ok := true;
+      else
+        v_cond_ok := false;
+      end if;
 
       if not v_cond_ok then
         v_grp_ok := false;

@@ -7,6 +7,7 @@ export type AdminModuleKey =
   | 'breakdown-templates'
   | 'class-notations'
   | 'flag-delegations'
+  | 'applicability-rules'
   | 'retroactive-requirements'
   | 'qualifications'
   | 'training-catalog'
@@ -68,6 +69,14 @@ export const ADMIN_NAV_GROUPS: readonly AdminNavGroup[] = [
         shortLabel: 'Breakdown templates',
         description: 'Manage hierarchical vessel breakdown templates, spaces, and equipment items.',
         roles: ['int_manager', 'int_compliance', 'int_sysadmin'],
+      },
+      {
+        key: 'applicability-rules',
+        href: routes.admin.applicabilityRules.index.href(),
+        label: 'Certificate applicability rules',
+        shortLabel: 'Applicability rules',
+        description: 'Configure IMO & Class DNF applicability conditions (GT, length, voyage, passengers, ballast, propulsion) per certificate type.',
+        roles: ['int_compliance', 'int_manager', 'int_sysadmin'],
       },
       {
         key: 'retroactive-requirements',

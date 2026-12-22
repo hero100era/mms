@@ -210,6 +210,15 @@ export interface ShipRow {
   ship_status_name?: string | null
   breakdown_template_name?: string | null
   composed_class_string?: string | null
+  delivery_date?: string | null
+  is_international_voyage?: boolean | null
+  is_commercial?: boolean | null
+  is_inland_waterway?: boolean | null
+  max_passengers?: number | null
+  certified_persons_count?: number | null
+  has_ballast_water_tanks?: boolean | null
+  propulsion_power_kw?: number | null
+  row_version?: number
 }
 
 export interface ShipPartyRow {
@@ -1409,6 +1418,12 @@ export interface ShipCertificateDataRow {
 }
 
 export interface ApiViews {
+  ship_applicability_assessments: ShipApplicabilityAssessmentRow
+  ship_applicability_decisions: ShipApplicabilityDecisionRow
+  class_admission_assessments: ClassAdmissionAssessmentRow
+  class_admission_requirements: ClassAdmissionRequirementRow
+  class_admission_decisions: ClassAdmissionDecisionRow
+  certificate_type_applicability_conditions: CertificateTypeApplicabilityConditionRow
   survey_requests: SurveyRequestRow
   ships: ShipRow
   ship_parties: ShipPartyRow
@@ -2662,4 +2677,123 @@ export interface ShipRetroactiveRequirementRow {
   closed_report_id: string | null
   closed_at: string | null
   row_version: number
+}
+
+export interface ShipApplicabilityAssessmentRow {
+  id: string
+  ship_id: string
+  context: string
+  revision_no: number
+  status: string
+  effective_date: string
+  input_snapshot: Record<string, unknown>
+  input_digest: string
+  submitted_by: string | null
+  submitted_at: string | null
+  approved_by: string | null
+  approved_at: string | null
+  activated_by: string | null
+  activated_at: string | null
+  activation_ref: string | null
+  created_at: string
+  updated_at: string
+  row_version: number
+}
+
+export interface ShipApplicabilityDecisionRow {
+  id: string
+  assessment_id: string
+  target_kind: string
+  target_code: string
+  decision: 'REQUIRED' | 'CONDITIONAL' | 'NOT_APPLICABLE' | 'UNDETERMINED'
+  delegation_route: string | null
+  reason_code: string | null
+  explanation: string | null
+  clause_reference: string | null
+  missing_inputs: string[]
+  materialized_survey_cycle_id: string | null
+  materialized_survey_audit_id: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface ClassAdmissionAssessmentRow {
+  id: string
+  ship_id: string
+  assessment_revision: number
+  entry_route: 'pr1a' | 'pr1a_delivery' | 'pr1d' | 'readmission' | 'flag_change_only' | 'ho_review'
+  statutory_route: 'pr12' | 'pr28' | 'none'
+  status: 'draft' | 'submitted' | 'scope_approved' | 'interim_issued' | 'final_entered' | 'rejected' | 'withdrawn' | 'superseded'
+  request_received_date: string
+  delivery_date: string | null
+  previous_society: string | null
+  previous_society_qscs: boolean | null
+  previous_class_status: string | null
+  previous_flag_code: string | null
+  proposed_flag_code: string | null
+  status_source: 'losing_society' | 'owner' | null
+  vessel_age_years: number | null
+  input_snapshot: Record<string, unknown>
+  procedure_manifest: Array<{ procedure: string; revision: string }>
+  scope_digest: string
+  submitted_by: string | null
+  submitted_at: string | null
+  approved_by: string | null
+  approved_at: string | null
+  interim_issued_at: string | null
+  final_entry_at: string | null
+  created_at: string
+  updated_at: string
+  row_version: number
+}
+
+export interface ClassAdmissionRequirementRow {
+  id: string
+  assessment_id: string
+  requirement_code: string
+  procedure_code: string
+  procedure_revision: string
+  clause_reference: string
+  kind: string
+  blocks_stage: 'interim' | 'full_term' | 'statutory_certificate' | 'none'
+  responsible_society: 'gaining' | 'losing' | 'flag' | 'owner'
+  mandatory: boolean
+  credit_periodical: boolean
+  cert_code: string | null
+  survey_catalog_id: number | null
+  description: string
+  evidence_required: string | null
+  status: 'open' | 'in_progress' | 'satisfied' | 'waived' | 'carried_over'
+  resolution_remarks: string | null
+  evidence_document_id: string | null
+  linked_request_item_id: string | null
+  linked_survey_line_id: string | null
+  resolved_by: string | null
+  resolved_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface ClassAdmissionDecisionRow {
+  id: string
+  assessment_id: string
+  decision: 'issue_interim' | 'withdraw_interim' | 'final_entry' | 'reject' | 'defer'
+  effective_date: string
+  decision_basis: string
+  decision_document_id: string | null
+  approved_by: string
+  approved_at: string
+  prior_decision_id: string | null
+}
+
+export interface CertificateTypeApplicabilityConditionRow {
+  id: number
+  certificate_type_code: string
+  certificate_type_name: string
+  condition_type: string
+  condition_operator: 'eq' | 'neq' | 'in' | 'not_in'
+  condition_value: string
+  condition_group: number
+  clause_reference: string | null
+  created_at: string
 }

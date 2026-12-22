@@ -19,6 +19,11 @@ import type {
   ShipClassNotationRow,
   ShipFindingCommentRow,
   ShipRetroactiveRequirementRow,
+  ShipApplicabilityAssessmentRow,
+  ShipApplicabilityDecisionRow,
+  ClassAdmissionAssessmentRow,
+  ClassAdmissionRequirementRow,
+  ClassAdmissionDecisionRow,
   ShipPartyRow,
   ShipRow,
   ShipStatusRow,
@@ -124,6 +129,15 @@ export type ShipDetailProps = {
   findings: ShipFindingCommentRow[]
   retroactiveRequirements?: ShipRetroactiveRequirementRow[]
   canManageRetroactiveRequirements?: boolean
+  applicabilityAssessments?: ShipApplicabilityAssessmentRow[]
+  applicabilityDecisions?: ShipApplicabilityDecisionRow[]
+  classAdmissionAssessments?: ClassAdmissionAssessmentRow[]
+  classAdmissionRequirements?: ClassAdmissionRequirementRow[]
+  classAdmissionDecisions?: ClassAdmissionDecisionRow[]
+  canManageApplicability?: boolean
+  canApproveApplicability?: boolean
+  canManageAdmission?: boolean
+  canDecideAdmission?: boolean
   breakdownSummary: ShipBreakdownSummary | null
   espAdvisories: ShipEspAdvisory[]
   surveyRequests: SurveyRequestRow[]

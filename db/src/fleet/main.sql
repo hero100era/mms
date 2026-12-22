@@ -17,6 +17,7 @@ create table fleet.ship (
   gross_tonnage decimal(9, 2),
   build_year int,
   build_date date,
+  delivery_date date,
   commissioning_date date,
   keel_laid_date date,
   contract_date date,
@@ -50,6 +51,13 @@ create table fleet.ship (
   design_draft decimal(9, 2),
   dual_class varchar(20) references core.classification_society (code),
   signal_letter varchar(10),
+  is_international_voyage boolean,
+  is_commercial boolean,
+  is_inland_waterway boolean,
+  max_passengers integer,
+  certified_persons_count integer,
+  has_ballast_water_tanks boolean,
+  propulsion_power_kw integer,
   status varchar(20) not null default 'in_service',
   responsible_office_unit_id uuid,
   is_active boolean not null default true,
@@ -1401,3 +1409,124 @@ create policy ship_certificate_data_staff_read on fleet.ship_certificate_data
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
                 int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
+
+-- ---------------------------------------------------------------------------
+-- ADR-0046: Versioned Vessel Regulatory Applicability Assessment
+-- ---------------------------------------------------------------------------
+create table fleet.ship_applicability_assessment (
+  id uuid not null default uuidv7(),
+  ship_id uuid not null,
+  context text not null default 'registration',
+  revision_no integer not null default 1,
+  status text not null default 'draft',
+  effective_date date not null default current_date,
+  input_snapshot jsonb not null default '{}'::jsonb,
+  input_digest text not null,
+  evaluated_at timestamptz not null default now(),
+  submitted_by uuid,
+  submitted_at timestamptz,
+  approved_by uuid,
+  approved_at timestamptz,
+  activated_by uuid,
+  activated_at timestamptz,
+  activation_ref text,
+  supersedes_id uuid,
+  remarks text,
+  created_at timestamptz not null default now(),
+  created_by uuid,
+  updated_at timestamptz not null default now(),
+  updated_by uuid,
+  row_version int not null default 1,
+  constraint ship_app_assess_pk primary key (id),
+  constraint ship_app_assess_ship_fk foreign key (ship_id) references fleet.ship (id) on delete restrict,
+  constraint ship_app_assess_supersedes_fk foreign key (supersedes_id) references fleet.ship_applicability_assessment (id) on delete set null,
+  constraint ship_app_assess_ship_ctx_rev_uk unique (ship_id, context, revision_no),
+  constraint ship_app_assess_ctx_ck check (context in ('registration', 'class_admission', 'flag_change', 'reassessment')),
+  constraint ship_app_assess_status_ck check (
+    status in ('draft', 'evaluated', 'needs_information', 'submitted', 'approved', 'activated', 'superseded', 'rejected')
+  ),
+  constraint ship_app_assess_sod_ck check (
+    submitted_by is null or approved_by is null or submitted_by <> approved_by
+  )
+);
+create index ship_app_assess_ship_ix on fleet.ship_applicability_assessment (ship_id, created_at desc);
+
+create table fleet.ship_applicability_decision (
+  id uuid not null default uuidv7(),
+  assessment_id uuid not null,
+  target_kind text not null default 'certificate',
+  target_code varchar(30) not null,
+  decision text not null,
+  delegation_route text,
+  reason_code text not null,
+  explanation text not null,
+  clause_reference text,
+  missing_inputs jsonb not null default '[]'::jsonb,
+  override_reason text,
+  evidence_document_id uuid,
+  materialized_survey_cycle_id uuid,
+  materialized_survey_audit_id uuid,
+  created_at timestamptz not null default now(),
+  created_by uuid,
+  updated_at timestamptz not null default now(),
+  updated_by uuid,
+  row_version int not null default 1,
+  constraint ship_app_dec_pk primary key (id),
+  constraint ship_app_dec_assess_fk foreign key (assessment_id) references fleet.ship_applicability_assessment (id) on delete cascade,
+  constraint ship_app_dec_doc_fk foreign key (evidence_document_id) references core.document (id) on delete set null,
+  constraint ship_app_dec_cycle_fk foreign key (materialized_survey_cycle_id) references fleet.survey_cycle (id) on delete set null,
+  constraint ship_app_dec_sa_fk foreign key (materialized_survey_audit_id) references fleet.survey_audit (id) on delete set null,
+  constraint ship_app_dec_uk unique (assessment_id, target_kind, target_code),
+  constraint ship_app_dec_kind_ck check (target_kind in ('certificate', 'survey', 'notation', 'plan', 'other')),
+  constraint ship_app_dec_val_ck check (
+    decision in ('REQUIRED', 'NOT_APPLICABLE', 'CONDITIONAL', 'OPTIONAL', 'UNDETERMINED')
+  )
+);
+create index ship_app_dec_assess_ix on fleet.ship_applicability_decision (assessment_id);
+
+create trigger ship_app_assess_stamp
+  before insert or update on fleet.ship_applicability_assessment
+  for each row execute function private.stamp();
+
+create trigger ship_app_assess_audit_capture
+  after insert or update or delete on fleet.ship_applicability_assessment
+  for each row execute function private.audit_capture();
+
+create trigger ship_app_dec_stamp
+  before insert or update on fleet.ship_applicability_decision
+  for each row execute function private.stamp();
+
+create trigger ship_app_dec_audit_capture
+  after insert or update or delete on fleet.ship_applicability_decision
+  for each row execute function private.audit_capture();
+
+alter table fleet.ship_applicability_assessment enable row level security;
+alter table fleet.ship_applicability_decision enable row level security;
+
+create policy ship_app_assess_staff_read on fleet.ship_applicability_assessment
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (true);
+
+create policy ship_app_assess_ext_read on fleet.ship_applicability_assessment
+  for select to ext_user
+  using (private.ext_can_read_ship(ship_id));
+
+create policy ship_app_dec_staff_read on fleet.ship_applicability_decision
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (true);
+
+create policy ship_app_dec_ext_read on fleet.ship_applicability_decision
+  for select to ext_user
+  using (
+    exists (
+      select 1 from fleet.ship_applicability_assessment a
+       where a.id = fleet.ship_applicability_decision.assessment_id
+         and private.ext_can_read_ship(a.ship_id)
+    )
+  );
+
+grant select on fleet.ship_applicability_assessment, fleet.ship_applicability_decision to
+  ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;

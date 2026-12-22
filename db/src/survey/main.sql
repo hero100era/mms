@@ -1236,3 +1236,182 @@ create trigger job_continuous_survey_item_stamp
 create trigger job_continuous_survey_item_audit_capture
   after insert or update or delete on survey.job_continuous_survey_item
   for each row execute function private.audit_capture();
+
+-- ---------------------------------------------------------------------------
+-- ADR-0046: Class Admission / TOCA & Statutory Transfer (PR1A, PR1D, PR12, PR28)
+-- ---------------------------------------------------------------------------
+create table survey.class_admission_assessment (
+  id uuid not null default uuidv7(),
+  ship_id uuid not null,
+  assessment_revision integer not null default 1,
+  entry_route text not null,
+  statutory_route text not null default 'none',
+  status text not null default 'draft',
+  request_received_date date not null,
+  delivery_date date,
+  vessel_age_years numeric(6, 2),
+  previous_society varchar(20) references core.classification_society (code),
+  previous_society_qscs boolean,
+  previous_class_status text,
+  previous_class_withdrawn_date date,
+  losing_society_compliant_report boolean,
+  previous_flag_code varchar(3) references core.flag (code),
+  proposed_flag_code varchar(3) references core.flag (code),
+  altered_since_withdrawal boolean not null default false,
+  credit_as_periodical boolean not null default false,
+  direct_voyage_only boolean not null default false,
+  losing_society_notified_at timestamptz,
+  status_received_at timestamptz,
+  status_source text,
+  flag_notified_at timestamptz,
+  input_snapshot jsonb not null default '{}'::jsonb,
+  procedure_manifest jsonb not null default '[]'::jsonb,
+  scope_digest text not null,
+  submitted_by uuid,
+  submitted_at timestamptz,
+  approved_by uuid,
+  approved_at timestamptz,
+  interim_issued_at timestamptz,
+  final_entry_at timestamptz,
+  supersedes_id uuid,
+  remarks text,
+  created_at timestamptz not null default now(),
+  created_by uuid,
+  updated_at timestamptz not null default now(),
+  updated_by uuid,
+  row_version int not null default 1,
+  constraint class_adm_pk primary key (id),
+  constraint class_adm_ship_fk foreign key (ship_id) references fleet.ship (id) on delete restrict,
+  constraint class_adm_supersedes_fk foreign key (supersedes_id) references survey.class_admission_assessment (id) on delete set null,
+  constraint class_adm_ship_rev_uk unique (ship_id, assessment_revision),
+  constraint class_adm_entry_route_ck check (
+    entry_route in ('pr1a', 'pr1a_delivery', 'pr1d', 'readmission', 'flag_change_only', 'ho_review')
+  ),
+  constraint class_adm_stat_route_ck check (
+    statutory_route in ('pr12', 'pr28', 'none')
+  ),
+  constraint class_adm_status_ck check (
+    status in ('draft', 'submitted', 'scope_approved', 'interim_issued', 'final_entered', 'rejected', 'withdrawn', 'superseded')
+  ),
+  constraint class_adm_status_source_ck check (
+    status_source is null or status_source in ('losing_society', 'owner')
+  ),
+  constraint class_adm_sod_ck check (
+    submitted_by is null or approved_by is null or submitted_by <> approved_by
+  )
+);
+create index class_adm_ship_ix on survey.class_admission_assessment (ship_id, created_at desc);
+
+create table survey.class_admission_requirement (
+  id uuid not null default uuidv7(),
+  assessment_id uuid not null,
+  requirement_code text not null,
+  procedure_code varchar(20) not null,
+  procedure_revision varchar(20) not null,
+  clause_reference varchar(60) not null,
+  kind text not null,
+  survey_catalog_id integer references core.survey_audit_catalog (id) on delete set null,
+  cert_code varchar(10) references core.certificate_type (code) on delete set null,
+  description text not null,
+  mandatory boolean not null default true,
+  status text not null default 'open',
+  blocks_stage text not null default 'interim',
+  responsible_society text not null default 'gaining',
+  credit_periodical boolean not null default false,
+  existing_cert_state text,
+  existing_cert_expiry date,
+  due_date date,
+  evidence_required text,
+  evidence_document_id uuid references core.document (id) on delete set null,
+  linked_request_item_id uuid references survey.survey_request_item (id) on delete set null,
+  linked_survey_line_id uuid references survey.survey_line (id) on delete set null,
+  resolution_remarks text,
+  resolved_by uuid,
+  resolved_at timestamptz,
+  created_at timestamptz not null default now(),
+  created_by uuid,
+  updated_at timestamptz not null default now(),
+  updated_by uuid,
+  row_version int not null default 1,
+  constraint class_adm_req_pk primary key (id),
+  constraint class_adm_req_assess_fk foreign key (assessment_id) references survey.class_admission_assessment (id) on delete cascade,
+  constraint class_adm_req_uk unique (assessment_id, requirement_code),
+  constraint class_adm_req_kind_ck check (
+    kind in ('class_survey', 'statutory_survey', 'plan_appraisal', 'document_review', 'overdue_clearance', 'condition_carryover', 'flag_notification', 'record_review')
+  ),
+  constraint class_adm_req_status_ck check (
+    status in ('open', 'in_progress', 'satisfied', 'waived', 'carried_over')
+  ),
+  constraint class_adm_req_blocks_ck check (
+    blocks_stage in ('interim', 'full_term', 'statutory_certificate', 'none')
+  ),
+  constraint class_adm_req_resp_ck check (
+    responsible_society in ('gaining', 'losing', 'flag', 'owner')
+  )
+);
+create index class_adm_req_assess_ix on survey.class_admission_requirement (assessment_id, blocks_stage, status);
+
+create table survey.class_admission_decision (
+  id uuid not null default uuidv7(),
+  assessment_id uuid not null,
+  decision text not null,
+  effective_date date not null default current_date,
+  decision_basis text not null,
+  decision_document_id uuid references core.document (id) on delete set null,
+  approved_by uuid not null,
+  approved_at timestamptz not null default now(),
+  prior_decision_id uuid references survey.class_admission_decision (id) on delete restrict,
+  created_at timestamptz not null default now(),
+  created_by uuid,
+  constraint class_adm_dec_pk primary key (id),
+  constraint class_adm_dec_assess_fk foreign key (assessment_id) references survey.class_admission_assessment (id) on delete restrict,
+  constraint class_adm_dec_type_ck check (
+    decision in ('issue_interim', 'withdraw_interim', 'final_entry', 'reject', 'defer')
+  )
+);
+create index class_adm_dec_assess_ix on survey.class_admission_decision (assessment_id, approved_at desc);
+
+create trigger class_adm_stamp
+  before insert or update on survey.class_admission_assessment
+  for each row execute function private.stamp();
+
+create trigger class_adm_audit_capture
+  after insert or update or delete on survey.class_admission_assessment
+  for each row execute function private.audit_capture();
+
+create trigger class_adm_req_stamp
+  before insert or update on survey.class_admission_requirement
+  for each row execute function private.stamp();
+
+create trigger class_adm_req_audit_capture
+  after insert or update or delete on survey.class_admission_requirement
+  for each row execute function private.audit_capture();
+
+create trigger class_adm_dec_audit_capture
+  after insert or update or delete on survey.class_admission_decision
+  for each row execute function private.audit_capture();
+
+alter table survey.class_admission_assessment enable row level security;
+alter table survey.class_admission_requirement enable row level security;
+alter table survey.class_admission_decision enable row level security;
+
+create policy class_adm_staff_read on survey.class_admission_assessment
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (true);
+
+create policy class_adm_req_staff_read on survey.class_admission_requirement
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (true);
+
+create policy class_adm_dec_staff_read on survey.class_admission_decision
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (true);
+
+grant select on survey.class_admission_assessment,
+                survey.class_admission_requirement,
+                survey.class_admission_decision to
+  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;

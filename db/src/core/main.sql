@@ -504,7 +504,9 @@ create table core.finding_status (
 
 create table core.classification_society (
   code varchar(20) primary key,
-  name varchar(100) not null
+  name varchar(100) not null,
+  is_iacs_member boolean not null default false,
+  is_qscs_compliant boolean not null default false
 );
 
 create table core.vessel_type_iacs (
@@ -897,6 +899,7 @@ create table core.checklist_section_condition (
     condition_type in (
       'vessel_type_iacs',
       'vessel_type_mms',
+      'flag_code',
       'gt_gte',
       'gt_lt',
       'dwt_gte',
@@ -913,11 +916,18 @@ create table core.checklist_section_condition (
       'build_date_before',
       'ship_age_gte',
       'ship_age_lt',
-      'flag_code',
-      'notation_code',
       'certificate_code',
+      'notation_code',
       'space_type',
-      'equipment_type'
+      'equipment_type',
+      'is_international_voyage',
+      'is_commercial',
+      'is_inland_waterway',
+      'max_passengers_gt',
+      'max_passengers_lte',
+      'certified_persons_gt',
+      'has_ballast_water_tanks',
+      'propulsion_power_kw_gt'
     )
   ),
   constraint checklist_section_condition_op_ck check (
@@ -1000,6 +1010,7 @@ create table core.checklist_item_condition (
     condition_type in (
       'vessel_type_iacs',
       'vessel_type_mms',
+      'flag_code',
       'gt_gte',
       'gt_lt',
       'dwt_gte',
@@ -1016,11 +1027,18 @@ create table core.checklist_item_condition (
       'build_date_before',
       'ship_age_gte',
       'ship_age_lt',
-      'flag_code',
-      'notation_code',
       'certificate_code',
+      'notation_code',
       'space_type',
-      'equipment_type'
+      'equipment_type',
+      'is_international_voyage',
+      'is_commercial',
+      'is_inland_waterway',
+      'max_passengers_gt',
+      'max_passengers_lte',
+      'certified_persons_gt',
+      'has_ballast_water_tanks',
+      'propulsion_power_kw_gt'
     )
   ),
   constraint checklist_item_condition_op_ck check (
@@ -2027,6 +2045,7 @@ create table core.retroactive_requirement_condition (
     condition_type in (
       'vessel_type_iacs',
       'vessel_type_mms',
+      'flag_code',
       'gt_gte',
       'gt_lt',
       'dwt_gte',
@@ -2043,11 +2062,18 @@ create table core.retroactive_requirement_condition (
       'build_date_before',
       'ship_age_gte',
       'ship_age_lt',
-      'flag_code',
-      'notation_code',
       'certificate_code',
+      'notation_code',
       'space_type',
-      'equipment_type'
+      'equipment_type',
+      'is_international_voyage',
+      'is_commercial',
+      'is_inland_waterway',
+      'max_passengers_gt',
+      'max_passengers_lte',
+      'certified_persons_gt',
+      'has_ballast_water_tanks',
+      'propulsion_power_kw_gt'
     )
   ),
   constraint retroactive_req_cond_op_ck check (
@@ -2113,3 +2139,70 @@ create policy certificate_template_staff_read on core.certificate_template
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
                 int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
+
+-- ---------------------------------------------------------------------------
+-- ADR-0046: Declarative certificate applicability conditions (DNF groups)
+-- Mirrors core.retroactive_requirement_condition (ADR-0043).
+-- ---------------------------------------------------------------------------
+create table core.certificate_type_applicability_condition (
+  id integer generated always as identity primary key,
+  certificate_type_code varchar(10) not null references core.certificate_type (code) on delete cascade,
+  condition_type varchar(40) not null,
+  condition_operator varchar(10) not null default 'eq',
+  condition_value text not null,
+  condition_group integer not null default 1,
+  clause_reference varchar(120),
+  created_at timestamptz not null default current_timestamp,
+  constraint cert_type_app_cond_type_ck check (
+    condition_type in (
+      'vessel_type_iacs',
+      'vessel_type_mms',
+      'flag_code',
+      'gt_gte',
+      'gt_lt',
+      'dwt_gte',
+      'dwt_lt',
+      'length_gte',
+      'length_lt',
+      'length_oa_gte',
+      'length_oa_lt',
+      'keel_laid_on_or_after',
+      'keel_laid_before',
+      'contract_date_on_or_after',
+      'contract_date_before',
+      'build_date_on_or_after',
+      'build_date_before',
+      'ship_age_gte',
+      'ship_age_lt',
+      'certificate_code',
+      'notation_code',
+      'space_type',
+      'equipment_type',
+      'is_international_voyage',
+      'is_commercial',
+      'is_inland_waterway',
+      'max_passengers_gt',
+      'max_passengers_lte',
+      'certified_persons_gt',
+      'has_ballast_water_tanks',
+      'propulsion_power_kw_gt'
+    )
+  ),
+  constraint cert_type_app_cond_op_ck check (
+    condition_operator in ('eq', 'neq', 'in', 'not_in')
+  ),
+  constraint cert_type_app_cond_group_ck check (condition_group >= 1)
+);
+create index cert_type_app_cond_cert_ix
+  on core.certificate_type_applicability_condition (certificate_type_code, condition_group);
+
+alter table core.certificate_type_applicability_condition enable row level security;
+
+create policy cert_type_app_cond_read on core.certificate_type_applicability_condition
+  for select to ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator,
+                int_manager, int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (true);
+
+grant select on core.certificate_type_applicability_condition to
+  ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;

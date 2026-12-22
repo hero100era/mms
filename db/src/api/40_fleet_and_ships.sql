@@ -63,7 +63,16 @@ select
   cs.name as class_status_name,
   ss.name as ship_status_name,
   bt.name as breakdown_template_name,
-  private.compose_ship_class_string(s.id) as composed_class_string
+  private.compose_ship_class_string(s.id) as composed_class_string,
+  s.delivery_date,
+  s.is_international_voyage,
+  s.is_commercial,
+  s.is_inland_waterway,
+  s.max_passengers,
+  s.certified_persons_count,
+  s.has_ballast_water_tanks,
+  s.propulsion_power_kw,
+  s.row_version
 from fleet.ship s
 left join core.flag f on f.code = s.flag_code
 left join core.vessel_type_iacs vt on vt.code = s.type_iacs
@@ -825,6 +834,10 @@ begin
   if v_classed_by is not null and not exists (select 1 from core.classification_society where code = v_classed_by) then
     raise exception 'classification_society_not_found' using errcode = 'P0002';
   end if;
+  if v_classed_by = 'RINA' then
+    raise exception 'rina_class_requires_admission: direct RINA class assignment requires an approved Class Admission decision'
+      using errcode = '42501';
+  end if;
   if v_previous_society is not null and not exists (select 1 from core.classification_society where code = v_previous_society) then
     raise exception 'previous_society_not_found' using errcode = 'P0002';
   end if;
@@ -1199,6 +1212,12 @@ begin
 
   perform private.assert_ship_in_scope(v_ship.responsible_office_unit_id);
 
+  -- ADR-0046 (WP2): Prevent bypassing Class Admission / TOCA to self-assign RINA class.
+  if v_field = 'classed_by' and v_society_code = 'RINA' then
+    raise exception 'rina_class_requires_admission: direct RINA class assignment requires an approved Class Admission decision'
+      using errcode = '42501';
+  end if;
+
   v_previous_society_code := case v_field
     when 'classed_by' then v_ship.classed_by
     when 'previous_society' then v_ship.previous_society
@@ -1252,3 +1271,120 @@ grant execute on function api.ship_set_responsible_office(uuid, uuid, text, inte
 revoke all on function api.ship_set_classification_society(uuid, text, text, text) from public;
 grant execute on function api.ship_set_classification_society(uuid, text, text, text) to
   int_surveyor, int_auditor, int_coordinator, int_manager;
+
+-- ADR-0046 (WP2): Controlled, audited update of vessel particulars, delivery date, and flag.
+create function api.ship_update_particulars(
+  p_ship_id uuid,
+  p_expected_row_version integer,
+  p_reason text,
+  p_flag_code text default null,
+  p_delivery_date date default null,
+  p_gross_tonnage numeric default null,
+  p_deadweight integer default null,
+  p_length numeric default null,
+  p_type_iacs text default null,
+  p_type_mms text default null,
+  p_is_international_voyage boolean default null,
+  p_is_commercial boolean default null,
+  p_is_inland_waterway boolean default null,
+  p_max_passengers integer default null,
+  p_certified_persons_count integer default null,
+  p_has_ballast_water_tanks boolean default null,
+  p_propulsion_power_kw integer default null,
+  p_port_of_registry text default null,
+  p_call_sign text default null,
+  p_mmsi_number text default null
+)
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_role text;
+  v_ship fleet.ship;
+  v_reason text := nullif(btrim(p_reason), '');
+  v_flag text := nullif(upper(btrim(p_flag_code)), '');
+  v_type_iacs text := nullif(upper(btrim(p_type_iacs)), '');
+  v_type_mms text := nullif(upper(btrim(p_type_mms)), '');
+  v_new_version integer;
+begin
+  v_role := private.assert_role_in(array['int_coordinator', 'int_manager', 'int_surveyor']);
+  perform private.assert_authority('fleet.ship.create');
+
+  if v_reason is null then
+    raise exception 'reason_required' using errcode = '22023';
+  end if;
+
+  select * into v_ship from fleet.ship where id = p_ship_id for update;
+  if not found then
+    raise exception 'ship_not_found' using errcode = 'P0002';
+  end if;
+
+  perform private.assert_ship_in_scope(v_ship.responsible_office_unit_id);
+
+  if v_ship.row_version <> p_expected_row_version then
+    raise exception 'stale_row_version' using errcode = '40001';
+  end if;
+
+  if v_flag is not null and not exists (select 1 from core.flag where code = v_flag) then
+    raise exception 'flag_not_found' using errcode = 'P0002';
+  end if;
+  if v_type_iacs is not null and not exists (select 1 from core.vessel_type_iacs where code = v_type_iacs) then
+    raise exception 'vessel_type_iacs_not_found' using errcode = 'P0002';
+  end if;
+  if v_type_mms is not null and not exists (select 1 from core.vessel_type_mms where code = v_type_mms) then
+    raise exception 'vessel_type_mms_not_found' using errcode = 'P0002';
+  end if;
+
+  perform private.set_change_context(v_reason);
+
+  update fleet.ship
+     set flag_code = coalesce(v_flag, flag_code),
+         delivery_date = coalesce(p_delivery_date, delivery_date),
+         gross_tonnage = coalesce(p_gross_tonnage, gross_tonnage),
+         deadweight = coalesce(p_deadweight, deadweight),
+         length = coalesce(p_length, length),
+         type_iacs = coalesce(v_type_iacs, type_iacs),
+         type_mms = coalesce(v_type_mms, type_mms),
+         is_international_voyage = coalesce(p_is_international_voyage, is_international_voyage),
+         is_commercial = coalesce(p_is_commercial, is_commercial),
+         is_inland_waterway = coalesce(p_is_inland_waterway, is_inland_waterway),
+         max_passengers = coalesce(p_max_passengers, max_passengers),
+         certified_persons_count = coalesce(p_certified_persons_count, certified_persons_count),
+         has_ballast_water_tanks = coalesce(p_has_ballast_water_tanks, has_ballast_water_tanks),
+         propulsion_power_kw = coalesce(p_propulsion_power_kw, propulsion_power_kw),
+         port_of_registry = coalesce(left(nullif(btrim(p_port_of_registry), ''), 50), port_of_registry),
+         call_sign = coalesce(left(nullif(btrim(p_call_sign), ''), 10), call_sign),
+         mmsi_number = coalesce(left(nullif(btrim(p_mmsi_number), ''), 10), mmsi_number),
+         updated_by = private.uid()
+   where id = p_ship_id
+   returning row_version into v_new_version;
+
+  perform private.emit_event(
+    'fleet.ship.particulars_updated',
+    'success',
+    'ship',
+    p_ship_id,
+    v_ship.responsible_office_unit_id,
+    v_reason,
+    jsonb_build_object(
+      'imo_number', v_ship.imo_number,
+      'previous_flag_code', v_ship.flag_code,
+      'new_flag_code', coalesce(v_flag, v_ship.flag_code),
+      'delivery_date', coalesce(p_delivery_date, v_ship.delivery_date)
+    )
+  );
+
+  return v_new_version;
+end;
+$$;
+
+revoke all on function api.ship_update_particulars(
+  uuid, integer, text, text, date, numeric, integer, numeric, text, text,
+  boolean, boolean, boolean, integer, integer, boolean, integer, text, text, text
+) from public;
+grant execute on function api.ship_update_particulars(
+  uuid, integer, text, text, date, numeric, integer, numeric, text, text,
+  boolean, boolean, boolean, integer, integer, boolean, integer, text, text, text
+) to int_surveyor, int_coordinator, int_manager;

@@ -112,6 +112,113 @@ export interface OrgChartPersonFocusResult {
 }
 
 export interface ApiRpcs {
+  ship_update_particulars: {
+    args: {
+      p_ship_id: string
+      p_expected_row_version: number
+      p_reason: string
+      p_flag_code?: string | null
+      p_delivery_date?: string | null
+      p_gross_tonnage?: number | null
+      p_deadweight?: number | null
+      p_length?: number | null
+      p_type_iacs?: string | null
+      p_type_mms?: string | null
+      p_is_international_voyage?: boolean | null
+      p_is_commercial?: boolean | null
+      p_is_inland_waterway?: boolean | null
+      p_max_passengers?: number | null
+      p_certified_persons_count?: number | null
+      p_has_ballast_water_tanks?: boolean | null
+      p_propulsion_power_kw?: number | null
+    }
+    result: number
+  }
+  survey_request_item_add: {
+    args: {
+      p_request_id: string
+      p_survey_audit_id?: string | null
+      p_survey_catalog_id?: number | null
+      p_finding_comment_id?: string | null
+      p_ship_breakdown_survey_item_id?: string | null
+      p_notes?: string | null
+    }
+    result: string
+  }
+  ship_applicability_preview: {
+    args: { p_ship_id: string; p_effective_date?: string }
+    result: Record<string, unknown>
+  }
+  ship_applicability_create: {
+    args: { p_ship_id: string; p_context?: string; p_effective_date?: string; p_reason?: string }
+    result: string
+  }
+  ship_applicability_submit: {
+    args: { p_assessment_id: string; p_expected_version: number; p_reason?: string }
+    result: number
+  }
+  ship_applicability_approve: {
+    args: { p_assessment_id: string; p_expected_version: number; p_reason?: string }
+    result: number
+  }
+  ship_applicability_activate: {
+    args: { p_assessment_id: string; p_idempotency_key: string; p_reason?: string }
+    result: Record<string, unknown>
+  }
+  class_admission_preview: {
+    args: { p_ship_id: string; p_inputs?: Record<string, unknown> }
+    result: Record<string, unknown>
+  }
+  class_admission_create: {
+    args: { p_ship_id: string; p_inputs?: Record<string, unknown>; p_reason?: string }
+    result: string
+  }
+  class_admission_submit: {
+    args: { p_assessment_id: string; p_expected_version: number; p_reason?: string }
+    result: number
+  }
+  class_admission_approve_scope: {
+    args: { p_assessment_id: string; p_expected_version: number; p_reason?: string }
+    result: number
+  }
+  class_admission_update_requirement: {
+    args: { p_requirement_id: string; p_status: string; p_reason: string; p_evidence_document_id?: string | null }
+    result: void
+  }
+  class_admission_add_to_request: {
+    args: { p_assessment_id: string; p_request_id: string; p_reason?: string }
+    result: number
+  }
+  class_admission_decide: {
+    args: {
+      p_assessment_id: string
+      p_decision: 'issue_interim' | 'withdraw_interim' | 'final_entry' | 'reject' | 'defer'
+      p_effective_date: string
+      p_decision_basis: string
+      p_expected_version: number
+      p_decision_document_id?: string | null
+    }
+    result: string
+  }
+  certificate_applicability_rule_create: {
+    args: {
+      p_certificate_type_code: string
+      p_condition_type: string
+      p_condition_operator?: 'eq' | 'neq' | 'in' | 'not_in'
+      p_condition_value: string
+      p_condition_group?: number
+      p_clause_reference?: string | null
+      p_reason: string
+    }
+    result: number
+  }
+  certificate_applicability_rule_delete: {
+    args: {
+      p_id: number
+      p_reason: string
+    }
+    result: void
+  }
   ship_detail: {
     args: {
       p_ship_id: string
