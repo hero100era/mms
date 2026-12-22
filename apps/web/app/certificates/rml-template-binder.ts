@@ -1,6 +1,20 @@
 import { RML2PDF } from 'rml2pdf'
 
-export type CertificateFieldType = 'text' | 'textarea' | 'number' | 'date' | 'checkbox'
+export type CertificateFieldType =
+  | 'text'
+  | 'textarea'
+  | 'number'
+  | 'date'
+  | 'checkbox'
+  | 'select'
+  | 'table'
+
+export interface CertificateTableColumnDef {
+  key: string
+  label: string
+  type?: 'text' | 'number' | 'date' | 'select'
+  options?: string[]
+}
 
 export interface CertificateFieldDef {
   key: string
@@ -9,6 +23,8 @@ export interface CertificateFieldDef {
   section?: string
   required?: boolean
   defaultValue?: string
+  options?: string[]
+  columns?: CertificateTableColumnDef[]
 }
 
 export interface CertificateEndorsementContext {
@@ -143,9 +159,44 @@ export function normalizeFieldSchema(raw: unknown): CertificateFieldDef[] {
     seen.add(key)
     let rawType = String(rec.type ?? 'text')
     let type: CertificateFieldType =
-      rawType === 'textarea' || rawType === 'number' || rawType === 'date' || rawType === 'checkbox'
+      rawType === 'textarea' ||
+      rawType === 'number' ||
+      rawType === 'date' ||
+      rawType === 'checkbox' ||
+      rawType === 'select' ||
+      rawType === 'table'
         ? rawType
         : 'text'
+    let options = Array.isArray(rec.options)
+      ? rec.options.map((o) => String(o ?? '').trim()).filter(Boolean)
+      : undefined
+    let columns: CertificateTableColumnDef[] | undefined
+    if (Array.isArray(rec.columns)) {
+      let colSeen = new Set<string>()
+      let normCols: CertificateTableColumnDef[] = []
+      for (let colRaw of rec.columns) {
+        if (!colRaw || typeof colRaw !== 'object') continue
+        let colRec = colRaw as Record<string, unknown>
+        let colKey = String(colRec.key ?? '').trim()
+        if (!colKey || !/^[a-zA-Z0-9_]+$/.test(colKey) || colSeen.has(colKey)) continue
+        colSeen.add(colKey)
+        let rawColType = String(colRec.type ?? 'text')
+        let colType: CertificateTableColumnDef['type'] =
+          rawColType === 'number' || rawColType === 'date' || rawColType === 'select'
+            ? rawColType
+            : 'text'
+        let colOptions = Array.isArray(colRec.options)
+          ? colRec.options.map((o) => String(o ?? '').trim()).filter(Boolean)
+          : undefined
+        normCols.push({
+          key: colKey,
+          label: String(colRec.label ?? '').trim() || humanizeFieldKey(colKey),
+          type: colType,
+          ...(colOptions && colOptions.length > 0 ? { options: colOptions } : {}),
+        })
+      }
+      if (normCols.length > 0) columns = normCols
+    }
     out.push({
       key,
       label: String(rec.label ?? '').trim() || humanizeFieldKey(key),
@@ -156,6 +207,8 @@ export function normalizeFieldSchema(raw: unknown): CertificateFieldDef[] {
         rec.defaultValue !== undefined && rec.defaultValue !== null
           ? String(rec.defaultValue)
           : undefined,
+      ...(options && options.length > 0 ? { options } : {}),
+      ...(columns && columns.length > 0 ? { columns } : {}),
     })
   }
   return out
@@ -176,23 +229,69 @@ export function extractFormFieldsFromRml(
 
   let discovered: CertificateFieldDef[] = []
   let seen = new Set<string>()
-  let re = /\{\{\s*form\.([a-zA-Z0-9_]+)\s*\}\}/g
-  let match: RegExpExecArray | null
-  while ((match = re.exec(rml)) !== null) {
-    let key = match[1]
+
+  // Discover {{#each form.<key>}}...{{/each}} repeatable tables first
+  let eachRe = /\{\{#each\s+form\.([a-zA-Z0-9_]+)\s*\}\}([\s\S]*?)\{\{\/each\}\}/g
+  let eachMatch: RegExpExecArray | null
+  while ((eachMatch = eachRe.exec(rml)) !== null) {
+    let key = eachMatch[1]
+    let body = eachMatch[2]
     if (seen.has(key)) continue
     seen.add(key)
     let existing = existingByKey.get(key)
     if (existing) {
       discovered.push(existing)
     } else {
-      let inferredType: CertificateFieldType = key.endsWith('_date')
-        ? 'date'
-        : key.endsWith('_mm') || key.endsWith('_count') || key.endsWith('_qty')
-          ? 'number'
-          : key.includes('remarks') || key.includes('summary') || key.includes('details')
-            ? 'textarea'
-            : 'text'
+      let colSeen = new Set<string>()
+      let cols: CertificateTableColumnDef[] = []
+      let colRe = /\{\{\s*this\.([a-zA-Z0-9_]+)\s*\}\}/g
+      let colMatch: RegExpExecArray | null
+      while ((colMatch = colRe.exec(body)) !== null) {
+        let colKey = colMatch[1]
+        if (colSeen.has(colKey)) continue
+        colSeen.add(colKey)
+        cols.push({
+          key: colKey,
+          label: humanizeFieldKey(colKey),
+          type: colKey.endsWith('_date')
+            ? 'date'
+            : colKey.endsWith('_mm') || colKey.endsWith('_m3') || colKey.endsWith('_kw') || colKey.endsWith('_kg')
+              ? 'number'
+              : 'text',
+        })
+      }
+      discovered.push({
+        key,
+        label: humanizeFieldKey(key),
+        type: 'table',
+        section: 'Certificate Tables',
+        required: false,
+        columns: cols.length > 0 ? cols : [{ key: 'value', label: 'Value', type: 'text' }],
+      })
+    }
+  }
+
+  let re = /\{\{\s*(#(?:if|unless)\s+)?form\.([a-zA-Z0-9_]+)\s*\}\}/g
+  let match: RegExpExecArray | null
+  while ((match = re.exec(rml)) !== null) {
+    let isConditional = Boolean(match[1])
+    let key = match[2]
+    if (seen.has(key)) continue
+    seen.add(key)
+    let existing = existingByKey.get(key)
+    if (existing) {
+      discovered.push(existing)
+    } else {
+      let inferredType: CertificateFieldType =
+        isConditional || /^(has_|is_|include_|show_)/i.test(key)
+          ? 'checkbox'
+          : key.endsWith('_date')
+            ? 'date'
+            : key.endsWith('_mm') || key.endsWith('_count') || key.endsWith('_qty')
+              ? 'number'
+              : key.includes('remarks') || key.includes('summary') || key.includes('details')
+                ? 'textarea'
+                : 'text'
       discovered.push({
         key,
         label: humanizeFieldKey(key),
@@ -225,7 +324,13 @@ function lookupPath(root: Record<string, unknown>, path: string): unknown {
 
 function isTruthy(val: unknown): boolean {
   if (Array.isArray(val)) return val.length > 0
-  if (typeof val === 'string') return val.trim().length > 0
+  if (typeof val === 'string') {
+    let norm = val.trim().toLowerCase()
+    if (!norm || norm === 'no' || norm === 'false' || norm === '0' || norm === 'off') {
+      return false
+    }
+    return true
+  }
   return Boolean(val)
 }
 
@@ -303,7 +408,8 @@ export function bindCertificateRml(
         // If the loop body is a table row (<tr>...</tr>), render a clean empty-state row
         if (/<tr\b/i.test(body)) {
           let tdCount = (body.match(/<td\b/gi) ?? []).length || 1
-          let cells = ['No endorsements recorded.']
+          let emptyLabel = listPath === 'endorsements' ? 'No endorsements recorded.' : 'None'
+          let cells = [emptyLabel]
             .concat(Array(Math.max(0, tdCount - 1)).fill('—'))
             .map((c) => `<td>${escapeXml(c)}</td>`)
             .join('')
@@ -323,15 +429,19 @@ export function bindCertificateRml(
     },
   )
 
-  // 2. Expand {{#if <path>}}...{{/if}} and {{#unless <path>}}...{{/unless}}
-  bound = bound.replace(
-    /\{\{#if\s+([a-zA-Z0-9_.]+)\s*\}\}([\s\S]*?)\{\{\/if\}\}/g,
-    (_full, condPath: string, body: string) => (isTruthy(lookupPath(root, condPath)) ? body : ''),
-  )
-  bound = bound.replace(
-    /\{\{#unless\s+([a-zA-Z0-9_.]+)\s*\}\}([\s\S]*?)\{\{\/unless\}\}/g,
-    (_full, condPath: string, body: string) => (!isTruthy(lookupPath(root, condPath)) ? body : ''),
-  )
+  // 2. Expand {{#if <path>}}...{{/if}} and {{#unless <path>}}...{{/unless}} (innermost-first for nesting)
+  let condRe = /\{\{#(if|unless)\s+([a-zA-Z0-9_.]+)\s*\}\}((?:(?!\{\{#(?:if|unless)\b)[\s\S])*?)\{\{\/\1\}\}/g
+  for (let pass = 0; pass < 16; pass++) {
+    let next = bound.replace(
+      condRe,
+      (_full, kind: string, condPath: string, body: string) => {
+        let truthy = isTruthy(lookupPath(root, condPath))
+        return (kind === 'if' ? truthy : !truthy) ? body : ''
+      },
+    )
+    if (next === bound) break
+    bound = next
+  }
 
   // 3. Replace scalar {{path}} tokens with XML-escaped values
   bound = bound.replace(/\{\{\s*([a-zA-Z0-9_.]+)\s*\}\}/g, (_full, tokenPath: string) => {
@@ -373,6 +483,22 @@ export function buildSampleRenderContext(
       form[field.key] = '2026-12-20'
     } else if (field.type === 'checkbox') {
       form[field.key] = 'Yes'
+    } else if (field.type === 'select') {
+      form[field.key] = field.options?.[0] ?? `Sample ${field.label}`
+    } else if (field.type === 'table') {
+      let cols = field.columns && field.columns.length > 0
+        ? field.columns
+        : [{ key: 'item', label: 'Item', type: 'text' as const }]
+      form[field.key] = [1, 2].map((n) => {
+        let row: Record<string, string> = {}
+        for (let col of cols) {
+          if (col.type === 'number') row[col.key] = String(n * 12.5)
+          else if (col.type === 'date') row[col.key] = '2026-12-20'
+          else if (col.type === 'select') row[col.key] = col.options?.[0] ?? 'Option 1'
+          else row[col.key] = `Sample ${col.label} #${n}`
+        }
+        return row
+      })
     } else {
       form[field.key] = `Sample ${field.label}`
     }

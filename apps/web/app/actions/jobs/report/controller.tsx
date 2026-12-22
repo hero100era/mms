@@ -99,14 +99,43 @@ function parseCertificateFormData(form: FormData): Record<string, unknown> | nul
       throw new ValidationError({ form_data_json: 'Certificate form data must be a valid JSON object.' })
     }
   }
+  let tableBuckets = new Map<string, Map<number, Record<string, string>>>()
   for (let [k, v] of form.entries()) {
-    if (k.startsWith('form_field__') && typeof v === 'string') {
+    if (typeof v !== 'string') continue
+    if (k.startsWith('form_field__')) {
       let key = k.slice('form_field__'.length).trim()
       if (key) {
         out[key] = v.trim()
         hasAny = true
       }
+    } else if (k.startsWith('form_table__')) {
+      let parts = k.slice('form_table__'.length).split('__')
+      if (parts.length === 3) {
+        let [tableKey, rowIdxRaw, colKey] = parts
+        let rowIdx = Number.parseInt(rowIdxRaw, 10)
+        if (tableKey && colKey && Number.isInteger(rowIdx) && rowIdx >= 0) {
+          let rowsMap = tableBuckets.get(tableKey)
+          if (!rowsMap) {
+            rowsMap = new Map()
+            tableBuckets.set(tableKey, rowsMap)
+          }
+          let rowObj = rowsMap.get(rowIdx)
+          if (!rowObj) {
+            rowObj = {}
+            rowsMap.set(rowIdx, rowObj)
+          }
+          rowObj[colKey] = v.trim()
+          hasAny = true
+        }
+      }
     }
+  }
+  for (let [tableKey, rowsMap] of tableBuckets) {
+    let rows = [...rowsMap.entries()]
+      .sort((a, b) => a[0] - b[0])
+      .map(([, row]) => row)
+      .filter((row) => Object.values(row).some((val) => val.length > 0))
+    out[tableKey] = rows
   }
   return hasAny ? out : null
 }
@@ -285,6 +314,7 @@ export default createController(routes.jobReports, {
           activeTab={activeTab}
           selectedRevisionNo={rawRev}
           selectedNodeFilter={selectedNodeFilter}
+          editCertificateLineId={parseUuidOrNull(url.searchParams.get('edit_cert'))}
           amendmentReasons={amendmentReasons || []}
           surveyCatalog={surveyCatalog || []}
           certificateTypes={certificateTypes || []}

@@ -119,3 +119,72 @@ describe('ADR-0045 RML template binder & PAdES certificate PDF service', () => {
     }
   })
 })
+
+it('nested conditionals, checkbox "No" falsiness, and LL-STD Load Line mark illustration', async () => {
+  let tpl = `<document><template pageSize="(595,842)"><pageTemplate id="main"><frame id="body" x1="40" y1="40" width="515" height="760"/></pageTemplate></template><story>
+    <para>{{form.mark_left}}-{{form.mark_right}}</para>
+    {{#if form.has_timber}}
+      <para>TIMBER_ON</para>
+      {{#if form.has_wna}}<para>LWNA_ON</para>{{/if}}
+      {{#unless form.has_wna}}<para>LWNA_OFF</para>{{/unless}}
+    {{/if}}
+  </story></document>`
+
+  let fields = extractFormFieldsFromRml(tpl)
+  let byKey = new Map(fields.map((f) => [f.key, f]))
+  assert.equal(byKey.get('has_timber')?.type, 'checkbox')
+  assert.equal(byKey.get('has_wna')?.type, 'checkbox')
+
+  let ctxNo = buildSampleRenderContext('LL', fields)
+  ctxNo.form.mark_left = 'M'
+  ctxNo.form.mark_right = 'S'
+  ctxNo.form.has_timber = 'No'
+  ctxNo.form.has_wna = 'Yes'
+  let boundNo = bindCertificateRml(tpl, ctxNo, { watermark: null })
+  assert.ok(boundNo.includes('M-S'))
+  assert.ok(!boundNo.includes('TIMBER_ON'))
+  assert.ok(!boundNo.includes('LWNA_ON'))
+
+  let ctxYes = buildSampleRenderContext('LL', fields)
+  ctxYes.form.mark_left = 'L'
+  ctxYes.form.mark_right = 'R'
+  ctxYes.form.has_timber = 'Yes'
+  ctxYes.form.has_wna = 'No'
+  let boundYes = bindCertificateRml(tpl, ctxYes, { watermark: null })
+  assert.ok(boundYes.includes('L-R'))
+  assert.ok(boundYes.includes('TIMBER_ON'))
+  assert.ok(!boundYes.includes('LWNA_ON'))
+  assert.ok(boundYes.includes('LWNA_OFF'))
+})
+it('discovers repeatable form tables and select schema and expands {{#each form.*}}', () => {
+  let rml = `<document><template pageSize="(595,842)"><pageTemplate id="main"><frame id="body" x1="40" y1="40" width="515" height="760"/></pageTemplate></template><story>
+    <para>{{form.ows_type}}</para>
+    <blockTable colWidths="200,100">
+      <tr><td>Tank</td><td>Vol</td></tr>
+      {{#each form.sludge_tanks}}
+      <tr><td>{{this.id}}</td><td>{{this.volume_m3}}</td></tr>
+      {{/each}}
+    </blockTable>
+  </story></document>`
+
+  let fields = extractFormFieldsFromRml(rml, [
+    { key: 'ows_type', label: 'OWS Type', type: 'select', options: ['15 ppm', '15 ppm with alarm'] },
+  ])
+  let byKey = new Map(fields.map((f) => [f.key, f]))
+  assert.equal(byKey.get('ows_type')?.type, 'select')
+  assert.deepEqual(byKey.get('ows_type')?.options, ['15 ppm', '15 ppm with alarm'])
+  assert.equal(byKey.get('sludge_tanks')?.type, 'table')
+  assert.deepEqual(
+    byKey.get('sludge_tanks')?.columns?.map((c) => c.key),
+    ['id', 'volume_m3'],
+  )
+
+  let ctx = buildSampleRenderContext('IOPP', fields)
+  let bound = bindCertificateRml(rml, ctx, { watermark: null })
+  assert.ok(bound.includes('15 ppm'))
+  assert.ok(bound.includes('Sample Id #1'))
+
+  ctx.form.sludge_tanks = []
+  let boundEmpty = bindCertificateRml(rml, ctx, { watermark: null })
+  assert.ok(boundEmpty.includes('<td>None</td>'))
+})

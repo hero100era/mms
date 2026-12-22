@@ -64,6 +64,7 @@ export interface ReportWorkbenchPageProps {
   activeTab: ReportWorkbenchTab
   selectedRevisionNo: number | null
   selectedNodeFilter: string | null
+  editCertificateLineId?: string | null
   amendmentReasons: ReportAmendmentReasonRow[]
   surveyCatalog: SurveyAuditCatalogRow[]
   certificateTypes: CertificateTypeRow[]
@@ -84,6 +85,7 @@ export function ReportWorkbenchPage(handle: Handle<ReportWorkbenchPageProps>) {
       activeTab,
       selectedRevisionNo,
       selectedNodeFilter,
+      editCertificateLineId = null,
       amendmentReasons,
       surveyCatalog,
       certificateTypes,
@@ -292,6 +294,9 @@ export function ReportWorkbenchPage(handle: Handle<ReportWorkbenchPageProps>) {
             certificateTypes={certificateTypes}
             certificateTemplates={certificateTemplates}
             shipCertificateData={shipCertificateData}
+            editCertificateLineId={editCertificateLineId}
+            editCertificateHref={(lineId) => `${baseHref}?tab=certificates&edit_cert=${lineId}`}
+            returnTo={`${baseHref}?tab=certificates`}
             heading={stream.sectionLabels.certificates}
           />
         ) : null}

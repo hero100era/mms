@@ -3150,9 +3150,39 @@ function parseTemplateFieldSchema(raw: unknown): CertificateFieldDef[] {
     if (!key) continue
     let rawType = typeof rec.type === 'string' ? rec.type.trim().toLowerCase() : 'text'
     let type: CertificateFieldDef['type'] =
-      rawType === 'date' || rawType === 'number' || rawType === 'textarea' || rawType === 'checkbox'
+      rawType === 'date' ||
+      rawType === 'number' ||
+      rawType === 'textarea' ||
+      rawType === 'checkbox' ||
+      rawType === 'select' ||
+      rawType === 'table'
         ? rawType
         : 'text'
+    let options = Array.isArray(rec.options)
+      ? rec.options.map((o) => String(o ?? '').trim()).filter(Boolean)
+      : undefined
+    let columns = Array.isArray(rec.columns)
+      ? rec.columns
+          .filter((c): c is Record<string, unknown> => Boolean(c && typeof c === 'object'))
+          .map((colRec) => {
+            let colKey = typeof colRec.key === 'string' ? colRec.key.trim() : ''
+            let rawColType = typeof colRec.type === 'string' ? colRec.type.trim().toLowerCase() : 'text'
+            let colType: 'text' | 'number' | 'date' | 'select' =
+              rawColType === 'number' || rawColType === 'date' || rawColType === 'select'
+                ? rawColType
+                : 'text'
+            let colOptions = Array.isArray(colRec.options)
+              ? colRec.options.map((o) => String(o ?? '').trim()).filter(Boolean)
+              : undefined
+            return {
+              key: colKey,
+              label: typeof colRec.label === 'string' && colRec.label.trim() ? colRec.label.trim() : colKey,
+              type: colType,
+              ...(colOptions && colOptions.length > 0 ? { options: colOptions } : {}),
+            }
+          })
+          .filter((c) => c.key.length > 0)
+      : undefined
     fields.push({
       key,
       label: typeof rec.label === 'string' && rec.label.trim() ? rec.label.trim() : key,
@@ -3160,6 +3190,8 @@ function parseTemplateFieldSchema(raw: unknown): CertificateFieldDef[] {
       section: typeof rec.section === 'string' && rec.section.trim() ? rec.section.trim() : undefined,
       required: Boolean(rec.required),
       defaultValue: typeof rec.defaultValue === 'string' ? rec.defaultValue : undefined,
+      ...(options && options.length > 0 ? { options } : {}),
+      ...(columns && columns.length > 0 ? { columns } : {}),
     })
   }
   return fields
@@ -3374,6 +3406,126 @@ function CertificateTemplateFieldsSection(handle: Handle<CertificateTemplateFiel
                               <option value="Yes">Yes</option>
                               <option value="No">No</option>
                             </select>
+                          </div>
+                        )
+                      }
+
+                      if (field.type === 'select') {
+                        let opts = field.options ?? []
+                        let hasSelectedInOpts = strVal !== '' && opts.includes(strVal)
+                        return (
+                          <div key={field.key}>
+                            <label htmlFor={inputId} mix={[labelStyle]}>
+                              {field.label}
+                              {field.required ? ' *' : ''}
+                            </label>
+                            <select
+                              id={inputId}
+                              name={inputName}
+                              required={Boolean(field.required)}
+                              defaultValue={strVal}
+                              mix={[inputStyle]}
+                            >
+                              <option value="">— Select —</option>
+                              {strVal && !hasSelectedInOpts ? (
+                                <option value={strVal}>{strVal}</option>
+                              ) : null}
+                              {opts.map((opt) => (
+                                <option key={opt} value={opt}>
+                                  {opt}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        )
+                      }
+
+                      if (field.type === 'table') {
+                        let cols =
+                          field.columns && field.columns.length > 0
+                            ? field.columns
+                            : [{ key: 'value', label: 'Value', type: 'text' as const }]
+                        let existingRows: Record<string, unknown>[] = Array.isArray(rawVal)
+                          ? rawVal.filter(
+                              (r): r is Record<string, unknown> =>
+                                Boolean(r && typeof r === 'object' && !Array.isArray(r)),
+                            )
+                          : []
+                        // Always show existing rows plus 2 blank rows for adding new items (strict-CSP, no inline JS)
+                        let displayRows: Record<string, unknown>[] = [...existingRows, {}, {}]
+                        return (
+                          <div key={field.key} mix={[findingFullRowFieldStyle]}>
+                            <label mix={[labelStyle]}>
+                              {field.label}
+                              {field.required ? ' *' : ''}
+                            </label>
+                            <div mix={[tableRegionStyle]}>
+                              <table mix={[dataTableStyle]}>
+                                <thead mix={[tableHeadStyle]}>
+                                  <tr>
+                                    <th mix={[tableThStyle]}>#</th>
+                                    {cols.map((col) => (
+                                      <th key={col.key} mix={[tableThStyle]}>
+                                        {col.label}
+                                      </th>
+                                    ))}
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {displayRows.map((rowObj, rowIdx) => (
+                                    <tr key={`${field.key}-${rowIdx}`} mix={[tableTrStyle]}>
+                                      <td mix={[tableTdStyle, metaTextStyle]}>{rowIdx + 1}</td>
+                                      {cols.map((col) => {
+                                        let cellName = `form_table__${field.key}__${rowIdx}__${col.key}`
+                                        let cellVal = formatFormFieldStringValue(rowObj[col.key])
+                                        return (
+                                          <td key={col.key} mix={[tableTdStyle]}>
+                                            {col.type === 'select' && col.options && col.options.length > 0 ? (
+                                              <select name={cellName} defaultValue={cellVal} mix={[inputStyle]}>
+                                                <option value="">—</option>
+                                                {cellVal && !col.options.includes(cellVal) ? (
+                                                  <option value={cellVal}>{cellVal}</option>
+                                                ) : null}
+                                                {col.options.map((opt) => (
+                                                  <option key={opt} value={opt}>
+                                                    {opt}
+                                                  </option>
+                                                ))}
+                                              </select>
+                                            ) : col.type === 'date' ? (
+                                              <input
+                                                name={cellName}
+                                                type="date"
+                                                defaultValue={cellVal.slice(0, 10)}
+                                                mix={[inputStyle]}
+                                              />
+                                            ) : col.type === 'number' ? (
+                                              <input
+                                                name={cellName}
+                                                type="number"
+                                                step="any"
+                                                defaultValue={cellVal}
+                                                mix={[inputStyle]}
+                                              />
+                                            ) : (
+                                              <input
+                                                name={cellName}
+                                                type="text"
+                                                defaultValue={cellVal}
+                                                mix={[inputStyle]}
+                                              />
+                                            )}
+                                          </td>
+                                        )
+                                      })}
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                            <div mix={[metaTextStyle]}>
+                              Blank rows are ignored on save. Save to add more rows; clear all cells in a row to remove it.
+                            </div>
                           </div>
                         )
                       }

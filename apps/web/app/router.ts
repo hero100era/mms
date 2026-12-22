@@ -146,7 +146,23 @@ export const router = createRouter({
     cop(),
     session(sessionCookie, sessionStorage),
     bodyLimits(),
-    formData({ maxParts: 1000, maxTotalSize: MAX_FORM_BODY_BYTES, maxFiles: 0 }),
+    (() => {
+      let defaultFormData = formData({ maxParts: 1000, maxTotalSize: MAX_FORM_BODY_BYTES, maxFiles: 0 })
+      let templateUploadFormData = formData({
+        maxParts: 1000,
+        maxTotalSize: MAX_FORM_BODY_BYTES,
+        maxFiles: 1,
+        maxFileSize: MAX_FORM_BODY_BYTES,
+      })
+      let templateUpsertPath = routes.admin.certificateTemplates.upsert.href()
+      let mw: Middleware = (context, next) => {
+        if (context.request.method === 'POST' && context.url.pathname === templateUpsertPath) {
+          return templateUploadFormData(context, next)
+        }
+        return defaultFormData(context, next)
+      }
+      return mw
+    })(),
     (() => {
       let defaultCsrf = csrf()
       let mw: Middleware = (context, next) => {

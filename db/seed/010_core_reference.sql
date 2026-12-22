@@ -1802,38 +1802,38 @@ insert into core.certificate_template (
     <color id="line" value="#cbd5e1"/>
     <color id="bg" value="#f8fafc"/>
   </docinit>
-  <template pageSize="(595.27, 841.89)" leftMargin="42" rightMargin="42" topMargin="46" bottomMargin="56">
+  <template pageSize="(595.27, 841.89)" leftMargin="42" rightMargin="42" topMargin="42" bottomMargin="52">
     <pageTemplate id="main">
-      <frame id="body" x1="42" y1="62" width="511.27" height="726"/>
+      <frame id="body" x1="42" y1="58" width="511.27" height="736"/>
       <pageGraphics>
         <stroke color="navy"/>
-        <lines>42 54 553.27 54</lines>
+        <lines>42 50 553.27 50</lines>
         <setFont name="Helvetica" size="7.5"/>
         <fill color="slate"/>
-        <drawString x="42" y="40">UTN: {{cert.utn}}  |  Verify: {{verify.url}}</drawString>
-        <drawRightString x="553.27" y="40">ILLC No. {{cert.certificateNo}} — Page <pageNumber/> of <pageCount/></drawRightString>
+        <drawString x="42" y="36">UTN: {{cert.utn}}  |  Verify: {{verify.url}}</drawString>
+        <drawRightString x="553.27" y="36">ILLC No. {{cert.certificateNo}} — Page <pageNumber/> of <pageCount/></drawRightString>
       </pageGraphics>
     </pageTemplate>
   </template>
   <stylesheet>
-    <paraStyle name="Society" fontName="Helvetica-Bold" fontSize="11" leading="14" alignment="CENTER" textColor="navy"/>
-    <paraStyle name="Title" fontName="Helvetica-Bold" fontSize="15" leading="19" alignment="CENTER" textColor="navy" spaceBefore="4" spaceAfter="4"/>
-    <paraStyle name="Subtitle" fontName="Helvetica" fontSize="9" leading="12" alignment="CENTER" textColor="slate" spaceAfter="8"/>
-    <paraStyle name="Heading" fontName="Helvetica-Bold" fontSize="10" leading="13" textColor="navy" spaceBefore="8" spaceAfter="4"/>
-    <paraStyle name="Body" fontName="Helvetica" fontSize="9" leading="12.5" textColor="#0f172a"/>
-    <paraStyle name="Small" fontName="Helvetica" fontSize="8" leading="11" textColor="slate"/>
+    <paraStyle name="Society" fontName="Helvetica-Bold" fontSize="10.5" leading="13" alignment="CENTER" textColor="navy"/>
+    <paraStyle name="Title" fontName="Helvetica-Bold" fontSize="14.5" leading="18" alignment="CENTER" textColor="navy" spaceBefore="3" spaceAfter="3"/>
+    <paraStyle name="Subtitle" fontName="Helvetica" fontSize="8.5" leading="11" alignment="CENTER" textColor="slate" spaceAfter="6"/>
+    <paraStyle name="Heading" fontName="Helvetica-Bold" fontSize="9.5" leading="12.5" textColor="navy" spaceBefore="6" spaceAfter="3"/>
+    <paraStyle name="Body" fontName="Helvetica" fontSize="9" leading="12" textColor="#0f172a"/>
+    <paraStyle name="Small" fontName="Helvetica" fontSize="8" leading="10.5" textColor="slate"/>
     <blockTableStyle id="Grid">
       <lineStyle kind="GRID" colorName="line" thickness="0.5"/>
       <blockBackground colorName="bg" start="0,0" stop="0,-1"/>
       <blockBackground colorName="bg" start="2,0" stop="2,-1"/>
-      <blockPadding length="5"/>
+      <blockPadding length="4.5"/>
     </blockTableStyle>
   </stylesheet>
   <story>
     <para style="Society">ISSUED UNDER THE AUTHORITY OF THE GOVERNMENT OF {{flag.fullname}}</para>
     <para style="Title">INTERNATIONAL LOAD LINE CERTIFICATE (1966)</para>
     <para style="Subtitle">{{cert.validityTypeName}}  ·  Certificate No. {{cert.certificateNo}}  ·  UTN {{cert.utn}}</para>
-    <hr width="100%" thickness="1.2" color="navy" spaceAfter="8"/>
+    <hr width="100%" thickness="1.2" color="navy" spaceAfter="6"/>
     <para style="Heading">1. Ship Particulars</para>
     <blockTable colWidths="115,140,115,141" style="Grid">
       <tr><td><b>Name of Ship</b></td><td>{{ship.name}}</td><td><b>IMO Number</b></td><td>{{ship.imoNumber}}</td></tr>
@@ -1846,25 +1846,132 @@ insert into core.certificate_template (
       <tr><td><b>Winter (W)</b></td><td>{{form.freeboard_winter_mm}} mm</td><td><b>Winter North Atlantic (WNA)</b></td><td>{{form.freeboard_wna_mm}} mm</td></tr>
       <tr><td><b>Fresh Water Allowance (FWA)</b></td><td>{{form.fresh_water_allowance_mm}} mm</td><td><b>Deck Line Position</b></td><td>{{form.deck_line_position}}</td></tr>
     </blockTable>
-    <para style="Heading">3. Validity</para>
+    <para style="Heading">3. Load Line Mark (ILLC 1966, Regulation 5–6)</para>
+    <illustration width="511" height="148">
+      <!-- Outer diagram frame -->
+      <stroke color="line"/>
+      <lineMode width="0.6"/>
+      <rect x="0" y="0" width="511" height="148" fill="no" stroke="yes"/>
+
+      <!-- Deck line above Plimsoll ring -->
+      <stroke color="navy"/>
+      <lineMode width="2.6"/>
+      <lines>231 124 279 124</lines>
+      <fill color="slate"/>
+      <setFont name="Helvetica" size="7.5"/>
+      <drawCentredString x="255" y="131">Deck Line</drawCentredString>
+
+      <!-- Vertical reference dimension from Deck Line to Summer Line -->
+      <stroke color="line"/>
+      <lineMode width="0.6"/>
+      <lines>255 122 255 88</lines>
+
+      <!-- Plimsoll Ring (center 255, 62, radius 22) & horizontal line through center -->
+      <stroke color="navy"/>
+      <lineMode width="2.6"/>
+      <circle x="255" y="62" radius="22" fill="no" stroke="yes"/>
+      <lines>218 62 292 62</lines>
+
+      <!-- Assigning authority initials left & right of ring -->
+      <fill color="navy"/>
+      <setFont name="Helvetica-Bold" size="11.5"/>
+      <drawRightString x="228" y="67">{{form.mark_left}}</drawRightString>
+      <drawString x="282" y="67">{{form.mark_right}}</drawString>
+
+      <!-- Thin alignment guide from ring center to Summer (S) bar -->
+      <stroke color="line"/>
+      <lineMode width="0.6"/>
+      <lines>294 62 336 62</lines>
+
+      <!-- Standard Load Line Grid (forward of ring / right side) -->
+      <stroke color="navy"/>
+      <lineMode width="2.2"/>
+      {{#if form.has_wna}}
+      <lines>338 28 338 98</lines>
+      {{/if}}
+      {{#unless form.has_wna}}
+      <lines>338 46 338 98</lines>
+      {{/unless}}
+      <!-- TF & F (left of vertical stem) -->
+      <lines>318 98 338 98</lines>
+      <lines>318 82 338 82</lines>
+      <!-- T, S, W (right of vertical stem) -->
+      <lines>338 78 358 78</lines>
+      <lines>338 62 358 62</lines>
+      <lines>338 46 358 46</lines>
+      {{#if form.has_wna}}
+      <lines>338 28 358 28</lines>
+      {{/if}}
+
+      <fill color="navy"/>
+      <setFont name="Helvetica-Bold" size="8.5"/>
+      <drawRightString x="314" y="95">TF</drawRightString>
+      <drawRightString x="314" y="79">F</drawRightString>
+      <drawString x="362" y="75">T</drawString>
+      <drawString x="362" y="59">S</drawString>
+      <drawString x="362" y="43">W</drawString>
+      {{#if form.has_wna}}
+      <drawString x="362" y="25">WNA</drawString>
+      {{/if}}
+
+      {{#if form.has_timber}}
+      <!-- Timber Load Line Grid (abaft ring / left side) -->
+      <stroke color="navy"/>
+      <lineMode width="2.2"/>
+      {{#if form.has_wna}}
+      <lines>172 34 172 104</lines>
+      {{/if}}
+      {{#unless form.has_wna}}
+      <lines>172 52 172 104</lines>
+      {{/unless}}
+      <!-- LTF & LF (right of timber stem) -->
+      <lines>172 104 192 104</lines>
+      <lines>172 88 192 88</lines>
+      <!-- LT, LS, LW (left of timber stem) -->
+      <lines>152 84 172 84</lines>
+      <lines>152 68 172 68</lines>
+      <lines>152 52 172 52</lines>
+      {{#if form.has_wna}}
+      <lines>152 34 172 34</lines>
+      {{/if}}
+
+      <fill color="navy"/>
+      <setFont name="Helvetica-Bold" size="8.5"/>
+      <drawString x="196" y="101">LTF</drawString>
+      <drawString x="196" y="85">LF</drawString>
+      <drawRightString x="148" y="81">LT</drawRightString>
+      <drawRightString x="148" y="65">LS</drawRightString>
+      <drawRightString x="148" y="49">LW</drawRightString>
+      {{#if form.has_wna}}
+      <drawRightString x="148" y="31">LWNA</drawRightString>
+      {{/if}}
+      {{/if}}
+
+      <!-- Footer legend inside illustration -->
+      <fill color="slate"/>
+      <setFont name="Helvetica" size="7.5"/>
+      <drawString x="10" y="9">Summer Freeboard (S): {{form.freeboard_summer_mm}} mm  ·  FWA: {{form.fresh_water_allowance_mm}} mm</drawString>
+      <drawRightString x="501" y="9">Upper edge of line through centre of ring</drawRightString>
+    </illustration>
+    <para style="Heading">4. Validity</para>
     <blockTable colWidths="120,135,120,136" style="Grid">
       <tr><td><b>Date of Issue</b></td><td>{{cert.issueDate}}</td><td><b>Valid Until</b></td><td>{{cert.expiryDate}}</td></tr>
       <tr><td><b>Place of Issue</b></td><td>{{cert.placeOfIssue}}</td><td><b>Extended Until</b></td><td>{{cert.extendedDate}}</td></tr>
     </blockTable>
-    <spacer length="12"/>
+    <spacer length="8"/>
     <blockTable colWidths="390,121">
       <tr>
         <td>
           <para style="Small"><b>Electronic Certificate Verification (IMO FAL.5/Circ.39/Rev.2)</b></para>
           <para style="Small">Verify online at {{verify.url}} using UTN {{cert.utn}}.</para>
         </td>
-        <td><barCode type="qrcode" text="false" height="72" width="72">{{verify.url}}</barCode></td>
+        <td><barCode type="qrcode" text="false" height="68" width="68">{{verify.url}}</barCode></td>
       </tr>
     </blockTable>
   </story>
 </document>$rml_ll$,
-  'f02df8116d51652185994cfa9b619c994a0599be09be21135f93215229d01740',
-  '[{"key":"freeboard_ship_type","label":"Freeboard Assigned As","type":"text","section":"Load Line Particulars","required":true,"defaultValue":"New Ship"},{"key":"illc_type","label":"Type of Ship (A / B / B-60 / B-100)","type":"text","section":"Load Line Particulars","required":true,"defaultValue":"Type B"},{"key":"freeboard_tropical_mm","label":"Tropical Freeboard (mm)","type":"number","section":"Freeboards","required":true},{"key":"freeboard_summer_mm","label":"Summer Freeboard (mm)","type":"number","section":"Freeboards","required":true},{"key":"freeboard_winter_mm","label":"Winter Freeboard (mm)","type":"number","section":"Freeboards","required":true},{"key":"freeboard_wna_mm","label":"Winter North Atlantic (mm)","type":"number","section":"Freeboards","required":false},{"key":"fresh_water_allowance_mm","label":"Fresh Water Allowance (mm)","type":"number","section":"Freeboards","required":true},{"key":"deck_line_position","label":"Deck Line Position","type":"text","section":"Freeboards","required":false,"defaultValue":"Upper edge of freeboard deck"}]'::jsonb,
+  '1a9d65e2c2e50600ba326594ade2e9d3ba6ed02141d527826f4fe128606bcc21',
+  '[{"key":"freeboard_ship_type","label":"Freeboard Assigned As","type":"text","section":"Load Line Particulars","required":true,"defaultValue":"New Ship"},{"key":"illc_type","label":"Type of Ship (A / B / B-60 / B-100)","type":"text","section":"Load Line Particulars","required":true,"defaultValue":"Type B"},{"key":"mark_left","label":"Load Line Mark Left Letters","type":"text","section":"Load Line Mark","required":true,"defaultValue":"M"},{"key":"mark_right","label":"Load Line Mark Right Letters","type":"text","section":"Load Line Mark","required":true,"defaultValue":"S"},{"key":"has_wna","label":"Show WNA (Winter North Atlantic) Mark","type":"checkbox","section":"Load Line Mark","required":false,"defaultValue":"Yes"},{"key":"has_timber","label":"Show Timber Load Line Marks (LTF/LF/LT/LS/LW)","type":"checkbox","section":"Load Line Mark","required":false,"defaultValue":"No"},{"key":"freeboard_tropical_mm","label":"Tropical Freeboard (mm)","type":"number","section":"Freeboards","required":true},{"key":"freeboard_summer_mm","label":"Summer Freeboard (mm)","type":"number","section":"Freeboards","required":true},{"key":"freeboard_winter_mm","label":"Winter Freeboard (mm)","type":"number","section":"Freeboards","required":true},{"key":"freeboard_wna_mm","label":"Winter North Atlantic (mm)","type":"number","section":"Freeboards","required":false},{"key":"fresh_water_allowance_mm","label":"Fresh Water Allowance (mm)","type":"number","section":"Freeboards","required":true},{"key":"deck_line_position","label":"Deck Line Position","type":"text","section":"Freeboards","required":false,"defaultValue":"Upper edge of freeboard deck"}]'::jsonb,
   'Standard ILLC 1966 Load Line Certificate template with reusable freeboard profile fields and QR verification.',
   now(),
   true
