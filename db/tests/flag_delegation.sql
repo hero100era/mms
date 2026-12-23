@@ -52,8 +52,90 @@ select ok(
      where flag_code = 'SM' and convention_code = 'LL_PROT_88' and party_status = 'non_party' and status = 'active'
   )
   and private.is_cert_hssc_eligible('SM', 'SC', null) is true
-  and private.is_cert_hssc_eligible('SM', 'ILL', 'LL-A') is false,
-  'zero default RO agreements seeded while IMO GISIS ratifications and per-protocol HSSC are active'
+  and private.is_cert_hssc_eligible('SM', 'ILL', 'LL-A') is false
+  and (select count(distinct flag_code)::int from core.flag_convention_applicability where convention_code = 'MLC_2006' and status = 'active') = 199
+  and exists (
+    select 1 from core.flag_convention_applicability
+     where flag_code = 'PA' and convention_code = 'MLC_2006' and party_status = 'party' and status = 'active'
+  )
+  and exists (
+    select 1 from core.flag_convention_applicability
+     where flag_code = 'HK' and convention_code = 'MLC_2006' and party_status = 'territorial_extension' and status = 'active'
+  )
+  and exists (
+    select 1 from core.flag_convention_applicability
+     where flag_code = 'FO' and convention_code = 'MLC_2006' and party_status = 'territorial_extension' and status = 'active'
+  )
+  and exists (
+    select 1 from core.flag_convention_applicability
+     where flag_code = 'US' and convention_code = 'MLC_2006' and party_status = 'non_party' and status = 'active'
+  )
+  and exists (
+    select 1 from core.flag_convention_applicability
+     where flag_code = 'CU' and convention_code = 'MLC_2006' and party_status = 'non_party' and status = 'active'
+       and effective_period @> '2026-12-22T00:00:00Z'::timestamptz
+  )
+  and exists (
+    select 1 from core.flag_convention_applicability
+     where flag_code = 'CU' and convention_code = 'MLC_2006' and party_status = 'party' and status = 'active'
+       and effective_period @> '2027-06-12T00:00:00Z'::timestamptz
+  )
+  and (select count(distinct flag_code)::int from core.flag_convention_applicability where convention_code = 'ILO92' and status = 'active') = 199
+  and (select count(distinct flag_code)::int from core.flag_convention_applicability where convention_code = 'ILO133' and status = 'active') = 199
+  and (select count(distinct flag_code)::int from core.flag_convention_applicability where convention_code = 'ILO152' and status = 'active') = 199
+  and exists (
+    select 1 from core.flag_convention_applicability
+     where flag_code = 'TR' and convention_code = 'ILO92' and party_status = 'party' and status = 'active'
+  )
+  and exists (
+    select 1 from core.flag_convention_applicability
+     where flag_code = 'PA' and convention_code = 'ILO92' and party_status = 'denounced' and status = 'active'
+  )
+  and exists (
+    select 1 from core.flag_convention_applicability
+     where flag_code = 'CU' and convention_code = 'ILO92' and party_status = 'party' and status = 'active'
+       and effective_period @> '2026-12-22T00:00:00Z'::timestamptz
+  )
+  and exists (
+    select 1 from core.flag_convention_applicability
+     where flag_code = 'CU' and convention_code = 'ILO92' and party_status = 'denounced' and status = 'active'
+       and effective_period @> '2027-06-12T00:00:00Z'::timestamptz
+  )
+  and exists (
+    select 1 from core.flag_convention_applicability
+     where flag_code = 'UY' and convention_code = 'ILO133' and party_status = 'party' and status = 'active'
+  )
+  and exists (
+    select 1 from core.flag_convention_applicability
+     where flag_code = 'GB' and convention_code = 'ILO133' and party_status = 'denounced' and status = 'active'
+  )
+  and exists (
+    select 1 from core.flag_convention_applicability
+     where flag_code = 'DK' and convention_code = 'ILO152' and party_status = 'party' and status = 'active'
+  )
+  and exists (
+    select 1 from core.flag_convention_applicability
+     where flag_code = 'BA' and convention_code = 'ILO152' and party_status = 'non_party' and status = 'active'
+       and effective_period @> '2026-12-22T00:00:00Z'::timestamptz
+  )
+  and exists (
+    select 1 from core.flag_convention_applicability
+     where flag_code = 'BA' and convention_code = 'ILO152' and party_status = 'party' and status = 'active'
+       and effective_period @> '2027-11-04T00:00:00Z'::timestamptz
+  )
+  and not exists (
+    select 1
+      from core.flag_convention_applicability a
+      join core.flag_convention_applicability b
+        on a.flag_code = b.flag_code
+       and a.convention_code = b.convention_code
+       and a.id < b.id
+     where a.convention_code in ('MLC_2006', 'ILO92', 'ILO133', 'ILO152')
+       and a.status = 'active'
+       and b.status = 'active'
+       and a.effective_period && b.effective_period
+  ),
+  'zero default RO agreements seeded while IMO GISIS + ILO (MLC 2006, C092, C133, C152) ratifications and per-protocol HSSC are active'
 );
 
 -- Setup synthetic actors, flag, ship, and documents

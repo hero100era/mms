@@ -1578,6 +1578,9 @@ values
   ('ISM', 'International Management Code for the Safe Operation of Ships and for Pollution Prevention', 'ISM Code', 'SOLAS Ch. IX / Res. A.741(18)'),
   ('ISPS', 'International Ship and Port Facility Security Code', 'ISPS Code', 'SOLAS Ch. XI-2'),
   ('MLC_2006', 'Maritime Labour Convention, 2006', 'MLC 2006', 'ILO MLC 2006'),
+  ('ILO92', 'Accommodation of Crews Convention (Revised), 1949 (No. 92)', 'ILO C092', 'ILO C092'),
+  ('ILO133', 'Accommodation of Crews (Supplementary Provisions) Convention, 1970 (No. 133)', 'ILO C133', 'ILO C133'),
+  ('ILO152', 'Occupational Safety and Health (Dock Work) Convention, 1979 (No. 152)', 'ILO C152', 'ILO C152'),
   ('HONG_KONG', 'Hong Kong International Convention for the Safe and Environmentally Sound Recycling of Ships, 2009', 'HKC 2009', 'HONG KONG 2009'),
   ('NAIROBI_WRC', 'Nairobi International Convention on the Removal of Wrecks, 2007', 'WRC 2007', 'NAIROBI WRC 2007'),
   ('CLC_92', 'International Convention on Civil Liability for Oil Pollution Damage, 1992', 'CLC 1992', 'CLC 1992'),
@@ -1623,6 +1626,9 @@ update core.certificate_type
      when 'SMC' then 'ISM'
      when 'ISPS' then 'ISPS'
      when 'MLC' then 'MLC_2006'
+     when 'ILO92' then 'ILO92'
+     when 'ILO133' then 'ILO133'
+     when 'ILO152' then 'ILO152'
      when 'RECYCL_HKC' then 'HONG_KONG'
      else null
    end;

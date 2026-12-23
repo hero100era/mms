@@ -7,7 +7,7 @@
 --   2. core.flag_convention_applicability (199 flags x 22 IMO instruments = 4,378 rows)
 --      - 20 direct IMO treaty/protocol columns (incl. SOLAS_PROT_78, SOLAS_PROT_88, LL_PROT_88)
 --      - ISM/ISPS derived from SOLAS Convention 74 (mandatory under SOLAS Ch. IX / XI-2)
---      - MLC_2006 is an ILO convention (not in IMO x-Status.xlsx) and is left unseeded
+--      - ILO conventions (MLC_2006, ILO92, ILO133, ILO152) are seeded separately in 023_ilo_convention_ratifications.sql
 --      - Zero RO delegation instruments or certificate issuance policies are seeded
 -- =============================================================================
 

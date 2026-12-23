@@ -353,7 +353,7 @@ export function FlagDelegationsAdminPage(handle: Handle<FlagDelegationsAdminPage
 
     let isDraft = selectedInstrument?.status === 'draft'
 
-    // Active IMO convention status map for the selected flag
+    // Active IMO / ILO convention status map for the selected flag
     let flagPartyMap = new Map<string, string>()
     for (let a of applicabilities) {
       if (a.status === 'active' && (!selectedFlag || a.flag_code === selectedFlag)) {
@@ -419,7 +419,7 @@ export function FlagDelegationsAdminPage(handle: Handle<FlagDelegationsAdminPage
           <h1 mix={heroTitleStyle}>Flag Delegations &amp; Authorization Matrix</h1>
           <p mix={heroSubtitleStyle}>
             Manage each Flag Administration&apos;s RO Agreement using 3 authorization grids — Certificates, Surveys &amp;
-            Audits, and Drawings &amp; Plan Approval — with single four-eyes approval and automatic IMO ratification
+            Audits, and Drawings &amp; Plan Approval — with single four-eyes approval and automatic convention ratification
             guardrails.
           </p>
         </div>
@@ -444,7 +444,7 @@ export function FlagDelegationsAdminPage(handle: Handle<FlagDelegationsAdminPage
             href={tabHref('conventions', { flag: selectedFlag })}
             mix={activeTab === 'conventions' ? primaryLinkButtonStyle : secondaryLinkButtonStyle}
           >
-            IMO Ratifications ({applicabilities.length})
+            Convention Ratifications ({applicabilities.length})
           </a>
         </div>
 
@@ -666,7 +666,7 @@ export function FlagDelegationsAdminPage(handle: Handle<FlagDelegationsAdminPage
                         <thead mix={tableHeadStyle}>
                           <tr>
                             <th mix={matrixThStyle}>Cert Type</th>
-                            <th mix={matrixThStyle}>IMO</th>
+                            <th mix={matrixThStyle}>Convention</th>
                             <th mix={matrixThStyle}>Doc Issued</th>
                             <th mix={matrixThStyle}>Full-Term</th>
                             <th mix={matrixThStyle}>Short / Int.</th>
@@ -1353,12 +1353,12 @@ export function FlagDelegationsAdminPage(handle: Handle<FlagDelegationsAdminPage
         ) : null}
 
         {/* ================================================================ */}
-        {/* TAB 5: IMO CONVENTION RATIFICATIONS (BACKGROUND GUARDRAIL)       */}
+        {/* TAB 5: CONVENTION RATIFICATIONS (BACKGROUND GUARDRAIL)           */}
         {/* ================================================================ */}
         {activeTab === 'conventions' ? (
           <section mix={panelCardStyle}>
             <div mix={sectionHeaderRowStyle}>
-              <h2 mix={sectionTitleStyle}>IMO Convention Ratifications (Background Guardrail)</h2>
+              <h2 mix={sectionTitleStyle}>Convention Ratifications (Background Guardrail)</h2>
               <form method="get" action={routes.admin.flagDelegations.index.href()} mix={inlineFormStyle}>
                 <input type="hidden" name="tab" value="conventions" />
                 <select name="flag" mix={inputStyle}>
@@ -1375,8 +1375,8 @@ export function FlagDelegationsAdminPage(handle: Handle<FlagDelegationsAdminPage
               </form>
             </div>
             <p mix={subMetaStyle}>
-              Pre-seeded from IMO GISIS Status of Treaties. Used automatically to block Convention Certificates on
-              non-party flags and drive per-protocol HSSC harmonisation.
+              Pre-seeded from IMO GISIS Status of Treaties and ILO NORMLEX. Used automatically to block Convention
+              Certificates on non-party or denounced flags and drive per-protocol HSSC harmonisation.
             </p>
 
             <details>
