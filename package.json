@@ -67,7 +67,7 @@
   "devDependencies": {
     "@types/pg": "8.23.1",
     "pg": "8.23.1",
-    "playwright": "1.65.0"
+    "playwright": "1.66.1"
   },
   "overrides": {
     "esbuild": "0.27.2"
