@@ -137,7 +137,7 @@ export function ApplicabilityAndAdmissionPanels(handle: Handle<ApplicabilityAndA
                 <form method="post" action={routes.ships.applicabilitySubmit.href({ id: ship.id, assessmentId: latestApp.id })}>
                   <input type="hidden" name="_csrf" value={csrf} />
                   <input type="hidden" name="expected_version" value={String(latestApp.row_version)} />
-                  <button type="submit" mix={compactSecondaryButtonStyle}>Submit for HO Approval</button>
+                  <button type="submit" mix={compactSecondaryButtonStyle}>Submit for Approval</button>
                 </form>
               ) : null}
 
@@ -145,7 +145,7 @@ export function ApplicabilityAndAdmissionPanels(handle: Handle<ApplicabilityAndA
                 <form method="post" action={routes.ships.applicabilityApprove.href({ id: ship.id, assessmentId: latestApp.id })}>
                   <input type="hidden" name="_csrf" value={csrf} />
                   <input type="hidden" name="expected_version" value={String(latestApp.row_version)} />
-                  <button type="submit" mix={primaryLinkButtonStyle}>Approve Applicability (HO)</button>
+                  <button type="submit" mix={primaryLinkButtonStyle}>Approve Applicability</button>
                 </form>
               ) : null}
 
