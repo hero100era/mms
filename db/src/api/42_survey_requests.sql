@@ -150,6 +150,11 @@ begin
     )
   );
 
+  -- Request-driven TOCA / Change-of-Flag auto-scoping
+  if p_ship_id is not null and coalesce(p_survey_types, '{}'::text[]) && array['OCC-TOCA', 'OCC-COF']::text[] then
+    perform private.sync_request_class_admission(v_id, '{}'::jsonb);
+  end if;
+
   return v_id;
 end;
 $$;
@@ -1004,6 +1009,7 @@ declare
   v_audit jsonb;
   v_stations jsonb;
   v_jobs jsonb;
+  v_admission jsonb := null;
 begin
   select to_jsonb(r) into v_request
     from api.survey_requests r
@@ -1068,13 +1074,29 @@ begin
     from survey.job j
    where j.survey_request_id = p_request_id;
 
+  if private.active_role() <> 'ext_user' then
+    select jsonb_build_object(
+      'assessment', to_jsonb(a),
+      'requirements', coalesce((
+        select jsonb_agg(to_jsonb(r) order by r.owner_department_type, r.blocks_stage, r.created_at, r.id)
+          from api.class_admission_requirements r
+         where r.assessment_id = a.id
+      ), '[]'::jsonb)
+    ) into v_admission
+      from api.class_admission_assessments a
+     where a.survey_request_id = p_request_id
+     order by a.assessment_revision desc
+     limit 1;
+  end if;
+
   return jsonb_build_object(
     'request', v_request,
     'documents', v_docs,
     'versions', v_versions,
     'auditEvents', v_audit,
     'stations', v_stations,
-    'jobs', v_jobs
+    'jobs', v_jobs,
+    'classAdmission', v_admission
   );
 end;
 $$;
@@ -1303,6 +1325,15 @@ begin
       p_request_id, p_survey_audit_id, p_survey_catalog_id,
       p_finding_comment_id, p_ship_breakdown_survey_item_id, private.uid()
     ) returning id into v_id;
+  end if;
+
+  -- Request-driven TOCA / Change-of-Flag auto-scoping when OCC-TOCA / OCC-COF is added
+  if p_survey_catalog_id is not null and exists (
+    select 1 from core.survey_audit_catalog c
+     where c.id = p_survey_catalog_id
+       and c.code in ('OCC-TOCA', 'OCC-COF')
+  ) then
+    perform private.sync_request_class_admission(p_request_id, '{}'::jsonb);
   end if;
 
   return v_id;

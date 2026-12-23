@@ -662,7 +662,6 @@ insert into core.survey_audit_catalog (
   ('CL-COW', 'Crude Oil Washing (COW) System Survey', 'Tanker crude oil washing piping, machines, stripping, and manual compliance survey', 'survey', 'CL', null, interval '1 year', interval '3 months', interval '3 months', false, false, true),
   ('CL-DP', 'Dynamic Positioning (DP) Class Survey', 'Annual and 5-year FMEA proving trials for DP1/DP2/DP3 class notations', 'survey', 'CL', null, interval '1 year', interval '3 months', interval '3 months', false, false, true),
   ('CL-ICE', 'Ice Class Hull & Machinery Survey', 'Annual/special verification of Ice Class strengthening and low-temperature systems', 'survey', 'CL', null, interval '1 year', interval '3 months', interval '3 months', false, false, true),
-  ('CL-TOC', 'Transfer of Class (TOC) Survey', 'IACS PR1A admission to class survey for existing vessel transferring from another IACS society', 'survey', 'CL', null, null, null, null, false, false, false),
   ('CL-REC', 'Reclassification / Reactivation Survey', 'Class survey for re-entry into class or reactivation after extended lay-up', 'survey', 'CL', null, null, null, null, false, false, false),
   ('CL-LAY', 'Class Lay-up Initial & Annual Survey', 'Verification of preservation, moorings, and lay-up arrangements for laid-up vessels', 'survey', 'CL', null, interval '1 year', interval '1 month', interval '1 month', false, false, true),
 
@@ -703,6 +702,14 @@ on conflict (code) do update set
   is_statutory = excluded.is_statutory,
   is_mandatory = excluded.is_mandatory,
   is_periodical = excluded.is_periodical;
+
+-- Remove duplicate legacy CL-TOC catalog entry (canonical code is OCC-TOCA) when unreferenced
+delete from core.survey_audit_catalog c
+ where c.code = 'CL-TOC'
+   and not exists (select 1 from fleet.survey_audit sa where sa.survey_catalog_id = c.id)
+   and not exists (select 1 from survey.survey_request_item sri where sri.survey_catalog_id = c.id)
+   and not exists (select 1 from survey.survey_line sl where sl.survey_catalog_id = c.id)
+   and not exists (select 1 from core.checklist_template ct where ct.survey_catalog_id = c.id);
 
 insert into core.checklist_result (
   code, description, outcome, requires_remark, requires_finding, credits_breakdown_item, sort_order
@@ -1299,7 +1306,7 @@ insert into core.survey_audit_catalog (
   code, name, description, item_kind, is_statutory, is_mandatory, is_periodical
 ) values
   ('OCC-COF',   'Change of Flag Survey', 'Occasional survey for transfer of vessel to a receiving Flag Administration', 'survey', true, false, false),
-  ('OCC-TOCA',  'Transfer of Class Survey', 'Occasional survey for transfer of class from another IACS/RO society', 'survey', false, false, false),
+  ('OCC-TOCA',  'Transfer of Class (TOCA) Survey', 'IACS PR1A / PR1C / PR1D class admission or transfer of class survey', 'survey', false, false, false),
   ('OCC-DMG',   'Damage / Repair Survey', 'Occasional survey for hull, machinery, or equipment damage and repair verification', 'survey', false, false, false),
   ('OCC-LAYUP', 'Lay-up Survey', 'Occasional survey for vessel lay-up preservation and certification', 'survey', false, false, false),
   ('OCC-REACT', 'Reactivation Survey', 'Occasional survey for vessel reactivation from lay-up', 'survey', false, false, false)

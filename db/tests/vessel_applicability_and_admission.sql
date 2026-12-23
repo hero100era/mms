@@ -5,7 +5,7 @@
 begin;
 set search_path = extensions, public;
 
-select plan(45);
+select plan(53);
 
 -- Helper temp KV store for IDs across role switches
 create temp table _tf (k text primary key, v text) on commit drop;
@@ -30,6 +30,8 @@ declare
   v_coord_id uuid;
   v_mgr_id uuid;
   v_comp_id uuid;
+  v_pac_id uuid;
+  v_surv_sh_id uuid;
   v_surv_sg_id uuid;
   v_cust_a_id uuid;
   v_sha_unit uuid;
@@ -42,6 +44,8 @@ begin
   select id into v_coord_id from iam.app_user where email = 'coordinator.asia@test.mms.local';
   select id into v_mgr_id from iam.app_user where email = 'manager.shanghai@test.mms.local';
   select id into v_comp_id from iam.app_user where email = 'compliance.ho@test.mms.local';
+  select id into v_pac_id from iam.app_user where email = 'planapproval.central@test.mms.local';
+  select id into v_surv_sh_id from iam.app_user where email = 'surveyor.shanghai@test.mms.local';
   select id into v_surv_sg_id from iam.app_user where email = 'surveyor.singapore@test.mms.local';
   select id into v_cust_a_id from iam.app_user where email = 'customer.a@test.mms.local';
   select id into v_sha_unit from core.org_unit where code = 'SHA' limit 1;
@@ -99,6 +103,8 @@ begin
     ('coord_id', v_coord_id::text),
     ('mgr_id', v_mgr_id::text),
     ('comp_id', v_comp_id::text),
+    ('pac_id', v_pac_id::text),
+    ('surv_sh_id', v_surv_sh_id::text),
     ('surv_sg_id', v_surv_sg_id::text),
     ('cust_a_id', v_cust_a_id::text),
     ('sha_unit', v_sha_unit::text),
@@ -423,7 +429,10 @@ select throws_ok(
   '18. TOCA-08: issue_interim blocked while mandatory interim_certificate requirements remain open'
 );
 
--- Satisfy only interim_certificate requirements, leave final_entry blockers open
+-- Satisfy interim requirements via their respective owning departments (HO TOCA vs Local Office)
+reset role;
+select pg_temp._set_ctx(pg_temp._get('comp_id'), 'int_compliance');
+set local role int_compliance;
 do $$
 declare v_r record;
 begin
@@ -431,6 +440,24 @@ begin
     select id from survey.class_admission_requirement
      where assessment_id = pg_temp._get('adm_id')
        and blocks_stage = 'interim'
+       and owner_department_type = 'ho_toca'
+       and mandatory is true
+  loop
+    perform api.class_admission_update_requirement(v_r.id, 'satisfied', 'HO TOCA confirmed Form L and Flag 3-day notice');
+  end loop;
+end $$;
+
+reset role;
+select pg_temp._set_ctx(pg_temp._get('mgr_id'), 'int_manager');
+set local role int_manager;
+do $$
+declare v_r record;
+begin
+  for v_r in
+    select id from survey.class_admission_requirement
+     where assessment_id = pg_temp._get('adm_id')
+       and blocks_stage = 'interim'
+       and owner_department_type = 'local_office'
        and mandatory is true
   loop
     perform api.class_admission_update_requirement(v_r.id, 'satisfied', 'Surveyor verified during entry survey');
@@ -461,7 +488,10 @@ select throws_ok(
   '21. TOCA-11: final_entry blocked while final_entry requirements / owner_only losing-society status remain open'
 );
 
--- Satisfy remaining final_entry requirements and execute final_entry
+-- Satisfy remaining full_term requirements via HO TOCA, Regional PAC, and Local Office
+reset role;
+select pg_temp._set_ctx(pg_temp._get('comp_id'), 'int_compliance');
+set local role int_compliance;
 do $$
 declare v_r record;
 begin
@@ -469,9 +499,44 @@ begin
     select id from survey.class_admission_requirement
      where assessment_id = pg_temp._get('adm_id')
        and status in ('open', 'in_progress')
+       and owner_department_type = 'ho_toca'
        and mandatory is true
   loop
-    perform api.class_admission_update_requirement(v_r.id, 'satisfied', 'Form L & losing society records verified');
+    perform api.class_admission_update_requirement(v_r.id, 'satisfied', 'HO TOCA verified Annex 3 records and Form L Part B');
+  end loop;
+end $$;
+
+reset role;
+select pg_temp._set_ctx(pg_temp._get('pac_id'), 'int_surveyor');
+set local role int_surveyor;
+do $$
+declare v_r record;
+begin
+  for v_r in
+    select id from survey.class_admission_requirement
+     where assessment_id = pg_temp._get('adm_id')
+       and status in ('open', 'in_progress')
+       and owner_department_type = 'plan_approval_centre'
+       and mandatory is true
+  loop
+    perform api.class_admission_update_requirement(v_r.id, 'satisfied', 'Regional Plan Approval Centre appraised Section C plans');
+  end loop;
+end $$;
+
+reset role;
+select pg_temp._set_ctx(pg_temp._get('mgr_id'), 'int_manager');
+set local role int_manager;
+do $$
+declare v_r record;
+begin
+  for v_r in
+    select id from survey.class_admission_requirement
+     where assessment_id = pg_temp._get('adm_id')
+       and status in ('open', 'in_progress')
+       and owner_department_type = 'local_office'
+       and mandatory is true
+  loop
+    perform api.class_admission_update_requirement(v_r.id, 'satisfied', 'Local Office verified statutory survey requirements');
   end loop;
 end $$;
 
@@ -662,29 +727,65 @@ end $$;
 reset role;
 select pg_temp._set_ctx(pg_temp._get('mgr_id'), 'int_manager');
 set local role int_manager;
+select api.class_admission_approve_scope(pg_temp._get('readm_id'), 2, 'HO approves RINA readmission scope');
 
+reset role;
+select pg_temp._set_ctx(pg_temp._get('comp_id'), 'int_compliance');
+set local role int_compliance;
+do $$
+declare v_r record;
+begin
+  for v_r in
+    select id from survey.class_admission_requirement
+     where assessment_id = pg_temp._get('readm_id')
+       and blocks_stage = 'interim'
+       and owner_department_type = 'ho_toca'
+       and mandatory is true
+  loop
+    perform api.class_admission_update_requirement(v_r.id, 'satisfied', 'HO TOCA confirmed readmission request and flag notice');
+  end loop;
+end $$;
+
+reset role;
+select pg_temp._set_ctx(pg_temp._get('mgr_id'), 'int_manager');
+set local role int_manager;
+do $$
+declare v_r record;
+begin
+  for v_r in
+    select id from survey.class_admission_requirement
+     where assessment_id = pg_temp._get('readm_id')
+       and blocks_stage = 'interim'
+       and owner_department_type = 'local_office'
+       and mandatory is true
+  loop
+    perform api.class_admission_update_requirement(v_r.id, 'satisfied', 'Local Office completed readmission survey');
+  end loop;
+end $$;
+select api.class_admission_decide(pg_temp._get('readm_id'), 'issue_interim', current_date, 'Interim RINA readmission granted', 3);
+
+reset role;
+select pg_temp._set_ctx(pg_temp._get('comp_id'), 'int_compliance');
+set local role int_compliance;
+do $$
+declare v_r record;
+begin
+  for v_r in
+    select id from survey.class_admission_requirement
+     where assessment_id = pg_temp._get('readm_id')
+       and blocks_stage = 'full_term'
+       and owner_department_type = 'ho_toca'
+       and mandatory is true
+  loop
+    perform api.class_admission_update_requirement(v_r.id, 'satisfied', 'HO verified readmission records');
+  end loop;
+end $$;
+
+reset role;
+select pg_temp._set_ctx(pg_temp._get('mgr_id'), 'int_manager');
+set local role int_manager;
 select lives_ok(
-  $$
-    do $d$
-    declare v_r record;
-    begin
-      perform api.class_admission_approve_scope(pg_temp._get('readm_id'), 2, 'HO approves RINA readmission scope');
-      for v_r in
-        select id from survey.class_admission_requirement
-         where assessment_id = pg_temp._get('readm_id') and blocks_stage = 'interim' and mandatory is true
-      loop
-        perform api.class_admission_update_requirement(v_r.id, 'satisfied', 'Verified for readmission interim');
-      end loop;
-      perform api.class_admission_decide(pg_temp._get('readm_id'), 'issue_interim', current_date, 'Interim RINA readmission granted', 3);
-      for v_r in
-        select id from survey.class_admission_requirement
-         where assessment_id = pg_temp._get('readm_id') and blocks_stage = 'full_term' and mandatory is true
-      loop
-        perform api.class_admission_update_requirement(v_r.id, 'satisfied', 'HO verified readmission records');
-      end loop;
-      perform api.class_admission_decide(pg_temp._get('readm_id'), 'final_entry', current_date, 'Full-term RINA readmission granted', 4);
-    end $d$;
-  $$,
+  $$ select api.class_admission_decide(pg_temp._get('readm_id'), 'final_entry', current_date, 'Full-term RINA readmission granted', 4) $$,
   '34. READM-03: Staged RINA readmission completes issue_interim -> final_entry without external Form L'
 );
 
@@ -895,6 +996,262 @@ select ok(
        and it->>'delegationRoute' = 'not_delegated'
   ),
   '45. REG-08: Active RO delegation instrument starting at now() does not apply on current_date - 1'
+);
+
+
+-- =============================================================================
+-- 10. Request-Driven Auto-Scoping, Department-Routed Sign-Offs & Job Report Gate
+-- =============================================================================
+reset role;
+do $$
+declare
+  v_ship_req uuid;
+  v_sha_id uuid;
+begin
+  select id into v_sha_id from core.org_unit where code = 'SHA';
+  insert into fleet.ship (
+    imo_number, name, flag_code, type_iacs, type_mms, gross_tonnage, length,
+    delivery_date, is_international_voyage, is_commercial, has_ballast_water_tanks,
+    classed_by, responsible_office_unit_id
+  ) values (
+    '9900055', 'MV REQUEST DRIVEN TOCA', 'PA', 'BC', 'BC', 34000, 188.0,
+    (current_date - interval '8 years')::date, true, true, true,
+    'LR', v_sha_id
+  ) returning id into v_ship_req;
+  insert into _tf values ('ship_req_toca', v_ship_req::text);
+end $$;
+
+-- 46. Creating a survey request with OCC-TOCA auto-creates scope_approved assessment + auto-seeds REQUIRED statutory certs + request items
+select pg_temp._set_ctx(pg_temp._get('coord_id'), 'int_coordinator');
+set local role int_coordinator;
+
+do $$
+declare
+  v_sr_auto uuid;
+  v_adm_auto uuid;
+begin
+  v_sr_auto := api.survey_request_create(
+    p_ship_id => pg_temp._get('ship_req_toca'),
+    p_org_id => pg_temp._get('org_id'),
+    p_office_unit_id => pg_temp._get('sha_unit'),
+    p_port_name => 'Shanghai',
+    p_port_code => 'CNSHA',
+    p_survey_types => array['OCC-TOCA'],
+    p_scope_description => 'Request-driven TOCA transfer from LR'
+  );
+  select id into v_adm_auto
+    from survey.class_admission_assessment
+   where survey_request_id = v_sr_auto;
+  insert into _tf values ('sr_auto', v_sr_auto::text), ('adm_auto', v_adm_auto::text);
+end $$;
+
+select ok(
+  pg_temp._get('adm_auto') is not null
+  and (select status = 'scope_approved' and entry_route = 'pr1a' and statutory_route = 'pr12'
+         from survey.class_admission_assessment where id = pg_temp._get('adm_auto'))
+  and exists (
+    select 1 from survey.survey_request_item sri
+    join core.survey_audit_catalog c on c.id = sri.survey_catalog_id
+     where sri.survey_request_id = pg_temp._get('sr_auto')
+       and c.code = 'OCC-TOCA'
+  )
+  and exists (
+    select 1 from survey.class_admission_requirement r
+     where r.assessment_id = pg_temp._get('adm_auto')
+       and r.kind = 'statutory_survey'
+       and r.cert_code is not null
+  ),
+  '46. REQ-TOCA-01: Selecting OCC-TOCA on survey_request_create auto-creates scope_approved PR1A assessment, seeds REQUIRED statutory certs, and inserts survey_request_item'
+);
+
+-- 47. Configuring proposed_flag_code switches statutory_route to pr28 and auto-inserts OCC-COF request item
+select api.survey_request_configure_admission(
+  pg_temp._get('sr_auto'),
+  '{"previous_society":"LR","proposed_flag_code":"SG","status_source":"losing_society"}'::jsonb,
+  'Owner also changing flag PA -> SG'
+);
+
+select ok(
+  (select statutory_route = 'pr28' and proposed_flag_code = 'SG'
+     from survey.class_admission_assessment where id = pg_temp._get('adm_auto'))
+  and exists (
+    select 1 from survey.survey_request_item sri
+    join core.survey_audit_catalog c on c.id = sri.survey_catalog_id
+     where sri.survey_request_id = pg_temp._get('sr_auto')
+       and c.code = 'OCC-COF'
+  ),
+  '47. REQ-TOCA-02: survey_request_configure_admission recalculates PR28 flag change and auto-inserts OCC-COF into survey_request_item'
+);
+
+select api.survey_request_submit(pg_temp._get('sr_auto'), 'Submit auto-scoped TOCA+COF request');
+
+-- 48 & 49. Department-routed enforcement: Local manager blocked from HO TOCA Form L and Plan Approval Centre review
+reset role;
+select pg_temp._set_ctx(pg_temp._get('mgr_id'), 'int_manager');
+set local role int_manager;
+
+select throws_ok(
+  $$
+    select api.class_admission_update_requirement(
+      (select id from survey.class_admission_requirement
+        where assessment_id = pg_temp._get('adm_auto')
+          and requirement_code = 'pr1a_owner_request_and_status'),
+      'satisfied',
+      'Local manager trying to confirm HO Form L'
+    )
+  $$,
+  '42501', null,
+  '48. DEPT-01: Local office manager denied confirming HO TOCA Form L requirement'
+);
+
+select throws_ok(
+  $$
+    select api.class_admission_update_requirement(
+      (select id from survey.class_admission_requirement
+        where assessment_id = pg_temp._get('adm_auto')
+          and requirement_code = 'pr1a_section_c_plans'),
+      'satisfied',
+      'Local manager trying to sign off Plan Approval Centre review'
+    )
+  $$,
+  '42501', null,
+  '49. DEPT-02: Local office manager denied signing off Regional Plan Approval Centre requirement'
+);
+
+-- 50. HO TOCA denied Plan Approval Centre review; Regional PAC succeeds
+reset role;
+select pg_temp._set_ctx(pg_temp._get('comp_id'), 'int_compliance');
+set local role int_compliance;
+
+select throws_ok(
+  $$
+    select api.class_admission_update_requirement(
+      (select id from survey.class_admission_requirement
+        where assessment_id = pg_temp._get('adm_auto')
+          and requirement_code = 'pr1a_section_c_plans'),
+      'satisfied',
+      'HO trying to sign off PAC plans'
+    )
+  $$,
+  '42501', null,
+  '50. DEPT-03: HO TOCA denied signing off Regional Plan Approval Centre requirement'
+);
+
+-- 51. Accept TOCA request -> job spawned -> TOCA job report completeness check BLOCKED until HO confirms Form L & Flag notice
+reset role;
+select pg_temp._set_ctx(pg_temp._get('mgr_id'), 'int_manager');
+set local role int_manager;
+select api.survey_request_accept(pg_temp._get('sr_auto'), 'Accept TOCA+COF request for local attendance');
+
+reset role;
+do $$
+declare
+  v_job_id uuid;
+  v_rep_id uuid;
+begin
+  select id into v_job_id from survey.job where survey_request_id = pg_temp._get('sr_auto') limit 1;
+  update survey.survey_line
+     set execution_status = 'completed',
+         completed_date = current_date
+   where job_id = v_job_id;
+  insert into survey.job_report (
+    job_id, revision_no, workflow_type_code, status, prepared_by, last_attendance_date, created_by
+  ) values (
+    v_job_id, 1, private.resolve_report_workflow_type(v_job_id), 'under_review', pg_temp._get('surv_sh_id'), current_date, pg_temp._get('surv_sh_id')
+  ) returning id into v_rep_id;
+  insert into _tf values ('toca_job_id', v_job_id::text), ('toca_rep_id', v_rep_id::text);
+end $$;
+
+select ok(
+  exists (
+    select 1
+      from jsonb_array_elements(private.report_completeness_issues(pg_temp._get('toca_rep_id'))) as iss
+     where iss->>'code' = 'toca_ho_initiation_incomplete'
+  ),
+  '51. GATE-01: private.report_completeness_issues blocks TOCA job report approval with toca_ho_initiation_incomplete until HO confirms Form L & Flag notice'
+);
+
+-- 52. HO TOCA confirms Form L + Flag notice -> blocker clears -> post_released_report auto-satisfies survey lines & auto-issues Interim CL
+select pg_temp._set_ctx(pg_temp._get('comp_id'), 'int_compliance');
+set local role int_compliance;
+do $$
+declare v_r record;
+begin
+  for v_r in
+    select id from survey.class_admission_requirement
+     where assessment_id = pg_temp._get('adm_auto')
+       and blocks_stage = 'interim'
+       and owner_department_type = 'ho_toca'
+  loop
+    perform api.class_admission_update_requirement(v_r.id, 'satisfied', 'HO TOCA confirmed Form L obtained and Flag 3-day notice elapsed');
+  end loop;
+end $$;
+
+reset role;
+select pg_temp._set_ctx(pg_temp._get('mgr_id'), 'int_manager');
+set local role int_manager;
+-- Verify blocker cleared and run post_released_report
+reset role;
+do $$
+begin
+  perform pg_temp._set_ctx(pg_temp._get('mgr_id'), 'int_manager');
+  perform private.post_released_report(pg_temp._get('toca_rep_id'));
+end $$;
+
+select ok(
+  not exists (
+    select 1
+      from jsonb_array_elements(private.report_completeness_issues(pg_temp._get('toca_rep_id'))) as iss
+     where iss->>'code' = 'toca_ho_initiation_incomplete'
+  )
+  and (select status = 'interim_issued' from survey.class_admission_assessment where id = pg_temp._get('adm_auto'))
+  and exists (
+    select 1 from fleet.certificate
+     where ship_id = pg_temp._get('ship_req_toca')
+       and issuing_society_code = 'RINA'
+       and cert_code = 'CL'
+       and validity_type = 'I'
+       and is_active is true
+  ),
+  '52. GATE-02: Once HO confirms Form L & Flag notice, blocker clears and releasing the TOCA job report auto-satisfies survey lines and auto-issues 5m RINA Interim CL'
+);
+
+-- 53. HO TOCA closes Annex 3 record review + Regional PAC closes Section C plans -> Local Office manager issues Full-Term CL
+select pg_temp._set_ctx(pg_temp._get('comp_id'), 'int_compliance');
+set local role int_compliance;
+select api.class_admission_update_requirement(
+  (select id from survey.class_admission_requirement
+    where assessment_id = pg_temp._get('adm_auto')
+      and requirement_code = 'pr1a_annex3_record_review'),
+  'satisfied',
+  'HO TOCA completed PR1A Annex 3 record review'
+);
+
+reset role;
+select pg_temp._set_ctx(pg_temp._get('pac_id'), 'int_surveyor');
+set local role int_surveyor;
+select api.class_admission_update_requirement(
+  (select id from survey.class_admission_requirement
+    where assessment_id = pg_temp._get('adm_auto')
+      and requirement_code = 'pr1a_section_c_plans'),
+  'satisfied',
+  'Regional Plan Approval Centre appraised Section C plans'
+);
+
+reset role;
+select pg_temp._set_ctx(pg_temp._get('mgr_id'), 'int_manager');
+set local role int_manager;
+select lives_ok(
+  $$
+    select api.class_admission_decide(
+      pg_temp._get('adm_auto'),
+      'final_entry',
+      current_date,
+      'Local office issuing Full-Term CL after HO TOCA and Regional PAC sign-offs',
+      (select row_version from survey.class_admission_assessment where id = pg_temp._get('adm_auto'))
+    )
+  $$,
+  '53. GATE-03: Local office manager issues Full-Term CL (final_entry) once HO TOCA Annex 3 and Regional PAC Section C plans are closed'
 );
 
 select * from finish();

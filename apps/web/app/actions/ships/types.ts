@@ -1,10 +1,5 @@
 import type {
   AdministrationTypeRow,
-  CertificateCategoryRow,
-  CertificateInternalCategoryRow,
-  CertificateStatusRow,
-  CertificateTypeRow,
-  CertificateValidityTypeRow,
   ClassNotationCatalogRow,
   ClassNotationParameterRow,
   ClassStatusRow,
@@ -14,6 +9,7 @@ import type {
   NotationSuspensionCandidateRow,
   OrgUnitRow,
   OrganizationRow,
+  ShipBreakdownSurveyItemRow,
   ShipCertificateRow,
   ShipClassNotationEventRow,
   ShipClassNotationRow,
@@ -28,8 +24,6 @@ import type {
   ShipRow,
   ShipStatusRow,
   ShipSurveyAuditRow,
-  SurveyAuditCatalogRow,
-  SurveyAuditStatusRow,
   SurveyRequestRow,
   VesselTypeRow,
 } from '@mms/pgrst-client'
@@ -90,25 +84,21 @@ export type ShipsListProps = {
   error?: string
 }
 
-export type ShipScheduleLookups = {
-  certificateTypes: CertificateTypeRow[]
-  classificationSocieties: ClassificationSocietyRow[]
-  certificateStatuses: CertificateStatusRow[]
-  certificateValidityTypes: CertificateValidityTypeRow[]
-  certificateCategories: CertificateCategoryRow[]
-  certificateInternalCategories: CertificateInternalCategoryRow[]
-  surveyAuditCatalog: SurveyAuditCatalogRow[]
-  surveyAuditStatuses: SurveyAuditStatusRow[]
-}
+export type ShipDetailView =
+  | 'status'
+  | 'notations'
+  | 'applicability'
+  | 'admission'
+  | 'retroactive'
+  | 'requests'
 
 export type ShipDetailProps = {
+  activeView: ShipDetailView
   role: string
   currentUserId: string
   csrf: string
   canSetResponsibleOffice: boolean
   canSetClassificationSociety: boolean
-  canAddCertificate: boolean
-  canAddSurveyAudit: boolean
   canRequestSurvey: boolean
   canRequestNotation: boolean
   canAssignNotation: boolean
@@ -127,6 +117,7 @@ export type ShipDetailProps = {
   certificates: ShipCertificateRow[]
   surveyAudits: ShipSurveyAuditRow[]
   findings: ShipFindingCommentRow[]
+  cmsItems: ShipBreakdownSurveyItemRow[]
   retroactiveRequirements?: ShipRetroactiveRequirementRow[]
   canManageRetroactiveRequirements?: boolean
   applicabilityAssessments?: ShipApplicabilityAssessmentRow[]
@@ -141,7 +132,6 @@ export type ShipDetailProps = {
   breakdownSummary: ShipBreakdownSummary | null
   espAdvisories: ShipEspAdvisory[]
   surveyRequests: SurveyRequestRow[]
-  lookups?: ShipScheduleLookups
   officeUnits?: OrgUnitRow[]
   classificationSocieties?: ClassificationSocietyRow[]
   message?: string
@@ -198,6 +188,14 @@ export type ShipRegisterFormValues = {
   contract_date?: string
   keel_laid_date?: string
   commissioning_date?: string
+  delivery_date?: string
+  propulsion_power_kw?: string
+  max_passengers?: string
+  certified_persons_count?: string
+  is_international_voyage?: string
+  is_commercial?: string
+  is_inland_waterway?: string
+  has_ballast_water_tanks?: string
   port_of_registry?: string
   date_of_registry?: string
   registry_number?: string

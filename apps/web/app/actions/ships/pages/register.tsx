@@ -109,6 +109,7 @@ const DATE_FIELDS: FieldConfig[] = [
   { id: 'ship-keel-laid-date', name: 'keel_laid_date', label: 'Keel Laid Date', type: 'date' },
   { id: 'ship-build-date', name: 'build_date', label: 'Build Date', type: 'date' },
   { id: 'ship-commissioning-date', name: 'commissioning_date', label: 'Commissioning Date', type: 'date' },
+  { id: 'ship-delivery-date', name: 'delivery_date', label: 'Delivery Date (PR1A / MARPOL Age)', type: 'date' },
 ]
 
 const TONNAGE_FIELDS: FieldConfig[] = [
@@ -435,6 +436,97 @@ export function ShipRegisterPage(handle: Handle<ShipRegisterProps>) {
                 </div>
                 <div mix={grid2Style}>
                   {DIMENSION_FIELDS.map((field) => renderOptionalField(field, values))}
+                </div>
+              </fieldset>
+
+              <fieldset mix={fieldsetStyle}>
+                <legend mix={sectionLegendStyle}>Statutory Particulars (Optional — IMO Applicability &amp; PR1A/PR1D)</legend>
+                <div mix={grid2Style}>
+                  <div>
+                    <label htmlFor="ship-propulsion-kw" mix={fieldLabelStyle}>
+                      Propulsion Power (kW)
+                    </label>
+                    <input
+                      id="ship-propulsion-kw"
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      name="propulsion_power_kw"
+                      placeholder="e.g. 9500"
+                      defaultValue={values?.propulsion_power_kw ?? ''}
+                      mix={inputFieldStyle}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="ship-max-passengers" mix={fieldLabelStyle}>
+                      Max Passengers
+                    </label>
+                    <input
+                      id="ship-max-passengers"
+                      type="number"
+                      step="1"
+                      min="0"
+                      name="max_passengers"
+                      placeholder="e.g. 0"
+                      defaultValue={values?.max_passengers ?? ''}
+                      mix={inputFieldStyle}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="ship-certified-persons" mix={fieldLabelStyle}>
+                      Certified Persons Onboard
+                    </label>
+                    <input
+                      id="ship-certified-persons"
+                      type="number"
+                      step="1"
+                      min="0"
+                      name="certified_persons_count"
+                      placeholder="e.g. 24"
+                      defaultValue={values?.certified_persons_count ?? ''}
+                      mix={inputFieldStyle}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="ship-intl-voyage" mix={fieldLabelStyle}>
+                      International Voyage
+                    </label>
+                    <select id="ship-intl-voyage" name="is_international_voyage" defaultValue={values?.is_international_voyage ?? ''} mix={inputFieldStyle}>
+                      <option value="">Unknown</option>
+                      <option value="true">Yes</option>
+                      <option value="false">No</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="ship-commercial" mix={fieldLabelStyle}>
+                      Commercial Service
+                    </label>
+                    <select id="ship-commercial" name="is_commercial" defaultValue={values?.is_commercial ?? ''} mix={inputFieldStyle}>
+                      <option value="">Unknown</option>
+                      <option value="true">Yes</option>
+                      <option value="false">No</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="ship-ballast-tanks" mix={fieldLabelStyle}>
+                      Ballast Water Tanks (BWM)
+                    </label>
+                    <select id="ship-ballast-tanks" name="has_ballast_water_tanks" defaultValue={values?.has_ballast_water_tanks ?? ''} mix={inputFieldStyle}>
+                      <option value="">Unknown</option>
+                      <option value="true">Yes</option>
+                      <option value="false">No</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="ship-inland-waterway" mix={fieldLabelStyle}>
+                      Inland Waterway Only
+                    </label>
+                    <select id="ship-inland-waterway" name="is_inland_waterway" defaultValue={values?.is_inland_waterway ?? ''} mix={inputFieldStyle}>
+                      <option value="">Unknown</option>
+                      <option value="true">Yes</option>
+                      <option value="false">No</option>
+                    </select>
+                  </div>
                 </div>
               </fieldset>
 

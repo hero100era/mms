@@ -1542,6 +1542,33 @@ begin
     ));
   end if;
 
+  -- 8. TOCA / Class Admission HO & Plan Approval prerequisite blocker (PR1A / PR1D / PR1C)
+  select count(*)::int into v_cnt
+    from survey.class_admission_assessment a
+    join survey.class_admission_requirement r on r.assessment_id = a.id
+   where (
+       a.survey_request_id = v_job.survey_request_id
+       or exists (
+         select 1
+           from survey.class_admission_requirement r_sl
+           join survey.survey_line sl on sl.id = r_sl.linked_survey_line_id
+          where r_sl.assessment_id = a.id
+            and sl.job_id = v_job.id
+       )
+     )
+     and a.status in ('draft', 'submitted', 'scope_approved')
+     and r.blocks_stage = 'interim'
+     and r.mandatory is true
+     and r.owner_department_type in ('ho_toca', 'plan_approval_centre')
+     and r.status not in ('satisfied', 'waived');
+  if v_cnt > 0 then
+    v_issues := v_issues || jsonb_build_array(jsonb_build_object(
+      'code', 'toca_ho_initiation_incomplete',
+      'count', v_cnt,
+      'message', format('%s mandatory HO TOCA / Plan Approval prerequisite(s) (e.g. Form L confirmation, Flag 3-day notice, or Plan Appraisal) must be confirmed before approving this TOCA job report.', v_cnt)
+    ));
+  end if;
+
   -- 7k. Endorsing an existing certificate (EN) requires the matching periodical survey line to credit the schedule (SOLAS I/14)
   select count(distinct cl.id)::int into v_cnt
     from survey.certificate_line cl
@@ -2710,6 +2737,98 @@ begin
 
   -- 4. Breakdown credits (R3: moved from approve to release, idempotent per job)
   v_credited_breakdown := private.credit_ship_breakdown_items_for_job(v_job.id, p_job_report_id);
+
+  -- 4b. Auto-satisfy completed TOCA / Change-of-Flag survey requirements and auto-issue Interim CL when all interim gates are clear
+  update survey.class_admission_requirement r
+     set status = 'satisfied',
+         resolved_by = private.uid(),
+         resolved_at = now(),
+         resolution_remarks = coalesce(r.resolution_remarks, format('Completed via released job report rev %s', v_report.revision_no)),
+         updated_by = private.uid()
+    from survey.survey_line sl
+   where r.linked_survey_line_id = sl.id
+     and sl.job_id = v_job.id
+     and sl.execution_status = 'completed'
+     and r.status in ('open', 'in_progress');
+
+  declare
+    v_adm survey.class_admission_assessment;
+    v_ship_flag varchar(3);
+    v_open_interim integer;
+    v_eff_date date := coalesce(v_report.last_attendance_date, current_date);
+    v_dec_id uuid;
+  begin
+    for v_adm in
+      select a.*
+        from survey.class_admission_assessment a
+       where (
+           a.survey_request_id = v_job.survey_request_id
+           or exists (
+             select 1
+               from survey.class_admission_requirement r_sl
+               join survey.survey_line sl on sl.id = r_sl.linked_survey_line_id
+              where r_sl.assessment_id = a.id
+                and sl.job_id = v_job.id
+           )
+         )
+         and a.status = 'scope_approved'
+         and a.entry_route <> 'flag_change_only'
+       for update
+    loop
+      select count(*)::int into v_open_interim
+        from survey.class_admission_requirement r
+       where r.assessment_id = v_adm.id
+         and r.blocks_stage = 'interim'
+         and r.mandatory is true
+         and r.status not in ('satisfied', 'waived');
+
+      if v_open_interim = 0 then
+        insert into survey.class_admission_decision (
+          assessment_id, decision, effective_date, decision_basis, approved_by, created_by
+        ) values (
+          v_adm.id, 'issue_interim', v_eff_date,
+          format('Auto-issued Interim Certificate of Classification on release of TOCA job report rev %s', v_report.revision_no),
+          private.uid(), private.uid()
+        ) returning id into v_dec_id;
+
+        update survey.class_admission_assessment
+           set status = 'interim_issued',
+               interim_issued_at = now(),
+               updated_by = private.uid()
+         where id = v_adm.id;
+
+        select flag_code into v_ship_flag from fleet.ship where id = v_adm.ship_id;
+
+        if not exists (
+          select 1 from fleet.certificate c
+           where c.ship_id = v_adm.ship_id
+             and c.cert_code = 'CL'
+             and c.validity_type = 'I'
+             and c.is_active is true
+        ) then
+          insert into fleet.certificate (
+            ship_id, status, issuing_society_code, cert_code, validity_type,
+            category, internal_category, description, issue_date, expiry_date,
+            flag_code_at_issuance, is_active, created_by
+          ) values (
+            v_adm.ship_id, 'V', 'RINA', 'CL', 'I',
+            'IC', 'CL',
+            left('Interim Certificate of Classification (' || upper(v_adm.entry_route) || ')', 120),
+            v_eff_date,
+            (v_eff_date + interval '5 months')::date,
+            coalesce(v_adm.proposed_flag_code, v_ship_flag),
+            true, private.uid()
+          );
+        end if;
+
+        perform private.emit_event(
+          'survey.class_admission.decided', 'success', 'ship', v_adm.ship_id,
+          v_unit_id, format('Auto-issued Interim CL via released job report rev %s', v_report.revision_no),
+          jsonb_build_object('assessment_id', v_adm.id, 'decision_id', v_dec_id, 'decision', 'issue_interim', 'job_report_id', p_job_report_id)
+        );
+      end if;
+    end loop;
+  end;
 
   -- 5. Supersede any previous released revision for this job
   select id into v_prev_report_id

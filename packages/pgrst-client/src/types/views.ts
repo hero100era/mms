@@ -2720,6 +2720,7 @@ export interface ShipApplicabilityDecisionRow {
 export interface ClassAdmissionAssessmentRow {
   id: string
   ship_id: string
+  survey_request_id: string | null
   assessment_revision: number
   entry_route: 'pr1a' | 'pr1a_delivery' | 'pr1d' | 'readmission' | 'flag_change_only' | 'ho_review'
   statutory_route: 'pr12' | 'pr28' | 'none'
@@ -2756,6 +2757,7 @@ export interface ClassAdmissionRequirementRow {
   clause_reference: string
   kind: string
   blocks_stage: 'interim' | 'full_term' | 'statutory_certificate' | 'none'
+  owner_department_type: 'ho_toca' | 'plan_approval_centre' | 'local_office'
   responsible_society: 'gaining' | 'losing' | 'flag' | 'owner'
   mandatory: boolean
   credit_periodical: boolean

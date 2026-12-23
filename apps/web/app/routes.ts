@@ -329,8 +329,6 @@ export const routes = route({
     detail: get('/ships/:id'),
     setResponsibleOffice: post('/ships/:id/responsible-office'),
     setClassificationSociety: post('/ships/:id/classification-society'),
-    addCertificate: post('/ships/:id/certificates'),
-    addSurveyAudit: post('/ships/:id/survey-audits'),
     syncRetroactiveRequirements: post('/ships/:id/retroactive-requirements/sync'),
     setRetroactiveRequirementStatus: post('/ships/:id/retroactive-requirements/status'),
     updateParticulars: post('/ships/:id/particulars'),

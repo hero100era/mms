@@ -131,6 +131,9 @@ export interface ApiRpcs {
       p_certified_persons_count?: number | null
       p_has_ballast_water_tanks?: boolean | null
       p_propulsion_power_kw?: number | null
+      p_port_of_registry?: string | null
+      p_call_sign?: string | null
+      p_mmsi_number?: string | null
     }
     result: number
   }
@@ -188,6 +191,10 @@ export interface ApiRpcs {
   class_admission_add_to_request: {
     args: { p_assessment_id: string; p_request_id: string; p_reason?: string }
     result: number
+  }
+  survey_request_configure_admission: {
+    args: { p_request_id: string; p_inputs?: Record<string, unknown>; p_reason?: string }
+    result: string
   }
   class_admission_decide: {
     args: {

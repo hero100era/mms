@@ -29,11 +29,9 @@ import { ShipsListPage } from './pages/list.tsx'
 import { ShipRegisterPage } from './pages/register.tsx'
 import { PARTY_ROLE_LABELS } from './presenters.ts'
 import { FLEET_MANAGER_ROLE_SET as FLEET_MANAGER_ROLES, SURVEY_REQUEST_ROLE_SET as SURVEY_REQUEST_ROLES } from '../roles.ts'
-import type { ShipPartyAffiliationInput, ShipRegisterFormValues } from './types.ts'
+import type { ShipDetailView, ShipPartyAffiliationInput, ShipRegisterFormValues } from './types.ts'
 import {
   createShip,
-  createShipCertificate,
-  createShipSurveyAudit,
   setShipClassificationSociety,
   setShipResponsibleOffice,
   type ShipClassificationSocietyField,
@@ -58,8 +56,6 @@ const SHIP_NOTICE_MESSAGES: Record<string, string> = {
   registered: 'Vessel registered in fleet database.',
   responsible_office_updated: 'Vessel responsible office updated.',
   classification_society_updated: 'Vessel classification society updated.',
-  certificate_added: 'Certificate added to vessel.',
-  survey_audit_added: 'Survey & audit schedule item added.',
   notation_requested: 'Class notation requested and awaiting independent assignment approval.',
   notation_assigned: 'Class notation assigned and active on vessel.',
   notation_suspended: 'Class notation suspended.',
@@ -219,7 +215,6 @@ async function handleScheduleMutationError(
   }
   let {
     permissions,
-    lookups,
     officeUnits,
     classificationSocieties,
     notationCatalog,
@@ -229,13 +224,12 @@ async function handleScheduleMutationError(
   return render(
     context,
     <ShipDetailPage
+      activeView="status"
       role={activeRole}
       currentUserId={userId}
       csrf={getCsrfToken(context as any)}
       canSetResponsibleOffice={permissions.canSetResponsibleOffice}
       canSetClassificationSociety={permissions.canSetClassificationSociety}
-      canAddCertificate={permissions.canAddCertificate}
-      canAddSurveyAudit={permissions.canAddSurveyAudit}
       canRequestSurvey={SURVEY_REQUEST_ROLES.has(activeRole)}
       canRequestNotation={permissions.canRequestNotation}
       canAssignNotation={permissions.canAssignNotation}
@@ -254,10 +248,10 @@ async function handleScheduleMutationError(
       certificates={detail.certificates}
       surveyAudits={detail.surveyAudits}
       findings={detail.findings}
+      cmsItems={[]}
       breakdownSummary={detail.breakdownSummary ?? null}
       espAdvisories={detail.espAdvisories ?? []}
       surveyRequests={detail.surveyRequests}
-      lookups={lookups}
       officeUnits={officeUnits}
       classificationSocieties={classificationSocieties}
       error={errMsg}
@@ -439,6 +433,14 @@ export default createController(routes.ships, {
           contract_date: rawText('contract_date'),
           keel_laid_date: rawText('keel_laid_date'),
           commissioning_date: rawText('commissioning_date'),
+          delivery_date: rawText('delivery_date'),
+          propulsion_power_kw: rawText('propulsion_power_kw'),
+          max_passengers: rawText('max_passengers'),
+          certified_persons_count: rawText('certified_persons_count'),
+          is_international_voyage: rawText('is_international_voyage'),
+          is_commercial: rawText('is_commercial'),
+          is_inland_waterway: rawText('is_inland_waterway'),
+          has_ballast_water_tanks: rawText('has_ballast_water_tanks'),
           port_of_registry: rawText('port_of_registry'),
           date_of_registry: rawText('date_of_registry'),
           registry_number: rawText('registry_number'),
@@ -501,6 +503,21 @@ export default createController(routes.ships, {
         let responsibleOfficeUnitId = optionalUuid(formData, 'responsible_office_unit_id')
         let parties = validatePartyAffiliations(rawParties)
 
+        let optTriBool = (field: string): boolean | null => {
+          let raw = rawText(field)
+          if (raw === 'true') return true
+          if (raw === 'false') return false
+          return null
+        }
+        let deliveryDate = validateOptionalIsoDate(values.delivery_date || null, 'delivery_date')
+        let propulsionPowerKw = optDecimal('propulsion_power_kw', 'Propulsion power (kW)')
+        let maxPassengers = optInt('max_passengers', 'Max passengers', { min: 0 })
+        let certifiedPersonsCount = optInt('certified_persons_count', 'Certified persons', { min: 0 })
+        let isInternationalVoyage = optTriBool('is_international_voyage')
+        let isCommercial = optTriBool('is_commercial')
+        let isInlandWaterway = optTriBool('is_inland_waterway')
+        let hasBallastWaterTanks = optTriBool('has_ballast_water_tanks')
+
         let shipId = await createShip(client, {
           imoNumber,
           name,
@@ -544,6 +561,31 @@ export default createController(routes.ships, {
           parties,
           responsibleOfficeUnitId,
         })
+
+        if (
+          deliveryDate !== null ||
+          propulsionPowerKw !== null ||
+          maxPassengers !== null ||
+          certifiedPersonsCount !== null ||
+          isInternationalVoyage !== null ||
+          isCommercial !== null ||
+          isInlandWaterway !== null ||
+          hasBallastWaterTanks !== null
+        ) {
+          await client.rpc('ship_update_particulars', {
+            p_ship_id: shipId,
+            p_expected_row_version: 1,
+            p_reason: 'Initial statutory particulars at vessel registration',
+            p_delivery_date: deliveryDate,
+            p_propulsion_power_kw: propulsionPowerKw,
+            p_max_passengers: maxPassengers,
+            p_certified_persons_count: certifiedPersonsCount,
+            p_is_international_voyage: isInternationalVoyage,
+            p_is_commercial: isCommercial,
+            p_is_inland_waterway: isInlandWaterway,
+            p_has_ballast_water_tanks: hasBallastWaterTanks,
+          })
+        }
 
         if (isJsonOrProblemRequest(context.request)) {
           return Response.json({ id: shipId }, { status: 201, headers: { 'Cache-Control': 'no-store' } })
@@ -599,7 +641,6 @@ export default createController(routes.ships, {
 
       let {
         permissions,
-        lookups,
         officeUnits,
         classificationSocieties,
         notationCatalog,
@@ -608,12 +649,21 @@ export default createController(routes.ships, {
       } = await loadShipDetailViewData(client, detail.ship, auth.activeRole)
       let canRequestSurvey = SURVEY_REQUEST_ROLES.has(auth.activeRole)
       let canManageRetroactiveRequirements = ['int_compliance', 'int_manager', 'int_surveyor', 'int_coordinator', 'int_sysadmin'].includes(auth.activeRole)
-      let retroactiveRequirements = await client
-        .select('ship_retroactive_requirements', {
-          ship_id: `eq.${id}`,
-          order: 'computed_due_date.asc.nullslast,requirement_code.asc',
-        })
-        .catch(() => [])
+      let [retroactiveRequirements, cmsItems] = await Promise.all([
+        client
+          .select('ship_retroactive_requirements', {
+            ship_id: `eq.${id}`,
+            order: 'computed_due_date.asc.nullslast,requirement_code.asc',
+          })
+          .catch(() => []),
+        client
+          .select('ship_breakdown_survey_items', {
+            ship_id: `eq.${id}`,
+            status: 'eq.active',
+            order: 'effective_due_date.asc.nullslast,node_code.asc',
+          })
+          .catch(() => []),
+      ])
       let canManageApplicability = ['int_surveyor', 'int_coordinator', 'int_manager'].includes(auth.activeRole)
       let canApproveApplicability = ['int_manager', 'int_compliance'].includes(auth.activeRole)
       let canManageAdmission = ['int_surveyor', 'int_coordinator', 'int_manager'].includes(auth.activeRole)
@@ -648,6 +698,15 @@ export default createController(routes.ships, {
           : Promise.resolve([]),
       ])
       let url = context.url ?? new URL(context.request.url)
+      let rawView = url.searchParams.get('view') ?? 'status'
+      let activeView: ShipDetailView =
+        rawView === 'notations' ||
+        rawView === 'applicability' ||
+        rawView === 'admission' ||
+        rawView === 'retroactive' ||
+        rawView === 'requests'
+          ? rawView
+          : 'status'
       let notice = url.searchParams.get('notice')
       let errorCode = url.searchParams.get('error')
       let message =
@@ -658,13 +717,12 @@ export default createController(routes.ships, {
       return render(
         context,
         <ShipDetailPage
+          activeView={activeView}
           role={auth.activeRole}
           currentUserId={auth.userId}
           csrf={getCsrfToken(context)}
           canSetResponsibleOffice={permissions.canSetResponsibleOffice}
           canSetClassificationSociety={permissions.canSetClassificationSociety}
-          canAddCertificate={permissions.canAddCertificate}
-          canAddSurveyAudit={permissions.canAddSurveyAudit}
           canRequestSurvey={canRequestSurvey}
           canRequestNotation={permissions.canRequestNotation}
           canAssignNotation={permissions.canAssignNotation}
@@ -683,6 +741,7 @@ export default createController(routes.ships, {
           certificates={detail.certificates}
           surveyAudits={detail.surveyAudits}
           findings={detail.findings}
+          cmsItems={cmsItems}
           retroactiveRequirements={retroactiveRequirements}
           canManageRetroactiveRequirements={canManageRetroactiveRequirements}
           applicabilityAssessments={applicabilityAssessments}
@@ -697,7 +756,6 @@ export default createController(routes.ships, {
           breakdownSummary={detail.breakdownSummary ?? null}
           espAdvisories={detail.espAdvisories ?? []}
           surveyRequests={detail.surveyRequests}
-          lookups={lookups}
           officeUnits={officeUnits}
           classificationSocieties={classificationSocieties}
           message={message}
@@ -775,127 +833,6 @@ export default createController(routes.ships, {
       }
     },
 
-    async addCertificate(context) {
-      let auth = requireAuth(context)
-      if (!FLEET_MANAGER_ROLES.has(auth.activeRole)) {
-        return forbiddenResponse(context, 'Only authorized operational staff can add vessel certificates')
-      }
-
-      let id = parseUuidOrNull(context.params.id)
-      if (!id) throw notFoundResponse(context)
-
-      let client = getPgrst(context)
-      try {
-        let formData = (await context.get(FormData)) as FormData
-        let certCode = requireText(formData, 'cert_code', { maxLength: 20 })
-        let issueDate = validateIsoDate(requireText(formData, 'issue_date', { maxLength: 20 }), 'issue_date')
-        let issuingSocietyCode = optionalText(formData, 'issuing_society_code', 20) ?? 'CCS'
-        let status = optionalText(formData, 'status', 10) ?? 'V'
-        let validityType = optionalText(formData, 'validity_type', 10) ?? 'F'
-        let category = optionalText(formData, 'category', 10) ?? 'IC'
-        let internalCategory = optionalText(formData, 'internal_category', 10) ?? 'ST'
-        let expiryDate = validateOptionalIsoDate(optionalText(formData, 'expiry_date', 20), 'expiry_date')
-        let extendedDate = validateOptionalIsoDate(optionalText(formData, 'extended_date', 20), 'extended_date')
-        let description = optionalText(formData, 'description', 500)
-        let remarks = optionalText(formData, 'remarks', 1000)
-
-        let certId = await createShipCertificate(client, {
-          shipId: id,
-          certCode,
-          issueDate,
-          issuingSocietyCode,
-          status,
-          validityType,
-          category,
-          internalCategory,
-          expiryDate,
-          extendedDate,
-          description,
-          remarks,
-        })
-
-        if (isJsonOrProblemRequest(context.request)) {
-          return Response.json({ id: certId }, { status: 201, headers: { 'Cache-Control': 'no-store' } })
-        }
-        return redirect(`${routes.ships.detail.href({ id })}?notice=certificate_added`)
-      } catch (err) {
-        return handleScheduleMutationError(
-          context,
-          client,
-          id,
-          auth.activeRole,
-          auth.userId,
-          err,
-          'Unable to add certificate to vessel.',
-        )
-      }
-    },
-
-    async addSurveyAudit(context) {
-      let auth = requireAuth(context)
-      if (!FLEET_MANAGER_ROLES.has(auth.activeRole)) {
-        return forbiddenResponse(
-          context,
-          'Only authorized operational staff can add survey & audit schedule items',
-        )
-      }
-
-      let id = parseUuidOrNull(context.params.id)
-      if (!id) throw notFoundResponse(context)
-
-      let client = getPgrst(context)
-      try {
-        let formData = (await context.get(FormData)) as FormData
-        let lastHeldDate = validateOptionalIsoDate(optionalText(formData, 'last_held_date', 20), 'last_held_date')
-        let placeHeld = requireText(formData, 'place_held', { maxLength: 200 })
-        let certificateId = optionalUuid(formData, 'certificate_id')
-        let rawCatalogId = optionalText(formData, 'survey_catalog_id', 20)
-        let surveyCatalogId: number | null = null
-        if (rawCatalogId) {
-          let parsed = Number(rawCatalogId)
-          if (!Number.isInteger(parsed) || parsed <= 0) {
-            throw new ValidationError({ survey_catalog_id: 'Invalid survey catalog item' })
-          }
-          surveyCatalogId = parsed
-        }
-        let description = optionalText(formData, 'description', 500)
-        if (!surveyCatalogId && !description) {
-          throw new ValidationError({
-            description: 'Select a catalog item or enter a schedule description',
-          })
-        }
-        let scheduleStatus = optionalText(formData, 'schedule_status', 10)
-        let annivRaw = optionalText(formData, 'anniversary_index', 4)
-        let anniversaryIndex = annivRaw ? Number.parseInt(annivRaw, 10) : null
-
-        let saId = await createShipSurveyAudit(client, {
-          shipId: id,
-          lastHeldDate,
-          placeHeld,
-          certificateId,
-          surveyCatalogId,
-          description,
-          scheduleStatus,
-          anniversaryIndex: Number.isFinite(anniversaryIndex) ? anniversaryIndex : null,
-        })
-
-        if (isJsonOrProblemRequest(context.request)) {
-          return Response.json({ id: saId }, { status: 201, headers: { 'Cache-Control': 'no-store' } })
-        }
-        return redirect(`${routes.ships.detail.href({ id })}?notice=survey_audit_added`)
-      } catch (err) {
-        return handleScheduleMutationError(
-          context,
-          client,
-          id,
-          auth.activeRole,
-          auth.userId,
-          err,
-          'Unable to add survey & audit schedule item.',
-        )
-      }
-    },
-
     async notationRequest(context) {
       let auth = requireAuth(context)
       if (!NOTATION_OPERATOR_ROLES.has(auth.activeRole)) {
@@ -930,7 +867,7 @@ export default createController(routes.ships, {
         if (isJsonOrProblemRequest(context.request)) {
           return Response.json({ id: createdId }, { status: 201, headers: { 'Cache-Control': 'no-store' } })
         }
-        return redirect(`${routes.ships.detail.href({ id })}?notice=notation_requested#ship-notations-heading`)
+        return redirect(`${routes.ships.detail.href({ id })}?view=notations&notice=notation_requested#ship-notations-heading`)
       } catch (err) {
         return handleScheduleMutationError(
           context,
@@ -976,7 +913,7 @@ export default createController(routes.ships, {
         if (isJsonOrProblemRequest(context.request)) {
           return Response.json({ ok: true }, { status: 200, headers: { 'Cache-Control': 'no-store' } })
         }
-        return redirect(`${routes.ships.detail.href({ id })}?notice=notation_assigned#ship-notations-heading`)
+        return redirect(`${routes.ships.detail.href({ id })}?view=notations&notice=notation_assigned#ship-notations-heading`)
       } catch (err) {
         return handleScheduleMutationError(
           context,
@@ -1022,7 +959,7 @@ export default createController(routes.ships, {
         if (isJsonOrProblemRequest(context.request)) {
           return Response.json({ ok: true }, { status: 200, headers: { 'Cache-Control': 'no-store' } })
         }
-        return redirect(`${routes.ships.detail.href({ id })}?notice=notation_suspended#ship-notations-heading`)
+        return redirect(`${routes.ships.detail.href({ id })}?view=notations&notice=notation_suspended#ship-notations-heading`)
       } catch (err) {
         return handleScheduleMutationError(
           context,
@@ -1070,7 +1007,7 @@ export default createController(routes.ships, {
         if (isJsonOrProblemRequest(context.request)) {
           return Response.json({ ok: true }, { status: 200, headers: { 'Cache-Control': 'no-store' } })
         }
-        return redirect(`${routes.ships.detail.href({ id })}?notice=notation_reinstated#ship-notations-heading`)
+        return redirect(`${routes.ships.detail.href({ id })}?view=notations&notice=notation_reinstated#ship-notations-heading`)
       } catch (err) {
         return handleScheduleMutationError(
           context,
@@ -1114,7 +1051,7 @@ export default createController(routes.ships, {
         if (isJsonOrProblemRequest(context.request)) {
           return Response.json({ ok: true }, { status: 200, headers: { 'Cache-Control': 'no-store' } })
         }
-        return redirect(`${routes.ships.detail.href({ id })}?notice=notation_withdrawn#ship-notations-heading`)
+        return redirect(`${routes.ships.detail.href({ id })}?view=notations&notice=notation_withdrawn#ship-notations-heading`)
       } catch (err) {
         return handleScheduleMutationError(
           context,
@@ -1156,7 +1093,7 @@ export default createController(routes.ships, {
         if (isJsonOrProblemRequest(context.request)) {
           return Response.json({ ok: true }, { status: 200, headers: { 'Cache-Control': 'no-store' } })
         }
-        return redirect(`${routes.ships.detail.href({ id })}?notice=notation_cancelled#ship-notations-heading`)
+        return redirect(`${routes.ships.detail.href({ id })}?view=notations&notice=notation_cancelled#ship-notations-heading`)
       } catch (err) {
         return handleScheduleMutationError(
           context,
@@ -1202,7 +1139,7 @@ export default createController(routes.ships, {
         if (isJsonOrProblemRequest(context.request)) {
           return Response.json({ ok: true }, { status: 200, headers: { 'Cache-Control': 'no-store' } })
         }
-        return redirect(`${routes.ships.detail.href({ id })}?notice=notation_amended#ship-notations-heading`)
+        return redirect(`${routes.ships.detail.href({ id })}?view=notations&notice=notation_amended#ship-notations-heading`)
       } catch (err) {
         return handleScheduleMutationError(
           context,
@@ -1250,7 +1187,7 @@ export default createController(routes.ships, {
         if (isJsonOrProblemRequest(context.request)) {
           return Response.json({ id: newId }, { status: 201, headers: { 'Cache-Control': 'no-store' } })
         }
-        return redirect(`${routes.ships.detail.href({ id })}?notice=notation_converted#ship-notations-heading`)
+        return redirect(`${routes.ships.detail.href({ id })}?view=notations&notice=notation_converted#ship-notations-heading`)
       } catch (err) {
         return handleScheduleMutationError(
           context,
@@ -1308,7 +1245,7 @@ export default createController(routes.ships, {
         if (isJsonOrProblemRequest(context.request)) {
           return Response.json(result, { status: 201, headers: { 'Cache-Control': 'no-store' } })
         }
-        return redirect(`${routes.ships.detail.href({ id })}?notice=notation_bulk_transferred#ship-notations-heading`)
+        return redirect(`${routes.ships.detail.href({ id })}?view=notations&notice=notation_bulk_transferred#ship-notations-heading`)
       } catch (err) {
         return handleScheduleMutationError(
           context,
@@ -1333,7 +1270,7 @@ export default createController(routes.ships, {
         if (isJsonOrProblemRequest(context.request)) {
           return Response.json(summary, { status: 200, headers: { 'Cache-Control': 'no-store' } })
         }
-        return redirect(`${routes.ships.detail.href({ id })}?notice=rr_synced#ship-retroactive-heading`)
+        return redirect(`${routes.ships.detail.href({ id })}?view=retroactive&notice=rr_synced#ship-retroactive-heading`)
       } catch (err) {
         return handleScheduleMutationError(
           context,
@@ -1371,7 +1308,7 @@ export default createController(routes.ships, {
         if (isJsonOrProblemRequest(context.request)) {
           return Response.json({ id: updatedId }, { status: 200, headers: { 'Cache-Control': 'no-store' } })
         }
-        return redirect(`${routes.ships.detail.href({ id })}?notice=rr_status_updated#ship-retroactive-heading`)
+        return redirect(`${routes.ships.detail.href({ id })}?view=retroactive&notice=rr_status_updated#ship-retroactive-heading`)
       } catch (err) {
         return handleScheduleMutationError(
           context,
@@ -1403,22 +1340,33 @@ export default createController(routes.ships, {
           let raw = String(fd.get(k) ?? '').trim()
           return raw === 'true' ? true : raw === 'false' ? false : null
         }
-        let deliveryDate = String(fd.get('delivery_date') ?? '').trim() || null
+        let optStr = (k: string) => {
+          let raw = String(fd.get(k) ?? '').trim()
+          return raw || null
+        }
         await client.rpc('ship_update_particulars', {
           p_ship_id: id,
           p_expected_row_version: expectedRowVersion,
           p_reason: reason,
-          p_delivery_date: deliveryDate,
+          p_flag_code: optStr('flag_code'),
+          p_delivery_date: optStr('delivery_date'),
           p_gross_tonnage: optNum('gross_tonnage'),
+          p_deadweight: optNum('deadweight'),
           p_length: optNum('length'),
+          p_type_iacs: optStr('type_iacs'),
+          p_type_mms: optStr('type_mms'),
           p_max_passengers: optNum('max_passengers'),
           p_certified_persons_count: optNum('certified_persons_count'),
           p_propulsion_power_kw: optNum('propulsion_power_kw'),
           p_is_international_voyage: optBool('is_international_voyage'),
           p_is_commercial: optBool('is_commercial'),
+          p_is_inland_waterway: optBool('is_inland_waterway'),
           p_has_ballast_water_tanks: optBool('has_ballast_water_tanks'),
+          p_port_of_registry: optStr('port_of_registry'),
+          p_call_sign: optStr('call_sign'),
+          p_mmsi_number: optStr('mmsi_number'),
         })
-        return redirect(`${routes.ships.detail.href({ id })}?notice=particulars_updated#ship-particulars-update-heading`)
+        return redirect(`${routes.ships.detail.href({ id })}?notice=particulars_updated#ship-particulars-heading`)
       } catch (err) {
         return handleScheduleMutationError(context, client, id, auth.activeRole, auth.userId, err, 'Unable to update vessel particulars.')
       }
@@ -1434,7 +1382,7 @@ export default createController(routes.ships, {
         let fd = (await context.get(FormData)) as FormData
         let ctxName = String(fd.get('context') ?? 'registration').trim() || 'registration'
         await client.rpc('ship_applicability_create', { p_ship_id: id, p_context: ctxName })
-        return redirect(`${routes.ships.detail.href({ id })}?notice=applicability_created#ship-applicability-heading`)
+        return redirect(`${routes.ships.detail.href({ id })}?view=applicability&notice=applicability_created#ship-applicability-heading`)
       } catch (err) {
         return handleScheduleMutationError(context, client, id, auth.activeRole, auth.userId, err, 'Unable to evaluate applicability.')
       }
@@ -1451,7 +1399,7 @@ export default createController(routes.ships, {
         let fd = (await context.get(FormData)) as FormData
         let expectedVersion = Number(requireText(fd, 'expected_version'))
         await client.rpc('ship_applicability_submit', { p_assessment_id: assessmentId, p_expected_version: expectedVersion })
-        return redirect(`${routes.ships.detail.href({ id })}?notice=applicability_submitted#ship-applicability-heading`)
+        return redirect(`${routes.ships.detail.href({ id })}?view=applicability&notice=applicability_submitted#ship-applicability-heading`)
       } catch (err) {
         return handleScheduleMutationError(context, client, id, auth.activeRole, auth.userId, err, 'Unable to submit applicability assessment.')
       }
@@ -1468,7 +1416,7 @@ export default createController(routes.ships, {
         let fd = (await context.get(FormData)) as FormData
         let expectedVersion = Number(requireText(fd, 'expected_version'))
         await client.rpc('ship_applicability_approve', { p_assessment_id: assessmentId, p_expected_version: expectedVersion })
-        return redirect(`${routes.ships.detail.href({ id })}?notice=applicability_approved#ship-applicability-heading`)
+        return redirect(`${routes.ships.detail.href({ id })}?view=applicability&notice=applicability_approved#ship-applicability-heading`)
       } catch (err) {
         return handleScheduleMutationError(context, client, id, auth.activeRole, auth.userId, err, 'Unable to approve applicability assessment.')
       }
@@ -1485,7 +1433,7 @@ export default createController(routes.ships, {
         let fd = (await context.get(FormData)) as FormData
         let idempotencyKey = requireText(fd, 'idempotency_key')
         await client.rpc('ship_applicability_activate', { p_assessment_id: assessmentId, p_idempotency_key: idempotencyKey })
-        return redirect(`${routes.ships.detail.href({ id })}?notice=applicability_activated#ship-applicability-heading`)
+        return redirect(`${routes.ships.detail.href({ id })}?view=applicability&notice=applicability_activated#ship-applicability-heading`)
       } catch (err) {
         return handleScheduleMutationError(context, client, id, auth.activeRole, auth.userId, err, 'Unable to activate applicability.')
       }
@@ -1516,7 +1464,7 @@ export default createController(routes.ships, {
         if (withdrawnDate) inputs.previous_class_withdrawn_date = withdrawnDate
         if (proposedFlag) inputs.proposed_flag_code = proposedFlag
         await client.rpc('class_admission_create', { p_ship_id: id, p_inputs: inputs })
-        return redirect(`${routes.ships.detail.href({ id })}?notice=admission_created#ship-admission-heading`)
+        return redirect(`${routes.ships.detail.href({ id })}?view=admission&notice=admission_created#ship-admission-heading`)
       } catch (err) {
         return handleScheduleMutationError(context, client, id, auth.activeRole, auth.userId, err, 'Unable to create class admission assessment.')
       }
@@ -1533,7 +1481,7 @@ export default createController(routes.ships, {
         let fd = (await context.get(FormData)) as FormData
         let expectedVersion = Number(requireText(fd, 'expected_version'))
         await client.rpc('class_admission_submit', { p_assessment_id: assessmentId, p_expected_version: expectedVersion })
-        return redirect(`${routes.ships.detail.href({ id })}?notice=admission_submitted#ship-admission-heading`)
+        return redirect(`${routes.ships.detail.href({ id })}?view=admission&notice=admission_submitted#ship-admission-heading`)
       } catch (err) {
         return handleScheduleMutationError(context, client, id, auth.activeRole, auth.userId, err, 'Unable to submit class admission scope.')
       }
@@ -1550,7 +1498,7 @@ export default createController(routes.ships, {
         let fd = (await context.get(FormData)) as FormData
         let expectedVersion = Number(requireText(fd, 'expected_version'))
         await client.rpc('class_admission_approve_scope', { p_assessment_id: assessmentId, p_expected_version: expectedVersion })
-        return redirect(`${routes.ships.detail.href({ id })}?notice=admission_approved#ship-admission-heading`)
+        return redirect(`${routes.ships.detail.href({ id })}?view=admission&notice=admission_approved#ship-admission-heading`)
       } catch (err) {
         return handleScheduleMutationError(context, client, id, auth.activeRole, auth.userId, err, 'Unable to approve class admission scope.')
       }
@@ -1572,7 +1520,7 @@ export default createController(routes.ships, {
           p_status: status,
           p_reason: reason,
         })
-        return redirect(`${routes.ships.detail.href({ id })}?notice=admission_req_updated#ship-admission-heading`)
+        return redirect(`${routes.ships.detail.href({ id })}?view=admission&notice=admission_req_updated#ship-admission-heading`)
       } catch (err) {
         return handleScheduleMutationError(context, client, id, auth.activeRole, auth.userId, err, 'Unable to update admission requirement.')
       }
@@ -1589,7 +1537,7 @@ export default createController(routes.ships, {
         let fd = (await context.get(FormData)) as FormData
         let requestId = requireUuid(fd, 'request_id')
         await client.rpc('class_admission_add_to_request', { p_assessment_id: assessmentId, p_request_id: requestId })
-        return redirect(`${routes.ships.detail.href({ id })}?notice=admission_pushed#ship-admission-heading`)
+        return redirect(`${routes.ships.detail.href({ id })}?view=admission&notice=admission_pushed#ship-admission-heading`)
       } catch (err) {
         return handleScheduleMutationError(context, client, id, auth.activeRole, auth.userId, err, 'Unable to push admission scope to survey request.')
       }
@@ -1615,7 +1563,7 @@ export default createController(routes.ships, {
           p_decision_basis: decisionBasis,
           p_expected_version: expectedVersion,
         })
-        return redirect(`${routes.ships.detail.href({ id })}?notice=admission_decided#ship-admission-heading`)
+        return redirect(`${routes.ships.detail.href({ id })}?view=admission&notice=admission_decided#ship-admission-heading`)
       } catch (err) {
         return handleScheduleMutationError(context, client, id, auth.activeRole, auth.userId, err, 'Unable to record class admission decision.')
       }

@@ -1,5 +1,7 @@
 import type {
   AuditEventRow,
+  ClassAdmissionAssessmentRow,
+  ClassAdmissionRequirementRow,
   DocumentVersionRow,
   JobAssignableStaffRow,
   JobType,
@@ -101,6 +103,11 @@ export type NewSurveyProps = {
   }
 }
 
+export interface LinkedClassAdmissionSummary {
+  assessment: ClassAdmissionAssessmentRow
+  requirements: ClassAdmissionRequirementRow[]
+}
+
 export type SurveyDetailProps = {
   csrf: string
   role: string
@@ -108,6 +115,7 @@ export type SurveyDetailProps = {
   versions?: DocumentVersionItem[]
   auditEvents?: AuditEventItem[]
   jobs?: LinkedJobSummary[]
+  classAdmission?: LinkedClassAdmissionSummary | null
   message?: string
   error?: string
 }

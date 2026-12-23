@@ -13,6 +13,7 @@ import type {
 import { routes } from '../../../routes.ts'
 import {
   actionGroupStyle,
+  badgeToneStyles,
   compactSecondaryButtonStyle,
   dataTableStyle,
   monoTextStyle,
@@ -46,10 +47,13 @@ const fieldLabelStyle = css({
 })
 
 const fieldInputStyle = css({
-  padding: '6px 8px',
-  border: '1px solid #cbd5e1',
-  borderRadius: '6px',
-  fontSize: '13px',
+  padding: '0.45rem 0.6rem',
+  border: '1px solid var(--line-strong, var(--line))',
+  borderRadius: '7px',
+  background: 'var(--panel)',
+  color: 'var(--ink)',
+  fontSize: '0.88rem',
+  fontFamily: 'inherit',
   minWidth: '130px',
 })
 
@@ -68,6 +72,7 @@ export interface ApplicabilityAndAdmissionPanelsProps {
   canApproveApplicability: boolean
   canManageAdmission: boolean
   canDecideAdmission: boolean
+  mode: 'applicability' | 'admission'
 }
 
 export function ApplicabilityAndAdmissionPanels(handle: Handle<ApplicabilityAndAdmissionPanelsProps>) {
@@ -88,6 +93,7 @@ export function ApplicabilityAndAdmissionPanels(handle: Handle<ApplicabilityAndA
       canApproveApplicability,
       canManageAdmission,
       canDecideAdmission,
+      mode,
     } = props
 
     let latestApp = applicabilityAssessments[0] ?? null
@@ -97,78 +103,12 @@ export function ApplicabilityAndAdmissionPanels(handle: Handle<ApplicabilityAndA
     )
     let undeterminedCount = applicabilityDecisions.filter((d) => d.decision === 'UNDETERMINED').length
 
+    let showApplicability = mode === 'applicability'
+    let showAdmission = mode === 'admission'
+
     return (
       <div>
-        {canManageApplicability ? (
-          <section aria-labelledby="ship-particulars-update-heading" mix={panelCardStyle}>
-            <div mix={sectionHeaderRowStyle}>
-              <h2 id="ship-particulars-update-heading" mix={sectionTitleStyle}>
-                Statutory Particulars &amp; Delivery Date
-              </h2>
-              <span mix={mutedNoteStyle}>Used for IMO Applicability &amp; PR1A/PR1D Age Bands</span>
-            </div>
-            <form method="post" action={routes.ships.updateParticulars.href({ id: ship.id })}>
-              <input type="hidden" name="_csrf" value={csrf} />
-              <input type="hidden" name="expected_row_version" value={String(ship.row_version ?? 1)} />
-              <div mix={formGridStyle}>
-                <label mix={fieldLabelStyle}>
-                  Delivery Date
-                  <input type="date" name="delivery_date" defaultValue={ship.delivery_date ?? ''} mix={fieldInputStyle} />
-                </label>
-                <label mix={fieldLabelStyle}>
-                  Gross Tonnage (GT)
-                  <input type="number" step="0.01" name="gross_tonnage" defaultValue={ship.gross_tonnage != null ? String(ship.gross_tonnage) : ''} mix={fieldInputStyle} />
-                </label>
-                <label mix={fieldLabelStyle}>
-                  Length (m)
-                  <input type="number" step="0.01" name="length" defaultValue={ship.length != null ? String(ship.length) : ''} mix={fieldInputStyle} />
-                </label>
-                <label mix={fieldLabelStyle}>
-                  Max Passengers
-                  <input type="number" name="max_passengers" defaultValue={ship.max_passengers != null ? String(ship.max_passengers) : ''} mix={fieldInputStyle} />
-                </label>
-                <label mix={fieldLabelStyle}>
-                  Certified Persons
-                  <input type="number" name="certified_persons_count" defaultValue={ship.certified_persons_count != null ? String(ship.certified_persons_count) : ''} mix={fieldInputStyle} />
-                </label>
-                <label mix={fieldLabelStyle}>
-                  Propulsion Power (kW)
-                  <input type="number" step="0.01" name="propulsion_power_kw" defaultValue={ship.propulsion_power_kw != null ? String(ship.propulsion_power_kw) : ''} mix={fieldInputStyle} />
-                </label>
-                <label mix={fieldLabelStyle}>
-                  International Voyage
-                  <select name="is_international_voyage" defaultValue={ship.is_international_voyage == null ? '' : String(ship.is_international_voyage)} mix={fieldInputStyle}>
-                    <option value="">Unknown</option>
-                    <option value="true">Yes</option>
-                    <option value="false">No</option>
-                  </select>
-                </label>
-                <label mix={fieldLabelStyle}>
-                  Commercial Service
-                  <select name="is_commercial" defaultValue={ship.is_commercial == null ? '' : String(ship.is_commercial)} mix={fieldInputStyle}>
-                    <option value="">Unknown</option>
-                    <option value="true">Yes</option>
-                    <option value="false">No</option>
-                  </select>
-                </label>
-                <label mix={fieldLabelStyle}>
-                  Ballast Water Tanks
-                  <select name="has_ballast_water_tanks" defaultValue={ship.has_ballast_water_tanks == null ? '' : String(ship.has_ballast_water_tanks)} mix={fieldInputStyle}>
-                    <option value="">Unknown</option>
-                    <option value="true">Yes</option>
-                    <option value="false">No</option>
-                  </select>
-                </label>
-                <label mix={fieldLabelStyle}>
-                  Audit Reason
-                  <input type="text" name="reason" required placeholder="e.g. Verified from Builder Certificate" mix={fieldInputStyle} />
-                </label>
-                <button type="submit" mix={compactSecondaryButtonStyle}>Save Particulars</button>
-              </div>
-            </form>
-          </section>
-        ) : null}
-
+        {showApplicability ? (
         <section aria-labelledby="ship-applicability-heading" mix={panelCardStyle}>
           <div mix={sectionHeaderRowStyle}>
             <h2 id="ship-applicability-heading" mix={sectionTitleStyle}>
@@ -258,19 +198,28 @@ export function ApplicabilityAndAdmissionPanels(handle: Handle<ApplicabilityAndA
             </div>
           ) : null}
         </section>
+        ) : null}
 
+        {showAdmission ? (
         <section aria-labelledby="ship-admission-heading" mix={panelCardStyle}>
           <div mix={sectionHeaderRowStyle}>
             <h2 id="ship-admission-heading" mix={sectionTitleStyle}>
               Class Admission, Transfer &amp; Readmission (IACS PR1A / PR1C / PR1D / PR12 / PR28)
             </h2>
-            {latestAdm ? (
-              <span mix={monoTextStyle}>
-                Rev {latestAdm.assessment_revision} · {latestAdm.entry_route.toUpperCase()} / {latestAdm.statutory_route.toUpperCase()} · {latestAdm.status}
-              </span>
-            ) : (
-              <span mix={mutedNoteStyle}>No class admission assessment recorded</span>
-            )}
+            <div mix={actionGroupStyle}>
+              {latestAdm ? (
+                <span mix={monoTextStyle}>
+                  Rev {latestAdm.assessment_revision} · {latestAdm.entry_route.toUpperCase()} / {latestAdm.statutory_route.toUpperCase()} · {latestAdm.status}
+                </span>
+              ) : (
+                <span mix={mutedNoteStyle}>No class admission assessment recorded</span>
+              )}
+              {latestAdm?.survey_request_id ? (
+                <a href={routes.requests.detail.href({ id: latestAdm.survey_request_id })} mix={compactSecondaryButtonStyle}>
+                  Linked Survey Request
+                </a>
+              ) : null}
+            </div>
           </div>
 
           {canManageAdmission ? (
@@ -388,6 +337,7 @@ export function ApplicabilityAndAdmissionPanels(handle: Handle<ApplicabilityAndA
                     <thead mix={tableHeadStyle}>
                       <tr mix={tableTrStyle}>
                         <th mix={tableThStyle}>Procedure</th>
+                        <th mix={tableThStyle}>Department</th>
                         <th mix={tableThStyle}>Blocks</th>
                         <th mix={tableThStyle}>Responsible</th>
                         <th mix={tableThStyle}>Requirement</th>
@@ -400,6 +350,15 @@ export function ApplicabilityAndAdmissionPanels(handle: Handle<ApplicabilityAndA
                         <tr key={req.id} mix={tableTrStyle}>
                           <td mix={tableTdBoldStyle}>
                             <span mix={monoTextStyle}>{req.procedure_code} {req.clause_reference}</span>
+                          </td>
+                          <td mix={tableTdStyle}>
+                            <span mix={badgeToneStyles.info}>
+                              {req.owner_department_type === 'ho_toca'
+                                ? 'HO TOCA'
+                                : req.owner_department_type === 'plan_approval_centre'
+                                  ? 'Plan Approval'
+                                  : 'Local Office'}
+                            </span>
                           </td>
                           <td mix={tableTdStyle}>{req.blocks_stage}</td>
                           <td mix={tableTdStyle}>{req.responsible_society}</td>
@@ -451,6 +410,7 @@ export function ApplicabilityAndAdmissionPanels(handle: Handle<ApplicabilityAndA
             </div>
           ) : null}
         </section>
+        ) : null}
       </div>
     )
   }

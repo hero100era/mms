@@ -12,13 +12,19 @@ export interface InlineSelectDialogEditorProps {
   csrf: string
   fieldName: string
   fieldLabel: string
+  inputType?: 'select' | 'text' | 'number' | 'date'
+  step?: string
+  min?: number
+  maxLength?: number
+  placeholder?: string
+  monoDisplay?: boolean
   currentValue?: string | null
   currentDisplayName?: string | null
   emptyOptionLabel?: string
   emptyLabel?: string
   dialogTitle: string
   defaultReason: string
-  options: InlineSelectOption[]
+  options?: InlineSelectOption[]
   hiddenFields?: Record<string, string>
 }
 
@@ -33,6 +39,10 @@ const inlineRowStyle = css({
 const mutedValueStyle = css({
   color: 'var(--muted)',
   fontStyle: 'italic',
+})
+
+const monoValueStyle = css({
+  fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
 })
 
 const editTriggerStyle = css({
@@ -173,13 +183,19 @@ export const InlineSelectDialogEditor = clientEntry(
         csrf,
         fieldName,
         fieldLabel,
+        inputType = 'select',
+        step,
+        min,
+        maxLength,
+        placeholder,
+        monoDisplay = false,
         currentValue,
         currentDisplayName,
         emptyOptionLabel = '-- None --',
         emptyLabel = '—',
         dialogTitle,
         defaultReason,
-        options,
+        options = [],
         hiddenFields,
       } = handle.props
 
@@ -189,7 +205,11 @@ export const InlineSelectDialogEditor = clientEntry(
         <div mix={inlineRowStyle}>
           <span>
             {currentDisplayName ? (
-              currentDisplayName
+              monoDisplay ? (
+                <span mix={monoValueStyle}>{currentDisplayName}</span>
+              ) : (
+                currentDisplayName
+              )
             ) : (
               <span mix={mutedValueStyle}>{emptyLabel}</span>
             )}
@@ -265,18 +285,46 @@ export const InlineSelectDialogEditor = clientEntry(
                   : null}
                 <label mix={fieldLabelStyle}>
                   {fieldLabel}
-                  <select name={fieldName} mix={fieldInputStyle}>
-                    <option value="">{emptyOptionLabel}</option>
-                    {options.map((opt) => (
-                      <option
-                        key={opt.value}
-                        value={opt.value}
-                        selected={currentValue === opt.value}
-                      >
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
+                  {inputType === 'select' ? (
+                    <select name={fieldName} mix={fieldInputStyle}>
+                      <option value="">{emptyOptionLabel}</option>
+                      {options.map((opt) => (
+                        <option
+                          key={opt.value}
+                          value={opt.value}
+                          selected={currentValue === opt.value}
+                        >
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  ) : inputType === 'date' ? (
+                    <input
+                      type="date"
+                      name={fieldName}
+                      defaultValue={currentValue ?? ''}
+                      mix={fieldInputStyle}
+                    />
+                  ) : inputType === 'number' ? (
+                    <input
+                      type="number"
+                      name={fieldName}
+                      defaultValue={currentValue ?? ''}
+                      step={step}
+                      min={min}
+                      placeholder={placeholder}
+                      mix={fieldInputStyle}
+                    />
+                  ) : (
+                    <input
+                      type="text"
+                      name={fieldName}
+                      defaultValue={currentValue ?? ''}
+                      maxLength={maxLength}
+                      placeholder={placeholder}
+                      mix={fieldInputStyle}
+                    />
+                  )}
                 </label>
                 <label mix={fieldLabelStyle}>
                   Reason

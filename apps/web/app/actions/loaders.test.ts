@@ -87,8 +87,6 @@ describe('ship schedule permission gating', () => {
     assert.deepEqual(perms, {
       canSetResponsibleOffice: false,
       canSetClassificationSociety: false,
-      canAddCertificate: false,
-      canAddSurveyAudit: false,
       canRequestNotation: false,
       canAssignNotation: false,
       canSuspendNotation: false,
@@ -126,8 +124,6 @@ describe('ship schedule permission gating', () => {
     assert.deepEqual(perms, {
       canSetResponsibleOffice: false,
       canSetClassificationSociety: false,
-      canAddCertificate: false,
-      canAddSurveyAudit: false,
       canRequestNotation: false,
       canAssignNotation: false,
       canSuspendNotation: false,
@@ -135,8 +131,6 @@ describe('ship schedule permission gating', () => {
       canWithdrawNotation: false,
     })
     assert.deepEqual(seenUnitIds, [
-      '00000000-0000-4000-8000-000000000999',
-      '00000000-0000-4000-8000-000000000999',
       '00000000-0000-4000-8000-000000000999',
       '00000000-0000-4000-8000-000000000999',
       '00000000-0000-4000-8000-000000000999',
@@ -175,8 +169,6 @@ describe('ship schedule permission gating', () => {
     assert.deepEqual(unitScoped, {
       canSetResponsibleOffice: false,
       canSetClassificationSociety: false,
-      canAddCertificate: false,
-      canAddSurveyAudit: false,
       canRequestNotation: false,
       canAssignNotation: false,
       canSuspendNotation: false,
@@ -192,8 +184,6 @@ describe('ship schedule permission gating', () => {
     assert.deepEqual(globalScoped, {
       canSetResponsibleOffice: true,
       canSetClassificationSociety: true,
-      canAddCertificate: true,
-      canAddSurveyAudit: true,
       canRequestNotation: true,
       canAssignNotation: true,
       canSuspendNotation: true,

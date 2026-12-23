@@ -138,7 +138,7 @@ function buildRequestSteps(status: string, jobsCount: number): WorkflowStep[] {
 
 export function SurveyDetailPage(handle: Handle<SurveyDetailProps>) {
   return () => {
-    let { csrf, role, request, versions = [], auditEvents, jobs = [], message, error } = handle.props
+    let { csrf, role, request, versions = [], auditEvents, jobs = [], classAdmission = null, message, error } = handle.props
     let canEdit =
       SURVEY_REQUEST_ROLE_SET.has(role) &&
       (request.status === 'draft' ||
@@ -343,6 +343,57 @@ export function SurveyDetailPage(handle: Handle<SurveyDetailProps>) {
         <RequestDetailsGrid request={request} />
 
         <RequestDocumentsPanel versions={versions} />
+
+        {classAdmission ? (
+          <section mix={[panelCardStyle]}>
+            <div mix={[sectionHeaderRowStyle]}>
+              <h3 mix={[sectionTitleStyle]}>
+                Class Admission &amp; Department Gates ({classAdmission.assessment.entry_route.toUpperCase()} / {classAdmission.assessment.statutory_route.toUpperCase()})
+              </h3>
+              <span mix={[badgeToneStyles.info]}>{classAdmission.assessment.status}</span>
+            </div>
+            <p mix={[submitDescriptionStyle]}>
+              Auto-scoped from {request.request_no}. HO TOCA (Form L / Flag 3-day notice) and Regional Plan Approval gates block TOCA job report approval until confirmed.
+              {request.ship_id ? (
+                <>
+                  {' '}
+                  <a href={`${routes.ships.detail.href({ id: request.ship_id })}?view=admission#ship-admission-heading`}>
+                    Manage full workflow on Vessel Profile &rarr;
+                  </a>
+                </>
+              ) : null}
+            </p>
+            <ul mix={[auditListStyle]}>
+              {classAdmission.requirements.map((reqItem) => {
+                let deptLabel =
+                  reqItem.owner_department_type === 'ho_toca'
+                    ? 'HO TOCA'
+                    : reqItem.owner_department_type === 'plan_approval_centre'
+                      ? 'Plan Approval Centre'
+                      : 'Local Office'
+                let statusTone =
+                  reqItem.status === 'satisfied' || reqItem.status === 'waived'
+                    ? badgeToneStyles.success
+                    : reqItem.blocks_stage === 'interim'
+                      ? badgeToneStyles.warn
+                      : badgeToneStyles.neutral
+                return (
+                  <li key={reqItem.id} mix={[auditItemStyle]}>
+                    <div mix={[auditHeaderStyle]}>
+                      <span>
+                        <strong mix={[monoTextStyle]}>{reqItem.procedure_code} {reqItem.clause_reference}</strong>{' '}
+                        <span mix={[badgeToneStyles.info]}>{deptLabel}</span>{' '}
+                        <span mix={[badgeToneStyles.neutral]}>blocks: {reqItem.blocks_stage}</span>
+                      </span>
+                      <span mix={[statusTone]}>{reqItem.status}</span>
+                    </div>
+                    <div mix={[auditReasonStyle]}>{reqItem.description}</div>
+                  </li>
+                )
+              })}
+            </ul>
+          </section>
+        ) : null}
 
         {jobs.length > 0 ? (
           <section mix={[panelCardStyle]}>

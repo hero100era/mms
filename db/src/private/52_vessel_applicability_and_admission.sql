@@ -127,6 +127,28 @@ begin
 end;
 $$;
 
+-- Department membership helper for routed TOCA / Plan Approval / Local Office sign-offs.
+create function private.user_in_department(p_dept_type text)
+returns boolean
+language sql
+stable
+set search_path = ''
+as $$
+  select exists (
+    select 1
+      from iam.staff_position sp
+      join core.org_unit ou on ou.id = sp.unit_id
+     where sp.user_id = private.uid()
+       and not isempty(sp.valid)
+       and sp.valid @> now()
+       and (
+         (p_dept_type = 'ho_toca' and ou.unit_type in ('head_office', 'ho_department'))
+         or (p_dept_type = 'plan_approval_centre' and ou.unit_type = 'plan_approval_centre')
+         or (p_dept_type = 'local_office' and ou.unit_type in ('station', 'regional_office'))
+       )
+  );
+$$;
+
 -- Deterministic PR1A Rev.11 / PR1D Rev.3 / PR12 Rev.5 / PR28 Rev.2 scope calculator.
 create function private.compute_class_admission_plan(
   p_ship_id uuid,
@@ -181,10 +203,19 @@ declare
   v_idx integer := 0;
   v_internal_overdue_audits integer := 0;
   v_internal_open_cocs integer := 0;
+  v_stat_certs jsonb := '[]'::jsonb;
+  v_ct_row record;
+  v_eval_row record;
+  v_existing_exp date;
 begin
   select * into p_ship from fleet.ship where id = p_ship_id;
   v_delivery_date := coalesce(nullif(p_inputs->>'delivery_date', '')::date, p_ship.delivery_date, p_ship.build_date);
-  v_prev_soc := nullif(upper(btrim(coalesce(p_inputs->>'previous_society', p_ship.previous_society, ''))), '');
+  v_prev_soc := nullif(upper(btrim(coalesce(
+    p_inputs->>'previous_society',
+    p_ship.previous_society,
+    case when p_ship.classed_by is not null and p_ship.classed_by <> 'RINA' then p_ship.classed_by end,
+    ''
+  ))), '');
   v_prev_flag := coalesce(nullif(upper(btrim(p_inputs->>'previous_flag_code')), ''), p_ship.flag_code);
   v_new_flag := coalesce(nullif(upper(btrim(p_inputs->>'proposed_flag_code')), ''), p_ship.flag_code);
   v_is_esp := coalesce((p_inputs->>'is_esp')::boolean, p_ship.type_iacs in ('BC', 'OT', 'CT'));
@@ -245,7 +276,7 @@ begin
       jsonb_build_object(
         'requirement_code', 'pr1a_owner_request_and_status',
         'procedure_code', 'PR1A', 'procedure_revision', 'Rev.11', 'clause_reference', 'A.1.2 / A.1.3',
-        'kind', 'document_review', 'blocks_stage', 'interim', 'responsible_society', 'owner',
+        'kind', 'document_review', 'blocks_stage', 'interim', 'owner_department_type', 'ho_toca', 'responsible_society', 'owner',
         'mandatory', true, 'credit_periodical', false,
         'description', 'Obtain Owner written transfer request with authorization and losing-society Form L survey status (notify losing society within 2 working days; owner-supplied status permitted after 3 working days for interim only with statement).',
         'evidence_required', 'Signed Owner TOC request + Form G + Form L (Parts A/A-1)'
@@ -253,7 +284,7 @@ begin
       jsonb_build_object(
         'requirement_code', 'pr1a_flag_notification',
         'procedure_code', 'PR1A', 'procedure_revision', 'Rev.11', 'clause_reference', 'A.1.4.3',
-        'kind', 'flag_notification', 'blocks_stage', 'interim', 'responsible_society', 'flag',
+        'kind', 'flag_notification', 'blocks_stage', 'interim', 'owner_department_type', 'ho_toca', 'responsible_society', 'flag',
         'mandatory', true, 'credit_periodical', false,
         'description', 'Notify Flag Administration and allow 3 working days for any additional instructions prior to issuing Interim Certificate of Class.',
         'evidence_required', 'Flag notification record and response/3-working-day elapsed confirmation'
@@ -266,7 +297,7 @@ begin
       v_reqs := v_reqs || jsonb_build_array(jsonb_build_object(
         'requirement_code', 'pr1a_overdue_clearance',
         'procedure_code', 'PR1A', 'procedure_revision', 'Rev.11', 'clause_reference', 'A.1.4.1',
-        'kind', 'overdue_clearance', 'blocks_stage', 'interim', 'responsible_society', v_resp_soc,
+        'kind', 'overdue_clearance', 'blocks_stage', 'interim', 'owner_department_type', case when v_resp_soc = 'losing' then 'ho_toca' else 'local_office' end, 'responsible_society', v_resp_soc,
         'mandatory', true, 'credit_periodical', false,
         'description', case
           when v_resp_soc = 'gaining' then format('Vessel age %s (< 15 yrs): Gaining Society must complete all overdue surveys and clear all overdue Conditions of Class prior to Interim Certificate of Class.', coalesce(v_age::text, 'unknown'))
@@ -305,7 +336,7 @@ begin
         'requirement_code', 'pr1a_hull_entry_survey',
         'procedure_code', 'PR1A', 'procedure_revision', 'Rev.11', 'clause_reference', v_hull_clause,
         'kind', 'class_survey', 'survey_catalog_id', v_toca_cat_id,
-        'blocks_stage', 'interim', 'responsible_society', 'gaining',
+        'blocks_stage', 'interim', 'owner_department_type', 'local_office', 'responsible_society', 'gaining',
         'mandatory', true, 'credit_periodical', v_credit_periodical,
         'description', v_hull_desc,
         'evidence_required', 'Completed OCC-TOCA checklist & hull survey report'
@@ -314,7 +345,7 @@ begin
         'requirement_code', 'pr1a_machinery_entry_survey',
         'procedure_code', 'PR1A', 'procedure_revision', 'Rev.11', 'clause_reference', 'B.2.1.2(i-ix)',
         'kind', 'class_survey', 'survey_catalog_id', v_toca_cat_id,
-        'blocks_stage', 'interim', 'responsible_society', 'gaining',
+        'blocks_stage', 'interim', 'owner_department_type', 'local_office', 'responsible_society', 'gaining',
         'mandatory', true, 'credit_periodical', v_credit_periodical,
         'description', 'Class Entry Machinery Survey (B.2.1.2 items i-ix: general examination, bilge/fire/steering, boilers, pressure vessels, electrical/insulation, automation/UMS).',
         'evidence_required', 'Completed machinery examination items in OCC-TOCA checklist'
@@ -322,7 +353,7 @@ begin
       jsonb_build_object(
         'requirement_code', 'pr1a_annex3_record_review',
         'procedure_code', 'PR1A', 'procedure_revision', 'Rev.11', 'clause_reference', 'A.1.8',
-        'kind', 'record_review', 'blocks_stage', 'full_term', 'responsible_society', 'gaining',
+        'kind', 'record_review', 'blocks_stage', 'full_term', 'owner_department_type', 'ho_toca', 'responsible_society', 'gaining',
         'mandatory', true, 'credit_periodical', false,
         'description', 'Documented review of losing-society classification records (PR1A Annex 3) by authorized HO person prior to final entry into class.',
         'evidence_required', 'Signed Annex 3 record review + Form L Part B'
@@ -330,7 +361,7 @@ begin
       jsonb_build_object(
         'requirement_code', 'pr1a_section_c_plans',
         'procedure_code', 'PR1A', 'procedure_revision', 'Rev.11', 'clause_reference', 'B.1.1 / Section C',
-        'kind', 'plan_appraisal', 'blocks_stage', 'full_term', 'responsible_society', 'owner',
+        'kind', 'plan_appraisal', 'blocks_stage', 'full_term', 'owner_department_type', 'plan_approval_centre', 'responsible_society', 'owner',
         'mandatory', true, 'credit_periodical', false,
         'description', 'Submission of PR1A Section C plans prior to Full-Term Certificate of Class (or recorded HO internal review if not practicable to obtain).',
         'evidence_required', 'Section C plan set or recorded B.1.1 internal review'
@@ -344,7 +375,7 @@ begin
       jsonb_build_object(
         'requirement_code', 'pr1d_owner_notice_and_request',
         'procedure_code', 'PR1D', 'procedure_revision', 'Rev.3', 'clause_reference', 'A.1.1 / A.1.2',
-        'kind', 'document_review', 'blocks_stage', 'interim', 'responsible_society', 'owner',
+        'kind', 'document_review', 'blocks_stage', 'interim', 'owner_department_type', 'ho_toca', 'responsible_society', 'owner',
         'mandatory', true, 'credit_periodical', false,
         'description', 'Written notice to Owner of PR1D surveys & plan appraisal prerequisites; signed Owner written request for classification.',
         'evidence_required', 'Written notice + signed Owner request'
@@ -352,7 +383,7 @@ begin
       jsonb_build_object(
         'requirement_code', 'pr1d_flag_notification',
         'procedure_code', 'PR1D', 'procedure_revision', 'Rev.3', 'clause_reference', 'A.1.3',
-        'kind', 'flag_notification', 'blocks_stage', 'interim', 'responsible_society', 'flag',
+        'kind', 'flag_notification', 'blocks_stage', 'interim', 'owner_department_type', 'ho_toca', 'responsible_society', 'flag',
         'mandatory', true, 'credit_periodical', false,
         'description', 'Provide Flag Administration 3 working days to supply any further instructions prior to Interim Certificate of Class.',
         'evidence_required', 'Flag notification log'
@@ -360,7 +391,7 @@ begin
       jsonb_build_object(
         'requirement_code', 'pr1d_plan_appraisal',
         'procedure_code', 'PR1D', 'procedure_revision', 'Rev.3', 'clause_reference', 'B.1.1 / B.1.3-B.1.4',
-        'kind', 'plan_appraisal', 'blocks_stage', 'interim', 'responsible_society', 'gaining',
+        'kind', 'plan_appraisal', 'blocks_stage', 'interim', 'owner_department_type', 'plan_approval_centre', 'responsible_society', 'gaining',
         'mandatory', true, 'credit_periodical', false,
         'description', 'Complete plan appraisal verifying compliance with RINA Rules (minor outstanding items permitted only via PR35 time-limited CoC; equivalent technical data mandatory before Full Term).',
         'evidence_required', 'Plan Appraisal Approval Report'
@@ -369,7 +400,7 @@ begin
         'requirement_code', 'pr1d_special_hull_machinery_utm',
         'procedure_code', 'PR1D', 'procedure_revision', 'Rev.3', 'clause_reference', case when v_prior_qscs_5y and not v_altered then 'B.2.3 (Special Consideration)' else 'B.2.1.1' end,
         'kind', 'class_survey', 'survey_catalog_id', v_toca_cat_id,
-        'blocks_stage', 'interim', 'responsible_society', 'gaining',
+        'blocks_stage', 'interim', 'owner_department_type', 'local_office', 'responsible_society', 'gaining',
         'mandatory', true, 'credit_periodical', false,
         'description', case
           when v_prior_qscs_5y and not v_altered then 'PR1D B.2.3 Special Consideration (prior QSCS class within 5 years, unaltered): Reduced scope permitted by HO, never less than PR1A B.2.1 requirements.'
@@ -399,7 +430,7 @@ begin
       jsonb_build_object(
         'requirement_code', 'readmission_owner_request',
         'procedure_code', 'PR1C', 'procedure_revision', 'RINA Pt.A Ch.2 Sec.3', 'clause_reference', 'Pt.A Ch.2 Sec.3 [1.1]',
-        'kind', 'document_review', 'blocks_stage', 'interim', 'responsible_society', 'owner',
+        'kind', 'document_review', 'blocks_stage', 'interim', 'owner_department_type', 'ho_toca', 'responsible_society', 'owner',
         'mandatory', true, 'credit_periodical', false,
         'description', 'Written Owner request for RINA Class Readmission with declaration of any alterations, casualties, or repairs carried out since class withdrawal.',
         'evidence_required', 'Signed Owner Readmission Request & Alteration Declaration'
@@ -407,7 +438,7 @@ begin
       jsonb_build_object(
         'requirement_code', 'readmission_flag_notification',
         'procedure_code', 'PR1C', 'procedure_revision', 'RINA Pt.A Ch.2 Sec.3', 'clause_reference', 'PR1C / Flag Instructions',
-        'kind', 'flag_notification', 'blocks_stage', 'interim', 'responsible_society', 'flag',
+        'kind', 'flag_notification', 'blocks_stage', 'interim', 'owner_department_type', 'ho_toca', 'responsible_society', 'flag',
         'mandatory', true, 'credit_periodical', false,
         'description', 'Notify Flag Administration of RINA Class Readmission and confirm statutory certificate reinstatement instructions.',
         'evidence_required', 'Flag Administration notification / instruction record'
@@ -415,7 +446,7 @@ begin
       jsonb_build_object(
         'requirement_code', 'readmission_internal_history_clearance',
         'procedure_code', 'PR1C', 'procedure_revision', 'RINA Pt.A Ch.2 Sec.3', 'clause_reference', 'Pt.A Ch.2 Sec.3 [1.2]',
-        'kind', 'overdue_clearance', 'blocks_stage', 'interim', 'responsible_society', 'gaining',
+        'kind', 'overdue_clearance', 'blocks_stage', 'interim', 'owner_department_type', 'local_office', 'responsible_society', 'gaining',
         'mandatory', true, 'credit_periodical', false,
         'description', format(
           'Clear all overdue RINA surveys (%s overdue in MMS) and open Conditions of Class / recommendations (%s open in MMS) that triggered withdrawal plus any surveys fallen due during withdrawal.',
@@ -432,7 +463,7 @@ begin
           else 'Pt.A Ch.2 Sec.3 [1.3.2] (> 6m / Altered)'
         end,
         'kind', 'class_survey', 'survey_catalog_id', v_toca_cat_id,
-        'blocks_stage', 'interim', 'responsible_society', 'gaining',
+        'blocks_stage', 'interim', 'owner_department_type', 'local_office', 'responsible_society', 'gaining',
         'mandatory', true, 'credit_periodical', false,
         'description', case
           when v_withdrawn_date is not null and (v_req_date - v_withdrawn_date) <= 183 and not v_altered
@@ -444,7 +475,7 @@ begin
       jsonb_build_object(
         'requirement_code', 'readmission_ho_final_record_verification',
         'procedure_code', 'PR1C', 'procedure_revision', 'RINA Pt.A Ch.2 Sec.3', 'clause_reference', 'Pt.A Ch.2 Sec.3 [1.4]',
-        'kind', 'record_review', 'blocks_stage', 'full_term', 'responsible_society', 'gaining',
+        'kind', 'record_review', 'blocks_stage', 'full_term', 'owner_department_type', 'ho_toca', 'responsible_society', 'gaining',
         'mandatory', true, 'credit_periodical', false,
         'description', 'HO technical verification of completed readmission survey reports, internal RINA survey status, and statutory certificate alignment prior to Full-Term Class Certificate and restoring class_status = V.',
         'evidence_required', 'Signed HO Readmission Verification Record'
@@ -456,7 +487,7 @@ begin
         jsonb_build_object(
           'requirement_code', 'readmission_alteration_plan_appraisal',
           'procedure_code', 'PR1C', 'procedure_revision', 'RINA Pt.A Ch.2 Sec.3', 'clause_reference', 'Pt.A Ch.2 Sec.3 [1.3.3]',
-          'kind', 'plan_appraisal', 'blocks_stage', 'interim', 'responsible_society', 'gaining',
+          'kind', 'plan_appraisal', 'blocks_stage', 'interim', 'owner_department_type', 'plan_approval_centre', 'responsible_society', 'gaining',
           'mandatory', true, 'credit_periodical', false,
           'description', 'Plan appraisal strictly for alterations, conversions, or structural/machinery modifications carried out since class withdrawal (existing unchanged RINA-approved plans are not re-appraised).',
           'evidence_required', 'Alteration Plan Appraisal Approval Report'
@@ -476,6 +507,7 @@ begin
         'clause_reference', 'A.1.5',
         'kind', 'condition_carryover',
         'blocks_stage', 'none',
+        'owner_department_type', 'local_office',
         'responsible_society', 'gaining',
         'mandatory', true,
         'credit_periodical', false,
@@ -487,10 +519,44 @@ begin
   end if;
 
   -- 3. Statutory Track Requirements (PR12 Rev.5 or PR28 Rev.2)
+  if v_stat_route in ('pr12', 'pr28') then
+    if p_inputs ? 'statutory_certificates' then
+      if jsonb_typeof(p_inputs->'statutory_certificates') = 'array' then
+        v_stat_certs := p_inputs->'statutory_certificates';
+      end if;
+    else
+      -- Auto-seed REQUIRED statutory certificates from vessel applicability rules (excluding CL & ISM/ISPS/MLC/DOC)
+      for v_ct_row in
+        select ct.code
+          from core.certificate_type ct
+         where (ct.flag_code is null or ct.flag_code = v_new_flag)
+           and ct.code not in ('CL', 'SMC', 'ISPS', 'MLC', 'DOC')
+         order by ct.code
+      loop
+        select * into v_eval_row
+          from private.eval_ship_cert_applicability(p_ship_id, v_ct_row.code, v_req_date);
+        if v_eval_row.decision = 'REQUIRED' then
+          select c.expiry_date into v_existing_exp
+            from fleet.certificate c
+           where c.ship_id = p_ship_id
+             and c.cert_code = v_ct_row.code
+             and c.is_active is true
+           order by c.expiry_date desc nulls last
+           limit 1;
+          v_stat_certs := v_stat_certs || jsonb_build_array(jsonb_build_object(
+            'cert_code', v_ct_row.code,
+            'state', 'permanent',
+            'expiry_date', v_existing_exp
+          ));
+        end if;
+      end loop;
+    end if;
+  end if;
+
   if v_stat_route = 'pr12' then
     v_manifest := v_manifest || jsonb_build_array(jsonb_build_object('procedure', 'PR12', 'revision', 'Rev.5'));
-    if jsonb_typeof(p_inputs->'statutory_certificates') = 'array' then
-      for v_cert in select * from jsonb_array_elements(p_inputs->'statutory_certificates') loop
+    if jsonb_array_length(v_stat_certs) > 0 then
+      for v_cert in select * from jsonb_array_elements(v_stat_certs) loop
         v_cert_code := upper(btrim(coalesce(v_cert->>'cert_code', '')));
         if v_cert_code = '' or v_cert_code in ('SMC', 'ISPS', 'MLC', 'DOC') then
           continue; -- PR12 2.2 excludes ISM/ISPS (PR18) and MLC (PR36)
@@ -527,7 +593,7 @@ begin
           'requirement_code', format('pr12_stat_%s', lower(v_cert_code)),
           'procedure_code', 'PR12', 'procedure_revision', 'Rev.5', 'clause_reference', v_stat_clause,
           'kind', 'statutory_survey', 'cert_code', v_cert_code, 'survey_catalog_id', v_toca_cat_id,
-          'blocks_stage', 'statutory_certificate', 'responsible_society', 'gaining',
+          'blocks_stage', 'statutory_certificate', 'owner_department_type', 'local_office', 'responsible_society', 'gaining',
           'mandatory', true, 'credit_periodical', false,
           'existing_cert_state', v_cert_state,
           'existing_cert_expiry', v_cert_expiry,
@@ -543,14 +609,14 @@ begin
       'requirement_code', 'pr28_markings_and_docs',
       'procedure_code', 'PR28', 'procedure_revision', 'Rev.2', 'clause_reference', '3.1',
       'kind', 'statutory_survey', 'survey_catalog_id', v_cof_cat_id,
-      'blocks_stage', 'statutory_certificate', 'responsible_society', 'gaining',
+      'blocks_stage', 'statutory_certificate', 'owner_department_type', 'local_office', 'responsible_society', 'gaining',
       'mandatory', true, 'credit_periodical', false,
       'description', 'Verify updated Flag, Port of Registry, Vessel Name, Call Sign/MMSI/EPIRB/AIS/LRIT on statutory documents and life-saving appliances.',
       'evidence_required', 'Completed OCC-COF checklist'
     ));
 
-    if jsonb_typeof(p_inputs->'statutory_certificates') = 'array' then
-      for v_cert in select * from jsonb_array_elements(p_inputs->'statutory_certificates') loop
+    if jsonb_array_length(v_stat_certs) > 0 then
+      for v_cert in select * from jsonb_array_elements(v_stat_certs) loop
         v_cert_code := upper(btrim(coalesce(v_cert->>'cert_code', '')));
         if v_cert_code = '' or v_cert_code in ('SMC', 'ISPS', 'MLC', 'DOC') then
           continue; -- PR28 2.2 excludes ISM/ISPS/MLC (PR9, PR24, PR36)
@@ -588,7 +654,7 @@ begin
           'requirement_code', format('pr28_flag_%s', lower(v_cert_code)),
           'procedure_code', 'PR28', 'procedure_revision', 'Rev.2', 'clause_reference', v_stat_clause,
           'kind', 'statutory_survey', 'cert_code', v_cert_code, 'survey_catalog_id', v_cof_cat_id,
-          'blocks_stage', 'statutory_certificate', 'responsible_society', 'gaining',
+          'blocks_stage', 'statutory_certificate', 'owner_department_type', 'local_office', 'responsible_society', 'gaining',
           'mandatory', true, 'credit_periodical', v_in_window,
           'existing_cert_expiry', v_cert_expiry,
           'description', v_stat_scope,
@@ -608,6 +674,255 @@ begin
   );
 end;
 $$;
+
+
+-- Request-driven auto-scoping: whenever a survey request includes OCC-TOCA or OCC-COF,
+-- create or refresh its 1:1 class_admission_assessment (in scope_approved status) and
+-- auto-insert derived class/statutory survey items into survey.survey_request_item.
+create function private.sync_request_class_admission(
+  p_request_id uuid,
+  p_inputs jsonb default '{}'::jsonb
+)
+returns uuid
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_req survey.survey_request;
+  v_ship fleet.ship;
+  v_has_toca boolean := false;
+  v_has_cof boolean := false;
+  v_existing survey.class_admission_assessment;
+  v_merged jsonb;
+  v_plan jsonb;
+  v_assess_id uuid;
+  v_rev integer;
+  v_prev_soc text;
+  v_prev_qscs boolean := null;
+  v_r jsonb;
+  v_codes text[] := '{}'::text[];
+  v_sri_id uuid;
+  v_cat_code text;
+begin
+  select * into v_req from survey.survey_request where id = p_request_id for update;
+  if not found or v_req.ship_id is null then
+    return null;
+  end if;
+
+  v_has_toca := ('OCC-TOCA' = any(coalesce(v_req.survey_types, '{}'::text[])))
+    or exists (
+      select 1
+        from survey.survey_request_item sri
+        join core.survey_audit_catalog c on c.id = sri.survey_catalog_id
+       where sri.survey_request_id = p_request_id
+         and c.code = 'OCC-TOCA'
+    );
+
+  v_has_cof := ('OCC-COF' = any(coalesce(v_req.survey_types, '{}'::text[])))
+    or exists (
+      select 1
+        from survey.survey_request_item sri
+        join core.survey_audit_catalog c on c.id = sri.survey_catalog_id
+       where sri.survey_request_id = p_request_id
+         and c.code = 'OCC-COF'
+    );
+
+  if not v_has_toca and not v_has_cof then
+    return null;
+  end if;
+
+  select * into v_ship from fleet.ship where id = v_req.ship_id;
+  if not found then
+    return null;
+  end if;
+
+  select * into v_existing
+    from survey.class_admission_assessment
+   where survey_request_id = p_request_id
+   for update;
+
+  if found and v_existing.status not in ('draft', 'submitted', 'scope_approved') then
+    return v_existing.id;
+  end if;
+
+  v_merged := coalesce(v_existing.input_snapshot, '{}'::jsonb) || coalesce(p_inputs, '{}'::jsonb);
+  if not (v_merged ? 'flag_change_only') then
+    v_merged := v_merged || jsonb_build_object('flag_change_only', (v_has_cof and not v_has_toca));
+  end if;
+
+  v_prev_soc := coalesce(
+    nullif(upper(btrim(coalesce(v_merged->>'previous_society', ''))), ''),
+    v_ship.previous_society,
+    case when v_ship.classed_by is not null and v_ship.classed_by <> 'RINA' then v_ship.classed_by end
+  );
+  if v_prev_soc is not null then
+    select cs.is_qscs_compliant into v_prev_qscs
+      from core.classification_society cs
+     where cs.code = v_prev_soc;
+  end if;
+
+  v_plan := private.compute_class_admission_plan(v_ship.id, v_merged);
+
+  if v_existing.id is null then
+    select coalesce(max(assessment_revision), 0) + 1
+      into v_rev
+      from survey.class_admission_assessment
+     where ship_id = v_ship.id;
+
+    insert into survey.class_admission_assessment (
+      ship_id, survey_request_id, assessment_revision, entry_route, statutory_route, status,
+      request_received_date, delivery_date, vessel_age_years,
+      previous_society, previous_society_qscs, previous_class_status, previous_class_withdrawn_date,
+      losing_society_compliant_report, previous_flag_code, proposed_flag_code,
+      altered_since_withdrawal, credit_as_periodical, direct_voyage_only,
+      status_source, input_snapshot, procedure_manifest, scope_digest, created_by
+    ) values (
+      v_ship.id, p_request_id, v_rev,
+      v_plan->>'entryRoute',
+      v_plan->>'statutoryRoute',
+      'scope_approved',
+      coalesce(nullif(v_merged->>'request_received_date', '')::date, current_date),
+      coalesce(nullif(v_merged->>'delivery_date', '')::date, v_ship.delivery_date, v_ship.build_date),
+      nullif(v_plan->>'vesselAgeYears', '')::numeric,
+      v_prev_soc,
+      coalesce(case when v_merged ? 'previous_society_qscs' then (v_merged->>'previous_society_qscs')::boolean else null end, v_prev_qscs),
+      nullif(v_merged->>'previous_class_status', ''),
+      nullif(v_merged->>'previous_class_withdrawn_date', '')::date,
+      case when v_merged ? 'losing_society_compliant_report' then (v_merged->>'losing_society_compliant_report')::boolean else null end,
+      coalesce(nullif(upper(btrim(v_merged->>'previous_flag_code')), ''), v_ship.flag_code),
+      coalesce(nullif(upper(btrim(v_merged->>'proposed_flag_code')), ''), v_ship.flag_code),
+      coalesce((v_merged->>'altered_since_withdrawal')::boolean, false),
+      coalesce((v_merged->>'credit_as_periodical')::boolean, false),
+      coalesce((v_merged->>'direct_voyage_only')::boolean, false),
+      nullif(v_merged->>'status_source', ''),
+      v_merged,
+      v_plan->'procedureManifest',
+      v_plan->>'scopeHash',
+      private.uid()
+    ) returning id into v_assess_id;
+  else
+    v_assess_id := v_existing.id;
+    update survey.class_admission_assessment
+       set entry_route = v_plan->>'entryRoute',
+           statutory_route = v_plan->>'statutoryRoute',
+           request_received_date = coalesce(nullif(v_merged->>'request_received_date', '')::date, request_received_date),
+           delivery_date = coalesce(nullif(v_merged->>'delivery_date', '')::date, v_ship.delivery_date, v_ship.build_date),
+           vessel_age_years = nullif(v_plan->>'vesselAgeYears', '')::numeric,
+           previous_society = v_prev_soc,
+           previous_society_qscs = coalesce(case when v_merged ? 'previous_society_qscs' then (v_merged->>'previous_society_qscs')::boolean else null end, v_prev_qscs),
+           previous_class_status = nullif(v_merged->>'previous_class_status', ''),
+           previous_class_withdrawn_date = nullif(v_merged->>'previous_class_withdrawn_date', '')::date,
+           losing_society_compliant_report = case when v_merged ? 'losing_society_compliant_report' then (v_merged->>'losing_society_compliant_report')::boolean else null end,
+           previous_flag_code = coalesce(nullif(upper(btrim(v_merged->>'previous_flag_code')), ''), v_ship.flag_code),
+           proposed_flag_code = coalesce(nullif(upper(btrim(v_merged->>'proposed_flag_code')), ''), v_ship.flag_code),
+           altered_since_withdrawal = coalesce((v_merged->>'altered_since_withdrawal')::boolean, false),
+           credit_as_periodical = coalesce((v_merged->>'credit_as_periodical')::boolean, false),
+           direct_voyage_only = coalesce((v_merged->>'direct_voyage_only')::boolean, false),
+           status_source = nullif(v_merged->>'status_source', ''),
+           input_snapshot = v_merged,
+           procedure_manifest = v_plan->'procedureManifest',
+           scope_digest = v_plan->>'scopeHash',
+           updated_by = private.uid()
+     where id = v_assess_id;
+  end if;
+
+  for v_r in select * from jsonb_array_elements(v_plan->'requirements') loop
+    v_codes := array_append(v_codes, v_r->>'requirement_code');
+    insert into survey.class_admission_requirement (
+      assessment_id, requirement_code, procedure_code, procedure_revision, clause_reference,
+      kind, survey_catalog_id, cert_code, description, mandatory, status,
+      blocks_stage, owner_department_type, responsible_society, credit_periodical,
+      existing_cert_state, existing_cert_expiry, due_date, evidence_required, created_by
+    ) values (
+      v_assess_id,
+      v_r->>'requirement_code',
+      v_r->>'procedure_code',
+      v_r->>'procedure_revision',
+      v_r->>'clause_reference',
+      v_r->>'kind',
+      nullif(v_r->>'survey_catalog_id', '')::integer,
+      nullif(v_r->>'cert_code', ''),
+      v_r->>'description',
+      coalesce((v_r->>'mandatory')::boolean, true),
+      case when v_r->>'kind' = 'condition_carryover' then 'carried_over' else 'open' end,
+      coalesce(v_r->>'blocks_stage', 'interim'),
+      coalesce(v_r->>'owner_department_type', 'local_office'),
+      coalesce(v_r->>'responsible_society', 'gaining'),
+      coalesce((v_r->>'credit_periodical')::boolean, false),
+      nullif(v_r->>'existing_cert_state', ''),
+      nullif(v_r->>'existing_cert_expiry', '')::date,
+      nullif(v_r->>'due_date', '')::date,
+      nullif(v_r->>'evidence_required', ''),
+      private.uid()
+    )
+    on conflict (assessment_id, requirement_code) do update
+      set procedure_code = excluded.procedure_code,
+          procedure_revision = excluded.procedure_revision,
+          clause_reference = excluded.clause_reference,
+          kind = excluded.kind,
+          survey_catalog_id = excluded.survey_catalog_id,
+          cert_code = excluded.cert_code,
+          description = excluded.description,
+          mandatory = excluded.mandatory,
+          blocks_stage = excluded.blocks_stage,
+          owner_department_type = excluded.owner_department_type,
+          responsible_society = excluded.responsible_society,
+          credit_periodical = excluded.credit_periodical,
+          existing_cert_state = excluded.existing_cert_state,
+          existing_cert_expiry = excluded.existing_cert_expiry,
+          due_date = excluded.due_date,
+          evidence_required = excluded.evidence_required,
+          updated_by = private.uid();
+
+    -- Auto-insert derived class/statutory survey scope into survey.survey_request_item
+    if nullif(v_r->>'survey_catalog_id', '') is not null then
+      select id into v_sri_id
+        from survey.survey_request_item
+       where survey_request_id = p_request_id
+         and survey_catalog_id = (v_r->>'survey_catalog_id')::integer
+       limit 1;
+
+      if v_sri_id is null then
+        insert into survey.survey_request_item (
+          survey_request_id, survey_catalog_id, created_by
+        ) values (
+          p_request_id, (v_r->>'survey_catalog_id')::integer, private.uid()
+        ) returning id into v_sri_id;
+      end if;
+
+      update survey.class_admission_requirement
+         set linked_request_item_id = v_sri_id,
+             updated_by = private.uid()
+       where assessment_id = v_assess_id
+         and requirement_code = v_r->>'requirement_code'
+         and linked_request_item_id is null;
+
+      -- Keep survey_request.survey_types synchronized with derived catalog codes
+      select c.code into v_cat_code
+        from core.survey_audit_catalog c
+       where c.id = (v_r->>'survey_catalog_id')::integer;
+      if v_cat_code is not null and not (v_cat_code = any(coalesce(v_req.survey_types, '{}'::text[]))) then
+        update survey.survey_request
+           set survey_types = array_append(coalesce(survey_types, '{}'::text[]), v_cat_code),
+               updated_by = private.uid()
+         where id = p_request_id;
+        v_req.survey_types := array_append(coalesce(v_req.survey_types, '{}'::text[]), v_cat_code);
+      end if;
+    end if;
+  end loop;
+
+  -- Remove obsolete open requirements if re-scoped (preserve resolved/waived rows for audit)
+  delete from survey.class_admission_requirement
+   where assessment_id = v_assess_id
+     and status = 'open'
+     and not (requirement_code = any(v_codes));
+
+  return v_assess_id;
+end;
+$$;
+
+revoke all on function private.user_in_department(text) from public;
+revoke all on function private.sync_request_class_admission(uuid, jsonb) from public;
 
 revoke all on function private.eval_ship_cert_applicability(uuid, text, date) from public;
 revoke all on function private.compute_class_admission_plan(uuid, jsonb) from public;

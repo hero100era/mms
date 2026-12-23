@@ -10,6 +10,7 @@ import type {
 } from '@mms/pgrst-client'
 import { evaluateSurveyScheduleWindow, formatDate } from '../ships/presenters.ts'
 import type {
+  LinkedClassAdmissionSummary,
   LinkedJobSummary,
   NonPeriodicalCatalogOption,
   OrgContactPrefill,
@@ -23,6 +24,7 @@ export interface SurveyDetailResult {
   auditEvents: AuditEventRow[]
   stations: OrgUnitRow[]
   jobs?: LinkedJobSummary[]
+  classAdmission?: LinkedClassAdmissionSummary | null
 }
 
 export async function loadSurveyDetail(

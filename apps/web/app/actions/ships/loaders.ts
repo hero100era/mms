@@ -18,7 +18,7 @@ import type {
 
 import { getCachedCatalog } from '../catalog-cache.ts'
 import { FLEET_MANAGER_ROLE_SET } from '../roles.ts'
-import type { NotationAdvisory, ShipScheduleLookups, ShipsFilterState , ShipBreakdownSummary, ShipEspAdvisory} from './types.ts'
+import type { NotationAdvisory, ShipsFilterState, ShipBreakdownSummary, ShipEspAdvisory } from './types.ts'
 
 const NOTATION_OPERATOR_ROLES = new Set([
   'int_surveyor',
@@ -30,8 +30,6 @@ const NOTATION_OPERATOR_ROLES = new Set([
 export interface ShipSchedulePermissions {
   canSetResponsibleOffice: boolean
   canSetClassificationSociety: boolean
-  canAddCertificate: boolean
-  canAddSurveyAudit: boolean
   canRequestNotation: boolean
   canAssignNotation: boolean
   canSuspendNotation: boolean
@@ -102,44 +100,6 @@ export async function loadShipDetail(
   return client.rpc('ship_detail', { p_ship_id: id }) as Promise<ShipDetailData | null>
 }
 
-export async function loadShipScheduleLookups(client: PgrstClient) {
-  let [
-    certificateTypes,
-    classificationSocieties,
-    certificateStatuses,
-    certificateValidityTypes,
-    certificateCategories,
-    certificateInternalCategories,
-    surveyAuditCatalog,
-    surveyAuditStatuses,
-  ] = await Promise.all([
-    getCachedCatalog('certificate_types', () => client.select('certificate_types', { order: 'description.asc,code.asc' })),
-    getCachedCatalog('classification_societies', () => client.select('classification_societies', { order: 'name.asc,code.asc' })),
-    getCachedCatalog('certificate_statuses', () => client.select('certificate_statuses', { order: 'code.asc' })),
-    getCachedCatalog('certificate_validity_types', () => client.select('certificate_validity_types', { order: 'code.asc' })),
-    getCachedCatalog('certificate_categories', () => client.select('certificate_categories', { order: 'code.asc' })),
-    getCachedCatalog('certificate_internal_categories', () => client.select('certificate_internal_categories', { order: 'code.asc' })),
-    getCachedCatalog('survey_audit_catalog:periodical', () => client.select('survey_audit_catalog', {
-      item_kind: 'eq.survey',
-      is_periodical: 'eq.true',
-      has_window_period: 'eq.true',
-      order: 'name.asc,code.asc',
-    })),
-    getCachedCatalog('survey_audit_statuses', () => client.select('survey_audit_statuses', { order: 'code.asc' })),
-  ])
-
-  return {
-    certificateTypes,
-    classificationSocieties,
-    certificateStatuses,
-    certificateValidityTypes,
-    certificateCategories,
-    certificateInternalCategories,
-    surveyAuditCatalog,
-    surveyAuditStatuses,
-  }
-}
-
 export async function loadShipOfficeUnits(client: PgrstClient) {
   return client.select('org_units', {
     unit_type: 'in.(station,regional_office)',
@@ -159,8 +119,6 @@ export async function loadShipSchedulePermissions(
     return {
       canSetResponsibleOffice: false,
       canSetClassificationSociety: false,
-      canAddCertificate: false,
-      canAddSurveyAudit: false,
       canRequestNotation: false,
       canAssignNotation: false,
       canSuspendNotation: false,
@@ -173,8 +131,6 @@ export async function loadShipSchedulePermissions(
   let [
     officeAuth,
     societyAuth,
-    certAuth,
-    surveyAuth,
     notReqAuth,
     notAssignAuth,
     notSuspendAuth,
@@ -187,12 +143,6 @@ export async function loadShipSchedulePermissions(
       : Promise.resolve([]),
     isFleetManager
       ? client.rpc('explain_authority', { p_action_code: 'fleet.ship.classification_society.set', p_unit_id: targetUnitId })
-      : Promise.resolve([]),
-    isFleetManager
-      ? client.rpc('explain_authority', { p_action_code: 'certificate.issue', p_unit_id: targetUnitId })
-      : Promise.resolve([]),
-    isFleetManager
-      ? client.rpc('explain_authority', { p_action_code: 'fleet.survey_audit.create', p_unit_id: targetUnitId })
       : Promise.resolve([]),
     isNotationOperator
       ? client.rpc('explain_authority', { p_action_code: 'fleet.ship.notation.request', p_unit_id: targetUnitId })
@@ -219,8 +169,6 @@ export async function loadShipSchedulePermissions(
   return {
     canSetResponsibleOffice: Boolean(officeAuth[0]?.allowed) && hasScope,
     canSetClassificationSociety: Boolean(societyAuth[0]?.allowed) && hasScope,
-    canAddCertificate: Boolean(certAuth[0]?.allowed) && hasScope,
-    canAddSurveyAudit: Boolean(surveyAuth[0]?.allowed) && hasScope,
     canRequestNotation: Boolean(notReqAuth[0]?.allowed) && hasScope,
     canAssignNotation: Boolean(notAssignAuth[0]?.allowed) && hasScope,
     canSuspendNotation: Boolean(notSuspendAuth[0]?.allowed) && hasScope,
@@ -235,7 +183,6 @@ export async function loadShipDetailViewData(
   activeRole: string,
 ): Promise<{
   permissions: ShipSchedulePermissions
-  lookups?: ShipScheduleLookups
   officeUnits?: OrgUnitRow[]
   classificationSocieties?: ClassificationSocietyRow[]
   notationCatalog?: ClassNotationCatalogRow[]
@@ -243,7 +190,6 @@ export async function loadShipDetailViewData(
   notationReasons?: NotationStatusReasonRow[]
 }> {
   let permissions = await loadShipSchedulePermissions(client, ship, activeRole)
-  let needsLookups = permissions.canAddCertificate || permissions.canAddSurveyAudit
   let needsNotationLookups =
     permissions.canRequestNotation ||
     permissions.canAssignNotation ||
@@ -252,16 +198,14 @@ export async function loadShipDetailViewData(
     permissions.canWithdrawNotation
 
   let [
-    lookups,
     officeUnits,
     classificationSocieties,
     notationCatalog,
     notationParameters,
     notationReasons,
   ] = await Promise.all([
-    needsLookups ? loadShipScheduleLookups(client) : Promise.resolve(undefined),
     permissions.canSetResponsibleOffice ? loadShipOfficeUnits(client) : Promise.resolve(undefined),
-    permissions.canSetClassificationSociety && !needsLookups
+    permissions.canSetClassificationSociety
       ? getCachedCatalog('classification_societies', () =>
           client.select('classification_societies', { order: 'name.asc,code.asc' }),
         )
@@ -279,9 +223,8 @@ export async function loadShipDetailViewData(
 
   return {
     permissions,
-    lookups,
     officeUnits,
-    classificationSocieties: lookups?.classificationSocieties ?? classificationSocieties,
+    classificationSocieties,
     notationCatalog,
     notationParameters,
     notationReasons,

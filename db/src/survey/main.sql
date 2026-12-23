@@ -1243,6 +1243,7 @@ create trigger job_continuous_survey_item_audit_capture
 create table survey.class_admission_assessment (
   id uuid not null default uuidv7(),
   ship_id uuid not null,
+  survey_request_id uuid,
   assessment_revision integer not null default 1,
   entry_route text not null,
   statutory_route text not null default 'none',
@@ -1282,6 +1283,7 @@ create table survey.class_admission_assessment (
   row_version int not null default 1,
   constraint class_adm_pk primary key (id),
   constraint class_adm_ship_fk foreign key (ship_id) references fleet.ship (id) on delete restrict,
+  constraint class_adm_request_fk foreign key (survey_request_id) references survey.survey_request (id) on delete set null,
   constraint class_adm_supersedes_fk foreign key (supersedes_id) references survey.class_admission_assessment (id) on delete set null,
   constraint class_adm_ship_rev_uk unique (ship_id, assessment_revision),
   constraint class_adm_entry_route_ck check (
@@ -1301,6 +1303,8 @@ create table survey.class_admission_assessment (
   )
 );
 create index class_adm_ship_ix on survey.class_admission_assessment (ship_id, created_at desc);
+create unique index class_adm_request_uk on survey.class_admission_assessment (survey_request_id)
+  where survey_request_id is not null;
 
 create table survey.class_admission_requirement (
   id uuid not null default uuidv7(),
@@ -1316,6 +1320,7 @@ create table survey.class_admission_requirement (
   mandatory boolean not null default true,
   status text not null default 'open',
   blocks_stage text not null default 'interim',
+  owner_department_type text not null default 'local_office',
   responsible_society text not null default 'gaining',
   credit_periodical boolean not null default false,
   existing_cert_state text,
@@ -1341,6 +1346,9 @@ create table survey.class_admission_requirement (
   ),
   constraint class_adm_req_status_ck check (
     status in ('open', 'in_progress', 'satisfied', 'waived', 'carried_over')
+  ),
+  constraint class_adm_req_dept_ck check (
+    owner_department_type in ('ho_toca', 'plan_approval_centre', 'local_office')
   ),
   constraint class_adm_req_blocks_ck check (
     blocks_stage in ('interim', 'full_term', 'statutory_certificate', 'none')

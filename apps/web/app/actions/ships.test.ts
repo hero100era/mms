@@ -331,7 +331,7 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
     assert.ok(detailHtml.includes('Internal Surveyor Note'))
   })
 
-  it('denies certificate & schedule creation to ext_user, allows int_surveyor, and enables Request Survey when in window', async () => {
+  it('renders certificates & survey schedule in collapsible accordions without ad-hoc add forms and enables Request Survey when in window', async () => {
     let certTypeRes = await adminPool.query<{ code: string }>(
       `select code from core.certificate_type order by code limit 1`,
     )
@@ -349,7 +349,7 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
     assert.ok(certCode, 'Expected at least one core.certificate_type row')
     assert.ok(catalogItem, 'Expected at least one periodical catalog survey with window period')
 
-    // 1. ext_user does not see add forms and gets 403 on POST
+    // 1. Neither ext_user nor int_surveyor sees removed ad-hoc Add Certificate / Add Survey & Audit Schedule forms
     let extDetailRes = await router.fetch(new URL(routes.ships.detail.href({ id: shipAId }), 'http://localhost'), {
       headers: { cookie: userA.cookie },
     })
@@ -357,136 +357,47 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
     assert.ok(!extDetailHtml.includes('Add Certificate'))
     assert.ok(!extDetailHtml.includes('Add Survey &amp; Audit Schedule'))
 
-    let forbiddenCertRes = await router.fetch(
-      new URL(routes.ships.addCertificate.href({ id: shipAId }), 'http://localhost'),
-      {
-        method: 'POST',
-        headers: {
-          cookie: userA.cookie,
-          'content-type': 'application/x-www-form-urlencoded',
-          Accept: 'application/problem+json',
-        },
-        body: new URLSearchParams({
-          _csrf: 'csrf-' + userAId,
-          cert_code: certCode,
-          issue_date: '2026-01-15',
-        }),
-      },
-    )
-    assert.equal(forbiddenCertRes.status, 403)
-
-    let forbiddenScheduleRes = await router.fetch(
-      new URL(routes.ships.addSurveyAudit.href({ id: shipAId }), 'http://localhost'),
-      {
-        method: 'POST',
-        headers: {
-          cookie: userA.cookie,
-          'content-type': 'application/x-www-form-urlencoded',
-          Accept: 'application/problem+json',
-        },
-        body: new URLSearchParams({
-          _csrf: 'csrf-' + userAId,
-          last_held_date: '2025-11-01',
-          place_held: 'Singapore',
-          description: 'Unauthorized schedule attempt',
-        }),
-      },
-    )
-    assert.equal(forbiddenScheduleRes.status, 403)
-
-    // 2. int_surveyor sees add forms and can create a Certificate + In Window & Scheduled survey items
     let survDetailRes = await router.fetch(new URL(routes.ships.detail.href({ id: shipAId }), 'http://localhost'), {
       headers: { cookie: surveyor.cookie },
     })
     let survDetailHtml = await survDetailRes.text()
-    assert.ok(survDetailHtml.includes('Add Certificate'))
-    assert.ok(survDetailHtml.includes('Save Certificate'))
-    assert.ok(survDetailHtml.includes('Add Survey &amp; Audit Schedule'))
-    assert.ok(survDetailHtml.includes('Save Schedule Item'))
-    assert.ok(
-      survDetailHtml.includes('Classification - Annual Survey (CL-A)'),
-      'Schedule catalog includes periodical survey with window period set',
-    )
-    assert.ok(
-      !survDetailHtml.includes('Classification - Initial Survey (CL-I)'),
-      'Schedule catalog excludes non-periodical survey',
-    )
-    assert.ok(
-      !survDetailHtml.includes('(CL-CMS)'),
-      'Schedule catalog excludes periodical survey without window period set',
-    )
-    assert.ok(
-      !survDetailHtml.includes('(B)</option>'),
-      'Schedule catalog excludes unwindowed bottom survey',
-    )
+    assert.ok(!survDetailHtml.includes('Add Certificate'))
+    assert.ok(!survDetailHtml.includes('Add Survey &amp; Audit Schedule'))
     assert.ok(!survDetailHtml.includes('--primary'), 'Must not reference undefined CSS token --primary')
 
-    let addCertRes = await router.fetch(
-      new URL(routes.ships.addCertificate.href({ id: shipAId }), 'http://localhost'),
-      {
-        method: 'POST',
-        headers: {
-          cookie: surveyor.cookie,
-          'content-type': 'application/x-www-form-urlencoded',
-        },
-        body: new URLSearchParams({
-          _csrf: 'csrf-' + surveyorId,
-          cert_code: certCode,
-          issue_date: '2026-01-15',
-          expiry_date: '2031-01-14',
-        }),
-      },
+    // 2. Seed a certificate + In Window & Future Scheduled survey items directly
+    await adminPool.query(
+      `insert into fleet.certificate
+         (ship_id, status, issuing_society_code, cert_code, validity_type, category, internal_category, issue_date, expiry_date)
+       values ($1, 'V', 'RINA', $2, 'F', 'IC', 'ST', '2026-01-15', '2031-01-14')`,
+      [shipAId, certCode],
     )
-    assert.equal(addCertRes.status, 302)
 
     let isoDay = (offsetDays: number) => {
       let d = new Date(Date.now() + offsetDays * 86400_000)
       return d.toISOString().slice(0, 10)
     }
 
-    // In-window schedule item (catalog-linked)
-    let addInWindowRes = await router.fetch(
-      new URL(routes.ships.addSurveyAudit.href({ id: shipAId }), 'http://localhost'),
-      {
-        method: 'POST',
-        headers: {
-          cookie: surveyor.cookie,
-          'content-type': 'application/x-www-form-urlencoded',
-        },
-        body: new URLSearchParams({
-          _csrf: 'csrf-' + surveyorId,
-          survey_catalog_id: String(catalogItem.id),
-          last_held_date: isoDay(-360),
-          place_held: 'Shanghai',
-          window_from: isoDay(-10),
-          due_date: isoDay(20),
-          window_to: isoDay(50),
-        }),
-      },
+    await adminPool.query(
+      `insert into fleet.survey_audit
+         (ship_id, survey_catalog_id, description, last_held_date, place_held, window_from, due_date, window_to)
+       values
+         ($1, $2, $3, $4, 'Shanghai', $5, $6, $7),
+         ($1, null, 'Future Special Survey 2028', $8, 'Singapore', $9, $10, $11)`,
+      [
+        shipAId,
+        catalogItem.id,
+        catalogItem.name,
+        isoDay(-360),
+        isoDay(-10),
+        isoDay(20),
+        isoDay(50),
+        isoDay(-30),
+        isoDay(90),
+        isoDay(120),
+        isoDay(150),
+      ],
     )
-    assert.equal(addInWindowRes.status, 302)
-
-    // Future scheduled item (not in window yet)
-    let addFutureRes = await router.fetch(
-      new URL(routes.ships.addSurveyAudit.href({ id: shipAId }), 'http://localhost'),
-      {
-        method: 'POST',
-        headers: {
-          cookie: surveyor.cookie,
-          'content-type': 'application/x-www-form-urlencoded',
-        },
-        body: new URLSearchParams({
-          _csrf: 'csrf-' + surveyorId,
-          description: 'Future Special Survey 2028',
-          last_held_date: isoDay(-30),
-          place_held: 'Singapore',
-          window_from: isoDay(90),
-          due_date: isoDay(120),
-          window_to: isoDay(150),
-        }),
-      },
-    )
-    assert.equal(addFutureRes.status, 302)
 
     // 3. ext_user sees the certificate, In Window badge, Request Survey link for in-window item, and Scheduled (no Request Survey link) for future item
     let updatedExtRes = await router.fetch(new URL(routes.ships.detail.href({ id: shipAId }), 'http://localhost'), {
@@ -819,35 +730,16 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
     )
     let updatedHtml = await updatedDetail.text()
     assert.ok(updatedHtml.includes('Shenzhen Station'), 'Updated responsible office displays on ship detail page')
-    assert.ok(!updatedHtml.includes('+ Add Certificate'), 'Out-of-scope surveyor must not see Add Certificate form')
-    assert.ok(!updatedHtml.includes('+ Add Survey &amp; Audit Schedule'), 'Out-of-scope surveyor must not see Add Survey & Audit Schedule form')
     assert.ok(!updatedHtml.includes('Update Responsible Office'), 'Out-of-scope surveyor must not see Update Responsible Office editor')
     assert.ok(!updatedHtml.includes('Update Classed By'), 'Out-of-scope surveyor must not see classification society editors')
-
-    let outOfScopeCertRes = await router.fetch(
-      new URL(routes.ships.addCertificate.href({ id: createdShipId }), 'http://localhost'),
-      {
-        method: 'POST',
-        headers: {
-          cookie: surveyor.cookie,
-          'content-type': 'application/x-www-form-urlencoded',
-        },
-        body: new URLSearchParams({
-          _csrf: 'csrf-' + surveyorId,
-          cert_code: 'CLS',
-          issue_date: '2026-01-15',
-        }),
-      },
-    )
-    assert.equal(outOfScopeCertRes.status, 403)
 
     let mgrDetail = await router.fetch(
       new URL(routes.ships.detail.href({ id: createdShipId }), 'http://localhost'),
       { headers: { cookie: fleetMgr.cookie } },
     )
     let mgrHtml = await mgrDetail.text()
-    assert.ok(mgrHtml.includes('+ Add Certificate'), 'In-scope global manager sees Add Certificate form')
-    assert.ok(mgrHtml.includes('+ Add Survey &amp; Audit Schedule'), 'In-scope global manager sees Add Survey & Audit Schedule form')
+    assert.ok(mgrHtml.includes('Update Responsible Office'), 'In-scope global manager sees Update Responsible Office editor')
+    assert.ok(mgrHtml.includes('Update Classed By'), 'In-scope global manager sees classification society editors')
 
     let extCreatedDetail = await router.fetch(
       new URL(routes.ships.detail.href({ id: createdShipId }), 'http://localhost'),

@@ -277,6 +277,70 @@ export function NewSurveyRequestPage(handle: Handle<NewSurveyProps>) {
                 </div>
               </div>
 
+              {/* Optional TOCA / Change-of-Flag admission inputs (auto-scoped when OCC-TOCA or OCC-COF is selected) */}
+              {!isEdit ? (
+                <div mix={formGroupStyle}>
+                  <details>
+                    <summary mix={fieldLabelStyle}>
+                      Class Admission / TOCA / Change-of-Flag Details (optional — auto-applied for OCC-TOCA / OCC-COF)
+                    </summary>
+                    <div mix={agentGridStyle}>
+                      <div>
+                        <label htmlFor="request-toca-prev-soc" mix={agentLabelStyle}>Losing Society Code</label>
+                        <input
+                          type="text"
+                          id="request-toca-prev-soc"
+                          name="toca_previous_society"
+                          maxLength={20}
+                          placeholder="e.g. DNV, LR, ABS, RINA"
+                          mix={agentInputStyle}
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="request-toca-prev-status" mix={agentLabelStyle}>Previous Class Status</label>
+                        <select id="request-toca-prev-status" name="toca_previous_class_status" defaultValue="active" mix={agentInputStyle}>
+                          <option value="active">Active</option>
+                          <option value="suspended">Suspended</option>
+                          <option value="withdrawn">Withdrawn (PR1C / PR1D)</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label htmlFor="request-toca-proposed-flag" mix={agentLabelStyle}>Proposed Flag (PR28)</label>
+                        <input
+                          type="text"
+                          id="request-toca-proposed-flag"
+                          name="toca_proposed_flag_code"
+                          maxLength={3}
+                          placeholder="e.g. PA, LR, IT"
+                          mix={agentInputStyle}
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="request-toca-status-source" mix={agentLabelStyle}>Survey Status Source</label>
+                        <select id="request-toca-status-source" name="toca_status_source" defaultValue="losing_society" mix={agentInputStyle}>
+                          <option value="losing_society">Losing Society (Form L)</option>
+                          <option value="owner">Owner Supplied (Interim only)</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label htmlFor="request-toca-overdue" mix={agentLabelStyle}>Overdue Surveys / CoCs</label>
+                        <select id="request-toca-overdue" name="toca_has_overdue" defaultValue="false" mix={agentInputStyle}>
+                          <option value="false">None</option>
+                          <option value="true">Yes (Age-15 Gate Applies)</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label htmlFor="request-toca-altered" mix={agentLabelStyle}>Altered Since Withdrawal</label>
+                        <select id="request-toca-altered" name="toca_altered_since_withdrawal" defaultValue="false" mix={agentInputStyle}>
+                          <option value="false">No</option>
+                          <option value="true">Yes (PAC Plan Appraisal)</option>
+                        </select>
+                      </div>
+                    </div>
+                  </details>
+                </div>
+              ) : null}
+
               {/* Additional notification emails */}
               <div mix={formGroupStyle}>
                 <label htmlFor="request-additional-emails" mix={fieldLabelStyle}>

@@ -606,7 +606,7 @@ begin
     insert into survey.class_admission_requirement (
       assessment_id, requirement_code, procedure_code, procedure_revision, clause_reference,
       kind, survey_catalog_id, cert_code, description, mandatory, status,
-      blocks_stage, responsible_society, credit_periodical,
+      blocks_stage, owner_department_type, responsible_society, credit_periodical,
       existing_cert_state, existing_cert_expiry, due_date, evidence_required, created_by
     ) values (
       v_id,
@@ -621,6 +621,7 @@ begin
       coalesce((v_req->>'mandatory')::boolean, true),
       case when v_req->>'kind' = 'condition_carryover' then 'carried_over' else 'open' end,
       coalesce(v_req->>'blocks_stage', 'interim'),
+      coalesce(v_req->>'owner_department_type', 'local_office'),
       coalesce(v_req->>'responsible_society', 'gaining'),
       coalesce((v_req->>'credit_periodical')::boolean, false),
       nullif(v_req->>'existing_cert_state', ''),
@@ -777,7 +778,21 @@ begin
   end if;
   select * into v_a from survey.class_admission_assessment where id = v_req.assessment_id;
   select * into v_ship from fleet.ship where id = v_a.ship_id;
-  perform private.assert_ship_in_scope(v_ship.responsible_office_unit_id);
+
+  -- Enforce department-routed sign-off ownership (HO TOCA vs Regional Plan Approval Centre vs Local Office)
+  if v_req.owner_department_type = 'ho_toca' then
+    if not (private.user_in_department('ho_toca') or v_role = 'int_compliance') then
+      raise exception 'ho_toca_department_required: only HO TOCA / Compliance department may update this requirement'
+        using errcode = '42501';
+    end if;
+  elsif v_req.owner_department_type = 'plan_approval_centre' then
+    if not private.user_in_department('plan_approval_centre') then
+      raise exception 'plan_approval_centre_required: only Regional Plan Approval Centre may update this requirement'
+        using errcode = '42501';
+    end if;
+  else
+    perform private.assert_ship_in_scope(v_ship.responsible_office_unit_id);
+  end if;
 
   perform private.set_change_context(p_reason);
 
@@ -860,6 +875,53 @@ begin
   end loop;
 
   return v_added;
+end;
+$$;
+
+-- Configure or refresh TOCA / Change-of-Flag admission inputs on a survey request and auto-sync scope items.
+create function api.survey_request_configure_admission(
+  p_request_id uuid,
+  p_inputs jsonb default '{}'::jsonb,
+  p_reason text default 'Configured TOCA / Change-of-Flag admission scope'
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_req survey.survey_request;
+  v_role text := private.active_role();
+  v_assess_id uuid;
+begin
+  select * into v_req from survey.survey_request where id = p_request_id for update;
+  if not found then
+    raise exception 'survey_request_not_found' using errcode = 'P0002';
+  end if;
+  if v_req.ship_id is null then
+    raise exception 'ship_required_for_class_admission' using errcode = '22023';
+  end if;
+
+  if v_role = 'ext_user' then
+    if not (v_req.org_id = any (private.my_writable_org_ids())) then
+      raise exception 'unauthorized_org' using errcode = '42501';
+    end if;
+  elsif v_role in ('int_surveyor', 'int_coordinator', 'int_manager', 'int_compliance') then
+    if not (private.user_in_department('ho_toca') or v_role = 'int_compliance') then
+      perform private.assert_in_scope(v_req.office_unit_id);
+    end if;
+  else
+    raise exception 'insufficient_privilege' using errcode = '42501';
+  end if;
+
+  perform private.set_change_context(coalesce(nullif(btrim(p_reason), ''), 'Configured TOCA / Change-of-Flag admission scope'));
+  v_assess_id := private.sync_request_class_admission(p_request_id, coalesce(p_inputs, '{}'::jsonb));
+
+  if v_assess_id is null then
+    raise exception 'request_has_no_toca_or_cof_survey' using errcode = '22023';
+  end if;
+
+  return v_assess_id;
 end;
 $$;
 
@@ -1092,6 +1154,10 @@ revoke all on function api.class_admission_add_to_request(uuid, uuid, text) from
 grant execute on function api.class_admission_add_to_request(uuid, uuid, text) to
   int_coordinator, int_manager;
 
+revoke all on function api.survey_request_configure_admission(uuid, jsonb, text) from public;
+grant execute on function api.survey_request_configure_admission(uuid, jsonb, text) to
+  ext_user, int_surveyor, int_coordinator, int_manager, int_compliance;
+
 revoke all on function api.class_admission_decide(uuid, text, date, text, integer, uuid) from public;
 grant execute on function api.class_admission_decide(uuid, text, date, text, integer, uuid) to
   int_manager, int_compliance;
@@ -1155,6 +1221,7 @@ as
 select
   a.id,
   a.ship_id,
+  a.survey_request_id,
   a.assessment_revision,
   a.entry_route,
   a.statutory_route,
@@ -1197,6 +1264,7 @@ select
   r.clause_reference,
   r.kind,
   r.blocks_stage,
+  r.owner_department_type,
   r.responsible_society,
   r.mandatory,
   r.credit_periodical,

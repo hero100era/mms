@@ -259,6 +259,32 @@ export default createController(routes.requests, {
           additionalEmails,
         })
 
+        if (
+          rawRequestKind === 'ship' &&
+          (surveyTypes.includes('OCC-TOCA') || surveyTypes.includes('OCC-COF'))
+        ) {
+          let tocaInputs: Record<string, unknown> = {}
+          let prevSoc = optionalText(form, 'toca_previous_society')
+          let prevStatus = optionalText(form, 'toca_previous_class_status')
+          let proposedFlag = optionalText(form, 'toca_proposed_flag_code')
+          let statusSource = optionalText(form, 'toca_status_source')
+          let hasOverdue = optionalText(form, 'toca_has_overdue')
+          let altered = optionalText(form, 'toca_altered_since_withdrawal')
+          if (prevSoc) tocaInputs.previous_society = prevSoc.toUpperCase()
+          if (prevStatus) tocaInputs.previous_class_status = prevStatus
+          if (proposedFlag) tocaInputs.proposed_flag_code = proposedFlag.toUpperCase()
+          if (statusSource) tocaInputs.status_source = statusSource
+          if (hasOverdue === 'true') tocaInputs.has_overdue_surveys_or_cocs = true
+          if (altered === 'true') tocaInputs.altered_since_withdrawal = true
+          if (Object.keys(tocaInputs).length > 0) {
+            await client.rpc('survey_request_configure_admission', {
+              p_request_id: newId,
+              p_inputs: tocaInputs,
+              p_reason: 'Initial TOCA / Change-of-Flag admission inputs from survey request form',
+            })
+          }
+        }
+
         if (submitAction === 'submit') {
           try {
             await submitSurveyRequest(client, newId, 'Initial submission for station triage')
@@ -347,6 +373,7 @@ export default createController(routes.requests, {
           versions={detail.versions}
           auditEvents={detail.auditEvents}
           jobs={detail.jobs ?? []}
+          classAdmission={detail.classAdmission ?? null}
           error={submitError}
         />,
       )
