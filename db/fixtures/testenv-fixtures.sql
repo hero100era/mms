@@ -398,11 +398,9 @@ update private.approved_scanner_engine set production = true where engine = 'moc
 -- =============================================================================
 -- 12. Full End-to-End Acceptance Vessel Seed: MV TEST ALPHA (IMO 9990001)
 -- Populates all applicable vessel particulars, class notations, BC-STD ship
--- breakdown, harmonised HSSC + Class + Audit cycles, valid certificates,
--- in-window periodical surveys (plus future/advance candidates), open findings,
--- and full surveyor qualifications / competency matrix / PA flag authorisations
--- so the full Survey Request -> Triage & Assign -> Survey Execution workflow
--- can be experienced immediately in mms_acceptance.
+-- breakdown, open findings, and full surveyor qualifications / competency
+-- matrix / PA flag authorisations so the full Survey Request -> Triage &
+-- Assign -> Survey Execution workflow can be experienced in mms_acceptance.
 -- =============================================================================
 
 -- 12a. Complete vessel particulars on MV TEST ALPHA
@@ -443,8 +441,7 @@ update fleet.ship
        design_draft       = 11.30
  where id = '00000000-0000-4000-8000-000000000a01';
 
--- 12b. Class notations, BC-STD ship breakdown, HSSC/Class/Audit cycles,
---      certificates, in-window & future survey schedule, and open findings
+-- 12b. Class notations, BC-STD ship breakdown, and open findings
 do $$
 declare
   v_alpha      uuid := '00000000-0000-4000-8000-000000000a01';
@@ -453,33 +450,9 @@ declare
   v_tpl_id     int;
   v_hold3_id   uuid;
 
-  -- Anchor cycle so 2nd anniversary is 20 days from today (surveys actively in window)
+  -- Anchor notation effective date 2 years before upcoming 2nd anniversary
   v_anniv_2    date := (current_date + interval '20 days')::date;
   v_cyc_start  date := (v_anniv_2 - interval '2 years')::date;
-  v_cyc_expiry date := (v_anniv_2 + interval '3 years')::date;
-  v_anniv_m    smallint := extract(month from v_cyc_expiry)::smallint;
-  v_anniv_d    smallint := extract(day from v_cyc_expiry)::smallint;
-
-  v_hssc_cyc   uuid := '00000000-0000-4000-8100-000000000001';
-  v_class_cyc  uuid := '00000000-0000-4000-8100-000000000002';
-  v_smc_cyc    uuid := '00000000-0000-4000-8100-000000000003';
-  v_mlc_cyc    uuid := '00000000-0000-4000-8100-000000000004';
-
-  v_cert_cl    uuid := '00000000-0000-4000-8200-000000000001';
-  v_cert_sc    uuid := '00000000-0000-4000-8200-000000000002';
-  v_cert_se    uuid := '00000000-0000-4000-8200-000000000003';
-  v_cert_sr    uuid := '00000000-0000-4000-8200-000000000004';
-  v_cert_ll    uuid := '00000000-0000-4000-8200-000000000005';
-  v_cert_opp   uuid := '00000000-0000-4000-8200-000000000006';
-  v_cert_app   uuid := '00000000-0000-4000-8200-000000000007';
-  v_cert_bwm   uuid := '00000000-0000-4000-8200-000000000008';
-  v_cert_afs   uuid := '00000000-0000-4000-8200-000000000009';
-  v_cert_smc   uuid := '00000000-0000-4000-8200-000000000010';
-  v_cert_mlc   uuid := '00000000-0000-4000-8200-000000000011';
-
-  r_item       record;
-  v_cat        record;
-  v_win        record;
 begin
   -- Class notations
   insert into fleet.ship_class_notation (
@@ -511,127 +484,6 @@ begin
       perform private.instantiate_breakdown(v_alpha, v_tpl_id, '{}'::jsonb, '{}'::integer[]);
     end if;
   end if;
-
-  -- Certificates (valid, full-term, aligned to HSSC cycle expiry)
-  insert into fleet.certificate (
-    id, ship_id, status, issuing_society_code, cert_code,
-    validity_type, category, internal_category,
-    description, class_notation_text, issue_date, expiry_date,
-    is_active, created_by, updated_by
-  ) values
-    (v_cert_cl,  v_alpha, 'V', 'MMS', 'CL',  'F', 'C', 'CL', 'Certificate of Classification', '★ 100A1 Bulk Carrier Unrestricted +LMC ESP UMS IWS', v_cyc_start, v_cyc_expiry, true, v_admin, v_admin),
-    (v_cert_sc,  v_alpha, 'V', 'MMS', 'SC',  'F', 'C', 'ST', 'Cargo Ship Safety Construction Certificate', null, v_cyc_start, v_cyc_expiry, true, v_admin, v_admin),
-    (v_cert_se,  v_alpha, 'V', 'MMS', 'SE',  'F', 'C', 'ST', 'Cargo Ship Safety Equipment Certificate', null, v_cyc_start, v_cyc_expiry, true, v_admin, v_admin),
-    (v_cert_sr,  v_alpha, 'V', 'MMS', 'SR',  'F', 'C', 'ST', 'Cargo Ship Safety Radio Certificate', null, v_cyc_start, v_cyc_expiry, true, v_admin, v_admin),
-    (v_cert_ll,  v_alpha, 'V', 'MMS', 'LL',  'F', 'C', 'ST', 'International Load Line Certificate', null, v_cyc_start, v_cyc_expiry, true, v_admin, v_admin),
-    (v_cert_opp, v_alpha, 'V', 'MMS', 'OPP', 'F', 'C', 'ST', 'International Oil Pollution Prevention Certificate', null, v_cyc_start, v_cyc_expiry, true, v_admin, v_admin),
-    (v_cert_app, v_alpha, 'V', 'MMS', 'APP', 'F', 'C', 'ST', 'International Air Pollution Prevention Certificate', null, v_cyc_start, v_cyc_expiry, true, v_admin, v_admin),
-    (v_cert_bwm, v_alpha, 'V', 'MMS', 'BWM', 'F', 'C', 'ST', 'International Ballast Water Management Certificate', null, v_cyc_start, v_cyc_expiry, true, v_admin, v_admin),
-    (v_cert_afs, v_alpha, 'V', 'MMS', 'AFS', 'F', 'C', 'ST', 'International Anti-Fouling System Certificate', null, v_cyc_start, null, true, v_admin, v_admin),
-    (v_cert_smc, v_alpha, 'V', 'MMS', 'SMC', 'F', 'C', 'ST', 'Safety Management Certificate (ISM)', null, v_cyc_start, v_cyc_expiry, true, v_admin, v_admin),
-    (v_cert_mlc, v_alpha, 'V', 'MMS', 'MLC', 'F', 'C', 'ST', 'Maritime Labour Certificate (MLC 2006)', null, v_cyc_start, v_cyc_expiry, true, v_admin, v_admin)
-  on conflict (id) do update set
-    issue_date  = excluded.issue_date,
-    expiry_date = excluded.expiry_date,
-    status      = 'V',
-    is_active   = true;
-
-  -- Survey Cycles: Shared HSSC master + Harmonised Class + Per-Cert Audit cycles
-  insert into fleet.survey_cycle (
-    id, ship_id, cycle_kind, certificate_id, anniversary_month, anniversary_day,
-    cycle_start_date, cycle_expiry_date, harmonised_with_id, status, is_provisional, basis_note,
-    created_by, updated_by
-  ) values
-    (v_hssc_cyc,  v_alpha, 'hssc',        null,       v_anniv_m, v_anniv_d, v_cyc_start, v_cyc_expiry, null,       'active', false, 'Harmonised under IMO Res. A.1207(34) (Panama HSSC)', v_admin, v_admin),
-    (v_class_cyc, v_alpha, 'class',       null,       v_anniv_m, v_anniv_d, v_cyc_start, v_cyc_expiry, v_hssc_cyc, 'active', false, 'Harmonised with HSSC master cycle',                  v_admin, v_admin),
-    (v_smc_cyc,   v_alpha, 'certificate', v_cert_smc, v_anniv_m, v_anniv_d, v_cyc_start, v_cyc_expiry, null,       'active', false, 'ISM Code SMC per-certificate 5-year cycle',          v_admin, v_admin),
-    (v_mlc_cyc,   v_alpha, 'certificate', v_cert_mlc, v_anniv_m, v_anniv_d, v_cyc_start, v_cyc_expiry, null,       'active', false, 'MLC 2006 per-certificate 5-year cycle',              v_admin, v_admin)
-  on conflict (id) do update set
-    anniversary_month = excluded.anniversary_month,
-    anniversary_day   = excluded.anniversary_day,
-    cycle_start_date  = excluded.cycle_start_date,
-    cycle_expiry_date = excluded.cycle_expiry_date,
-    status            = 'active',
-    is_provisional    = false;
-
-  -- Survey & Audit Schedule (computed strictly via private.survey_window)
-  for r_item in
-    select * from (values
-      -- In-Window Class & Statutory Annual / Intermediate / Periodical / Docking surveys (2nd Anniversary)
-      ('00000000-0000-4000-8300-000000000001'::uuid, 'CL-A',   v_cert_cl,  v_class_cyc, 2::smallint, (v_anniv_2 - interval '1 year')::date,               'Singapore'),
-      ('00000000-0000-4000-8300-000000000002'::uuid, 'CL-In',  v_cert_cl,  v_class_cyc, 2::smallint, v_cyc_start,                                         'Singapore'),
-      ('00000000-0000-4000-8300-000000000003'::uuid, 'CL-DS',  v_cert_cl,  v_class_cyc, null::smallint, (current_date - interval '34 months')::date,        'Shanghai'),
-      ('00000000-0000-4000-8300-000000000004'::uuid, 'SC-A',   v_cert_sc,  v_hssc_cyc,  2::smallint, (v_anniv_2 - interval '1 year')::date,               'Singapore'),
-      ('00000000-0000-4000-8300-000000000005'::uuid, 'SC-In',  v_cert_sc,  v_hssc_cyc,  2::smallint, v_cyc_start,                                         'Singapore'),
-      ('00000000-0000-4000-8300-000000000006'::uuid, 'SE-A',   v_cert_se,  v_hssc_cyc,  2::smallint, (v_anniv_2 - interval '1 year')::date,               'Singapore'),
-      ('00000000-0000-4000-8300-000000000007'::uuid, 'SE-P',   v_cert_se,  v_hssc_cyc,  2::smallint, v_cyc_start,                                         'Singapore'),
-      ('00000000-0000-4000-8300-000000000008'::uuid, 'SR-P',   v_cert_sr,  v_hssc_cyc,  2::smallint, (v_anniv_2 - interval '1 year')::date,               'Singapore'),
-      ('00000000-0000-4000-8300-000000000009'::uuid, 'LL-A',   v_cert_ll,  v_hssc_cyc,  2::smallint, (v_anniv_2 - interval '1 year')::date,               'Singapore'),
-      ('00000000-0000-4000-8300-000000000010'::uuid, 'OPP-A',  v_cert_opp, v_hssc_cyc,  2::smallint, (v_anniv_2 - interval '1 year')::date,               'Singapore'),
-      ('00000000-0000-4000-8300-000000000011'::uuid, 'OPP-In', v_cert_opp, v_hssc_cyc,  2::smallint, v_cyc_start,                                         'Singapore'),
-      ('00000000-0000-4000-8300-000000000012'::uuid, 'APP-A',  v_cert_app, v_hssc_cyc,  2::smallint, (v_anniv_2 - interval '1 year')::date,               'Singapore'),
-      ('00000000-0000-4000-8300-000000000013'::uuid, 'APP-In', v_cert_app, v_hssc_cyc,  2::smallint, v_cyc_start,                                         'Singapore'),
-      ('00000000-0000-4000-8300-000000000014'::uuid, 'BWM-A',  v_cert_bwm, v_hssc_cyc,  2::smallint, (v_anniv_2 - interval '1 year')::date,               'Singapore'),
-      ('00000000-0000-4000-8300-000000000015'::uuid, 'BWM-In', v_cert_bwm, v_hssc_cyc,  2::smallint, v_cyc_start,                                         'Singapore'),
-      -- Future / Not-Due-Yet items (available for Advance Survey testing)
-      ('00000000-0000-4000-8300-000000000016'::uuid, 'CL-TS',  v_cert_cl,  v_class_cyc, null::smallint, v_cyc_start,                                      'Shanghai'),
-      ('00000000-0000-4000-8300-000000000017'::uuid, 'CL-R',   v_cert_cl,  v_class_cyc, 5::smallint, v_cyc_start,                                         'Shanghai'),
-      ('00000000-0000-4000-8300-000000000018'::uuid, 'SC-R',   v_cert_sc,  v_hssc_cyc,  5::smallint, v_cyc_start,                                         'Shanghai'),
-      ('00000000-0000-4000-8300-000000000019'::uuid, 'SE-R',   v_cert_se,  v_hssc_cyc,  5::smallint, v_cyc_start,                                         'Shanghai'),
-      ('00000000-0000-4000-8300-000000000020'::uuid, 'SR-R',   v_cert_sr,  v_hssc_cyc,  5::smallint, v_cyc_start,                                         'Shanghai'),
-      ('00000000-0000-4000-8300-000000000021'::uuid, 'LL-R',   v_cert_ll,  v_hssc_cyc,  5::smallint, v_cyc_start,                                         'Shanghai'),
-      ('00000000-0000-4000-8300-000000000022'::uuid, 'OPP-R',  v_cert_opp, v_hssc_cyc,  5::smallint, v_cyc_start,                                         'Shanghai'),
-      ('00000000-0000-4000-8300-000000000023'::uuid, 'APP-R',  v_cert_app, v_hssc_cyc,  5::smallint, v_cyc_start,                                         'Shanghai'),
-      ('00000000-0000-4000-8300-000000000024'::uuid, 'BWM-R',  v_cert_bwm, v_hssc_cyc,  5::smallint, v_cyc_start,                                         'Shanghai'),
-      -- Per-certificate ISM / MLC Intermediate Audits
-      ('00000000-0000-4000-8300-000000000025'::uuid, 'SMC-In', v_cert_smc, v_smc_cyc,   2::smallint, v_cyc_start,                                         'Singapore'),
-      ('00000000-0000-4000-8300-000000000026'::uuid, 'MLC-In', v_cert_mlc, v_mlc_cyc,   2::smallint, v_cyc_start,                                         'Singapore')
-    ) as t(sa_id, cat_code, cert_id, cyc_id, anniv_idx, last_held, place_held)
-  loop
-    select id, name, obligation_kind into v_cat
-      from core.survey_audit_catalog
-     where code = r_item.cat_code
-     limit 1;
-
-    if v_cat.id is null then
-      continue;
-    end if;
-
-    select * into v_win
-      from private.survey_window(
-        r_item.cyc_id,
-        v_cat.obligation_kind,
-        r_item.anniv_idx,
-        r_item.last_held,
-        v_cat.id
-      );
-
-    insert into fleet.survey_audit (
-      id, ship_id, certificate_id, survey_catalog_id, survey_cycle_id,
-      obligation_kind, cycle_anniversary_index,
-      description, last_held_date, place_held,
-      due_date, window_from, window_to,
-      schedule_status, completed_for_cycle, is_active, created_by, updated_by
-    ) values (
-      r_item.sa_id, v_alpha, r_item.cert_id, v_cat.id, r_item.cyc_id,
-      v_cat.obligation_kind, r_item.anniv_idx,
-      v_cat.name, r_item.last_held, r_item.place_held,
-      v_win.due_date, v_win.window_from, v_win.window_to,
-      case when current_date >= v_win.window_from and current_date <= v_win.window_to then 'D' else 'B' end,
-      false, true, v_admin, v_admin
-    )
-    on conflict (id) do update set
-      survey_cycle_id         = excluded.survey_cycle_id,
-      obligation_kind         = excluded.obligation_kind,
-      cycle_anniversary_index = excluded.cycle_anniversary_index,
-      last_held_date          = excluded.last_held_date,
-      due_date                = excluded.due_date,
-      window_from             = excluded.window_from,
-      window_to               = excluded.window_to,
-      schedule_status         = excluded.schedule_status,
-      completed_for_cycle     = false,
-      is_active               = true;
-  end loop;
 
   -- Open Findings / Conditions on MV TEST ALPHA (for CoC / Memo verification during survey)
   select id into v_hold3_id
@@ -776,4 +628,273 @@ begin
       values ('00000000-0000-4000-8000-000000000104'::uuid, v_qcode, tstzrange(now() - interval '1 year', null), v_admin, 'Acceptance test fixture qualification');
     end if;
   end loop;
+end $$;
+
+-- =============================================================================
+-- 13. Panama (PA) Flag Delegation Fixtures (Drafted by int_compliance)
+-- Converted from configured /admin/flag-delegations state for PA.
+-- Status is draft (created_by = compliance.ho, unsubmitted/unapproved) so
+-- submission and four-eyes approval can be exercised end-to-end.
+-- =============================================================================
+do $$
+declare
+  v_instrument_id uuid := '00000000-0000-4000-8500-000000000001';
+  v_compliance    uuid := '00000000-0000-4000-8000-000000000110';
+begin
+  -- 13a. RO Delegation Agreement (Panama)
+  insert into core.ro_delegation_instrument (
+    id, flag_code, instrument_type, reference_no, title, signed_date,
+    effective_period, contact_name, contact_email, contact_phone,
+    status, version_no, created_by, updated_by,
+    submitted_by, submitted_at, approved_by, approved_at
+  ) values (
+    v_instrument_id, 'PA', 'ro_agreement', 'RO-PAN_AGR_2016', 'RO Delegation Agreement', '2016-12-22'::date,
+    tstzrange(now(), null, '[)'), null, null, null,
+    'draft', 1, v_compliance, v_compliance,
+    null, null, null, null
+  )
+  on conflict (id) do update set
+    flag_code       = excluded.flag_code,
+    instrument_type = excluded.instrument_type,
+    reference_no    = excluded.reference_no,
+    title           = excluded.title,
+    signed_date     = excluded.signed_date,
+    contact_name    = excluded.contact_name,
+    contact_email   = excluded.contact_email,
+    contact_phone   = excluded.contact_phone,
+    status          = 'draft',
+    version_no      = 1,
+    created_by      = v_compliance,
+    updated_by      = v_compliance,
+    submitted_by    = null,
+    submitted_at    = null,
+    approved_by     = null,
+    approved_at     = null;
+
+  -- 13b. Certificates Authorization Matrix (38 rows)
+  insert into core.flag_cert_matrix (
+    instrument_id, flag_code, cert_code, convention_code, document_outcome_code,
+    full_term_auth, short_term_auth, conditional_auth,
+    endorse_auth, extend_auth, exemption_auth,
+    template_code, max_validity_months, ship_type_iacs,
+    min_gt, max_gt, notes, created_by, updated_by
+  )
+  select
+    v_instrument_id, 'PA', v.cert_code, v.convention_code, v.document_outcome_code,
+    v.full_term_auth, v.short_term_auth, v.conditional_auth,
+    v.endorse_auth, v.extend_auth, v.exemption_auth,
+    v.template_code, v.max_validity_months, v.ship_type_iacs,
+    v.min_gt, v.max_gt, v.notes, v_compliance, v_compliance
+  from (values
+      ('AFS', null, 'CONVENTION_CERT', 'full', 'none', 'none', 'full', 'none', 'none', null, null::integer, null, null::numeric, null::numeric, null),
+      ('APP', null, 'CONVENTION_CERT', 'full', 'full', 'full', 'full', 'none', 'none', null, null::integer, null, null::numeric, null::numeric, null),
+      ('BWM', null, 'CONVENTION_CERT', 'full', 'full', 'full', 'full', 'none', 'none', null, null::integer, null, null::numeric, null::numeric, null),
+      ('CSS', null, 'CONVENTION_CERT', 'full', 'full', 'full', 'full', 'none', 'none', null, null::integer, null, null::numeric, null::numeric, null),
+      ('DG', null, 'CONVENTION_CERT', 'full', 'full', 'full', 'full', 'none', 'none', null, null::integer, null, null::numeric, null::numeric, null),
+      ('DOC', null, 'CONVENTION_CERT', 'full', 'full', 'full', 'full', 'none', 'none', null, null::integer, null, null::numeric, null::numeric, null),
+      ('DSC', null, 'CONVENTION_CERT', 'full', 'full', 'full', 'full', 'none', 'none', null, null::integer, null, null::numeric, null::numeric, null),
+      ('EE', null, 'CONVENTION_CERT', 'full', 'full', 'full', 'none', 'none', 'none', null, null::integer, null, null::numeric, null::numeric, null),
+      ('EU-MRV', null, 'CONVENTION_CERT', 'full', 'full', 'full', 'none', 'none', 'none', null, null::integer, null, null::numeric, null::numeric, null),
+      ('FDCS', null, 'CONVENTION_CERT', 'full', 'full', 'full', 'none', 'none', 'none', null, null::integer, null, null::numeric, null::numeric, null),
+      ('GPP', null, 'CONVENTION_CERT', 'full', 'full', 'full', 'full', 'none', 'none', null, null::integer, null, null::numeric, null::numeric, null),
+      ('HSC', null, 'CONVENTION_CERT', 'full', 'full', 'full', 'full', 'none', 'none', null, null::integer, null, null::numeric, null::numeric, null),
+      ('IBC', null, 'CONVENTION_CERT', 'full', 'full', 'full', 'full', 'none', 'none', null, null::integer, null, null::numeric, null::numeric, null),
+      ('IGC', null, 'CONVENTION_CERT', 'full', 'full', 'full', 'full', 'none', 'none', null, null::integer, null, null::numeric, null::numeric, null),
+      ('ILO133', null, 'CONVENTION_CERT', 'full', 'full', 'full', 'none', 'none', 'none', null, null::integer, null, null::numeric, null::numeric, null),
+      ('ILO152', null, 'CONVENTION_CERT', 'full', 'full', 'full', 'none', 'none', 'none', null, null::integer, null, null::numeric, null::numeric, null),
+      ('ILO92', null, 'CONVENTION_CERT', 'full', 'full', 'full', 'none', 'none', 'none', null, null::integer, null, null::numeric, null::numeric, null),
+      ('IMSBC', null, 'CONVENTION_CERT', 'full', 'full', 'full', 'full', 'none', 'none', null, null::integer, null, null::numeric, null::numeric, null),
+      ('INF', null, 'CONVENTION_CERT', 'full', 'full', 'full', 'full', 'none', 'none', null, null::integer, null, null::numeric, null::numeric, null),
+      ('IP', null, 'CONVENTION_CERT', 'full', 'full', 'full', 'full', 'none', 'none', null, null::integer, null, null::numeric, null::numeric, null),
+      ('ISPS', null, 'CONVENTION_CERT', 'admin_only', 'full', 'full', 'full', 'none', 'none', null, null::integer, null, null::numeric, null::numeric, null),
+      ('LL', null, 'CONVENTION_CERT', 'full', 'full', 'full', 'full', 'none', 'none', null, null::integer, null, null::numeric, null::numeric, null),
+      ('MLC', null, 'CONVENTION_CERT', 'admin_only', 'full', 'full', 'full', 'none', 'none', null, null::integer, null, null::numeric, null::numeric, null),
+      ('MODU', null, 'CONVENTION_CERT', 'full', 'full', 'full', 'full', 'none', 'none', null, null::integer, null, null::numeric, null::numeric, null),
+      ('NLS', null, 'CONVENTION_CERT', 'full', 'full', 'full', 'full', 'none', 'none', null, null::integer, null, null::numeric, null::numeric, null),
+      ('OPP', null, 'CONVENTION_CERT', 'full', 'full', 'full', 'full', 'none', 'none', null, null::integer, null, null::numeric, null::numeric, null),
+      ('OPP-T', null, 'CONVENTION_CERT', 'full', 'full', 'full', 'full', 'none', 'none', null, null::integer, null, null::numeric, null::numeric, null),
+      ('POLAR', null, 'CONVENTION_CERT', 'full', 'full', 'full', 'full', 'none', 'none', null, null::integer, null, null::numeric, null::numeric, null),
+      ('PSS', null, 'CONVENTION_CERT', 'full', 'full', 'none', 'full', 'none', 'none', null, null::integer, null, null::numeric, null::numeric, null),
+      ('RECYCL_HKC', null, 'CONVENTION_CERT', 'full', 'full', 'none', 'none', 'none', 'none', null, null::integer, null, null::numeric, null::numeric, null),
+      ('REFCS', null, 'CONVENTION_CERT', 'full', 'full', 'none', 'none', 'none', 'none', null, null::integer, null, null::numeric, null::numeric, null),
+      ('SC', null, 'CONVENTION_CERT', 'full', 'full', 'full', 'full', 'none', 'none', null, null::integer, null, null::numeric, null::numeric, null),
+      ('SE', null, 'CONVENTION_CERT', 'full', 'full', 'full', 'full', 'none', 'none', null, null::integer, null, null::numeric, null::numeric, null),
+      ('SMC', null, 'CONVENTION_CERT', 'full', 'full', 'full', 'full', 'none', 'none', null, null::integer, null, null::numeric, null::numeric, null),
+      ('SPP', null, 'CONVENTION_CERT', 'full', 'full', 'full', 'full', 'none', 'none', null, null::integer, null, null::numeric, null::numeric, null),
+      ('SPS', null, 'CONVENTION_CERT', 'full', 'full', 'full', 'full', 'none', 'none', null, null::integer, null, null::numeric, null::numeric, null),
+      ('SR', null, 'CONVENTION_CERT', 'full', 'full', 'full', 'full', 'none', 'none', null, null::integer, null, null::numeric, null::numeric, null),
+      ('TM', null, 'CONVENTION_CERT', 'full', 'none', 'none', 'none', 'none', 'none', null, null::integer, null, null::numeric, null::numeric, null)
+  ) as v(
+    cert_code, convention_code, document_outcome_code,
+    full_term_auth, short_term_auth, conditional_auth,
+    endorse_auth, extend_auth, exemption_auth,
+    template_code, max_validity_months, ship_type_iacs,
+    min_gt, max_gt, notes
+  )
+  on conflict (instrument_id, cert_code) do update set
+    convention_code       = excluded.convention_code,
+    document_outcome_code = excluded.document_outcome_code,
+    full_term_auth        = excluded.full_term_auth,
+    short_term_auth       = excluded.short_term_auth,
+    conditional_auth      = excluded.conditional_auth,
+    endorse_auth          = excluded.endorse_auth,
+    extend_auth           = excluded.extend_auth,
+    exemption_auth        = excluded.exemption_auth,
+    template_code         = excluded.template_code,
+    max_validity_months   = excluded.max_validity_months,
+    ship_type_iacs        = excluded.ship_type_iacs,
+    min_gt                = excluded.min_gt,
+    max_gt                = excluded.max_gt,
+    notes                 = excluded.notes,
+    updated_by            = v_compliance,
+    updated_at            = now();
+
+  -- 13c. Surveys & Audits Authorization Matrix (99 rows)
+  insert into core.flag_survey_matrix (
+    instrument_id, flag_code, survey_catalog_id, auth_level, notes, created_by, updated_by
+  )
+  select
+    v_instrument_id, 'PA', sc.id, v.auth_level, v.notes, v_compliance, v_compliance
+  from (values
+      ('AFS-I', 'full', null),
+      ('APP-A', 'full', null),
+      ('APP-I', 'full', null),
+      ('APP-In', 'case_by_case', null),
+      ('APP-R', 'full', null),
+      ('BWM-A', 'full', null),
+      ('BWM-I', 'full', null),
+      ('BWM-In', 'full', null),
+      ('BWM-R', 'full', null),
+      ('CSS-A', 'full', null),
+      ('CSS-I', 'full', null),
+      ('CSS-In', 'full', null),
+      ('CSS-P', 'full', null),
+      ('CSS-R', 'full', null),
+      ('DG-I', 'full', null),
+      ('DOC-A', 'full', null),
+      ('DOC-Ad', 'full', null),
+      ('DOC-I', 'full', null),
+      ('DOC-It', 'full', null),
+      ('DOC-R', 'full', null),
+      ('DSC-I', 'full', null),
+      ('DSC-P', 'full', null),
+      ('DSC-R', 'full', null),
+      ('EE-I', 'full', null),
+      ('HKC-I', 'full', null),
+      ('HKC-R', 'full', null),
+      ('HSC-I', 'full', null),
+      ('HSC-P', 'full', null),
+      ('HSC-R', 'full', null),
+      ('IBC-A', 'full', null),
+      ('IBC-I', 'full', null),
+      ('IBC-In', 'full', null),
+      ('IBC-R', 'full', null),
+      ('IGC-A', 'full', null),
+      ('IGC-I', 'full', null),
+      ('IGC-In', 'full', null),
+      ('IGC-R', 'full', null),
+      ('INF-I', 'full', null),
+      ('IP-A', 'full', null),
+      ('IP-I', 'full', null),
+      ('IP-In', 'full', null),
+      ('IP-P', 'full', null),
+      ('IP-R', 'full', null),
+      ('ISPS-I', 'full', null),
+      ('ISPS-In', 'full', null),
+      ('ISPS-R', 'full', null),
+      ('LL-A', 'full', null),
+      ('LL-I', 'full', null),
+      ('LL-R', 'full', null),
+      ('MLC-I', 'full', null),
+      ('MLC-In', 'full', null),
+      ('MLC-R', 'full', null),
+      ('MODU-A', 'full', null),
+      ('MODU-I', 'full', null),
+      ('MODU-In', 'full', null),
+      ('MODU-P', 'full', null),
+      ('MODU-R', 'full', null),
+      ('NLS-A', 'full', null),
+      ('NLS-I', 'full', null),
+      ('NLS-In', 'full', null),
+      ('NLS-R', 'full', null),
+      ('OPP-A', 'full', null),
+      ('OPP-I', 'full', null),
+      ('OPP-In', 'full', null),
+      ('OPP-R', 'full', null),
+      ('OPP-T-A', 'full', null),
+      ('OPP-T-I', 'full', null),
+      ('OPP-T-In', 'full', null),
+      ('OPP-T-R', 'full', null),
+      ('POLAR-A', 'full', null),
+      ('POLAR-I', 'full', null),
+      ('POLAR-In', 'full', null),
+      ('POLAR-P', 'full', null),
+      ('POLAR-R', 'full', null),
+      ('PSS-I', 'full', null),
+      ('PSS-R', 'full', null),
+      ('SC-A', 'full', null),
+      ('SC-I', 'full', null),
+      ('SC-In', 'full', null),
+      ('SC-R', 'full', null),
+      ('SE-A', 'full', null),
+      ('SE-I', 'full', null),
+      ('SE-P', 'full', null),
+      ('SE-R', 'full', null),
+      ('SMC-I', 'full', null),
+      ('SMC-In', 'full', null),
+      ('SMC-It', 'full', null),
+      ('SMC-R', 'full', null),
+      ('SPP-I', 'full', null),
+      ('SPP-R', 'full', null),
+      ('SPS-A', 'full', null),
+      ('SPS-I', 'full', null),
+      ('SPS-In', 'full', null),
+      ('SPS-P', 'full', null),
+      ('SPS-R', 'full', null),
+      ('SR-I', 'full', null),
+      ('SR-P', 'full', null),
+      ('SR-R', 'full', null),
+      ('TM-I', 'full', null)
+  ) as v(survey_code, auth_level, notes)
+  join core.survey_audit_catalog sc on sc.code = v.survey_code
+  on conflict (instrument_id, survey_catalog_id) do update set
+    auth_level = excluded.auth_level,
+    notes      = excluded.notes,
+    updated_by = v_compliance,
+    updated_at = now();
+
+  -- 13d. Drawings & Plan Approval Authorization Matrix (21 rows)
+  insert into core.flag_plan_matrix (
+    instrument_id, flag_code, plan_type_code, auth_level, notes, created_by, updated_by
+  )
+  select
+    v_instrument_id, 'PA', v.plan_type_code, v.auth_level, v.notes, v_compliance, v_compliance
+  from (values
+      ('BWMP', 'full_approval', null),
+      ('COW_MANUAL', 'full_approval', null),
+      ('CSM', 'full_approval', null),
+      ('DAMAGE_STAB', 'full_approval', null),
+      ('DG_ARRANGEMENT', 'full_approval', null),
+      ('EEDI_EEXI_FILE', 'full_approval', null),
+      ('FIRE_CONTROL_PLAN', 'full_approval', null),
+      ('FREEBOARD_CALC', 'full_approval', null),
+      ('GRAIN_MANUAL', 'full_approval', null),
+      ('IHM_PART_I', 'full_approval', null),
+      ('INTACT_STAB', 'full_approval', null),
+      ('LSA_ARRANGEMENT', 'full_approval', null),
+      ('NAV_LIGHTS_ARR', 'full_approval', null),
+      ('NOX_TECH_FILE', 'full_approval', null),
+      ('ODME_MANUAL', 'full_approval', null),
+      ('P_AND_A_MANUAL', 'full_approval', null),
+      ('SEEMP', 'full_approval', null),
+      ('SMPEP', 'full_approval', null),
+      ('SOPEP', 'full_approval', null),
+      ('STRUCTURAL_FIRE_PROT', 'full_approval', null),
+      ('TONNAGE_CALC', 'full_approval', null)
+  ) as v(plan_type_code, auth_level, notes)
+  on conflict (instrument_id, plan_type_code) do update set
+    auth_level = excluded.auth_level,
+    notes      = excluded.notes,
+    updated_by = v_compliance,
+    updated_at = now();
 end $$;

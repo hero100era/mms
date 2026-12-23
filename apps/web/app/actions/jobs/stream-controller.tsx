@@ -17,6 +17,11 @@ import {
 import type { JobReportDetailPayload } from './report/types.ts'
 import { JobsListPage } from './pages/list.tsx'
 import { NewJobPage } from './pages/new.tsx'
+import type { LinkedClassAdmissionSummary } from '../requests/types.ts'
+import {
+  detectTocaCofScopeCodes,
+  type JobApplicabilitySummary,
+} from './components/toca-cof-summary-card.tsx'
 import { JobDetailPage } from './pages/detail.tsx'
 
 import { INTERNAL_JOB_ROLES, JOB_WRITE_ROLES } from '../../auth/capabilities.ts'
@@ -49,33 +54,8 @@ export async function renderUnifiedJobDetail(
   let auth = requireAuth(context)
   let client = getPgrst(context)
 
-  let [detail, assignableStaffRes, qualificationsCatalogRes, staffDirectoryRes] = await Promise.all([
-    client.rpc('job_detail', { p_job_id: id }),
-    auth.kind === 'internal'
-      ? softLoad(context, 'assignable staff', () => client.rpc('job_assignable_staff', { p_job_id: id }), [])
-      : Promise.resolve({ data: [], degraded: false }),
-    auth.kind === 'internal'
-      ? softLoad(context, 'qualifications catalog', () => client.select('qualifications', { active: 'eq.true', order: 'category.asc,code.asc' }), [])
-      : Promise.resolve({ data: [], degraded: false }),
-    auth.kind === 'internal'
-      ? softLoad(context, 'staff directory', () => client.select('user_directory', { order: 'display_name.asc' }), [])
-      : Promise.resolve({ data: [], degraded: false }),
-  ])
-  let assignableStaff = assignableStaffRes.data
-  let qualificationsCatalog = qualificationsCatalogRes.data
-  let staffDirectory = staffDirectoryRes.data
-  if (!detail) return notFoundResponse(context, 'Job not found')
-
-  // If accessed via a stream-specific URL that doesn't match the job's actual stream,
-  // redirect cleanly to the canonical stream URL preserving query params.
-  if (expectedJobType && detail.job.job_type !== expectedJobType) {
-    let url = context.url ?? new URL(context.request.url)
-    let qs = url.search ? url.search.slice(1) : undefined
-    return redirect(streamDetailHref(detail.job.job_type, id, qs))
-  }
-
   let url = context.url ?? new URL(context.request.url)
-  let activeSection: JobWorkspaceSection = resolveWorkspaceSection(url.searchParams.get('section'))
+  let requestedSection: JobWorkspaceSection = resolveWorkspaceSection(url.searchParams.get('section'))
   let selectedRevisionNo = parseOptionalInt(url.searchParams.get('rev'))
   let selectedNodeFilter = parseUuidOrNull(url.searchParams.get('node'))
   let showNotApplicableChecklists = url.searchParams.get('show_na') === '1'
@@ -103,10 +83,53 @@ export async function renderUnifiedJobDetail(
   let message = url.searchParams.get('message') ?? undefined
   let error = url.searchParams.get('error') ?? undefined
 
+  let detail = await client.rpc('job_detail', { p_job_id: id })
+  if (!detail) return notFoundResponse(context, 'Job not found')
+
+  // If accessed via a stream-specific URL that doesn't match the job's actual stream,
+  // redirect cleanly to the canonical stream URL preserving query params.
+  if (expectedJobType && detail.job.job_type !== expectedJobType) {
+    let qs = url.search ? url.search.slice(1) : undefined
+    return redirect(streamDetailHref(detail.job.job_type, id, qs))
+  }
+
+  let hasOpenReport = Boolean(detail.job.current_report_id && auth.kind === 'internal')
+  let activeSection: JobWorkspaceSection =
+    !hasOpenReport && REPORT_ONLY_SECTIONS.has(requestedSection) ? 'job_info' : requestedSection
+
+  let isInternal = auth.kind === 'internal'
   let shipId = detail.job.ship_id
   let orgId = detail.job.org_id
 
+  // Section-scoped flags: fetch only what the active section (or left-rail counters) needs
+  let needAssignableStaff =
+    isInternal && (activeSection === 'job_info' || activeSection === 'participants' || activeSection === 'approval')
+  let needQualificationsCatalog = isInternal && activeSection === 'training_audit'
+  let needStaffDirectory = isInternal && (activeSection === 'participants' || activeSection === 'training_audit')
+  let needShipDetail = Boolean(shipId && (activeSection === 'ship_info' || activeSection === 'certificates'))
+  let needShipSurveyAudits = Boolean(
+    shipId &&
+      (activeSection === 'scope' ||
+        activeSection === 'findings' ||
+        activeSection === 'surveys' ||
+        activeSection === 'certificates'),
+  )
+  let needOpenShipFindings = Boolean(shipId && activeSection === 'findings')
+  let needShipBreakdownNodes = Boolean(shipId && activeSection === 'findings')
+  let needSurveyCatalog =
+    isInternal &&
+    (activeSection === 'job_info' ||
+      activeSection === 'scope' ||
+      activeSection === 'surveys' ||
+      activeSection === 'certificates')
+  let needAmendmentReasons = hasOpenReport && activeSection === 'approval'
+  let needCertificateCatalogs = hasOpenReport && activeSection === 'certificates'
+  let needChecklistTemplates = hasOpenReport && (activeSection === 'scope' || activeSection === 'surveys')
+
   let [
+    assignableStaffRes,
+    qualificationsCatalogRes,
+    staffDirectoryRes,
     sourceRequestDetail,
     reportDetail,
     shipRows,
@@ -116,19 +139,34 @@ export async function renderUnifiedJobDetail(
     latestJobs,
     continuousSurveyItems,
     shipBreakdownNodes,
+    surveyCatalog,
+    amendmentReasons,
+    certificateTypes,
+    checklistTemplates,
+    certificateTemplates,
+    shipCertificateData,
   ] = await Promise.all([
+    needAssignableStaff
+      ? softLoad(context, 'assignable staff', () => client.rpc('job_assignable_staff', { p_job_id: id }), [])
+      : Promise.resolve({ data: [], degraded: false }),
+    needQualificationsCatalog
+      ? softLoad(context, 'qualifications catalog', () => client.select('qualifications', { active: 'eq.true', order: 'category.asc,code.asc' }), [])
+      : Promise.resolve({ data: [], degraded: false }),
+    needStaffDirectory
+      ? softLoad(context, 'staff directory', () => client.select('user_directory', { order: 'display_name.asc' }), [])
+      : Promise.resolve({ data: [], degraded: false }),
     detail.job.survey_request_id
       ? loadSurveyDetail(client, detail.job.survey_request_id, {
           includeStations: false,
           includeAudit: false,
         }).catch(() => null)
       : Promise.resolve(null),
-    detail.job.current_report_id && auth.kind === 'internal'
+    hasOpenReport
       ? (client
-          .rpc('job_report_detail', { p_job_report_id: detail.job.current_report_id })
+          .rpc('job_report_detail', { p_job_report_id: detail.job.current_report_id! })
           .catch(() => null) as Promise<JobReportDetailPayload | null>)
       : Promise.resolve(null),
-    shipId
+    needShipDetail
       ? client.select('ships', { id: `eq.${shipId}`, limit: '1' }).catch(() => [])
       : Promise.resolve([]),
     shipId
@@ -140,7 +178,7 @@ export async function renderUnifiedJobDetail(
           })
           .catch(() => [])
       : Promise.resolve([]),
-    shipId
+    needShipSurveyAudits
       ? client
           .select('ship_survey_audits', {
             ship_id: `eq.${shipId}`,
@@ -149,7 +187,7 @@ export async function renderUnifiedJobDetail(
           })
           .catch(() => [])
       : Promise.resolve([]),
-    shipId
+    needOpenShipFindings
       ? client
           .select('ship_finding_comments', {
             ship_id: `eq.${shipId}`,
@@ -178,7 +216,7 @@ export async function renderUnifiedJobDetail(
           })
           .catch(() => [])
       : Promise.resolve([]),
-    shipId
+    needShipBreakdownNodes
       ? client
           .select('ship_breakdown_nodes', {
             ship_id: `eq.${shipId}`,
@@ -187,44 +225,107 @@ export async function renderUnifiedJobDetail(
           })
           .catch(() => [])
       : Promise.resolve([]),
-  ])
-
-  let needsReportCatalogs = Boolean(reportDetail && auth.kind === 'internal')
-  let [
-    surveyCatalog,
-    amendmentReasons,
-    certificateTypes,
-    checklistTemplates,
-    certificateTemplates,
-    shipCertificateData,
-  ] = await Promise.all([
-    auth.kind === 'internal'
+    needSurveyCatalog
       ? client.select('survey_audit_catalog', { order: 'name.asc,code.asc' }).catch(() => [])
       : Promise.resolve([]),
-    needsReportCatalogs
+    needAmendmentReasons
       ? client.select('report_amendment_reasons', { is_active: 'eq.true', order: 'code.asc' }).catch(() => [])
       : Promise.resolve([]),
-    needsReportCatalogs
+    needCertificateCatalogs
       ? client.select('certificate_types', { order: 'code.asc' }).catch(() => [])
       : Promise.resolve([]),
-    needsReportCatalogs
+    needChecklistTemplates
       ? client.select('checklist_templates', { is_active: 'eq.true', order: 'code.asc' }).catch(() => [])
       : Promise.resolve([]),
-    needsReportCatalogs
+    needCertificateCatalogs
       ? client
           .select('certificate_templates', { status: 'eq.published', order: 'cert_code.asc,code.asc' })
           .catch(() => [])
       : Promise.resolve([]),
-    needsReportCatalogs && shipId
+    needCertificateCatalogs && shipId
       ? client
           .select('ship_certificate_data', { ship_id: `eq.${shipId}`, order: 'cert_code.asc' })
           .catch(() => [])
       : Promise.resolve([]),
   ])
 
-  // If user requested a report-only section when no report is open, fall back to job_info
+  let assignableStaff = assignableStaffRes.data
+  let qualificationsCatalog = qualificationsCatalogRes.data
+  let staffDirectory = staffDirectoryRes.data
+
+  // If report fetch failed despite current_report_id, fall back safely to job_info
   if (!reportDetail && REPORT_ONLY_SECTIONS.has(activeSection)) {
     activeSection = 'job_info'
+  }
+
+  let tocaCofScopeCodes =
+    isInternal && shipId && activeSection === 'job_info'
+      ? detectTocaCofScopeCodes(detail.surveyLines || [], surveyCatalog || [])
+      : []
+
+  let applicabilitySummary: JobApplicabilitySummary | null = null
+  let classAdmission: LinkedClassAdmissionSummary | null =
+    tocaCofScopeCodes.length > 0 ? (sourceRequestDetail?.classAdmission ?? null) : null
+
+  if (tocaCofScopeCodes.length > 0 && shipId && auth.kind === 'internal') {
+    let [applicabilityAssessments, fallbackAdmissionAssessments] = await Promise.all([
+      client
+        .select('ship_applicability_assessments', {
+          ship_id: `eq.${shipId}`,
+          order: 'revision_no.desc',
+          limit: '1',
+        })
+        .catch(() => []),
+      classAdmission
+        ? Promise.resolve([])
+        : client
+            .select('class_admission_assessments', {
+              ship_id: `eq.${shipId}`,
+              order: 'assessment_revision.desc',
+              limit: '1',
+            })
+            .catch(() => []),
+    ])
+
+    let latestApp = applicabilityAssessments?.[0] ?? null
+    let fallbackAdm = !classAdmission ? (fallbackAdmissionAssessments?.[0] ?? null) : null
+
+    let [appDecisions, fallbackAdmRequirements] = await Promise.all([
+      latestApp
+        ? client
+            .select('ship_applicability_decisions', {
+              assessment_id: `eq.${latestApp.id}`,
+              order: 'target_code.asc',
+            })
+            .catch(() => [])
+        : Promise.resolve([]),
+      fallbackAdm
+        ? client
+            .select('class_admission_requirements', {
+              assessment_id: `eq.${fallbackAdm.id}`,
+              order: 'owner_department_type.asc,blocks_stage.asc,requirement_code.asc',
+            })
+            .catch(() => [])
+        : Promise.resolve([]),
+    ])
+
+    if (latestApp) {
+      let counts = { required: 0, conditional: 0, undetermined: 0, notApplicable: 0 }
+      for (let row of appDecisions || []) {
+        if (row.decision === 'REQUIRED') counts.required += 1
+        else if (row.decision === 'CONDITIONAL') counts.conditional += 1
+        else if (row.decision === 'UNDETERMINED') counts.undetermined += 1
+        else if (row.decision === 'NOT_APPLICABLE') counts.notApplicable += 1
+      }
+      applicabilitySummary = { assessment: latestApp, counts }
+    }
+
+    if (!classAdmission && fallbackAdm) {
+      classAdmission = {
+        assessment: fallbackAdm,
+        requirements: fallbackAdmRequirements || [],
+      }
+    }
   }
 
   return render(
@@ -278,6 +379,9 @@ export async function renderUnifiedJobDetail(
       certificateTemplates={certificateTemplates || []}
       shipCertificateData={shipCertificateData || []}
       checklistTemplates={checklistTemplates || []}
+      tocaCofScopeCodes={tocaCofScopeCodes}
+      applicabilitySummary={applicabilitySummary}
+      classAdmission={classAdmission}
       message={message}
       error={error}
     />,

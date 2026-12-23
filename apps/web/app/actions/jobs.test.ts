@@ -788,4 +788,85 @@ describe('ADR-0029 Phases 1–5: Unified Survey Request, Multi-Stream Jobs, Manu
     )
     assert.equal(badDatesRes.status, 422)
   })
+
+  it('renders Class Admission & Regulatory Applicability summary card on /surveys/:id?section=job_info only when OCC-TOCA or OCC-COF is in scope', async () => {
+    // Create a clean survey job on shipId (initially with no OCC-TOCA / OCC-COF lines)
+    let createRes = await router.fetch(
+      postForm(routes.jobs.create.href(), mgrSession, {
+        job_type: 'survey',
+        office_unit_id: shaUnitId,
+        ship_id: shipId,
+        description: 'Conditional TOCA/COF summary card test',
+        reason: 'Test conditional card rendering',
+      }),
+    )
+    assert.equal(createRes.status, 302)
+    let loc = createRes.headers.get('location') ?? ''
+    let tocaJobId = loc.split('/').pop()!
+    assert.ok(tocaJobId.length === 36)
+
+    // 1. Without OCC-TOCA / OCC-COF in surveyLines, the summary card must NOT render
+    let beforeRes = await router.fetch(
+      new Request(`http://localhost:3000${routes.surveys.detail.href({ id: tocaJobId })}?section=job_info`, {
+        headers: { Cookie: mgrSession.cookie },
+      }),
+    )
+    assert.equal(beforeRes.status, 200)
+    let beforeHtml = await beforeRes.text()
+    assert.ok(!beforeHtml.includes('id="job-toca-cof-heading"'), 'Card must be hidden when neither OCC-TOCA nor OCC-COF is in scope')
+
+    // 2. Insert an OCC-TOCA survey line into the job scope
+    let catRes = await adminPool.query<{ id: number }>(
+      `select id from core.survey_audit_catalog where code = 'OCC-TOCA' limit 1`,
+    )
+    assert.equal(catRes.rows.length, 1, 'OCC-TOCA catalog entry must exist')
+    let tocaCatalogId = catRes.rows[0]!.id
+
+    await adminPool.query(
+      `insert into survey.survey_line (job_id, survey_catalog_id, description, execution_status)
+       values ($1, $2, 'Transfer of Class / Admission Survey', 'scheduled')`,
+      [tocaJobId, tocaCatalogId],
+    )
+
+    // 3. On section=job_info, the contextual summary card MUST render with deep-links to Vessel Profile
+    let afterRes = await router.fetch(
+      new Request(`http://localhost:3000${routes.surveys.detail.href({ id: tocaJobId })}?section=job_info`, {
+        headers: { Cookie: mgrSession.cookie },
+      }),
+    )
+    assert.equal(afterRes.status, 200)
+    let afterHtml = await afterRes.text()
+    assert.ok(afterHtml.includes('id="job-toca-cof-heading"'), 'Card must render when OCC-TOCA is in scope')
+    assert.ok(!afterHtml.includes('Source Request:'), 'Removed redundant Source Request header button')
+    assert.ok(!afterHtml.includes('Draft Preview HTML'), 'Removed redundant Draft Preview HTML header button')
+    assert.ok(!afterHtml.includes('&larr; Surveys'), 'Removed redundant back-to-Surveys header button')
+    assert.ok(!afterHtml.includes('Manage Survey Scope'), 'Removed redundant Manage Survey Scope button from job_info')
+    assert.ok(!afterHtml.includes('View Request '), 'Removed redundant View Request button from job_info')
+    assert.ok(afterHtml.includes('Job Description:'), 'Job Description row is rendered inside job_info')
+    assert.ok(afterHtml.includes('Update Job Description'), 'Job Description Edit dialog button is rendered inside job_info')
+    assert.ok(afterHtml.includes('Update Location / Port'), 'Location / Port Edit dialog button is rendered inside job_info')
+    assert.ok(afterHtml.includes('Update Start Date'), 'Start Date Edit dialog button is rendered inside job_info')
+    assert.ok(afterHtml.includes('Update Completion Date'), 'Completion Date Edit dialog button is rendered inside job_info')
+    assert.ok(!afterHtml.includes('Save Dates &amp; Location'), 'Inline Save Dates & Location form replaced by dialog editors')
+    assert.ok(afterHtml.includes('OCC-TOCA'), 'Card must display OCC-TOCA scope badge')
+    assert.ok(
+      afterHtml.includes(`${routes.ships.detail.href({ id: shipId })}?view=admission#ship-admission-heading`),
+      'Card must link to Vessel Profile Class Admission workspace',
+    )
+    assert.ok(
+      afterHtml.includes(`${routes.ships.detail.href({ id: shipId })}?view=applicability#ship-applicability-heading`),
+      'Card must link to Vessel Profile Regulatory Applicability panel',
+    )
+
+    // 4. On other sections (e.g. section=scope), the card must NOT render
+    let scopeRes = await router.fetch(
+      new Request(`http://localhost:3000${routes.surveys.detail.href({ id: tocaJobId })}?section=scope`, {
+        headers: { Cookie: mgrSession.cookie },
+      }),
+    )
+    assert.equal(scopeRes.status, 200)
+    let scopeHtml = await scopeRes.text()
+    assert.ok(!scopeHtml.includes('id="job-toca-cof-heading"'), 'Card must only render on section=job_info')
+    assert.ok(!scopeHtml.includes('Update Job Description'), 'Job Description editor moved out of header into job_info only')
+  })
 })

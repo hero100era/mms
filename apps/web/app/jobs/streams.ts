@@ -20,14 +20,6 @@ export type JobWorkspaceSection =
   | 'report_hours'
   | 'invoices'
 
-export const LEGACY_SECTION_ALIASES: Record<string, JobWorkspaceSection> = {
-  overview: 'job_info',
-  survey_lines: 'surveys',
-  attendance: 'report_hours',
-  review: 'approval',
-  training: 'training_audit',
-}
-
 export const ALL_WORKSPACE_SECTIONS = new Set<JobWorkspaceSection>([
   'ship_info',
   'job_info',
@@ -50,8 +42,6 @@ export const ALL_WORKSPACE_SECTIONS = new Set<JobWorkspaceSection>([
 
 export function resolveWorkspaceSection(raw: string | null | undefined): JobWorkspaceSection {
   if (!raw) return 'job_info'
-  let aliased = LEGACY_SECTION_ALIASES[raw]
-  if (aliased) return aliased
   if (ALL_WORKSPACE_SECTIONS.has(raw as JobWorkspaceSection)) {
     return raw as JobWorkspaceSection
   }

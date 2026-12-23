@@ -29,11 +29,11 @@ export interface InlineSelectDialogEditorProps {
 }
 
 const inlineRowStyle = css({
-  display: 'flex',
+  display: 'inline-flex',
   alignItems: 'center',
-  justifyContent: 'space-between',
+  flexWrap: 'wrap',
   gap: '0.5rem',
-  width: '100%',
+  maxWidth: '100%',
 })
 
 const mutedValueStyle = css({
@@ -49,7 +49,6 @@ const editTriggerStyle = css({
   display: 'inline-flex',
   alignItems: 'center',
   gap: '0.25rem',
-  marginLeft: 'auto',
   padding: '0.1rem 0.25rem',
   border: 'none',
   backgroundColor: 'transparent',

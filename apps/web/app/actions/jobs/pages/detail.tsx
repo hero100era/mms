@@ -28,6 +28,7 @@ import type {
 
 import { routes } from '../../../routes.ts'
 import { AutoSubmitCheckbox } from '../../public/auto-submit-checkbox.tsx'
+import { InlineSelectDialogEditor } from '../../public/inline-select-dialog-editor.tsx'
 import {
   getStreamConfig,
   streamDetailHref,
@@ -72,7 +73,16 @@ import {
 } from '../../components/two-column-workspace.tsx'
 import { evaluateSurveyScheduleWindow } from '../../ships/presenters.ts'
 import { RequestDetailsGrid, RequestDocumentsPanel } from '../../requests/components/request-sections.tsx'
-import type { DocumentVersionItem, SurveyRequestItem } from '../../requests/types.ts'
+import type {
+  DocumentVersionItem,
+  LinkedClassAdmissionSummary,
+  SurveyRequestItem,
+} from '../../requests/types.ts'
+import {
+  TocaCofSummaryCard,
+  type JobApplicabilitySummary,
+  type TocaCofScopeCode,
+} from '../components/toca-cof-summary-card.tsx'
 import type { JobReportContent, JobReportDetailPayload } from '../report/types.ts'
 import {
   CertificatesPanel,
@@ -90,24 +100,6 @@ import {
 import { ContinuousSurveyPanel } from '../report/components/continuous-survey-panel.tsx'
 
 export type { JobWorkspaceSection }
-
-const jobDatesFormStyle = css({
-  marginTop: '1rem',
-  paddingTop: '0.9rem',
-  borderTop: '1px solid var(--line)',
-})
-
-const jobDatesGridStyle = css({
-  display: 'grid',
-  gridTemplateColumns: 'repeat(auto-fit, minmax(11rem, 1fr))',
-  gap: '0.75rem',
-  alignItems: 'end',
-})
-
-const jobDatesSubmitWrapStyle = css({
-  display: 'flex',
-  alignItems: 'flex-end',
-})
 
 const gridStyle = css({
   display: 'grid',
@@ -231,6 +223,9 @@ export interface JobDetailPageProps {
   certificateTemplates?: CertificateTemplateRow[]
   shipCertificateData?: ShipCertificateDataRow[]
   checklistTemplates?: ChecklistTemplateRow[]
+  tocaCofScopeCodes?: TocaCofScopeCode[]
+  applicabilitySummary?: JobApplicabilitySummary | null
+  classAdmission?: LinkedClassAdmissionSummary | null
   message?: string
   error?: string
 }
@@ -337,6 +332,9 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
       certificateTemplates = [],
       shipCertificateData = [],
       checklistTemplates = [],
+      tocaCofScopeCodes = [],
+      applicabilitySummary = null,
+      classAdmission = null,
       message,
       error,
     } = handle.props
@@ -786,77 +784,23 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
             <strong>{job.office_unit_name ?? '—'}</strong>
             {job.fee !== null ? ` · Total Fee: $${job.fee}` : ''}
           </p>
-          {canEditDescription ? (
-            <details mix={[descriptionDisclosureStyle]}>
-              <summary mix={[descriptionSummaryStyle]}>
-                {job.description ? 'Edit description' : '+ Add job description'}
-              </summary>
-              <form
-                method="post"
-                action={routes.jobs.updateDescription.href({ id: job.id })}
-                mix={[descriptionFormStyle]}
-              >
+        </div>
+        {(!report && stream.hasReportWorkflow && role !== 'ext_user' && !canStart) || job.job_type === 'newbuilding' ? (
+          <div mix={[actionGroupStyle]}>
+            {!report && stream.hasReportWorkflow && role !== 'ext_user' && !canStart ? (
+              <form method="post" action={routes.jobReports.open.href({ id: job.id })} mix={[inlineFormStyle]}>
                 <input type="hidden" name="_csrf" value={csrf} />
-                <input type="hidden" name="row_version" value={String(job.row_version)} />
-                <input type="hidden" name="return_to" value={sectionHref(activeSection)} />
-                <input
-                  name="description"
-                  type="text"
-                  maxLength={200}
-                  defaultValue={job.description ?? ''}
-                  aria-label="Job description"
-                  placeholder="Short summary of this job's main purpose (max 200 chars)"
-                  mix={[inputStyle, descriptionInputStyle]}
-                />
-                <button type="submit" mix={[compactSecondaryButtonStyle]}>Save Description</button>
+                <input type="hidden" name="return_to" value={sectionHref('surveys')} />
+                <button type="submit" mix={[primaryLinkButtonStyle]}>Open Report Workbench</button>
               </form>
-            </details>
-          ) : null}
-        </div>
-        <div mix={[actionGroupStyle]}>
-          {sourceRequestHref ? (
-            <a href={sourceRequestHref} mix={[secondaryLinkButtonStyle]}>
-              Source Request: {job.survey_request_no ?? job.survey_request_id?.slice(0, 8)}
-            </a>
-          ) : null}
-          {canStart ? (
-            <form method="post" action={routes.jobs.start.href({ id: job.id })} mix={[inlineFormStyle]}>
-              <input type="hidden" name="_csrf" value={csrf} />
-              <input type="hidden" name="row_version" value={String(job.row_version)} />
-              <input type="hidden" name="return_to" value={sectionHref('scope')} />
-              <button type="submit" mix={[primaryLinkButtonStyle]}>Start Execution</button>
-            </form>
-          ) : null}
-          {report && stream.supportsOnboardStatement ? (
-            <a href={sectionHref('statement')} mix={[secondaryLinkButtonStyle]}>
-              Onboard Statement
-            </a>
-          ) : null}
-          {report ? (
-            <a
-              href={`${routes.jobReports.detail.href({ reportId: report.id })}?format=html${viewingHistorical && selectedRevisionNo ? `&rev=${selectedRevisionNo}` : ''}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              mix={[secondaryLinkButtonStyle]}
-            >
-              {report.status === 'released' ? 'Official HTML Report' : 'Draft Preview HTML'}
-            </a>
-          ) : stream.hasReportWorkflow && role !== 'ext_user' && !canStart ? (
-            <form method="post" action={routes.jobReports.open.href({ id: job.id })} mix={[inlineFormStyle]}>
-              <input type="hidden" name="_csrf" value={csrf} />
-              <input type="hidden" name="return_to" value={sectionHref('surveys')} />
-              <button type="submit" mix={[primaryLinkButtonStyle]}>Open Report Workbench</button>
-            </form>
-          ) : null}
-          {job.job_type === 'newbuilding' ? (
-            <a href={streamNewHref('newbuilding', `parent_job_id=${job.id}`)} mix={[secondaryLinkButtonStyle]}>
-              + Add Stage Sub-Job
-            </a>
-          ) : null}
-          <a href={streamIndexHref(stream.jobType)} mix={[secondaryLinkButtonStyle]}>
-            &larr; {stream.label}
-          </a>
-        </div>
+            ) : null}
+            {job.job_type === 'newbuilding' ? (
+              <a href={streamNewHref('newbuilding', `parent_job_id=${job.id}`)} mix={[secondaryLinkButtonStyle]}>
+                + Add Stage Sub-Job
+              </a>
+            ) : null}
+          </div>
+        ) : null}
       </header>
     )
 
@@ -1001,18 +945,6 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
                   <h2 mix={[sectionTitleStyle]}>
                     Requested Scope &amp; Survey Items <span mix={[countPillStyle]}>{surveyLines.length}</span>
                   </h2>
-                  <div mix={[actionGroupStyle]}>
-                    {stream.hasReportWorkflow ? (
-                      <a href={sectionHref('scope')} mix={[secondaryLinkButtonStyle]}>
-                        Manage Survey Scope &rarr;
-                      </a>
-                    ) : null}
-                    {sourceRequestHref ? (
-                      <a href={sourceRequestHref} mix={[secondaryLinkButtonStyle]}>
-                        View Request {job.survey_request_no ?? job.survey_request_id?.slice(0, 8)} &rarr;
-                      </a>
-                    ) : null}
-                  </div>
                 </div>
 
                 {surveyLines.length > 0 ? (
@@ -1051,6 +983,15 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
               </section>
             ) : null}
 
+            {job.ship_id && tocaCofScopeCodes.length > 0 ? (
+              <TocaCofSummaryCard
+                shipId={job.ship_id}
+                scopeCodes={tocaCofScopeCodes}
+                applicabilitySummary={applicabilitySummary}
+                classAdmission={classAdmission}
+              />
+            ) : null}
+
             {sourceRequest ? (
               <RequestDetailsGrid
                 request={sourceRequest}
@@ -1066,6 +1007,34 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
                 <span mix={[badgeToneStyles.info]}>v{job.row_version}</span>
               </div>
               <div mix={[gridStyle]}>
+                <div mix={[descriptionRowStyle]}>
+                  <strong mix={[descriptionLabelStyle]}>Job Description:</strong>
+                  <div mix={[descriptionValueWrapStyle]}>
+                    {canEditDescription ? (
+                      <InlineSelectDialogEditor
+                        dialogId={`job-description-${job.id}`}
+                        action={routes.jobs.updateDescription.href({ id: job.id })}
+                        csrf={csrf}
+                        fieldName="description"
+                        fieldLabel="Job Description"
+                        inputType="text"
+                        maxLength={200}
+                        placeholder="Short summary of this job's main purpose (max 200 chars)"
+                        currentValue={job.description}
+                        currentDisplayName={job.description}
+                        emptyLabel="Not set"
+                        dialogTitle="Update Job Description"
+                        defaultReason="Updated job description"
+                        hiddenFields={{
+                          row_version: String(job.row_version),
+                          return_to: sectionHref('job_info'),
+                        }}
+                      />
+                    ) : (
+                      <span>{job.description || '—'}</span>
+                    )}
+                  </div>
+                </div>
                 <div><strong>Job Type:</strong> {stream.singularLabel}</div>
                 <div><strong>Status:</strong> {job.job_status}</div>
                 <div><strong>Lead Executor:</strong> {job.lead_user_name ?? 'Unassigned'}</div>
@@ -1083,59 +1052,96 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
                 <div><strong>Organization:</strong> {job.org_name ?? '—'}</div>
                 <div><strong>Responsible Office:</strong> {job.office_unit_name ?? '—'}</div>
                 {job.handling_unit_name ? <div><strong>Handling Station:</strong> {job.handling_unit_name}</div> : null}
-                <div><strong>Location / Port:</strong> {job.location ?? '—'}</div>
-                <div><strong>Start Date:</strong> {job.commenced_date ? formatDateCell(job.commenced_date) : '—'}</div>
-                <div><strong>Completion Date:</strong> {job.completed_date ? formatDateCell(job.completed_date) : '—'}</div>
+                <div mix={[editableMetaItemStyle]}>
+                  <strong>Location / Port:</strong>
+                  {canEditDescription ? (
+                    <InlineSelectDialogEditor
+                      dialogId={`job-location-${job.id}`}
+                      action={routes.jobs.updateDates.href({ id: job.id })}
+                      csrf={csrf}
+                      fieldName="location"
+                      fieldLabel="Location / Port"
+                      inputType="text"
+                      maxLength={100}
+                      placeholder="e.g. Singapore"
+                      currentValue={job.location}
+                      currentDisplayName={job.location}
+                      emptyLabel="Not set"
+                      dialogTitle="Update Location / Port"
+                      defaultReason="Updated job location"
+                      hiddenFields={{
+                        row_version: String(job.row_version),
+                        return_to: sectionHref('job_info'),
+                        commenced_date: job.commenced_date?.slice(0, 10) ?? '',
+                        completed_date: job.completed_date?.slice(0, 10) ?? '',
+                      }}
+                    />
+                  ) : (
+                    <span>{job.location ?? '—'}</span>
+                  )}
+                </div>
+                <div mix={[editableMetaItemStyle]}>
+                  <strong>Start Date:</strong>
+                  {canEditDescription ? (
+                    <InlineSelectDialogEditor
+                      dialogId={`job-commenced-date-${job.id}`}
+                      action={routes.jobs.updateDates.href({ id: job.id })}
+                      csrf={csrf}
+                      fieldName="commenced_date"
+                      fieldLabel="Start Date"
+                      inputType="date"
+                      currentValue={job.commenced_date?.slice(0, 10) ?? null}
+                      currentDisplayName={job.commenced_date ? formatDateCell(job.commenced_date) : null}
+                      emptyLabel="Not set"
+                      dialogTitle="Update Start Date"
+                      defaultReason="Updated job start date"
+                      hiddenFields={{
+                        row_version: String(job.row_version),
+                        return_to: sectionHref('job_info'),
+                        completed_date: job.completed_date?.slice(0, 10) ?? '',
+                        location: job.location ?? '',
+                      }}
+                    />
+                  ) : (
+                    <span>{job.commenced_date ? formatDateCell(job.commenced_date) : '—'}</span>
+                  )}
+                </div>
+                <div mix={[editableMetaItemStyle]}>
+                  <strong>Completion Date:</strong>
+                  {canEditDescription ? (
+                    <InlineSelectDialogEditor
+                      dialogId={`job-completed-date-${job.id}`}
+                      action={routes.jobs.updateDates.href({ id: job.id })}
+                      csrf={csrf}
+                      fieldName="completed_date"
+                      fieldLabel="Completion Date"
+                      inputType="date"
+                      currentValue={job.completed_date?.slice(0, 10) ?? null}
+                      currentDisplayName={job.completed_date ? formatDateCell(job.completed_date) : null}
+                      emptyLabel="Not set"
+                      dialogTitle="Update Completion Date"
+                      defaultReason="Updated job completion date"
+                      hiddenFields={{
+                        row_version: String(job.row_version),
+                        return_to: sectionHref('job_info'),
+                        commenced_date: job.commenced_date?.slice(0, 10) ?? '',
+                        location: job.location ?? '',
+                      }}
+                    />
+                  ) : (
+                    <span>{job.completed_date ? formatDateCell(job.completed_date) : '—'}</span>
+                  )}
+                </div>
+                {sourceRequestHref ? (
+                  <div>
+                    <strong>Originating Request:</strong>{' '}
+                    <a href={sourceRequestHref}>
+                      {job.survey_request_no ?? job.survey_request_id?.slice(0, 8)}
+                    </a>
+                  </div>
+                ) : null}
                 {job.fee !== null ? <div><strong>Estimated / Total Fee:</strong> ${job.fee}</div> : null}
               </div>
-              {canEditDescription ? (
-                <form
-                  method="post"
-                  action={routes.jobs.updateDates.href({ id: job.id })}
-                  mix={[jobDatesFormStyle]}
-                >
-                  <input type="hidden" name="_csrf" value={csrf} />
-                  <input type="hidden" name="row_version" value={String(job.row_version)} />
-                  <input type="hidden" name="return_to" value={sectionHref('job_info')} />
-                  <div mix={[jobDatesGridStyle]}>
-                    <div>
-                      <label htmlFor="job-commenced-date" mix={[labelStyle]}>Job Start Date</label>
-                      <input
-                        id="job-commenced-date"
-                        name="commenced_date"
-                        type="date"
-                        defaultValue={job.commenced_date?.slice(0, 10) ?? ''}
-                        mix={[inputStyle]}
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="job-completed-date" mix={[labelStyle]}>Survey Completion Date</label>
-                      <input
-                        id="job-completed-date"
-                        name="completed_date"
-                        type="date"
-                        defaultValue={job.completed_date?.slice(0, 10) ?? ''}
-                        mix={[inputStyle]}
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="job-location-input" mix={[labelStyle]}>Location / Port</label>
-                      <input
-                        id="job-location-input"
-                        name="location"
-                        type="text"
-                        maxLength={100}
-                        placeholder="e.g. Singapore"
-                        defaultValue={job.location ?? ''}
-                        mix={[inputStyle]}
-                      />
-                    </div>
-                    <div mix={[jobDatesSubmitWrapStyle]}>
-                      <button type="submit" mix={[compactSecondaryButtonStyle]}>Save Dates &amp; Location</button>
-                    </div>
-                  </div>
-                </form>
-              ) : null}
               {participants.length > 0 ? (
                 <p mix={[mutedTextStyle]}>
                   <strong>Participants:</strong> {participants.map((p) => p.display_name || p.user_id).join(', ')}
@@ -2474,28 +2480,28 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
   }
 }
 
-let descriptionDisclosureStyle = css({
-  marginTop: '6px',
-})
-
-let descriptionSummaryStyle = css({
-  cursor: 'pointer',
-  fontSize: '12px',
-  fontWeight: 500,
-  color: '#0369a1',
-  userSelect: 'none',
-})
-
-let descriptionFormStyle = css({
+let descriptionRowStyle = css({
+  gridColumn: '1 / -1',
   display: 'flex',
-  flexWrap: 'wrap',
-  gap: '8px',
   alignItems: 'center',
-  marginTop: '8px',
-  maxWidth: '640px',
+  gap: '8px',
+  flexWrap: 'wrap',
+  paddingBottom: '8px',
+  borderBottom: '1px solid #e2e8f0',
 })
 
-let descriptionInputStyle = css({
-  flex: '1 1 320px',
-  minWidth: '220px',
+let descriptionLabelStyle = css({
+  whiteSpace: 'nowrap',
+})
+
+let descriptionValueWrapStyle = css({
+  flex: '1 1 240px',
+  minWidth: 0,
+})
+
+let editableMetaItemStyle = css({
+  display: 'flex',
+  alignItems: 'center',
+  flexWrap: 'wrap',
+  gap: '0.35rem',
 })
