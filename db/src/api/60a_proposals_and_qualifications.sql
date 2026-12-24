@@ -1223,6 +1223,7 @@ begin
   end if;
 
   if v_sign then
+    perform private.assert_capability('qual.practical.sign_off');
     if v_uid = p_trainee_user_id then
       raise exception 'cannot_sign_off_own_training' using errcode = '42501';
     end if;
@@ -1340,7 +1341,11 @@ begin
   perform private.emit_event(
     'qual.practical.signed_off', 'success', 'practical_training_log', p_id, v_unit,
     coalesce(nullif(trim(coalesce(p_remarks, '')), ''), 'Practical training signed off'),
-    jsonb_build_object('trainee_user_id', v_row.trainee_user_id, 'qualification_code', v_row.qualification_code)
+    jsonb_build_object(
+      'trainee_user_id', v_row.trainee_user_id,
+      'qualification_code', v_row.qualification_code,
+      'sign_off_basis', case when v_uid = v_row.mentor_user_id then 'technical_mentor' else 'administrative' end
+    )
   );
 end;
 $$;

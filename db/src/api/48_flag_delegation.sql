@@ -323,7 +323,7 @@ declare
   v_id uuid;
   v_version integer := 1;
 begin
-  if v_role not in ('int_compliance', 'int_manager', 'int_sysadmin') then
+  if v_role not in ('int_compliance', 'int_manager') then
     raise exception 'forbidden: only compliance, manager, or sysadmin may manage convention applicability' using errcode = '42501';
   end if;
 
@@ -357,7 +357,7 @@ begin
 end;
 $$;
 revoke all on function api.flag_convention_applicability_create(text, text, text, timestamptz, timestamptz, date, text, text, uuid, uuid) from public;
-grant execute on function api.flag_convention_applicability_create(text, text, text, timestamptz, timestamptz, date, text, text, uuid, uuid) to int_compliance, int_manager, int_sysadmin;
+grant execute on function api.flag_convention_applicability_create(text, text, text, timestamptz, timestamptz, date, text, text, uuid, uuid) to int_compliance, int_manager;
 
 create function api.flag_convention_applicability_submit(p_id uuid)
 returns uuid
@@ -370,7 +370,7 @@ declare
   v_uid uuid := private.uid();
   v_row core.flag_convention_applicability;
 begin
-  if v_role not in ('int_compliance', 'int_manager', 'int_sysadmin') then
+  if v_role not in ('int_compliance', 'int_manager') then
     raise exception 'forbidden' using errcode = '42501';
   end if;
 
@@ -404,7 +404,7 @@ begin
 end;
 $$;
 revoke all on function api.flag_convention_applicability_submit(uuid) from public;
-grant execute on function api.flag_convention_applicability_submit(uuid) to int_compliance, int_manager, int_sysadmin;
+grant execute on function api.flag_convention_applicability_submit(uuid) to int_compliance, int_manager;
 
 create function api.flag_convention_applicability_approve(p_id uuid)
 returns uuid
@@ -417,7 +417,7 @@ declare
   v_uid uuid := private.uid();
   v_row core.flag_convention_applicability;
 begin
-  if v_role not in ('int_compliance', 'int_manager', 'int_sysadmin') then
+  if v_role not in ('int_compliance', 'int_manager') then
     raise exception 'forbidden' using errcode = '42501';
   end if;
 
@@ -463,7 +463,7 @@ begin
 end;
 $$;
 revoke all on function api.flag_convention_applicability_approve(uuid) from public;
-grant execute on function api.flag_convention_applicability_approve(uuid) to int_compliance, int_manager, int_sysadmin;
+grant execute on function api.flag_convention_applicability_approve(uuid) to int_compliance, int_manager;
 
 -- ---------------------------------------------------------------------------
 -- 3. RO Delegation Agreement Header RPCs (Single Four-Eyes Lifecycle)
@@ -494,7 +494,7 @@ declare
   v_id uuid;
   v_version integer := 1;
 begin
-  if v_role not in ('int_compliance', 'int_manager', 'int_sysadmin') then
+  if v_role not in ('int_compliance', 'int_manager') then
     raise exception 'forbidden' using errcode = '42501';
   end if;
 
@@ -561,7 +561,7 @@ begin
 end;
 $$;
 revoke all on function api.ro_delegation_instrument_create(text, text, text, text, timestamptz, timestamptz, date, text, text, text, uuid, uuid) from public;
-grant execute on function api.ro_delegation_instrument_create(text, text, text, text, timestamptz, timestamptz, date, text, text, text, uuid, uuid) to int_compliance, int_manager, int_sysadmin;
+grant execute on function api.ro_delegation_instrument_create(text, text, text, text, timestamptz, timestamptz, date, text, text, text, uuid, uuid) to int_compliance, int_manager;
 
 create function api.ro_delegation_instrument_submit(p_id uuid)
 returns uuid
@@ -574,7 +574,7 @@ declare
   v_uid uuid := private.uid();
   v_row core.ro_delegation_instrument;
 begin
-  if v_role not in ('int_compliance', 'int_manager', 'int_sysadmin') then
+  if v_role not in ('int_compliance', 'int_manager') then
     raise exception 'forbidden' using errcode = '42501';
   end if;
 
@@ -608,7 +608,7 @@ begin
 end;
 $$;
 revoke all on function api.ro_delegation_instrument_submit(uuid) from public;
-grant execute on function api.ro_delegation_instrument_submit(uuid) to int_compliance, int_manager, int_sysadmin;
+grant execute on function api.ro_delegation_instrument_submit(uuid) to int_compliance, int_manager;
 
 create function api.ro_delegation_instrument_approve(p_id uuid)
 returns uuid
@@ -621,7 +621,7 @@ declare
   v_uid uuid := private.uid();
   v_row core.ro_delegation_instrument;
 begin
-  if v_role not in ('int_compliance', 'int_manager', 'int_sysadmin') then
+  if v_role not in ('int_compliance', 'int_manager') then
     raise exception 'forbidden' using errcode = '42501';
   end if;
 
@@ -667,7 +667,7 @@ begin
 end;
 $$;
 revoke all on function api.ro_delegation_instrument_approve(uuid) from public;
-grant execute on function api.ro_delegation_instrument_approve(uuid) to int_compliance, int_manager, int_sysadmin;
+grant execute on function api.ro_delegation_instrument_approve(uuid) to int_compliance, int_manager;
 
 create function api.ro_delegation_instrument_suspend(p_id uuid, p_reason text)
 returns uuid
@@ -680,7 +680,7 @@ declare
   v_uid uuid := private.uid();
   v_row core.ro_delegation_instrument;
 begin
-  if v_role not in ('int_compliance', 'int_manager', 'int_sysadmin') then
+  if v_role not in ('int_compliance', 'int_manager') then
     raise exception 'forbidden' using errcode = '42501';
   end if;
   if p_reason is null or length(trim(p_reason)) = 0 then
@@ -714,7 +714,7 @@ begin
 end;
 $$;
 revoke all on function api.ro_delegation_instrument_suspend(uuid, text) from public;
-grant execute on function api.ro_delegation_instrument_suspend(uuid, text) to int_compliance, int_manager, int_sysadmin;
+grant execute on function api.ro_delegation_instrument_suspend(uuid, text) to int_compliance, int_manager;
 
 -- ---------------------------------------------------------------------------
 -- 4. Grid 1 (Certificates), Grid 2 (Surveys), Grid 3 (Plans) Matrix RPCs
@@ -749,7 +749,7 @@ declare
   v_inst core.ro_delegation_instrument;
   v_id uuid;
 begin
-  if v_role not in ('int_compliance', 'int_manager', 'int_sysadmin') then
+  if v_role not in ('int_compliance', 'int_manager') then
     raise exception 'forbidden' using errcode = '42501';
   end if;
 
@@ -817,7 +817,7 @@ begin
 end;
 $$;
 revoke all on function api.flag_cert_matrix_upsert(uuid, text, text, text, text, text, text, text, text, text, text, integer, text, numeric, numeric, text) from public;
-grant execute on function api.flag_cert_matrix_upsert(uuid, text, text, text, text, text, text, text, text, text, text, integer, text, numeric, numeric, text) to int_compliance, int_manager, int_sysadmin;
+grant execute on function api.flag_cert_matrix_upsert(uuid, text, text, text, text, text, text, text, text, text, text, integer, text, numeric, numeric, text) to int_compliance, int_manager;
 
 create function api.flag_cert_matrix_save_batch(
   p_instrument_id uuid,
@@ -835,7 +835,7 @@ declare
   v_item jsonb;
   v_count integer := 0;
 begin
-  if v_role not in ('int_compliance', 'int_manager', 'int_sysadmin') then
+  if v_role not in ('int_compliance', 'int_manager') then
     raise exception 'forbidden' using errcode = '42501';
   end if;
 
@@ -880,7 +880,7 @@ begin
 end;
 $$;
 revoke all on function api.flag_cert_matrix_save_batch(uuid, jsonb) from public;
-grant execute on function api.flag_cert_matrix_save_batch(uuid, jsonb) to int_compliance, int_manager, int_sysadmin;
+grant execute on function api.flag_cert_matrix_save_batch(uuid, jsonb) to int_compliance, int_manager;
 
 create function api.flag_survey_matrix_upsert(
   p_instrument_id uuid,
@@ -899,7 +899,7 @@ declare
   v_inst core.ro_delegation_instrument;
   v_id uuid;
 begin
-  if v_role not in ('int_compliance', 'int_manager', 'int_sysadmin') then
+  if v_role not in ('int_compliance', 'int_manager') then
     raise exception 'forbidden' using errcode = '42501';
   end if;
 
@@ -943,7 +943,7 @@ begin
 end;
 $$;
 revoke all on function api.flag_survey_matrix_upsert(uuid, integer, text, text) from public;
-grant execute on function api.flag_survey_matrix_upsert(uuid, integer, text, text) to int_compliance, int_manager, int_sysadmin;
+grant execute on function api.flag_survey_matrix_upsert(uuid, integer, text, text) to int_compliance, int_manager;
 
 create function api.flag_survey_matrix_save_batch(
   p_instrument_id uuid,
@@ -960,7 +960,7 @@ declare
   v_item jsonb;
   v_count integer := 0;
 begin
-  if v_role not in ('int_compliance', 'int_manager', 'int_sysadmin') then
+  if v_role not in ('int_compliance', 'int_manager') then
     raise exception 'forbidden' using errcode = '42501';
   end if;
 
@@ -993,7 +993,7 @@ begin
 end;
 $$;
 revoke all on function api.flag_survey_matrix_save_batch(uuid, jsonb) from public;
-grant execute on function api.flag_survey_matrix_save_batch(uuid, jsonb) to int_compliance, int_manager, int_sysadmin;
+grant execute on function api.flag_survey_matrix_save_batch(uuid, jsonb) to int_compliance, int_manager;
 
 create function api.flag_plan_matrix_upsert(
   p_instrument_id uuid,
@@ -1012,7 +1012,7 @@ declare
   v_inst core.ro_delegation_instrument;
   v_id uuid;
 begin
-  if v_role not in ('int_compliance', 'int_manager', 'int_sysadmin') then
+  if v_role not in ('int_compliance', 'int_manager') then
     raise exception 'forbidden' using errcode = '42501';
   end if;
 
@@ -1056,7 +1056,7 @@ begin
 end;
 $$;
 revoke all on function api.flag_plan_matrix_upsert(uuid, text, text, text) from public;
-grant execute on function api.flag_plan_matrix_upsert(uuid, text, text, text) to int_compliance, int_manager, int_sysadmin;
+grant execute on function api.flag_plan_matrix_upsert(uuid, text, text, text) to int_compliance, int_manager;
 
 create function api.flag_plan_matrix_save_batch(
   p_instrument_id uuid,
@@ -1073,7 +1073,7 @@ declare
   v_item jsonb;
   v_count integer := 0;
 begin
-  if v_role not in ('int_compliance', 'int_manager', 'int_sysadmin') then
+  if v_role not in ('int_compliance', 'int_manager') then
     raise exception 'forbidden' using errcode = '42501';
   end if;
 
@@ -1106,7 +1106,7 @@ begin
 end;
 $$;
 revoke all on function api.flag_plan_matrix_save_batch(uuid, jsonb) from public;
-grant execute on function api.flag_plan_matrix_save_batch(uuid, jsonb) to int_compliance, int_manager, int_sysadmin;
+grant execute on function api.flag_plan_matrix_save_batch(uuid, jsonb) to int_compliance, int_manager;
 
 -- ---------------------------------------------------------------------------
 -- 4b. Flag-Specific National Matrix Item Creation RPCs
@@ -1139,7 +1139,7 @@ declare
   v_desc text := trim(coalesce(p_description, ''));
   v_existing_flag text;
 begin
-  if v_role not in ('int_compliance', 'int_manager', 'int_sysadmin') then
+  if v_role not in ('int_compliance', 'int_manager') then
     raise exception 'forbidden' using errcode = '42501';
   end if;
 
@@ -1197,7 +1197,7 @@ begin
 end;
 $$;
 revoke all on function api.flag_national_cert_add(uuid, text, text, text, text, text, text, text, text, text, text, integer, text) from public;
-grant execute on function api.flag_national_cert_add(uuid, text, text, text, text, text, text, text, text, text, text, integer, text) to int_compliance, int_manager, int_sysadmin;
+grant execute on function api.flag_national_cert_add(uuid, text, text, text, text, text, text, text, text, text, text, integer, text) to int_compliance, int_manager;
 
 create function api.flag_national_survey_add(
   p_instrument_id uuid,
@@ -1225,7 +1225,7 @@ declare
   v_kind text := coalesce(nullif(trim(p_item_kind), ''), 'survey');
   v_catalog_id integer;
 begin
-  if v_role not in ('int_compliance', 'int_manager', 'int_sysadmin') then
+  if v_role not in ('int_compliance', 'int_manager') then
     raise exception 'forbidden' using errcode = '42501';
   end if;
 
@@ -1279,7 +1279,7 @@ begin
 end;
 $$;
 revoke all on function api.flag_national_survey_add(uuid, text, text, text, text, text, text, text, text) from public;
-grant execute on function api.flag_national_survey_add(uuid, text, text, text, text, text, text, text, text) to int_compliance, int_manager, int_sysadmin;
+grant execute on function api.flag_national_survey_add(uuid, text, text, text, text, text, text, text, text) to int_compliance, int_manager;
 
 create function api.flag_national_plan_add(
   p_instrument_id uuid,
@@ -1305,7 +1305,7 @@ declare
   v_cat text := coalesce(nullif(trim(p_category), ''), 'other');
   v_existing_flag text;
 begin
-  if v_role not in ('int_compliance', 'int_manager', 'int_sysadmin') then
+  if v_role not in ('int_compliance', 'int_manager') then
     raise exception 'forbidden' using errcode = '42501';
   end if;
 
@@ -1360,7 +1360,7 @@ begin
 end;
 $$;
 revoke all on function api.flag_national_plan_add(uuid, text, text, text, text, text, text, text) from public;
-grant execute on function api.flag_national_plan_add(uuid, text, text, text, text, text, text, text) to int_compliance, int_manager, int_sysadmin;
+grant execute on function api.flag_national_plan_add(uuid, text, text, text, text, text, text, text) to int_compliance, int_manager;
 
 -- ---------------------------------------------------------------------------
 -- 5. Vessel Case-by-Case Flag Authorization RPCs
@@ -1391,7 +1391,7 @@ declare
   v_flag_code varchar(3);
   v_id uuid;
 begin
-  if v_role not in ('int_compliance', 'int_manager', 'int_sysadmin') then
+  if v_role not in ('int_compliance', 'int_manager') then
     raise exception 'forbidden' using errcode = '42501';
   end if;
 
@@ -1425,7 +1425,7 @@ begin
 end;
 $$;
 revoke all on function api.flag_case_authorization_create(uuid, text, text, text, integer, text, text, timestamptz, timestamptz, integer, text, uuid) from public;
-grant execute on function api.flag_case_authorization_create(uuid, text, text, text, integer, text, text, timestamptz, timestamptz, integer, text, uuid) to int_compliance, int_manager, int_sysadmin;
+grant execute on function api.flag_case_authorization_create(uuid, text, text, text, integer, text, text, timestamptz, timestamptz, integer, text, uuid) to int_compliance, int_manager;
 
 create function api.flag_case_authorization_submit(p_id uuid)
 returns uuid
@@ -1438,7 +1438,7 @@ declare
   v_uid uuid := private.uid();
   v_row fleet.flag_case_authorization;
 begin
-  if v_role not in ('int_compliance', 'int_manager', 'int_sysadmin') then
+  if v_role not in ('int_compliance', 'int_manager') then
     raise exception 'forbidden' using errcode = '42501';
   end if;
 
@@ -1466,7 +1466,7 @@ begin
 end;
 $$;
 revoke all on function api.flag_case_authorization_submit(uuid) from public;
-grant execute on function api.flag_case_authorization_submit(uuid) to int_compliance, int_manager, int_sysadmin;
+grant execute on function api.flag_case_authorization_submit(uuid) to int_compliance, int_manager;
 
 create function api.flag_case_authorization_approve(p_id uuid)
 returns uuid
@@ -1479,7 +1479,7 @@ declare
   v_uid uuid := private.uid();
   v_row fleet.flag_case_authorization;
 begin
-  if v_role not in ('int_compliance', 'int_manager', 'int_sysadmin') then
+  if v_role not in ('int_compliance', 'int_manager') then
     raise exception 'forbidden' using errcode = '42501';
   end if;
 
@@ -1516,7 +1516,7 @@ begin
 end;
 $$;
 revoke all on function api.flag_case_authorization_approve(uuid) from public;
-grant execute on function api.flag_case_authorization_approve(uuid) to int_compliance, int_manager, int_sysadmin;
+grant execute on function api.flag_case_authorization_approve(uuid) to int_compliance, int_manager;
 
 -- ---------------------------------------------------------------------------
 -- 6. Read-Only Live Preview RPCs (Certificate, Survey, Plan)
@@ -1637,7 +1637,7 @@ declare
   v_uid uuid := private.uid();
   v_row fleet.external_admin_certificate;
 begin
-  if v_role not in ('int_coordinator', 'int_compliance', 'int_manager', 'int_sysadmin') then
+  if v_role not in ('int_coordinator', 'int_compliance', 'int_manager') then
     raise exception 'forbidden' using errcode = '42501';
   end if;
 
@@ -1670,7 +1670,7 @@ end;
 $$;
 revoke all on function api.external_admin_certificate_submit(uuid, text, text) from public;
 grant execute on function api.external_admin_certificate_submit(uuid, text, text)
-  to int_coordinator, int_compliance, int_manager, int_sysadmin;
+  to int_coordinator, int_compliance, int_manager;
 
 create function api.external_admin_certificate_record_issuance(
   p_id uuid,
@@ -1690,7 +1690,7 @@ declare
   v_uid uuid := private.uid();
   v_row fleet.external_admin_certificate;
 begin
-  if v_role not in ('int_coordinator', 'int_compliance', 'int_manager', 'int_sysadmin') then
+  if v_role not in ('int_coordinator', 'int_compliance', 'int_manager') then
     raise exception 'forbidden' using errcode = '42501';
   end if;
 
@@ -1729,4 +1729,4 @@ end;
 $$;
 revoke all on function api.external_admin_certificate_record_issuance(uuid, text, date, date, uuid, text) from public;
 grant execute on function api.external_admin_certificate_record_issuance(uuid, text, date, date, uuid, text)
-  to int_coordinator, int_compliance, int_manager, int_sysadmin;
+  to int_coordinator, int_compliance, int_manager;

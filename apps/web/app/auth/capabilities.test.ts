@@ -48,5 +48,12 @@ describe('capabilities BFF <-> DB parity (P1-T3)', () => {
         `Role mismatch for capability '${code}' between BFF CAPABILITY_ROLES and 020_iam_reference.sql`,
       )
     }
+
+    for (let dbCode of dbCaps.keys()) {
+      assert.ok(
+        dbCode in CAPABILITY_ROLES,
+        `Capability '${dbCode}' is seeded in db/seed/020_iam_reference.sql but missing from BFF CAPABILITY_ROLES`,
+      )
+    }
   })
 })

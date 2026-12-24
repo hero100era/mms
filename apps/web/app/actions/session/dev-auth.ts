@@ -19,7 +19,8 @@ export async function authenticateDevPersona(
   // H-10: a registered break-glass account holds no role_assignment while dormant,
   // yet auth.session_create requires active_role = 'int_sysadmin' and breakGlass: true
   // parks the session on /break-glass until an emergency window is activated.
-  let bgState = await softLoadValue(context, 'breakGlassState', () => breakGlassState(persona.userId), null)
+  let bgDegraded: string[] = []
+  let bgState = await softLoadValue(context, 'breakGlassState', () => breakGlassState(persona.userId), null, bgDegraded)
   let isBreakGlass = Boolean(bgState)
 
   // Server-side role resolution through auth.user_roles (caller-supplied role is ignored)

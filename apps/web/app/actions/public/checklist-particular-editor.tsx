@@ -1,3 +1,4 @@
+import { extractErrorMessage } from './checklist-error.ts'
 import { clientEntry, css, on } from 'remix/component'
 import type { Handle } from 'remix/component'
 
@@ -62,19 +63,6 @@ const warnStyle = css({
   fontWeight: 500,
 })
 
-async function extractErrorMessage(res: Response): Promise<string> {
-  try {
-    let ct = res.headers.get('content-type') ?? ''
-    if (ct.includes('json')) {
-      let data = (await res.json()) as { detail?: string; title?: string; message?: string }
-      return data.detail || data.message || data.title || `Save failed (${res.status})`
-    }
-    let txt = (await res.text()).trim()
-    return txt ? txt.slice(0, 120) : `Save failed (${res.status})`
-  } catch {
-    return `Save failed (${res.status})`
-  }
-}
 
 export const ChecklistParticularEditor = clientEntry(
   import.meta.url,

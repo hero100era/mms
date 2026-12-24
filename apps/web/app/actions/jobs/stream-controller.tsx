@@ -1,3 +1,4 @@
+import { parseOptionalInt } from './report/shared.ts'
 import { createController } from 'remix/router'
 import { getCsrfToken } from 'remix/middleware/csrf'
 import { redirect } from 'remix/response/redirect'
@@ -25,7 +26,7 @@ import {
 import { JobDetailPage } from './pages/detail.tsx'
 
 import { INTERNAL_JOB_ROLES, JOB_WRITE_ROLES } from '../../auth/capabilities.ts'
-import { softLoad , softLoadValue } from '../soft-load.ts'
+import { softLoad , softLoadValue, formatDegradedLabels } from '../soft-load.ts'
 
 const REPORT_ONLY_SECTIONS = new Set<JobWorkspaceSection>([
   'checklists',
@@ -34,12 +35,6 @@ const REPORT_ONLY_SECTIONS = new Set<JobWorkspaceSection>([
   'certificates',
   'statement',
 ])
-
-function parseOptionalInt(raw: string | null): number | null {
-  if (!raw) return null
-  let n = Number.parseInt(raw, 10)
-  return Number.isInteger(n) ? n : null
-}
 
 /**
  * Shared unified Job + Report 2-column workspace loader used by both `/jobs/:id`
@@ -126,6 +121,7 @@ export async function renderUnifiedJobDetail(
   let needCertificateCatalogs = hasOpenReport && activeSection === 'certificates'
   let needChecklistTemplates = hasOpenReport && (activeSection === 'scope' || activeSection === 'surveys')
 
+  let degradedLabels: string[] = []
   let [
     assignableStaffRes,
     qualificationsCatalogRes,
@@ -159,14 +155,14 @@ export async function renderUnifiedJobDetail(
       ? softLoadValue(context, 'loadSurveyDetail', () => loadSurveyDetail(client, detail.job.survey_request_id!, {
           includeStations: false,
           includeAudit: false,
-        }), null)
+        }), null, degradedLabels)
       : Promise.resolve(null),
     hasOpenReport
       ? (softLoadValue(context, 'job_report_detail', () => client
-          .rpc('job_report_detail', { p_job_report_id: detail.job.current_report_id! }), null) as Promise<JobReportDetailPayload | null>)
+          .rpc('job_report_detail', { p_job_report_id: detail.job.current_report_id! }), null, degradedLabels) as Promise<JobReportDetailPayload | null>)
       : Promise.resolve(null),
     needShipDetail
-      ? softLoadValue(context, 'ships', () => client.select('ships', { id: `eq.${shipId}`, limit: '1' }), [])
+      ? softLoadValue(context, 'ships', () => client.select('ships', { id: `eq.${shipId}`, limit: '1' }), [], degradedLabels)
       : Promise.resolve([]),
     shipId
       ? softLoadValue(context, 'ship_certificates', () => client
@@ -174,7 +170,7 @@ export async function renderUnifiedJobDetail(
             ship_id: `eq.${shipId}`,
             is_active: 'eq.true',
             order: 'expiry_date.asc',
-          }), [])
+          }), [], degradedLabels)
       : Promise.resolve([]),
     needShipSurveyAudits
       ? softLoadValue(context, 'ship_survey_audits', () => client
@@ -182,7 +178,7 @@ export async function renderUnifiedJobDetail(
             ship_id: `eq.${shipId}`,
             is_active: 'eq.true',
             order: 'due_date.asc',
-          }), [])
+          }), [], degradedLabels)
       : Promise.resolve([]),
     needOpenShipFindings
       ? softLoadValue(context, 'ship_finding_comments', () => client
@@ -191,7 +187,7 @@ export async function renderUnifiedJobDetail(
             is_active: 'eq.true',
             status: 'in.(A,O,P)',
             order: 'due_date.asc',
-          }), [])
+          }), [], degradedLabels)
       : Promise.resolve([]),
     shipId || orgId
       ? softLoadValue(context, 'jobs', () => client
@@ -200,7 +196,7 @@ export async function renderUnifiedJobDetail(
             id: `neq.${detail.job.id}`,
             order: 'created_at.desc',
             limit: '5',
-          }), [])
+          }), [], degradedLabels)
       : Promise.resolve([]),
     shipId
       ? softLoadValue(context, 'ship_breakdown_survey_items', () => client
@@ -208,7 +204,7 @@ export async function renderUnifiedJobDetail(
             ship_id: `eq.${shipId}`,
             status: 'eq.active',
             order: 'effective_due_date.asc',
-          }), [])
+          }), [], degradedLabels)
       : Promise.resolve([]),
     needShipBreakdownNodes
       ? softLoadValue(context, 'ship_breakdown_nodes', () => client
@@ -216,27 +212,27 @@ export async function renderUnifiedJobDetail(
             ship_id: `eq.${shipId}`,
             status: 'eq.active',
             order: 'sort_order.asc,code.asc',
-          }), [])
+          }), [], degradedLabels)
       : Promise.resolve([]),
     needSurveyCatalog
-      ? softLoadValue(context, 'survey_audit_catalog', () => client.select('survey_audit_catalog', { order: 'name.asc,code.asc' }), [])
+      ? softLoadValue(context, 'survey_audit_catalog', () => client.select('survey_audit_catalog', { order: 'name.asc,code.asc' }), [], degradedLabels)
       : Promise.resolve([]),
     needAmendmentReasons
-      ? softLoadValue(context, 'report_amendment_reasons', () => client.select('report_amendment_reasons', { is_active: 'eq.true', order: 'code.asc' }), [])
+      ? softLoadValue(context, 'report_amendment_reasons', () => client.select('report_amendment_reasons', { is_active: 'eq.true', order: 'code.asc' }), [], degradedLabels)
       : Promise.resolve([]),
     needCertificateCatalogs
-      ? softLoadValue(context, 'certificate_types', () => client.select('certificate_types', { order: 'code.asc' }), [])
+      ? softLoadValue(context, 'certificate_types', () => client.select('certificate_types', { order: 'code.asc' }), [], degradedLabels)
       : Promise.resolve([]),
     needChecklistTemplates
-      ? softLoadValue(context, 'checklist_templates', () => client.select('checklist_templates', { is_active: 'eq.true', order: 'code.asc' }), [])
+      ? softLoadValue(context, 'checklist_templates', () => client.select('checklist_templates', { is_active: 'eq.true', order: 'code.asc' }), [], degradedLabels)
       : Promise.resolve([]),
     needCertificateCatalogs
       ? softLoadValue(context, 'certificate_templates', () => client
-          .select('certificate_templates', { status: 'eq.published', order: 'cert_code.asc,code.asc' }), [])
+          .select('certificate_templates', { status: 'eq.published', order: 'cert_code.asc,code.asc' }), [], degradedLabels)
       : Promise.resolve([]),
     needCertificateCatalogs && shipId
       ? softLoadValue(context, 'ship_certificate_data', () => client
-          .select('ship_certificate_data', { ship_id: `eq.${shipId}`, order: 'cert_code.asc' }), [])
+          .select('ship_certificate_data', { ship_id: `eq.${shipId}`, order: 'cert_code.asc' }), [], degradedLabels)
       : Promise.resolve([]),
   ])
 
@@ -265,7 +261,7 @@ export async function renderUnifiedJobDetail(
           ship_id: `eq.${shipId}`,
           order: 'revision_no.desc',
           limit: '1',
-        }), []),
+        }), [], degradedLabels),
       classAdmission
         ? Promise.resolve([])
         : softLoadValue(context, 'class_admission_assessments', () => client
@@ -273,7 +269,7 @@ export async function renderUnifiedJobDetail(
               ship_id: `eq.${shipId}`,
               order: 'assessment_revision.desc',
               limit: '1',
-            }), []),
+            }), [], degradedLabels),
     ])
 
     let latestApp = applicabilityAssessments?.[0] ?? null
@@ -285,14 +281,14 @@ export async function renderUnifiedJobDetail(
             .select('ship_applicability_decisions', {
               assessment_id: `eq.${latestApp.id}`,
               order: 'target_code.asc',
-            }), [])
+            }), [], degradedLabels)
         : Promise.resolve([]),
       fallbackAdm
         ? softLoadValue(context, 'class_admission_requirements', () => client
             .select('class_admission_requirements', {
               assessment_id: `eq.${fallbackAdm.id}`,
               order: 'owner_department_type.asc,blocks_stage.asc,requirement_code.asc',
-            }), [])
+            }), [], degradedLabels)
         : Promise.resolve([]),
     ])
 
@@ -370,7 +366,7 @@ export async function renderUnifiedJobDetail(
       applicabilitySummary={applicabilitySummary}
       classAdmission={classAdmission}
       message={message}
-      error={error}
+      error={error ?? formatDegradedLabels(degradedLabels)}
     />,
   )
 }

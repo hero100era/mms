@@ -2998,6 +2998,13 @@ export interface ApiRpcs {
     }
     result: Record<string, unknown>
   }
+  certificate_allocate_utn: {
+    args: {
+      p_certificate_id?: string | null
+      p_certificate_line_id?: string | null
+    }
+    result: { utn: string; alreadyIssued: boolean }
+  }
   certificate_record_issued_pdf: {
     args: {
       p_certificate_id?: string | null

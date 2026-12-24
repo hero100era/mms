@@ -1,5 +1,5 @@
 import { parseEnumParam } from '../../../lib/parse/tab.ts'
-import { softLoadValue } from '../../../lib/load.ts'
+import { softLoadValue, formatDegradedLabels } from '../../../lib/load.ts'
 import { createController } from 'remix/router'
 import { getCsrfToken } from 'remix/middleware/csrf'
 import { redirect } from 'remix/response/redirect'
@@ -18,6 +18,7 @@ const CLASS_NOTATION_TABS: readonly ClassNotationAdminTab[] = ['notations', 'com
 
 async function loadAdminCatalogData(context: Parameters<typeof getPgrst>[0]) {
   let client = getPgrst(context)
+  let degradedLabels: string[] = []
   let [
     groups,
     renderings,
@@ -29,15 +30,15 @@ async function loadAdminCatalogData(context: Parameters<typeof getPgrst>[0]) {
     surveyCatalog,
     qualifications,
   ] = await Promise.all([
-    softLoadValue(context, 'notation_groups', () => client.select('notation_groups', { order: 'display_order.asc,id.asc' }), []),
-    softLoadValue(context, 'notation_group_renderings', () => client.select('notation_group_renderings', { order: 'display_order.asc,id.asc' }), []),
-    softLoadValue(context, 'class_notations', () => client.select('class_notations', { order: 'group_display_order.asc,display_order.asc,notation_code.asc' }), []),
-    softLoadValue(context, 'class_notation_parameters', () => client.select('class_notation_parameters', { order: 'notation_id.asc,display_order.asc,id.asc' }), []),
-    softLoadValue(context, 'class_notation_survey_requirements', () => client.select('class_notation_survey_requirements', { order: 'notation_id.asc,survey_catalog_code.asc' }), []),
-    softLoadValue(context, 'notation_compatibilities', () => client.select('notation_compatibilities', { order: 'notation_code.asc' }), []),
-    softLoadValue(context, 'vessel_types_mms', () => client.select('vessel_types_mms', { order: 'code.asc' }), []),
-    softLoadValue(context, 'survey_audit_catalog', () => client.select('survey_audit_catalog', { order: 'code.asc' }), []),
-    softLoadValue(context, 'qualifications', () => client.select('qualifications', { order: 'code.asc' }), []),
+    softLoadValue(context, 'notation_groups', () => client.select('notation_groups', { order: 'display_order.asc,id.asc' }), [], degradedLabels),
+    softLoadValue(context, 'notation_group_renderings', () => client.select('notation_group_renderings', { order: 'display_order.asc,id.asc' }), [], degradedLabels),
+    softLoadValue(context, 'class_notations', () => client.select('class_notations', { order: 'group_display_order.asc,display_order.asc,notation_code.asc' }), [], degradedLabels),
+    softLoadValue(context, 'class_notation_parameters', () => client.select('class_notation_parameters', { order: 'notation_id.asc,display_order.asc,id.asc' }), [], degradedLabels),
+    softLoadValue(context, 'class_notation_survey_requirements', () => client.select('class_notation_survey_requirements', { order: 'notation_id.asc,survey_catalog_code.asc' }), [], degradedLabels),
+    softLoadValue(context, 'notation_compatibilities', () => client.select('notation_compatibilities', { order: 'notation_code.asc' }), [], degradedLabels),
+    softLoadValue(context, 'vessel_types_mms', () => client.select('vessel_types_mms', { order: 'code.asc' }), [], degradedLabels),
+    softLoadValue(context, 'survey_audit_catalog', () => client.select('survey_audit_catalog', { order: 'code.asc' }), [], degradedLabels),
+    softLoadValue(context, 'qualifications', () => client.select('qualifications', { order: 'code.asc' }), [], degradedLabels),
   ])
   return {
     groups: groups || [],
@@ -49,6 +50,7 @@ async function loadAdminCatalogData(context: Parameters<typeof getPgrst>[0]) {
     vesselTypesMms: vesselTypesMms || [],
     surveyCatalog: surveyCatalog || [],
     qualifications: qualifications || [],
+    degradedBanner: formatDegradedLabels(degradedLabels),
   }
 }
 

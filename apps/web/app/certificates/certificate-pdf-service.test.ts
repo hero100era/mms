@@ -103,7 +103,7 @@ describe('ADR-0045 RML template binder & PAdES certificate PDF service', () => {
       let ctx = buildSampleRenderContext('LL', extractFormFieldsFromRml(SAMPLE_RML))
       ctx.cert.isDraft = false
       ctx.cert.utn = generateUtn(2026)
-      assert.match(ctx.cert.utn, /^MMS-2026-[0-9A-F]{8}$/)
+      assert.match(ctx.cert.utn, /^MMS-2026-[0-9A-F]{16}$/)
 
       let rendered = await renderAndSignCertificatePdf(SAMPLE_RML, ctx)
       assert.ok(rendered.pdf.subarray(0, 5).toString('ascii') === '%PDF-')

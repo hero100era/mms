@@ -28,12 +28,13 @@ async function loadAssignableStaffByJob(
   if (!jobs || jobs.length === 0 || !(TRIAGE_ROLES as readonly string[]).includes(role)) {
     return {}
   }
+  let degradedLabels: string[] = []
   let entries = await Promise.all(
     jobs.map(async (job) => {
       if (job.job_status !== 'draft' && job.job_status !== 'assigned') {
         return [job.id, [] as JobAssignableStaffRow[]] as const
       }
-      let staff = await softLoadValue(context, 'job_assignable_staff', () => client.rpc('job_assignable_staff', { p_job_id: job.id }), [])
+      let staff = await softLoadValue(context, 'job_assignable_staff', () => client.rpc('job_assignable_staff', { p_job_id: job.id }), [], degradedLabels)
       return [job.id, Array.isArray(staff) ? staff : []] as const
     }),
   )

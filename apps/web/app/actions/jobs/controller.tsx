@@ -430,13 +430,14 @@ export default createController(routes.jobs, {
       let client = getPgrst(context)
 
       try {
-        let mode = ensureText(form.get('attendance_mode'), 'attendance_mode') as
-          | 'onboard_afloat'
-          | 'drydock'
-          | 'in_water'
-          | 'yard_site'
-          | 'factory'
-          | 'remote'
+        let mode = requireEnum(form, 'attendance_mode', [
+          'onboard_afloat',
+          'drydock',
+          'in_water',
+          'yard_site',
+          'factory',
+          'remote',
+        ] as const)
         let utcOffsetMinutes = optionalInteger(form, 'utc_offset_minutes', { min: -720, max: 840 })
         if (utcOffsetMinutes === null) {
           throw new ValidationError({ utc_offset_minutes: 'Time zone offset missing; reload the page' })

@@ -87,7 +87,7 @@ declare
   );
   v_schema jsonb := coalesce(p_field_schema, '[]'::jsonb);
 begin
-  if private.active_role() not in ('int_compliance', 'int_manager', 'int_sysadmin') then
+  if private.active_role() not in ('int_compliance', 'int_manager') then
     raise exception 'insufficient_privilege' using errcode = '42501';
   end if;
   if v_code = '' or length(v_code) > 32 then
@@ -170,7 +170,7 @@ declare
   v_code text := upper(btrim(coalesce(p_code, '')));
   v_row core.certificate_template;
 begin
-  if private.active_role() not in ('int_compliance', 'int_manager', 'int_sysadmin') then
+  if private.active_role() not in ('int_compliance', 'int_manager') then
     raise exception 'insufficient_privilege' using errcode = '42501';
   end if;
 
@@ -180,6 +180,9 @@ begin
   end if;
   if v_row.status <> 'draft' then
     raise exception 'template_not_draft: only draft templates can be published' using errcode = '22023';
+  end if;
+  if v_row.updated_by = private.uid() then
+    raise exception 'four_eyes_required: template publisher must differ from last author' using errcode = '42501';
   end if;
   if v_row.rml_content is null or btrim(v_row.rml_content) = '' then
     raise exception 'template_rml_required: upload or author RML content before publishing' using errcode = '22023';
@@ -213,7 +216,7 @@ declare
   v_code text := upper(btrim(coalesce(p_code, '')));
   v_row core.certificate_template;
 begin
-  if private.active_role() not in ('int_compliance', 'int_manager', 'int_sysadmin') then
+  if private.active_role() not in ('int_compliance', 'int_manager') then
     raise exception 'insufficient_privilege' using errcode = '42501';
   end if;
 
@@ -255,7 +258,7 @@ declare
   v_new_code text := upper(btrim(coalesce(p_new_code, '')));
   v_src core.certificate_template;
 begin
-  if private.active_role() not in ('int_compliance', 'int_manager', 'int_sysadmin') then
+  if private.active_role() not in ('int_compliance', 'int_manager') then
     raise exception 'insufficient_privilege' using errcode = '42501';
   end if;
   if v_new_code = '' or length(v_new_code) > 32 then
@@ -688,8 +691,101 @@ begin
 end;
 $$;
 
--- Atomically records frozen e-Certificate snapshot, UTN, PDF digest, PAdES signature metadata,
--- and writes form_data back to Layer 2 fleet.ship_certificate_data.
+-- CE-1/CE-3/CE-5/CE-6: Atomically allocates a 64-bit DB-generated UTN inside a row lock
+-- after enforcing role, ship/job scope, and certificate eligibility state gates.
+create function api.certificate_allocate_utn(
+  p_certificate_id uuid default null,
+  p_certificate_line_id uuid default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_cert fleet.certificate;
+  v_line survey.certificate_line;
+  v_job survey.job;
+  v_utn text;
+begin
+  if private.active_role() not in ('int_surveyor', 'int_auditor', 'int_coordinator', 'int_manager', 'int_compliance') then
+    raise exception 'insufficient_privilege' using errcode = '42501';
+  end if;
+
+  if p_certificate_id is not null then
+    select * into v_cert from fleet.certificate where id = p_certificate_id for update;
+    if not found then
+      raise exception 'certificate_not_found' using errcode = 'P0002';
+    end if;
+    if v_cert.ship_id is not null then
+      perform private.assert_ship_in_scope(v_cert.ship_id);
+    end if;
+    if v_cert.status <> 'V'
+       or v_cert.is_active is not true
+       or v_cert.superseded_by_id is not null
+       or (v_cert.expiry_date is not null and coalesce(v_cert.extended_date, v_cert.expiry_date) < current_date) then
+      raise exception 'certificate_not_issuable: only active valid non-expired certificates may be issued'
+        using errcode = '22023';
+    end if;
+    if v_cert.pdf_sha256 is not null then
+      return jsonb_build_object('utn', v_cert.utn, 'alreadyIssued', true);
+    end if;
+    v_utn := v_cert.utn;
+    if v_utn is null then
+      v_utn := 'MMS-' || extract(year from now() at time zone 'UTC')::int::text || '-' ||
+        upper(left(encode(pg_catalog.sha256(convert_to(gen_random_uuid()::text || ':' || gen_random_uuid()::text, 'UTF8')), 'hex'), 16));
+      perform private.set_change_context('Allocate e-Certificate UTN', v_cert.org_id);
+      update fleet.certificate
+         set utn = v_utn,
+             updated_by = private.uid(),
+             updated_at = now(),
+             row_version = row_version + 1
+       where id = p_certificate_id
+         and utn is null;
+    end if;
+    return jsonb_build_object('utn', v_utn, 'alreadyIssued', false);
+  elsif p_certificate_line_id is not null then
+    select * into v_line from survey.certificate_line where id = p_certificate_line_id for update;
+    if not found then
+      raise exception 'certificate_line_not_found' using errcode = 'P0002';
+    end if;
+    if not private.can_read_job(v_line.job_id) then
+      raise exception 'out_of_scope' using errcode = '42501';
+    end if;
+    select * into v_job from survey.job where id = v_line.job_id;
+    if v_job.ship_id is not null then
+      perform private.assert_ship_in_scope(v_job.ship_id);
+    end if;
+    if v_line.line_status <> 'active'
+       or (v_line.onboard_locked_at is null and v_line.posted_report_id is null) then
+      raise exception 'certificate_line_not_issuable: only active released or onboard-locked lines may be issued'
+        using errcode = '22023';
+    end if;
+    if v_line.pdf_sha256 is not null then
+      return jsonb_build_object('utn', v_line.utn, 'alreadyIssued', true);
+    end if;
+    v_utn := v_line.utn;
+    if v_utn is null then
+      v_utn := 'MMS-' || extract(year from now() at time zone 'UTC')::int::text || '-' ||
+        upper(left(encode(pg_catalog.sha256(convert_to(gen_random_uuid()::text || ':' || gen_random_uuid()::text, 'UTF8')), 'hex'), 16));
+      perform private.set_change_context('Allocate certificate line UTN', v_job.org_id);
+      update survey.certificate_line
+         set utn = v_utn,
+             updated_by = private.uid(),
+             updated_at = now(),
+             row_version = row_version + 1
+       where id = p_certificate_line_id
+         and utn is null;
+    end if;
+    return jsonb_build_object('utn', v_utn, 'alreadyIssued', false);
+  else
+    raise exception 'certificate_target_required' using errcode = '22023';
+  end if;
+end;
+$$;
+
+-- CE-2/CE-3/CE-4/CE-5: Write-once recording of frozen e-Certificate snapshot, UTN, PDF digest,
+-- and PAdES signature metadata with scope and state gates. Does NOT mutate Layer-2 ship_certificate_data.
 create function api.certificate_record_issued_pdf(
   p_certificate_id uuid default null,
   p_certificate_line_id uuid default null,
@@ -712,80 +808,104 @@ declare
   v_cert fleet.certificate;
   v_line survey.certificate_line;
   v_job survey.job;
-  v_ship_id uuid;
-  v_cert_code text;
   v_utn text := nullif(upper(btrim(p_utn)), '');
 begin
-  if private.active_role() not in ('int_surveyor', 'int_auditor', 'int_coordinator', 'int_manager', 'int_compliance', 'int_sysadmin') then
+  if private.active_role() not in ('int_surveyor', 'int_auditor', 'int_coordinator', 'int_manager', 'int_compliance') then
     raise exception 'insufficient_privilege' using errcode = '42501';
   end if;
 
   if p_certificate_id is not null then
-    select * into v_cert from fleet.certificate where id = p_certificate_id;
+    select * into v_cert from fleet.certificate where id = p_certificate_id for update;
     if not found then
       raise exception 'certificate_not_found' using errcode = 'P0002';
     end if;
-    v_ship_id := v_cert.ship_id;
-    v_cert_code := v_cert.cert_code;
-    v_utn := coalesce(v_cert.utn, v_utn);
+    if v_cert.ship_id is not null then
+      perform private.assert_ship_in_scope(v_cert.ship_id);
+    end if;
+    if v_cert.status <> 'V'
+       or v_cert.is_active is not true
+       or v_cert.superseded_by_id is not null
+       or (v_cert.expiry_date is not null and coalesce(v_cert.extended_date, v_cert.expiry_date) < current_date) then
+      raise exception 'certificate_not_issuable: only active valid non-expired certificates may be issued'
+        using errcode = '22023';
+    end if;
+    if v_cert.pdf_sha256 is not null or v_cert.data_snapshot is not null then
+      raise exception 'certificate_already_issued: issuance snapshot and digest are write-once'
+        using errcode = '22023';
+    end if;
+    if v_cert.utn is not null and v_utn is not null and v_cert.utn <> v_utn then
+      raise exception 'certificate_utn_mismatch' using errcode = '22023';
+    end if;
+    v_utn := coalesce(
+      v_cert.utn,
+      v_utn,
+      'MMS-' || extract(year from now() at time zone 'UTC')::int::text || '-' ||
+        upper(left(encode(pg_catalog.sha256(convert_to(gen_random_uuid()::text || ':' || gen_random_uuid()::text, 'UTF8')), 'hex'), 16))
+    );
 
     perform private.set_change_context('Record issued e-Certificate PDF', v_cert.org_id);
     update fleet.certificate
        set certificate_template_code = coalesce(nullif(upper(btrim(p_template_code)), ''), certificate_template_code),
            utn = coalesce(utn, v_utn),
-           data_snapshot = coalesce(p_data_snapshot, data_snapshot),
-           form_data = coalesce(p_form_data, form_data),
-           pdf_sha256 = coalesce(p_pdf_sha256, pdf_sha256),
-           signed_at = coalesce(p_signed_at, signed_at),
-           signer_subject = coalesce(p_signer_subject, signer_subject),
-           signature_level = coalesce(p_signature_level, signature_level),
-           place_of_issue = coalesce(left(nullif(btrim(p_place_of_issue), ''), 100), place_of_issue),
+           data_snapshot = coalesce(data_snapshot, p_data_snapshot),
+           form_data = coalesce(form_data, p_form_data),
+           pdf_sha256 = coalesce(pdf_sha256, p_pdf_sha256),
+           signed_at = coalesce(signed_at, p_signed_at),
+           signer_subject = coalesce(signer_subject, p_signer_subject),
+           signature_level = coalesce(signature_level, p_signature_level),
+           place_of_issue = coalesce(place_of_issue, left(nullif(btrim(p_place_of_issue), ''), 100)),
            updated_by = private.uid(),
            updated_at = now(),
            row_version = row_version + 1
      where id = p_certificate_id;
   elsif p_certificate_line_id is not null then
-    select * into v_line from survey.certificate_line where id = p_certificate_line_id;
+    select * into v_line from survey.certificate_line where id = p_certificate_line_id for update;
     if not found then
       raise exception 'certificate_line_not_found' using errcode = 'P0002';
     end if;
+    if not private.can_read_job(v_line.job_id) then
+      raise exception 'out_of_scope' using errcode = '42501';
+    end if;
     select * into v_job from survey.job where id = v_line.job_id;
-    v_ship_id := v_job.ship_id;
-    v_cert_code := v_line.cert_code;
-    v_utn := coalesce(v_line.utn, v_utn);
+    if v_job.ship_id is not null then
+      perform private.assert_ship_in_scope(v_job.ship_id);
+    end if;
+    if v_line.line_status <> 'active'
+       or (v_line.onboard_locked_at is null and v_line.posted_report_id is null) then
+      raise exception 'certificate_line_not_issuable: only active released or onboard-locked lines may be issued'
+        using errcode = '22023';
+    end if;
+    if v_line.pdf_sha256 is not null or v_line.data_snapshot is not null then
+      raise exception 'certificate_already_issued: issuance snapshot and digest are write-once'
+        using errcode = '22023';
+    end if;
+    if v_line.utn is not null and v_utn is not null and v_line.utn <> v_utn then
+      raise exception 'certificate_utn_mismatch' using errcode = '22023';
+    end if;
+    v_utn := coalesce(
+      v_line.utn,
+      v_utn,
+      'MMS-' || extract(year from now() at time zone 'UTC')::int::text || '-' ||
+        upper(left(encode(pg_catalog.sha256(convert_to(gen_random_uuid()::text || ':' || gen_random_uuid()::text, 'UTF8')), 'hex'), 16))
+    );
 
     perform private.set_change_context('Record certificate line PDF metadata', v_job.org_id);
     update survey.certificate_line
        set certificate_template_code = coalesce(nullif(upper(btrim(p_template_code)), ''), certificate_template_code),
            utn = coalesce(utn, v_utn),
-           data_snapshot = coalesce(p_data_snapshot, data_snapshot),
-           form_data = coalesce(p_form_data, form_data),
-           pdf_sha256 = coalesce(p_pdf_sha256, pdf_sha256),
-           signed_at = coalesce(p_signed_at, signed_at),
-           signer_subject = coalesce(p_signer_subject, signer_subject),
-           signature_level = coalesce(p_signature_level, signature_level),
-           place_of_issue = coalesce(left(nullif(btrim(p_place_of_issue), ''), 100), place_of_issue),
+           data_snapshot = coalesce(data_snapshot, p_data_snapshot),
+           form_data = coalesce(form_data, p_form_data),
+           pdf_sha256 = coalesce(pdf_sha256, p_pdf_sha256),
+           signed_at = coalesce(signed_at, p_signed_at),
+           signer_subject = coalesce(signer_subject, p_signer_subject),
+           signature_level = coalesce(signature_level, p_signature_level),
+           place_of_issue = coalesce(place_of_issue, left(nullif(btrim(p_place_of_issue), ''), 100)),
            updated_by = private.uid(),
            updated_at = now(),
            row_version = row_version + 1
      where id = p_certificate_line_id;
   else
     raise exception 'certificate_target_required' using errcode = '22023';
-  end if;
-
-  if v_ship_id is not null and p_form_data is not null and p_form_data <> '{}'::jsonb then
-    insert into fleet.ship_certificate_data (
-      ship_id, cert_code, form_data, last_certificate_id, last_template_code, created_by, updated_by
-    ) values (
-      v_ship_id, v_cert_code, p_form_data, p_certificate_id, nullif(upper(btrim(p_template_code)), ''), private.uid(), private.uid()
-    )
-    on conflict (ship_id, cert_code) do update
-       set form_data = fleet.ship_certificate_data.form_data || excluded.form_data,
-           last_certificate_id = coalesce(excluded.last_certificate_id, fleet.ship_certificate_data.last_certificate_id),
-           last_template_code = coalesce(excluded.last_template_code, fleet.ship_certificate_data.last_template_code),
-           updated_by = private.uid(),
-           updated_at = now(),
-           row_version = fleet.ship_certificate_data.row_version + 1;
   end if;
 
   return jsonb_build_object(
@@ -856,6 +976,33 @@ begin
     from fleet.certificate_endorsement ce
    where ce.certificate_id = v_cert.id;
 
+  -- CE-6: Omit raw signerSubject; require IMO number match to disclose vessel particulars.
+  if v_imo = '' then
+    return jsonb_build_object(
+      'found', true,
+      'utn', v_cert.utn,
+      'status', v_cert.status,
+      'statusLabel', case
+        when v_cert.superseded_by_id is not null then 'Superseded'
+        when v_cert.status = 'V' and v_cert.expiry_date is not null and coalesce(v_cert.extended_date, v_cert.expiry_date) < current_date then 'Expired'
+        else coalesce(v_cs.name, v_cert.status)
+      end,
+      'isValid', (
+        v_cert.status = 'V'
+        and v_cert.is_active is true
+        and v_cert.superseded_by_id is null
+        and (v_cert.expiry_date is null or coalesce(v_cert.extended_date, v_cert.expiry_date) >= current_date)
+      ),
+      'certCode', v_cert.cert_code,
+      'issuingSocietyCode', v_cert.issuing_society_code,
+      'pdfSha256', v_cert.pdf_sha256,
+      'signedAt', v_cert.signed_at,
+      'signatureLevel', v_cert.signature_level,
+      'supersededByUtn', v_superseded_utn,
+      'detailsRestricted', true
+    );
+  end if;
+
   return jsonb_build_object(
     'found', true,
     'utn', v_cert.utn,
@@ -888,7 +1035,6 @@ begin
     'placeOfIssue', v_cert.place_of_issue,
     'pdfSha256', v_cert.pdf_sha256,
     'signedAt', v_cert.signed_at,
-    'signerSubject', v_cert.signer_subject,
     'signatureLevel', v_cert.signature_level,
     'supersededByUtn', v_superseded_utn,
     'endorsements', v_endorsements
@@ -906,6 +1052,7 @@ revoke all on function api.certificate_template_clone(text, text, text) from pub
 revoke all on function api.certificate_template_resolve(text, text, text, text) from public;
 revoke all on function api.ship_certificate_data_get(uuid, text) from public;
 revoke all on function api.certificate_render_context(uuid, uuid) from public;
+revoke all on function api.certificate_allocate_utn(uuid, uuid) from public;
 revoke all on function api.certificate_record_issued_pdf(
   uuid, uuid, text, text, jsonb, jsonb, text, timestamptz, text, text, text
 ) from public;
@@ -922,16 +1069,16 @@ grant select on api.certificate_templates to
 
 grant execute on function api.certificate_template_upsert(
   text, text, text, text, text, text, text, text, text, text, text, text, jsonb, integer
-) to int_compliance, int_manager, int_sysadmin;
+) to int_compliance, int_manager;
 
 grant execute on function api.certificate_template_publish(text)
-  to int_compliance, int_manager, int_sysadmin;
+  to int_compliance, int_manager;
 
 grant execute on function api.certificate_template_retire(text)
-  to int_compliance, int_manager, int_sysadmin;
+  to int_compliance, int_manager;
 
 grant execute on function api.certificate_template_clone(text, text, text)
-  to int_compliance, int_manager, int_sysadmin;
+  to int_compliance, int_manager;
 
 grant execute on function api.certificate_template_resolve(text, text, text, text) to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
@@ -945,9 +1092,12 @@ grant execute on function api.certificate_render_context(uuid, uuid) to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_training, int_finance, int_sysadmin, ext_user;
 
+grant execute on function api.certificate_allocate_utn(uuid, uuid)
+  to int_surveyor, int_auditor, int_coordinator, int_manager, int_compliance;
+
 grant execute on function api.certificate_record_issued_pdf(
   uuid, uuid, text, text, jsonb, jsonb, text, timestamptz, text, text, text
-) to int_surveyor, int_auditor, int_coordinator, int_manager, int_compliance, int_sysadmin;
+) to int_surveyor, int_auditor, int_coordinator, int_manager, int_compliance;
 
 grant execute on function api.certificate_verify_public(text, text) to
   web_anon,

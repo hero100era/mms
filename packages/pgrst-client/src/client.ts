@@ -229,11 +229,11 @@ export class PgrstClient {
     if (params) {
       if (Array.isArray(params)) {
         for (let [k, v] of params) {
-          if (k !== 'limit' && k !== 'offset') entries.push([k, v])
+          if (k !== 'limit' && k !== 'offset' && k !== 'order') entries.push([k, v])
         }
       } else {
         for (let [k, v] of Object.entries(params)) {
-          if (k === 'limit' || k === 'offset') continue
+          if (k === 'limit' || k === 'offset' || k === 'order') continue
           if (typeof v === 'string') {
             entries.push([k, v])
           } else {
@@ -243,9 +243,11 @@ export class PgrstClient {
       }
     }
 
-    if (!entries.some(([k]) => k === 'order')) {
-      entries.push(['order', `${cursorColumn}.${direction}`])
-    }
+    let orderExpr =
+      cursorColumn === 'id'
+        ? `id.${direction}`
+        : `${cursorColumn}.${direction},id.${direction}`
+    entries.push(['order', orderExpr])
     if (page.cursor) {
       let op = direction === 'desc' ? 'lt' : 'gt'
       entries.push([cursorColumn, `${op}.${page.cursor}`])

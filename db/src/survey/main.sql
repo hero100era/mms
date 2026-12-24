@@ -824,6 +824,10 @@ create trigger certificate_line_stamp
   before insert or update on survey.certificate_line
   for each row execute function private.stamp();
 
+create trigger certificate_line_issuance_immutability
+  before update on survey.certificate_line
+  for each row execute function private.guard_certificate_issuance_immutability();
+
 create trigger certificate_line_audit_capture
   after insert or update or delete on survey.certificate_line
   for each row execute function private.audit_capture();

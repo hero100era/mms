@@ -1,4 +1,4 @@
-import { softLoadValue } from '../../../lib/load.ts'
+import { softLoadValue, formatDegradedLabels } from '../../../lib/load.ts'
 import { createHash } from 'node:crypto'
 import { createController } from 'remix/router'
 import { getCsrfToken } from 'remix/middleware/csrf'
@@ -41,12 +41,13 @@ export default createController(routes.admin.certificateTemplates, {
       let message = url.searchParams.get('message')
       let error = url.searchParams.get('error')
 
+      let degradedLabels: string[] = []
       let [templates, certTypes, flags, validityTypes, documentOutcomes] = await Promise.all([
         client.select('certificate_templates', { order: 'status.asc,cert_code.asc,code.asc' }),
         client.select('certificate_types', { order: 'code.asc' }),
         client.select('flags', { order: 'code.asc' }),
         client.select('certificate_validity_types', { order: 'code.asc' }),
-        softLoadValue(context, 'certificate_document_outcomes', () => client.select('certificate_document_outcomes', { order: 'code.asc' }), []),
+        softLoadValue(context, 'certificate_document_outcomes', () => client.select('certificate_document_outcomes', { order: 'code.asc' }), [], degradedLabels),
       ])
 
       let selected = isNew
@@ -67,7 +68,7 @@ export default createController(routes.admin.certificateTemplates, {
           validityTypes={validityTypes}
           documentOutcomes={documentOutcomes}
           message={message}
-          error={error}
+          error={error ?? formatDegradedLabels(degradedLabels)}
         />,
       )
     },

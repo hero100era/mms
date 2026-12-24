@@ -1,4 +1,5 @@
-import { softLoadValue } from '../../../lib/load.ts'
+import { parseCodeList } from '../../training/shared.ts'
+import { softLoadValue, formatDegradedLabels } from '../../../lib/load.ts'
 import type { QualComplianceSweepResult, RemedialCaseOpenResult, StaffMatrixSaveResult } from '@mms/pgrst-client'
 import { createController } from 'remix/router'
 import { getCsrfToken } from 'remix/middleware/csrf'
@@ -14,14 +15,6 @@ import { AdminQualificationsPage } from './pages/index.tsx'
 const QUAL_ADMIN_ROLES = ['int_hr', 'int_training', 'int_compliance'] as const
 const REMEDIAL_ROLES = ['int_training', 'int_compliance'] as const
 
-function parseCodeList(raw: string | null): string[] {
-  if (!raw) return []
-  return raw
-    .split(/[,;\n]+/)
-    .map((s) => s.trim().toUpperCase())
-    .filter((s) => s.length > 0)
-}
-
 function parseOptionalIsoDate(raw: string | null, field: string): string | null {
   if (!raw) return null
   let d = new Date(raw)
@@ -31,7 +24,7 @@ function parseOptionalIsoDate(raw: string | null, field: string): string | null 
   return d.toISOString()
 }
 
-async function loadQualificationsData(context: Parameters<typeof getPgrst>[0]) {
+async function loadQualificationsData(context: Parameters<typeof getPgrst>[0], degradedLabels: string[] = []) {
   let client = getPgrst(context)
   let [
     staffQualifications,
@@ -43,12 +36,12 @@ async function loadQualificationsData(context: Parameters<typeof getPgrst>[0]) {
     trainingCourses,
   ] = await Promise.all([
     client.select('staff_qualifications', { order: 'created_at.desc', limit: '200' }),
-    softLoadValue(context, 'flag_authorizations', () => client.select('flag_authorizations', { order: 'flag_code.asc,created_at.desc', limit: '200' }), []),
+    softLoadValue(context, 'flag_authorizations', () => client.select('flag_authorizations', { order: 'flag_code.asc,created_at.desc', limit: '200' }), [], degradedLabels),
     client.select('qualifications', { active: 'eq.true', order: 'category.asc,code.asc' }),
     client.select('user_directory', { order: 'display_name.asc' }),
-    softLoadValue(context, 'qual_remedial_cases', () => client.select('qual_remedial_cases', { order: 'created_at.desc', limit: '100' }), []),
-    softLoadValue(context, 'qual_course_enrollments', () => client.select('qual_course_enrollments', { order: 'created_at.desc', limit: '100' }), []),
-    softLoadValue(context, 'training_courses', () => client.select('training_courses', { active: 'eq.true', order: 'training_kind.asc,code.asc' }), []),
+    softLoadValue(context, 'qual_remedial_cases', () => client.select('qual_remedial_cases', { order: 'created_at.desc', limit: '100' }), [], degradedLabels),
+    softLoadValue(context, 'qual_course_enrollments', () => client.select('qual_course_enrollments', { order: 'created_at.desc', limit: '100' }), [], degradedLabels),
+    softLoadValue(context, 'training_courses', () => client.select('training_courses', { active: 'eq.true', order: 'training_kind.asc,code.asc' }), [], degradedLabels),
   ])
   return {
     staffQualifications: staffQualifications || [],
@@ -71,13 +64,14 @@ export default createController(routes.admin.qualifications, {
       let checkQual = url.searchParams.get('check_qual')?.trim() || null
       let requestedMatrixUserId = parseUuidOrNull(url.searchParams.get('matrix_user_id'))
       let client = getPgrst(context)
+      let degradedLabels: string[] = []
       let [data, readiness] = await Promise.all([
-        loadQualificationsData(context),
+        loadQualificationsData(context, degradedLabels),
         checkUserId && checkQual
           ? softLoadValue(context, 'staff_qualification_readiness', () => client.rpc('staff_qualification_readiness', {
               p_user_id: checkUserId,
               p_qualification_code: checkQual,
-            }), null)
+            }), null, degradedLabels)
           : Promise.resolve(null),
       ])
 
@@ -87,7 +81,7 @@ export default createController(routes.admin.qualifications, {
         data.staffDirectory[0] ??
         null
       let staffMatrix = defaultMatrixUser
-        ? await softLoadValue(context, 'staff_matrix_get', () => client.rpc('staff_matrix_get', { p_user_id: defaultMatrixUser.id }), null)
+        ? await client.rpc('staff_matrix_get', { p_user_id: defaultMatrixUser.id })
         : null
 
       return render(
@@ -106,6 +100,7 @@ export default createController(routes.admin.qualifications, {
           courseEnrollments={data.courseEnrollments}
           trainingCourses={data.trainingCourses}
           message={message}
+          error={formatDegradedLabels(degradedLabels)}
         />,
       )
     },
@@ -431,7 +426,7 @@ export default createController(routes.admin.qualifications, {
         let data = await loadQualificationsData(context)
         let targetUserId = parseUuidOrNull(optionalText(form, 'user_id'))
         let staffMatrix = targetUserId
-          ? await softLoadValue(context, 'staff_matrix_get', () => client.rpc('staff_matrix_get', { p_user_id: targetUserId }), null)
+          ? await client.rpc('staff_matrix_get', { p_user_id: targetUserId })
           : null
         return render(
           context,

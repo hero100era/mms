@@ -1,4 +1,4 @@
-import { softLoadValue } from '../../../lib/load.ts'
+import { softLoadValue, formatDegradedLabels } from '../../../lib/load.ts'
 import { createController } from 'remix/router'
 import { getCsrfToken } from 'remix/middleware/csrf'
 import { redirect } from 'remix/response/redirect'
@@ -13,9 +13,10 @@ import { OrgUnitsPage } from '../pages/org-units.tsx'
 const ORG_UNIT_ADMIN_ROLES = ['int_sysadmin', 'int_manager', 'int_coordinator'] as const
 
 async function loadOrgUnitAdminData(context: Parameters<typeof getPgrst>[0], client: ReturnType<typeof getPgrst>) {
+  let degradedLabels: string[] = []
   let [units, aliases] = await Promise.all([
     client.select('org_unit_hierarchy', { order: 'path.asc,code.asc' }),
-    softLoadValue(context, 'org_unit_aliases', () => client.select('org_unit_aliases', { order: 'unit_code.asc,source.asc,external_key.asc' }), []),
+    softLoadValue(context, 'org_unit_aliases', () => client.select('org_unit_aliases', { order: 'unit_code.asc,source.asc,external_key.asc' }), [], degradedLabels),
   ])
   return { units: units || [], aliases: aliases || [] }
 }

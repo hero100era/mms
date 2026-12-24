@@ -575,3 +575,26 @@ revoke all on function private.assert_sysadmin() from public;
 revoke all on function private.emit_event(text, text, text, uuid, uuid, text, jsonb) from public;
 revoke all on function private.emit_event(text, text, text, uuid, uuid, text, jsonb) from int_compliance, int_sysadmin;
 
+
+-- CE-2: Enforce write-once immutability for official e-Certificate issuance metadata.
+create function private.guard_certificate_issuance_immutability()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if (old.utn is not null and new.utn is distinct from old.utn)
+     or (old.data_snapshot is not null and new.data_snapshot is distinct from old.data_snapshot)
+     or (old.pdf_sha256 is not null and new.pdf_sha256 is distinct from old.pdf_sha256)
+     or (old.signed_at is not null and new.signed_at is distinct from old.signed_at)
+     or (old.signer_subject is not null and new.signer_subject is distinct from old.signer_subject)
+     or (old.signature_level is not null and new.signature_level is distinct from old.signature_level) then
+    raise exception 'certificate_issuance_immutable: issued e-Certificate snapshot and signature metadata are write-once'
+      using errcode = '22023';
+  end if;
+  return new;
+end;
+$$;
+
+revoke all on function private.guard_certificate_issuance_immutability() from public;

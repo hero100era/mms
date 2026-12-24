@@ -1,4 +1,5 @@
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash, randomBytes, X509Certificate } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { RML2PDF } from 'rml2pdf'
 import {
   EIDAS_LEVELS,
@@ -32,11 +33,24 @@ export interface RenderedCertificatePdf {
 
 /**
  * Generates an IMO FAL.5/Circ.39/Rev.2 Unique Tracking Number (UTN).
- * Format: MMS-YYYY-XXXXXXXX (8 uppercase hex chars = 4 billion combinations/year).
+ * Format: MMS-YYYY-XXXXXXXXXXXXXXXX (16 uppercase hex chars = 64 bits of CSPRNG entropy).
  */
 export function generateUtn(year = new Date().getUTCFullYear()): string {
-  let token = randomBytes(4).toString('hex').toUpperCase()
+  // CE-6: 64-bit CSPRNG token (16 uppercase hex chars) to prevent UTN enumeration.
+  let token = randomBytes(8).toString('hex').toUpperCase()
   return `MMS-${year}-${token}`
+}
+
+function extractX509Subject(certPem?: string, certPath?: string): string | null {
+  try {
+    let pem = certPem || (certPath ? readFileSync(certPath, 'utf8') : '')
+    if (!pem) return null
+    let x509 = new X509Certificate(pem)
+    let subject = x509.subject.replace(/\r?\n+/g, ', ').trim()
+    return subject || null
+  } catch {
+    return null
+  }
 }
 
 let cachedDevSigningConfig: Promise<CertificateSigningConfig> | null = null
@@ -150,7 +164,9 @@ export async function resolveSigningConfig(
     return {
       provider,
       signerSubject:
-        env.MMS_CERT_SIGN_SUBJECT?.trim() || 'Maritime Management Society (PEM)',
+        extractX509Subject(certPem, certPath) ||
+        env.MMS_CERT_SIGN_SUBJECT?.trim() ||
+        'Maritime Management Society (PEM)',
       signatureLevel: EIDAS_LEVELS.BASELINE,
     }
   }

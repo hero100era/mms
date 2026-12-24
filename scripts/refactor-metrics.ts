@@ -7,6 +7,8 @@ export interface RefactorMetrics {
   catchNull: number
   totalSilentCatches: number
   softLoadCalls: number
+  softLoadValueWithoutLabels: number
+  identicalDuplicateFunctions: number
   inlineRequireRole: number
   asAnyNonTest: number
   handleMutationCopies: number
@@ -32,6 +34,90 @@ function walkFiles(dir: string, out: string[] = []): string[] {
   return out
 }
 
+function countSoftLoadValueWithoutLabels(text: string): number {
+  let count = 0
+  let needle = 'softLoadValue('
+  let idx = 0
+  while (true) {
+    idx = text.indexOf(needle, idx)
+    if (idx === -1) break
+    let prev = idx > 0 ? text[idx - 1] : ''
+    if (/[A-Za-z0-9_$]/.test(prev)) {
+      idx += needle.length
+      continue
+    }
+    let pos = idx + needle.length
+    let depth = 1
+    let inStr: string | null = null
+    let escape = false
+    let commas = 0
+    while (pos < text.length && depth > 0) {
+      let ch = text[pos]!
+      if (inStr) {
+        if (escape) escape = false
+        else if (ch === '\\') escape = true
+        else if (ch === inStr) inStr = null
+      } else {
+        if (ch === "'" || ch === '"' || ch === '`') inStr = ch
+        else if (ch === '(' || ch === '[' || ch === '{') depth += 1
+        else if (ch === ')' || ch === ']' || ch === '}') {
+          depth -= 1
+          if (depth === 0) break
+        } else if (ch === ',' && depth === 1) {
+          commas += 1
+        }
+      }
+      pos += 1
+    }
+    if (commas < 4) count += 1
+    idx = pos + 1
+  }
+  return count
+}
+
+function extractTopLevelFunctions(text: string): Array<{ name: string; normBody: string }> {
+  let out: Array<{ name: string; normBody: string }> = []
+  let re = /^(?:export\s+)?(?:async\s+)?function\s+([A-Za-z0-9_]+)\s*\(/gm
+  let m: RegExpExecArray | null
+  while ((m = re.exec(text)) !== null) {
+    let name = m[1]!
+    // Find opening brace of function body after parameter list
+    let pos = re.lastIndex
+    let parenDepth = 1
+    while (pos < text.length && parenDepth > 0) {
+      let ch = text[pos]!
+      if (ch === '(') parenDepth += 1
+      else if (ch === ')') parenDepth -= 1
+      pos += 1
+    }
+    let braceStart = text.indexOf('{', pos)
+    if (braceStart === -1) continue
+    let braceDepth = 1
+    let p2 = braceStart + 1
+    let inStr: string | null = null
+    let escape = false
+    while (p2 < text.length && braceDepth > 0) {
+      let ch = text[p2]!
+      if (inStr) {
+        if (escape) escape = false
+        else if (ch === '\\') escape = true
+        else if (ch === inStr) inStr = null
+      } else {
+        if (ch === "'" || ch === '"' || ch === '`') inStr = ch
+        else if (ch === '{') braceDepth += 1
+        else if (ch === '}') braceDepth -= 1
+      }
+      p2 += 1
+    }
+    let body = text.slice(braceStart, p2)
+    let normBody = body.replace(/\/\/.*$/gm, '').replace(/\s+/g, ' ').trim()
+    if (normBody.length >= 80) {
+      out.push({ name, normBody })
+    }
+  }
+  return out
+}
+
 export function collectRefactorMetrics(rootDir: string): RefactorMetrics {
   let appDir = path.join(rootDir, 'apps', 'web', 'app')
   let files = walkFiles(appDir).filter(
@@ -41,6 +127,8 @@ export function collectRefactorMetrics(rootDir: string): RefactorMetrics {
   let catchEmptyArray = 0
   let catchNull = 0
   let softLoadCalls = 0
+  let softLoadValueWithoutLabels = 0
+  let fnBodies = new Map<string, Set<string>>()
   let inlineRequireRole = 0
   let asAnyNonTest = 0
   let handleMutationCopies = 0
@@ -62,6 +150,15 @@ export function collectRefactorMetrics(rootDir: string): RefactorMetrics {
       catchNull += (text.match(/\.catch\(\(\)\s*=>\s*null\)/g) || []).length
     }
     softLoadCalls += (text.match(/\bsoftLoad\(/g) || []).length
+    if (rel !== 'apps/web/app/lib/load.ts') {
+      softLoadValueWithoutLabels += countSoftLoadValueWithoutLabels(text)
+    }
+    for (let fn of extractTopLevelFunctions(text)) {
+      let key = `${fn.name}::${fn.normBody}`
+      let set = fnBodies.get(key) ?? new Set<string>()
+      set.add(rel)
+      fnBodies.set(key, set)
+    }
     inlineRequireRole += (text.match(/requireRole\(context,\s*\[/g) || []).length
     asAnyNonTest += (text.match(/\bas any\b/g) || []).length
     handleMutationCopies += (text.match(/\bfunction handleMutation\b/g) || []).length
@@ -75,12 +172,18 @@ export function collectRefactorMetrics(rootDir: string): RefactorMetrics {
 
   fileLineCounts.sort((a, b) => b.lines - a.lines)
   let filesOver1000Lines = fileLineCounts.filter((x) => x.lines > 1000).length
+  let identicalDuplicateFunctions = 0
+  for (let filesSet of fnBodies.values()) {
+    if (filesSet.size >= 2) identicalDuplicateFunctions += filesSet.size - 1
+  }
 
   return {
     catchEmptyArray,
     catchNull,
     totalSilentCatches: catchEmptyArray + catchNull,
     softLoadCalls,
+    softLoadValueWithoutLabels,
+    identicalDuplicateFunctions,
     inlineRequireRole,
     asAnyNonTest,
     handleMutationCopies,

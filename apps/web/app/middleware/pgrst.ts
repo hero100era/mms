@@ -9,13 +9,24 @@ import { ClientIpKey, RequestIdKey, TraceparentKey } from './request-context.ts'
 
 export let PgrstKey = createContextKey<PgrstClient>()
 
-function resolvePgrstBaseUrl(): string {
+export function resolvePgrstBaseUrl(): string {
   let url = process.env.MMS_PGRST_URL
   if (url) return url
   if (isProductionEnv()) {
     throw new Error('MMS_PGRST_URL must be set in production')
   }
   return 'http://127.0.0.1:3001'
+}
+
+export function createAnonPgrstClient(
+  context: Pick<RequestContext<any, any>, 'get'>,
+): PgrstClient {
+  return new PgrstClient({
+    baseUrl: resolvePgrstBaseUrl(),
+    requestId: context.get(RequestIdKey) as string | undefined,
+    traceparent: context.get(TraceparentKey) as string | undefined,
+    clientIp: context.get(ClientIpKey) as string | undefined,
+  })
 }
 
 export function pgrst() {

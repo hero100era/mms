@@ -1,29 +1,37 @@
-import { PgrstClient } from '@mms/pgrst-client'
 import { createController } from 'remix/router'
 import { redirect } from 'remix/response/redirect'
 
-import { isProductionEnv } from '../../env.ts'
-import { ClientIpKey, RequestIdKey, TraceparentKey } from '../../middleware/request-context.ts'
+import { createAnonPgrstClient } from '../../middleware/pgrst.ts'
+import { ClientIpKey } from '../../middleware/request-context.ts'
 import { routes } from '../../routes.ts'
 import { render } from '../context.ts'
 import { VerifyCertificatePage, type PublicVerifyResult } from './pages/verify.tsx'
 
-function resolvePgrstBaseUrl(): string {
-  let url = process.env.MMS_PGRST_URL
-  if (url) return url
-  if (isProductionEnv()) {
-    throw new Error('MMS_PGRST_URL must be set in production')
-  }
-  return 'http://127.0.0.1:3001'
-}
+// CE-6: Per-IP token-bucket rate limiter for public /verify lookups (30 req/min).
+const VERIFY_RATE_LIMIT = 30
+const VERIFY_WINDOW_MS = 60_000
+const VERIFY_MAX_BUCKETS = 10_000
+const verifyBuckets = new Map<string, { tokens: number; updatedAt: number }>()
 
-function createAnonPgrstClient(context: any): PgrstClient {
-  return new PgrstClient({
-    baseUrl: resolvePgrstBaseUrl(),
-    requestId: context.get(RequestIdKey) as string | undefined,
-    traceparent: context.get(TraceparentKey) as string | undefined,
-    clientIp: context.get(ClientIpKey) as string | undefined,
-  })
+function consumeVerifyToken(clientIp: string, now = Date.now()): boolean {
+  let key = clientIp || 'unknown'
+  let bucket = verifyBuckets.get(key)
+  if (!bucket) {
+    if (verifyBuckets.size >= VERIFY_MAX_BUCKETS) {
+      let oldestKey = verifyBuckets.keys().next().value
+      if (oldestKey !== undefined) verifyBuckets.delete(oldestKey)
+    }
+    bucket = { tokens: VERIFY_RATE_LIMIT, updatedAt: now }
+    verifyBuckets.set(key, bucket)
+  } else {
+    let elapsed = Math.max(0, now - bucket.updatedAt)
+    let refill = (elapsed / VERIFY_WINDOW_MS) * VERIFY_RATE_LIMIT
+    bucket.tokens = Math.min(VERIFY_RATE_LIMIT, bucket.tokens + refill)
+    bucket.updatedAt = now
+  }
+  if (bucket.tokens < 1) return false
+  bucket.tokens -= 1
+  return true
 }
 
 export default createController(routes.verify, {
@@ -45,6 +53,18 @@ export default createController(routes.verify, {
     },
 
     async lookup(context) {
+      let clientIp = String(context.get(ClientIpKey) ?? '')
+      if (!consumeVerifyToken(clientIp)) {
+        return new Response('Too many verification requests. Please try again in a minute.', {
+          status: 429,
+          headers: {
+            'Content-Type': 'text/plain; charset=utf-8',
+            'Retry-After': '60',
+            'Cache-Control': 'no-store',
+          },
+        })
+      }
+
       let utn = String(context.params.utn ?? '').trim().toUpperCase()
       let url = new URL(context.request.url)
       let imo = url.searchParams.get('imo')?.trim() || ''

@@ -323,6 +323,7 @@ export const routes = route({
   // Fleet / vessel register and particulars.
   ships: {
     certificatePdf: get('/ships/:id/certificates/:certificateId/pdf'),
+    certificateIssue: post('/ships/:id/certificates/:certificateId/issue'),
     index: get('/ships'),
     new: get('/ships/new'),
     create: post('/ships/create'),
@@ -463,6 +464,7 @@ export const routes = route({
     certificateRemove: post('/reports/:reportId/certificates/remove'),
     certificateReplace: post('/reports/:reportId/certificates/replace'),
     certificatePdf: get('/reports/:reportId/certificates/:lineId/pdf'),
+    certificateIssue: post('/reports/:reportId/certificates/:lineId/issue'),
     onboardApprove: post('/reports/:reportId/onboard-approve'),
     statementAcknowledge: post('/reports/:reportId/statements/acknowledge'),
     statementReissue: post('/reports/:reportId/statements/reissue'),

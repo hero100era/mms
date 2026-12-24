@@ -1,6 +1,6 @@
 import { optionalNumber } from '../../validation.ts'
 import { parseEnumParam } from '../../../lib/parse/tab.ts'
-import { softLoadValue } from '../../../lib/load.ts'
+import { softLoadValue, formatDegradedLabels } from '../../../lib/load.ts'
 import type { TrainingPathPreviewResult } from '@mms/pgrst-client'
 import { createController } from 'remix/router'
 import { getCsrfToken } from 'remix/middleware/csrf'
@@ -24,13 +24,14 @@ async function loadCatalogData(
   previewCol?: string | null,
 ) {
   let client = getPgrst(context)
+  let degradedLabels: string[] = []
   let [courses, modules, dependencies, rowModuleMaps, matrixRows, matrixColumns] = await Promise.all([
-    softLoadValue(context, 'training_courses', () => client.select('training_courses', { order: 'active.desc,training_kind.asc,code.asc' }), []),
-    softLoadValue(context, 'qual_training_modules', () => client.select('qual_training_modules', { order: 'module_type.asc,code.asc' }), []),
-    softLoadValue(context, 'qual_training_module_dependencies', () => client.select('qual_training_module_dependencies', { order: 'module_code.asc,prerequisite_module_code.asc' }), []),
-    softLoadValue(context, 'qual_matrix_row_module_maps', () => client.select('qual_matrix_row_module_maps', { order: 'section.asc,row_code.asc,col_code.asc,module_code.asc' }), []),
-    softLoadValue(context, 'qual_matrix_rows', () => client.select('qual_matrix_rows', { active: 'eq.true', order: 'section.asc,sort_order.asc' }), []),
-    softLoadValue(context, 'qual_matrix_columns', () => client.select('qual_matrix_columns', { order: 'section.asc,sort_order.asc' }), []),
+    softLoadValue(context, 'training_courses', () => client.select('training_courses', { order: 'active.desc,training_kind.asc,code.asc' }), [], degradedLabels),
+    softLoadValue(context, 'qual_training_modules', () => client.select('qual_training_modules', { order: 'module_type.asc,code.asc' }), [], degradedLabels),
+    softLoadValue(context, 'qual_training_module_dependencies', () => client.select('qual_training_module_dependencies', { order: 'module_code.asc,prerequisite_module_code.asc' }), [], degradedLabels),
+    softLoadValue(context, 'qual_matrix_row_module_maps', () => client.select('qual_matrix_row_module_maps', { order: 'section.asc,row_code.asc,col_code.asc,module_code.asc' }), [], degradedLabels),
+    softLoadValue(context, 'qual_matrix_rows', () => client.select('qual_matrix_rows', { active: 'eq.true', order: 'section.asc,sort_order.asc' }), [], degradedLabels),
+    softLoadValue(context, 'qual_matrix_columns', () => client.select('qual_matrix_columns', { order: 'section.asc,sort_order.asc' }), [], degradedLabels),
   ])
 
   let pathPreview: TrainingPathPreviewResult | null = null
@@ -44,6 +45,7 @@ async function loadCatalogData(
           p_col_code: previewCol ? previewCol.toUpperCase() : '*',
         }),
       null,
+      degradedLabels,
     )
   }
 
@@ -55,6 +57,7 @@ async function loadCatalogData(
     matrixRows: matrixRows || [],
     matrixColumns: matrixColumns || [],
     pathPreview,
+    degradedBanner: formatDegradedLabels(degradedLabels),
   }
 }
 

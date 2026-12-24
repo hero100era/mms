@@ -230,8 +230,8 @@ describe('PgrstClient', () => {
       }) as typeof fetch,
     })
 
-    await client.selectPage('ships', {}, { cursorColumn: 'name', direction: 'asc', cursor: 'Atlas', pageSize: 10 })
-    assert.equal(urls[0], 'http://api.test/ships?order=name.asc&name=gt.Atlas&limit=11')
+    await client.selectPage('ships', { order: 'created_at.desc' }, { cursorColumn: 'name', direction: 'asc', cursor: 'Atlas', pageSize: 10 })
+    assert.equal(urls[0], 'http://api.test/ships?order=name.asc%2Cid.asc&name=gt.Atlas&limit=11')
 
     await assert.rejects(
       () => client.selectPage('ships', {}, { cursorColumn: 'id;drop' }),

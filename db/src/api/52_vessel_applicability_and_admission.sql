@@ -1000,6 +1000,17 @@ begin
       raise exception 'full_term_blockers_remaining: % mandatory requirement(s) not yet satisfied', v_open_blockers
         using errcode = '22023';
     end if;
+    if exists (
+      select 1
+        from survey.class_admission_requirement
+       where assessment_id = p_assessment_id
+         and mandatory is true
+         and status = 'waived'
+         and resolved_by = private.uid()
+    ) then
+      raise exception 'waiver_decider_sod_violation: final_entry decider cannot have waived a mandatory requirement on this assessment'
+        using errcode = '42501';
+    end if;
     v_new_status := 'final_entered';
 
   elsif p_decision = 'withdraw_interim' then

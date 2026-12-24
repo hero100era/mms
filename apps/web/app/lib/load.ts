@@ -87,10 +87,10 @@ export async function softLoadValue<T>(
   label: string,
   loader: () => Promise<T>,
   fallback: T,
-  degradedLabels?: string[],
+  degradedLabels: string[],
 ): Promise<T> {
   let result = await softLoad(context, label, loader, fallback)
-  if (result.degraded && degradedLabels) {
+  if (result.degraded) {
     degradedLabels.push(label)
   }
   return result.data

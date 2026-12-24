@@ -1072,6 +1072,10 @@ create trigger certificate_stamp
   before insert or update on fleet.certificate
   for each row execute function private.stamp();
 
+create trigger certificate_issuance_immutability
+  before update on fleet.certificate
+  for each row execute function private.guard_certificate_issuance_immutability();
+
 create trigger certificate_audit_capture
   after insert or update or delete on fleet.certificate
   for each row execute function private.audit_capture();
