@@ -152,6 +152,11 @@ export function FlagDelegationsAdminPage(handle: Handle<FlagDelegationsAdminPage
           </p>
         </div>
 
+        {handle.props.degradedLabels && handle.props.degradedLabels.length > 0 ? (
+          <div mix={alertBannerStyle}>
+            Some data sources failed to load and are shown as empty: {handle.props.degradedLabels.join(', ')}.
+          </div>
+        ) : null}
         {message ? <div mix={successBannerStyle}>{message}</div> : null}
         {error ? <div mix={alertBannerStyle}>{error}</div> : null}
 

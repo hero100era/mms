@@ -189,6 +189,7 @@ export const commandsPartA: Pick<ActionMap, 'surveyLineUpsert' | 'surveyLineRese
           p_amended_anniversary_date: optionalText(form, 'amended_anniversary_date'),
           p_advance_reason: optionalText(form, 'advance_reason'),
           p_dispensation_i_14_g: dispensationI14g,
+          p_expected_row_version: parseOptionalInt(optionalText(form, 'expected_row_version')),
         })
         return redirect(safeReturnTo(optionalText(form, 'return_to'), `${routes.jobReports.detail.href({ reportId })}?tab=survey_lines`))
       } catch (error: unknown) {
@@ -604,6 +605,7 @@ export const commandsPartA: Pick<ActionMap, 'surveyLineUpsert' | 'surveyLineRese
           p_issued_onboard_at: parseOptionalIsoDateTime(optionalText(form, 'issued_onboard_at')),
           p_flag_concurrence_doc_id: parseUuidOrNull(optionalText(form, 'flag_concurrence_doc_id')),
           p_risk_mitigation: optionalText(form, 'risk_mitigation'),
+          p_expected_row_version: parseOptionalInt(optionalText(form, 'expected_row_version')),
         })
         return redirect(safeReturnTo(optionalText(form, 'return_to'), `${routes.jobReports.detail.href({ reportId })}?tab=findings`))
       } catch (error: unknown) {

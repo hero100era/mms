@@ -123,6 +123,9 @@ export function FindingsPanel(handle: Handle<FindingsPanelProps>) {
             <form method="post" action={routes.jobReports.findingUpsert.href({ reportId })}>
               <input type="hidden" name="_csrf" value={csrf} />
               <input type="hidden" name="finding_line_id" value={editingFinding.id} />
+              {editingFinding.rowVersion != null ? (
+                <input type="hidden" name="expected_row_version" value={String(editingFinding.rowVersion)} />
+              ) : null}
               {editingFinding.findingCommentId ? (
                 <input type="hidden" name="finding_comment_id" value={editingFinding.findingCommentId} />
               ) : null}

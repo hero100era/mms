@@ -562,6 +562,9 @@ export function SurveyLinesPanel(handle: Handle<SurveyLinesPanelProps>) {
             <form method="post" action={routes.jobReports.surveyLineUpsert.href({ reportId })} mix={[stackedFormStyle]}>
               <input type="hidden" name="_csrf" value={csrf} />
               <input type="hidden" name="survey_line_id" value={editingLine.id} />
+              {editingLine.rowVersion != null ? (
+                <input type="hidden" name="expected_row_version" value={String(editingLine.rowVersion)} />
+              ) : null}
               {editingLine.surveyAuditId ? (
                 <input type="hidden" name="survey_audit_id" value={editingLine.surveyAuditId} />
               ) : null}

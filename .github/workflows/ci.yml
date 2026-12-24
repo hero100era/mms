@@ -30,6 +30,8 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run check:boundary
+      - name: Enforce refactor quality metrics
+        run: npm run metrics:refactor -- --max '{"totalSilentCatches":0,"asAnyNonTest":5,"filesOver1000Lines":0}'
       - run: npm run test:unit
       - run: npm run doctor
       - name: Verify Baseline Preview & Policy Integrity
@@ -130,6 +132,7 @@ jobs:
       - run: npm run db:test
       - run: npm run test:scripts
       - run: npm run db:verify
+      - run: npm run check:types-fresh
       - run: npm run testenv:start
       - run: npm test
       - if: always()
@@ -142,9 +145,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (TODO: bump pinned SHA to Node 24-compatible major when verified)
         with:
           fetch-depth: 0
+          submodules: recursive
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "24.7.0"

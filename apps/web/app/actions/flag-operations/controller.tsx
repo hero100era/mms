@@ -54,30 +54,31 @@ export default createController(routes.flagOperations, {
       let error = url.searchParams.get('error') ?? undefined
 
       let client = getPgrst(context)
+      let degradedLabels: string[] = []
       let [flags, certTypes, surveyCatalog, planTypes, ships, caseAuthorizations, externalAdminCerts] =
         await Promise.all([
-          softLoadValue(context, 'flags', () => client.select('flags', { order: 'code.asc' }), []),
-          softLoadValue(context, 'certificate_types', () => client.select('certificate_types', { order: 'code.asc' }), []),
+          softLoadValue(context, 'flags', () => client.select('flags', { order: 'code.asc' }), [], degradedLabels),
+          softLoadValue(context, 'certificate_types', () => client.select('certificate_types', { order: 'code.asc' }), [], degradedLabels),
           softLoadValue(context, 'survey_audit_catalog', () => client
-            .select('survey_audit_catalog', { is_statutory: 'eq.true', order: 'certificate_type_code.asc,code.asc' }), []),
+            .select('survey_audit_catalog', { is_statutory: 'eq.true', order: 'certificate_type_code.asc,code.asc' }), [], degradedLabels),
           softLoadValue(context, 'plan_approval_types', () => client
-            .select('plan_approval_types', { order: 'category.asc,certificate_type_code.asc,code.asc' }), []),
+            .select('plan_approval_types', { order: 'category.asc,certificate_type_code.asc,code.asc' }), [], degradedLabels),
           softLoadValue(context, 'ships', () => client
             .select('ships', {
               ...(selectedFlag ? { flag_code: `eq.${selectedFlag}` } : {}),
               order: 'name.asc',
               limit: '200',
-            }), []),
+            }), [], degradedLabels),
           softLoadValue(context, 'flag_case_authorizations', () => client
             .select('flag_case_authorizations', {
               ...(selectedFlag ? { flag_code: `eq.${selectedFlag}` } : {}),
               order: 'created_at.desc',
-            }), []),
+            }), [], degradedLabels),
           softLoadValue(context, 'external_admin_certificates', () => client
             .select('external_admin_certificates', {
               ...(selectedFlag ? { flag_code: `eq.${selectedFlag}` } : {}),
               order: 'created_at.desc',
-            }), []),
+            }), [], degradedLabels),
         ])
 
       return render(
@@ -95,6 +96,7 @@ export default createController(routes.flagOperations, {
           ships={ships || []}
           caseAuthorizations={caseAuthorizations || []}
           externalAdminCerts={externalAdminCerts || []}
+          degradedLabels={degradedLabels}
         />,
       )
     },

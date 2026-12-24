@@ -245,6 +245,7 @@ export const commandsPartB: Pick<ActionMap, 'continuousSurveyBulkStage' | 'conti
           p_certificate_template_code: optionalText(form, 'certificate_template_code')?.toUpperCase() ?? null,
           p_form_data: parseCertificateFormData(form),
           p_place_of_issue: optionalText(form, 'place_of_issue'),
+          p_expected_row_version: parseOptionalInt(optionalText(form, 'expected_row_version')),
         })
         return redirect(safeReturnTo(optionalText(form, 'return_to'), `${routes.jobReports.detail.href({ reportId })}?tab=certificates`))
       } catch (error: unknown) {

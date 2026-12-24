@@ -882,6 +882,7 @@ export interface OrganizationRow {
   org_admin_user_id?: string | null
   org_admin_name?: string | null
   org_admin_email?: string | null
+  portal_visible_party_roles?: string[] | null
 }
 
 export interface OrganizationAddressRow {
@@ -1381,6 +1382,7 @@ export interface AdministrationTypeRow {
 export interface ClassStatusRow {
   code: string
   name: string
+  suspends_notations?: boolean | null
 }
 
 export interface OrgUnitAliasRow {

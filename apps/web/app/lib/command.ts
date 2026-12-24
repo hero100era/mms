@@ -12,6 +12,12 @@ import {
 import { safeReturnTo } from '../actions/utils.ts'
 import { optionalText, ValidationError } from '../actions/validation.ts'
 
+/**
+ * Declarative specification for standard single-RPC form/JSON mutations.
+ * Use `defineCommand` or `runMutation` for new straightforward mutations; keep
+ * explicit controller handlers only for multi-branch workflows (e.g., file uploads,
+ * PDF streaming, or chained multi-step transactions).
+ */
 export interface CommandSpec<P, C extends AnyRequestContext = AnyRequestContext> {
   /** Allowed role list (use capability when an iam.capability code exists). */
   roles?: readonly string[]

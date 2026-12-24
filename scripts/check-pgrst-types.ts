@@ -9,9 +9,14 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
+interface DbRpcOverload {
+  params: string[]
+  requiredParams: string[]
+}
+
 interface DbCatalog {
   views: Record<string, string[]>
-  rpcs: Record<string, { params: string[]; requiredParams: string[] }>
+  rpcs: Record<string, DbRpcOverload[]>
 }
 
 function queryDbCatalog(databaseUrl: string): DbCatalog {
@@ -53,14 +58,16 @@ function queryDbCatalog(databaseUrl: string): DbCatalog {
       'views', coalesce((select jsonb_object_agg(table_name, cols) from view_cols), '{}'::jsonb),
       'rpcs', coalesce(
         (
-          select jsonb_object_agg(
-            name,
-            jsonb_build_object('params', params, 'requiredParams', required_params)
-          )
+          select jsonb_object_agg(name, overloads)
           from (
-            select distinct on (name) name, params, required_params
+            select
+              name,
+              jsonb_agg(
+                jsonb_build_object('params', params, 'requiredParams', required_params)
+                order by jsonb_array_length(params) desc
+              ) as overloads
               from rpc_defs
-             order by name, jsonb_array_length(params) desc
+             group by name
           ) d
         ),
         '{}'::jsonb
@@ -198,9 +205,15 @@ function main() {
     let dbColSet = new Set(dbCols)
     let tsFields = parseInterfaceFields(viewsSource, rowType)
     if (tsFields) {
+      let tsFieldSet = new Set(tsFields)
       for (let field of tsFields) {
         if (!dbColSet.has(field)) {
           errors.push(`View api.${viewName} (${rowType}) declares column '${field}' missing from DB`)
+        }
+      }
+      for (let col of dbCols) {
+        if (!tsFieldSet.has(col)) {
+          errors.push(`View api.${viewName} (${rowType}) is missing DB column '${col}' in TypeScript`)
         }
       }
     }
@@ -208,21 +221,38 @@ function main() {
 
   let apiRpcs = parseApiRpcs(rpcsSource)
   for (let { rpcName, args } of apiRpcs) {
-    let dbRpc = catalog.rpcs[rpcName]
-    if (!dbRpc) {
+    let overloads = catalog.rpcs[rpcName]
+    if (!overloads || overloads.length === 0) {
       errors.push(`RPC api.${rpcName} is declared in ApiRpcs but does not exist in DB`)
       continue
     }
-    let dbParamSet = new Set(dbRpc.params)
-    for (let arg of args) {
-      if (!dbParamSet.has(arg)) {
-        errors.push(`RPC api.${rpcName} declares arg '${arg}' missing from DB function`)
-      }
-    }
     let tsArgSet = new Set(args)
-    for (let reqParam of dbRpc.requiredParams) {
-      if (!tsArgSet.has(reqParam)) {
-        errors.push(`RPC api.${rpcName} is missing required DB parameter '${reqParam}' in ApiRpcs`)
+    let matchesOverload = overloads.some((ov) => {
+      let dbParamSet = new Set(ov.params)
+      return (
+        args.every((arg) => dbParamSet.has(arg)) &&
+        ov.requiredParams.every((req) => tsArgSet.has(req))
+      )
+    })
+    if (!matchesOverload) {
+      let primary = overloads[0]!
+      let dbParamSet = new Set(primary.params)
+      for (let arg of args) {
+        if (!dbParamSet.has(arg)) {
+          errors.push(`RPC api.${rpcName} declares arg '${arg}' missing from DB function`)
+        }
+      }
+      for (let reqParam of primary.requiredParams) {
+        if (!tsArgSet.has(reqParam)) {
+          errors.push(`RPC api.${rpcName} is missing required DB parameter '${reqParam}' in ApiRpcs`)
+        }
+      }
+    } else {
+      let allDbParams = new Set(overloads.flatMap((ov) => ov.params))
+      for (let dbParam of allDbParams) {
+        if (!tsArgSet.has(dbParam)) {
+          console.warn(`  [warn] RPC api.${rpcName} omits optional DB parameter '${dbParam}' in ApiRpcs`)
+        }
       }
     }
   }

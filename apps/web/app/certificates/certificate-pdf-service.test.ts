@@ -10,6 +10,7 @@ import {
 import {
   generateUtn,
   renderAndSignCertificatePdf,
+  resolveSigningConfig,
   verifySignedCertificatePdf,
 } from './certificate-pdf-service.ts'
 
@@ -187,4 +188,24 @@ it('discovers repeatable form tables and select schema and expands {{#each form.
   ctx.form.sludge_tanks = []
   let boundEmpty = bindCertificateRml(rml, ctx, { watermark: null })
   assert.ok(boundEmpty.includes('<td>None</td>'))
+})
+
+describe('production signing fail-closed guards (F-02)', () => {
+  it('rejects missing signing configuration in production', async () => {
+    await assert.rejects(
+      () => resolveSigningConfig({ NODE_ENV: 'production' }),
+      /Production certificate signing is not configured/,
+    )
+  })
+
+  it('rejects MMS_CERT_SIGN_DEV_SELF_SIGNED=1 in production', async () => {
+    await assert.rejects(
+      () =>
+        resolveSigningConfig({
+          APP_ENV: 'production',
+          MMS_CERT_SIGN_DEV_SELF_SIGNED: '1',
+        }),
+      /prohibited in production/,
+    )
+  })
 })

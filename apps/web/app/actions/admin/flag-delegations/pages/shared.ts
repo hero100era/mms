@@ -29,6 +29,7 @@ export interface FlagDelegationsAdminPageProps {
   activeGrid: MatrixGridTab
   message?: string
   error?: string
+  degradedLabels?: string[]
   flags: FlagRow[]
   conventions: MaritimeConventionRow[]
   certTypes: CertificateTypeRow[]

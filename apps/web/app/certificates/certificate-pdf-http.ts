@@ -1,4 +1,4 @@
-import type { PgrstClient } from '@mms/pgrst-client'
+import { ForbiddenError, PgrstError, type PgrstClient } from '@mms/pgrst-client'
 
 import {
   generateUtn,
@@ -122,8 +122,39 @@ export async function buildCertificatePdfResponse(
         p_signature_level: rendered.signatureLevel,
         p_place_of_issue: renderCtx.cert.placeOfIssue ?? null,
       })
-    } catch {
-      // Read-only roles (int_viewer, ext_user) still receive the rendered PDF cleanly.
+    } catch (err: unknown) {
+      let pgCode = err instanceof PgrstError ? err.code : undefined
+      let httpStatus = err instanceof PgrstError ? err.status : undefined
+      let isPermissionDenied =
+        err instanceof ForbiddenError ||
+        pgCode === '42501' ||
+        pgCode === 'PT403' ||
+        httpStatus === 403
+      if (existingSnapshot && isPermissionDenied) {
+        // Read-only roles viewing an already-issued certificate still receive the rendered PDF.
+      } else {
+        console.error(
+          JSON.stringify({
+            event: 'certificate_record_issued_pdf_failed',
+            certificateId: target.certificateId ?? null,
+            certificateLineId: target.certificateLineId ?? null,
+            utn,
+            code: pgCode ?? null,
+            status: httpStatus ?? null,
+            message: err instanceof Error ? err.message : String(err),
+          }),
+        )
+        return new Response(
+          'Failed to record the official certificate issuance snapshot. The certificate has not been issued.',
+          {
+            status: 500,
+            headers: {
+              'Content-Type': 'text/plain; charset=utf-8',
+              'Cache-Control': 'no-store',
+            },
+          },
+        )
+      }
     }
   }
 

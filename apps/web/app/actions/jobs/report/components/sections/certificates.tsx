@@ -343,6 +343,7 @@ export function CertificatesPanel(handle: Handle<CertificatesPanelProps>) {
               <form method="post" action={routes.jobReports.certificateUpsert.href({ reportId })} mix={[stackedFormStyle]}>
                 <input type="hidden" name="_csrf" value={csrf} />
                 <input type="hidden" name="certificate_line_id" value={editingCert.id} />
+                {editingCert.rowVersion != null ? <input type="hidden" name="expected_row_version" value={String(editingCert.rowVersion)} /> : null}
                 {editingCert.refCertificateId ? (
                   <>
                     <input type="hidden" name="ref_certificate_id" value={editingCert.refCertificateId} />

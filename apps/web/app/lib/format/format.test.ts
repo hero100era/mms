@@ -24,6 +24,10 @@ describe('lib/format/date (P1-T4)', () => {
     assert.equal(daysBetween('2026-12-10', '2026-12-01'), -9)
     assert.equal(daysBetween('2024-02-28', '2024-03-01'), 2)
     assert.equal(daysBetween('2026-02-28', '2026-03-01'), 1)
+    assert.equal(daysBetween('2026-12-31', '2027-01-01'), 1)
+    assert.ok(Number.isNaN(daysBetween('2026-02-31', '2026-03-01')))
+    assert.ok(Number.isNaN(daysBetween('2026-13-01', '2026-12-01')))
+    assert.ok(Number.isNaN(daysBetween('not-a-date', '2026-03-01')))
   })
 })
 

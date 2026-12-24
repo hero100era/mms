@@ -817,7 +817,8 @@ begin
         'dispensationI14g', sl.dispensation_i_14_g,
         'initialized', sl.initialized,
         'postedReportId', sl.posted_report_id,
-        'onboardLockedAt', sl.onboard_locked_at
+        'onboardLockedAt', sl.onboard_locked_at,
+        'rowVersion', sl.row_version
       ) order by sl.created_at, sl.id)
       from survey.survey_line sl
       where sl.job_id = p_job_id
@@ -935,7 +936,8 @@ begin
         'flagConcurrenceDocTitle', fdoc.title,
         'issuedOnboardAt', fl.issued_onboard_at,
         'onboardLockedAt', fl.onboard_locked_at,
-        'postedReportId', fl.posted_report_id
+        'postedReportId', fl.posted_report_id,
+        'rowVersion', fl.row_version
       ) order by fl.created_at, fl.id)
       from survey.finding_line fl
       left join fleet.ship_breakdown_node bn on bn.id = fl.ship_breakdown_node_id
@@ -962,7 +964,8 @@ begin
         'flagConcurrenceDocTitle', fdoc.title,
         'issuedOnboardAt', fl.issued_onboard_at,
         'onboardLockedAt', fl.onboard_locked_at,
-        'postedReportId', fl.posted_report_id
+        'postedReportId', fl.posted_report_id,
+        'rowVersion', fl.row_version
       ) order by fl.created_at, fl.id)
       from survey.finding_line fl
       left join fleet.ship_breakdown_node bn on bn.id = fl.ship_breakdown_node_id
@@ -999,7 +1002,8 @@ begin
         'pdfSha256', cl.pdf_sha256,
         'signedAt', cl.signed_at,
         'signerSubject', cl.signer_subject,
-        'signatureLevel', cl.signature_level
+        'signatureLevel', cl.signature_level,
+        'rowVersion', cl.row_version
       ) order by cl.created_at, cl.id)
       from survey.certificate_line cl
       where cl.job_id = p_job_id

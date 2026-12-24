@@ -80,6 +80,7 @@ export interface JobReportSurveyLine {
   initialized?: boolean
   postedReportId?: string | null
   onboardLockedAt?: string | null
+  rowVersion?: number
 }
 
 export interface JobChecklistHeader {
@@ -175,6 +176,7 @@ export interface JobReportFindingLine {
   issuedOnboardAt: string | null
   onboardLockedAt?: string | null
   postedReportId?: string | null
+  rowVersion?: number
 }
 
 export interface JobReportCertificateLine {
@@ -206,6 +208,7 @@ export interface JobReportCertificateLine {
   signedAt?: string | null
   signerSubject?: string | null
   signatureLevel?: string | null
+  rowVersion?: number
 }
 
 export interface JobReportAttendance {

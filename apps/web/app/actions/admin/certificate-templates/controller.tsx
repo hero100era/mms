@@ -80,7 +80,7 @@ export default createController(routes.admin.certificateTemplates, {
       let code = ''
       try {
         code = requireText(form, 'code', { maxLength: 32 }).toUpperCase()
-        let name = requireText(form, 'name', { maxLength: 320 })
+        let name = requireText(form, 'name', { maxLength: 100 })
         let version = optionalText(form, 'version', 20) || '1.0'
         let certCode = requireText(form, 'cert_code', { maxLength: 32 }).toUpperCase()
         let flagCode = optionalText(form, 'flag_code', 3)?.toUpperCase() ?? null

@@ -95,6 +95,7 @@ export default createController(routes.admin.flagDelegations, {
       let previewPlanCode = url.searchParams.get('plan_type_code')?.trim() || ''
 
       let client = getPgrst(context)
+      let degradedLabels: string[] = []
       let [
         flags,
         conventions,
@@ -106,20 +107,20 @@ export default createController(routes.admin.flagDelegations, {
         instruments,
         evaluations,
       ] = await Promise.all([
-        softLoadValue(context, 'flags', () => client.select('flags', { order: 'code.asc' }), []),
-        softLoadValue(context, 'maritime_conventions', () => client.select('maritime_conventions', { order: 'code.asc' }), []),
-        softLoadValue(context, 'certificate_types', () => client.select('certificate_types', { order: 'code.asc' }), []),
-        softLoadValue(context, 'certificate_document_outcomes', () => client.select('certificate_document_outcomes', { order: 'code.asc' }), []),
+        softLoadValue(context, 'flags', () => client.select('flags', { order: 'code.asc' }), [], degradedLabels),
+        softLoadValue(context, 'maritime_conventions', () => client.select('maritime_conventions', { order: 'code.asc' }), [], degradedLabels),
+        softLoadValue(context, 'certificate_types', () => client.select('certificate_types', { order: 'code.asc' }), [], degradedLabels),
+        softLoadValue(context, 'certificate_document_outcomes', () => client.select('certificate_document_outcomes', { order: 'code.asc' }), [], degradedLabels),
         softLoadValue(context, 'survey_audit_catalog', () => client
-          .select('survey_audit_catalog', { is_statutory: 'eq.true', order: 'certificate_type_code.asc,code.asc' }), []),
-        softLoadValue(context, 'plan_approval_types', () => client.select('plan_approval_types', { order: 'category.asc,certificate_type_code.asc,code.asc' }), []),
-        softLoadValue(context, 'ships', () => client.select('ships', { order: 'name.asc', limit: '200' }), []),
+          .select('survey_audit_catalog', { is_statutory: 'eq.true', order: 'certificate_type_code.asc,code.asc' }), [], degradedLabels),
+        softLoadValue(context, 'plan_approval_types', () => client.select('plan_approval_types', { order: 'category.asc,certificate_type_code.asc,code.asc' }), [], degradedLabels),
+        softLoadValue(context, 'ships', () => client.select('ships', { order: 'name.asc', limit: '200' }), [], degradedLabels),
         softLoadValue(context, 'ro_delegation_instruments', () => client
           .select('ro_delegation_instruments', {
             ...(selectedFlag ? { flag_code: `eq.${selectedFlag}` } : {}),
             order: 'flag_code.asc,version_no.desc,created_at.desc',
-          }), []),
-        softLoadValue(context, 'flag_authorization_evaluations', () => client.select('flag_authorization_evaluations', { order: 'evaluated_at.desc', limit: '50' }), []),
+          }), [], degradedLabels),
+        softLoadValue(context, 'flag_authorization_evaluations', () => client.select('flag_authorization_evaluations', { order: 'evaluated_at.desc', limit: '50' }), [], degradedLabels),
       ])
 
       let allInstruments = instruments || []
@@ -138,27 +139,27 @@ export default createController(routes.admin.flagDelegations, {
               .select('flag_cert_matrices', {
                 instrument_id: `eq.${selectedInstrument.id}`,
                 order: 'cert_code.asc',
-              }), [])
+              }), [], degradedLabels)
           : Promise.resolve([]),
         selectedInstrument
           ? softLoadValue(context, 'flag_survey_matrices', () => client
               .select('flag_survey_matrices', {
                 instrument_id: `eq.${selectedInstrument.id}`,
                 order: 'survey_catalog_code.asc',
-              }), [])
+              }), [], degradedLabels)
           : Promise.resolve([]),
         selectedInstrument
           ? softLoadValue(context, 'flag_plan_matrices', () => client
               .select('flag_plan_matrices', {
                 instrument_id: `eq.${selectedInstrument.id}`,
                 order: 'plan_type_code.asc',
-              }), [])
+              }), [], degradedLabels)
           : Promise.resolve([]),
         softLoadValue(context, 'flag_convention_applicabilities', () => client
           .select('flag_convention_applicabilities', {
             ...(effectiveFlag ? { flag_code: `eq.${effectiveFlag}` } : { limit: '250' }),
             order: 'flag_code.asc,convention_code.asc,version_no.desc',
-          }), []),
+          }), [], degradedLabels),
       ])
 
       let previewResult = null
@@ -217,6 +218,7 @@ export default createController(routes.admin.flagDelegations, {
           previewSurveyId={previewSurveyId}
           previewPlanCode={previewPlanCode}
           previewResult={previewResult}
+          degradedLabels={degradedLabels}
         />,
       )
     },

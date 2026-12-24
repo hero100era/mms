@@ -9,6 +9,7 @@ import {
   type VerificationResult,
 } from 'pdf-signer'
 
+import { isProductionEnv } from '../env.ts'
 import {
   bindCertificateRml,
   type CertificateRenderContext,
@@ -108,45 +109,60 @@ async function createDevSelfSignedConfig(): Promise<CertificateSigningConfig> {
  * 3. MMS_CERT_SIGN_DEV_SELF_SIGNED=1 (ephemeral dev/test self-signed RSA-2048 cert)
  * Returns null if signing is not configured (graceful unsigned fallback).
  */
-export async function resolveSigningConfig(): Promise<CertificateSigningConfig | null> {
-  let p12Path = process.env.MMS_CERT_SIGN_P12_PATH?.trim()
+export async function resolveSigningConfig(
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<CertificateSigningConfig | null> {
+  let isProd = isProductionEnv(env)
+  if (isProd && env.MMS_CERT_SIGN_DEV_SELF_SIGNED === '1') {
+    throw new Error(
+      'Development self-signed certificate signing (MMS_CERT_SIGN_DEV_SELF_SIGNED=1) is prohibited in production.',
+    )
+  }
+
+  let p12Path = env.MMS_CERT_SIGN_P12_PATH?.trim()
   if (p12Path) {
     let provider = new P12Provider({
       p12Path,
-      password: process.env.MMS_CERT_SIGN_P12_PASSWORD ?? '',
+      password: env.MMS_CERT_SIGN_P12_PASSWORD ?? '',
     })
     await provider.initialize()
     return {
       provider,
       signerSubject:
-        process.env.MMS_CERT_SIGN_SUBJECT?.trim() || 'Maritime Management Society (P12)',
+        env.MMS_CERT_SIGN_SUBJECT?.trim() || 'Maritime Management Society (P12)',
       signatureLevel: EIDAS_LEVELS.BASELINE,
     }
   }
 
-  let certPem = process.env.MMS_CERT_SIGN_CERT_PEM?.trim()
-  let keyPem = process.env.MMS_CERT_SIGN_KEY_PEM?.trim()
-  let certPath = process.env.MMS_CERT_SIGN_CERT_PATH?.trim()
-  let keyPath = process.env.MMS_CERT_SIGN_KEY_PATH?.trim()
+  let certPem = env.MMS_CERT_SIGN_CERT_PEM?.trim()
+  let keyPem = env.MMS_CERT_SIGN_KEY_PEM?.trim()
+  let certPath = env.MMS_CERT_SIGN_CERT_PATH?.trim()
+  let keyPath = env.MMS_CERT_SIGN_KEY_PATH?.trim()
   if ((certPem && keyPem) || (certPath && keyPath)) {
     let provider = new PemProvider({
       certPem,
       keyPem,
       certPath,
       keyPath,
-      keyPassphrase: process.env.MMS_CERT_SIGN_KEY_PASSPHRASE,
+      keyPassphrase: env.MMS_CERT_SIGN_KEY_PASSPHRASE,
     })
     await provider.initialize()
     return {
       provider,
       signerSubject:
-        process.env.MMS_CERT_SIGN_SUBJECT?.trim() || 'Maritime Management Society (PEM)',
+        env.MMS_CERT_SIGN_SUBJECT?.trim() || 'Maritime Management Society (PEM)',
       signatureLevel: EIDAS_LEVELS.BASELINE,
     }
   }
 
-  if (process.env.MMS_CERT_SIGN_DEV_SELF_SIGNED === '1') {
+  if (env.MMS_CERT_SIGN_DEV_SELF_SIGNED === '1') {
     return createDevSelfSignedConfig()
+  }
+
+  if (isProd) {
+    throw new Error(
+      'Production certificate signing is not configured. Set MMS_CERT_SIGN_P12_PATH or MMS_CERT_SIGN_CERT_PEM/MMS_CERT_SIGN_KEY_PEM (or *_PATH variants).',
+    )
   }
 
   return null
@@ -192,6 +208,8 @@ export async function renderAndSignCertificatePdf(
       signedAt = new Date().toISOString()
       signerSubject = signing.signerSubject
       signatureLevel = signing.signatureLevel
+    } else if (isProductionEnv()) {
+      throw new Error('Production certificate issuance requires a configured signing provider.')
     }
   }
 

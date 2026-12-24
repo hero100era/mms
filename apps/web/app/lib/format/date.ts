@@ -49,11 +49,27 @@ export function formatDateTime(
  * Pure calendar-day difference (`toIsoDate - fromIsoDate`) using UTC midnight
  * without relying on `Date.parse(\`${d}T00:00:00Z\`)`.
  */
+function parseValidUtcDateMs(value: string): number {
+  let m = ISO_DATE_RE.exec(value.trim())
+  if (!m) return Number.NaN
+  let year = Number(m[1])
+  let month = Number(m[2])
+  let day = Number(m[3])
+  let ms = Date.UTC(year, month - 1, day)
+  let d = new Date(ms)
+  if (
+    d.getUTCFullYear() !== year ||
+    d.getUTCMonth() !== month - 1 ||
+    d.getUTCDate() !== day
+  ) {
+    return Number.NaN
+  }
+  return ms
+}
+
 export function daysBetween(fromIsoDate: string, toIsoDate: string): number {
-  let a = ISO_DATE_RE.exec(fromIsoDate.trim())
-  let b = ISO_DATE_RE.exec(toIsoDate.trim())
-  if (!a || !b) return Number.NaN
-  let msA = Date.UTC(Number(a[1]), Number(a[2]) - 1, Number(a[3]))
-  let msB = Date.UTC(Number(b[1]), Number(b[2]) - 1, Number(b[3]))
+  let msA = parseValidUtcDateMs(fromIsoDate)
+  let msB = parseValidUtcDateMs(toIsoDate)
+  if (Number.isNaN(msA) || Number.isNaN(msB)) return Number.NaN
   return Math.round((msB - msA) / 86_400_000)
 }

@@ -52,6 +52,7 @@ export interface FlagOperationsPageProps {
   ships: ShipRow[]
   caseAuthorizations: FlagCaseAuthorizationRow[]
   externalAdminCerts: ExternalAdminCertificateRow[]
+  degradedLabels?: string[]
 }
 
 const topBarStyle = css({
@@ -196,6 +197,11 @@ export function FlagOperationsPage(handle: Handle<FlagOperationsPageProps>) {
             </p>
           </div>
 
+          {handle.props.degradedLabels && handle.props.degradedLabels.length > 0 ? (
+            <div mix={alertBannerStyle}>
+              Some data sources failed to load and are shown as empty: {handle.props.degradedLabels.join(', ')}.
+            </div>
+          ) : null}
           {message ? <div mix={successBannerStyle}>{message}</div> : null}
           {error ? <div mix={alertBannerStyle}>{error}</div> : null}
 

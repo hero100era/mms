@@ -1986,6 +1986,7 @@ export interface ApiRpcs {
       p_completed_date?: string | null
       p_advance_mode?: string | null
       p_dispensation_i_14_g?: boolean | null
+      p_expected_row_version?: number | null
     }
     result: string
   }
@@ -2114,6 +2115,7 @@ export interface ApiRpcs {
       p_issued_onboard_at?: string | null
       p_flag_concurrence_doc_id?: string | null
       p_risk_mitigation?: string | null
+      p_expected_row_version?: number | null
     }
     result: string
   }
