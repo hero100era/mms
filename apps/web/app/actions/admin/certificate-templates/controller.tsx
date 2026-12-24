@@ -1,3 +1,4 @@
+import { softLoadValue } from '../../../lib/load.ts'
 import { createHash } from 'node:crypto'
 import { createController } from 'remix/router'
 import { getCsrfToken } from 'remix/middleware/csrf'
@@ -45,7 +46,7 @@ export default createController(routes.admin.certificateTemplates, {
         client.select('certificate_types', { order: 'code.asc' }),
         client.select('flags', { order: 'code.asc' }),
         client.select('certificate_validity_types', { order: 'code.asc' }),
-        client.select('certificate_document_outcomes', { order: 'code.asc' }).catch(() => []),
+        softLoadValue(context, 'certificate_document_outcomes', () => client.select('certificate_document_outcomes', { order: 'code.asc' }), []),
       ])
 
       let selected = isNew

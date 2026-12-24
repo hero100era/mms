@@ -29,6 +29,23 @@ export type PgrstRequestOptions = {
   signal?: AbortSignal
 }
 
+export type PgrstPageOptions = {
+  /** Column to keyset-paginate on (defaults to 'id'). */
+  cursorColumn?: string
+  /** Sort direction on the cursor column (defaults to 'desc'). */
+  direction?: 'asc' | 'desc'
+  /** Opaque cursor value returned as `nextCursor` from the previous page. */
+  cursor?: string | null
+  /** Maximum number of rows per page (defaults to 50, clamped to 1..500). */
+  pageSize?: number
+}
+
+export type PgrstPageResult<T> = {
+  items: T[]
+  nextCursor: string | null
+  hasMore: boolean
+}
+
 export class PgrstClient {
   readonly baseUrl: string
   readonly token: string | undefined
@@ -180,6 +197,68 @@ export class PgrstClient {
       throw new Error(`Invalid PostgREST view identifier: ${view}`)
     }
     return this.request<T[]>(`/${view}${qs}`, { ...options, method: 'GET' })
+  }
+
+  selectPage<V extends keyof ApiViews>(
+    view: V,
+    params?: PgrstSelectParams,
+    page?: PgrstPageOptions,
+    options?: PgrstRequestOptions,
+  ): Promise<PgrstPageResult<ApiViews[V]>>
+  selectPage<T = unknown>(
+    view: string,
+    params?: PgrstSelectParams,
+    page?: PgrstPageOptions,
+    options?: PgrstRequestOptions,
+  ): Promise<PgrstPageResult<T>>
+  async selectPage<T = unknown>(
+    view: string,
+    params?: PgrstSelectParams,
+    page: PgrstPageOptions = {},
+    options: PgrstRequestOptions = {},
+  ): Promise<PgrstPageResult<T>> {
+    let cursorColumn = page.cursorColumn ?? 'id'
+    if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(cursorColumn)) {
+      throw new Error(`Invalid cursor column identifier: ${cursorColumn}`)
+    }
+    let direction = page.direction ?? 'desc'
+    let rawSize = page.pageSize ?? 50
+    let pageSize = Math.max(1, Math.min(500, Math.trunc(rawSize)))
+
+    let entries: Array<[string, string]> = []
+    if (params) {
+      if (Array.isArray(params)) {
+        for (let [k, v] of params) {
+          if (k !== 'limit' && k !== 'offset') entries.push([k, v])
+        }
+      } else {
+        for (let [k, v] of Object.entries(params)) {
+          if (k === 'limit' || k === 'offset') continue
+          if (typeof v === 'string') {
+            entries.push([k, v])
+          } else {
+            for (let item of v) entries.push([k, item])
+          }
+        }
+      }
+    }
+
+    if (!entries.some(([k]) => k === 'order')) {
+      entries.push(['order', `${cursorColumn}.${direction}`])
+    }
+    if (page.cursor) {
+      let op = direction === 'desc' ? 'lt' : 'gt'
+      entries.push([cursorColumn, `${op}.${page.cursor}`])
+    }
+    entries.push(['limit', String(pageSize + 1)])
+
+    let rows = await this.select<T>(view, entries, options)
+    let hasMore = rows.length > pageSize
+    let items = hasMore ? rows.slice(0, pageSize) : rows
+    let lastRow = items.length > 0 ? (items[items.length - 1] as Record<string, unknown>) : null
+    let rawNext = hasMore && lastRow ? lastRow[cursorColumn] : null
+    let nextCursor = rawNext !== null && rawNext !== undefined ? String(rawNext) : null
+    return { items, nextCursor, hasMore }
   }
 
   rpc<R extends keyof ApiRpcs>(

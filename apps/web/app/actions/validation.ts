@@ -1,3 +1,10 @@
+function isFileLike(val: unknown): boolean {
+  return (
+    val instanceof Blob ||
+    (typeof val === 'object' && val !== null && typeof (val as { arrayBuffer?: unknown }).arrayBuffer === 'function')
+  )
+}
+
 // Shared validation layer for action requests (R4.1).
 // Prevents raw FormDataEntryValue or unexpected types from flowing into database RPCs.
 
@@ -25,7 +32,7 @@ export function ensureText(
     if (options?.allowEmpty) return ''
     throw new ValidationError({ [fieldName]: `${fieldName} is required` })
   }
-  if (typeof (val as any)?.arrayBuffer === 'function' || val instanceof Blob) {
+  if (isFileLike(val)) {
     throw new ValidationError({ [fieldName]: `${fieldName} must be a text value, not a file` })
   }
   let str = String(val).trim()
@@ -117,7 +124,7 @@ export function validateUuid(val: unknown, fieldName = 'id'): string {
 /** Validates an optional UUID, returning null if empty or undefined. */
 export function validateOptionalUuid(val: unknown, fieldName = 'id'): string | null {
   if (val === undefined || val === null) return null
-  if (typeof (val as any)?.arrayBuffer === 'function' || val instanceof Blob) {
+  if (isFileLike(val)) {
     throw new ValidationError({ [fieldName]: `${fieldName} must be a text value, not a file` })
   }
   let text = String(val).trim()
@@ -216,7 +223,7 @@ export function validateOptionalString(
   maxLength = 1000,
 ): string | null {
   if (val === undefined || val === null) return null
-  if (typeof (val as any)?.arrayBuffer === 'function' || val instanceof Blob) {
+  if (isFileLike(val)) {
     throw new ValidationError({ [fieldName]: `${fieldName} must be a text value, not a file` })
   }
   let text = String(val).trim()
@@ -233,7 +240,7 @@ export function validateInteger(
   fieldName = 'value',
   options?: { min?: number; max?: number; defaultValue?: number },
 ): number {
-  if (typeof (val as any)?.arrayBuffer === 'function' || val instanceof Blob) {
+  if (isFileLike(val)) {
     throw new ValidationError({ [fieldName]: `${fieldName} must be an integer, not a file` })
   }
   if (val === undefined || val === null || String(val).trim() === '') {
@@ -387,4 +394,36 @@ export function parseIsoCurrency(raw: unknown, fieldName = 'currency', fallback 
     throw new ValidationError({ [fieldName]: `${fieldName} must be a 3-letter ISO currency code` })
   }
   return text
+}
+
+/**
+ * Parse an optional finite number from FormData or raw string input, throwing ValidationError
+ * on invalid syntax, non-integer (when opts.integer is true), or out-of-range values.
+ */
+export function optionalNumber(
+  source: FormData | FormDataEntryValue | string | null | undefined,
+  field: string,
+  opts?: { min?: number; max?: number; integer?: boolean },
+): number | null {
+  let raw = source instanceof FormData ? source.get(field) : source
+  if (raw === null || raw === undefined) return null
+  if (typeof raw !== 'string') {
+    throw new ValidationError({ [field]: `Invalid number for ${field}` })
+  }
+  let trimmed = raw.trim()
+  if (!trimmed) return null
+  let n = Number(trimmed)
+  if (!Number.isFinite(n)) {
+    throw new ValidationError({ [field]: `Invalid number for ${field}` })
+  }
+  if (opts?.integer && !Number.isInteger(n)) {
+    throw new ValidationError({ [field]: `Must be a whole number for ${field}` })
+  }
+  if (opts?.min !== undefined && n < opts.min) {
+    throw new ValidationError({ [field]: `Must be at least ${opts.min}` })
+  }
+  if (opts?.max !== undefined && n > opts.max) {
+    throw new ValidationError({ [field]: `Must be at most ${opts.max}` })
+  }
+  return n
 }

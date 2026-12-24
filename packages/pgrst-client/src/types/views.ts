@@ -388,6 +388,25 @@ export interface NotationStatusReasonRow {
   display_order: number
 }
 
+export interface ShipClassNotationPublicEventRow {
+  id: string
+  ship_class_notation_id: string
+  ship_id: string
+  notation_code: string
+  notation_name: string
+  event_type: string
+  from_status: string | null
+  to_status: string
+  effective_date: string
+  reason_code: string | null
+  reason_label: string | null
+  reason_text: string | null
+  parameter_values_before: Record<string, string> | null
+  parameter_values_after: Record<string, string> | null
+  approval_reference: string | null
+  occurred_at: string
+}
+
 export interface ShipClassNotationEventRow {
   id: string
   ship_class_notation_id: string
@@ -1429,7 +1448,7 @@ export interface ApiViews {
   ship_parties: ShipPartyRow
   ship_class_notations: ShipClassNotationRow
   ship_class_notation_events: ShipClassNotationEventRow
-  ship_class_notation_public_events: ShipClassNotationEventRow
+  ship_class_notation_public_events: ShipClassNotationPublicEventRow
   notation_groups: NotationGroupRow
   notation_group_renderings: NotationGroupRenderingRow
   class_notations: ClassNotationCatalogRow

@@ -40,6 +40,7 @@ The [MMS Unified Implementation Plan](plans/README.md) integrates the system's f
 | Unified Plan Component | Document | Description |
 | :--- | :--- | :--- |
 | **Unified Development Record & Roadmap** | [**README.md**](plans/README.md) | **Single source of truth:** Chronological history (`Stage 0`–`Stage 4`), invariants (`D1`–`D17`, `T1`–`T9`, `I1`–`I15`), decision register (`Q1`–`Q27`), `OPEN_PRODUCTION_GATE`, remaining backlog (`P8`, `R9`–`R10`), and traceability matrix |
+| Active Refactoring Plan (2026-12) | [refactor-2026-12.md](plans/refactor-2026-12.md) | Verified codebase refactoring plan, critique matrix, exit gates, and phase execution record |
 | Active Feature Plan: Survey Request & Job Lifecycle | [adr-0029-survey-lifecycle-plan.md](plans/adr-0029-survey-lifecycle-plan.md) | Phased execution plan for request amendment/recall/cancel, 6 job streams, triage reviewer SoD, `manual_support`, and deficiency lifecycle ([ADR-0029](adr/0029-survey-job-separation-and-deficiency-lifecycle.md)) |
 
 ---

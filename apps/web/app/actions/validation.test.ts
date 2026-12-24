@@ -14,6 +14,7 @@ import {
   validatePagination,
   validateReason,
   validateUuid,
+  parseLocalDateTimeWithOffset,
   ValidationError,
 } from './validation.ts'
 
@@ -105,5 +106,11 @@ describe('R4.1: Shared validation layer', () => {
     assert.throws(() => validateFilename('../evil.txt'), ValidationError)
     assert.throws(() => validateFilename('dir/file.txt'), ValidationError)
     assert.throws(() => validateFilename('dir\\file.txt'), ValidationError)
+  })
+
+  it('converts local datetime with UTC+8 (+480) offset to UTC while preserving localDate (P2-T1)', () => {
+    let parsed = parseLocalDateTimeWithOffset('2027-02-02T09:00', 480, 'attended_from')
+    assert.equal(parsed.isoUtc, '2027-02-02T01:00:00.000Z')
+    assert.equal(parsed.localDate, '2027-02-02')
   })
 })

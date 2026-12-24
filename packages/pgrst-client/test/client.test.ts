@@ -178,4 +178,64 @@ describe('PgrstClient', () => {
       'http://api.test/ships?created_at=gte.2026-01-01&created_at=lt.2026-02-01',
     )
   })
+
+  it('selectPage returns items, nextCursor, and hasMore for keyset pagination', async () => {
+    let urls: string[] = []
+    let responses = [
+      [{ id: '30' }, { id: '20' }, { id: '10' }],
+      [{ id: '10' }],
+    ]
+    let client = new PgrstClient({
+      baseUrl: 'http://api.test',
+      token: 't',
+      fetch: (async (url: unknown) => {
+        urls.push(String(url))
+        return new Response(JSON.stringify(responses.shift() ?? []), { status: 200 })
+      }) as typeof fetch,
+    })
+
+    let page1 = await client.selectPage<{ id: string }>(
+      'ships',
+      { status: 'eq.active' },
+      { cursorColumn: 'id', direction: 'desc', pageSize: 2 },
+    )
+    assert.deepEqual(page1, {
+      items: [{ id: '30' }, { id: '20' }],
+      nextCursor: '20',
+      hasMore: true,
+    })
+    assert.equal(urls[0], 'http://api.test/ships?status=eq.active&order=id.desc&limit=3')
+
+    let page2 = await client.selectPage<{ id: string }>(
+      'ships',
+      { status: 'eq.active' },
+      { cursorColumn: 'id', direction: 'desc', cursor: page1.nextCursor, pageSize: 2 },
+    )
+    assert.deepEqual(page2, {
+      items: [{ id: '10' }],
+      nextCursor: null,
+      hasMore: false,
+    })
+    assert.equal(urls[1], 'http://api.test/ships?status=eq.active&order=id.desc&id=lt.20&limit=3')
+  })
+
+  it('selectPage supports ascending direction and rejects invalid cursorColumn', async () => {
+    let urls: string[] = []
+    let client = new PgrstClient({
+      baseUrl: 'http://api.test',
+      token: 't',
+      fetch: (async (url: unknown) => {
+        urls.push(String(url))
+        return new Response('[]', { status: 200 })
+      }) as typeof fetch,
+    })
+
+    await client.selectPage('ships', {}, { cursorColumn: 'name', direction: 'asc', cursor: 'Atlas', pageSize: 10 })
+    assert.equal(urls[0], 'http://api.test/ships?order=name.asc&name=gt.Atlas&limit=11')
+
+    await assert.rejects(
+      () => client.selectPage('ships', {}, { cursorColumn: 'id;drop' }),
+      /Invalid cursor column identifier/,
+    )
+  })
 })

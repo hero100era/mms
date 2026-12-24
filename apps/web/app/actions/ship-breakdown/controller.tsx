@@ -1,3 +1,4 @@
+import { softLoadValue } from '../../lib/load.ts'
 import { createController } from 'remix/router'
 import { getCsrfToken } from 'remix/middleware/csrf'
 import { redirect } from 'remix/response/redirect'
@@ -49,13 +50,9 @@ export default createController(routes.shipBreakdown, {
       let message = url.searchParams.get('message') ?? undefined
       let error = url.searchParams.get('error') ?? undefined
 
-      let ships = await client.select('ships', { id: `eq.${shipId}`, limit: '1' })
-      let ship = ships[0]
-      if (!ship) {
-        return new Response('Ship not found', { status: 404 })
-      }
-
+      // Wave 1: fetch ship + all shipId-scoped breakdown reads and optional search in parallel.
       let [
+        ships,
         breakdowns,
         allNodes,
         publishedTemplates,
@@ -67,38 +64,45 @@ export default createController(routes.shipBreakdown, {
         rootNodesRaw,
         dueItemsRaw,
         shipDetailRaw,
+        searchResultsRaw,
       ] = await Promise.all([
-        client.select('ship_breakdowns', { ship_id: `eq.${shipId}`, limit: '1' }).catch(() => []),
-        client.select('ship_breakdown_nodes', { ship_id: `eq.${shipId}`, order: 'depth.asc,sort_order.asc,code.asc' }).catch(() => []),
-        client.select('breakdown_templates', { status: 'eq.published', is_active: 'eq.true', order: 'code.asc,version.desc' }).catch(() => []),
-        client.select('breakdown_node_kinds', { order: 'sort_order.asc' }).catch(() => []),
-        client.select('space_types', { order: 'sort_order.asc' }).catch(() => []),
-        client.select('equipment_types', { order: 'sort_order.asc' }).catch(() => []),
-        client.select('breakdown_change_reasons', { order: 'sort_order.asc' }).catch(() => []),
-        client.select('ship_breakdown_public_events', { ship_id: `eq.${shipId}`, order: 'recorded_at.desc', limit: '50' }).catch(() => []),
-        client.rpc('ship_breakdown_tree', { p_ship_id: shipId, p_parent_node_id: null, p_include_removed: includeRemoved }).catch(() => []),
-        client.rpc('ship_breakdown_items_due', { p_ship_id: shipId, p_horizon_days: 180 }).catch(() => []),
-        client.rpc('ship_detail', { p_ship_id: shipId }).catch(() => null),
+        client.select('ships', { id: `eq.${shipId}`, limit: '1' }),
+        softLoadValue(context, 'ship_breakdowns', () => client.select('ship_breakdowns', { ship_id: `eq.${shipId}`, limit: '1' }), []),
+        softLoadValue(context, 'ship_breakdown_nodes', () => client.select('ship_breakdown_nodes', { ship_id: `eq.${shipId}`, order: 'depth.asc,sort_order.asc,code.asc' }), []),
+        softLoadValue(context, 'breakdown_templates', () => client.select('breakdown_templates', { status: 'eq.published', is_active: 'eq.true', order: 'code.asc,version.desc' }), []),
+        softLoadValue(context, 'breakdown_node_kinds', () => client.select('breakdown_node_kinds', { order: 'sort_order.asc' }), []),
+        softLoadValue(context, 'space_types', () => client.select('space_types', { order: 'sort_order.asc' }), []),
+        softLoadValue(context, 'equipment_types', () => client.select('equipment_types', { order: 'sort_order.asc' }), []),
+        softLoadValue(context, 'breakdown_change_reasons', () => client.select('breakdown_change_reasons', { order: 'sort_order.asc' }), []),
+        softLoadValue(context, 'ship_breakdown_public_events', () => client.select('ship_breakdown_public_events', { ship_id: `eq.${shipId}`, order: 'recorded_at.desc', limit: '50' }), []),
+        softLoadValue(context, 'ship_breakdown_tree', () => client.rpc('ship_breakdown_tree', { p_ship_id: shipId, p_parent_node_id: null, p_include_removed: includeRemoved }), []),
+        softLoadValue(context, 'ship_breakdown_items_due', () => client.rpc('ship_breakdown_items_due', { p_ship_id: shipId, p_horizon_days: 180 }), []),
+        softLoadValue(context, 'ship_detail', () => client.rpc('ship_detail', { p_ship_id: shipId }), null),
+        searchQuery
+          ? softLoadValue(context, 'ship_breakdown_search', () => client.rpc('ship_breakdown_search', { p_ship_id: shipId, p_query: searchQuery, p_include_removed: includeRemoved }), [])
+          : Promise.resolve(null),
       ])
 
-      let breakdown = breakdowns[0] ?? null
-      let sisterShips = !breakdown
-        ? (await client.select('ships', { type_mms: `eq.${ship.type_mms}`, id: `neq.${shipId}`, limit: '50' }).catch(() => []))
-            .filter((s) => s.breakdown_template_id != null)
-        : []
+      let ship = ships[0]
+      if (!ship) {
+        return new Response('Ship not found', { status: 404 })
+      }
 
+      // Wave 2: dependent reads (sisterShips needs ship.type_mms & !breakdown; node detail needs allNodes; upgrade diff needs breakdown).
+      let breakdown = breakdowns[0] ?? null
       let targetNodeId = selectedNodeId ?? allNodes.find((n) => n.status === 'active')?.id ?? null
-      let [selectedNodeDetailRaw, searchResultsRaw, upgradeDiffRaw] = await Promise.all([
+      let [sisterShipsRaw, selectedNodeDetailRaw, upgradeDiffRaw] = await Promise.all([
+        !breakdown
+          ? softLoadValue(context, 'ships', () => client.select('ships', { type_mms: `eq.${ship.type_mms}`, id: `neq.${shipId}`, limit: '50' }), [])
+          : Promise.resolve([]),
         targetNodeId
-          ? client.rpc('ship_breakdown_node_detail', { p_node_id: targetNodeId }).catch(() => null)
-          : Promise.resolve(null),
-        searchQuery
-          ? client.rpc('ship_breakdown_search', { p_ship_id: shipId, p_query: searchQuery, p_include_removed: includeRemoved }).catch(() => [])
+          ? softLoadValue(context, 'ship_breakdown_node_detail', () => client.rpc('ship_breakdown_node_detail', { p_node_id: targetNodeId }), null)
           : Promise.resolve(null),
         breakdown && upgradeToId
-          ? client.rpc('ship_breakdown_template_diff', { p_ship_id: shipId, p_new_template_id: upgradeToId }).catch(() => null)
+          ? softLoadValue(context, 'ship_breakdown_template_diff', () => client.rpc('ship_breakdown_template_diff', { p_ship_id: shipId, p_new_template_id: upgradeToId }), null)
           : Promise.resolve(null),
       ])
+      let sisterShips = sisterShipsRaw.filter((s) => s.breakdown_template_id != null)
 
       let espAdvisories =
         shipDetailRaw && typeof shipDetailRaw === 'object' && Array.isArray((shipDetailRaw as { espAdvisories?: unknown }).espAdvisories)
@@ -152,13 +156,12 @@ export default createController(routes.shipBreakdown, {
         return Response.json({ error: 'Ship not found' }, { status: 404 })
       }
 
-      let raw = await client
+      let raw = await softLoadValue(context, 'ship_breakdown_tree', () => client
         .rpc('ship_breakdown_tree', {
           p_ship_id: shipId,
           p_parent_node_id: parentId,
           p_include_removed: includeRemoved,
-        })
-        .catch(() => [])
+        }), [])
 
       let rows = (Array.isArray(raw) ? raw : []) as BreakdownTreeNode[]
       let baseHref = routes.shipBreakdown.index.href({ id: shipId })

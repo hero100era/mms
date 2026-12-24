@@ -27,12 +27,7 @@ export function formatPartyRole(role: string | null | undefined): string {
   return PARTY_ROLE_LABELS[role] ?? role.replace(/_/g, ' ')
 }
 
-export function formatDate(value: string | null | undefined): string {
-  if (!value) return '—'
-  let d = new Date(value)
-  if (Number.isNaN(d.getTime())) return value
-  return d.toISOString().slice(0, 10)
-}
+export { formatDate } from '../../lib/format/date.ts'
 
 export function formatNumber(value: number | string | null | undefined, unit?: string): string {
   if (value === null || value === undefined || value === '') return '—'

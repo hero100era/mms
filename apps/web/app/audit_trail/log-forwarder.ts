@@ -161,8 +161,8 @@ export class LogForwarder {
         lastBatchHash: row.last_batch_hash ?? undefined,
       }
     } finally {
-      if (!existingClient && typeof (client as any).release === 'function') {
-        (client as any).release()
+      if (!existingClient && 'release' in client && typeof client.release === 'function') {
+        client.release()
       }
     }
   }
@@ -236,8 +236,8 @@ export class LogForwarder {
 
       return { lagSeconds, lagRecords, hasWarning }
     } finally {
-      if (!existingClient && typeof (client as any).release === 'function') {
-        (client as any).release()
+      if (!existingClient && 'release' in client && typeof client.release === 'function') {
+        client.release()
       }
     }
   }

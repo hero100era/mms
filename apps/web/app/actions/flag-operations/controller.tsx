@@ -1,3 +1,6 @@
+import { runMutation } from '../../lib/command.ts'
+import { parseEnumParam } from '../../lib/parse/tab.ts'
+import { softLoadValue } from '../../lib/load.ts'
 import { createController } from 'remix/router'
 import { getCsrfToken } from 'remix/middleware/csrf'
 import { redirect } from 'remix/response/redirect'
@@ -11,10 +14,7 @@ import { FlagOperationsPage, type FlagOperationsTab } from './pages/index.tsx'
 
 const FLAG_OPERATIONS_ROLES = ['int_compliance', 'int_manager', 'int_sysadmin'] as const
 
-function parseTab(raw: string | null): FlagOperationsTab {
-  if (raw === 'external-certs') return 'external-certs'
-  return 'case-auth'
-}
+const FLAG_OPS_TABS: readonly FlagOperationsTab[] = ['case-auth', 'external-certs']
 
 function redirectTab(
   tab: FlagOperationsTab,
@@ -27,39 +27,28 @@ function redirectTab(
   return redirect(`${routes.flagOperations.index.href()}?${qs.toString()}`, 303)
 }
 
-async function handleMutation(
+const runFlagOpsMutation = (
   context: Parameters<typeof getPgrst>[0],
   tab: FlagOperationsTab,
   successMessage: string,
   fn: () => Promise<unknown>,
   nav?: { flag?: string },
-): Promise<Response> {
-  try {
-    let data = await fn()
-    if (isJsonOrProblemRequest(context.request)) {
-      return Response.json(
-        { id: data, message: successMessage },
-        { status: 200, headers: { 'Cache-Control': 'no-store' } },
-      )
-    }
-    return redirectTab(tab, { message: successMessage, ...nav })
-  } catch (err) {
-    let protocol = mutationProtocolResponse(context, err)
-    if (protocol) return protocol
-    let msg =
-      err instanceof ValidationError
-        ? err.message
-        : safeActionError(err, 'Unable to complete flag operations action.')
-    return redirectTab(tab, { error: msg, ...nav })
-  }
-}
+) =>
+  runMutation({
+    context,
+    successMessage,
+    failureMessage: 'Unable to complete flag operations action.',
+    fn,
+    redirectOnSuccess: () => redirectTab(tab, { message: successMessage, ...nav }),
+    redirectOnError: (error) => redirectTab(tab, { error, ...nav }),
+  })
 
 export default createController(routes.flagOperations, {
   actions: {
     async index(context) {
       requireRole(context, FLAG_OPERATIONS_ROLES)
       let url = context.url ?? new URL(context.request.url)
-      let activeTab = parseTab(url.searchParams.get('tab'))
+      let activeTab = parseEnumParam(url.searchParams.get('tab'), FLAG_OPS_TABS, 'case-auth')
       let selectedFlag = (url.searchParams.get('flag') || '').trim().toUpperCase()
       let message = url.searchParams.get('message') ?? undefined
       let error = url.searchParams.get('error') ?? undefined
@@ -67,33 +56,28 @@ export default createController(routes.flagOperations, {
       let client = getPgrst(context)
       let [flags, certTypes, surveyCatalog, planTypes, ships, caseAuthorizations, externalAdminCerts] =
         await Promise.all([
-          client.select('flags', { order: 'code.asc' }).catch(() => []),
-          client.select('certificate_types', { order: 'code.asc' }).catch(() => []),
-          client
-            .select('survey_audit_catalog', { is_statutory: 'eq.true', order: 'certificate_type_code.asc,code.asc' })
-            .catch(() => []),
-          client
-            .select('plan_approval_types', { order: 'category.asc,certificate_type_code.asc,code.asc' })
-            .catch(() => []),
-          client
+          softLoadValue(context, 'flags', () => client.select('flags', { order: 'code.asc' }), []),
+          softLoadValue(context, 'certificate_types', () => client.select('certificate_types', { order: 'code.asc' }), []),
+          softLoadValue(context, 'survey_audit_catalog', () => client
+            .select('survey_audit_catalog', { is_statutory: 'eq.true', order: 'certificate_type_code.asc,code.asc' }), []),
+          softLoadValue(context, 'plan_approval_types', () => client
+            .select('plan_approval_types', { order: 'category.asc,certificate_type_code.asc,code.asc' }), []),
+          softLoadValue(context, 'ships', () => client
             .select('ships', {
               ...(selectedFlag ? { flag_code: `eq.${selectedFlag}` } : {}),
               order: 'name.asc',
               limit: '200',
-            })
-            .catch(() => []),
-          client
+            }), []),
+          softLoadValue(context, 'flag_case_authorizations', () => client
             .select('flag_case_authorizations', {
               ...(selectedFlag ? { flag_code: `eq.${selectedFlag}` } : {}),
               order: 'created_at.desc',
-            })
-            .catch(() => []),
-          client
+            }), []),
+          softLoadValue(context, 'external_admin_certificates', () => client
             .select('external_admin_certificates', {
               ...(selectedFlag ? { flag_code: `eq.${selectedFlag}` } : {}),
               order: 'created_at.desc',
-            })
-            .catch(() => []),
+            }), []),
         ])
 
       return render(
@@ -119,7 +103,7 @@ export default createController(routes.flagOperations, {
       requireRole(context, FLAG_OPERATIONS_ROLES)
       let form = (await context.get(FormData)) as FormData
       let flag = optionalText(form, 'flag')?.toUpperCase() ?? undefined
-      return handleMutation(
+      return runFlagOpsMutation(
         context,
         'case-auth',
         'Case-by-case flag authorization draft created.',
@@ -160,7 +144,7 @@ export default createController(routes.flagOperations, {
       requireRole(context, FLAG_OPERATIONS_ROLES)
       let form = (await context.get(FormData)) as FormData
       let flag = optionalText(form, 'flag')?.toUpperCase() ?? undefined
-      return handleMutation(
+      return runFlagOpsMutation(
         context,
         'case-auth',
         'Case-by-case authorization submitted for approval.',
@@ -176,7 +160,7 @@ export default createController(routes.flagOperations, {
       requireRole(context, FLAG_OPERATIONS_ROLES)
       let form = (await context.get(FormData)) as FormData
       let flag = optionalText(form, 'flag')?.toUpperCase() ?? undefined
-      return handleMutation(
+      return runFlagOpsMutation(
         context,
         'case-auth',
         'Case-by-case authorization approved and activated.',
@@ -192,7 +176,7 @@ export default createController(routes.flagOperations, {
       requireRole(context, FLAG_OPERATIONS_ROLES)
       let form = (await context.get(FormData)) as FormData
       let flag = optionalText(form, 'flag')?.toUpperCase() ?? undefined
-      return handleMutation(
+      return runFlagOpsMutation(
         context,
         'external-certs',
         'Submitted survey recommendation to Flag Administration.',
@@ -212,7 +196,7 @@ export default createController(routes.flagOperations, {
       requireRole(context, FLAG_OPERATIONS_ROLES)
       let form = (await context.get(FormData)) as FormData
       let flag = optionalText(form, 'flag')?.toUpperCase() ?? undefined
-      return handleMutation(
+      return runFlagOpsMutation(
         context,
         'external-certs',
         'Flag Administration certificate issuance recorded.',

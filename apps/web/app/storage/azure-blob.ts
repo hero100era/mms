@@ -384,15 +384,16 @@ export function createAzureBlobFileStorage(options: AzureBlobOptions): FileStora
         'Content-Type': file.type || 'application/octet-stream',
         ...(options?.ifNoneMatch ? { 'If-None-Match': '*' } : {}),
       }
-      let body: any
-      let streamAvailable = typeof (file as any).stream === 'function' && typeof file.size === 'number'
-      if (streamAvailable) {
+      let body: BodyInit
+      let streamable = file as Blob & { stream?: () => ReadableStream<Uint8Array> }
+      let streamAvailable = typeof streamable.stream === 'function' && typeof file.size === 'number'
+      if (streamAvailable && streamable.stream) {
         headers['Content-Length'] = String(file.size)
-        body = (file as any).stream()
+        body = streamable.stream()
       } else {
         let buffer = Buffer.from(await file.arrayBuffer())
         headers['Content-Length'] = String(buffer.byteLength)
-        body = buffer
+        body = new Uint8Array(buffer)
       }
       signRequest('PUT', url, headers)
 

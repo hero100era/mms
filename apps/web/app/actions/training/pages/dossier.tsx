@@ -1,3 +1,4 @@
+import { formatDate as fmtDate } from '../../../lib/format/date.ts'
 import type { Handle } from 'remix/component'
 import { css } from 'remix/component'
 import type { StaffCompetencyDossier } from '@mms/pgrst-client'
@@ -41,10 +42,7 @@ export interface CompetencyDossierPageProps {
   dossier: StaffCompetencyDossier
 }
 
-function fmtDate(iso: string | null | undefined): string {
-  if (!iso) return '—'
-  return iso.slice(0, 10)
-}
+
 
 export function CompetencyDossierPage(handle: Handle<CompetencyDossierPageProps>) {
   return () => {

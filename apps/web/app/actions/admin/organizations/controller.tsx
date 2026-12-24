@@ -258,7 +258,7 @@ export default createController(routes.admin.organizations, {
         return render(
           context,
           <OrganizationRegisterPage
-            csrf={getCsrfToken(context as any)}
+            csrf={getCsrfToken(context as unknown as Parameters<typeof getCsrfToken>[0])}
             officeUnits={officeUnits}
             values={values}
             error={errMsg}

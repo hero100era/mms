@@ -12,8 +12,7 @@ export async function readJsonWithLimit(request: Request, maxBytes = MAX_JSON_BO
   if (lenHeader !== null) {
     let len = Number(lenHeader)
     if (Number.isFinite(len) && len > maxBytes) {
-      let err = new Error(`JSON body exceeds maximum size of ${maxBytes} bytes`)
-      ;(err as any).status = 413
+      let err = Object.assign(new Error(`JSON body exceeds maximum size of ${maxBytes} bytes`), { status: 413 })
       throw err
     }
   }
@@ -30,8 +29,7 @@ export async function readJsonWithLimit(request: Request, maxBytes = MAX_JSON_BO
         received += value.byteLength
         if (received > maxBytes) {
           await reader.cancel('payload_too_large').catch(() => {})
-          let err = new Error(`JSON body exceeds maximum size of ${maxBytes} bytes`)
-          ;(err as any).status = 413
+          let err = Object.assign(new Error(`JSON body exceeds maximum size of ${maxBytes} bytes`), { status: 413 })
           throw err
         }
         chunks.push(value)

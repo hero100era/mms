@@ -1,3 +1,4 @@
+import { runMutation } from '../../../lib/command.ts'
 import { createController } from 'remix/router'
 import { getCsrfToken } from 'remix/middleware/csrf'
 import { redirect } from 'remix/response/redirect'
@@ -68,31 +69,21 @@ function parseCertCodes(raw: string | null): string[] {
     .filter((c) => c.length > 0)
 }
 
-async function handleMutation(
+const runRetroactiveMutation = (
   context: Parameters<typeof getPgrst>[0],
   successMessage: string,
   fn: () => Promise<{ id?: string; payload?: unknown }>,
   nav?: { req_id?: string },
-): Promise<Response> {
-  try {
-    let res = await fn()
-    if (isJsonOrProblemRequest(context.request)) {
-      return Response.json(
-        { id: res.id, data: res.payload, message: successMessage },
-        { status: 200, headers: { 'Cache-Control': 'no-store' } },
-      )
-    }
-    return redirectIndex({ message: successMessage, req_id: res.id ?? nav?.req_id })
-  } catch (err) {
-    let protocol = mutationProtocolResponse(context, err)
-    if (protocol) return protocol
-    let msg =
-      err instanceof ValidationError
-        ? err.message
-        : safeActionError(err, 'Unable to complete retroactive requirement action.')
-    return redirectIndex({ error: msg, req_id: nav?.req_id })
-  }
-}
+) =>
+  runMutation({
+    context,
+    successMessage,
+    failureMessage: 'Unable to complete retroactive requirement action.',
+    fn,
+    jsonPayload: (res) => ({ id: res.id, data: res.payload, message: successMessage }),
+    redirectOnSuccess: (res) => redirectIndex({ message: successMessage, req_id: res.id ?? nav?.req_id }),
+    redirectOnError: (error) => redirectIndex({ error, req_id: nav?.req_id }),
+  })
 
 export default createController(routes.admin.retroactiveRequirements, {
   actions: {
@@ -163,7 +154,7 @@ export default createController(routes.admin.retroactiveRequirements, {
       let form = (await context.get(FormData)) as FormData
       let existingId = optionalText(form, 'id')
 
-      return handleMutation(
+      return runRetroactiveMutation(
         context,
         existingId ? 'Updated draft retroactive requirement.' : 'Created draft retroactive requirement.',
         async () => {
@@ -213,7 +204,7 @@ export default createController(routes.admin.retroactiveRequirements, {
       let form = (await context.get(FormData)) as FormData
       let reqId = optionalText(form, 'req_id') ?? ''
 
-      return handleMutation(
+      return runRetroactiveMutation(
         context,
         'Retroactive requirement approved and published.',
         async () => {
@@ -233,7 +224,7 @@ export default createController(routes.admin.retroactiveRequirements, {
       let form = (await context.get(FormData)) as FormData
       let reqId = optionalText(form, 'req_id') ?? ''
 
-      return handleMutation(
+      return runRetroactiveMutation(
         context,
         'Retroactive requirement status updated.',
         async () => {
@@ -261,7 +252,7 @@ export default createController(routes.admin.retroactiveRequirements, {
       let form = (await context.get(FormData)) as FormData
       let reqId = optionalText(form, 'req_id') ?? ''
 
-      return handleMutation(
+      return runRetroactiveMutation(
         context,
         'Rolled out retroactive requirement to matching fleet.',
         async () => {

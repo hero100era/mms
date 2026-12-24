@@ -1,3 +1,4 @@
+import { softLoadValue } from '../../../lib/load.ts'
 import { createController } from 'remix/router'
 import { getCsrfToken } from 'remix/middleware/csrf'
 import { redirect } from 'remix/response/redirect'
@@ -11,10 +12,10 @@ import { OrgUnitsPage } from '../pages/org-units.tsx'
 
 const ORG_UNIT_ADMIN_ROLES = ['int_sysadmin', 'int_manager', 'int_coordinator'] as const
 
-async function loadOrgUnitAdminData(client: ReturnType<typeof getPgrst>) {
+async function loadOrgUnitAdminData(context: Parameters<typeof getPgrst>[0], client: ReturnType<typeof getPgrst>) {
   let [units, aliases] = await Promise.all([
     client.select('org_unit_hierarchy', { order: 'path.asc,code.asc' }),
-    client.select('org_unit_aliases', { order: 'unit_code.asc,source.asc,external_key.asc' }).catch(() => []),
+    softLoadValue(context, 'org_unit_aliases', () => client.select('org_unit_aliases', { order: 'unit_code.asc,source.asc,external_key.asc' }), []),
   ])
   return { units: units || [], aliases: aliases || [] }
 }
@@ -66,7 +67,7 @@ export default createController(routes.admin.orgUnits, {
       let client = getPgrst(context)
       let url = context.url ?? new URL(context.request.url)
       let notice = url.searchParams.get('notice') ?? undefined
-      let { units, aliases } = await loadOrgUnitAdminData(client)
+      let { units, aliases } = await loadOrgUnitAdminData(context, client)
       return render(
         context,
         <OrgUnitsPage
@@ -306,7 +307,7 @@ export default createController(routes.admin.orgUnits, {
           privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
         })
         if (protocolResponse) return protocolResponse
-        let { units, aliases } = await loadOrgUnitAdminData(client)
+        let { units, aliases } = await loadOrgUnitAdminData(context, client)
         return render(
           context,
           <OrgUnitsPage
@@ -338,7 +339,7 @@ export default createController(routes.admin.orgUnits, {
           privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
         })
         if (protocolResponse) return protocolResponse
-        let { units, aliases } = await loadOrgUnitAdminData(client)
+        let { units, aliases } = await loadOrgUnitAdminData(context, client)
         return render(
           context,
           <OrgUnitsPage
@@ -375,7 +376,7 @@ export default createController(routes.admin.orgUnits, {
           privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
         })
         if (protocolResponse) return protocolResponse
-        let { units, aliases } = await loadOrgUnitAdminData(client)
+        let { units, aliases } = await loadOrgUnitAdminData(context, client)
         return render(
           context,
           <OrgUnitsPage

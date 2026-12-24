@@ -59,7 +59,9 @@
     "test:acceptance": "node --env-file-if-exists=.env --import remix/node-tsx tests/acceptance/run.ts",
     "test:acceptance:integration": "node --env-file-if-exists=.env --import remix/node-tsx tests/e2e/run-integration.ts",
     "test:e2e:browser": "node --env-file-if-exists=.env --import remix/node-tsx tests/e2e/run-browser.ts",
-    "test:e2e": "node --env-file-if-exists=.env --import remix/node-tsx tests/e2e/run.ts"
+    "test:e2e": "node --env-file-if-exists=.env --import remix/node-tsx tests/e2e/run.ts",
+    "metrics:refactor": "node scripts/refactor-metrics.ts",
+    "check:types-fresh": "node scripts/check-pgrst-types.ts"
   },
   "engines": {
     "node": "^24.7.0 || ^26.0.0"

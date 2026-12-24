@@ -77,3 +77,5 @@ export function hasCapability(role: string | undefined | null, capability: Capab
   if (!role) return false
   return (CAPABILITY_ROLES[capability] as readonly string[]).includes(role)
 }
+
+export const can = hasCapability

@@ -3,6 +3,7 @@ import type { Session } from 'remix/session'
 import type { PgrstClient } from '@mms/pgrst-client'
 import { redirect } from 'remix/response/redirect'
 
+import { CAPABILITY_ROLES, type CapabilityCode } from '../auth/capabilities.ts'
 import { AuthKey, type SessionAuth } from '../auth/context.ts'
 import { PgrstKey } from '../middleware/pgrst.ts'
 import { RequestIdKey } from '../middleware/request-context.ts'
@@ -112,6 +113,10 @@ export function requireRole(context: AnyRequestContext, allowedRoles: readonly s
     throw forbiddenResponse(context, 'Forbidden')
   }
   return auth
+}
+
+export function requireCapability(context: AnyRequestContext, capability: CapabilityCode): SessionAuth {
+  return requireRole(context, CAPABILITY_ROLES[capability])
 }
 
 export function getPgrst(context: AnyRequestContext): PgrstClient {

@@ -198,9 +198,10 @@ export async function handleFinalize(context: AnyRequestContext): Promise<Respon
   } catch (err: unknown) {
     let errLike = asErrorLike(err)
     if (err instanceof MalwareDetectedError || errLike.name === 'MalwareDetectedError') {
-      let threatName = err instanceof MalwareDetectedError ? err.threatName : (errLike as any).threatName
-      let sha256Hex = err instanceof MalwareDetectedError ? err.sha256Hex : (errLike as any).sha256Hex
-      let scannerEngine = err instanceof MalwareDetectedError ? err.scannerEngine : (errLike as any).scannerEngine
+      let malwareLike = errLike as Partial<Pick<MalwareDetectedError, 'threatName' | 'sha256Hex' | 'scannerEngine'>>
+      let threatName = err instanceof MalwareDetectedError ? err.threatName : malwareLike.threatName
+      let sha256Hex = err instanceof MalwareDetectedError ? err.sha256Hex : malwareLike.sha256Hex
+      let scannerEngine = err instanceof MalwareDetectedError ? err.scannerEngine : malwareLike.scannerEngine
       if (runtimePlan().jobs) {
         try {
           const { dbUploadMarkVerdict, recordMalwareScanRun } = await import(

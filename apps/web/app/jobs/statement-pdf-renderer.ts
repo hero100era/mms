@@ -1,3 +1,4 @@
+import { formatDate as fmtDate, formatDateTime as fmtDateTime } from '../lib/format/date.ts'
 import { RML2PDF } from 'rml2pdf'
 import type { JobReportContent, JobReportDetailPayload } from '../actions/jobs/report/types.ts'
 import type { OnboardAttendanceSummary } from './report-renderer.ts'
@@ -14,15 +15,9 @@ function escapeXml(value: string | null | undefined): string {
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
 }
 
-function fmtDate(value: string | null | undefined): string {
-  if (!value) return '—'
-  return value.slice(0, 10)
-}
 
-function fmtDateTime(value: string | null | undefined): string {
-  if (!value) return '—'
-  return value.slice(0, 16).replace('T', ' ') + ' UTC'
-}
+
+
 
 function formatClassStatusLabel(code: string | null | undefined): string {
   switch (code) {

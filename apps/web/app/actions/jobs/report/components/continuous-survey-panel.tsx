@@ -1,3 +1,4 @@
+import { formatDate as formatDateCell } from '../../../../lib/format/date.ts'
 import type { Handle } from 'remix/component'
 import { css } from 'remix/component'
 import type { ShipBreakdownSurveyItemRow } from '@mms/pgrst-client'
@@ -136,10 +137,7 @@ function parseIsoDateUtc(dateStr: string | null | undefined): number | null {
   return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
 }
 
-function formatDateCell(value: string | null | undefined): string {
-  if (!value) return '—'
-  return value.slice(0, 10)
-}
+
 
 function daysBetween(fromMs: number, toMs: number): number {
   return Math.round((toMs - fromMs) / 86_400_000)

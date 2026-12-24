@@ -1,3 +1,4 @@
+import { softLoadValue } from '../../lib/load.ts'
 import { createController } from 'remix/router'
 import { routes } from '../../routes.ts'
 import { getCsrfToken } from 'remix/middleware/csrf'
@@ -111,7 +112,7 @@ export default createController(routes.breakGlass, {
       // Card H-10: opening a break-glass window is the event operators must see. The
       // alert is raised here rather than on the page, so a scripted activation cannot
       // stay quiet while only the human-driven one is noticed.
-      let activated = await breakGlassState(auth.userId).catch(() => null)
+      let activated = await softLoadValue(context, 'breakGlassState', () => breakGlassState(auth.userId), null)
       try {
         await alertBreakGlassActivated(auth.userId, activated?.valid_until ?? null, reason)
       } catch (alertErr) {

@@ -1,3 +1,4 @@
+import { statusTone } from '../../../lib/format/status.ts'
 import type { Handle } from 'remix/component'
 import { css } from 'remix/component'
 import type {
@@ -186,21 +187,12 @@ const checkboxItemStyle = css({
   fontSize: '0.82rem',
 })
 
-function statusBadgeStyle(effectiveStatus: ShipClassNotationRow['effective_status']) {
-  switch (effectiveStatus) {
-    case 'active':
-      return badgeToneStyles.success
-    case 'requested':
-      return badgeToneStyles.info ?? badgeToneStyles.neutral
-    case 'suspended':
-    case 'suspended_by_class':
-      return badgeToneStyles.warn
-    case 'withdrawn':
-    case 'cancelled':
-      return badgeToneStyles.neutral
-    default:
-      return badgeToneStyles.neutral
-  }
+const getStatusBadgeStyle = (effectiveStatus: ShipClassNotationRow['effective_status']) => {
+  let tone = statusTone(effectiveStatus, { suspendedAsWarn: true })
+  if (tone === 'ok') return badgeToneStyles.success
+  if (tone === 'info') return badgeToneStyles.info ?? badgeToneStyles.neutral
+  if (tone === 'warn') return badgeToneStyles.warn
+  return badgeToneStyles.neutral
 }
 
 function statusLabel(effectiveStatus: ShipClassNotationRow['effective_status']): string {
@@ -418,7 +410,7 @@ export function ShipNotationsSection(handle: Handle<ShipNotationsSectionProps>) 
                         {n.group_name}
                       </td>
                       <td mix={tableTdStyle}>
-                        <span mix={statusBadgeStyle(n.effective_status)}>
+                        <span mix={getStatusBadgeStyle(n.effective_status)}>
                           {statusLabel(n.effective_status)}
                         </span>
                         {n.status === 'requested' && isSameCreator ? (

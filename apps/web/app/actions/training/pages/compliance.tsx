@@ -1,3 +1,4 @@
+import { formatDate as formatDateShort } from '../../../lib/format/date.ts'
 import type { Handle } from 'remix/component'
 import { css } from 'remix/component'
 import type {
@@ -129,10 +130,7 @@ function qualStatusBadge(status: string) {
   return badgeToneStyles.danger
 }
 
-function formatDateShort(iso: string | null | undefined): string {
-  if (!iso) return 'No expiry'
-  return iso.slice(0, 10)
-}
+
 
 export function ComplianceWorkflowPage(handle: Handle<ComplianceWorkflowPageProps>) {
   return () => {

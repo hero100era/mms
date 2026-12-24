@@ -1,3 +1,4 @@
+import { statusTone } from '../../../lib/format/status.ts'
 import type { Handle } from 'remix/component'
 import { css } from 'remix/component'
 import type {
@@ -126,10 +127,11 @@ const badgeDangerStyle = css({
   color: '#991b1b',
 })
 
-function statusBadgeStyle(status: string) {
-  if (status === 'active' || status === 'admin_issued') return badgeActiveStyle
-  if (status === 'pending_review' || status === 'submitted_to_admin') return badgePendingStyle
-  if (status === 'suspended' || status === 'revoked') return badgeDangerStyle
+const getStatusBadgeStyle = (status: string) => {
+  let tone = statusTone(status)
+  if (tone === 'ok') return badgeActiveStyle
+  if (tone === 'warn') return badgePendingStyle
+  if (tone === 'danger') return badgeDangerStyle
   return badgeDraftStyle
 }
 
@@ -335,7 +337,7 @@ export function FlagOperationsPage(handle: Handle<FlagOperationsPageProps>) {
                             <span mix={monoTextStyle}>{a.reference_no}</span>
                           </td>
                           <td mix={tableTdStyle}>
-                            <span mix={[badgeBaseStyle, statusBadgeStyle(a.status)]}>{a.status}</span>
+                            <span mix={[badgeBaseStyle, getStatusBadgeStyle(a.status)]}>{a.status}</span>
                           </td>
                           <td mix={tableTdStyle}>
                             {a.status === 'draft' ? (
@@ -404,7 +406,7 @@ export function FlagOperationsPage(handle: Handle<FlagOperationsPageProps>) {
                             {e.flag_code} / <span mix={monoTextStyle}>{e.cert_code}</span>
                           </td>
                           <td mix={tableTdStyle}>
-                            <span mix={[badgeBaseStyle, statusBadgeStyle(e.status)]}>{e.status}</span>
+                            <span mix={[badgeBaseStyle, getStatusBadgeStyle(e.status)]}>{e.status}</span>
                           </td>
                           <td mix={tableTdStyle}>
                             {e.submission_reference || '—'} / {e.admin_certificate_no || '—'}

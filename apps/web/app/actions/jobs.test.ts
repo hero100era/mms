@@ -406,6 +406,7 @@ describe('ADR-0029 Phases 1–5: Unified Survey Request, Multi-Stream Jobs, Manu
     let activeAttRes = await router.fetch(
       postForm(routes.jobs.attendance.href({ id: surveyJobId }), jrSurvSession, {
         attendance_mode: 'onboard_afloat',
+        utc_offset_minutes: '480',
         attended_from: '2027-02-02T09:00',
         attended_to: '2027-02-02T14:00',
         location_detail: 'Shanghai Berth 3',
@@ -535,6 +536,7 @@ describe('ADR-0029 Phases 1–5: Unified Survey Request, Multi-Stream Jobs, Manu
     let attRes = await router.fetch(
       postForm(routes.jobs.attendance.href({ id: surveyJobId }), jrSurvSession, {
         attendance_mode: 'onboard_afloat',
+        utc_offset_minutes: '480',
         attended_from: '2027-02-02T09:00',
         attended_to: '2027-02-02T14:00',
         location_detail: 'Shanghai Berth 3',
@@ -549,6 +551,7 @@ describe('ADR-0029 Phases 1–5: Unified Survey Request, Multi-Stream Jobs, Manu
         jrSurvSession,
         {
           attendance_mode: 'onboard_afloat',
+          utc_offset_minutes: '480',
           attended_from: '2027-02-02T09:00',
           attended_to: '2027-02-02T14:00',
           location_detail: 'Shanghai Berth 3',

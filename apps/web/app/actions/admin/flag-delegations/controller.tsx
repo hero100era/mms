@@ -1,3 +1,7 @@
+import { optionalNumber } from '../../validation.ts'
+import { runMutation } from '../../../lib/command.ts'
+import { parseEnumParam } from '../../../lib/parse/tab.ts'
+import { softLoadValue } from '../../../lib/load.ts'
 import { createController } from 'remix/router'
 import { getCsrfToken } from 'remix/middleware/csrf'
 import { redirect } from 'remix/response/redirect'
@@ -15,12 +19,7 @@ import {
 
 const FLAG_DELEGATION_ADMIN_ROLES = ['int_compliance', 'int_manager', 'int_sysadmin'] as const
 
-function parseTab(raw: string | null): FlagDelegationAdminTab {
-  if (raw === 'preview' || raw === 'conventions') {
-    return raw
-  }
-  return 'matrix'
-}
+const FLAG_DELEGATION_TABS: readonly FlagDelegationAdminTab[] = ['matrix', 'preview', 'conventions']
 
 function parseGrid(raw: string | null): MatrixGridTab {
   if (raw === 'surveys' || raw === 'plans') return raw
@@ -40,40 +39,29 @@ function redirectTab(
   return redirect(`${routes.admin.flagDelegations.index.href()}?${qs.toString()}`, 303)
 }
 
-function parseOptionalNumber(raw: FormDataEntryValue | null): number | null {
-  if (typeof raw !== 'string') return null
-  let trimmed = raw.trim()
-  if (!trimmed) return null
-  let n = Number(trimmed)
-  return Number.isFinite(n) ? n : null
+const readOptionalNum = (raw: FormDataEntryValue | null, field = 'value'): number | null => {
+  try {
+    return optionalNumber(raw, field)
+  } catch {
+    return null
+  }
 }
 
-async function handleMutation(
+const runFlagDelegationMutation = (
   context: Parameters<typeof getPgrst>[0],
   tab: FlagDelegationAdminTab,
   successMessage: string,
   fn: () => Promise<unknown>,
   nav?: { flag?: string; instrument_id?: string; grid?: MatrixGridTab },
-): Promise<Response> {
-  try {
-    let data = await fn()
-    if (isJsonOrProblemRequest(context.request)) {
-      return Response.json(
-        { id: data, message: successMessage },
-        { status: 200, headers: { 'Cache-Control': 'no-store' } },
-      )
-    }
-    return redirectTab(tab, { message: successMessage, ...nav })
-  } catch (err) {
-    let protocol = mutationProtocolResponse(context, err)
-    if (protocol) return protocol
-    let msg =
-      err instanceof ValidationError
-        ? err.message
-        : safeActionError(err, 'Unable to complete flag delegation action.')
-    return redirectTab(tab, { error: msg, ...nav })
-  }
-}
+) =>
+  runMutation({
+    context,
+    successMessage,
+    failureMessage: 'Unable to complete flag delegation action.',
+    fn,
+    redirectOnSuccess: () => redirectTab(tab, { message: successMessage, ...nav }),
+    redirectOnError: (error) => redirectTab(tab, { error, ...nav }),
+  })
 
 export default createController(routes.admin.flagDelegations, {
   actions: {
@@ -87,7 +75,7 @@ export default createController(routes.admin.flagDelegations, {
         if (flagParam) qs.set('flag', flagParam)
         return redirect(`${routes.flagOperations.index.href()}?${qs.toString()}`, 302)
       }
-      let activeTab = parseTab(rawTab)
+      let activeTab = parseEnumParam(rawTab, FLAG_DELEGATION_TABS, 'matrix')
       let activeGrid = parseGrid(url.searchParams.get('grid'))
       let message = url.searchParams.get('message') ?? undefined
       let error = url.searchParams.get('error') ?? undefined
@@ -118,22 +106,20 @@ export default createController(routes.admin.flagDelegations, {
         instruments,
         evaluations,
       ] = await Promise.all([
-        client.select('flags', { order: 'code.asc' }).catch(() => []),
-        client.select('maritime_conventions', { order: 'code.asc' }).catch(() => []),
-        client.select('certificate_types', { order: 'code.asc' }).catch(() => []),
-        client.select('certificate_document_outcomes', { order: 'code.asc' }).catch(() => []),
-        client
-          .select('survey_audit_catalog', { is_statutory: 'eq.true', order: 'certificate_type_code.asc,code.asc' })
-          .catch(() => []),
-        client.select('plan_approval_types', { order: 'category.asc,certificate_type_code.asc,code.asc' }).catch(() => []),
-        client.select('ships', { order: 'name.asc', limit: '200' }).catch(() => []),
-        client
+        softLoadValue(context, 'flags', () => client.select('flags', { order: 'code.asc' }), []),
+        softLoadValue(context, 'maritime_conventions', () => client.select('maritime_conventions', { order: 'code.asc' }), []),
+        softLoadValue(context, 'certificate_types', () => client.select('certificate_types', { order: 'code.asc' }), []),
+        softLoadValue(context, 'certificate_document_outcomes', () => client.select('certificate_document_outcomes', { order: 'code.asc' }), []),
+        softLoadValue(context, 'survey_audit_catalog', () => client
+          .select('survey_audit_catalog', { is_statutory: 'eq.true', order: 'certificate_type_code.asc,code.asc' }), []),
+        softLoadValue(context, 'plan_approval_types', () => client.select('plan_approval_types', { order: 'category.asc,certificate_type_code.asc,code.asc' }), []),
+        softLoadValue(context, 'ships', () => client.select('ships', { order: 'name.asc', limit: '200' }), []),
+        softLoadValue(context, 'ro_delegation_instruments', () => client
           .select('ro_delegation_instruments', {
             ...(selectedFlag ? { flag_code: `eq.${selectedFlag}` } : {}),
             order: 'flag_code.asc,version_no.desc,created_at.desc',
-          })
-          .catch(() => []),
-        client.select('flag_authorization_evaluations', { order: 'evaluated_at.desc', limit: '50' }).catch(() => []),
+          }), []),
+        softLoadValue(context, 'flag_authorization_evaluations', () => client.select('flag_authorization_evaluations', { order: 'evaluated_at.desc', limit: '50' }), []),
       ])
 
       let allInstruments = instruments || []
@@ -148,35 +134,31 @@ export default createController(routes.admin.flagDelegations, {
 
       let [certMatrices, surveyMatrices, planMatrices, applicabilities] = await Promise.all([
         selectedInstrument
-          ? client
+          ? softLoadValue(context, 'flag_cert_matrices', () => client
               .select('flag_cert_matrices', {
                 instrument_id: `eq.${selectedInstrument.id}`,
                 order: 'cert_code.asc',
-              })
-              .catch(() => [])
+              }), [])
           : Promise.resolve([]),
         selectedInstrument
-          ? client
+          ? softLoadValue(context, 'flag_survey_matrices', () => client
               .select('flag_survey_matrices', {
                 instrument_id: `eq.${selectedInstrument.id}`,
                 order: 'survey_catalog_code.asc',
-              })
-              .catch(() => [])
+              }), [])
           : Promise.resolve([]),
         selectedInstrument
-          ? client
+          ? softLoadValue(context, 'flag_plan_matrices', () => client
               .select('flag_plan_matrices', {
                 instrument_id: `eq.${selectedInstrument.id}`,
                 order: 'plan_type_code.asc',
-              })
-              .catch(() => [])
+              }), [])
           : Promise.resolve([]),
-        client
+        softLoadValue(context, 'flag_convention_applicabilities', () => client
           .select('flag_convention_applicabilities', {
             ...(effectiveFlag ? { flag_code: `eq.${effectiveFlag}` } : { limit: '250' }),
             order: 'flag_code.asc,convention_code.asc,version_no.desc',
-          })
-          .catch(() => []),
+          }), []),
       ])
 
       let previewResult = null
@@ -243,7 +225,7 @@ export default createController(routes.admin.flagDelegations, {
       requireRole(context, FLAG_DELEGATION_ADMIN_ROLES)
       let form = (await context.get(FormData)) as FormData
       let flagCode = optionalText(form, 'flag_code')?.toUpperCase() ?? undefined
-      return handleMutation(
+      return runFlagDelegationMutation(
         context,
         'matrix',
         'Flag RO Agreement draft created. Populate the 3 matrices below, then submit for approval.',
@@ -269,7 +251,7 @@ export default createController(routes.admin.flagDelegations, {
       let form = (await context.get(FormData)) as FormData
       let id = optionalText(form, 'id') ?? undefined
       let flag = optionalText(form, 'flag') ?? undefined
-      return handleMutation(
+      return runFlagDelegationMutation(
         context,
         'matrix',
         'Flag RO Agreement and all 3 matrices submitted for four-eyes approval.',
@@ -286,7 +268,7 @@ export default createController(routes.admin.flagDelegations, {
       let form = (await context.get(FormData)) as FormData
       let id = optionalText(form, 'id') ?? undefined
       let flag = optionalText(form, 'flag') ?? undefined
-      return handleMutation(
+      return runFlagDelegationMutation(
         context,
         'matrix',
         'Flag RO Agreement approved and activated.',
@@ -303,7 +285,7 @@ export default createController(routes.admin.flagDelegations, {
       let form = (await context.get(FormData)) as FormData
       let id = optionalText(form, 'id') ?? undefined
       let flag = optionalText(form, 'flag') ?? undefined
-      return handleMutation(
+      return runFlagDelegationMutation(
         context,
         'matrix',
         'Flag RO Agreement suspended.',
@@ -323,7 +305,7 @@ export default createController(routes.admin.flagDelegations, {
       let form = (await context.get(FormData)) as FormData
       let instrumentId = requireText(form, 'instrument_id')
       let flag = optionalText(form, 'flag') ?? undefined
-      return handleMutation(
+      return runFlagDelegationMutation(
         context,
         'matrix',
         'Certificates authorization matrix saved.',
@@ -342,8 +324,8 @@ export default createController(routes.admin.flagDelegations, {
             extend_auth: String(form.get(`extend__${code}`) || 'none'),
             exemption_auth: String(form.get(`exemption__${code}`) || 'none'),
             max_validity_months: parseIntOrNull(form.get(`max_validity__${code}`)?.toString() ?? null),
-            min_gt: parseOptionalNumber(form.get(`min_gt__${code}`)),
-            max_gt: parseOptionalNumber(form.get(`max_gt__${code}`)),
+            min_gt: readOptionalNum(form.get(`min_gt__${code}`)),
+            max_gt: readOptionalNum(form.get(`max_gt__${code}`)),
             notes: optionalText(form, `notes__${code}`) ?? null,
           }))
           let client = getPgrst(context)
@@ -361,7 +343,7 @@ export default createController(routes.admin.flagDelegations, {
       let form = (await context.get(FormData)) as FormData
       let instrumentId = requireText(form, 'instrument_id')
       let flag = optionalText(form, 'flag') ?? undefined
-      return handleMutation(
+      return runFlagDelegationMutation(
         context,
         'matrix',
         'Surveys & Audits authorization matrix saved.',
@@ -393,7 +375,7 @@ export default createController(routes.admin.flagDelegations, {
       let form = (await context.get(FormData)) as FormData
       let instrumentId = requireText(form, 'instrument_id')
       let flag = optionalText(form, 'flag') ?? undefined
-      return handleMutation(
+      return runFlagDelegationMutation(
         context,
         'matrix',
         'Drawings & Plan Approval matrix saved.',
@@ -422,7 +404,7 @@ export default createController(routes.admin.flagDelegations, {
       let form = (await context.get(FormData)) as FormData
       let instrumentId = requireText(form, 'instrument_id')
       let flag = optionalText(form, 'flag') ?? undefined
-      return handleMutation(
+      return runFlagDelegationMutation(
         context,
         'matrix',
         'Flag-specific national certificate added to matrix.',
@@ -453,7 +435,7 @@ export default createController(routes.admin.flagDelegations, {
       let form = (await context.get(FormData)) as FormData
       let instrumentId = requireText(form, 'instrument_id')
       let flag = optionalText(form, 'flag') ?? undefined
-      return handleMutation(
+      return runFlagDelegationMutation(
         context,
         'matrix',
         'Flag-specific national survey / audit added to matrix.',
@@ -480,7 +462,7 @@ export default createController(routes.admin.flagDelegations, {
       let form = (await context.get(FormData)) as FormData
       let instrumentId = requireText(form, 'instrument_id')
       let flag = optionalText(form, 'flag') ?? undefined
-      return handleMutation(
+      return runFlagDelegationMutation(
         context,
         'matrix',
         'Flag-specific national drawing / plan added to matrix.',
@@ -505,7 +487,7 @@ export default createController(routes.admin.flagDelegations, {
       requireRole(context, FLAG_DELEGATION_ADMIN_ROLES)
       let form = (await context.get(FormData)) as FormData
       let flag = optionalText(form, 'flag_code')?.toUpperCase() ?? undefined
-      return handleMutation(
+      return runFlagDelegationMutation(
         context,
         'conventions',
         'Convention applicability draft created.',
@@ -527,7 +509,7 @@ export default createController(routes.admin.flagDelegations, {
     async conventionSubmit(context) {
       requireRole(context, FLAG_DELEGATION_ADMIN_ROLES)
       let form = (await context.get(FormData)) as FormData
-      return handleMutation(context, 'conventions', 'Convention applicability submitted for four-eyes approval.', async () => {
+      return runFlagDelegationMutation(context, 'conventions', 'Convention applicability submitted for four-eyes approval.', async () => {
         let client = getPgrst(context)
         return client.rpc('flag_convention_applicability_submit', { p_id: requireText(form, 'id') })
       })
@@ -536,7 +518,7 @@ export default createController(routes.admin.flagDelegations, {
     async conventionApprove(context) {
       requireRole(context, FLAG_DELEGATION_ADMIN_ROLES)
       let form = (await context.get(FormData)) as FormData
-      return handleMutation(context, 'conventions', 'Convention applicability approved and activated.', async () => {
+      return runFlagDelegationMutation(context, 'conventions', 'Convention applicability approved and activated.', async () => {
         let client = getPgrst(context)
         return client.rpc('flag_convention_applicability_approve', { p_id: requireText(form, 'id') })
       })

@@ -1,3 +1,4 @@
+import { softLoadValue } from '../../../lib/load.ts'
 import { createController } from 'remix/router'
 import { getCsrfToken } from 'remix/middleware/csrf'
 import { redirect } from 'remix/response/redirect'
@@ -42,13 +43,13 @@ export default createController(routes.admin.breakdownTemplates, {
       let error = url.searchParams.get('error') ?? undefined
 
       let [templates, nodeKinds, spaceTypes, equipmentTypes, vesselTypesMms, surveyCatalog, notations] = await Promise.all([
-        client.select('breakdown_templates', { order: 'code.asc,version.desc' }).catch(() => []),
-        client.select('breakdown_node_kinds', { order: 'sort_order.asc' }).catch(() => []),
-        client.select('space_types', { order: 'sort_order.asc' }).catch(() => []),
-        client.select('equipment_types', { order: 'sort_order.asc' }).catch(() => []),
-        client.select('vessel_types_mms', { order: 'code.asc' }).catch(() => []),
-        client.select('survey_audit_catalog', { order: 'code.asc' }).catch(() => []),
-        client.select('class_notations', { order: 'notation_code.asc' }).catch(() => []),
+        softLoadValue(context, 'breakdown_templates', () => client.select('breakdown_templates', { order: 'code.asc,version.desc' }), []),
+        softLoadValue(context, 'breakdown_node_kinds', () => client.select('breakdown_node_kinds', { order: 'sort_order.asc' }), []),
+        softLoadValue(context, 'space_types', () => client.select('space_types', { order: 'sort_order.asc' }), []),
+        softLoadValue(context, 'equipment_types', () => client.select('equipment_types', { order: 'sort_order.asc' }), []),
+        softLoadValue(context, 'vessel_types_mms', () => client.select('vessel_types_mms', { order: 'code.asc' }), []),
+        softLoadValue(context, 'survey_audit_catalog', () => client.select('survey_audit_catalog', { order: 'code.asc' }), []),
+        softLoadValue(context, 'class_notations', () => client.select('class_notations', { order: 'notation_code.asc' }), []),
       ])
 
       let selectedTemplate =
@@ -56,24 +57,21 @@ export default createController(routes.admin.breakdownTemplates, {
 
       let [nodes, particulars, surveyItems] = selectedTemplate
         ? await Promise.all([
-            client
+            softLoadValue(context, 'breakdown_template_nodes', () => client
               .select('breakdown_template_nodes', {
                 template_id: `eq.${selectedTemplate.id}`,
                 order: 'level.asc,sort_order.asc,code.asc',
-              })
-              .catch(() => []),
-            client
+              }), []),
+            softLoadValue(context, 'breakdown_template_node_particulars', () => client
               .select('breakdown_template_node_particulars', {
                 template_id: `eq.${selectedTemplate.id}`,
                 order: 'sort_order.asc,attr_key.asc',
-              })
-              .catch(() => []),
-            client
+              }), []),
+            softLoadValue(context, 'breakdown_template_node_survey_items', () => client
               .select('breakdown_template_node_survey_items', {
                 template_id: `eq.${selectedTemplate.id}`,
                 order: 'scheme.asc,survey_catalog_code.asc',
-              })
-              .catch(() => []),
+              }), []),
           ])
         : [[], [], []]
 

@@ -1,3 +1,6 @@
+import { optionalNumber } from '../../validation.ts'
+import { parseEnumParam } from '../../../lib/parse/tab.ts'
+import { softLoadValue } from '../../../lib/load.ts'
 import type { TrainingPathPreviewResult } from '@mms/pgrst-client'
 import { createController } from 'remix/router'
 import { getCsrfToken } from 'remix/middleware/csrf'
@@ -11,19 +14,9 @@ import { TrainingCatalogPage, type CatalogTab } from './pages/index.tsx'
 
 const CATALOG_ADMIN_ROLES = ['int_training', 'int_compliance', 'int_hr', 'int_sysadmin'] as const
 
-function parseOptionalNumber(raw: string | null, field: string): number | null {
-  if (!raw) return null
-  let n = Number(raw)
-  if (!Number.isFinite(n)) {
-    throw new ValidationError({ [field]: `Invalid number for ${field}` })
-  }
-  return n
-}
 
-function parseTab(raw: string | null): CatalogTab {
-  if (raw === 'modules' || raw === 'dependencies') return raw
-  return 'courses'
-}
+
+const CATALOG_TABS: readonly CatalogTab[] = ['courses', 'modules', 'dependencies']
 
 async function loadCatalogData(
   context: Parameters<typeof getPgrst>[0],
@@ -32,22 +25,26 @@ async function loadCatalogData(
 ) {
   let client = getPgrst(context)
   let [courses, modules, dependencies, rowModuleMaps, matrixRows, matrixColumns] = await Promise.all([
-    client.select('training_courses', { order: 'active.desc,training_kind.asc,code.asc' }).catch(() => []),
-    client.select('qual_training_modules', { order: 'module_type.asc,code.asc' }).catch(() => []),
-    client.select('qual_training_module_dependencies', { order: 'module_code.asc,prerequisite_module_code.asc' }).catch(() => []),
-    client.select('qual_matrix_row_module_maps', { order: 'section.asc,row_code.asc,col_code.asc,module_code.asc' }).catch(() => []),
-    client.select('qual_matrix_rows', { active: 'eq.true', order: 'section.asc,sort_order.asc' }).catch(() => []),
-    client.select('qual_matrix_columns', { order: 'section.asc,sort_order.asc' }).catch(() => []),
+    softLoadValue(context, 'training_courses', () => client.select('training_courses', { order: 'active.desc,training_kind.asc,code.asc' }), []),
+    softLoadValue(context, 'qual_training_modules', () => client.select('qual_training_modules', { order: 'module_type.asc,code.asc' }), []),
+    softLoadValue(context, 'qual_training_module_dependencies', () => client.select('qual_training_module_dependencies', { order: 'module_code.asc,prerequisite_module_code.asc' }), []),
+    softLoadValue(context, 'qual_matrix_row_module_maps', () => client.select('qual_matrix_row_module_maps', { order: 'section.asc,row_code.asc,col_code.asc,module_code.asc' }), []),
+    softLoadValue(context, 'qual_matrix_rows', () => client.select('qual_matrix_rows', { active: 'eq.true', order: 'section.asc,sort_order.asc' }), []),
+    softLoadValue(context, 'qual_matrix_columns', () => client.select('qual_matrix_columns', { order: 'section.asc,sort_order.asc' }), []),
   ])
 
   let pathPreview: TrainingPathPreviewResult | null = null
   if (previewRow) {
-    pathPreview = await client
-      .rpc<TrainingPathPreviewResult>('training_path_preview', {
-        p_row_code: previewRow.toUpperCase(),
-        p_col_code: previewCol ? previewCol.toUpperCase() : '*',
-      })
-      .catch(() => null)
+    pathPreview = await softLoadValue(
+      context,
+      'training_path_preview',
+      () =>
+        client.rpc<TrainingPathPreviewResult>('training_path_preview', {
+          p_row_code: previewRow.toUpperCase(),
+          p_col_code: previewCol ? previewCol.toUpperCase() : '*',
+        }),
+      null,
+    )
   }
 
   return {
@@ -66,7 +63,7 @@ export default createController(routes.admin.trainingCatalog, {
     async index(context) {
       let auth = requireRole(context, CATALOG_ADMIN_ROLES)
       let url = context.url ?? new URL(context.request.url)
-      let tab = parseTab(url.searchParams.get('tab'))
+      let tab = parseEnumParam(url.searchParams.get('tab'), CATALOG_TABS, 'courses')
       let message = url.searchParams.get('message') ?? undefined
       let editCourseCode = url.searchParams.get('edit_course')?.trim().toUpperCase() || undefined
       let editModuleCode = url.searchParams.get('edit_module')?.trim().toUpperCase() || undefined
@@ -106,9 +103,9 @@ export default createController(routes.admin.trainingCatalog, {
         let title = ensureText(form.get('title'), 'title')
         let trainingKind = ensureText(form.get('training_kind'), 'training_kind')
         let deliveryMode = optionalText(form, 'delivery_mode') ?? 'classroom'
-        let durationHours = parseOptionalNumber(optionalText(form, 'duration_hours'), 'duration_hours') ?? 0
-        let passingScore = parseOptionalNumber(optionalText(form, 'passing_score'), 'passing_score')
-        let validityMonthsRaw = parseOptionalNumber(optionalText(form, 'validity_months'), 'validity_months')
+        let durationHours = optionalNumber(optionalText(form, 'duration_hours'), 'duration_hours') ?? 0
+        let passingScore = optionalNumber(optionalText(form, 'passing_score'), 'passing_score')
+        let validityMonthsRaw = optionalNumber(optionalText(form, 'validity_months'), 'validity_months')
         let validityMonths = validityMonthsRaw !== null ? Math.trunc(validityMonthsRaw) : null
         let description = optionalText(form, 'description')
         let active = optionalText(form, 'active') !== 'false'
@@ -217,7 +214,7 @@ export default createController(routes.admin.trainingCatalog, {
         let roCodeRef = optionalText(form, 'ro_code_ref')
         let evaluationCriteria = optionalText(form, 'evaluation_criteria')
         let isGeneral = optionalText(form, 'is_general') === 'true'
-        let minPracticalRaw = parseOptionalNumber(optionalText(form, 'min_practical_count'), 'min_practical_count')
+        let minPracticalRaw = optionalNumber(optionalText(form, 'min_practical_count'), 'min_practical_count')
         let minPracticalCount = moduleType === 'P' ? (minPracticalRaw !== null ? Math.trunc(minPracticalRaw) : 1) : 0
         let reason = optionalText(form, 'reason') ?? 'Updated RO Code Appendix 2 training module'
 

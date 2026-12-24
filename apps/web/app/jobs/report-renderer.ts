@@ -1,3 +1,4 @@
+import { formatDate as fmtDate, formatDateTime as fmtDateTime } from '../lib/format/date.ts'
 import type { JobReportContent, JobReportDetailPayload } from '../actions/jobs/report/types.ts'
 
 export interface RenderReportOptions {
@@ -15,15 +16,9 @@ export function escapeHtml(value: unknown): string {
     .replaceAll("'", '&#39;')
 }
 
-function fmtDate(iso: string | null | undefined): string {
-  if (!iso) return '—'
-  return iso.length >= 10 ? iso.slice(0, 10) : iso
-}
 
-function fmtDateTime(iso: string | null | undefined): string {
-  if (!iso) return '—'
-  return iso.length >= 19 ? `${iso.slice(0, 19).replace('T', ' ')} UTC` : iso
-}
+
+
 
 /**
  * Deterministic, CSP-safe HTML renderer for survey job reports (ADR-0039).

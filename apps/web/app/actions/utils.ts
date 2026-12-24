@@ -57,10 +57,11 @@ export function isStepUpValid(
       currentMs = now.getTime()
     } else if (typeof now === 'string') {
       currentMs = new Date(now).getTime()
-    } else if (typeof now === 'object' && 'request' in now && (now as any).request) {
+    } else if (typeof now === 'object' && 'request' in now && (now as { request?: Request }).request) {
+      let req = (now as { request?: Request }).request
       let testClock =
         process.env.NODE_ENV === 'test' && !isProductionEnv()
-          ? (now as any).request.headers?.get?.('x-test-clock')
+          ? req?.headers?.get?.('x-test-clock')
           : null
       currentMs = testClock ? new Date(testClock).getTime() : Date.now()
     } else {

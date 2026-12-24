@@ -1,3 +1,4 @@
+import { softLoadValue } from '../../../lib/load.ts'
 import type { QualComplianceSweepResult, RemedialCaseOpenResult, StaffMatrixSaveResult } from '@mms/pgrst-client'
 import { createController } from 'remix/router'
 import { getCsrfToken } from 'remix/middleware/csrf'
@@ -42,12 +43,12 @@ async function loadQualificationsData(context: Parameters<typeof getPgrst>[0]) {
     trainingCourses,
   ] = await Promise.all([
     client.select('staff_qualifications', { order: 'created_at.desc', limit: '200' }),
-    client.select('flag_authorizations', { order: 'flag_code.asc,created_at.desc', limit: '200' }).catch(() => []),
+    softLoadValue(context, 'flag_authorizations', () => client.select('flag_authorizations', { order: 'flag_code.asc,created_at.desc', limit: '200' }), []),
     client.select('qualifications', { active: 'eq.true', order: 'category.asc,code.asc' }),
     client.select('user_directory', { order: 'display_name.asc' }),
-    client.select('qual_remedial_cases', { order: 'created_at.desc', limit: '100' }).catch(() => []),
-    client.select('qual_course_enrollments', { order: 'created_at.desc', limit: '100' }).catch(() => []),
-    client.select('training_courses', { active: 'eq.true', order: 'training_kind.asc,code.asc' }).catch(() => []),
+    softLoadValue(context, 'qual_remedial_cases', () => client.select('qual_remedial_cases', { order: 'created_at.desc', limit: '100' }), []),
+    softLoadValue(context, 'qual_course_enrollments', () => client.select('qual_course_enrollments', { order: 'created_at.desc', limit: '100' }), []),
+    softLoadValue(context, 'training_courses', () => client.select('training_courses', { active: 'eq.true', order: 'training_kind.asc,code.asc' }), []),
   ])
   return {
     staffQualifications: staffQualifications || [],
@@ -73,10 +74,10 @@ export default createController(routes.admin.qualifications, {
       let [data, readiness] = await Promise.all([
         loadQualificationsData(context),
         checkUserId && checkQual
-          ? client.rpc('staff_qualification_readiness', {
+          ? softLoadValue(context, 'staff_qualification_readiness', () => client.rpc('staff_qualification_readiness', {
               p_user_id: checkUserId,
               p_qualification_code: checkQual,
-            }).catch(() => null)
+            }), null)
           : Promise.resolve(null),
       ])
 
@@ -86,7 +87,7 @@ export default createController(routes.admin.qualifications, {
         data.staffDirectory[0] ??
         null
       let staffMatrix = defaultMatrixUser
-        ? await client.rpc('staff_matrix_get', { p_user_id: defaultMatrixUser.id }).catch(() => null)
+        ? await softLoadValue(context, 'staff_matrix_get', () => client.rpc('staff_matrix_get', { p_user_id: defaultMatrixUser.id }), null)
         : null
 
       return render(
@@ -430,7 +431,7 @@ export default createController(routes.admin.qualifications, {
         let data = await loadQualificationsData(context)
         let targetUserId = parseUuidOrNull(optionalText(form, 'user_id'))
         let staffMatrix = targetUserId
-          ? await client.rpc('staff_matrix_get', { p_user_id: targetUserId }).catch(() => null)
+          ? await softLoadValue(context, 'staff_matrix_get', () => client.rpc('staff_matrix_get', { p_user_id: targetUserId }), null)
           : null
         return render(
           context,

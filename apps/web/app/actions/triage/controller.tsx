@@ -1,3 +1,4 @@
+import { softLoadValue } from '../../lib/load.ts'
 import { createController } from 'remix/router'
 import type { JobAssignableStaffRow, PgrstClient } from '@mms/pgrst-client'
 import type { AppContext } from '../../router.ts'
@@ -19,6 +20,7 @@ import { loadSurveyDetail } from '../requests/loaders.ts'
 import { TRIAGE_ROLES } from '../roles.ts'
 
 async function loadAssignableStaffByJob(
+  context: Parameters<typeof getPgrst>[0],
   client: PgrstClient,
   role: string,
   jobs: Array<{ id: string; job_status: string }> | undefined,
@@ -31,7 +33,7 @@ async function loadAssignableStaffByJob(
       if (job.job_status !== 'draft' && job.job_status !== 'assigned') {
         return [job.id, [] as JobAssignableStaffRow[]] as const
       }
-      let staff = await client.rpc('job_assignable_staff', { p_job_id: job.id }).catch(() => [])
+      let staff = await softLoadValue(context, 'job_assignable_staff', () => client.rpc('job_assignable_staff', { p_job_id: job.id }), [])
       return [job.id, Array.isArray(staff) ? staff : []] as const
     }),
   )
@@ -60,7 +62,7 @@ async function runTriageMutation(
     let errMsg = safeActionError(error, 'Triage action failed')
     let detail = await loadSurveyDetail(client, id, { includeStations: true, includeAudit: true })
     if (detail) {
-      let assignableStaffByJob = await loadAssignableStaffByJob(client, auth.activeRole, detail.jobs)
+      let assignableStaffByJob = await loadAssignableStaffByJob(context, client, auth.activeRole, detail.jobs)
       return render(
         context,
         <TriageDetailPage
@@ -136,7 +138,7 @@ export default createController(routes.triage, {
       if (!detail) {
         return notFoundResponse(context, 'Survey request not found')
       }
-      let assignableStaffByJob = await loadAssignableStaffByJob(client, auth.activeRole, detail.jobs)
+      let assignableStaffByJob = await loadAssignableStaffByJob(context, client, auth.activeRole, detail.jobs)
 
       return render(
         context,

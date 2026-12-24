@@ -25,7 +25,7 @@ import {
 import { JobDetailPage } from './pages/detail.tsx'
 
 import { INTERNAL_JOB_ROLES, JOB_WRITE_ROLES } from '../../auth/capabilities.ts'
-import { softLoad } from '../soft-load.ts'
+import { softLoad , softLoadValue } from '../soft-load.ts'
 
 const REPORT_ONLY_SECTIONS = new Set<JobWorkspaceSection>([
   'checklists',
@@ -156,96 +156,87 @@ export async function renderUnifiedJobDetail(
       ? softLoad(context, 'staff directory', () => client.select('user_directory', { order: 'display_name.asc' }), [])
       : Promise.resolve({ data: [], degraded: false }),
     detail.job.survey_request_id
-      ? loadSurveyDetail(client, detail.job.survey_request_id, {
+      ? softLoadValue(context, 'loadSurveyDetail', () => loadSurveyDetail(client, detail.job.survey_request_id!, {
           includeStations: false,
           includeAudit: false,
-        }).catch(() => null)
+        }), null)
       : Promise.resolve(null),
     hasOpenReport
-      ? (client
-          .rpc('job_report_detail', { p_job_report_id: detail.job.current_report_id! })
-          .catch(() => null) as Promise<JobReportDetailPayload | null>)
+      ? (softLoadValue(context, 'job_report_detail', () => client
+          .rpc('job_report_detail', { p_job_report_id: detail.job.current_report_id! }), null) as Promise<JobReportDetailPayload | null>)
       : Promise.resolve(null),
     needShipDetail
-      ? client.select('ships', { id: `eq.${shipId}`, limit: '1' }).catch(() => [])
+      ? softLoadValue(context, 'ships', () => client.select('ships', { id: `eq.${shipId}`, limit: '1' }), [])
       : Promise.resolve([]),
     shipId
-      ? client
+      ? softLoadValue(context, 'ship_certificates', () => client
           .select('ship_certificates', {
             ship_id: `eq.${shipId}`,
             is_active: 'eq.true',
             order: 'expiry_date.asc',
-          })
-          .catch(() => [])
+          }), [])
       : Promise.resolve([]),
     needShipSurveyAudits
-      ? client
+      ? softLoadValue(context, 'ship_survey_audits', () => client
           .select('ship_survey_audits', {
             ship_id: `eq.${shipId}`,
             is_active: 'eq.true',
             order: 'due_date.asc',
-          })
-          .catch(() => [])
+          }), [])
       : Promise.resolve([]),
     needOpenShipFindings
-      ? client
+      ? softLoadValue(context, 'ship_finding_comments', () => client
           .select('ship_finding_comments', {
             ship_id: `eq.${shipId}`,
             is_active: 'eq.true',
             status: 'in.(A,O,P)',
             order: 'due_date.asc',
-          })
-          .catch(() => [])
+          }), [])
       : Promise.resolve([]),
     shipId || orgId
-      ? client
+      ? softLoadValue(context, 'jobs', () => client
           .select('jobs', {
             ...(shipId ? { ship_id: `eq.${shipId}` } : { org_id: `eq.${orgId}` }),
             id: `neq.${detail.job.id}`,
             order: 'created_at.desc',
             limit: '5',
-          })
-          .catch(() => [])
+          }), [])
       : Promise.resolve([]),
     shipId
-      ? client
+      ? softLoadValue(context, 'ship_breakdown_survey_items', () => client
           .select('ship_breakdown_survey_items', {
             ship_id: `eq.${shipId}`,
             status: 'eq.active',
             order: 'effective_due_date.asc',
-          })
-          .catch(() => [])
+          }), [])
       : Promise.resolve([]),
     needShipBreakdownNodes
-      ? client
+      ? softLoadValue(context, 'ship_breakdown_nodes', () => client
           .select('ship_breakdown_nodes', {
             ship_id: `eq.${shipId}`,
             status: 'eq.active',
             order: 'sort_order.asc,code.asc',
-          })
-          .catch(() => [])
+          }), [])
       : Promise.resolve([]),
     needSurveyCatalog
-      ? client.select('survey_audit_catalog', { order: 'name.asc,code.asc' }).catch(() => [])
+      ? softLoadValue(context, 'survey_audit_catalog', () => client.select('survey_audit_catalog', { order: 'name.asc,code.asc' }), [])
       : Promise.resolve([]),
     needAmendmentReasons
-      ? client.select('report_amendment_reasons', { is_active: 'eq.true', order: 'code.asc' }).catch(() => [])
+      ? softLoadValue(context, 'report_amendment_reasons', () => client.select('report_amendment_reasons', { is_active: 'eq.true', order: 'code.asc' }), [])
       : Promise.resolve([]),
     needCertificateCatalogs
-      ? client.select('certificate_types', { order: 'code.asc' }).catch(() => [])
+      ? softLoadValue(context, 'certificate_types', () => client.select('certificate_types', { order: 'code.asc' }), [])
       : Promise.resolve([]),
     needChecklistTemplates
-      ? client.select('checklist_templates', { is_active: 'eq.true', order: 'code.asc' }).catch(() => [])
+      ? softLoadValue(context, 'checklist_templates', () => client.select('checklist_templates', { is_active: 'eq.true', order: 'code.asc' }), [])
       : Promise.resolve([]),
     needCertificateCatalogs
-      ? client
-          .select('certificate_templates', { status: 'eq.published', order: 'cert_code.asc,code.asc' })
-          .catch(() => [])
+      ? softLoadValue(context, 'certificate_templates', () => client
+          .select('certificate_templates', { status: 'eq.published', order: 'cert_code.asc,code.asc' }), [])
       : Promise.resolve([]),
     needCertificateCatalogs && shipId
-      ? client
-          .select('ship_certificate_data', { ship_id: `eq.${shipId}`, order: 'cert_code.asc' })
-          .catch(() => [])
+      ? softLoadValue(context, 'ship_certificate_data', () => client
+          .select('ship_certificate_data', { ship_id: `eq.${shipId}`, order: 'cert_code.asc' }), [])
       : Promise.resolve([]),
   ])
 
@@ -269,22 +260,20 @@ export async function renderUnifiedJobDetail(
 
   if (tocaCofScopeCodes.length > 0 && shipId && auth.kind === 'internal') {
     let [applicabilityAssessments, fallbackAdmissionAssessments] = await Promise.all([
-      client
+      softLoadValue(context, 'ship_applicability_assessments', () => client
         .select('ship_applicability_assessments', {
           ship_id: `eq.${shipId}`,
           order: 'revision_no.desc',
           limit: '1',
-        })
-        .catch(() => []),
+        }), []),
       classAdmission
         ? Promise.resolve([])
-        : client
+        : softLoadValue(context, 'class_admission_assessments', () => client
             .select('class_admission_assessments', {
               ship_id: `eq.${shipId}`,
               order: 'assessment_revision.desc',
               limit: '1',
-            })
-            .catch(() => []),
+            }), []),
     ])
 
     let latestApp = applicabilityAssessments?.[0] ?? null
@@ -292,20 +281,18 @@ export async function renderUnifiedJobDetail(
 
     let [appDecisions, fallbackAdmRequirements] = await Promise.all([
       latestApp
-        ? client
+        ? softLoadValue(context, 'ship_applicability_decisions', () => client
             .select('ship_applicability_decisions', {
               assessment_id: `eq.${latestApp.id}`,
               order: 'target_code.asc',
-            })
-            .catch(() => [])
+            }), [])
         : Promise.resolve([]),
       fallbackAdm
-        ? client
+        ? softLoadValue(context, 'class_admission_requirements', () => client
             .select('class_admission_requirements', {
               assessment_id: `eq.${fallbackAdm.id}`,
               order: 'owner_department_type.asc,blocks_stage.asc,requirement_code.asc',
-            })
-            .catch(() => [])
+            }), [])
         : Promise.resolve([]),
     ])
 

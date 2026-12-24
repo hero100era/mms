@@ -1,3 +1,5 @@
+> **Status:** Superseded by [docs/plans/refactor-2026-12.md](../plans/refactor-2026-12.md). Retained for historical audit context; file references below (e.g. `survey-pages.tsx`, `admin-pages.tsx`, `refactor_implementation_plan.md`) are historical.
+
 # Refactoring Audit Notes (Task 0.2)
 
 This document audits duplicate and hotspot files across the codebase in preparation for Phases 1–4 of `refactor_implementation_plan.md`.

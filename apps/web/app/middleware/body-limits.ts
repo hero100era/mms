@@ -80,7 +80,8 @@ export function bodyLimits(): Middleware {
     try {
       return await next()
     } catch (err: any) {
-      let causes = [err, err?.cause, (err?.cause as any)?.cause].filter(Boolean)
+      let nestedCause = (err?.cause as { cause?: unknown } | undefined)?.cause
+      let causes = [err, err?.cause, nestedCause].filter(Boolean)
       let isPayloadTooLarge = causes.some((e: any) => {
         if (e instanceof PayloadTooLargeError || e?.status === 413 || e?.code === 'PAYLOAD_TOO_LARGE') {
           return true

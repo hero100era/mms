@@ -87,7 +87,8 @@ export function persistRolledBackAuthzDenial(context: AnyRequestContext, error: 
 
   let sessionAuth = (() => {
     try {
-      let session = (context as any)?.get?.('session') ?? (context as any)?.session
+      let ctxLike = context as { get?: (k: string) => unknown; session?: unknown } | null | undefined
+      let session = (ctxLike?.get?.('session') ?? ctxLike?.session) as { get?: (k: string) => unknown } | undefined
       return session?.get?.('auth') as { userId?: string; activeRole?: string } | undefined
     } catch {
       return undefined
@@ -95,7 +96,7 @@ export function persistRolledBackAuthzDenial(context: AnyRequestContext, error: 
   })()
   let path = (() => {
     try {
-      let url = (context as any)?.request?.url
+      let url = (context as { request?: { url?: string } } | null | undefined)?.request?.url
       return url ? new URL(url).pathname : undefined
     } catch {
       return undefined
@@ -301,7 +302,7 @@ export function domainCodeToStatus(code: DomainErrorCode): number {
 export function safeActionError(error: unknown, fallback: string): string {
   let detail =
     error instanceof Error
-      ? { name: error.name, message: error.message, code: (error as any).code }
+      ? { name: error.name, message: error.message, code: (error as Error & { code?: unknown }).code }
       : { value: String(error) }
 
   logError('action_failed', error, detail)
@@ -360,7 +361,7 @@ export function toProblemDetails(
   if (error instanceof ValidationError) {
     let meta = DOMAIN_ERROR_METADATA.VALIDATION_FAILED
     let correlationId = options?.correlationId
-    let fieldErrors = error.fields ?? (error as any).errors ?? {}
+    let fieldErrors = error.fields ?? (error as ValidationError & { errors?: Record<string, string> }).errors ?? {}
     return {
       ...(options?.extra ?? {}),
       type: options?.type ?? meta.type,
@@ -458,7 +459,7 @@ export function actionProblemResponse(
 ): Response {
   persistRolledBackAuthzDenial(context, error)
   let correlationId = options?.correlationId ?? getRequestId(context)
-  let instance = options?.instance ?? (context as any)?.request?.url
+  let instance = options?.instance ?? (context as { request?: { url?: string } } | null | undefined)?.request?.url
   return problemResponse(error, {
     correlationId,
     instance,

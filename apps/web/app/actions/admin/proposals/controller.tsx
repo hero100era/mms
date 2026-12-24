@@ -1,3 +1,4 @@
+import { softLoadValue } from '../../../lib/load.ts'
 import { createController } from 'remix/router'
 import type { PgrstClient, PositionProposalRow } from '@mms/pgrst-client'
 import { routes } from '../../../routes.ts'
@@ -15,12 +16,12 @@ import {
 import { parseUuidOrNull } from '../../utils.ts'
 
 /** Fetches the reads the proposals page needs, in parallel. */
-function loadProposalPageData(client: PgrstClient) {
+function loadProposalPageData(context: Parameters<typeof getPgrst>[0], client: PgrstClient) {
   return Promise.all([
     client.select('position_proposals', { status: 'eq.pending', order: 'proposed_at' }),
     client.select('position_job_titles'),
     client.select('position_units'),
-    client.select('user_directory', { order: 'display_name.asc', limit: '300' }).catch(() => []),
+    softLoadValue(context, 'user_directory', () => client.select('user_directory', { order: 'display_name.asc', limit: '300' }), []),
   ])
 }
 
@@ -81,7 +82,7 @@ export default createController(routes.admin.proposals, {
       let filters = readFilters(url)
       let notice = (url.searchParams.get('notice') ?? '').trim() || undefined
 
-      let [proposals, jobTitles, units, staff] = await loadProposalPageData(client)
+      let [proposals, jobTitles, units, staff] = await loadProposalPageData(context, client)
       let filtered = filterProposals(proposals, filters)
       return render(
         context,
@@ -122,7 +123,7 @@ export default createController(routes.admin.proposals, {
         if (isJsonOrProblemRequest(context.request)) {
           return actionProblemResponse(context, error)
         }
-        let [proposals, jobTitles, units, staff] = await loadProposalPageData(client)
+        let [proposals, jobTitles, units, staff] = await loadProposalPageData(context, client)
         return render(
           context,
           <PositionProposalsPage
@@ -168,7 +169,7 @@ export default createController(routes.admin.proposals, {
         if (isJsonOrProblemRequest(context.request)) {
           return actionProblemResponse(context, error)
         }
-        let [proposals, jobTitles, units, staff] = await loadProposalPageData(client)
+        let [proposals, jobTitles, units, staff] = await loadProposalPageData(context, client)
         return render(
           context,
           <PositionProposalsPage
@@ -202,7 +203,7 @@ export default createController(routes.admin.proposals, {
         if (isJsonOrProblemRequest(context.request)) {
           return actionProblemResponse(context, error)
         }
-        let [proposals, jobTitles, units, staff] = await loadProposalPageData(client)
+        let [proposals, jobTitles, units, staff] = await loadProposalPageData(context, client)
         return render(
           context,
           <PositionProposalsPage

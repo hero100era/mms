@@ -237,7 +237,7 @@ export async function handleOAuthCallback(
     // without this branch it would look like an account with no access and the one
     // account that exists to break a lockout would be locked out itself.
     if (resolved.break_glass) {
-      let emergencySession = completeAuth(context as any)
+      let emergencySession = completeAuth(context as unknown as Parameters<typeof completeAuth>[0])
       emergencySession.set('auth', {
         ...authData(resolved.user_id, 'int_sysadmin', ['int_sysadmin'], {
           email: staffEmail,
@@ -251,7 +251,7 @@ export async function handleOAuthCallback(
     let roles = resolved.assignable_roles ?? []
     if (roles.length === 0) return render(context, <NoAccessPage />)
     let role = roles.includes('int_viewer') ? 'int_viewer' : roles[0]!
-    let newSession = completeAuth(context as any)
+    let newSession = completeAuth(context as unknown as Parameters<typeof completeAuth>[0])
     newSession.set(
       'auth',
       authData(resolved.user_id, role, roles, {
@@ -286,7 +286,7 @@ export async function handleOAuthCallback(
     let ua = context.request?.headers.get('user-agent') ?? 'unknown'
     // The real session row is created by DbSessionStorage.save with the
     // rotated cookie id; a standalone call here orphans an untracked session.
-    let newSession = completeAuth(context as any)
+    let newSession = completeAuth(context as unknown as Parameters<typeof completeAuth>[0])
     newSession.set('auth', {
       userId: resolved.user_id,
       kind: 'external',

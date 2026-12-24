@@ -1,5 +1,6 @@
 # MMS — Architecture, Problem Areas and Refactoring Plan
 
+> **Status:** Active refactoring tracked in [docs/plans/refactor-2026-12.md](../plans/refactor-2026-12.md).
 > Scope: `apps/web` (Remix 3 BFF), `packages/*`, `db/*`, `scripts/*`, `docs/*`.
 > This document is the output of a full read of the application and tooling layers.
 > Line references point at the code as it existed **before** this refactor pass;
@@ -438,3 +439,17 @@ timing, so its fix is covered by both the 9/9 scanned suite and the final gate.
    per-schema plans, root typecheck for `db/scripts` and `scripts`.
 8. Delete the Remix starter `home-page.tsx` scaffold and replace `/` with real
    MMS content.
+
+---
+
+## 7. December 2026 structural refactor outcomes
+
+Completed against base commit `798d610` (see `docs/plans/refactor-2026-12.md` for full verification audit):
+
+- **Silent failure elimination**: Replaced all 134 silent `.catch(() => [])` / `.catch(() => null)` handlers in `apps/web/app/actions/` with `softLoad` / `softLoadValue` (`totalSilentCatches: 0`).
+- **Attendance timezone safety (MR-2)**: Added CSP-clean client entry `UtcOffsetInput` and enforced `utc_offset_minutes` validation on job attendance submissions.
+- **Shared primitives & deduplication**: Consolidated `handleMutation` (3 → 0), `parseTab` (4 → 0), `parseOptionalNumber` (3 → 0), `statusBadgeStyle` (3 → 0), and duplicate date formatters (10 → 1) into `apps/web/app/lib/{command,load,format,parse}/`.
+- **Decomposition of oversized controllers & UI pages**: Split `ships/controller.tsx`, `training/controller.tsx`, `jobs/report/controller.tsx`, `report-sections.tsx` (5,444L → 11 modules), `jobs/pages/detail.tsx`, `admin/checklist-templates/pages/index.tsx`, `admin/flag-delegations/pages/index.tsx`, and `ships/pages/detail.tsx` (`filesOver1000Lines: 8 → 0`).
+- **Performance & pagination**: Parallelised `ship-breakdown/controller.tsx` reads (4 serial RTT waves → 2) and added keyset pagination `PgrstClient#selectPage` with unit tests.
+- **Database & contract drift**: Split `db/src/api/47_job_reports.sql`, `db/src/api/60_proposals_and_qualifications.sql`, and `db/src/private/47_job_reports.sql` into sub-80 KB lexical units; wired `private.assert_capability` into 4 qualification RPCs via locked migration `20261223T135604Z_qual-assert-capability`; added live DB-to-TS contract verifier `npm run check:types-fresh` (111 views, 292 RPCs verified) and fixed `ShipClassNotationPublicEventRow` drift.
+- **Type & test hygiene**: Reduced non-test `as any` in `apps/web/app` from 35 → 3 and renamed 9 plan-ID test files to behaviour-based names.

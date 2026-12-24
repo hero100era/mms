@@ -558,6 +558,7 @@ describe('ADR-0039 Survey Job Reporting Workflow, Workbench, Admin & Client Port
     let attRes = await router.fetch(
       postForm(routes.jobs.attendance.href({ id: jobId }), jrLeadSession, {
         attendance_mode: 'onboard_afloat',
+        utc_offset_minutes: '480',
         attended_from: '2026-12-10T08:00',
         attended_to: '2026-12-10T16:00',
         location_detail: 'Shanghai Berth 5',
@@ -1163,6 +1164,7 @@ describe('ADR-0039 Survey Job Reporting Workflow, Workbench, Admin & Client Port
     let attRes = await router.fetch(
       postForm(routes.jobs.attendance.href({ id: stmtJobId }), jrLeadSession, {
         attendance_mode: 'onboard_afloat',
+        utc_offset_minutes: '480',
         attended_from: '2026-12-10T08:00',
         attended_to: '2026-12-10T16:00',
         port_code: 'SGSIN',

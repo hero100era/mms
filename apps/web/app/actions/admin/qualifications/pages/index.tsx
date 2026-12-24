@@ -1,3 +1,4 @@
+import { formatDate as formatDateShort } from '../../../../lib/format/date.ts'
 import type { Handle } from 'remix/component'
 import { css } from 'remix/component'
 import type {
@@ -100,10 +101,7 @@ export interface AdminQualificationsPageProps {
   error?: string
 }
 
-function formatDateShort(iso: string | null): string {
-  if (!iso) return 'Open'
-  return iso.slice(0, 10)
-}
+
 
 function isExpiringWithinDays(validUntil: string | null, days: number): boolean {
   if (!validUntil) return false
