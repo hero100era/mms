@@ -23,5 +23,6 @@
   "20261225T004019Z_report-line-require-row-version": "f95c678a5e4ff64cdac41e57858aa916c1374e80734660973819182420fef363",
   "20261225T012208Z_atomic-extension-and-ecert-reconcile": "3e34ccd91d79ffcd04c84407c3ef98e2a73b6c688f1c84ecb87a3c7e8fa559ae",
   "20261225T015123Z_ecert-verify-signed-and-withdrawn": "e5cda6990c752852791400208b0df49bb42a4696f9f12a8d30a3bb0a71bb0148",
-  "20261225T033656Z_class-admission-custom-and-standing-blockers": "80ec6490c83c7c961971ea79b78bcd1d43e0f9bc3257f3e0fdf65a27d8746d55"
+  "20261225T033656Z_class-admission-custom-and-standing-blockers": "80ec6490c83c7c961971ea79b78bcd1d43e0f9bc3257f3e0fdf65a27d8746d55",
+  "20261225T045443Z_applicability-activate-cert-anchored": "b56fcc38eef2b0eb511c941f30cde2e6c54997c2d2b34531a8a6e3ade55cf628"
 }

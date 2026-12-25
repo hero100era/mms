@@ -71,7 +71,7 @@ export const SHIP_NOTICE_MESSAGES: Record<string, string> = {
   applicability_created: 'Regulatory applicability evaluation created.',
   applicability_submitted: 'Applicability assessment submitted for 4-eyes review.',
   applicability_approved: 'Applicability assessment approved by 4-eyes review.',
-  applicability_activated: 'Approved applicability activated into survey cycles and schedule.',
+  applicability_activated: 'Approved regulatory profile activated; periodic obligations synced from active certificates (unissued certificates remain awaiting issuance).',
   admission_created: 'Class admission / transfer assessment created.',
   admission_submitted: 'Class admission scope submitted for 4-eyes review.',
   admission_approved: 'Class admission scope approved by 4-eyes review',

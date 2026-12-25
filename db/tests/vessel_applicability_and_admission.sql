@@ -5,7 +5,7 @@
 begin;
 set search_path = extensions, public;
 
-select plan(63);
+select plan(64);
 
 -- Helper temp KV store for IDs across role switches
 create temp table _tf (k text primary key, v text) on commit drop;
@@ -223,9 +223,11 @@ begin
 end $$;
 
 select ok(
-  ((select v::jsonb->>'created' from _tf where k = 'act_r1')::int >= 1)
-  and ((select v::jsonb->>'created' from _tf where k = 'act_r2')::int = 0),
-  '8. REG-05: Activation materializes survey cycles/audits and is strictly idempotent on retry'
+  ((select v::jsonb->>'created' from _tf where k = 'act_r1')::int = 0)
+  and ((select v::jsonb->>'awaitingCertificate' from _tf where k = 'act_r1')::int >= 1)
+  and not exists (select 1 from fleet.survey_cycle where ship_id = pg_temp._get('ship_und_id'))
+  and ((select v::jsonb->>'idempotentReplay' from _tf where k = 'act_r2')::boolean is true),
+  '8. REG-05: Activation never fabricates dummy cycles for unissued certificates (reports awaitingCertificate) and is strictly idempotent on retry'
 );
 
 -- =============================================================================
@@ -871,8 +873,11 @@ declare
 begin
   select * into v_ship_14 from fleet.ship where id = pg_temp._get('ship_14_id');
   select id into v_sha_id from core.org_unit where code = 'SHA';
-  insert into fleet.ship (imo_number, name, flag_code, type_iacs, type_mms, responsible_office_unit_id)
-  values ('9876588', 'MV NULL STATUTORY', 'PA', 'BC', 'OC', v_sha_id)
+  insert into fleet.ship (
+    imo_number, name, flag_code, type_iacs, type_mms,
+    is_international_voyage, is_commercial, has_ballast_water_tanks,
+    responsible_office_unit_id
+  ) values ('9876588', 'MV NULL STATUTORY', 'PA', 'BC', 'OC', null, null, null, v_sha_id)
   returning id into v_ship_null_id;
   insert into _tf values ('ship_null_stat_id', v_ship_null_id::text);
 
@@ -1523,6 +1528,89 @@ select lives_ok(
     )
   $$,
   '63. LAYER2-04: int_compliance can remove an open custom blocker with audit reason'
+);
+
+-- 64. REG-09: Activation on an in-service vessel with an active certificate anchors cycles to real expiry_date, computes due_date/windows, and deactivates obsolete non-delegated obligations
+reset role;
+do $$
+declare
+  v_ship_inserv uuid;
+  v_sha_id uuid;
+  v_cert_cl uuid;
+  v_app_id uuid;
+  v_obs_sa uuid;
+  v_act jsonb;
+  v_exp date := (current_date + interval '3 years')::date;
+begin
+  select id into v_sha_id from core.org_unit where code = 'SHA';
+  insert into fleet.ship (
+    imo_number, name, flag_code, type_iacs, type_mms, gross_tonnage, length,
+    delivery_date, is_international_voyage, is_commercial, has_ballast_water_tanks,
+    classed_by, class_status, responsible_office_unit_id
+  ) values (
+    '9900064', 'MV IN SERVICE CERT ANCHOR', 'PA', 'BC', 'BC', 30000, 180.0,
+    (current_date - interval '5 years')::date, true, true, true,
+    'RINA', 'V', v_sha_id
+  ) returning id into v_ship_inserv;
+
+  -- Active Full-Term CL certificate with real expiry_date
+  insert into fleet.certificate (
+    ship_id, cert_code, status, issuing_society_code, validity_type,
+    category, internal_category, issue_date, expiry_date, is_active
+  ) values (
+    v_ship_inserv, 'CL', 'V', 'RINA', 'F',
+    'IC', 'CL', (v_exp - interval '5 years')::date, v_exp, true
+  ) returning id into v_cert_cl;
+
+  -- Seed an obsolete un-ordered obligation for a non-delegated certificate (SE) to verify delta deactivation
+  insert into fleet.survey_audit (
+    ship_id, certificate_type_code, description, place_held,
+    schedule_status, is_ordered, is_active
+  ) values (
+    v_ship_inserv, 'SE', 'Obsolete SE obligation after flag change', 'Panama',
+    'B', false, true
+  ) returning id into v_obs_sa;
+
+  perform pg_temp._set_ctx(pg_temp._get('coord_id'), 'int_coordinator');
+  v_app_id := api.ship_applicability_create(v_ship_inserv, 'registration');
+  perform api.ship_applicability_submit(v_app_id, 1, 'Submit in-service applicability');
+
+  perform pg_temp._set_ctx(pg_temp._get('mgr_id'), 'int_manager');
+  perform api.ship_applicability_approve(v_app_id, 2, 'Approve in-service applicability');
+  v_act := api.ship_applicability_activate(v_app_id, 'idem-inserv-064', 'Activate in-service profile');
+
+  insert into _tf values
+    ('ship_inserv_id', v_ship_inserv::text),
+    ('obs_sa_id', v_obs_sa::text),
+    ('act_inserv', v_act::text),
+    ('inserv_exp', v_exp::text);
+end $$;
+
+select ok(
+  ((select v::jsonb->>'created' from _tf where k = 'act_inserv')::int >= 1)
+  and ((select v::jsonb->>'deactivated' from _tf where k = 'act_inserv')::int = 1)
+  and exists (
+    select 1 from fleet.survey_cycle
+     where ship_id = pg_temp._get('ship_inserv_id')
+       and cycle_kind = 'class'
+       and cycle_expiry_date = (select v::date from _tf where k = 'inserv_exp')
+       and status = 'active'
+  )
+  and exists (
+    select 1 from fleet.survey_audit
+     where ship_id = pg_temp._get('ship_inserv_id')
+       and certificate_type_code = 'CL'
+       and is_active is true
+       and due_date is not null
+       and window_from is not null
+       and window_to is not null
+  )
+  and exists (
+    select 1 from fleet.survey_audit
+     where id = pg_temp._get('obs_sa_id')
+       and is_active is false
+  ),
+  '64. REG-09: Activation anchors cycles to active certificate expiry_date, populates real due_date/windows, and deactivates obsolete un-ordered obligations'
 );
 
 select * from finish();

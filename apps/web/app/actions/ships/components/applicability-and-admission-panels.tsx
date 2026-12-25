@@ -153,7 +153,7 @@ export function ApplicabilityAndAdmissionPanels(handle: Handle<ApplicabilityAndA
                 <form method="post" action={routes.ships.applicabilityActivate.href({ id: ship.id, assessmentId: latestApp.id })}>
                   <input type="hidden" name="_csrf" value={csrf} />
                   <input type="hidden" name="idempotency_key" value={`activate-${latestApp.id}-v${latestApp.row_version}`} />
-                  <button type="submit" mix={primaryLinkButtonStyle}>Activate Survey Cycles &amp; Schedule</button>
+                  <button type="submit" mix={primaryLinkButtonStyle}>Activate Regulatory Profile &amp; Sync Obligations</button>
                 </form>
               ) : null}
             </div>
