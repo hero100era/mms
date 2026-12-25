@@ -2741,10 +2741,6 @@ export interface ShipApplicabilityAssessmentRow {
   effective_date: string
   input_snapshot: Record<string, unknown>
   input_digest: string
-  submitted_by: string | null
-  submitted_at: string | null
-  approved_by: string | null
-  approved_at: string | null
   activated_by: string | null
   activated_at: string | null
   activation_ref: string | null

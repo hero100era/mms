@@ -170,7 +170,7 @@ declare
   v_item jsonb;
   v_has_unknown boolean := false;
 begin
-  perform private.assert_role_in(array['int_surveyor', 'int_coordinator', 'int_manager']);
+  perform private.assert_role_in(array['int_surveyor', 'int_coordinator', 'int_manager', 'int_compliance']);
   perform private.assert_authority('fleet.ship.create');
 
   select * into v_ship from fleet.ship where id = p_ship_id for update;
@@ -234,118 +234,6 @@ begin
 end;
 $$;
 
-create function api.ship_applicability_submit(
-  p_assessment_id uuid,
-  p_expected_version integer,
-  p_reason text default 'Submitted applicability assessment for HO approval'
-)
-returns integer
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  v_a fleet.ship_applicability_assessment;
-  v_ship fleet.ship;
-  v_new_ver integer;
-begin
-  perform private.assert_role_in(array['int_surveyor', 'int_coordinator', 'int_manager']);
-  select * into v_a from fleet.ship_applicability_assessment where id = p_assessment_id for update;
-  if not found then
-    raise exception 'assessment_not_found' using errcode = 'P0002';
-  end if;
-  select * into v_ship from fleet.ship where id = v_a.ship_id;
-  perform private.assert_ship_in_scope(v_ship.responsible_office_unit_id);
-
-  if v_a.row_version <> p_expected_version then
-    raise exception 'stale_row_version' using errcode = '40001';
-  end if;
-  if exists (
-    select 1 from fleet.ship_applicability_decision
-     where assessment_id = p_assessment_id
-       and decision = 'UNDETERMINED'
-  ) then
-    raise exception 'undetermined_applicability_rows_remain: resolve missing ship particulars before submitting'
-      using errcode = '22023';
-  end if;
-  if v_a.status not in ('draft', 'evaluated') then
-    raise exception 'invalid_assessment_transition' using errcode = '22023';
-  end if;
-
-  perform private.set_change_context(p_reason);
-  update fleet.ship_applicability_assessment
-     set status = 'submitted',
-         submitted_by = private.uid(),
-         submitted_at = now(),
-         updated_by = private.uid()
-   where id = p_assessment_id
-   returning row_version into v_new_ver;
-
-  return v_new_ver;
-end;
-$$;
-
-create function api.ship_applicability_approve(
-  p_assessment_id uuid,
-  p_expected_version integer,
-  p_reason text default 'Approved vessel regulatory applicability assessment'
-)
-returns integer
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  v_a fleet.ship_applicability_assessment;
-  v_ship fleet.ship;
-  v_new_ver integer;
-begin
-  perform private.assert_role_in(array['int_manager', 'int_compliance']);
-  select * into v_a from fleet.ship_applicability_assessment where id = p_assessment_id for update;
-  if not found then
-    raise exception 'assessment_not_found' using errcode = 'P0002';
-  end if;
-  select * into v_ship from fleet.ship where id = v_a.ship_id;
-  perform private.assert_ship_in_scope(v_ship.responsible_office_unit_id);
-
-  if v_a.row_version <> p_expected_version then
-    raise exception 'stale_row_version' using errcode = '40001';
-  end if;
-  if v_a.status <> 'submitted' then
-    raise exception 'assessment_must_be_submitted' using errcode = '22023';
-  end if;
-  if v_a.submitted_by = private.uid() then
-    raise exception 'sod_violation: approver cannot be the same user who submitted the assessment' using errcode = '42501';
-  end if;
-
-  perform private.set_change_context(p_reason);
-
-  -- Supersede any prior approved/activated assessment for same (ship, context)
-  update fleet.ship_applicability_assessment
-     set status = 'superseded', updated_by = private.uid()
-   where ship_id = v_a.ship_id
-     and context = v_a.context
-     and id <> p_assessment_id
-     and status in ('approved', 'activated');
-
-  update fleet.ship_applicability_assessment
-     set status = 'approved',
-         approved_by = private.uid(),
-         approved_at = now(),
-         updated_by = private.uid()
-   where id = p_assessment_id
-   returning row_version into v_new_ver;
-
-  perform private.emit_event(
-    'fleet.ship.applicability_approved', 'success', 'ship', v_a.ship_id,
-    v_ship.responsible_office_unit_id, p_reason,
-    jsonb_build_object('assessment_id', p_assessment_id, 'revision_no', v_a.revision_no)
-  );
-
-  return v_new_ver;
-end;
-$$;
-
 create function api.ship_applicability_activate(
   p_assessment_id uuid,
   p_idempotency_key text,
@@ -376,7 +264,7 @@ declare
   v_deactivated integer := 0;
   v_skipped integer := 0;
 begin
-  perform private.assert_role_in(array['int_coordinator', 'int_manager']);
+  perform private.assert_role_in(array['int_coordinator', 'int_manager', 'int_compliance']);
   select * into v_a from fleet.ship_applicability_assessment where id = p_assessment_id for update;
   if not found then
     raise exception 'assessment_not_found' using errcode = 'P0002';
@@ -397,11 +285,28 @@ begin
     );
   end if;
 
-  if v_a.status <> 'approved' then
-    raise exception 'assessment_must_be_approved' using errcode = '22023';
+  if exists (
+    select 1 from fleet.ship_applicability_decision
+     where assessment_id = p_assessment_id
+       and decision = 'UNDETERMINED'
+  ) then
+    raise exception 'undetermined_applicability_rows_remain: resolve missing ship particulars before activating'
+      using errcode = '22023';
+  end if;
+
+  if v_a.status not in ('draft', 'evaluated') then
+    raise exception 'invalid_assessment_transition' using errcode = '22023';
   end if;
 
   perform private.set_change_context(p_reason);
+
+  -- Supersede any prior activated assessment for the same (ship, context)
+  update fleet.ship_applicability_assessment
+     set status = 'superseded', updated_by = private.uid()
+   where ship_id = v_a.ship_id
+     and context = v_a.context
+     and id <> p_assessment_id
+     and status = 'activated';
 
   for v_dec in
     select *
@@ -1251,19 +1156,11 @@ grant execute on function api.ship_applicability_preview(uuid, date) to
 
 revoke all on function api.ship_applicability_create(uuid, text, date, text) from public;
 grant execute on function api.ship_applicability_create(uuid, text, date, text) to
-  int_surveyor, int_coordinator, int_manager;
-
-revoke all on function api.ship_applicability_submit(uuid, integer, text) from public;
-grant execute on function api.ship_applicability_submit(uuid, integer, text) to
-  int_surveyor, int_coordinator, int_manager;
-
-revoke all on function api.ship_applicability_approve(uuid, integer, text) from public;
-grant execute on function api.ship_applicability_approve(uuid, integer, text) to
-  int_manager, int_compliance;
+  int_surveyor, int_coordinator, int_manager, int_compliance;
 
 revoke all on function api.ship_applicability_activate(uuid, text, text) from public;
 grant execute on function api.ship_applicability_activate(uuid, text, text) to
-  int_coordinator, int_manager;
+  int_coordinator, int_manager, int_compliance;
 
 revoke all on function api.class_admission_preview(uuid, jsonb) from public;
 grant execute on function api.class_admission_preview(uuid, jsonb) to
@@ -1308,10 +1205,6 @@ select
   a.effective_date,
   a.input_snapshot,
   a.input_digest,
-  a.submitted_by,
-  a.submitted_at,
-  a.approved_by,
-  a.approved_at,
   a.activated_by,
   a.activated_at,
   a.activation_ref,

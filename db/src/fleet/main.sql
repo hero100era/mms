@@ -1428,10 +1428,6 @@ create table fleet.ship_applicability_assessment (
   input_snapshot jsonb not null default '{}'::jsonb,
   input_digest text not null,
   evaluated_at timestamptz not null default now(),
-  submitted_by uuid,
-  submitted_at timestamptz,
-  approved_by uuid,
-  approved_at timestamptz,
   activated_by uuid,
   activated_at timestamptz,
   activation_ref text,
@@ -1448,10 +1444,7 @@ create table fleet.ship_applicability_assessment (
   constraint ship_app_assess_ship_ctx_rev_uk unique (ship_id, context, revision_no),
   constraint ship_app_assess_ctx_ck check (context in ('registration', 'class_admission', 'flag_change', 'reassessment')),
   constraint ship_app_assess_status_ck check (
-    status in ('draft', 'evaluated', 'needs_information', 'submitted', 'approved', 'activated', 'superseded', 'rejected')
-  ),
-  constraint ship_app_assess_sod_ck check (
-    submitted_by is null or approved_by is null or submitted_by <> approved_by
+    status in ('draft', 'evaluated', 'needs_information', 'activated', 'superseded', 'rejected')
   )
 );
 create index ship_app_assess_ship_ix on fleet.ship_applicability_assessment (ship_id, created_at desc);

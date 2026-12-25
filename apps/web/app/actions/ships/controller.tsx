@@ -468,8 +468,9 @@ export default createController(routes.ships, {
             order: 'effective_due_date.asc.nullslast,node_code.asc',
           }), [], degradedLabels),
       ])
-      let canManageApplicability = ['int_surveyor', 'int_coordinator', 'int_manager'].includes(auth.activeRole)
-      let canApproveApplicability = ['int_manager', 'int_compliance'].includes(auth.activeRole)
+      let canManageApplicability = ['int_surveyor', 'int_coordinator', 'int_manager', 'int_compliance'].includes(auth.activeRole)
+      let canActivateApplicability = ['int_coordinator', 'int_manager', 'int_compliance'].includes(auth.activeRole)
+      let canConfigureApplicabilityRules = ['int_manager', 'int_compliance', 'int_sysadmin'].includes(auth.activeRole)
       let canManageAdmission = ['int_surveyor', 'int_coordinator', 'int_manager'].includes(auth.activeRole)
       let canDecideAdmission = ['int_manager', 'int_compliance'].includes(auth.activeRole)
       let [applicabilityAssessments, classAdmissionAssessments] = await Promise.all([
@@ -594,7 +595,8 @@ export default createController(routes.ships, {
           shipFlagHistory={shipFlagHistoryRows[0] ?? null}
           linkedAdmissionJob={linkedAdmissionJob}
           canManageApplicability={canManageApplicability}
-          canApproveApplicability={canApproveApplicability}
+          canActivateApplicability={canActivateApplicability}
+          canConfigureApplicabilityRules={canConfigureApplicabilityRules}
           canManageAdmission={canManageAdmission}
           canDecideAdmission={canDecideAdmission}
           breakdownSummary={detail.breakdownSummary ?? null}

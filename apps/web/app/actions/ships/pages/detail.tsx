@@ -131,7 +131,8 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
       shipFlagHistory = null,
       linkedAdmissionJob = null,
       canManageApplicability = false,
-      canApproveApplicability = false,
+      canActivateApplicability = false,
+      canConfigureApplicabilityRules = false,
       canManageAdmission = false,
       canDecideAdmission = false,
       breakdownSummary,
@@ -656,7 +657,8 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
               classificationSocieties={classificationSocieties ?? []}
               surveyRequests={surveyRequests}
               canManageApplicability={canManageApplicability}
-              canApproveApplicability={canApproveApplicability}
+              canActivateApplicability={canActivateApplicability}
+              canConfigureApplicabilityRules={canConfigureApplicabilityRules}
               canManageAdmission={canManageAdmission}
               canDecideAdmission={canDecideAdmission}
             />
@@ -682,7 +684,8 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
               classificationSocieties={classificationSocieties ?? []}
               surveyRequests={surveyRequests}
               canManageApplicability={canManageApplicability}
-              canApproveApplicability={canApproveApplicability}
+              canActivateApplicability={canActivateApplicability}
+              canConfigureApplicabilityRules={canConfigureApplicabilityRules}
               canManageAdmission={canManageAdmission}
               canDecideAdmission={canDecideAdmission}
             />

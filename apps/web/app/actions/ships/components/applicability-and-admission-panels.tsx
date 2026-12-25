@@ -80,7 +80,8 @@ export interface ApplicabilityAndAdmissionPanelsProps {
   classificationSocieties: ClassificationSocietyRow[]
   surveyRequests: SurveyRequestRow[]
   canManageApplicability: boolean
-  canApproveApplicability: boolean
+  canActivateApplicability?: boolean
+  canConfigureApplicabilityRules?: boolean
   canManageAdmission: boolean
   canDecideAdmission: boolean
   mode: 'applicability' | 'admission'
@@ -107,7 +108,8 @@ export function ApplicabilityAndAdmissionPanels(handle: Handle<ApplicabilityAndA
       classificationSocieties,
       surveyRequests,
       canManageApplicability,
-      canApproveApplicability,
+      canActivateApplicability = false,
+      canConfigureApplicabilityRules = false,
       canManageAdmission,
       canDecideAdmission,
       mode,
@@ -150,28 +152,15 @@ export function ApplicabilityAndAdmissionPanels(handle: Handle<ApplicabilityAndA
                 </button>
               </form>
 
-              {latestApp && (latestApp.status === 'evaluated' || latestApp.status === 'draft') && undeterminedCount === 0 ? (
-                <form method="post" action={routes.ships.applicabilitySubmit.href({ id: ship.id, assessmentId: latestApp.id })}>
-                  <input type="hidden" name="_csrf" value={csrf} />
-                  <input type="hidden" name="expected_version" value={String(latestApp.row_version)} />
-                  <button type="submit" mix={compactSecondaryButtonStyle}>Submit for Approval</button>
-                </form>
-              ) : null}
-
-              {latestApp && latestApp.status === 'submitted' && canApproveApplicability && latestApp.submitted_by !== currentUserId ? (
-                <form method="post" action={routes.ships.applicabilityApprove.href({ id: ship.id, assessmentId: latestApp.id })}>
-                  <input type="hidden" name="_csrf" value={csrf} />
-                  <input type="hidden" name="expected_version" value={String(latestApp.row_version)} />
-                  <button type="submit" mix={primaryLinkButtonStyle}>Approve Applicability</button>
-                </form>
-              ) : null}
-
-              {latestApp && latestApp.status === 'approved' ? (
+              {latestApp && (latestApp.status === 'evaluated' || latestApp.status === 'draft') && undeterminedCount === 0 && canActivateApplicability ? (
                 <form method="post" action={routes.ships.applicabilityActivate.href({ id: ship.id, assessmentId: latestApp.id })}>
                   <input type="hidden" name="_csrf" value={csrf} />
                   <input type="hidden" name="idempotency_key" value={`activate-${latestApp.id}-v${latestApp.row_version}`} />
                   <button type="submit" mix={primaryLinkButtonStyle}>Activate Regulatory Profile &amp; Sync Obligations</button>
                 </form>
+              ) : null}
+              {latestApp && undeterminedCount > 0 ? (
+                <span mix={mutedNoteStyle}>Resolve missing ship particulars before activating.</span>
               ) : null}
             </div>
           ) : null}
@@ -199,7 +188,7 @@ export function ApplicabilityAndAdmissionPanels(handle: Handle<ApplicabilityAndA
                         {d.missing_inputs && d.missing_inputs.length > 0
                           ? `Missing: ${d.missing_inputs.join(', ')}`
                           : d.explanation ?? '—'}
-                        {d.reason_code === 'no_statutory_rule' && canApproveApplicability ? (
+                        {d.reason_code === 'no_statutory_rule' && canConfigureApplicabilityRules ? (
                           <>
                             {' '}
                             <a href={`${routes.admin.applicabilityRules.index.href()}?cert=${encodeURIComponent(d.target_code)}`}>

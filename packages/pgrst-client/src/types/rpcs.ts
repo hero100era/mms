@@ -156,14 +156,6 @@ export interface ApiRpcs {
     args: { p_ship_id: string; p_context?: string; p_effective_date?: string; p_reason?: string }
     result: string
   }
-  ship_applicability_submit: {
-    args: { p_assessment_id: string; p_expected_version: number; p_reason?: string }
-    result: number
-  }
-  ship_applicability_approve: {
-    args: { p_assessment_id: string; p_expected_version: number; p_reason?: string }
-    result: number
-  }
   ship_applicability_activate: {
     args: { p_assessment_id: string; p_idempotency_key: string; p_reason?: string }
     result: Record<string, unknown>

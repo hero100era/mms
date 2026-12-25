@@ -57,7 +57,7 @@ import {
 type ControllerType = ReturnType<typeof createController<typeof routes.ships>>
 type ActionMap = Parameters<typeof createController<typeof routes.ships>>[1]['actions']
 
-export const commandsPartB: Pick<ActionMap, 'setRetroactiveRequirementStatus' | 'updateParticulars' | 'applicabilityCreate' | 'applicabilitySubmit' | 'applicabilityApprove' | 'applicabilityActivate' | 'admissionCreate' | 'admissionSubmit' | 'admissionApproveScope' | 'admissionUpdateRequirement' | 'admissionAddRequirement' | 'admissionRemoveRequirement' | 'admissionCreateRequest' | 'admissionCreateFinalEntryMsJob' | 'admissionDecide'> = {
+export const commandsPartB: Pick<ActionMap, 'setRetroactiveRequirementStatus' | 'updateParticulars' | 'applicabilityCreate' | 'applicabilityActivate' | 'admissionCreate' | 'admissionSubmit' | 'admissionApproveScope' | 'admissionUpdateRequirement' | 'admissionAddRequirement' | 'admissionRemoveRequirement' | 'admissionCreateRequest' | 'admissionCreateFinalEntryMsJob' | 'admissionDecide'> = {
     async setRetroactiveRequirementStatus(context) {
       let auth = requireRole(context, ['int_compliance', 'int_manager', 'int_surveyor', 'int_sysadmin'])
       if (auth instanceof Response) return auth
@@ -147,7 +147,7 @@ export const commandsPartB: Pick<ActionMap, 'setRetroactiveRequirementStatus' | 
     },
 
     async applicabilityCreate(context) {
-      let auth = requireRole(context, ['int_surveyor', 'int_coordinator', 'int_manager'])
+      let auth = requireRole(context, ['int_surveyor', 'int_coordinator', 'int_manager', 'int_compliance'])
       if (auth instanceof Response) return auth
       let id = parseUuidOrNull(context.params.id)
       if (!id) throw notFoundResponse(context)
@@ -162,42 +162,8 @@ export const commandsPartB: Pick<ActionMap, 'setRetroactiveRequirementStatus' | 
       }
     },
 
-    async applicabilitySubmit(context) {
-      let auth = requireRole(context, ['int_surveyor', 'int_coordinator', 'int_manager'])
-      if (auth instanceof Response) return auth
-      let id = parseUuidOrNull(context.params.id)
-      let assessmentId = parseUuidOrNull(context.params.assessmentId)
-      if (!id || !assessmentId) throw notFoundResponse(context)
-      let client = getPgrst(context)
-      try {
-        let fd = (await context.get(FormData)) as FormData
-        let expectedVersion = Number(requireText(fd, 'expected_version'))
-        await client.rpc('ship_applicability_submit', { p_assessment_id: assessmentId, p_expected_version: expectedVersion })
-        return redirect(`${routes.ships.detail.href({ id })}?view=applicability&notice=applicability_submitted#ship-applicability-heading`)
-      } catch (err) {
-        return handleScheduleMutationError(context, client, id, auth.activeRole, auth.userId, err, 'Unable to submit applicability assessment.')
-      }
-    },
-
-    async applicabilityApprove(context) {
-      let auth = requireRole(context, ['int_manager', 'int_compliance'])
-      if (auth instanceof Response) return auth
-      let id = parseUuidOrNull(context.params.id)
-      let assessmentId = parseUuidOrNull(context.params.assessmentId)
-      if (!id || !assessmentId) throw notFoundResponse(context)
-      let client = getPgrst(context)
-      try {
-        let fd = (await context.get(FormData)) as FormData
-        let expectedVersion = Number(requireText(fd, 'expected_version'))
-        await client.rpc('ship_applicability_approve', { p_assessment_id: assessmentId, p_expected_version: expectedVersion })
-        return redirect(`${routes.ships.detail.href({ id })}?view=applicability&notice=applicability_approved#ship-applicability-heading`)
-      } catch (err) {
-        return handleScheduleMutationError(context, client, id, auth.activeRole, auth.userId, err, 'Unable to approve applicability assessment.')
-      }
-    },
-
     async applicabilityActivate(context) {
-      let auth = requireRole(context, ['int_coordinator', 'int_manager'])
+      let auth = requireRole(context, ['int_coordinator', 'int_manager', 'int_compliance'])
       if (auth instanceof Response) return auth
       let id = parseUuidOrNull(context.params.id)
       let assessmentId = parseUuidOrNull(context.params.assessmentId)

@@ -341,8 +341,6 @@ export const routes = route({
     setRetroactiveRequirementStatus: post('/ships/:id/retroactive-requirements/status'),
     updateParticulars: post('/ships/:id/particulars'),
     applicabilityCreate: post('/ships/:id/applicability/create'),
-    applicabilitySubmit: post('/ships/:id/applicability/:assessmentId/submit'),
-    applicabilityApprove: post('/ships/:id/applicability/:assessmentId/approve'),
     applicabilityActivate: post('/ships/:id/applicability/:assessmentId/activate'),
     admissionCreate: post('/ships/:id/admission/create'),
     admissionSubmit: post('/ships/:id/admission/:assessmentId/submit'),

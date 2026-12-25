@@ -150,9 +150,9 @@ begin
 end $$;
 
 select throws_ok(
-  $$ select api.ship_applicability_submit(pg_temp._get('app_und_id'), 1, 'Attempt submit with undetermined') $$,
+  $$ select api.ship_applicability_activate(pg_temp._get('app_und_id'), 'idem-und-001', 'Attempt activate with undetermined') $$,
   '22023', null,
-  '3. REG-02: Cannot submit applicability assessment while undetermined rows remain'
+  '3. REG-02: Cannot activate applicability assessment while undetermined rows remain'
 );
 
 -- Update particulars via WP2 audited RPC
@@ -188,7 +188,7 @@ select ok(
   '5. REG-03/06: Particulars resolve applicability AND keep statutory applicability separate from flag_not_delegated'
 );
 
--- Create & submit resolved assessment on ship_und_id
+-- Create resolved assessment on ship_und_id and activate directly (no 4-eyes required for deterministic evaluation)
 do $$
 declare v_id uuid;
 begin
@@ -196,31 +196,26 @@ begin
   insert into _tf values ('app_ok_id', v_id::text);
 end $$;
 
-select lives_ok(
-  $$ select api.ship_applicability_submit(pg_temp._get('app_ok_id'), 1, 'Ready for HO review') $$,
-  '6. REG-04: Coordinator submits resolved applicability assessment'
+select ok(
+  (select status from fleet.ship_applicability_assessment where id = pg_temp._get('app_ok_id')) = 'evaluated',
+  '6. REG-04: Resolved applicability assessment starts in evaluated status ready for direct activation'
 );
 
--- SEC-01: SoD check — manager who submits cannot approve their own assessment (test via compliance user vs manager)
-reset role;
-select pg_temp._set_ctx(pg_temp._get('mgr_id'), 'int_manager');
-set local role int_manager;
-
-select lives_ok(
-  $$ select api.ship_applicability_approve(pg_temp._get('app_ok_id'), 2, 'HO approved regulatory applicability') $$,
-  '7. REG-04: Different HO manager approves applicability assessment (SoD satisfied)'
-);
-
--- Idempotent activation
+-- Idempotent direct activation by same coordinator (no separate 4-eyes submit/approve hop)
 do $$
 declare
   v_r1 jsonb;
   v_r2 jsonb;
 begin
-  v_r1 := api.ship_applicability_activate(pg_temp._get('app_ok_id'), 'idem-reg-001', 'Initial activation');
+  v_r1 := api.ship_applicability_activate(pg_temp._get('app_ok_id'), 'idem-reg-001', 'Direct activation');
   v_r2 := api.ship_applicability_activate(pg_temp._get('app_ok_id'), 'idem-reg-001', 'Duplicate activation retry');
   insert into _tf values ('act_r1', v_r1::text), ('act_r2', v_r2::text);
 end $$;
+
+select ok(
+  (select status from fleet.ship_applicability_assessment where id = pg_temp._get('app_ok_id')) = 'activated',
+  '7. REG-04: Coordinator activates resolved deterministic applicability assessment directly without 4-eyes'
+);
 
 select ok(
   ((select v::jsonb->>'created' from _tf where k = 'act_r1')::int = 0)
@@ -1743,11 +1738,7 @@ begin
 
   perform pg_temp._set_ctx(pg_temp._get('coord_id'), 'int_coordinator');
   v_app_id := api.ship_applicability_create(v_ship_inserv, 'registration');
-  perform api.ship_applicability_submit(v_app_id, 1, 'Submit in-service applicability');
-
-  perform pg_temp._set_ctx(pg_temp._get('mgr_id'), 'int_manager');
-  perform api.ship_applicability_approve(v_app_id, 2, 'Approve in-service applicability');
-  v_act := api.ship_applicability_activate(v_app_id, 'idem-inserv-064', 'Activate in-service profile');
+  v_act := api.ship_applicability_activate(v_app_id, 'idem-inserv-064', 'Activate in-service profile directly');
 
   insert into _tf values
     ('ship_inserv_id', v_ship_inserv::text),

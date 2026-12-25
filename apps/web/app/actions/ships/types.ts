@@ -134,7 +134,8 @@ export type ShipDetailProps = {
   shipFlagHistory?: ShipFlagHistoryRow | null
   linkedAdmissionJob?: { id: string; job_no: string | null; job_status: string } | null
   canManageApplicability?: boolean
-  canApproveApplicability?: boolean
+  canActivateApplicability?: boolean
+  canConfigureApplicabilityRules?: boolean
   canManageAdmission?: boolean
   canDecideAdmission?: boolean
   breakdownSummary: ShipBreakdownSummary | null

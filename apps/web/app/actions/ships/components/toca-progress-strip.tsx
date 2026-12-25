@@ -84,7 +84,7 @@ export function TocaProgressStrip(handle: Handle<TocaProgressStripProps>) {
       flagHistory = null,
     } = handle.props
 
-    let appDone = latestApp?.status === 'approved' || latestApp?.status === 'activated'
+    let appDone = latestApp?.status === 'activated'
     let scopeDone = ['scope_approved', 'interim_issued', 'final_entered'].includes(latestAdm.status)
     let reqDone = Boolean(latestAdm.survey_request_id)
     let interimDone = ['interim_issued', 'final_entered'].includes(latestAdm.status)

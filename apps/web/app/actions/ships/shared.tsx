@@ -69,8 +69,6 @@ export const SHIP_NOTICE_MESSAGES: Record<string, string> = {
   notation_bulk_transferred: 'Transfer of Class notations requested.',
   particulars_updated: 'Vessel statutory particulars updated.',
   applicability_created: 'Regulatory applicability evaluation created.',
-  applicability_submitted: 'Applicability assessment submitted for 4-eyes review.',
-  applicability_approved: 'Applicability assessment approved by 4-eyes review.',
   applicability_activated: 'Approved regulatory profile activated; periodic obligations synced from active certificates (unissued certificates remain awaiting issuance).',
   admission_created: 'Class admission / transfer assessment created.',
   admission_submitted: 'Class admission scope submitted for 4-eyes review.',
