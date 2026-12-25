@@ -21,7 +21,7 @@
     "@mms/totp": "*",
     "pdf-signer": "*",
     "pg": "8.23.1",
-    "remix": "3.3.0",
+    "remix": "3.5.0",
     "rml2pdf": "*"
   },
   "devDependencies": {

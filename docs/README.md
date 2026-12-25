@@ -54,7 +54,7 @@ Formal architecture decisions organized by domain (existing numeric IDs remain s
 | ADR | Title | Status | Scope / Topic |
 | :--- | :--- | :--- | :--- |
 | [0001](adr/0001-monorepo.md) | npm workspaces monorepo | Accepted | Repository structure and workspace layout |
-| [0002](adr/0002-remix-version.md) | Remix version 3.3.0 | Accepted | Pinned framework version and update policy |
+| [0002](adr/0002-remix-version.md) | Remix version 3.5.0 | Accepted | Pinned framework version and update policy |
 | [0006](adr/0006-schema-boundaries.md) | Schema boundaries | Accepted | PostgreSQL schema decoupling (`core`, `iam`, `audit_trail`, etc.) |
 | [0010](adr/0010-pgschema.md) | pgschema for declarative schema | Accepted | Declarative schema diffing and forward-only migrations |
 | [0011](adr/0011-privilege-model-poc.md) | Privilege-model PoC & API template | Accepted | Least privilege role template and definer security |

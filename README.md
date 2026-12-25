@@ -11,7 +11,7 @@ Versions are pinned, not ranged:
 | Component | Pin | Declared in |
 | --- | --- | --- |
 | Node.js | `^24.7.0` | root and `apps/web` `engines`, `.tool-versions`, CI |
-| Remix | `3.3.0` (exact) | `apps/web/package.json` (see ADR-0002) |
+| Remix | `3.5.0` (exact) | `apps/web/package.json` (see ADR-0002) |
 | TypeScript | `7.0.2` (exact) | `apps/web`, `packages/*` `devDependencies` |
 | `@types/node` | `26.6.6` (exact) | `apps/web` `devDependencies` |
 | PostgreSQL | `18.7` | `infra/compose.yaml`, `.tool-versions` |

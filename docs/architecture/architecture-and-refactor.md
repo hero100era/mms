@@ -135,7 +135,7 @@ token signer require the `security-review` label and two reviewers (ADR-0017).
 
 * npm workspaces: `apps/web` (only deployable), `packages/pgrst-client`,
   `packages/totp`; `db/`, `infra/`, `docs/` are not workspaces.
-* `remix` is pinned exactly at `3.3.0`; root scripts delegate to `apps/web`.
+* `remix` is pinned exactly at `3.5.0`; root scripts delegate to `apps/web`.
 * `npm run check` = typecheck + tests + boundary checks; `remix doctor` validates
   the route/action contract.
 * Browser-reachable source is restricted by `remix.json` to `app/routes.ts` and

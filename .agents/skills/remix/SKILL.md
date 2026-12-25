@@ -15,7 +15,7 @@ Read the relevant installed documentation before using unfamiliar Remix APIs:
 
 Treat the installed documentation as canonical, including when it differs from this skill. Do not rely on remembered Remix 2 patterns or online APIs from a newer version. If the installation has no index, inspect its `package.json` exports and matching installed READMEs, source, and types.
 
-This app pins an **exact** `remix` version in `apps/web/package.json` (see `docs/adr/0002-remix-version.md`); the pin is a decision, not a range. `npm ci` replaces `node_modules`, so after any version bump re-read `INDEX.md`, `guides/`, `src/*/README.md` and the type declarations for the newly installed release — 3.3.0, for example, added `@remix-run/terminal` and `@remix-run/html-template`. Check the pinned version's exports before reaching for an API you remember from a newer release.
+This app pins an **exact** `remix` version in `apps/web/package.json` (see `docs/adr/0002-remix-version.md`); the pin is a decision, not a range. `npm ci` replaces `node_modules`, so after any version bump re-read `INDEX.md`, `guides/`, `src/*/README.md` and the type declarations for the newly installed release — 3.3.0 added `@remix-run/terminal` and `@remix-run/html-template`, and 3.5.0 added `@remix-run/bun-hmr`. Check the pinned version's exports before reaching for an API you remember from a newer release.
 
 ## Remix Mental Model
 

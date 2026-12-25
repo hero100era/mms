@@ -69,7 +69,7 @@ describe('R8.3 toolchain pins', () => {
   })
 
   it('pins remix to the exact version required by ADR-0002', () => {
-    assert.equal(manifests['apps/web/package.json']!.dependencies?.remix, '3.3.0')
+    assert.equal(manifests['apps/web/package.json']!.dependencies?.remix, '3.5.0')
   })
 
   it('bounds the supported Node line rather than declaring an open minimum', () => {
