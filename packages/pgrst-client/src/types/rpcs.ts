@@ -188,6 +188,74 @@ export interface ApiRpcs {
     args: { p_requirement_id: string; p_status: string; p_reason: string; p_evidence_document_id?: string | null }
     result: void
   }
+  class_admission_add_requirement: {
+    args: {
+      p_assessment_id: string
+      p_procedure_code: string
+      p_clause_reference: string
+      p_kind: string
+      p_blocks_stage: string
+      p_owner_department_type: string
+      p_responsible_society: string
+      p_description: string
+      p_reason: string
+      p_procedure_revision?: string | null
+      p_mandatory?: boolean | null
+      p_evidence_required?: string | null
+      p_due_date?: string | null
+      p_survey_catalog_id?: number | null
+      p_cert_code?: string | null
+    }
+    result: string
+  }
+  class_admission_remove_requirement: {
+    args: { p_requirement_id: string; p_reason: string }
+    result: void
+  }
+  class_admission_standing_rule_upsert: {
+    args: {
+      p_rule_code: string
+      p_procedure_code: string
+      p_clause_reference: string
+      p_kind: string
+      p_blocks_stage: string
+      p_owner_department_type: string
+      p_responsible_society: string
+      p_description: string
+      p_reason: string
+      p_id?: string | null
+      p_entry_route?: string | null
+      p_statutory_route?: string | null
+      p_procedure_revision?: string | null
+      p_mandatory?: boolean | null
+      p_survey_catalog_id?: number | null
+      p_cert_code?: string | null
+      p_evidence_required?: string | null
+      p_effective_from?: string | null
+      p_effective_to?: string | null
+      p_is_active?: boolean | null
+    }
+    result: string
+  }
+  class_admission_standing_rule_toggle: {
+    args: { p_id: string; p_is_active: boolean; p_reason: string }
+    result: void
+  }
+  class_admission_standing_rule_condition_create: {
+    args: {
+      p_standing_rule_id: string
+      p_condition_type: string
+      p_condition_operator?: string | null
+      p_condition_value?: string | null
+      p_condition_group?: number | null
+      p_reason?: string | null
+    }
+    result: number
+  }
+  class_admission_standing_rule_condition_delete: {
+    args: { p_id: number; p_reason: string }
+    result: void
+  }
   class_admission_add_to_request: {
     args: { p_assessment_id: string; p_request_id: string; p_reason?: string }
     result: number

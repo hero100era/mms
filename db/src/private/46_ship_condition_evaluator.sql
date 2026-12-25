@@ -5,6 +5,7 @@
 --   2. Retroactive Requirements  (ADR-0043, core.retroactive_requirement_condition)
 --   3. Checklist Sections        (ADR-0040, core.checklist_section_condition)
 --   4. Checklist Items           (ADR-0040, core.checklist_item_condition)
+--   5. Class Admission Standing  (core.class_admission_standing_rule_condition)
 --
 -- Canonical 31-type condition catalog + Kleene 3-valued predicate evaluator
 -- (state in 'TRUE', 'FALSE', 'UNKNOWN'; missing_field populated on 'UNKNOWN').

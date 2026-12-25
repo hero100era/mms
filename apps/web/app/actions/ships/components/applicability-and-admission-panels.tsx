@@ -219,6 +219,11 @@ export function ApplicabilityAndAdmissionPanels(handle: Handle<ApplicabilityAndA
                   Linked Survey Request
                 </a>
               ) : null}
+              {canDecideAdmission ? (
+                <a href={routes.admin.admissionRules.index.href()} mix={compactSecondaryButtonStyle}>
+                  Standing Rules (Admin)
+                </a>
+              ) : null}
             </div>
           </div>
 
@@ -349,7 +354,10 @@ export function ApplicabilityAndAdmissionPanels(handle: Handle<ApplicabilityAndA
                       {classAdmissionRequirements.map((req) => (
                         <tr key={req.id} mix={tableTrStyle}>
                           <td mix={tableTdBoldStyle}>
-                            <span mix={monoTextStyle}>{req.procedure_code} {req.clause_reference}</span>
+                            <span mix={monoTextStyle}>{req.procedure_code} {req.clause_reference}</span>{' '}
+                            <span mix={req.source === 'custom' ? badgeToneStyles.warn : req.source === 'standing_rule' ? badgeToneStyles.info : badgeToneStyles.neutral}>
+                              {req.source === 'custom' ? 'Custom' : req.source === 'standing_rule' ? 'Standing' : 'IACS'}
+                            </span>
                           </td>
                           <td mix={tableTdStyle}>
                             <span mix={badgeToneStyles.info}>
@@ -367,12 +375,21 @@ export function ApplicabilityAndAdmissionPanels(handle: Handle<ApplicabilityAndA
                           {canManageAdmission ? (
                             <td mix={tableTdStyle}>
                               {req.status === 'open' || req.status === 'in_progress' ? (
-                                <form method="post" action={routes.ships.admissionUpdateRequirement.href({ id: ship.id, requirementId: req.id })}>
-                                  <input type="hidden" name="_csrf" value={csrf} />
-                                  <input type="hidden" name="status" value="satisfied" />
-                                  <input type="hidden" name="reason" value="Verified and satisfied" />
-                                  <button type="submit" mix={compactSecondaryButtonStyle}>Mark Satisfied</button>
-                                </form>
+                                <div mix={actionGroupStyle}>
+                                  <form method="post" action={routes.ships.admissionUpdateRequirement.href({ id: ship.id, requirementId: req.id })}>
+                                    <input type="hidden" name="_csrf" value={csrf} />
+                                    <input type="hidden" name="status" value="satisfied" />
+                                    <input type="hidden" name="reason" value="Verified and satisfied" />
+                                    <button type="submit" mix={compactSecondaryButtonStyle}>Mark Satisfied</button>
+                                  </form>
+                                  {canDecideAdmission && req.source === 'custom' && req.status === 'open' ? (
+                                    <form method="post" action={routes.ships.admissionRemoveRequirement.href({ id: ship.id, requirementId: req.id })}>
+                                      <input type="hidden" name="_csrf" value={csrf} />
+                                      <input type="hidden" name="reason" value="Removed custom blocker no longer required" />
+                                      <button type="submit" mix={compactSecondaryButtonStyle}>Remove</button>
+                                    </form>
+                                  ) : null}
+                                </div>
                               ) : (
                                 <span mix={mutedNoteStyle}>{req.resolution_remarks ?? '—'}</span>
                               )}
@@ -383,6 +400,80 @@ export function ApplicabilityAndAdmissionPanels(handle: Handle<ApplicabilityAndA
                     </tbody>
                   </table>
                 </div>
+              ) : null}
+
+              {(canDecideAdmission || canManageAdmission) &&
+              (latestAdm.status === 'draft' ||
+                latestAdm.status === 'submitted' ||
+                latestAdm.status === 'scope_approved' ||
+                latestAdm.status === 'interim_issued') ? (
+                <details>
+                  <summary mix={compactSecondaryButtonStyle}>+ Add Custom Blocker / Flag or HO Instruction</summary>
+                  <form method="post" action={routes.ships.admissionAddRequirement.href({ id: ship.id, assessmentId: latestAdm.id })}>
+                    <input type="hidden" name="_csrf" value={csrf} />
+                    <div mix={formGridStyle}>
+                      <label mix={fieldLabelStyle}>
+                        Procedure / Source
+                        <input type="text" name="procedure_code" required maxLength={20} defaultValue="FLAG" mix={fieldInputStyle} />
+                      </label>
+                      <label mix={fieldLabelStyle}>
+                        Clause / Circular Ref
+                        <input type="text" name="clause_reference" required maxLength={60} placeholder="e.g. Flag Circular / HO Memo" mix={fieldInputStyle} />
+                      </label>
+                      <label mix={fieldLabelStyle}>
+                        Kind
+                        <select name="kind" defaultValue="flag_notification" mix={fieldInputStyle}>
+                          <option value="flag_notification">Flag Instruction</option>
+                          <option value="document_review">Document Review</option>
+                          <option value="plan_appraisal">Plan Appraisal</option>
+                          <option value="class_survey">Class Survey</option>
+                          <option value="statutory_survey">Statutory Survey</option>
+                          <option value="record_review">Record Review</option>
+                          <option value="overdue_clearance">Overdue Clearance</option>
+                        </select>
+                      </label>
+                      <label mix={fieldLabelStyle}>
+                        Blocks Stage
+                        <select name="blocks_stage" defaultValue={latestAdm.status === 'interim_issued' ? 'full_term' : 'interim'} mix={fieldInputStyle}>
+                          {latestAdm.status !== 'interim_issued' ? <option value="interim">Interim Class</option> : null}
+                          <option value="full_term">Full-Term Class</option>
+                          <option value="statutory_certificate">Statutory Certificate</option>
+                          <option value="none">Informational (No Block)</option>
+                        </select>
+                      </label>
+                      <label mix={fieldLabelStyle}>
+                        Owner Department
+                        <select name="owner_department_type" defaultValue="ho_toca" mix={fieldInputStyle}>
+                          <option value="ho_toca">HO TOCA</option>
+                          <option value="plan_approval_centre">Plan Approval Centre</option>
+                          <option value="local_office">Local Office</option>
+                        </select>
+                      </label>
+                      <label mix={fieldLabelStyle}>
+                        Responsible Party
+                        <select name="responsible_society" defaultValue="gaining" mix={fieldInputStyle}>
+                          <option value="gaining">Gaining Society</option>
+                          <option value="losing">Losing Society</option>
+                          <option value="flag">Flag Administration</option>
+                          <option value="owner">Owner</option>
+                        </select>
+                      </label>
+                      <label mix={fieldLabelStyle}>
+                        Requirement Description
+                        <input type="text" name="description" required maxLength={1000} placeholder="Describe the custom blocker requirement" mix={fieldInputStyle} />
+                      </label>
+                      <label mix={fieldLabelStyle}>
+                        Evidence Required (optional)
+                        <input type="text" name="evidence_required" maxLength={500} placeholder="e.g. Flag confirmation / report" mix={fieldInputStyle} />
+                      </label>
+                      <label mix={fieldLabelStyle}>
+                        Reason (Audit)
+                        <input type="text" name="reason" required maxLength={500} placeholder="e.g. Flag Admin 3-day notice instruction" mix={fieldInputStyle} />
+                      </label>
+                      <button type="submit" mix={primaryLinkButtonStyle}>Add Custom Blocker</button>
+                    </div>
+                  </form>
+                </details>
               ) : null}
 
               {classAdmissionDecisions.length > 0 ? (

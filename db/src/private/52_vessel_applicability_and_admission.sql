@@ -150,6 +150,110 @@ as $$
 $$;
 
 -- Deterministic PR1A Rev.11 / PR1D Rev.3 / PR12 Rev.5 / PR28 Rev.2 scope calculator.
+
+-- Evaluates Layer 3 standing admission rule ship conditions via the unified 31-type condition engine.
+-- Semantics: OR across condition_group, AND within a group; zero conditions => applies to all ships.
+-- Missing ship particulars (Kleene UNKNOWN) fail-open with a verification warning so Flag/HO blockers
+-- are never silently dropped before Form L particulars are complete.
+create function private.eval_class_admission_standing_rule(
+  p_ship_id uuid,
+  p_standing_rule_id uuid,
+  p_effective_date date default current_date,
+  p_target_flag_code text default null
+)
+returns table (
+  is_applicable boolean,
+  missing_warning text
+)
+language plpgsql
+stable
+set search_path = ''
+as $$
+declare
+  v_has_conditions boolean;
+  v_grp integer;
+  v_cond record;
+  v_eval record;
+  v_group_pass boolean;
+  v_cond_pass boolean;
+  v_group_missing text[];
+begin
+  select exists (
+    select 1
+      from core.class_admission_standing_rule_condition c
+     where c.standing_rule_id = p_standing_rule_id
+  ) into v_has_conditions;
+
+  if not v_has_conditions then
+    return query select true, null::text;
+    return;
+  end if;
+
+  for v_grp in
+    select distinct c.condition_group
+      from core.class_admission_standing_rule_condition c
+     where c.standing_rule_id = p_standing_rule_id
+     order by c.condition_group
+  loop
+    v_group_pass := true;
+    v_group_missing := array[]::text[];
+
+    for v_cond in
+      select *
+        from core.class_admission_standing_rule_condition c
+       where c.standing_rule_id = p_standing_rule_id
+         and c.condition_group = v_grp
+       order by c.id
+    loop
+      select * into v_eval
+        from private.evaluate_ship_condition(
+          p_ship_id,
+          v_cond.condition_type,
+          v_cond.condition_operator,
+          v_cond.condition_value,
+          p_effective_date,
+          p_target_flag_code
+        );
+
+      if v_eval.state = 'TRUE' then
+        v_cond_pass := true;
+      elsif v_eval.state = 'FALSE' then
+        v_cond_pass := false;
+      else
+        if v_cond.condition_type in ('vessel_type_iacs', 'vessel_type_mms', 'flag_code') then
+          v_cond_pass := v_cond.condition_operator in ('neq', 'not_in');
+        else
+          v_cond_pass := true;
+          if v_eval.missing_field is not null then
+            v_group_missing := array_append(v_group_missing, v_eval.missing_field);
+          end if;
+        end if;
+      end if;
+
+      if not v_cond_pass then
+        v_group_pass := false;
+        exit;
+      end if;
+    end loop;
+
+    if v_group_pass then
+      if array_length(v_group_missing, 1) > 0 then
+        return query select
+          true,
+          'Verify applicability: ship particular missing (' ||
+          array_to_string(array(select distinct x from unnest(v_group_missing) x order by x), ', ') ||
+          ')';
+      else
+        return query select true, null::text;
+      end if;
+      return;
+    end if;
+  end loop;
+
+  return query select false, null::text;
+end;
+$$;
+
 create function private.compute_class_admission_plan(
   p_ship_id uuid,
   p_inputs jsonb
@@ -207,6 +311,8 @@ declare
   v_ct_row record;
   v_eval_row record;
   v_existing_exp date;
+  v_sr record;
+  v_sr_eval record;
 begin
   select * into p_ship from fleet.ship where id = p_ship_id;
   v_delivery_date := coalesce(nullif(p_inputs->>'delivery_date', '')::date, p_ship.delivery_date, p_ship.build_date);
@@ -664,6 +770,49 @@ begin
     end if;
   end if;
 
+  -- 4. Additive Society / Flag Standing Overlay Rules (Layer 3)
+  -- Strictly additive on top of mandatory IACS PR1A/PR1C/PR1D/PR12/PR28 baseline.
+  -- Ship predicates are evaluated via the unified 31-type condition engine (fail-open on UNKNOWN).
+  for v_sr in
+    select *
+      from core.class_admission_standing_rule sr
+     where sr.is_active is true
+       and sr.effective_from <= v_req_date
+       and (sr.effective_to is null or sr.effective_to >= v_req_date)
+       and (sr.entry_route = 'any' or sr.entry_route = v_entry_route)
+       and (sr.statutory_route = 'any' or sr.statutory_route = v_stat_route)
+     order by sr.rule_code
+  loop
+    select * into v_sr_eval
+      from private.eval_class_admission_standing_rule(p_ship_id, v_sr.id, v_req_date, v_new_flag);
+    if not v_sr_eval.is_applicable then
+      continue;
+    end if;
+
+    v_reqs := v_reqs || jsonb_build_array(jsonb_build_object(
+      'requirement_code', 'standing_' || lower(v_sr.rule_code),
+      'source', 'standing_rule',
+      'standing_rule_id', v_sr.id,
+      'procedure_code', v_sr.procedure_code,
+      'procedure_revision', v_sr.procedure_revision,
+      'clause_reference', v_sr.clause_reference,
+      'kind', v_sr.kind,
+      'survey_catalog_id', v_sr.survey_catalog_id,
+      'cert_code', v_sr.cert_code,
+      'blocks_stage', v_sr.blocks_stage,
+      'owner_department_type', v_sr.owner_department_type,
+      'responsible_society', v_sr.responsible_society,
+      'mandatory', v_sr.mandatory,
+      'credit_periodical', false,
+      'description', case
+        when v_sr_eval.missing_warning is not null
+          then v_sr.description || ' [' || v_sr_eval.missing_warning || ']'
+        else v_sr.description
+      end,
+      'evidence_required', v_sr.evidence_required
+    ));
+  end loop;
+
   return jsonb_build_object(
     'entryRoute', v_entry_route,
     'statutoryRoute', v_stat_route,
@@ -829,13 +978,15 @@ begin
   for v_r in select * from jsonb_array_elements(v_plan->'requirements') loop
     v_codes := array_append(v_codes, v_r->>'requirement_code');
     insert into survey.class_admission_requirement (
-      assessment_id, requirement_code, procedure_code, procedure_revision, clause_reference,
+      assessment_id, requirement_code, source, standing_rule_id, procedure_code, procedure_revision, clause_reference,
       kind, survey_catalog_id, cert_code, description, mandatory, status,
       blocks_stage, owner_department_type, responsible_society, credit_periodical,
       existing_cert_state, existing_cert_expiry, due_date, evidence_required, created_by
     ) values (
       v_assess_id,
       v_r->>'requirement_code',
+      coalesce(nullif(v_r->>'source', ''), 'baseline'),
+      nullif(v_r->>'standing_rule_id', '')::uuid,
       v_r->>'procedure_code',
       v_r->>'procedure_revision',
       v_r->>'clause_reference',
@@ -915,6 +1066,7 @@ begin
   delete from survey.class_admission_requirement
    where assessment_id = v_assess_id
      and status = 'open'
+     and source <> 'custom'
      and not (requirement_code = any(v_codes));
 
   return v_assess_id;
@@ -925,4 +1077,5 @@ revoke all on function private.user_in_department(text) from public;
 revoke all on function private.sync_request_class_admission(uuid, jsonb) from public;
 
 revoke all on function private.eval_ship_cert_applicability(uuid, text, date) from public;
+revoke all on function private.eval_class_admission_standing_rule(uuid, uuid, date, text) from public;
 revoke all on function private.compute_class_admission_plan(uuid, jsonb) from public;

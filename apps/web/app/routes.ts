@@ -226,6 +226,13 @@ export const routes = route({
       surveyItemUpsert: post('/admin/breakdown-templates/survey-items/upsert'),
       surveyItemDelete: post('/admin/breakdown-templates/survey-items/delete'),
     },
+    admissionRules: {
+      index: get('/admin/admission-rules'),
+      upsert: post('/admin/admission-rules/upsert'),
+      toggle: post('/admin/admission-rules/:id/toggle'),
+      addCondition: post('/admin/admission-rules/:id/conditions/add'),
+      deleteCondition: post('/admin/admission-rules/conditions/:condId/delete'),
+    },
     certificateTemplates: {
       index: get('/admin/certificate-templates'),
       upsert: post('/admin/certificate-templates/upsert'),
@@ -341,6 +348,8 @@ export const routes = route({
     admissionSubmit: post('/ships/:id/admission/:assessmentId/submit'),
     admissionApproveScope: post('/ships/:id/admission/:assessmentId/approve-scope'),
     admissionUpdateRequirement: post('/ships/:id/admission/requirements/:requirementId/update'),
+    admissionAddRequirement: post('/ships/:id/admission/:assessmentId/requirements/add'),
+    admissionRemoveRequirement: post('/ships/:id/admission/requirements/:requirementId/remove'),
     admissionAddToRequest: post('/ships/:id/admission/:assessmentId/add-to-request'),
     admissionDecide: post('/ships/:id/admission/:assessmentId/decide'),
     notationRequest: post('/ships/:id/notations/request'),

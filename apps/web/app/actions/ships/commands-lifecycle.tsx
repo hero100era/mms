@@ -57,7 +57,7 @@ import {
 type ControllerType = ReturnType<typeof createController<typeof routes.ships>>
 type ActionMap = Parameters<typeof createController<typeof routes.ships>>[1]['actions']
 
-export const commandsPartB: Pick<ActionMap, 'setRetroactiveRequirementStatus' | 'updateParticulars' | 'applicabilityCreate' | 'applicabilitySubmit' | 'applicabilityApprove' | 'applicabilityActivate' | 'admissionCreate' | 'admissionSubmit' | 'admissionApproveScope' | 'admissionUpdateRequirement' | 'admissionAddToRequest' | 'admissionDecide'> = {
+export const commandsPartB: Pick<ActionMap, 'setRetroactiveRequirementStatus' | 'updateParticulars' | 'applicabilityCreate' | 'applicabilitySubmit' | 'applicabilityApprove' | 'applicabilityActivate' | 'admissionCreate' | 'admissionSubmit' | 'admissionApproveScope' | 'admissionUpdateRequirement' | 'admissionAddRequirement' | 'admissionRemoveRequirement' | 'admissionAddToRequest' | 'admissionDecide'> = {
     async setRetroactiveRequirementStatus(context) {
       let auth = requireRole(context, ['int_compliance', 'int_manager', 'int_surveyor', 'int_sysadmin'])
       if (auth instanceof Response) return auth
@@ -297,6 +297,62 @@ export const commandsPartB: Pick<ActionMap, 'setRetroactiveRequirementStatus' | 
         return redirect(`${routes.ships.detail.href({ id })}?view=admission&notice=admission_req_updated#ship-admission-heading`)
       } catch (err) {
         return handleScheduleMutationError(context, client, id, auth.activeRole, auth.userId, err, 'Unable to update admission requirement.')
+      }
+    },
+
+    async admissionAddRequirement(context) {
+      let auth = requireRole(context, ['int_surveyor', 'int_coordinator', 'int_manager', 'int_compliance'])
+      if (auth instanceof Response) return auth
+      let id = parseUuidOrNull(context.params.id)
+      let assessmentId = parseUuidOrNull(context.params.assessmentId)
+      if (!id || !assessmentId) throw notFoundResponse(context)
+      let client = getPgrst(context)
+      try {
+        let fd = (await context.get(FormData)) as FormData
+        let procedureCode = requireText(fd, 'procedure_code', { maxLength: 20 }).toUpperCase()
+        let clauseReference = requireText(fd, 'clause_reference', { maxLength: 60 })
+        let kind = requireText(fd, 'kind', { maxLength: 30 })
+        let blocksStage = requireText(fd, 'blocks_stage', { maxLength: 30 })
+        let ownerDepartmentType = requireText(fd, 'owner_department_type', { maxLength: 30 })
+        let responsibleSociety = requireText(fd, 'responsible_society', { maxLength: 20 })
+        let description = requireText(fd, 'description', { maxLength: 1000 })
+        let evidenceRequired = optionalText(fd, 'evidence_required', 500)
+        let reason = requireText(fd, 'reason', { maxLength: 500 })
+        await client.rpc('class_admission_add_requirement', {
+          p_assessment_id: assessmentId,
+          p_procedure_code: procedureCode,
+          p_clause_reference: clauseReference,
+          p_kind: kind,
+          p_blocks_stage: blocksStage,
+          p_owner_department_type: ownerDepartmentType,
+          p_responsible_society: responsibleSociety,
+          p_description: description,
+          p_evidence_required: evidenceRequired,
+          p_reason: reason,
+        })
+        return redirect(`${routes.ships.detail.href({ id })}?view=admission&notice=admission_req_added#ship-admission-heading`)
+      } catch (err) {
+        return handleScheduleMutationError(context, client, id, auth.activeRole, auth.userId, err, 'Unable to add custom class admission blocker.')
+      }
+    },
+
+    async admissionRemoveRequirement(context) {
+      let auth = requireRole(context, ['int_manager', 'int_compliance'])
+      if (auth instanceof Response) return auth
+      let id = parseUuidOrNull(context.params.id)
+      let requirementId = parseUuidOrNull(context.params.requirementId)
+      if (!id || !requirementId) throw notFoundResponse(context)
+      let client = getPgrst(context)
+      try {
+        let fd = (await context.get(FormData)) as FormData
+        let reason = requireText(fd, 'reason', { maxLength: 500 })
+        await client.rpc('class_admission_remove_requirement', {
+          p_requirement_id: requirementId,
+          p_reason: reason,
+        })
+        return redirect(`${routes.ships.detail.href({ id })}?view=admission&notice=admission_req_removed#ship-admission-heading`)
+      } catch (err) {
+        return handleScheduleMutationError(context, client, id, auth.activeRole, auth.userId, err, 'Unable to remove custom class admission blocker.')
       }
     },
 

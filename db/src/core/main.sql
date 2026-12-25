@@ -2207,3 +2207,135 @@ create policy cert_type_app_cond_read on core.certificate_type_applicability_con
 grant select on core.certificate_type_applicability_condition to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_training, int_finance, int_sysadmin;
+
+-- =============================================================================
+-- Additive Standing Rules for Class Admission, Transfer & Readmission (Layer 3)
+-- Strictly additive overlay evaluated on top of mandatory IACS PR1A/PR1C/PR1D/PR12/PR28 baseline.
+-- =============================================================================
+create table core.class_admission_standing_rule (
+  id uuid not null default uuidv7(),
+  rule_code varchar(60) not null,
+  entry_route text not null default 'any',
+  statutory_route text not null default 'any',
+  procedure_code varchar(20) not null,
+  procedure_revision varchar(20) not null default 'Society Policy',
+  clause_reference varchar(60) not null,
+  kind text not null,
+  blocks_stage text not null default 'interim',
+  owner_department_type text not null default 'ho_toca',
+  responsible_society text not null default 'gaining',
+  mandatory boolean not null default true,
+  survey_catalog_id integer references core.survey_audit_catalog (id) on delete set null,
+  cert_code varchar(10) references core.certificate_type (code) on delete set null,
+  description text not null,
+  evidence_required text,
+  effective_from date not null default current_date,
+  effective_to date,
+  is_active boolean not null default true,
+  created_at timestamptz not null default current_timestamp,
+  created_by uuid,
+  updated_at timestamptz not null default current_timestamp,
+  updated_by uuid,
+  row_version int not null default 1,
+  constraint class_adm_sr_pk primary key (id),
+  constraint class_adm_sr_code_uk unique (rule_code),
+  constraint class_adm_sr_entry_ck check (
+    entry_route in ('any', 'pr1a', 'pr1a_delivery', 'pr1d', 'readmission', 'flag_change_only', 'ho_review')
+  ),
+  constraint class_adm_sr_stat_ck check (
+    statutory_route in ('any', 'pr12', 'pr28', 'none')
+  ),
+  constraint class_adm_sr_kind_ck check (
+    kind in ('class_survey', 'statutory_survey', 'plan_appraisal', 'document_review', 'overdue_clearance', 'condition_carryover', 'flag_notification', 'record_review')
+  ),
+  constraint class_adm_sr_blocks_ck check (
+    blocks_stage in ('interim', 'full_term', 'statutory_certificate', 'none')
+  ),
+  constraint class_adm_sr_dept_ck check (
+    owner_department_type in ('ho_toca', 'plan_approval_centre', 'local_office')
+  ),
+  constraint class_adm_sr_resp_ck check (
+    responsible_society in ('gaining', 'losing', 'flag', 'owner')
+  ),
+  constraint class_adm_sr_eff_ck check (
+    effective_to is null or effective_from <= effective_to
+  )
+);
+create index class_adm_sr_active_ix
+  on core.class_admission_standing_rule (is_active, entry_route, statutory_route);
+
+alter table core.class_admission_standing_rule enable row level security;
+
+create policy class_adm_sr_read on core.class_admission_standing_rule
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator,
+                int_manager, int_compliance, int_sysadmin
+  using (true);
+
+grant select on core.class_admission_standing_rule to
+  int_viewer, int_surveyor, int_auditor, int_coordinator,
+  int_manager, int_compliance, int_sysadmin;
+
+-- Ship-level applicability conditions for Layer 3 standing rules
+-- (5th consumer of the unified 31-type condition engine: OR across condition_group, AND within group).
+create table core.class_admission_standing_rule_condition (
+  id integer generated always as identity primary key,
+  standing_rule_id uuid not null references core.class_admission_standing_rule (id) on delete cascade,
+  condition_type varchar(40) not null,
+  condition_operator varchar(10) not null default 'eq',
+  condition_value text not null,
+  condition_group integer not null default 1,
+  created_at timestamptz not null default current_timestamp,
+  created_by uuid,
+  constraint class_adm_sr_cond_type_ck check (
+    condition_type in (
+      'vessel_type_iacs',
+      'vessel_type_mms',
+      'flag_code',
+      'gt_gte',
+      'gt_lt',
+      'dwt_gte',
+      'dwt_lt',
+      'length_gte',
+      'length_lt',
+      'length_oa_gte',
+      'length_oa_lt',
+      'keel_laid_on_or_after',
+      'keel_laid_before',
+      'contract_date_on_or_after',
+      'contract_date_before',
+      'build_date_on_or_after',
+      'build_date_before',
+      'ship_age_gte',
+      'ship_age_lt',
+      'certificate_code',
+      'notation_code',
+      'space_type',
+      'equipment_type',
+      'is_international_voyage',
+      'is_commercial',
+      'is_inland_waterway',
+      'max_passengers_gt',
+      'max_passengers_lte',
+      'certified_persons_gt',
+      'has_ballast_water_tanks',
+      'propulsion_power_kw_gt'
+    )
+  ),
+  constraint class_adm_sr_cond_op_ck check (
+    condition_operator in ('eq', 'neq', 'in', 'not_in')
+  ),
+  constraint class_adm_sr_cond_grp_ck check (condition_group > 0)
+);
+create index class_adm_sr_cond_rule_grp_ix
+  on core.class_admission_standing_rule_condition (standing_rule_id, condition_group);
+
+alter table core.class_admission_standing_rule_condition enable row level security;
+
+create policy class_adm_sr_cond_read on core.class_admission_standing_rule_condition
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator,
+                int_manager, int_compliance, int_sysadmin
+  using (true);
+
+grant select on core.class_admission_standing_rule_condition to
+  int_viewer, int_surveyor, int_auditor, int_coordinator,
+  int_manager, int_compliance, int_sysadmin;

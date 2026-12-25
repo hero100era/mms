@@ -2005,6 +2005,12 @@ insert into audit_trail.event_type (code, description, regulated, reason_require
   ('survey.class_admission.created', 'Class admission / TOCA / Change of Flag assessment created', true, false, 'RC-2'),
   ('survey.class_admission.scope_approved', 'Class admission / TOCA survey scope approved by Head Office', true, true, 'RC-2'),
   ('survey.class_admission.decided', 'Staged class admission decision recorded (interim, final entry, withdraw, reject)', true, true, 'RC-1'),
+  ('survey.class_admission.requirement_added', 'Custom class admission blocker/requirement added to assessment', true, true, 'RC-2'),
+  ('survey.class_admission.requirement_removed', 'Open custom class admission blocker/requirement removed from assessment', true, true, 'RC-2'),
+  ('core.class_admission_standing_rule.upserted', 'Class admission standing overlay rule created or updated', true, true, 'RC-2'),
+  ('core.class_admission_standing_rule.toggled', 'Class admission standing overlay rule activated or deactivated', true, true, 'RC-2'),
+  ('core.class_admission_standing_rule.condition_added', 'Ship applicability condition added to class admission standing rule', true, true, 'RC-2'),
+  ('core.class_admission_standing_rule.condition_removed', 'Ship applicability condition removed from class admission standing rule', true, true, 'RC-2'),
   ('core.certificate_applicability_rule.created', 'Certificate applicability condition rule created', true, true, 'RC-2'),
   ('core.certificate_applicability_rule.deleted', 'Certificate applicability condition rule deleted', true, true, 'RC-2')
 on conflict (code) do update

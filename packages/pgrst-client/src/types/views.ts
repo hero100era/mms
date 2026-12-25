@@ -1443,6 +1443,8 @@ export interface ApiViews {
   ship_applicability_decisions: ShipApplicabilityDecisionRow
   class_admission_assessments: ClassAdmissionAssessmentRow
   class_admission_requirements: ClassAdmissionRequirementRow
+  class_admission_standing_rules: ClassAdmissionStandingRuleRow
+  class_admission_standing_rule_conditions: ClassAdmissionStandingRuleConditionRow
   class_admission_decisions: ClassAdmissionDecisionRow
   certificate_type_applicability_conditions: CertificateTypeApplicabilityConditionRow
   survey_requests: SurveyRequestRow
@@ -2773,6 +2775,8 @@ export interface ClassAdmissionRequirementRow {
   id: string
   assessment_id: string
   requirement_code: string
+  source: 'baseline' | 'standing_rule' | 'custom'
+  standing_rule_id: string | null
   procedure_code: string
   procedure_revision: string
   clause_reference: string
@@ -2818,5 +2822,41 @@ export interface CertificateTypeApplicabilityConditionRow {
   condition_value: string
   condition_group: number
   clause_reference: string | null
+  created_at: string
+}
+
+export interface ClassAdmissionStandingRuleRow {
+  id: string
+  rule_code: string
+  entry_route: string
+  statutory_route: string
+  procedure_code: string
+  procedure_revision: string
+  clause_reference: string
+  kind: string
+  blocks_stage: 'interim' | 'full_term' | 'statutory_certificate' | 'none'
+  owner_department_type: 'ho_toca' | 'plan_approval_centre' | 'local_office'
+  responsible_society: 'gaining' | 'losing' | 'flag' | 'owner'
+  mandatory: boolean
+  survey_catalog_id: number | null
+  cert_code: string | null
+  description: string
+  evidence_required: string | null
+  effective_from: string
+  effective_to: string | null
+  is_active: boolean
+  created_at: string
+  updated_at: string
+  row_version: number
+}
+
+export interface ClassAdmissionStandingRuleConditionRow {
+  id: number
+  standing_rule_id: string
+  rule_code: string
+  condition_type: string
+  condition_operator: 'eq' | 'neq' | 'in' | 'not_in'
+  condition_value: string
+  condition_group: number
   created_at: string
 }

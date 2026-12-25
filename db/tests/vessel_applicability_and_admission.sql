@@ -5,7 +5,7 @@
 begin;
 set search_path = extensions, public;
 
-select plan(53);
+select plan(63);
 
 -- Helper temp KV store for IDs across role switches
 create temp table _tf (k text primary key, v text) on commit drop;
@@ -1252,6 +1252,277 @@ select lives_ok(
     )
   $$,
   '53. GATE-03: Local office manager issues Full-Term CL (final_entry) once HO TOCA Annex 3 and Regional PAC Section C plans are closed'
+);
+
+
+-- =============================================================================
+-- 11. Layer 2 (Custom Blockers) & Layer 3 (Unified Condition Engine Standing Rules)
+-- =============================================================================
+
+-- 54. Unauthorized role (int_surveyor) cannot create a standing overlay rule
+reset role;
+select pg_temp._set_ctx(pg_temp._get('surv_sh_id'), 'int_surveyor');
+set local role int_surveyor;
+select throws_ok(
+  $$
+    select api.class_admission_standing_rule_upsert(
+      p_rule_code => 'PA_PRE_ENTRY_CHECK',
+      p_entry_route => 'pr1a',
+      p_procedure_code => 'PA-MMC',
+      p_clause_reference => 'MMC-156',
+      p_kind => 'flag_notification',
+      p_blocks_stage => 'interim',
+      p_owner_department_type => 'ho_toca',
+      p_responsible_society => 'flag',
+      p_description => 'Panama Flag pre-entry verification for vessels >= 10 years',
+      p_reason => 'Unauthorized attempt'
+    )
+  $$,
+  '42501',
+  null,
+  '54. LAYER3-01: int_surveyor is denied creating a class admission standing overlay rule'
+);
+
+-- 55. int_compliance creates standing rule + unified G1 conditions (flag_code = PA AND ship_age_gte = 10)
+reset role;
+select pg_temp._set_ctx(pg_temp._get('comp_id'), 'int_compliance');
+set local role int_compliance;
+do $$
+declare
+  v_sr_id uuid;
+  v_c1 integer;
+  v_c2 integer;
+begin
+  v_sr_id := api.class_admission_standing_rule_upsert(
+    p_rule_code => 'PA_PRE_ENTRY_CHECK',
+    p_entry_route => 'pr1a',
+    p_procedure_code => 'PA-MMC',
+    p_clause_reference => 'MMC-156',
+    p_kind => 'flag_notification',
+    p_blocks_stage => 'interim',
+    p_owner_department_type => 'ho_toca',
+    p_responsible_society => 'flag',
+    p_description => 'Panama Flag pre-entry verification for vessels >= 10 years',
+    p_reason => 'Adopt Panama Maritime Authority circular MMC-156'
+  );
+  v_c1 := api.class_admission_standing_rule_condition_create(
+    v_sr_id, 'flag_code', 'eq', 'PA', 1, 'Scope to gaining Panama flag'
+  );
+  v_c2 := api.class_admission_standing_rule_condition_create(
+    v_sr_id, 'ship_age_gte', 'eq', '10', 1, 'Scope to vessels >= 10 years'
+  );
+  insert into _tf values ('sr_pa_10', v_sr_id::text);
+end $$;
+
+reset role;
+select pg_temp._set_ctx(pg_temp._get('coord_id'), 'int_coordinator');
+set local role int_coordinator;
+do $$
+declare
+  v_adm_l3 uuid;
+begin
+  v_adm_l3 := api.class_admission_create(
+    pg_temp._get('ship_14_id'),
+    jsonb_build_object('previous_society', 'LR', 'previous_class_status', 'active', 'proposed_flag_code', 'PA', 'status_source', 'losing_society'),
+    'PR1A assessment verifying Layer 3 unified condition engine overlay'
+  );
+  insert into _tf values ('adm_l3', v_adm_l3::text);
+end $$;
+
+select ok(
+  exists (
+    select 1 from api.class_admission_requirements
+     where assessment_id = pg_temp._get('adm_l3')
+       and requirement_code = 'standing_pa_pre_entry_check'
+       and source = 'standing_rule'
+       and standing_rule_id = pg_temp._get('sr_pa_10')
+       and blocks_stage = 'interim'
+  )
+  and not exists (
+    select 1
+      from jsonb_array_elements(
+        api.class_admission_preview(
+          pg_temp._get('ship_14_id'),
+          jsonb_build_object('previous_society', 'LR', 'previous_class_status', 'active', 'proposed_flag_code', 'SG')
+        )->'requirements'
+      ) r
+     where r->>'requirement_code' = 'standing_pa_pre_entry_check'
+  ),
+  '55. LAYER3-02: Unified condition group G1 (flag_code=PA AND ship_age_gte=10) matches PA gaining flag and excludes SG'
+);
+
+-- 56. Adding OR condition group G2 (gt_gte = 30000) matches ship_14 (32,000 GT) under SG; deleting G2 reverts it
+reset role;
+select pg_temp._set_ctx(pg_temp._get('comp_id'), 'int_compliance');
+set local role int_compliance;
+do $$
+declare
+  v_g2_id integer;
+begin
+  v_g2_id := api.class_admission_standing_rule_condition_create(
+    pg_temp._get('sr_pa_10'), 'gt_gte', 'eq', '30000', 2, 'OR apply to large vessels >= 30,000 GT regardless of flag'
+  );
+  insert into _tf values ('sr_g2_cond_id', v_g2_id::text);
+end $$;
+
+select ok(
+  exists (
+    select 1
+      from jsonb_array_elements(
+        api.class_admission_preview(
+          pg_temp._get('ship_14_id'),
+          jsonb_build_object('previous_society', 'LR', 'previous_class_status', 'active', 'proposed_flag_code', 'SG')
+        )->'requirements'
+      ) r
+     where r->>'requirement_code' = 'standing_pa_pre_entry_check'
+  ),
+  '56. LAYER3-03: DNF OR condition group G2 (gt_gte=30000) triggers standing rule even when G1 flag_code=PA is false'
+);
+
+select lives_ok(
+  $$
+    select api.class_admission_standing_rule_condition_delete(
+      (select v::int from _tf where k = 'sr_g2_cond_id'),
+      'Revert large-vessel OR group'
+    )
+  $$,
+  '57. LAYER3-04: int_compliance can delete a standing rule condition with audit reason'
+);
+
+-- 58. Fail-open UNKNOWN safety: missing ship particular attaches blocker with verification warning
+do $$
+declare
+  v_sr_unk uuid;
+begin
+  v_sr_unk := api.class_admission_standing_rule_upsert(
+    p_rule_code => 'HIGH_POWER_ENG_CHECK',
+    p_entry_route => 'any',
+    p_procedure_code => 'HO-ENG',
+    p_clause_reference => 'TECH-2026-04',
+    p_kind => 'document_review',
+    p_blocks_stage => 'interim',
+    p_owner_department_type => 'ho_toca',
+    p_responsible_society => 'gaining',
+    p_description => 'Verify NOx technical file for propulsion > 130 kW',
+    p_reason => 'Adopt propulsion verification rule'
+  );
+  perform api.class_admission_standing_rule_condition_create(
+    v_sr_unk, 'propulsion_power_kw_gt', 'eq', '130', 1, 'Applies when propulsion power > 130 kW'
+  );
+  insert into _tf values ('sr_unk_id', v_sr_unk::text);
+end $$;
+
+select ok(
+  exists (
+    select 1
+      from jsonb_array_elements(
+        api.class_admission_preview(
+          pg_temp._get('ship_null_stat_id'),
+          jsonb_build_object('previous_society', 'LR', 'previous_class_status', 'active')
+        )->'requirements'
+      ) r
+     where r->>'requirement_code' = 'standing_high_power_eng_check'
+       and r->>'description' like '%Verify applicability: ship particular missing (propulsion_power_kw)%'
+  ),
+  '58. LAYER3-05: Missing ship particular (Kleene UNKNOWN) fails open with verification warning on standing blocker'
+);
+
+-- 59. Deactivating the standing rule stops it from being added to subsequent plans
+select api.class_admission_standing_rule_toggle(pg_temp._get('sr_pa_10'), false, 'Circular superseded');
+select ok(
+  not exists (
+    select 1
+      from jsonb_array_elements(
+        api.class_admission_preview(
+          pg_temp._get('ship_14_id'),
+          jsonb_build_object('previous_society', 'LR', 'previous_class_status', 'active', 'proposed_flag_code', 'PA')
+        )->'requirements'
+      ) r
+     where r->>'requirement_code' = 'standing_pa_pre_entry_check'
+  ),
+  '59. LAYER3-06: Deactivating standing rule via class_admission_standing_rule_toggle omits it from subsequent previews'
+);
+
+-- 60. Layer 2: Local surveyor outside HO TOCA / Plan Approval cannot add a custom blocker
+reset role;
+select pg_temp._set_ctx(pg_temp._get('surv_sh_id'), 'int_surveyor');
+set local role int_surveyor;
+select throws_ok(
+  $$
+    select api.class_admission_add_requirement(
+      p_assessment_id => pg_temp._get('adm_l3'),
+      p_procedure_code => 'FLAG',
+      p_clause_reference => 'FLAG-INST-01',
+      p_kind => 'flag_notification',
+      p_blocks_stage => 'interim',
+      p_owner_department_type => 'ho_toca',
+      p_responsible_society => 'flag',
+      p_description => 'Unauthorized custom blocker',
+      p_reason => 'Surveyor attempt'
+    )
+  $$,
+  '42501',
+  null,
+  '60. LAYER2-01: Local surveyor outside HO TOCA / PAC is denied adding a custom blocker'
+);
+
+-- 61. Layer 2: int_compliance adds a custom blocker (source=custom) to adm_l3
+reset role;
+select pg_temp._set_ctx(pg_temp._get('comp_id'), 'int_compliance');
+set local role int_compliance;
+do $$
+declare
+  v_custom_id uuid;
+begin
+  v_custom_id := api.class_admission_add_requirement(
+    p_assessment_id => pg_temp._get('adm_l3'),
+    p_procedure_code => 'FLAG',
+    p_clause_reference => 'PA-EMAIL-2026-12',
+    p_kind => 'flag_notification',
+    p_blocks_stage => 'interim',
+    p_owner_department_type => 'ho_toca',
+    p_responsible_society => 'flag',
+    p_description => 'Verify LRIT conformance test certificate per Flag 3-day notice reply',
+    p_reason => 'Flag Administration instruction received within 3 working days'
+  );
+  insert into _tf values ('custom_req_id', v_custom_id::text);
+end $$;
+
+select ok(
+  exists (
+    select 1 from api.class_admission_requirements
+     where id = pg_temp._get('custom_req_id')
+       and source = 'custom'
+       and status = 'open'
+       and blocks_stage = 'interim'
+  ),
+  '61. LAYER2-02: int_compliance adds case-specific custom blocker with source=custom and status=open'
+);
+
+-- 62. Layer 2: Attempting to remove an IACS baseline blocker is strictly rejected (QSCS protection)
+select throws_ok(
+  $$
+    select api.class_admission_remove_requirement(
+      (select id from survey.class_admission_requirement
+        where assessment_id = pg_temp._get('adm_l3')
+          and requirement_code = 'pr1a_flag_notification'),
+      'Attempt to remove baseline IACS gate'
+    )
+  $$,
+  '42501',
+  null,
+  '62. LAYER2-03: Removing an immutable IACS baseline requirement is rejected with 42501'
+);
+
+-- 63. Layer 2: Removing an open custom blocker succeeds
+select lives_ok(
+  $$
+    select api.class_admission_remove_requirement(
+      pg_temp._get('custom_req_id'),
+      'Flag Administration withdrew LRIT re-check instruction'
+    )
+  $$,
+  '63. LAYER2-04: int_compliance can remove an open custom blocker with audit reason'
 );
 
 select * from finish();

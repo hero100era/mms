@@ -604,13 +604,15 @@ begin
 
   for v_req in select * from jsonb_array_elements(v_plan->'requirements') loop
     insert into survey.class_admission_requirement (
-      assessment_id, requirement_code, procedure_code, procedure_revision, clause_reference,
+      assessment_id, requirement_code, source, standing_rule_id, procedure_code, procedure_revision, clause_reference,
       kind, survey_catalog_id, cert_code, description, mandatory, status,
       blocks_stage, owner_department_type, responsible_society, credit_periodical,
       existing_cert_state, existing_cert_expiry, due_date, evidence_required, created_by
     ) values (
       v_id,
       v_req->>'requirement_code',
+      coalesce(nullif(v_req->>'source', ''), 'baseline'),
+      nullif(v_req->>'standing_rule_id', '')::uuid,
       v_req->>'procedure_code',
       v_req->>'procedure_revision',
       v_req->>'clause_reference',
@@ -1271,6 +1273,8 @@ select
   r.id,
   r.assessment_id,
   r.requirement_code,
+  r.source,
+  r.standing_rule_id,
   r.procedure_code,
   r.procedure_revision,
   r.clause_reference,
@@ -1454,4 +1458,562 @@ $$;
 
 revoke all on function api.certificate_applicability_rule_delete(integer, text) from public;
 grant execute on function api.certificate_applicability_rule_delete(integer, text) to
+  int_compliance, int_manager, int_sysadmin;
+
+-- ============================================================================
+-- Layer 2: Case-Specific Custom Class Admission Blockers (Add / Remove)
+-- ============================================================================
+create function api.class_admission_add_requirement(
+  p_assessment_id uuid,
+  p_procedure_code text,
+  p_clause_reference text,
+  p_kind text,
+  p_blocks_stage text,
+  p_owner_department_type text,
+  p_responsible_society text,
+  p_description text,
+  p_reason text,
+  p_procedure_revision text default 'Case Instruction',
+  p_mandatory boolean default true,
+  p_evidence_required text default null,
+  p_due_date date default null,
+  p_survey_catalog_id integer default null,
+  p_cert_code text default null
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_role text;
+  v_a survey.class_admission_assessment;
+  v_ship fleet.ship;
+  v_proc text := upper(left(btrim(coalesce(p_procedure_code, '')), 20));
+  v_rev text := coalesce(nullif(left(btrim(coalesce(p_procedure_revision, '')), 20), ''), 'Case Instruction');
+  v_clause text := left(btrim(coalesce(p_clause_reference, '')), 60);
+  v_kind text := lower(btrim(coalesce(p_kind, '')));
+  v_blocks text := lower(btrim(coalesce(p_blocks_stage, 'interim')));
+  v_dept text := lower(btrim(coalesce(p_owner_department_type, 'ho_toca')));
+  v_resp text := lower(btrim(coalesce(p_responsible_society, 'gaining')));
+  v_desc text := btrim(coalesce(p_description, ''));
+  v_reason text := nullif(btrim(coalesce(p_reason, '')), '');
+  v_cert text := nullif(upper(btrim(coalesce(p_cert_code, ''))), '');
+  v_req_code text;
+  v_id uuid;
+begin
+  v_role := private.assert_role_in(array['int_surveyor', 'int_coordinator', 'int_manager', 'int_compliance']);
+  if not (
+    v_role in ('int_manager', 'int_compliance')
+    or private.user_in_department('ho_toca')
+    or private.user_in_department('plan_approval_centre')
+  ) then
+    raise exception 'custom_requirement_authority_required: only HO TOCA, Plan Approval, Manager, or Compliance may add custom blockers'
+      using errcode = '42501';
+  end if;
+
+  if v_reason is null then
+    raise exception 'reason_required' using errcode = '22023';
+  end if;
+  if v_proc = '' then
+    raise exception 'procedure_code_required' using errcode = '22023';
+  end if;
+  if v_clause = '' then
+    raise exception 'clause_reference_required' using errcode = '22023';
+  end if;
+  if v_desc = '' then
+    raise exception 'description_required' using errcode = '22023';
+  end if;
+  if v_kind not in ('class_survey', 'statutory_survey', 'plan_appraisal', 'document_review', 'overdue_clearance', 'condition_carryover', 'flag_notification', 'record_review') then
+    raise exception 'invalid_requirement_kind' using errcode = '22023';
+  end if;
+  if v_blocks not in ('interim', 'full_term', 'statutory_certificate', 'none') then
+    raise exception 'invalid_blocks_stage' using errcode = '22023';
+  end if;
+  if v_dept not in ('ho_toca', 'plan_approval_centre', 'local_office') then
+    raise exception 'invalid_owner_department_type' using errcode = '22023';
+  end if;
+  if v_resp not in ('gaining', 'losing', 'flag', 'owner') then
+    raise exception 'invalid_responsible_society' using errcode = '22023';
+  end if;
+
+  select * into v_a from survey.class_admission_assessment where id = p_assessment_id for update;
+  if not found then
+    raise exception 'class_admission_not_found' using errcode = 'P0002';
+  end if;
+  select * into v_ship from fleet.ship where id = v_a.ship_id;
+  if v_role <> 'int_compliance' and not private.user_in_department('ho_toca') and not private.user_in_department('plan_approval_centre') then
+    perform private.assert_ship_in_scope(v_ship.responsible_office_unit_id);
+  end if;
+
+  if v_a.status not in ('draft', 'submitted', 'scope_approved', 'interim_issued') then
+    raise exception 'assessment_closed_for_custom_requirements' using errcode = '22023';
+  end if;
+  if v_a.status = 'interim_issued' and v_blocks = 'interim' then
+    raise exception 'interim_already_issued: custom requirement must block full_term, statutory_certificate, or none'
+      using errcode = '22023';
+  end if;
+
+  v_req_code := 'custom_' || replace(uuidv7()::text, '-', '');
+
+  perform private.set_change_context(v_reason);
+
+  insert into survey.class_admission_requirement (
+    assessment_id, requirement_code, source, procedure_code, procedure_revision, clause_reference,
+    kind, survey_catalog_id, cert_code, description, mandatory, status,
+    blocks_stage, owner_department_type, responsible_society, credit_periodical,
+    due_date, evidence_required, created_by
+  ) values (
+    p_assessment_id, v_req_code, 'custom', v_proc, v_rev, v_clause,
+    v_kind, p_survey_catalog_id, v_cert, v_desc, coalesce(p_mandatory, true), 'open',
+    v_blocks, v_dept, v_resp, false,
+    p_due_date, nullif(btrim(coalesce(p_evidence_required, '')), ''), private.uid()
+  ) returning id into v_id;
+
+  perform private.emit_event(
+    'survey.class_admission.requirement_added', 'success', 'ship', v_a.ship_id,
+    v_ship.responsible_office_unit_id, v_reason,
+    jsonb_build_object(
+      'assessment_id', p_assessment_id,
+      'requirement_id', v_id,
+      'procedure_code', v_proc,
+      'clause_reference', v_clause,
+      'blocks_stage', v_blocks,
+      'owner_department_type', v_dept
+    )
+  );
+
+  return v_id;
+end;
+$$;
+
+revoke all on function api.class_admission_add_requirement(uuid, text, text, text, text, text, text, text, text, text, boolean, text, date, integer, text) from public;
+grant execute on function api.class_admission_add_requirement(uuid, text, text, text, text, text, text, text, text, text, boolean, text, date, integer, text) to
+  int_surveyor, int_coordinator, int_manager, int_compliance;
+
+create function api.class_admission_remove_requirement(
+  p_requirement_id uuid,
+  p_reason text
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_req survey.class_admission_requirement;
+  v_a survey.class_admission_assessment;
+  v_ship fleet.ship;
+  v_reason text := nullif(btrim(coalesce(p_reason, '')), '');
+begin
+  perform private.assert_role_in(array['int_manager', 'int_compliance']);
+  if v_reason is null then
+    raise exception 'reason_required' using errcode = '22023';
+  end if;
+
+  select * into v_req from survey.class_admission_requirement where id = p_requirement_id for update;
+  if not found then
+    raise exception 'requirement_not_found' using errcode = 'P0002';
+  end if;
+  if v_req.source <> 'custom' then
+    raise exception 'cannot_remove_baseline_requirement: only custom requirements may be removed; baseline or standing-rule requirements must be satisfied or formally waived'
+      using errcode = '42501';
+  end if;
+  if v_req.status <> 'open' then
+    raise exception 'cannot_remove_resolved_requirement' using errcode = '22023';
+  end if;
+
+  select * into v_a from survey.class_admission_assessment where id = v_req.assessment_id;
+  select * into v_ship from fleet.ship where id = v_a.ship_id;
+  perform private.assert_ship_in_scope(v_ship.responsible_office_unit_id);
+
+  perform private.set_change_context(v_reason);
+  delete from survey.class_admission_requirement where id = p_requirement_id;
+
+  perform private.emit_event(
+    'survey.class_admission.requirement_removed', 'success', 'ship', v_a.ship_id,
+    v_ship.responsible_office_unit_id, v_reason,
+    jsonb_build_object(
+      'assessment_id', v_a.id,
+      'requirement_id', p_requirement_id,
+      'requirement_code', v_req.requirement_code
+    )
+  );
+end;
+$$;
+
+revoke all on function api.class_admission_remove_requirement(uuid, text) from public;
+grant execute on function api.class_admission_remove_requirement(uuid, text) to
+  int_manager, int_compliance;
+
+
+-- ============================================================================
+-- Layer 3: Admin Class Admission Standing Overlay Rules View & CRUD RPCs
+-- Uses the unified 31-type ship applicability condition engine (condition_group DNF).
+-- ============================================================================
+create view api.class_admission_standing_rules
+with (security_invoker = true)
+as
+select
+  r.id,
+  r.rule_code,
+  r.entry_route,
+  r.statutory_route,
+  r.procedure_code,
+  r.procedure_revision,
+  r.clause_reference,
+  r.kind,
+  r.blocks_stage,
+  r.owner_department_type,
+  r.responsible_society,
+  r.mandatory,
+  r.survey_catalog_id,
+  r.cert_code,
+  r.description,
+  r.evidence_required,
+  r.effective_from,
+  r.effective_to,
+  r.is_active,
+  r.created_at,
+  r.updated_at,
+  r.row_version
+from core.class_admission_standing_rule r;
+
+grant select on api.class_admission_standing_rules to
+  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager, int_compliance, int_sysadmin;
+
+create view api.class_admission_standing_rule_conditions
+with (security_invoker = true)
+as
+select
+  c.id,
+  c.standing_rule_id,
+  r.rule_code,
+  c.condition_type,
+  c.condition_operator,
+  c.condition_value,
+  c.condition_group,
+  c.created_at
+from core.class_admission_standing_rule_condition c
+join core.class_admission_standing_rule r on r.id = c.standing_rule_id;
+
+grant select on api.class_admission_standing_rule_conditions to
+  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager, int_compliance, int_sysadmin;
+
+create function api.class_admission_standing_rule_upsert(
+  p_rule_code text,
+  p_procedure_code text,
+  p_clause_reference text,
+  p_kind text,
+  p_blocks_stage text,
+  p_owner_department_type text,
+  p_responsible_society text,
+  p_description text,
+  p_reason text,
+  p_id uuid default null,
+  p_entry_route text default 'any',
+  p_statutory_route text default 'any',
+  p_procedure_revision text default 'Society Policy',
+  p_mandatory boolean default true,
+  p_survey_catalog_id integer default null,
+  p_cert_code text default null,
+  p_evidence_required text default null,
+  p_effective_from date default current_date,
+  p_effective_to date default null,
+  p_is_active boolean default true
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_code text := upper(regexp_replace(btrim(coalesce(p_rule_code, '')), '[^A-Za-z0-9_-]+', '_', 'g'));
+  v_entry text := lower(btrim(coalesce(p_entry_route, 'any')));
+  v_stat text := lower(btrim(coalesce(p_statutory_route, 'any')));
+  v_proc text := upper(left(btrim(coalesce(p_procedure_code, '')), 20));
+  v_rev text := coalesce(nullif(left(btrim(coalesce(p_procedure_revision, '')), 20), ''), 'Society Policy');
+  v_clause text := left(btrim(coalesce(p_clause_reference, '')), 60);
+  v_kind text := lower(btrim(coalesce(p_kind, '')));
+  v_blocks text := lower(btrim(coalesce(p_blocks_stage, 'interim')));
+  v_dept text := lower(btrim(coalesce(p_owner_department_type, 'ho_toca')));
+  v_resp text := lower(btrim(coalesce(p_responsible_society, 'gaining')));
+  v_desc text := btrim(coalesce(p_description, ''));
+  v_cert text := nullif(upper(btrim(coalesce(p_cert_code, ''))), '');
+  v_reason text := nullif(btrim(coalesce(p_reason, '')), '');
+  v_eff_from date := coalesce(p_effective_from, current_date);
+  v_id uuid;
+begin
+  perform private.assert_role_in(array['int_compliance', 'int_manager', 'int_sysadmin']);
+
+  if v_reason is null then
+    raise exception 'reason_required' using errcode = '22023';
+  end if;
+  if v_code = '' or length(v_code) > 60 then
+    raise exception 'invalid_rule_code' using errcode = '22023';
+  end if;
+  if v_entry not in ('any', 'pr1a', 'pr1a_delivery', 'pr1d', 'readmission', 'flag_change_only', 'ho_review') then
+    raise exception 'invalid_entry_route' using errcode = '22023';
+  end if;
+  if v_stat not in ('any', 'pr12', 'pr28', 'none') then
+    raise exception 'invalid_statutory_route' using errcode = '22023';
+  end if;
+  if v_proc = '' or v_clause = '' or v_desc = '' then
+    raise exception 'rule_fields_required' using errcode = '22023';
+  end if;
+  if v_kind not in ('class_survey', 'statutory_survey', 'plan_appraisal', 'document_review', 'overdue_clearance', 'condition_carryover', 'flag_notification', 'record_review') then
+    raise exception 'invalid_requirement_kind' using errcode = '22023';
+  end if;
+  if v_blocks not in ('interim', 'full_term', 'statutory_certificate', 'none') then
+    raise exception 'invalid_blocks_stage' using errcode = '22023';
+  end if;
+  if v_dept not in ('ho_toca', 'plan_approval_centre', 'local_office') then
+    raise exception 'invalid_owner_department_type' using errcode = '22023';
+  end if;
+  if v_resp not in ('gaining', 'losing', 'flag', 'owner') then
+    raise exception 'invalid_responsible_society' using errcode = '22023';
+  end if;
+  if p_effective_to is not null and v_eff_from > p_effective_to then
+    raise exception 'invalid_effective_date_range' using errcode = '22023';
+  end if;
+
+  perform private.set_change_context(v_reason);
+
+  if p_id is not null then
+    update core.class_admission_standing_rule
+       set rule_code = v_code,
+           entry_route = v_entry,
+           statutory_route = v_stat,
+           procedure_code = v_proc,
+           procedure_revision = v_rev,
+           clause_reference = v_clause,
+           kind = v_kind,
+           blocks_stage = v_blocks,
+           owner_department_type = v_dept,
+           responsible_society = v_resp,
+           mandatory = coalesce(p_mandatory, true),
+           survey_catalog_id = p_survey_catalog_id,
+           cert_code = v_cert,
+           description = v_desc,
+           evidence_required = nullif(btrim(coalesce(p_evidence_required, '')), ''),
+           effective_from = v_eff_from,
+           effective_to = p_effective_to,
+           is_active = coalesce(p_is_active, true),
+           updated_at = current_timestamp,
+           updated_by = private.uid(),
+           row_version = row_version + 1
+     where id = p_id
+     returning id into v_id;
+    if not found then
+      raise exception 'standing_rule_not_found' using errcode = 'P0002';
+    end if;
+  else
+    insert into core.class_admission_standing_rule (
+      rule_code, entry_route, statutory_route, procedure_code, procedure_revision, clause_reference,
+      kind, blocks_stage, owner_department_type, responsible_society, mandatory,
+      survey_catalog_id, cert_code, description, evidence_required,
+      effective_from, effective_to, is_active, created_by, updated_by
+    ) values (
+      v_code, v_entry, v_stat, v_proc, v_rev, v_clause,
+      v_kind, v_blocks, v_dept, v_resp, coalesce(p_mandatory, true),
+      p_survey_catalog_id, v_cert, v_desc, nullif(btrim(coalesce(p_evidence_required, '')), ''),
+      v_eff_from, p_effective_to, coalesce(p_is_active, true), private.uid(), private.uid()
+    )
+    on conflict (rule_code) do update
+      set entry_route = excluded.entry_route,
+          statutory_route = excluded.statutory_route,
+          procedure_code = excluded.procedure_code,
+          procedure_revision = excluded.procedure_revision,
+          clause_reference = excluded.clause_reference,
+          kind = excluded.kind,
+          blocks_stage = excluded.blocks_stage,
+          owner_department_type = excluded.owner_department_type,
+          responsible_society = excluded.responsible_society,
+          mandatory = excluded.mandatory,
+          survey_catalog_id = excluded.survey_catalog_id,
+          cert_code = excluded.cert_code,
+          description = excluded.description,
+          evidence_required = excluded.evidence_required,
+          effective_from = excluded.effective_from,
+          effective_to = excluded.effective_to,
+          is_active = excluded.is_active,
+          updated_at = current_timestamp,
+          updated_by = private.uid(),
+          row_version = core.class_admission_standing_rule.row_version + 1
+    returning id into v_id;
+  end if;
+
+  perform private.emit_event(
+    'core.class_admission_standing_rule.upserted', 'success', 'class_admission_standing_rule', v_id,
+    null, v_reason,
+    jsonb_build_object(
+      'rule_code', v_code,
+      'entry_route', v_entry,
+      'statutory_route', v_stat,
+      'blocks_stage', v_blocks,
+      'is_active', coalesce(p_is_active, true)
+    )
+  );
+
+  return v_id;
+end;
+$$;
+
+revoke all on function api.class_admission_standing_rule_upsert(text, text, text, text, text, text, text, text, text, uuid, text, text, text, boolean, integer, text, text, date, date, boolean) from public;
+grant execute on function api.class_admission_standing_rule_upsert(text, text, text, text, text, text, text, text, text, uuid, text, text, text, boolean, integer, text, text, date, date, boolean) to
+  int_compliance, int_manager, int_sysadmin;
+
+create function api.class_admission_standing_rule_toggle(
+  p_id uuid,
+  p_is_active boolean,
+  p_reason text
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_row core.class_admission_standing_rule;
+  v_reason text := nullif(btrim(coalesce(p_reason, '')), '');
+begin
+  perform private.assert_role_in(array['int_compliance', 'int_manager', 'int_sysadmin']);
+  if v_reason is null then
+    raise exception 'reason_required' using errcode = '22023';
+  end if;
+
+  select * into v_row from core.class_admission_standing_rule where id = p_id for update;
+  if not found then
+    raise exception 'standing_rule_not_found' using errcode = 'P0002';
+  end if;
+
+  perform private.set_change_context(v_reason);
+  update core.class_admission_standing_rule
+     set is_active = coalesce(p_is_active, false),
+         updated_at = current_timestamp,
+         updated_by = private.uid(),
+         row_version = row_version + 1
+   where id = p_id;
+
+  perform private.emit_event(
+    'core.class_admission_standing_rule.toggled', 'success', 'class_admission_standing_rule', p_id,
+    null, v_reason,
+    jsonb_build_object('rule_code', v_row.rule_code, 'is_active', coalesce(p_is_active, false))
+  );
+end;
+$$;
+
+revoke all on function api.class_admission_standing_rule_toggle(uuid, boolean, text) from public;
+grant execute on function api.class_admission_standing_rule_toggle(uuid, boolean, text) to
+  int_compliance, int_manager, int_sysadmin;
+
+create function api.class_admission_standing_rule_condition_create(
+  p_standing_rule_id uuid,
+  p_condition_type text,
+  p_condition_operator text default 'eq',
+  p_condition_value text default null,
+  p_condition_group integer default 1,
+  p_reason text default null
+)
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_rule core.class_admission_standing_rule;
+  v_type text := lower(btrim(coalesce(p_condition_type, '')));
+  v_op text := lower(btrim(coalesce(p_condition_operator, 'eq')));
+  v_val text := btrim(coalesce(p_condition_value, ''));
+  v_reason text := nullif(btrim(coalesce(p_reason, '')), '');
+  v_id integer;
+begin
+  perform private.assert_role_in(array['int_compliance', 'int_manager', 'int_sysadmin']);
+
+  if v_reason is null then
+    raise exception 'reason_required' using errcode = '22023';
+  end if;
+  select * into v_rule from core.class_admission_standing_rule where id = p_standing_rule_id for update;
+  if not found then
+    raise exception 'standing_rule_not_found' using errcode = 'P0002';
+  end if;
+  if p_condition_group is null or p_condition_group < 1 then
+    raise exception 'invalid_condition_group' using errcode = '22023';
+  end if;
+  perform private.validate_condition_definition(v_type, v_op, v_val);
+
+  perform private.set_change_context(v_reason);
+
+  insert into core.class_admission_standing_rule_condition (
+    standing_rule_id, condition_type, condition_operator, condition_value, condition_group, created_by
+  ) values (
+    p_standing_rule_id, v_type, v_op, v_val, p_condition_group, private.uid()
+  ) returning id into v_id;
+
+  perform private.emit_event(
+    'core.class_admission_standing_rule.condition_added', 'success', 'class_admission_standing_rule', p_standing_rule_id,
+    null, v_reason,
+    jsonb_build_object(
+      'condition_id', v_id,
+      'rule_code', v_rule.rule_code,
+      'condition_type', v_type,
+      'condition_operator', v_op,
+      'condition_value', v_val,
+      'condition_group', p_condition_group
+    )
+  );
+
+  return v_id;
+end;
+$$;
+
+revoke all on function api.class_admission_standing_rule_condition_create(uuid, text, text, text, integer, text) from public;
+grant execute on function api.class_admission_standing_rule_condition_create(uuid, text, text, text, integer, text) to
+  int_compliance, int_manager, int_sysadmin;
+
+create function api.class_admission_standing_rule_condition_delete(
+  p_id integer,
+  p_reason text
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_cond core.class_admission_standing_rule_condition;
+  v_reason text := nullif(btrim(coalesce(p_reason, '')), '');
+begin
+  perform private.assert_role_in(array['int_compliance', 'int_manager', 'int_sysadmin']);
+  if v_reason is null then
+    raise exception 'reason_required' using errcode = '22023';
+  end if;
+
+  select * into v_cond
+    from core.class_admission_standing_rule_condition
+   where id = p_id
+   for update;
+  if not found then
+    raise exception 'standing_rule_condition_not_found' using errcode = 'P0002';
+  end if;
+
+  perform private.set_change_context(v_reason);
+  delete from core.class_admission_standing_rule_condition where id = p_id;
+
+  perform private.emit_event(
+    'core.class_admission_standing_rule.condition_removed', 'success', 'class_admission_standing_rule', v_cond.standing_rule_id,
+    null, v_reason,
+    jsonb_build_object(
+      'condition_id', p_id,
+      'condition_type', v_cond.condition_type,
+      'condition_operator', v_cond.condition_operator,
+      'condition_value', v_cond.condition_value,
+      'condition_group', v_cond.condition_group
+    )
+  );
+end;
+$$;
+
+revoke all on function api.class_admission_standing_rule_condition_delete(integer, text) from public;
+grant execute on function api.class_admission_standing_rule_condition_delete(integer, text) to
   int_compliance, int_manager, int_sysadmin;

@@ -76,6 +76,8 @@ export const SHIP_NOTICE_MESSAGES: Record<string, string> = {
   admission_submitted: 'Class admission scope submitted for 4-eyes review.',
   admission_approved: 'Class admission scope approved by 4-eyes review',
   admission_req_updated: 'Class admission requirement status updated.',
+  admission_req_added: 'Custom class admission blocker added.',
+  admission_req_removed: 'Custom class admission blocker removed.',
   admission_pushed: 'Approved class admission scope pushed to survey request.',
   admission_decided: 'Class admission decision recorded.',
 }

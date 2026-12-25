@@ -12,6 +12,7 @@ export const SHIP_CONDITION_OPERATORS = ['eq', 'neq', 'in', 'not_in'] as const
  * - Certificate Applicability Rules (/admin/applicability-rules)
  * - Checklist Section & Item Conditions (/admin/checklist-templates)
  * - Retroactive Requirement Conditions (/admin/retroactive-requirements)
+ * - Class Admission Standing Rules (/admin/admission-rules)
  *
  * Mirrors private.validate_condition_definition & private.evaluate_ship_condition.
  */

@@ -7,6 +7,7 @@ export type AdminModuleKey =
   | 'breakdown-templates'
   | 'class-notations'
   | 'flag-delegations'
+  | 'admission-rules'
   | 'applicability-rules'
   | 'retroactive-requirements'
   | 'qualifications'
@@ -69,6 +70,14 @@ export const ADMIN_NAV_GROUPS: readonly AdminNavGroup[] = [
         shortLabel: 'Breakdown templates',
         description: 'Manage hierarchical vessel breakdown templates, spaces, and equipment items.',
         roles: ['int_manager', 'int_compliance', 'int_sysadmin'],
+      },
+      {
+        key: 'admission-rules',
+        href: routes.admin.admissionRules.index.href(),
+        label: 'Class admission standing rules',
+        shortLabel: 'Admission rules',
+        description: 'Manage additive Society & Flag Administration standing blockers layered on top of IACS PR1A/PR1C/PR1D/PR12/PR28.',
+        roles: ['int_compliance', 'int_manager', 'int_sysadmin'],
       },
       {
         key: 'applicability-rules',

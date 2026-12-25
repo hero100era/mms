@@ -1315,6 +1315,8 @@ create table survey.class_admission_requirement (
   id uuid not null default uuidv7(),
   assessment_id uuid not null,
   requirement_code text not null,
+  source text not null default 'baseline',
+  standing_rule_id uuid references core.class_admission_standing_rule (id) on delete set null,
   procedure_code varchar(20) not null,
   procedure_revision varchar(20) not null,
   clause_reference varchar(60) not null,
@@ -1361,6 +1363,9 @@ create table survey.class_admission_requirement (
   ),
   constraint class_adm_req_resp_ck check (
     responsible_society in ('gaining', 'losing', 'flag', 'owner')
+  ),
+  constraint class_adm_req_source_ck check (
+    source in ('baseline', 'standing_rule', 'custom')
   )
 );
 create index class_adm_req_assess_ix on survey.class_admission_requirement (assessment_id, blocks_stage, status);
