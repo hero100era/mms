@@ -589,7 +589,8 @@ begin
      or (old.pdf_sha256 is not null and new.pdf_sha256 is distinct from old.pdf_sha256)
      or (old.signed_at is not null and new.signed_at is distinct from old.signed_at)
      or (old.signer_subject is not null and new.signer_subject is distinct from old.signer_subject)
-     or (old.signature_level is not null and new.signature_level is distinct from old.signature_level) then
+     or (old.signature_level is not null and new.signature_level is distinct from old.signature_level)
+     or (old.issued_pdf_storage_key is not null and new.issued_pdf_storage_key is distinct from old.issued_pdf_storage_key) then
     raise exception 'certificate_issuance_immutable: issued e-Certificate snapshot and signature metadata are write-once'
       using errcode = '22023';
   end if;

@@ -1,3 +1,4 @@
+import { getRequestDegradedBanner, runWithDegradedBanner } from '../lib/load.ts'
 import { createContextKey, type RequestContext } from 'remix/router'
 import type { Session } from 'remix/session'
 import type { PgrstClient } from '@mms/pgrst-client'
@@ -140,7 +141,7 @@ export function render(
   if (typeof r !== 'function') {
     throw new Error('Render function is not installed in request context')
   }
-  return r(element, init)
+  return runWithDegradedBanner(getRequestDegradedBanner(context), () => r(element, init))
 }
 
 export function getRequestId(context: AnyRequestContext): string | undefined {

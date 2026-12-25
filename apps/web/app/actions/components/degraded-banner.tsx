@@ -14,8 +14,9 @@ const degradedBannerStyle = css({
   fontSize: '0.875rem',
 })
 
-export function DegradedBanner(_handle: Handle<DegradedBannerProps>) {
-  return ({ message }: DegradedBannerProps) => {
+export function DegradedBanner(handle: Handle<DegradedBannerProps>) {
+  return () => {
+    let { message } = handle.props
     if (!message) return null
     return (
       <div role="status" mix={[degradedBannerStyle]}>

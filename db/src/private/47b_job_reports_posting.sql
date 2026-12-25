@@ -852,7 +852,7 @@ begin
           cert_document_id, draft_document_id,
           document_outcome_code, delegation_evaluation_id, flag_code_at_issuance,
           utn, place_of_issue, form_data, data_snapshot,
-          pdf_sha256, signed_at, signer_subject, signature_level,
+          pdf_sha256, signed_at, signer_subject, signature_level, issued_pdf_storage_key,
           is_active, created_by, updated_by
         ) values (
           v_cl.certificate_no, v_cl.version, v_job.ship_id, v_job.org_id, v_cl.certificate_template_code,
@@ -865,7 +865,7 @@ begin
           v_eval_id,
           case when v_is_statutory then v_flag_eval->>'flag_code' else null end,
           v_cl.utn, v_cl.place_of_issue, coalesce(v_cl.form_data, '{}'::jsonb), v_cl.data_snapshot,
-          v_cl.pdf_sha256, v_cl.signed_at, v_cl.signer_subject, v_cl.signature_level,
+          v_cl.pdf_sha256, v_cl.signed_at, v_cl.signer_subject, v_cl.signature_level, v_cl.issued_pdf_storage_key,
           true, private.uid(), private.uid()
         ) returning id into v_new_cert_id;
 

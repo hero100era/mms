@@ -1,3 +1,4 @@
+import { CertificateIssueForm } from '../../components/certificate-issue-form.tsx'
 import type { Handle } from 'remix/component'
 import { css } from 'remix/component'
 
@@ -455,6 +456,12 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
                       >
                         PDF
                       </a>
+                      {!c.pdf_sha256 && c.status === 'V' && ['int_surveyor', 'int_auditor', 'int_coordinator', 'int_manager', 'int_compliance'].includes(role) ? (
+                        <CertificateIssueForm
+                          action={routes.ships.certificateIssue.href({ id: ship.id, certificateId: c.id })}
+                          csrf={csrf}
+                        />
+                      ) : null}
                       {c.utn ? (
                         <span mix={subMetaStyle}>
                           <a

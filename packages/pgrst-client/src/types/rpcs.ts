@@ -3002,6 +3002,7 @@ export interface ApiRpcs {
     args: {
       p_certificate_id?: string | null
       p_certificate_line_id?: string | null
+      p_ship_id?: string | null
     }
     result: { utn: string; alreadyIssued: boolean }
   }
@@ -3018,11 +3019,13 @@ export interface ApiRpcs {
       p_signer_subject?: string | null
       p_signature_level?: string | null
       p_place_of_issue?: string | null
+      p_issued_pdf_storage_key?: string | null
     }
     result: {
       utn: string | null
       pdfSha256: string | null
       signatureLevel: string | null
+      issuedPdfStorageKey?: string | null
     }
   }
   certificate_verify_public: {

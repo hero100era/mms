@@ -801,6 +801,7 @@ begin
          evidence_document_id = coalesce(p_evidence_document_id, evidence_document_id),
          resolution_remarks = left(btrim(p_reason), 500),
          resolved_by = case when p_status in ('satisfied', 'waived') then private.uid() else resolved_by end,
+         waived_by = case when p_status = 'waived' then private.uid() else waived_by end,
          resolved_at = case when p_status in ('satisfied', 'waived') then now() else resolved_at end,
          updated_by = private.uid()
    where id = p_requirement_id;
@@ -1006,7 +1007,7 @@ begin
        where assessment_id = p_assessment_id
          and mandatory is true
          and status = 'waived'
-         and resolved_by = private.uid()
+         and (resolved_by = private.uid() or waived_by = private.uid())
     ) then
       raise exception 'waiver_decider_sod_violation: final_entry decider cannot have waived a mandatory requirement on this assessment'
         using errcode = '42501';

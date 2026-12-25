@@ -575,6 +575,7 @@ create table core.certificate_template (
   status text not null default 'draft',
   rml_content text,
   rml_sha256 text,
+  content_author_ids uuid[] not null default '{}',
   field_schema jsonb not null default '[]'::jsonb,
   parent_template_code varchar(32) references core.certificate_template (code) on delete set null,
   description text,

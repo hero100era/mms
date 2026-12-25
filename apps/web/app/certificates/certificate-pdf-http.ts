@@ -1,5 +1,9 @@
+import { createHash } from 'node:crypto'
 import { PgrstError, type PgrstClient } from '@mms/pgrst-client'
 
+import { actionStatusFor, safeActionError } from '../actions/errors.ts'
+import { logError } from '../logger.ts'
+import { getStorage } from '../storage/config.ts'
 import { renderAndSignCertificatePdf } from './certificate-pdf-service.ts'
 import type { CertificateRenderContext } from './rml-template-binder.ts'
 
@@ -72,10 +76,11 @@ function buildRenderContext(
 }
 
 /**
- * CE-1/CE-2/CE-3: Strictly READ-ONLY GET handler for viewing a certificate PDF.
+ * CE-1/CE-2/CE-3/EC-1/EC-4: Strictly READ-ONLY GET handler for viewing a certificate PDF.
  * Never allocates a UTN, never PAdES-signs, and never writes to the database.
- * - Unissued certificates render as watermarked DRAFT previews.
- * - Issued certificates render as unsigned reference copies pointing to UTN verification.
+ * - For issued certificates with a persisted signed original (EC-1), streams the exact stored PDF
+ *   after verifying its SHA-256 matches the recorded official digest.
+ * - Otherwise renders an unsigned watermarked DRAFT preview or REFERENCE COPY with distinct headers (EC-4).
  */
 export async function buildCertificatePdfResponse(
   client: PgrstClient,
@@ -87,18 +92,9 @@ export async function buildCertificatePdfResponse(
     p_certificate_line_id: target.certificateLineId ?? null,
   })) as unknown as RenderContextRpcResult
 
-  let tpl = raw?.template
-  if (!tpl || !tpl.rmlContent) {
-    let certCode = String((raw?.cert as Record<string, unknown> | undefined)?.certCode ?? 'unknown')
-    return new Response(
-      `No published RML certificate template found for certificate type "${certCode}". Upload and publish a template in Admin -> Certificate Templates.`,
-      { status: 422, headers: { 'Content-Type': 'text/plain; charset=utf-8' } },
-    )
-  }
-
-  let certObj = (raw.cert ?? {}) as Record<string, unknown>
+  let certObj = (raw?.cert ?? {}) as Record<string, unknown>
   let existingSnapshot =
-    raw.existingSnapshot && typeof raw.existingSnapshot === 'object'
+    raw?.existingSnapshot && typeof raw.existingSnapshot === 'object'
       ? (raw.existingSnapshot as unknown as CertificateRenderContext)
       : null
   let isIssued = Boolean(existingSnapshot && certObj.pdfSha256)
@@ -108,6 +104,58 @@ export async function buildCertificatePdfResponse(
     (typeof certObj.utn === 'string' && certObj.utn.trim() ? certObj.utn.trim() : null) ??
     (existingSnapshot?.cert?.utn ? String(existingSnapshot.cert.utn) : null) ??
     'DRAFT-UNISSUED'
+
+  let certNo = String(certObj.certificateNo ?? target.certificateId?.slice(0, 8) ?? 'cert')
+  let certCode = String(certObj.certCode ?? 'CERT')
+
+  // EC-1: Stream the stored signed original if available and valid (not withdrawn/superseded)
+  let storageKey =
+    typeof certObj.issuedPdfStorageKey === 'string' && certObj.issuedPdfStorageKey.trim()
+      ? certObj.issuedPdfStorageKey.trim()
+      : null
+  let officialSha256 =
+    typeof certObj.pdfSha256 === 'string' && certObj.pdfSha256.trim() ? certObj.pdfSha256.trim() : null
+
+  if (isIssued && storageKey && officialSha256 && !certObj.isWithdrawn && !certObj.isSuperseded) {
+    try {
+      let storedFile = await getStorage().get(storageKey)
+      if (storedFile) {
+        let bytes = new Uint8Array(await storedFile.arrayBuffer())
+        let actualSha = createHash('sha256').update(bytes).digest('hex')
+        if (actualSha === officialSha256) {
+          let originalFilename = `${certCode}-${certNo}.pdf`.replace(/[^A-Za-z0-9._-]/g, '_')
+          return new Response(bytes, {
+            status: 200,
+            headers: {
+              'Content-Type': 'application/pdf',
+              'Content-Disposition': `inline; filename="${originalFilename}"`,
+              'X-Certificate-UTN': utn,
+              'X-Certificate-SHA256': officialSha256,
+              'X-Certificate-Original': 'true',
+              'X-Certificate-Signature-Level': String(certObj.signatureLevel ?? 'PAdES-B-B'),
+              'Cache-Control': 'no-store',
+            },
+          })
+        }
+        logError('certificate_stored_pdf_digest_mismatch', new Error('Stored PDF digest mismatch'), {
+          utn,
+          storageKey,
+          expectedSha256: officialSha256,
+          actualSha256: actualSha,
+        })
+      }
+    } catch (storageErr) {
+      logError('certificate_stored_pdf_read_failed', storageErr, { utn, storageKey })
+    }
+  }
+
+  let tpl = raw?.template
+  if (!tpl || !tpl.rmlContent) {
+    return new Response(
+      `No published RML certificate template found for certificate type "${certCode}". Upload and publish a template in Admin -> Certificate Templates.`,
+      { status: 422, headers: { 'Content-Type': 'text/plain; charset=utf-8' } },
+    )
+  }
 
   let renderCtx = buildRenderContext(raw, origin, utn, isDraft)
   let watermark = isDraft
@@ -123,42 +171,48 @@ export async function buildCertificatePdfResponse(
     watermark,
   })
 
-  let certNo = String(certObj.certificateNo ?? target.certificateId?.slice(0, 8) ?? 'cert')
-  let certCode = String(certObj.certCode ?? 'CERT')
   let filename = `${certCode}-${certNo}${isDraft ? '-DRAFT' : '-COPY'}.pdf`.replace(/[^A-Za-z0-9._-]/g, '_')
+  let headers: Record<string, string> = {
+    'Content-Type': 'application/pdf',
+    'Content-Disposition': `inline; filename="${filename}"`,
+    'X-Certificate-UTN': utn,
+    'X-Certificate-Copy-SHA256': rendered.pdfSha256,
+    'X-Certificate-Signature-Level': 'unsigned',
+    'Cache-Control': 'no-store',
+  }
+  // EC-4: Keep official digest distinct from unsigned reference copy digest
+  if (officialSha256) {
+    headers['X-Certificate-Official-SHA256'] = officialSha256
+  }
 
   return new Response(new Uint8Array(rendered.pdf), {
     status: 200,
-    headers: {
-      'Content-Type': 'application/pdf',
-      'Content-Disposition': `inline; filename="${filename}"`,
-      'X-Certificate-UTN': utn,
-      'X-Certificate-SHA256': String(certObj.pdfSha256 ?? rendered.pdfSha256),
-      'X-Certificate-Signature-Level': String(certObj.signatureLevel ?? 'unsigned'),
-      'Cache-Control': 'no-store',
-    },
+    headers,
   })
 }
 
 /**
- * CE-1/CE-2/CE-3/CE-5: Explicit CSRF-protected POST issuance command.
- * Allocates a 64-bit UTN in the DB under row lock (enforcing role, scope, and valid-state gates),
- * PAdES-signs once, persists the write-once snapshot & digest, and returns the official PDF.
+ * CE-1/CE-2/CE-3/CE-5/EC-1/EC-5/EC-6/EC-8: Explicit CSRF-protected POST issuance command.
+ * Allocates a 64-bit UTN in the DB under row lock (enforcing cert.issue capability, scope,
+ * ship consistency, and valid-state gates), PAdES-signs once, persists the signed PDF bytes
+ * to object storage, records the write-once snapshot/digest/storage key, and returns the official PDF.
  */
 export async function issueCertificatePdfResponse(
   client: PgrstClient,
   origin: string,
-  target: { certificateId?: string; certificateLineId?: string },
+  target: { certificateId?: string; certificateLineId?: string; shipId?: string },
 ): Promise<Response> {
   let allocation: { utn: string; alreadyIssued: boolean }
   try {
     allocation = await client.rpc('certificate_allocate_utn', {
       p_certificate_id: target.certificateId ?? null,
       p_certificate_line_id: target.certificateLineId ?? null,
+      p_ship_id: target.shipId ?? null,
     })
   } catch (err: unknown) {
-    let status = err instanceof PgrstError && err.status >= 400 && err.status < 500 ? err.status : 400
-    let message = err instanceof Error ? err.message : 'Unable to allocate certificate UTN'
+    // EC-5: Never return raw DB error strings to the client; classify via actionStatusFor / safeActionError
+    let status = actionStatusFor(err)
+    let message = safeActionError(err, 'Unable to allocate certificate UTN for issuance.')
     return new Response(message, {
       status,
       headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
@@ -167,7 +221,7 @@ export async function issueCertificatePdfResponse(
 
   if (allocation.alreadyIssued) {
     return new Response(
-      'Certificate has already been issued. Official issuance is write-once; use the PDF view endpoint for a reference copy.',
+      'Certificate has already been issued. Official issuance is write-once; use the PDF view endpoint to retrieve the issued certificate.',
       { status: 409, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } },
     )
   }
@@ -194,6 +248,28 @@ export async function issueCertificatePdfResponse(
     skipSign: false,
   })
 
+  // EC-1: Persist the signed original PDF bytes to storage before recording the write-once DB snapshot
+  let storageKey = `ecerts/${utn}/${rendered.pdfSha256}.pdf`
+  try {
+    let pdfBytes = new Uint8Array(rendered.pdf)
+    let file = new File([pdfBytes], `${utn}.pdf`, { type: 'application/pdf' })
+    await getStorage().set(storageKey, file)
+  } catch (storageErr: unknown) {
+    logError('certificate_signed_pdf_store_failed', storageErr, {
+      certificateId: target.certificateId ?? null,
+      certificateLineId: target.certificateLineId ?? null,
+      utn,
+      storageKey,
+    })
+    return new Response(
+      'Failed to persist the signed official PDF to document storage. The certificate has not been issued.',
+      {
+        status: 500,
+        headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
+      },
+    )
+  }
+
   try {
     await client.rpc('certificate_record_issued_pdf', {
       p_certificate_id: target.certificateId ?? null,
@@ -207,25 +283,33 @@ export async function issueCertificatePdfResponse(
       p_signer_subject: rendered.signerSubject,
       p_signature_level: rendered.signatureLevel,
       p_place_of_issue: renderCtx.cert.placeOfIssue ?? null,
+      p_issued_pdf_storage_key: storageKey,
     })
   } catch (err: unknown) {
+    let msg = err instanceof Error ? err.message : String(err)
+    // EC-6: Concurrent issuance race loser gets HTTP 409 Conflict instead of misleading 500
+    if (msg.includes('certificate_already_issued')) {
+      return new Response(
+        'Certificate has already been issued by a concurrent request. Use the PDF view endpoint to retrieve the issued certificate.',
+        {
+          status: 409,
+          headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
+        },
+      )
+    }
     let pgCode = err instanceof PgrstError ? err.code : undefined
     let httpStatus = err instanceof PgrstError ? err.status : undefined
-    console.error(
-      JSON.stringify({
-        event: 'certificate_record_issued_pdf_failed',
-        certificateId: target.certificateId ?? null,
-        certificateLineId: target.certificateLineId ?? null,
-        utn,
-        code: pgCode ?? null,
-        status: httpStatus ?? null,
-        message: err instanceof Error ? err.message : String(err),
-      }),
-    )
+    logError('certificate_record_issued_pdf_failed', err, {
+      certificateId: target.certificateId ?? null,
+      certificateLineId: target.certificateLineId ?? null,
+      utn,
+      code: pgCode ?? null,
+      status: httpStatus ?? null,
+    })
     return new Response(
-      'Failed to record the official certificate issuance snapshot. The certificate has not been issued.',
+      safeActionError(err, 'Failed to record the official certificate issuance snapshot. The certificate has not been issued.'),
       {
-        status: 500,
+        status: actionStatusFor(err),
         headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
       },
     )
@@ -242,6 +326,7 @@ export async function issueCertificatePdfResponse(
       'Content-Disposition': `attachment; filename="${filename}"`,
       'X-Certificate-UTN': utn,
       'X-Certificate-SHA256': rendered.pdfSha256,
+      'X-Certificate-Original': 'true',
       'X-Certificate-Signature-Level': rendered.signatureLevel,
       'Cache-Control': 'no-store',
     },

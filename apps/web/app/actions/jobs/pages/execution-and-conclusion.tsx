@@ -782,11 +782,12 @@ export function JobExecutionAndConclusionSections(
                 </div>
                 <div mix={[fieldStyle]}>
                   <label htmlFor="att-from" mix={[labelStyle]}>From *</label>
-                  <UtcOffsetInput />
+                  <UtcOffsetInput name="utc_offset_minutes_from" targetInputName="attended_from" />
                   <input id="att-from" name="attended_from" type="datetime-local" required mix={[inputStyle]} />
                 </div>
                 <div mix={[fieldStyle]}>
                   <label htmlFor="att-to" mix={[labelStyle]}>To *</label>
+                  <UtcOffsetInput name="utc_offset_minutes_to" targetInputName="attended_to" />
                   <input id="att-to" name="attended_to" type="datetime-local" required mix={[inputStyle]} />
                 </div>
                 <div mix={[fieldStyle]}>

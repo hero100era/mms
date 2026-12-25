@@ -42,6 +42,9 @@ export const CAPABILITY_ROLES = {
   'qual.matrix.save': ['int_hr', 'int_training', 'int_compliance'],
   'qual.matrix.override.propose': ['int_hr', 'int_training', 'int_compliance'],
   'qual.matrix.override.approve': ['int_compliance', 'int_manager'],
+  'cert.issue': ['int_surveyor', 'int_auditor', 'int_coordinator', 'int_manager', 'int_compliance'],
+  'cert.template.publish': ['int_compliance', 'int_manager'],
+  'flag.matrix.edit': ['int_compliance', 'int_manager'],
 } as const satisfies Record<string, readonly string[]>
 
 export type CapabilityCode = keyof typeof CAPABILITY_ROLES
@@ -54,6 +57,9 @@ export const INTERNAL_JOB_ROLES = [
 
 export const JOB_WRITE_ROLES = CAPABILITY_ROLES['job.write']
 export const JOB_ASSIGN_ROLES = CAPABILITY_ROLES['job.assign']
+export const CERT_ISSUE_ROLES = CAPABILITY_ROLES['cert.issue']
+export const CERT_TEMPLATE_PUBLISH_ROLES = CAPABILITY_ROLES['cert.template.publish']
+export const FLAG_MATRIX_EDIT_ROLES = CAPABILITY_ROLES['flag.matrix.edit']
 
 export const INTERNAL_STAFF_ROLES = [
   'int_viewer',

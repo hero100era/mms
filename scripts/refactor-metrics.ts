@@ -8,6 +8,7 @@ export interface RefactorMetrics {
   totalSilentCatches: number
   softLoadCalls: number
   softLoadValueWithoutLabels: number
+  degradedLabelsUnrendered: number
   identicalDuplicateFunctions: number
   inlineRequireRole: number
   asAnyNonTest: number
@@ -128,6 +129,7 @@ export function collectRefactorMetrics(rootDir: string): RefactorMetrics {
   let catchNull = 0
   let softLoadCalls = 0
   let softLoadValueWithoutLabels = 0
+  let degradedLabelsUnrendered = 0
   let fnBodies = new Map<string, Set<string>>()
   let inlineRequireRole = 0
   let asAnyNonTest = 0
@@ -172,6 +174,12 @@ export function collectRefactorMetrics(rootDir: string): RefactorMetrics {
 
   fileLineCounts.sort((a, b) => b.lines - a.lines)
   let filesOver1000Lines = fileLineCounts.filter((x) => x.lines > 1000).length
+  // Verify shared Document shell renders DegradedBanner from request-scoped degraded labels
+  let docPath = path.join(rootDir, 'apps', 'web', 'app', 'actions', 'document.tsx')
+  let docHasBanner = fs.existsSync(docPath) && fs.readFileSync(docPath, 'utf8').includes('<DegradedBanner')
+  if (!docHasBanner) {
+    degradedLabelsUnrendered = files.filter((f) => fs.readFileSync(f, 'utf8').includes('softLoadValue(')).length
+  }
   let identicalDuplicateFunctions = 0
   for (let filesSet of fnBodies.values()) {
     if (filesSet.size >= 2) identicalDuplicateFunctions += filesSet.size - 1
@@ -183,6 +191,7 @@ export function collectRefactorMetrics(rootDir: string): RefactorMetrics {
     totalSilentCatches: catchEmptyArray + catchNull,
     softLoadCalls,
     softLoadValueWithoutLabels,
+    degradedLabelsUnrendered,
     identicalDuplicateFunctions,
     inlineRequireRole,
     asAnyNonTest,

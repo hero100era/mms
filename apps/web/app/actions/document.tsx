@@ -3,6 +3,8 @@ import { css } from 'remix/component'
 import { ImportMap } from 'remix/component/server'
 
 import { scriptEntry } from '../assets.ts'
+import { getCurrentDegradedBanner } from '../lib/load.ts'
+import { DegradedBanner } from './components/degraded-banner.tsx'
 
 export interface DocumentProps {
   children?: RemixNode
@@ -24,6 +26,7 @@ export function Document(handle: Handle<DocumentProps>) {
   return () => {
     let { children, head, title = DEFAULT_TITLE } = handle.props
     let { href, importMap, preloads } = scriptEntry
+    let degradedBanner = getCurrentDegradedBanner()
 
     return (
       <html lang="en" mix={htmlStyle}>
@@ -40,7 +43,10 @@ export function Document(handle: Handle<DocumentProps>) {
           ))}
           <script type="module" src={href}></script>
         </head>
-        <body mix={bodyStyle}>{children}</body>
+        <body mix={bodyStyle}>
+          {degradedBanner ? <DegradedBanner message={degradedBanner} /> : null}
+          {children}
+        </body>
       </html>
     )
   }

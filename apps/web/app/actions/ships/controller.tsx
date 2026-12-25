@@ -1,3 +1,4 @@
+import { requireCapability } from '../context.ts'
 import { commands } from './commands.tsx'
 import { softLoadValue, formatDegradedLabels } from '../../lib/load.ts'
 import { createController } from 'remix/router'
@@ -70,15 +71,13 @@ export default createController(routes.ships, {
       return buildCertificatePdfResponse(client, origin, { certificateId: certId })
     },
     async certificateIssue(context) {
-      let auth = requireRole(context, [
-        'int_surveyor', 'int_auditor', 'int_coordinator', 'int_manager', 'int_compliance',
-      ])
-      if (auth instanceof Response) return auth
+      requireCapability(context, 'cert.issue')
+      let shipId = parseUuidOrNull(context.params.id)
       let certId = parseUuidOrNull(context.params.certificateId)
-      if (!certId) throw notFoundResponse(context)
+      if (!shipId || !certId) throw notFoundResponse(context)
       let client = getPgrst(context)
       let origin = new URL(context.request.url).origin
-      return issueCertificatePdfResponse(client, origin, { certificateId: certId })
+      return issueCertificatePdfResponse(client, origin, { certificateId: certId, shipId })
     },
     async index(context) {
       let auth = requireAuth(context)

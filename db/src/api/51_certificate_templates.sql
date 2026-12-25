@@ -106,7 +106,7 @@ begin
     perform private.set_change_context('Create certificate template ' || v_code, null);
     insert into core.certificate_template (
       code, name, version, cert_code, flag_code, validity_type, document_outcome_code,
-      category, internal_category, status, rml_content, rml_sha256, field_schema,
+      category, internal_category, status, rml_content, rml_sha256, content_author_ids, field_schema,
       description, is_active, created_by, updated_by
     ) values (
       v_code,
@@ -121,6 +121,7 @@ begin
       'draft',
       v_rml,
       v_sha,
+      case when v_rml is not null then array[private.uid()] else '{}'::uuid[] end,
       v_schema,
       nullif(btrim(p_description), ''),
       true,
@@ -149,6 +150,11 @@ begin
            description = nullif(btrim(p_description), ''),
            rml_content = coalesce(v_rml, rml_content),
            rml_sha256 = coalesce(v_sha, rml_sha256),
+           content_author_ids = case
+             when v_rml is not null and v_sha is distinct from rml_sha256 then
+               case when private.uid() = any(content_author_ids) then content_author_ids else array_append(content_author_ids, private.uid()) end
+             else content_author_ids
+           end,
            field_schema = case when p_field_schema is not null then v_schema else field_schema end,
            updated_by = private.uid(),
            updated_at = now(),
@@ -170,9 +176,7 @@ declare
   v_code text := upper(btrim(coalesce(p_code, '')));
   v_row core.certificate_template;
 begin
-  if private.active_role() not in ('int_compliance', 'int_manager') then
-    raise exception 'insufficient_privilege' using errcode = '42501';
-  end if;
+  perform private.assert_capability('cert.template.publish');
 
   select * into v_row from core.certificate_template where code = v_code;
   if not found then
@@ -181,8 +185,8 @@ begin
   if v_row.status <> 'draft' then
     raise exception 'template_not_draft: only draft templates can be published' using errcode = '22023';
   end if;
-  if v_row.updated_by = private.uid() then
-    raise exception 'four_eyes_required: template publisher must differ from last author' using errcode = '42501';
+  if v_row.updated_by = private.uid() or private.uid() = any(v_row.content_author_ids) then
+    raise exception 'four_eyes_required: template publisher must differ from template content author' using errcode = '42501';
   end if;
   if v_row.rml_content is null or btrim(v_row.rml_content) = '' then
     raise exception 'template_rml_required: upload or author RML content before publishing' using errcode = '22023';
@@ -276,7 +280,7 @@ begin
   perform private.set_change_context('Clone certificate template ' || v_src_code || ' to ' || v_new_code, null);
   insert into core.certificate_template (
     code, name, version, cert_code, flag_code, validity_type, document_outcome_code,
-    category, internal_category, status, rml_content, rml_sha256, field_schema,
+    category, internal_category, status, rml_content, rml_sha256, content_author_ids, field_schema,
     parent_template_code, description, applicability, is_active, created_by, updated_by
   ) values (
     v_new_code,
@@ -291,6 +295,7 @@ begin
     'draft',
     v_src.rml_content,
     v_src.rml_sha256,
+    array[private.uid()],
     v_src.field_schema,
     v_src.code,
     v_src.description,
@@ -655,7 +660,8 @@ begin
       'pdfSha256', v_cert.pdf_sha256,
       'signedAt', v_cert.signed_at,
       'signerSubject', v_cert.signer_subject,
-      'signatureLevel', v_cert.signature_level
+      'signatureLevel', v_cert.signature_level,
+      'issuedPdfStorageKey', v_cert.issued_pdf_storage_key
     ) else jsonb_build_object(
       'id', v_line.id,
       'certificateNo', v_line.certificate_no,
@@ -679,7 +685,8 @@ begin
       'pdfSha256', v_line.pdf_sha256,
       'signedAt', v_line.signed_at,
       'signerSubject', v_line.signer_subject,
-      'signatureLevel', v_line.signature_level
+      'signatureLevel', v_line.signature_level,
+      'issuedPdfStorageKey', v_line.issued_pdf_storage_key
     ) end,
     'job', case when v_job.id is not null then jsonb_build_object(
       'id', v_job.id,
@@ -695,7 +702,8 @@ $$;
 -- after enforcing role, ship/job scope, and certificate eligibility state gates.
 create function api.certificate_allocate_utn(
   p_certificate_id uuid default null,
-  p_certificate_line_id uuid default null
+  p_certificate_line_id uuid default null,
+  p_ship_id uuid default null
 )
 returns jsonb
 language plpgsql
@@ -708,17 +716,18 @@ declare
   v_job survey.job;
   v_utn text;
 begin
-  if private.active_role() not in ('int_surveyor', 'int_auditor', 'int_coordinator', 'int_manager', 'int_compliance') then
-    raise exception 'insufficient_privilege' using errcode = '42501';
-  end if;
+  perform private.assert_capability('cert.issue');
 
   if p_certificate_id is not null then
     select * into v_cert from fleet.certificate where id = p_certificate_id for update;
     if not found then
       raise exception 'certificate_not_found' using errcode = 'P0002';
     end if;
+    if p_ship_id is not null and v_cert.ship_id is distinct from p_ship_id then
+      raise exception 'certificate_not_found' using errcode = 'P0002';
+    end if;
     if v_cert.ship_id is not null then
-      perform private.assert_ship_in_scope(v_cert.ship_id);
+      perform private.assert_ship_in_scope((select responsible_office_unit_id from fleet.ship where id = v_cert.ship_id));
     end if;
     if v_cert.status <> 'V'
        or v_cert.is_active is not true
@@ -754,7 +763,7 @@ begin
     end if;
     select * into v_job from survey.job where id = v_line.job_id;
     if v_job.ship_id is not null then
-      perform private.assert_ship_in_scope(v_job.ship_id);
+      perform private.assert_ship_in_scope((select responsible_office_unit_id from fleet.ship where id = v_job.ship_id));
     end if;
     if v_line.line_status <> 'active'
        or (v_line.onboard_locked_at is null and v_line.posted_report_id is null) then
@@ -797,7 +806,8 @@ create function api.certificate_record_issued_pdf(
   p_signed_at timestamptz default null,
   p_signer_subject text default null,
   p_signature_level text default null,
-  p_place_of_issue text default null
+  p_place_of_issue text default null,
+  p_issued_pdf_storage_key text default null
 )
 returns jsonb
 language plpgsql
@@ -810,9 +820,7 @@ declare
   v_job survey.job;
   v_utn text := nullif(upper(btrim(p_utn)), '');
 begin
-  if private.active_role() not in ('int_surveyor', 'int_auditor', 'int_coordinator', 'int_manager', 'int_compliance') then
-    raise exception 'insufficient_privilege' using errcode = '42501';
-  end if;
+  perform private.assert_capability('cert.issue');
 
   if p_certificate_id is not null then
     select * into v_cert from fleet.certificate where id = p_certificate_id for update;
@@ -820,7 +828,7 @@ begin
       raise exception 'certificate_not_found' using errcode = 'P0002';
     end if;
     if v_cert.ship_id is not null then
-      perform private.assert_ship_in_scope(v_cert.ship_id);
+      perform private.assert_ship_in_scope((select responsible_office_unit_id from fleet.ship where id = v_cert.ship_id));
     end if;
     if v_cert.status <> 'V'
        or v_cert.is_active is not true
@@ -853,6 +861,7 @@ begin
            signed_at = coalesce(signed_at, p_signed_at),
            signer_subject = coalesce(signer_subject, p_signer_subject),
            signature_level = coalesce(signature_level, p_signature_level),
+           issued_pdf_storage_key = coalesce(issued_pdf_storage_key, nullif(btrim(p_issued_pdf_storage_key), '')),
            place_of_issue = coalesce(place_of_issue, left(nullif(btrim(p_place_of_issue), ''), 100)),
            updated_by = private.uid(),
            updated_at = now(),
@@ -868,7 +877,7 @@ begin
     end if;
     select * into v_job from survey.job where id = v_line.job_id;
     if v_job.ship_id is not null then
-      perform private.assert_ship_in_scope(v_job.ship_id);
+      perform private.assert_ship_in_scope((select responsible_office_unit_id from fleet.ship where id = v_job.ship_id));
     end if;
     if v_line.line_status <> 'active'
        or (v_line.onboard_locked_at is null and v_line.posted_report_id is null) then
@@ -899,6 +908,7 @@ begin
            signed_at = coalesce(signed_at, p_signed_at),
            signer_subject = coalesce(signer_subject, p_signer_subject),
            signature_level = coalesce(signature_level, p_signature_level),
+           issued_pdf_storage_key = coalesce(issued_pdf_storage_key, nullif(btrim(p_issued_pdf_storage_key), '')),
            place_of_issue = coalesce(place_of_issue, left(nullif(btrim(p_place_of_issue), ''), 100)),
            updated_by = private.uid(),
            updated_at = now(),
@@ -911,7 +921,8 @@ begin
   return jsonb_build_object(
     'utn', v_utn,
     'pdfSha256', p_pdf_sha256,
-    'signatureLevel', p_signature_level
+    'signatureLevel', p_signature_level,
+    'issuedPdfStorageKey', nullif(btrim(p_issued_pdf_storage_key), '')
   );
 end;
 $$;
@@ -946,7 +957,78 @@ begin
 
   select * into v_cert from fleet.certificate where utn = v_utn;
   if not found then
-    return jsonb_build_object('found', false);
+    -- EC-2: Also verify onboard-issued certificate lines prior to office report release.
+    declare
+      v_line survey.certificate_line;
+      v_job survey.job;
+      v_line_valid boolean;
+    begin
+      select * into v_line
+        from survey.certificate_line
+       where utn = v_utn
+         and line_status = 'active'
+         and (onboard_locked_at is not null or posted_report_id is not null)
+       limit 1;
+      if not found then
+        return jsonb_build_object('found', false);
+      end if;
+      select * into v_job from survey.job where id = v_line.job_id;
+      if v_job.ship_id is not null then
+        select * into v_ship from fleet.ship where id = v_job.ship_id;
+      end if;
+      if v_imo <> '' and (v_ship.imo_number is null or regexp_replace(v_ship.imo_number, '[^0-9]', '', 'g') <> v_imo) then
+        return jsonb_build_object('found', false);
+      end if;
+      select * into v_flag from core.flag where code = v_ship.flag_code;
+      select * into v_ct from core.certificate_type where code = v_line.cert_code;
+      select * into v_vt from core.certificate_validity_type where code = v_line.validity_type;
+      v_line_valid := (v_line.expiry_date is null or coalesce(v_line.extended_date, v_line.expiry_date) >= current_date);
+      if v_imo = '' then
+        return jsonb_build_object(
+          'found', true,
+          'utn', v_line.utn,
+          'status', 'V',
+          'statusLabel', case when v_line_valid then 'Issued on board – pending office release' else 'Expired' end,
+          'issuanceStage', 'onboard_pending_release',
+          'isValid', v_line_valid,
+          'certCode', v_line.cert_code,
+          'issuingSocietyCode', 'MMS',
+          'pdfSha256', v_line.pdf_sha256,
+          'signedAt', v_line.signed_at,
+          'signatureLevel', v_line.signature_level,
+          'supersededByUtn', null,
+          'detailsRestricted', true
+        );
+      end if;
+      return jsonb_build_object(
+        'found', true,
+        'utn', v_line.utn,
+        'certificateNo', v_line.certificate_no,
+        'version', v_line.version,
+        'status', 'V',
+        'statusLabel', case when v_line_valid then 'Issued on board – pending office release' else 'Expired' end,
+        'issuanceStage', 'onboard_pending_release',
+        'isValid', v_line_valid,
+        'certCode', v_line.cert_code,
+        'certTypeName', coalesce(v_ct.description, v_line.cert_code),
+        'validityType', v_line.validity_type,
+        'validityTypeName', coalesce(v_vt.name, v_line.validity_type),
+        'issuingSocietyCode', 'MMS',
+        'shipName', coalesce(v_line.data_snapshot->'ship'->>'name', v_ship.name),
+        'imoNumber', coalesce(v_line.data_snapshot->'ship'->>'imoNumber', v_ship.imo_number),
+        'flagCode', v_ship.flag_code,
+        'flagName', coalesce(v_flag.fullname, v_flag.name, v_ship.flag_code),
+        'issueDate', coalesce(v_line.issued_onboard_at::date, v_line.signed_at::date),
+        'expiryDate', v_line.expiry_date,
+        'extendedDate', v_line.extended_date,
+        'placeOfIssue', v_line.place_of_issue,
+        'pdfSha256', v_line.pdf_sha256,
+        'signedAt', v_line.signed_at,
+        'signatureLevel', v_line.signature_level,
+        'supersededByUtn', null,
+        'endorsements', '[]'::jsonb
+      );
+    end;
   end if;
 
   if v_cert.ship_id is not null then
@@ -1052,9 +1134,9 @@ revoke all on function api.certificate_template_clone(text, text, text) from pub
 revoke all on function api.certificate_template_resolve(text, text, text, text) from public;
 revoke all on function api.ship_certificate_data_get(uuid, text) from public;
 revoke all on function api.certificate_render_context(uuid, uuid) from public;
-revoke all on function api.certificate_allocate_utn(uuid, uuid) from public;
+revoke all on function api.certificate_allocate_utn(uuid, uuid, uuid) from public;
 revoke all on function api.certificate_record_issued_pdf(
-  uuid, uuid, text, text, jsonb, jsonb, text, timestamptz, text, text, text
+  uuid, uuid, text, text, jsonb, jsonb, text, timestamptz, text, text, text, text
 ) from public;
 revoke all on function api.certificate_verify_public(text, text) from public;
 
@@ -1092,11 +1174,11 @@ grant execute on function api.certificate_render_context(uuid, uuid) to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_training, int_finance, int_sysadmin, ext_user;
 
-grant execute on function api.certificate_allocate_utn(uuid, uuid)
+grant execute on function api.certificate_allocate_utn(uuid, uuid, uuid)
   to int_surveyor, int_auditor, int_coordinator, int_manager, int_compliance;
 
 grant execute on function api.certificate_record_issued_pdf(
-  uuid, uuid, text, text, jsonb, jsonb, text, timestamptz, text, text, text
+  uuid, uuid, text, text, jsonb, jsonb, text, timestamptz, text, text, text, text
 ) to int_surveyor, int_auditor, int_coordinator, int_manager, int_compliance;
 
 grant execute on function api.certificate_verify_public(text, text) to

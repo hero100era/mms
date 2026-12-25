@@ -31,7 +31,7 @@ jobs:
       - run: npm run typecheck
       - run: npm run check:boundary
       - name: Enforce refactor quality metrics
-        run: npm run metrics:refactor -- --max '{"totalSilentCatches":0,"softLoadValueWithoutLabels":0,"identicalDuplicateFunctions":0,"asAnyNonTest":5,"filesOver1000Lines":0}'
+        run: npm run metrics:refactor -- --max '{"totalSilentCatches":0,"softLoadValueWithoutLabels":0,"degradedLabelsUnrendered":0,"identicalDuplicateFunctions":0,"asAnyNonTest":5,"filesOver1000Lines":0,"inlineRequireRole":60}'
       - run: npm run test:unit
       - run: npm run doctor
       - name: Verify Baseline Preview & Policy Integrity

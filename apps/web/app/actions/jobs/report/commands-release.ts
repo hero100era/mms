@@ -1,3 +1,4 @@
+import { requireCapability } from '../../context.ts'
 import { createController } from 'remix/router'
 import { getCsrfToken } from 'remix/middleware/csrf'
 import { redirect } from 'remix/response/redirect'
@@ -206,7 +207,7 @@ export const commandsPartB: Pick<ActionMap, 'continuousSurveyBulkStage' | 'conti
     },
 
     async certificateIssue(context) {
-      requireRole(context, REPORT_WRITE_ROLES)
+      requireCapability(context, 'cert.issue')
       let lineId = parseUuidOrNull(context.params.lineId)
       if (!lineId) throw notFoundResponse(context)
       let client = getPgrst(context)

@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'remix/test'
 
-import { loadPage } from './load.ts'
+import {
+  getCurrentDegradedBanner,
+  getRequestDegradedBanner,
+  loadPage,
+  runWithDegradedBanner,
+  softLoadValue,
+} from './load.ts'
 import type { AnyRequestContext } from '../actions/context.ts'
 
 const stubCtx = {
@@ -57,5 +63,33 @@ describe('loadPage (P1-T2)', () => {
         ),
       /primary read failed/,
     )
+  })
+
+  it('records softLoadValue degradation per request and exposes it via AsyncLocalStorage', async () => {
+    let reqCtx = {
+      request: new Request('http://localhost/test-degraded'),
+      get: () => undefined,
+    } as unknown as AnyRequestContext
+    let labels: string[] = []
+
+    assert.equal(getRequestDegradedBanner(reqCtx), undefined)
+    let fallback = await softLoadValue(
+      reqCtx,
+      'recent audits',
+      async () => {
+        throw new Error('downstream unavailable')
+      },
+      [] as string[],
+      labels,
+    )
+    assert.deepEqual(fallback, [])
+    assert.deepEqual(labels, ['recent audits'])
+
+    let banner = getRequestDegradedBanner(reqCtx)
+    assert.ok(banner?.includes('recent audits'))
+
+    let observedInside = runWithDegradedBanner(banner, () => getCurrentDegradedBanner())
+    assert.equal(observedInside, banner)
+    assert.equal(getCurrentDegradedBanner(), undefined)
   })
 })

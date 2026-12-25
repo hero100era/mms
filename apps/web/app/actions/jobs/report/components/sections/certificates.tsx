@@ -1,3 +1,4 @@
+import { CertificateIssueForm } from '../../../../components/certificate-issue-form.tsx'
 import { daysBetween } from '../../../../../lib/format/date.ts'
 import type { Handle } from 'remix/component'
 import { css } from 'remix/component'
@@ -279,18 +280,8 @@ export function CertificatesPanel(handle: Handle<CertificatesPanelProps>) {
                             >
                               {isLocked || isPosted ? 'Certificate PDF' : 'Preview Draft PDF'}
                             </a>
-                            {cl.utn ? (
-                              <>
-                                {' · '}
-                                <a
-                                  href={routes.verify.lookup.href({ utn: cl.utn })}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                >
-                                  {cl.utn}
-                                </a>
-                              </>
-                            ) : null}
+                            {!cl.utn && (isLocked || isPosted) && cl.lineStatus === 'active' ? <CertificateIssueForm action={routes.jobReports.certificateIssue.href({ reportId, lineId: cl.id })} csrf={csrf} /> : null}
+                            {cl.utn ? (<>{' · '}<a href={routes.verify.lookup.href({ utn: cl.utn })} target="_blank" rel="noreferrer">{cl.utn}</a></>) : null}
                           </div>
                         </td>
                         {showActionsCol ? (

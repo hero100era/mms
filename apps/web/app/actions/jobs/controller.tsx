@@ -438,18 +438,20 @@ export default createController(routes.jobs, {
           'factory',
           'remote',
         ] as const)
-        let utcOffsetMinutes = optionalInteger(form, 'utc_offset_minutes', { min: -720, max: 840 })
-        if (utcOffsetMinutes === null) {
+        let fallbackOffset = optionalInteger(form, 'utc_offset_minutes', { min: -720, max: 840 })
+        let utcOffsetFrom = optionalInteger(form, 'utc_offset_minutes_from', { min: -720, max: 840 }) ?? fallbackOffset
+        let utcOffsetTo = optionalInteger(form, 'utc_offset_minutes_to', { min: -720, max: 840 }) ?? utcOffsetFrom
+        if (utcOffsetFrom === null || utcOffsetTo === null) {
           throw new ValidationError({ utc_offset_minutes: 'Time zone offset missing; reload the page' })
         }
         let parsedFrom = parseLocalDateTimeWithOffset(
           ensureText(form.get('attended_from'), 'attended_from'),
-          utcOffsetMinutes,
+          utcOffsetFrom,
           'attended_from',
         )
         let parsedTo = parseLocalDateTimeWithOffset(
           ensureText(form.get('attended_to'), 'attended_to'),
-          utcOffsetMinutes,
+          utcOffsetTo,
           'attended_to',
         )
         let explicitLocalDate = validateOptionalIsoDate(optionalText(form, 'attended_local_date'), 'attended_local_date')

@@ -1,6 +1,35 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { logError } from '../logger.ts'
 import type { AnyRequestContext } from '../actions/context.ts'
 import { getRequestId } from '../actions/context.ts'
+
+const requestDegradedMap = new WeakMap<object, Set<string>>()
+const degradedBannerStorage = new AsyncLocalStorage<string | undefined>()
+
+function recordRequestDegraded(context: AnyRequestContext, label: string): void {
+  if (!context || typeof context !== 'object') return
+  let set = requestDegradedMap.get(context as object)
+  if (!set) {
+    set = new Set<string>()
+    requestDegradedMap.set(context as object, set)
+  }
+  set.add(label)
+}
+
+export function getRequestDegradedBanner(context: AnyRequestContext): string | undefined {
+  if (!context || typeof context !== 'object') return undefined
+  let set = requestDegradedMap.get(context as object)
+  if (!set || set.size === 0) return undefined
+  return formatDegradedLabels([...set])
+}
+
+export function runWithDegradedBanner<T>(banner: string | undefined, fn: () => T): T {
+  return degradedBannerStorage.run(banner, fn)
+}
+
+export function getCurrentDegradedBanner(): string | undefined {
+  return degradedBannerStorage.getStore()
+}
 
 export interface SoftLoadResult<T> {
   data: T
@@ -22,6 +51,7 @@ export async function softLoad<T>(
       label,
       requestId: getRequestId(context) ?? 'none',
     })
+    recordRequestDegraded(context, label)
     return { data: fallback, degraded: true, label }
   }
 }

@@ -13,7 +13,7 @@ const VERIFY_WINDOW_MS = 60_000
 const VERIFY_MAX_BUCKETS = 10_000
 const verifyBuckets = new Map<string, { tokens: number; updatedAt: number }>()
 
-function consumeVerifyToken(clientIp: string, now = Date.now()): boolean {
+export function consumeVerifyToken(clientIp: string, now = Date.now()): boolean {
   let key = clientIp || 'unknown'
   let bucket = verifyBuckets.get(key)
   if (!bucket) {

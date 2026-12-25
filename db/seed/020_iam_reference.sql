@@ -357,6 +357,15 @@ values
   ('qual.matrix.override.propose', 'int_training', 'Propose qualification matrix override/grandfathering'),
   ('qual.matrix.override.propose', 'int_compliance', 'Propose qualification matrix override/grandfathering'),
   ('qual.matrix.override.approve', 'int_compliance', 'Approve qualification matrix override/grandfathering'),
-  ('qual.matrix.override.approve', 'int_manager', 'Approve qualification matrix override/grandfathering')
+  ('qual.matrix.override.approve', 'int_manager', 'Approve qualification matrix override/grandfathering'),
+  ('cert.issue', 'int_surveyor', 'Issue and sign electronic certificates'),
+  ('cert.issue', 'int_auditor', 'Issue and sign electronic certificates'),
+  ('cert.issue', 'int_coordinator', 'Issue and sign electronic certificates'),
+  ('cert.issue', 'int_manager', 'Issue and sign electronic certificates'),
+  ('cert.issue', 'int_compliance', 'Issue and sign electronic certificates'),
+  ('cert.template.publish', 'int_compliance', 'Publish certificate RML templates'),
+  ('cert.template.publish', 'int_manager', 'Publish certificate RML templates'),
+  ('flag.matrix.edit', 'int_compliance', 'Edit flag delegation instruments and matrices'),
+  ('flag.matrix.edit', 'int_manager', 'Edit flag delegation instruments and matrices')
 on conflict (action_code, role) do update
   set description = excluded.description;

@@ -705,6 +705,7 @@ create table fleet.certificate (
   signed_at timestamptz,
   signer_subject text,
   signature_level text,
+  issued_pdf_storage_key text,
   is_active boolean not null default true,
   created_at timestamptz not null default now(),
   created_by uuid,
