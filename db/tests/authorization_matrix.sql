@@ -137,17 +137,15 @@ grant select on test_sr to int_coordinator;
 
 select api.survey_request_submit((select req_id from test_sr), 'Coord 1 submits');
 
--- Four-eyes violation: Coord 1 tries to accept their OWN survey request
-select throws_ok(
-  format('select api.survey_request_accept(%L, %L, %L)', (select req_id from test_sr), 'acceptance test', 'notes'),
-  '42501', 'creator_cannot_approve', 'R6.3: Creator cannot approve their own survey request (four-eyes review)'
-);
-
--- Four-eyes compliance: Coord 2 accepts the survey request created by Coord 1
-select set_config('request.jwt.claims', json_build_object('sub','b0000000-0000-0000-0000-000000000005','role','int_coordinator')::text, true);
+-- Intake/triage allows authorized creating coordinator to accept their own submitted request
 select lives_ok(
-  format('select api.survey_request_accept(%L, %L, %L)', (select req_id from test_sr), 'Four-eyes acceptance by Coord 2', 'notes'),
-  'R6.3: Second coordinator successfully accepts the request'
+  format('select api.survey_request_accept(%L, %L, %L)', (select req_id from test_sr), 'Creator coordinator accepts submitted request', 'notes'),
+  'R6.3: Authorized creator coordinator can triage-accept their own survey request'
+);
+select is(
+  (select status from survey.survey_request where id = (select req_id from test_sr)),
+  'accepted',
+  'R6.3: Survey request transitions to accepted after creator triage'
 );
 
 -- -------------------------------------------------------------
@@ -272,11 +270,11 @@ select is(
   'R6.2: explain_authority reports reason_code=ok'
 );
 
--- 2. Creator attempting to approve returns creator_cannot_approve
+-- 2. Creator checking triage authority on own request returns ok
 select is(
   (select reason_code from api.explain_authority('survey.request.triage', null, null, (select req_id from test_sr))),
-  'creator_cannot_approve',
-  'R6.2: explain_authority diagnoses creator_cannot_approve'
+  'ok',
+  'R6.2: explain_authority allows creator coordinator to triage own survey request'
 );
 
 -- 3. Out of scope unit returns out_of_scope

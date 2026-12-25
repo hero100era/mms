@@ -21,7 +21,7 @@ Key risks addressed:
    - Use stable, non-sensitive reason codes (`ok`, `creator_cannot_approve`, `cannot_approve_own`, `cannot_confirm_own_proposal`, `cannot_grant_self`, `cannot_revoke_self`, `sysadmin_cannot_approve`, `break_glass_forbidden`, `no_position`, `position_ineligible`, `out_of_scope`, `rule_not_found`, `min_grade_insufficient`, `amount_exceeded`, `qualification_required`).
    - Grant execution on `api.explain_authority` to the eight operational internal capability roles (`int_compliance`, `int_manager`, `int_sysadmin`, `int_hr`, `int_coordinator`, `int_surveyor`, `int_auditor`, `int_finance`; excluding `int_viewer`, `ext_user`, and `web_anon`).
 3. **Database-Enforced Segregation of Duties:**
-   - In `api.survey_request_accept`: reject triage acceptance when `created_by = private.uid()` with `creator_cannot_approve` (`42501`).
+   - *(Amended 2026-12-25)* `survey.request.triage` does not require four-eyes at intake (administrative contract/resource review); four-eyes SoD is enforced downstream at class admission scope approval, job assignment (`lead_user_id <> reviewer_user_id`, `creator_cannot_review`), and report release (`assert_release_sod`).
    - In `api.position_proposal_confirm`: reject confirmation when `proposed_by = private.uid()` or `user_id = private.uid()` with `cannot_confirm_own_proposal` (`42501`).
    - In `iam.authority_rule`: add check constraint `authority_rule_sysadmin_ck` forbidding `int_sysadmin` from holding regulated action codes.
    - In `api.staff_qualification_grant`: enforce `assert_not_break_glass('qual.grant')` and forbid self-approval (`cannot_grant_self`).

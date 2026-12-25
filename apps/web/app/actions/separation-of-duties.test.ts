@@ -210,12 +210,12 @@ describe('Phase R6: Consolidated Authorization Matrix & Segregation of Duties (S
   })
 
   // --------------------------------------------------------------------------
-  // 1. Four-Eyes Review (Creator Cannot Approve)
+  // 1. Survey Request Intake / Triage (No Four-Eyes Gate at Intake)
   // --------------------------------------------------------------------------
-  it('1. SoD: Creator coordinator cannot triage-accept their own survey request (HTTP 403 Problem Details)', async () => {
+  it('1. Intake: Authorized creator coordinator can triage-accept their own survey request (HTTP 302)', async () => {
     let acceptForm = new FormData()
     acceptForm.set('_csrf', coord1.csrf)
-    acceptForm.set('reason', 'Coord 1 self-approving request')
+    acceptForm.set('reason', 'Coord 1 accepting internally logged request')
 
     let res = await router.fetch(
       new URL(routes.triage.accept.href({ id: testRequestId }), 'http://localhost'),
@@ -223,25 +223,55 @@ describe('Phase R6: Consolidated Authorization Matrix & Segregation of Duties (S
         method: 'POST',
         headers: {
           cookie: coord1.cookie,
-          accept: 'application/problem+json',
         },
         body: acceptForm,
       },
     )
 
-    assert.equal(res.status, 403, 'creator self-approval is forbidden (403)')
-    let problem = (await res.json()) as { code?: string; detail?: string }
-    assert.equal(problem.code, 'FORBIDDEN')
-    assert.equal(problem.detail, 'Forbidden', 'no DB message text is republished')
+    assert.equal(res.status, 302, 'creator coordinator successfully accepts (302 redirect)')
+
+    let dbCheck = await adminPool.query<{ status: string; updated_by: string }>(
+      `select status, updated_by from survey.survey_request where id = $1`,
+      [testRequestId],
+    )
+    assert.equal(dbCheck.rows[0]?.status, 'accepted')
+    assert.equal(dbCheck.rows[0]?.updated_by, coord1Id)
   })
 
-  it('2. SoD: Second independent coordinator can triage-accept the survey request (HTTP 302)', async () => {
+  it('2. Intake: Second coordinator also remains authorized to triage-accept requests in scope (HTTP 302)', async () => {
+    let client = await adminPool.connect()
+    let secondRequestId: string
+    try {
+      await client.query('begin')
+      await client.query('set local role int_coordinator')
+      await client.query(
+        `select set_config('request.jwt.claims', json_build_object('role', 'int_coordinator', 'sub', $1::text)::text, true)`,
+        [coord1Id],
+      )
+      let createRes = await client.query<{ id: string }>(
+        `select api.survey_request_create(
+          $1, $2, $3, 'Shanghai Beilun', 'CN', 'CNSHA',
+          now() + interval '2 days', now() + interval '4 days',
+          array['hull'], 'Follow-up hull inspection', '{}'::jsonb
+        ) as id`,
+        [shipId, orgId, shaStationId],
+      )
+      secondRequestId = createRes.rows[0]!.id
+      await client.query(`select api.survey_request_submit($1, 'Coord 1 second submission')`, [secondRequestId])
+      await client.query('commit')
+    } catch (e) {
+      await client.query('rollback')
+      throw e
+    } finally {
+      client.release()
+    }
+
     let acceptForm = new FormData()
     acceptForm.set('_csrf', coord2.csrf)
-    acceptForm.set('reason', 'Coord 2 independent four-eyes review and approval')
+    acceptForm.set('reason', 'Coord 2 triage acceptance')
 
     let res = await router.fetch(
-      new URL(routes.triage.accept.href({ id: testRequestId }), 'http://localhost'),
+      new URL(routes.triage.accept.href({ id: secondRequestId }), 'http://localhost'),
       {
         method: 'POST',
         headers: {
@@ -251,11 +281,11 @@ describe('Phase R6: Consolidated Authorization Matrix & Segregation of Duties (S
       },
     )
 
-    assert.equal(res.status, 302, 'independent coordinator successfully accepts (302 redirect)')
+    assert.equal(res.status, 302, 'second coordinator successfully accepts (302 redirect)')
 
     let dbCheck = await adminPool.query<{ status: string; updated_by: string }>(
       `select status, updated_by from survey.survey_request where id = $1`,
-      [testRequestId],
+      [secondRequestId],
     )
     assert.equal(dbCheck.rows[0]?.status, 'accepted')
     assert.equal(dbCheck.rows[0]?.updated_by, coord2Id)
@@ -383,13 +413,13 @@ describe('Phase R6: Consolidated Authorization Matrix & Segregation of Duties (S
       assert.equal(res.rows[0]?.allowed, true)
       assert.equal(res.rows[0]?.reason_code, 'ok')
 
-      // Query with record_id of own request
+      // Query with record_id of own request — allowed at intake/triage
       let resOwn = await client.query<{ allowed: boolean; reason_code: string }>(
         `select allowed, reason_code from api.explain_authority('survey.request.triage', null, null, $1::uuid)`,
         [testRequestId],
       )
-      assert.equal(resOwn.rows[0]?.allowed, false)
-      assert.equal(resOwn.rows[0]?.reason_code, 'creator_cannot_approve')
+      assert.equal(resOwn.rows[0]?.allowed, true)
+      assert.equal(resOwn.rows[0]?.reason_code, 'ok')
       await client.query('commit')
     } catch (err) {
       await client.query('rollback')

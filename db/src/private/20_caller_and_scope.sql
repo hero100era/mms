@@ -878,7 +878,6 @@ declare
   v_role text := private.active_role();
   v_src text := private.audit_source();
   v_uid uuid := private.uid();
-  v_req_creator uuid;
   v_proposal record;
   v_qual_user uuid;
 begin
@@ -922,14 +921,7 @@ begin
 
   -- 5. Segregation of duties checks (if p_record_id supplied)
   if p_record_id is not null then
-    if p_action_code = 'survey.request.triage' then
-      select created_by into v_req_creator from survey.survey_request where id = p_record_id;
-      if found and v_req_creator is not null and v_req_creator = v_uid then
-        return query select false, 'creator_cannot_approve'::text, p_action_code, null::uuid,
-          jsonb_build_object('record_id', p_record_id);
-        return;
-      end if;
-    elsif p_action_code = 'hr.position.set' then
+    if p_action_code = 'hr.position.set' then
       if p_record_id = v_uid then
         return query select false, 'cannot_approve_own'::text, p_action_code, null::uuid,
           jsonb_build_object('user_id', p_record_id);

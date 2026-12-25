@@ -88,7 +88,7 @@ Every authorization decision in MMS is evaluated across ten explicit dimensions.
 
 1. **Four-Eyes Review (Creator Cannot Approve):**
    - The user who created or submitted a controlled record cannot approve or accept it.
-   - Enforced in `api.survey_request_accept`: if `created_by = private.uid()`, raises `creator_cannot_approve` (`42501`).
+   - Enforced downstream on class admission scope approval (`class_admission_approve_scope`), job assignment (`lead_user_id <> reviewer_user_id`, `creator_cannot_review`), and report release (`assert_release_sod`). Survey request intake/triage (`survey.request.triage`) does not require four-eyes.
    - Enforced in `api.position_proposal_confirm`: if `proposed_by = private.uid()` or `user_id = private.uid()`, raises `cannot_confirm_own_proposal` (`42501`).
 
 2. **Sysadmin Isolation:**
@@ -116,7 +116,7 @@ Every authorization decision in MMS is evaluated across ten explicit dimensions.
 | :--- | :--- | :--- | :--- | :---: | :---: | :--- | :--- |
 | `survey.request.create` | `ext_user`, `int_coordinator`, `int_manager` | *any* / `office_admin` | `station` | 1 | No | `unit` / `org` | Valid ship party binding required |
 | `survey.request.submit` | `ext_user`, `int_coordinator`, `int_manager` | *any* / `office_admin` | `station` | 1 | No | `unit` / `org` | Valid survey types required; idempotent |
-| `survey.request.triage` | `int_coordinator`, `int_manager` | `office_admin` / *any* | `station`, `regional_office` | 2 / 4 | No | `unit`, `descendants` | **Creator cannot approve**; break-glass forbidden; sysadmin forbidden |
+| `survey.request.triage` | `int_coordinator`, `int_manager` | `office_admin` / *any* | `station`, `regional_office` | 2 / 4 | No | `unit`, `descendants` | Break-glass forbidden; sysadmin forbidden; linked class admission must be `scope_approved` |
 | `survey.job.assign` | `int_manager` | `management` | `station`, `regional_office` | 4 | No | `unit`, `descendants` | Break-glass forbidden; sysadmin forbidden |
 | `survey.report.release` | `int_surveyor` | `survey` | `station` | 2 | **Yes** | `unit` | Regulated approval; break-glass forbidden; sysadmin forbidden |
 | `survey.report.countersign` | `int_surveyor` | `survey` | `station` | 3 | **Yes** | `unit` | Four-eyes countersignature; break-glass forbidden |

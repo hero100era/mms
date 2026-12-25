@@ -225,7 +225,7 @@ describe('R4.2: RFC 9457 Problem Details standardization', () => {
     assert.ok(!p3.detail.includes('/app/secret'))
 
     // 4. Domain errors carry a SQLSTATE, never a message that has to be parsed.
-    let sodErr1 = Object.assign(new Error('creator_cannot_approve'), { code: '42501' })
+    let sodErr1 = Object.assign(new Error('creator_cannot_review'), { code: '42501' })
     let pSod1 = toProblemDetails(sodErr1, { correlationId: 'corr-sod-1' })
     assert.equal(pSod1.code, 'FORBIDDEN')
     assert.equal(pSod1.status, 403)

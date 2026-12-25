@@ -10,6 +10,8 @@ import {
   psql,
   repoRoot,
   requireDatabaseUrl,
+  SAFE_DB_IDENT,
+  withDatabase,
 } from './lib.ts'
 
 const migrationsDir =
@@ -17,7 +19,32 @@ const migrationsDir =
     ? process.env.MMS_TEST_MIGRATIONS_DIR
     : defaultMigrationsDir
 
-const databaseUrl = requireDatabaseUrl()
+function resolveDatabaseUrl(argv: string[]): string {
+  let baseUrl = requireDatabaseUrl()
+  let database: string | undefined
+  for (let i = 0; i < argv.length; i++) {
+    let arg = argv[i]!
+    if (arg === '--database') {
+      let value = argv[i + 1]
+      if (!value || value.startsWith('--')) {
+        throw new Error('--database requires a database name')
+      }
+      database = value
+      i++
+    } else if (arg.startsWith('--database=')) {
+      database = arg.slice('--database='.length)
+    } else {
+      throw new Error(`Unknown argument: ${arg}`)
+    }
+  }
+  if (!database) return baseUrl
+  if (!SAFE_DB_IDENT.test(database)) {
+    throw new Error(`Invalid database identifier: ${database}`)
+  }
+  return withDatabase(baseUrl, database)
+}
+
+const databaseUrl = resolveDatabaseUrl(process.argv.slice(2))
 const pgschemaVersion = process.env.PGSCHEMA_VERSION ?? getPgschemaVersion()
 
 function sha256(text: string): string {

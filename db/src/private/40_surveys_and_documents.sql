@@ -740,11 +740,6 @@ begin
     raise exception 'invalid_state_transition: must be submitted' using errcode = '22023';
   end if;
 
-  -- R6.3: Segregation of Duties (Four-Eyes Review): Creator cannot triage their own survey request
-  if v_req.created_by is not null and v_req.created_by = private.uid() then
-    raise exception 'creator_cannot_approve' using errcode = '42501';
-  end if;
-
   perform private.assert_in_scope(v_req.office_unit_id);
   perform private.assert_authority('survey.request.triage');
   perform private.set_change_context(p_reason, v_req.org_id);
