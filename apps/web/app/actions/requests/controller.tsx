@@ -285,6 +285,17 @@ export default createController(routes.requests, {
           }
         }
 
+        if (
+          submitAction === 'submit' &&
+          rawRequestKind === 'ship' &&
+          surveyTypes.includes('OCC-COF')
+        ) {
+          let proposedFlagCheck = optionalText(form, 'toca_proposed_flag_code')?.toUpperCase() ?? ''
+          if (!proposedFlagCheck) {
+            throw new ValidationError({ toca_proposed_flag_code: 'Change-of-Flag (OCC-COF) requires a Proposed Flag code different from the vessel current flag.' })
+          }
+        }
+
         if (submitAction === 'submit') {
           try {
             await submitSurveyRequest(client, newId, 'Initial submission for station triage')

@@ -256,12 +256,96 @@ export interface ApiRpcs {
     args: { p_id: number; p_reason: string }
     result: void
   }
-  class_admission_add_to_request: {
-    args: { p_assessment_id: string; p_request_id: string; p_reason?: string }
-    result: number
+  class_admission_create_survey_request: {
+    args: {
+      p_assessment_id: string
+      p_port_name: string
+      p_requested_date?: string
+      p_scope_description?: string | null
+      p_auto_accept?: boolean
+      p_idempotency_key?: string | null
+      p_reason?: string
+    }
+    result: {
+      assessmentId: string
+      requestId: string
+      requestNo: string
+      itemsAdded: number
+      autoAccepted: boolean
+      jobId: string | null
+      idempotentReplay: boolean
+    }
+  }
+  class_admission_gate_status: {
+    args: { p_job_report_id: string }
+    result: {
+      hasAdmission: boolean
+      assessmentId?: string
+      shipId?: string
+      status?: string
+      entryRoute?: string
+      statutoryRoute?: string
+      openHoBlockers?: Array<{
+        id: string
+        requirementCode: string
+        ownerDepartmentType: string
+        procedureCode: string
+        clauseReference: string
+        description: string
+        status: string
+        dueDate: string | null
+      }>
+      openHoCount?: number
+      openSurveyBlockersCount?: number
+      interimExpiryDate?: string | null
+      flagChangeEffected?: boolean
+      willAutoIssueInterim?: boolean
+    }
+  }
+  class_admission_create_final_entry_ms_job: {
+    args: {
+      p_assessment_id: string
+      p_full_term_expiry_date?: string | null
+      p_upgrade_interim_statutory?: boolean | null
+      p_description?: string | null
+      p_reason?: string | null
+    }
+    result: {
+      assessmentId: string
+      jobId: string
+    }
+  }
+  job_report_prior_survey_upsert: {
+    args: {
+      p_report_id: string
+      p_survey_catalog_id: number
+      p_last_held_date: string
+      p_notes?: string | null
+    }
+    result: string
+  }
+  job_report_prior_survey_delete: {
+    args: {
+      p_prior_survey_id: string
+    }
+    result: void
+  }
+  ship_flag_change_effect: {
+    args: {
+      p_assessment_id: string
+      p_registry_evidence_doc_id: string
+      p_expected_version: number
+      p_effective_date?: string | null
+      p_remarks?: string | null
+    }
+    result: Record<string, unknown>
   }
   survey_request_configure_admission: {
-    args: { p_request_id: string; p_inputs?: Record<string, unknown>; p_reason?: string }
+    args: {
+      p_request_id: string
+      p_inputs?: Record<string, unknown>
+      p_reason?: string
+    }
     result: string
   }
   class_admission_decide: {
@@ -272,6 +356,8 @@ export interface ApiRpcs {
       p_decision_basis: string
       p_expected_version: number
       p_decision_document_id?: string | null
+      p_full_term_expiry_date?: string | null
+      p_upgrade_interim_statutory?: boolean | null
     }
     result: string
   }

@@ -1738,6 +1738,38 @@ begin
     end if;
   end if;
 
+  -- 9. TOCA / Class Admission: block submission/release if any active overdue Condition of Class remains open (IACS PR1A)
+  if v_job.ship_id is not null and exists (
+    select 1
+      from survey.class_admission_assessment a
+     where a.ship_id = v_job.ship_id
+       and a.status in ('scope_approved', 'interim_issued')
+       and (
+         a.survey_request_id = v_job.survey_request_id
+         or exists (
+           select 1
+             from survey.class_admission_requirement r_sl
+             join survey.survey_line sl on sl.id = r_sl.linked_survey_line_id
+            where r_sl.assessment_id = a.id
+              and sl.job_id = v_job.id
+         )
+       )
+  ) then
+    select count(*)::int into v_cnt
+      from survey.finding_line fl
+     where fl.job_id = v_job.id
+       and fl.finding_type = 'C'
+       and fl.status = 'A'
+       and coalesce(fl.postponed_due_date, fl.due_date) < current_date;
+    if v_cnt > 0 then
+      v_issues := v_issues || jsonb_build_array(jsonb_build_object(
+        'code', 'toca_overdue_coc_open',
+        'count', v_cnt,
+        'message', format('%s active overdue Condition(s) of Class remain open on this TOCA report. Rectify/close onboard or obtain valid postponement before submission.', v_cnt)
+      ));
+    end if;
+  end if;
+
   return v_issues;
 end;
 $$;

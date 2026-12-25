@@ -1535,3 +1535,43 @@ create policy ship_app_dec_ext_read on fleet.ship_applicability_decision
 grant select on fleet.ship_applicability_assessment, fleet.ship_applicability_decision to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_training, int_finance, int_sysadmin;
+
+-- Controlled Change-of-Flag effective transition history (SOLAS / IACS PR28)
+create table fleet.ship_flag_history (
+  id uuid not null default uuidv7(),
+  ship_id uuid not null references fleet.ship (id) on delete restrict,
+  assessment_id uuid,
+  previous_flag_code varchar(3) not null references core.flag (code),
+  new_flag_code varchar(3) not null references core.flag (code),
+  effective_date date not null,
+  registry_evidence_doc_id uuid not null references core.document (id) on delete restrict,
+  effected_by uuid references iam.app_user (id),
+  effected_at timestamptz not null default now(),
+  remarks text,
+  created_at timestamptz not null default now(),
+  created_by uuid,
+  constraint ship_flag_history_pk primary key (id),
+  constraint ship_flag_history_diff_ck check (previous_flag_code <> new_flag_code)
+);
+create index ship_flag_history_ship_ix on fleet.ship_flag_history (ship_id, effective_date desc);
+create unique index ship_flag_history_assess_uk on fleet.ship_flag_history (assessment_id)
+  where assessment_id is not null;
+
+create trigger ship_flag_history_audit_capture
+  after insert or update or delete on fleet.ship_flag_history
+  for each row execute function private.audit_capture();
+
+alter table fleet.ship_flag_history enable row level security;
+
+create policy ship_flag_history_staff_read on fleet.ship_flag_history
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (true);
+
+create policy ship_flag_history_ext_read on fleet.ship_flag_history
+  for select to ext_user
+  using (private.ext_can_read_ship(ship_id));
+
+grant select on fleet.ship_flag_history to
+  ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;

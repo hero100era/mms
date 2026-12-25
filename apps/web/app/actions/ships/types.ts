@@ -17,13 +17,16 @@ import type {
   ShipRetroactiveRequirementRow,
   ShipApplicabilityAssessmentRow,
   ShipApplicabilityDecisionRow,
+  CertificateTypeRow,
   ClassAdmissionAssessmentRow,
   ClassAdmissionRequirementRow,
+  ShipFlagHistoryRow,
   ClassAdmissionDecisionRow,
   ShipPartyRow,
   ShipRow,
   ShipStatusRow,
   ShipSurveyAuditRow,
+  SurveyAuditCatalogRow,
   SurveyRequestRow,
   VesselTypeRow,
 } from '@mms/pgrst-client'
@@ -125,6 +128,11 @@ export type ShipDetailProps = {
   classAdmissionAssessments?: ClassAdmissionAssessmentRow[]
   classAdmissionRequirements?: ClassAdmissionRequirementRow[]
   classAdmissionDecisions?: ClassAdmissionDecisionRow[]
+  finalEntryMsJob?: { id: string; job_status: string; review_status: string | null } | null
+  admissionCertificateTypes?: CertificateTypeRow[]
+  admissionSurveyCatalog?: SurveyAuditCatalogRow[]
+  shipFlagHistory?: ShipFlagHistoryRow | null
+  linkedAdmissionJob?: { id: string; job_no: string | null; job_status: string } | null
   canManageApplicability?: boolean
   canApproveApplicability?: boolean
   canManageAdmission?: boolean

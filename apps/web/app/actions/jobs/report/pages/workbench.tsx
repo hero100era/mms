@@ -1,6 +1,7 @@
 import type { Handle } from 'remix/component'
 import { css } from 'remix/component'
 import type {
+  JobReportPriorSurveyRow,
   CertificateTemplateRow,
   CertificateTypeRow,
   ReportAmendmentReasonRow,
@@ -52,6 +53,26 @@ const metaListStyle = css({
   fontSize: '0.84rem',
 })
 const metaTermStyle = css({ margin: 0, color: 'var(--muted)', fontWeight: 600 })
+const tocaBannerWarnStyle = css({
+  padding: '12px 16px',
+  borderRadius: '8px',
+  border: '1px solid #f59e0b',
+  backgroundColor: '#fffbeb',
+  marginBottom: '12px',
+  fontSize: '0.88rem',
+})
+const tocaBannerOkStyle = css({
+  padding: '12px 16px',
+  borderRadius: '8px',
+  border: '1px solid #10b981',
+  backgroundColor: '#ecfdf5',
+  marginBottom: '12px',
+  fontSize: '0.88rem',
+})
+const tocaBannerListStyle = css({
+  margin: '6px 0 0 18px',
+  padding: 0,
+})
 const metaValStyle = css({ margin: 0, color: 'var(--ink)', wordBreak: 'break-word' })
 
 export type ReportWorkbenchTab = 'survey_lines' | 'checklists' | 'findings' | 'certificates' | 'review'
@@ -71,6 +92,30 @@ export interface ReportWorkbenchPageProps {
   certificateTemplates?: CertificateTemplateRow[]
   shipCertificateData?: ShipCertificateDataRow[]
   checklistTemplates: ChecklistTemplateRow[]
+  priorSurveys?: JobReportPriorSurveyRow[]
+  admissionGateStatus?: {
+    hasAdmission: boolean
+    assessmentId?: string
+    shipId?: string
+    status?: string
+    entryRoute?: string
+    statutoryRoute?: string
+    openHoBlockers?: Array<{
+      id: string
+      requirementCode: string
+      ownerDepartmentType: string
+      procedureCode: string
+      clauseReference: string
+      description: string
+      status: string
+      dueDate: string | null
+    }>
+    openHoCount?: number
+    openSurveyBlockersCount?: number
+    interimExpiryDate?: string | null
+    flagChangeEffected?: boolean
+    willAutoIssueInterim?: boolean
+  } | null
   message?: string
   error?: string
 }
@@ -92,6 +137,8 @@ export function ReportWorkbenchPage(handle: Handle<ReportWorkbenchPageProps>) {
       certificateTemplates = [],
       shipCertificateData = [],
       checklistTemplates,
+      priorSurveys = [],
+      admissionGateStatus = null,
       message,
       error,
     } = handle.props
@@ -249,7 +296,112 @@ export function ReportWorkbenchPage(handle: Handle<ReportWorkbenchPageProps>) {
         notice={notice}
         rail={rail}
       >
-        {activeTab === 'survey_lines' ? (
+        {admissionGateStatus?.hasAdmission ? (
+              <div
+                id="report-toca-gate-banner"
+                mix={(admissionGateStatus.openHoCount ?? 0) > 0 ? tocaBannerWarnStyle : tocaBannerOkStyle}
+              >
+                <div>
+                  <strong>
+                    TOCA / Class Admission ({(admissionGateStatus.entryRoute ?? '').toUpperCase()}
+                    {admissionGateStatus.statutoryRoute && admissionGateStatus.statutoryRoute !== 'none'
+                      ? ` + ${admissionGateStatus.statutoryRoute.toUpperCase()}`
+                      : ''})
+                  </strong>{' '}
+                  — Status: <span mix={monoTextStyle}>{admissionGateStatus.status}</span>
+                  {admissionGateStatus.shipId ? (
+                    <>
+                      {' · '}
+                      <a href={`${routes.ships.detail.href({ id: admissionGateStatus.shipId })}?view=admission`}>
+                        Open Admission Command Center
+                      </a>
+                    </>
+                  ) : null}
+                </div>
+                {(admissionGateStatus.openHoCount ?? 0) > 0 ? (
+                  <div>
+                    <div>
+                      <strong>{admissionGateStatus.openHoCount} mandatory HO TOCA / Plan Approval prerequisite(s)</strong> must be cleared before this report can be approved:
+                    </div>
+                    <ul mix={tocaBannerListStyle}>
+                      {(admissionGateStatus.openHoBlockers ?? []).slice(0, 5).map((b) => (
+                        <li key={b.id}>
+                          <span mix={monoTextStyle}>[{b.ownerDepartmentType}] {b.procedureCode} {b.clauseReference}</span> — {b.description}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : (
+                  <div>
+                    All HO TOCA / Plan Approval prerequisites are clear.
+                    {admissionGateStatus.willAutoIssueInterim
+                      ? ' Releasing this report will auto-satisfy completed survey blockers and trigger Interim Class (5m) if released by authorized HO/Manager.'
+                      : ''}
+                    {admissionGateStatus.statutoryRoute === 'pr28' && !admissionGateStatus.flagChangeEffected
+                      ? ' Note: Record Change-of-Flag effective date before posting PR28 Full-Term statutory certificates.'
+                      : ''}
+                    {' '}Record carried-over or onboard-closed losing-society Conditions of Class (CoCs) natively in the Findings tab (type C); active overdue CoCs block report release.
+                  </div>
+                )}
+                <details>
+                  <summary>
+                    <strong>Transfer Prior Survey Dates (Form G / Form L)</strong> — {priorSurveys.length} recorded
+                  </summary>
+                  <div>
+                    {priorSurveys.length > 0 ? (
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>Cert</th>
+                            <th>Survey</th>
+                            <th>Last Held Date</th>
+                            <th>Notes</th>
+                            {isEditable ? <th>Action</th> : null}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {priorSurveys.map((ps) => (
+                            <tr key={ps.id}>
+                              <td><span mix={monoTextStyle}>{ps.cert_code ?? '—'}</span></td>
+                              <td><span mix={monoTextStyle}>{ps.survey_code}</span> — {ps.survey_name}</td>
+                              <td><span mix={monoTextStyle}>{ps.last_held_date}</span></td>
+                              <td>{ps.notes ?? '—'}</td>
+                              {isEditable ? (
+                                <td>
+                                  <form method="post" action={routes.jobReports.priorSurveyDelete.href({ reportId: report.id, priorSurveyId: ps.id })}>
+                                    <input type="hidden" name="_csrf" value={csrf} />
+                                    <input type="hidden" name="return_to" value={routes.jobReports.detail.href({ reportId: report.id })} />
+                                    <button type="submit">Remove</button>
+                                  </form>
+                                </td>
+                              ) : null}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    ) : null}
+                    {isEditable ? (
+                      <form method="post" action={routes.jobReports.priorSurveySave.href({ reportId: report.id })}>
+                        <input type="hidden" name="_csrf" value={csrf} />
+                        <input type="hidden" name="return_to" value={routes.jobReports.detail.href({ reportId: report.id })} />
+                        <select name="survey_catalog_id" required>
+                          <option value="">Select periodical survey…</option>
+                          {surveyCatalog.filter((sc) => sc.is_periodical).map((sc) => (
+                            <option key={sc.id} value={String(sc.id)}>
+                              {sc.certificate_type_code ? `[${sc.certificate_type_code}] ` : ''}{sc.code} — {sc.name}
+                            </option>
+                          ))}
+                        </select>
+                        <input type="date" name="last_held_date" required />
+                        <input type="text" name="notes" placeholder="Form G / Form L notes (optional)" />
+                        <button type="submit">Save Prior Survey Date</button>
+                      </form>
+                    ) : null}
+                  </div>
+                </details>
+              </div>
+            ) : null}
+            {activeTab === 'survey_lines' ? (
           <SurveyLinesPanel
             csrf={csrf}
             reportId={report.id}

@@ -2060,3 +2060,96 @@ begin
   return p_certificate_line_id;
 end;
 $$;
+
+-- Form G / Form L prior survey dates captured by surveyor on TOCA / COF job reports
+create function api.job_report_prior_survey_upsert(
+  p_report_id uuid,
+  p_survey_catalog_id integer,
+  p_last_held_date date,
+  p_notes text default null
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_report survey.job_report;
+  v_job survey.job;
+  v_id uuid;
+begin
+  perform private.assert_role_in(array['int_surveyor', 'int_auditor', 'int_coordinator', 'int_manager', 'int_compliance']);
+  if p_last_held_date is null then
+    raise exception 'last_held_date_required' using errcode = '22023';
+  end if;
+
+  select * into v_report from survey.job_report where id = p_report_id for update;
+  if not found then
+    raise exception 'job_report_not_found' using errcode = 'P0002';
+  end if;
+  if v_report.status not in ('draft', 'returned') then
+    raise exception 'report_not_editable' using errcode = '22023';
+  end if;
+
+  select * into v_job from survey.job where id = v_report.job_id;
+  if private.active_role() <> 'int_compliance' then
+    perform private.assert_in_scope(coalesce(v_job.handling_unit_id, v_job.office_unit_id));
+  end if;
+
+  perform private.set_change_context('Recorded prior survey date on TOCA/COF job report', v_job.org_id);
+
+  insert into survey.job_report_prior_survey (
+    report_id, survey_catalog_id, last_held_date, notes, created_by
+  ) values (
+    p_report_id, p_survey_catalog_id, p_last_held_date, nullif(btrim(coalesce(p_notes, '')), ''), private.uid()
+  )
+  on conflict (report_id, survey_catalog_id) do update
+    set last_held_date = excluded.last_held_date,
+        notes = excluded.notes,
+        updated_by = private.uid()
+  returning id into v_id;
+
+  return v_id;
+end;
+$$;
+revoke all on function api.job_report_prior_survey_upsert(uuid, integer, date, text) from public;
+grant execute on function api.job_report_prior_survey_upsert(uuid, integer, date, text) to
+  int_surveyor, int_auditor, int_coordinator, int_manager, int_compliance;
+
+create function api.job_report_prior_survey_delete(
+  p_prior_survey_id uuid
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_ps survey.job_report_prior_survey;
+  v_report survey.job_report;
+  v_job survey.job;
+begin
+  perform private.assert_role_in(array['int_surveyor', 'int_auditor', 'int_coordinator', 'int_manager', 'int_compliance']);
+
+  select * into v_ps from survey.job_report_prior_survey where id = p_prior_survey_id for update;
+  if not found then
+    raise exception 'prior_survey_not_found' using errcode = 'P0002';
+  end if;
+
+  select * into v_report from survey.job_report where id = v_ps.report_id for update;
+  if v_report.status not in ('draft', 'returned') then
+    raise exception 'report_not_editable' using errcode = '22023';
+  end if;
+
+  select * into v_job from survey.job where id = v_report.job_id;
+  if private.active_role() <> 'int_compliance' then
+    perform private.assert_in_scope(coalesce(v_job.handling_unit_id, v_job.office_unit_id));
+  end if;
+
+  perform private.set_change_context('Removed prior survey date from TOCA/COF job report', v_job.org_id);
+  delete from survey.job_report_prior_survey where id = p_prior_survey_id;
+end;
+$$;
+revoke all on function api.job_report_prior_survey_delete(uuid) from public;
+grant execute on function api.job_report_prior_survey_delete(uuid) to
+  int_surveyor, int_auditor, int_coordinator, int_manager, int_compliance;

@@ -1,16 +1,21 @@
 import type { Handle } from 'remix/component'
 import { css } from 'remix/component'
 import type {
+  CertificateTypeRow,
   ClassAdmissionAssessmentRow,
   ClassAdmissionDecisionRow,
   ClassAdmissionRequirementRow,
+  ShipFlagHistoryRow,
   ClassificationSocietyRow,
   ShipApplicabilityAssessmentRow,
   ShipApplicabilityDecisionRow,
   ShipRow,
+  SurveyAuditCatalogRow,
   SurveyRequestRow,
 } from '@mms/pgrst-client'
 import { routes } from '../../../routes.ts'
+import { TocaProgressStrip } from './toca-progress-strip.tsx'
+import { AdmissionBlockersGroups } from './admission-blockers-groups.tsx'
 import {
   actionGroupStyle,
   badgeToneStyles,
@@ -66,6 +71,12 @@ export interface ApplicabilityAndAdmissionPanelsProps {
   classAdmissionAssessments: ClassAdmissionAssessmentRow[]
   classAdmissionRequirements: ClassAdmissionRequirementRow[]
   classAdmissionDecisions: ClassAdmissionDecisionRow[]
+  finalEntryMsJob?: { id: string; job_status: string; review_status: string | null } | null
+  admissionCertificateTypes?: CertificateTypeRow[]
+  admissionSurveyCatalog?: SurveyAuditCatalogRow[]
+  shipFlagHistory?: ShipFlagHistoryRow | null
+  linkedAdmissionJob?: { id: string; job_no: string | null; job_status: string } | null
+  interimExpiryDate?: string | null
   classificationSocieties: ClassificationSocietyRow[]
   surveyRequests: SurveyRequestRow[]
   canManageApplicability: boolean
@@ -87,6 +98,12 @@ export function ApplicabilityAndAdmissionPanels(handle: Handle<ApplicabilityAndA
       classAdmissionAssessments,
       classAdmissionRequirements,
       classAdmissionDecisions,
+      finalEntryMsJob = null,
+      admissionCertificateTypes = [],
+      admissionSurveyCatalog = [],
+      shipFlagHistory = null,
+      linkedAdmissionJob = null,
+      interimExpiryDate = null,
       classificationSocieties,
       surveyRequests,
       canManageApplicability,
@@ -286,6 +303,38 @@ export function ApplicabilityAndAdmissionPanels(handle: Handle<ApplicabilityAndA
 
           {latestAdm ? (
             <div>
+              <TocaProgressStrip
+                shipId={ship.id}
+                latestApp={latestApp}
+                latestAdm={latestAdm}
+                linkedJob={linkedAdmissionJob}
+                interimExpiryDate={interimExpiryDate}
+                flagHistory={shipFlagHistory}
+              />
+
+              {canManageAdmission && (latestAdm.status === 'scope_approved' || latestAdm.status === 'interim_issued') && !latestAdm.survey_request_id ? (
+                <form method="post" action={routes.ships.admissionCreateRequest.href({ id: ship.id, assessmentId: latestAdm.id })}>
+                  <input type="hidden" name="_csrf" value={csrf} />
+                  <input type="hidden" name="idempotency_key" value={`adm-req-${latestAdm.id}-v${latestAdm.row_version}`} />
+                  <div mix={formGridStyle}>
+                    <label mix={fieldLabelStyle}>
+                      Survey Port
+                      <input type="text" name="port_name" required placeholder="e.g. Shanghai" mix={fieldInputStyle} />
+                    </label>
+                    <label mix={fieldLabelStyle}>
+                      Target Date
+                      <input type="date" name="requested_date" mix={fieldInputStyle} />
+                    </label>
+                    <label mix={fieldLabelStyle}>
+                      <span>
+                        <input type="checkbox" name="auto_accept" value="true" /> Accept immediately &amp; open Survey Job (local office)
+                      </span>
+                    </label>
+                    <button type="submit" mix={primaryLinkButtonStyle}>Create TOCA Survey Request</button>
+                  </div>
+                </form>
+              ) : null}
+
               <div mix={actionGroupStyle}>
                 {canManageAdmission && latestAdm.status === 'draft' ? (
                   <form method="post" action={routes.ships.admissionSubmit.href({ id: ship.id, assessmentId: latestAdm.id })}>
@@ -303,104 +352,41 @@ export function ApplicabilityAndAdmissionPanels(handle: Handle<ApplicabilityAndA
                   </form>
                 ) : null}
 
-                {canManageAdmission && latestAdm.status === 'scope_approved' && openRequests.length > 0 ? (
-                  <form method="post" action={routes.ships.admissionAddToRequest.href({ id: ship.id, assessmentId: latestAdm.id })}>
-                    <input type="hidden" name="_csrf" value={csrf} />
-                    <select name="request_id" mix={fieldInputStyle}>
-                      {openRequests.map((r) => (
-                        <option key={r.id} value={r.id}>{r.request_no} ({r.port_name})</option>
-                      ))}
-                    </select>
-                    <button type="submit" mix={compactSecondaryButtonStyle}>Push Scope to Survey Request</button>
-                  </form>
+                {latestAdm.status === 'interim_issued' && finalEntryMsJob && finalEntryMsJob.job_status !== 'cancelled' ? (
+                  <a href={routes.msjobs.detail.href({ id: finalEntryMsJob.id })} mix={primaryLinkButtonStyle}>
+                    Open Final Class Entry MS Job ({finalEntryMsJob.id.slice(0, 8)} · {finalEntryMsJob.job_status})
+                  </a>
                 ) : null}
 
-                {canDecideAdmission && latestAdm.status === 'scope_approved' ? (
-                  <form method="post" action={routes.ships.admissionDecide.href({ id: ship.id, assessmentId: latestAdm.id })}>
+                {(canManageAdmission || canDecideAdmission) && latestAdm.status === 'interim_issued' && (!finalEntryMsJob || finalEntryMsJob.job_status === 'cancelled') ? (
+                  <form method="post" action={routes.ships.admissionCreateFinalEntryMsJob.href({ id: ship.id, assessmentId: latestAdm.id })}>
                     <input type="hidden" name="_csrf" value={csrf} />
-                    <input type="hidden" name="decision" value="issue_interim" />
-                    <input type="hidden" name="expected_version" value={String(latestAdm.row_version)} />
-                    <input type="text" name="decision_basis" required placeholder="Basis for Interim Certificate of Class" mix={fieldInputStyle} />
-                    <button type="submit" mix={primaryLinkButtonStyle}>Issue Interim Class (5m)</button>
-                  </form>
-                ) : null}
-
-                {canDecideAdmission && latestAdm.status === 'interim_issued' ? (
-                  <form method="post" action={routes.ships.admissionDecide.href({ id: ship.id, assessmentId: latestAdm.id })}>
-                    <input type="hidden" name="_csrf" value={csrf} />
-                    <input type="hidden" name="decision" value="final_entry" />
-                    <input type="hidden" name="expected_version" value={String(latestAdm.row_version)} />
-                    <input type="text" name="decision_basis" required placeholder="Basis for Final Class Entry & Full Term" mix={fieldInputStyle} />
-                    <button type="submit" mix={primaryLinkButtonStyle}>Grant Final Class Entry (RINA)</button>
+                    <div mix={formGridStyle}>
+                      <label mix={fieldLabelStyle}>
+                        Full-Term CL Expiry Date
+                        <input type="date" name="full_term_expiry_date" mix={fieldInputStyle} />
+                      </label>
+                      <label mix={fieldLabelStyle}>
+                        Post-Survey Technical Scope / Notes
+                        <input type="text" name="description" placeholder="e.g. ESP structural review & Full-Term issuance" mix={fieldInputStyle} />
+                      </label>
+                      <label mix={fieldLabelStyle}>
+                        <span>
+                          <input type="checkbox" name="upgrade_interim_statutory" value="true" defaultChecked={true} /> Upgrade active Interim statutory certificates to Full-Term
+                        </span>
+                      </label>
+                      <button type="submit" mix={primaryLinkButtonStyle}>Register Final Class Entry MS Job</button>
+                    </div>
                   </form>
                 ) : null}
               </div>
 
-              {classAdmissionRequirements.length > 0 ? (
-                <div mix={tableRegionStyle}>
-                  <table mix={dataTableStyle}>
-                    <thead mix={tableHeadStyle}>
-                      <tr mix={tableTrStyle}>
-                        <th mix={tableThStyle}>Procedure</th>
-                        <th mix={tableThStyle}>Department</th>
-                        <th mix={tableThStyle}>Blocks</th>
-                        <th mix={tableThStyle}>Responsible</th>
-                        <th mix={tableThStyle}>Requirement</th>
-                        <th mix={tableThStyle}>Status</th>
-                        {canManageAdmission ? <th mix={tableThStyle}>Action</th> : null}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {classAdmissionRequirements.map((req) => (
-                        <tr key={req.id} mix={tableTrStyle}>
-                          <td mix={tableTdBoldStyle}>
-                            <span mix={monoTextStyle}>{req.procedure_code} {req.clause_reference}</span>{' '}
-                            <span mix={req.source === 'custom' ? badgeToneStyles.warn : req.source === 'standing_rule' ? badgeToneStyles.info : badgeToneStyles.neutral}>
-                              {req.source === 'custom' ? 'Custom' : req.source === 'standing_rule' ? 'Standing' : 'IACS'}
-                            </span>
-                          </td>
-                          <td mix={tableTdStyle}>
-                            <span mix={badgeToneStyles.info}>
-                              {req.owner_department_type === 'ho_toca'
-                                ? 'HO TOCA'
-                                : req.owner_department_type === 'plan_approval_centre'
-                                  ? 'Plan Approval'
-                                  : 'Local Office'}
-                            </span>
-                          </td>
-                          <td mix={tableTdStyle}>{req.blocks_stage}</td>
-                          <td mix={tableTdStyle}>{req.responsible_society}</td>
-                          <td mix={tableTdStyle}>{req.description}</td>
-                          <td mix={tableTdStyle}>{req.status}</td>
-                          {canManageAdmission ? (
-                            <td mix={tableTdStyle}>
-                              {req.status === 'open' || req.status === 'in_progress' ? (
-                                <div mix={actionGroupStyle}>
-                                  <form method="post" action={routes.ships.admissionUpdateRequirement.href({ id: ship.id, requirementId: req.id })}>
-                                    <input type="hidden" name="_csrf" value={csrf} />
-                                    <input type="hidden" name="status" value="satisfied" />
-                                    <input type="hidden" name="reason" value="Verified and satisfied" />
-                                    <button type="submit" mix={compactSecondaryButtonStyle}>Mark Satisfied</button>
-                                  </form>
-                                  {canDecideAdmission && req.source === 'custom' && req.status === 'open' ? (
-                                    <form method="post" action={routes.ships.admissionRemoveRequirement.href({ id: ship.id, requirementId: req.id })}>
-                                      <input type="hidden" name="_csrf" value={csrf} />
-                                      <input type="hidden" name="reason" value="Removed custom blocker no longer required" />
-                                      <button type="submit" mix={compactSecondaryButtonStyle}>Remove</button>
-                                    </form>
-                                  ) : null}
-                                </div>
-                              ) : (
-                                <span mix={mutedNoteStyle}>{req.resolution_remarks ?? '—'}</span>
-                              )}
-                            </td>
-                          ) : null}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : null}
+              <AdmissionBlockersGroups
+                shipId={ship.id}
+                csrf={csrf}
+                canManageAdmission={canManageAdmission || canDecideAdmission}
+                requirements={classAdmissionRequirements}
+              />
 
               {(canDecideAdmission || canManageAdmission) &&
               (latestAdm.status === 'draft' ||

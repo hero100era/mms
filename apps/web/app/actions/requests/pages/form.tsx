@@ -305,7 +305,7 @@ export function NewSurveyRequestPage(handle: Handle<NewSurveyProps>) {
                         </select>
                       </div>
                       <div>
-                        <label htmlFor="request-toca-proposed-flag" mix={agentLabelStyle}>Proposed Flag (PR28)</label>
+                        <label htmlFor="request-toca-proposed-flag" mix={agentLabelStyle}>Proposed Flag (PR28 — required for OCC-COF)</label>
                         <input
                           type="text"
                           id="request-toca-proposed-flag"

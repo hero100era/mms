@@ -506,8 +506,12 @@ create table core.classification_society (
   code varchar(20) primary key,
   name varchar(100) not null,
   is_iacs_member boolean not null default false,
-  is_qscs_compliant boolean not null default false
+  is_qscs_compliant boolean not null default false,
+  is_own_society boolean not null default false
 );
+create unique index classification_society_own_uk
+  on core.classification_society (is_own_society)
+  where is_own_society is true;
 
 create table core.vessel_type_iacs (
   code varchar(2) primary key,

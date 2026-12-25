@@ -313,13 +313,16 @@ declare
   v_existing_exp date;
   v_sr record;
   v_sr_eval record;
+  v_new_flag_eval jsonb;
+  v_old_flag_eval jsonb;
+  v_own_soc varchar(20) := private.own_society_code();
 begin
   select * into p_ship from fleet.ship where id = p_ship_id;
   v_delivery_date := coalesce(nullif(p_inputs->>'delivery_date', '')::date, p_ship.delivery_date, p_ship.build_date);
   v_prev_soc := nullif(upper(btrim(coalesce(
     p_inputs->>'previous_society',
     p_ship.previous_society,
-    case when p_ship.classed_by is not null and p_ship.classed_by <> 'RINA' then p_ship.classed_by end,
+    case when p_ship.classed_by is not null and p_ship.classed_by <> v_own_soc then p_ship.classed_by end,
     ''
   ))), '');
   v_prev_flag := coalesce(nullif(upper(btrim(p_inputs->>'previous_flag_code')), ''), p_ship.flag_code);
@@ -349,8 +352,8 @@ begin
     v_entry_route := 'pr1a_delivery';
     v_stat_route := case when v_new_flag <> v_prev_flag then 'pr28' else 'pr12' end;
   elsif (
-    v_prev_soc = 'RINA'
-    or (v_prev_soc is null and p_ship.classed_by = 'RINA')
+    v_prev_soc = v_own_soc
+    or (v_prev_soc is null and p_ship.classed_by = v_own_soc)
   ) and (v_prev_status = 'withdrawn' or p_ship.class_status = 'W') then
     v_entry_route := 'readmission';
     v_stat_route := case when v_new_flag <> v_prev_flag then 'pr28' else 'none' end;
@@ -733,6 +736,45 @@ begin
         v_in_window := coalesce((v_cert->>'in_periodic_window')::boolean, false);
         v_done_within_3m := coalesce((v_cert->>'surveyed_within_3m')::boolean, false);
 
+        -- A2: Check proposed (new) flag RO delegation authorization first
+        if v_new_flag is not null then
+          v_new_flag_eval := private.resolve_certificate_issuance_policy(
+            p_ship.id, v_cert_code, 'full_term', now(), null,
+            jsonb_build_object('flag_code', v_new_flag), false
+          );
+          if coalesce(v_new_flag_eval->>'decision', '') in ('NOT_AUTHORIZED', 'UNDETERMINED')
+             or coalesce(v_new_flag_eval->>'auth_level', '') = 'admin_only' then
+            v_reqs := v_reqs || jsonb_build_array(jsonb_build_object(
+              'requirement_code', format('pr28_flag_admin_%s', lower(v_cert_code)),
+              'procedure_code', 'PR28', 'procedure_revision', 'Rev.2', 'clause_reference', '2.1 / RO',
+              'kind', 'flag_notification', 'cert_code', v_cert_code, 'survey_catalog_id', null,
+              'blocks_stage', 'statutory_certificate', 'owner_department_type', 'ho_toca', 'responsible_society', 'flag',
+              'mandatory', true, 'credit_periodical', false,
+              'existing_cert_expiry', v_cert_expiry,
+              'description', format('PR28 (%s under %s): %s', v_cert_code, v_new_flag, coalesce(v_new_flag_eval->>'reason_detail', 'Flag Administration retains issuance or RO is not authorized.')),
+              'evidence_required', 'Flag Administration authorization / direct issuance confirmation'
+            ));
+            continue;
+          end if;
+        end if;
+
+        -- A2: Derive old-flag society authorization from delegation matrix when an instrument is configured
+        if v_prev_flag is not null then
+          v_old_flag_eval := private.resolve_certificate_issuance_policy(
+            p_ship.id, v_cert_code, 'full_term', now(), null,
+            jsonb_build_object('flag_code', v_prev_flag), false
+          );
+          if coalesce(v_old_flag_eval->>'reason_code', '') <> 'no_active_delegation_instrument' then
+            v_soc_auth_old_flag := (
+              coalesce(v_old_flag_eval->>'decision', '') = 'AUTHORIZED'
+              and coalesce(v_old_flag_eval->>'auth_level', '') <> 'admin_only'
+            );
+            if coalesce(v_old_flag_eval->>'reason_code', '') = 'flag_not_convention_party' then
+              v_old_flag_party := false;
+            end if;
+          end if;
+        end if;
+
         if not v_old_flag_party or not v_soc_auth_old_flag then
           v_stat_scope := format('PR28 3.6 (%s): Old flag not party or society not authorized by old flag — Initial/Renewal Survey required.', v_cert_code);
           v_stat_clause := '3.6';
@@ -842,12 +884,16 @@ declare
   v_has_toca boolean := false;
   v_has_cof boolean := false;
   v_existing survey.class_admission_assessment;
+  v_stale survey.class_admission_assessment;
+  v_supersedes_id uuid := null;
   v_merged jsonb;
   v_plan jsonb;
   v_assess_id uuid;
   v_rev integer;
+  v_own_soc varchar(20) := private.own_society_code();
   v_prev_soc text;
   v_prev_qscs boolean := null;
+  v_proposed_flag varchar(3);
   v_r jsonb;
   v_codes text[] := '{}'::text[];
   v_sri_id uuid;
@@ -885,6 +931,9 @@ begin
     return null;
   end if;
 
+  -- G2: Serialize per-ship assessment lookup/creation to prevent revision collisions
+  perform pg_advisory_xact_lock(hashtext(v_ship.id::text));
+
   select * into v_existing
     from survey.class_admission_assessment
    where survey_request_id = p_request_id
@@ -902,7 +951,7 @@ begin
   v_prev_soc := coalesce(
     nullif(upper(btrim(coalesce(v_merged->>'previous_society', ''))), ''),
     v_ship.previous_society,
-    case when v_ship.classed_by is not null and v_ship.classed_by <> 'RINA' then v_ship.classed_by end
+    case when v_ship.classed_by is not null and v_ship.classed_by <> v_own_soc then v_ship.classed_by end
   );
   if v_prev_soc is not null then
     select cs.is_qscs_compliant into v_prev_qscs
@@ -910,7 +959,44 @@ begin
      where cs.code = v_prev_soc;
   end if;
 
+  v_proposed_flag := coalesce(nullif(upper(btrim(v_merged->>'proposed_flag_code')), ''), v_ship.flag_code);
   v_plan := private.compute_class_admission_plan(v_ship.id, v_merged);
+
+  -- G2: If no assessment is linked to this request yet, check for an open unlinked standalone assessment
+  if v_existing.id is null then
+    select * into v_stale
+      from survey.class_admission_assessment
+     where ship_id = v_ship.id
+       and survey_request_id is null
+       and status in ('draft', 'submitted', 'scope_approved')
+     order by assessment_revision desc
+     limit 1
+     for update;
+
+    if found then
+      if v_stale.entry_route = (v_plan->>'entryRoute')
+         and (
+           not (coalesce(p_inputs, '{}'::jsonb) ? 'proposed_flag_code')
+           or coalesce(v_stale.proposed_flag_code, '') = coalesce(v_proposed_flag, '')
+         ) then
+        -- Same transaction: attach to existing unlinked assessment and preserve its approval status & proposed flag
+        v_existing := v_stale;
+        v_merged := coalesce(v_existing.input_snapshot, '{}'::jsonb) || coalesce(p_inputs, '{}'::jsonb);
+        if not (v_merged ? 'flag_change_only') then
+          v_merged := v_merged || jsonb_build_object('flag_change_only', (v_has_cof and not v_has_toca));
+        end if;
+        v_proposed_flag := coalesce(nullif(upper(btrim(v_merged->>'proposed_flag_code')), ''), v_stale.proposed_flag_code, v_ship.flag_code);
+        v_plan := private.compute_class_admission_plan(v_ship.id, v_merged);
+      else
+        -- Different transaction (route or proposed flag changed): supersede stale unlinked assessment
+        v_supersedes_id := v_stale.id;
+        update survey.class_admission_assessment
+           set status = 'superseded',
+               updated_by = private.uid()
+         where id = v_stale.id;
+      end if;
+    end if;
+  end if;
 
   if v_existing.id is null then
     select coalesce(max(assessment_revision), 0) + 1
@@ -918,8 +1004,10 @@ begin
       from survey.class_admission_assessment
      where ship_id = v_ship.id;
 
+    -- D1 extended: all request-driven assessments start in 'submitted' for auditable HO four-eyes approval
     insert into survey.class_admission_assessment (
       ship_id, survey_request_id, assessment_revision, entry_route, statutory_route, status,
+      supersedes_id, submitted_by, submitted_at,
       request_received_date, delivery_date, vessel_age_years,
       previous_society, previous_society_qscs, previous_class_status, previous_class_withdrawn_date,
       losing_society_compliant_report, previous_flag_code, proposed_flag_code,
@@ -929,7 +1017,10 @@ begin
       v_ship.id, p_request_id, v_rev,
       v_plan->>'entryRoute',
       v_plan->>'statutoryRoute',
-      'scope_approved',
+      'submitted',
+      v_supersedes_id,
+      private.uid(),
+      now(),
       coalesce(nullif(v_merged->>'request_received_date', '')::date, current_date),
       coalesce(nullif(v_merged->>'delivery_date', '')::date, v_ship.delivery_date, v_ship.build_date),
       nullif(v_plan->>'vesselAgeYears', '')::numeric,
@@ -939,7 +1030,7 @@ begin
       nullif(v_merged->>'previous_class_withdrawn_date', '')::date,
       case when v_merged ? 'losing_society_compliant_report' then (v_merged->>'losing_society_compliant_report')::boolean else null end,
       coalesce(nullif(upper(btrim(v_merged->>'previous_flag_code')), ''), v_ship.flag_code),
-      coalesce(nullif(upper(btrim(v_merged->>'proposed_flag_code')), ''), v_ship.flag_code),
+      v_proposed_flag,
       coalesce((v_merged->>'altered_since_withdrawal')::boolean, false),
       coalesce((v_merged->>'credit_as_periodical')::boolean, false),
       coalesce((v_merged->>'direct_voyage_only')::boolean, false),
@@ -952,7 +1043,8 @@ begin
   else
     v_assess_id := v_existing.id;
     update survey.class_admission_assessment
-       set entry_route = v_plan->>'entryRoute',
+       set survey_request_id = p_request_id,
+           entry_route = v_plan->>'entryRoute',
            statutory_route = v_plan->>'statutoryRoute',
            request_received_date = coalesce(nullif(v_merged->>'request_received_date', '')::date, request_received_date),
            delivery_date = coalesce(nullif(v_merged->>'delivery_date', '')::date, v_ship.delivery_date, v_ship.build_date),
@@ -1025,8 +1117,9 @@ begin
           evidence_required = excluded.evidence_required,
           updated_by = private.uid();
 
-    -- Auto-insert derived class/statutory survey scope into survey.survey_request_item
-    if nullif(v_r->>'survey_catalog_id', '') is not null then
+    -- Auto-insert derived class/statutory survey scope into survey.survey_request_item (survey kinds only)
+    if nullif(v_r->>'survey_catalog_id', '') is not null
+       and coalesce(v_r->>'kind', '') in ('class_survey', 'statutory_survey', 'overdue_clearance') then
       select id into v_sri_id
         from survey.survey_request_item
        where survey_request_id = p_request_id

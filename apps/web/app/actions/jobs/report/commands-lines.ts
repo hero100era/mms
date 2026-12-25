@@ -30,7 +30,7 @@ import {
 type ControllerType = ReturnType<typeof createController<typeof routes.jobReports>>
 type ActionMap = Parameters<typeof createController<typeof routes.jobReports>>[1]['actions']
 
-export const commandsPartA: Pick<ActionMap, 'surveyLineUpsert' | 'surveyLineReset' | 'surveyLineRemove' | 'surveyLineInit' | 'surveyExtensionGrant' | 'checklistUpsert' | 'checklistBatch' | 'particularUpdate' | 'checklistAdHocAdd' | 'checklistCreateFinding' | 'checklistEvidenceAttach' | 'checklistEvidenceRemove' | 'checklistPostApprovalUpdate' | 'findingUpsert' | 'findingRemove' | 'continuousSurveyUpsert'> = {
+export const commandsPartA: Pick<ActionMap, 'surveyLineUpsert' | 'surveyLineReset' | 'surveyLineRemove' | 'surveyLineInit' | 'surveyExtensionGrant' | 'checklistUpsert' | 'checklistBatch' | 'particularUpdate' | 'checklistAdHocAdd' | 'checklistCreateFinding' | 'checklistEvidenceAttach' | 'checklistEvidenceRemove' | 'checklistPostApprovalUpdate' | 'findingUpsert' | 'findingRemove' | 'continuousSurveyUpsert' | 'priorSurveySave' | 'priorSurveyDelete'> = {
     async surveyLineUpsert(context) {
       requireRole(context, REPORT_WRITE_ROLES)
       let reportId = parseUuidOrNull(context.params.reportId)
@@ -544,6 +544,53 @@ export const commandsPartA: Pick<ActionMap, 'surveyLineUpsert' | 'surveyLineRese
           return redirect(appendQueryParam(returnTo, 'error', safeActionError(error, 'Failed to save continuous survey item')))
         }
         return reportErrorResponse(context, error, 'Failed to save continuous survey item')
+      }
+    },
+
+    async priorSurveySave(context) {
+      requireRole(context, REPORT_WRITE_ROLES)
+      let reportId = parseUuidOrNull(context.params.reportId)
+      if (!reportId) return notFoundResponse(context, 'Report not found')
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+      let returnTo = safeReturnTo(optionalText(form, 'return_to'), routes.jobReports.detail.href({ reportId }))
+      try {
+        let catalogId = parseOptionalInt(optionalText(form, 'survey_catalog_id'))
+        let lastHeldDate = optionalText(form, 'last_held_date')
+        let notes = optionalText(form, 'notes')
+        if (!catalogId) throw new ValidationError({ survey_catalog_id: 'Survey type is required' })
+        if (!lastHeldDate) throw new ValidationError({ last_held_date: 'Last held date is required' })
+        await client.rpc('job_report_prior_survey_upsert', {
+          p_report_id: reportId,
+          p_survey_catalog_id: catalogId,
+          p_last_held_date: lastHeldDate,
+          p_notes: notes,
+        })
+        return redirect(appendQueryParam(returnTo, 'message', 'Transfer prior survey date saved.'))
+      } catch (error: unknown) {
+        if (!isJsonOrProblemRequest(context.request)) {
+          return redirect(appendQueryParam(returnTo, 'error', safeActionError(error, 'Failed to save prior survey date')))
+        }
+        return reportErrorResponse(context, error, 'Failed to save prior survey date')
+      }
+    },
+
+    async priorSurveyDelete(context) {
+      requireRole(context, REPORT_WRITE_ROLES)
+      let reportId = parseUuidOrNull(context.params.reportId)
+      let priorSurveyId = parseUuidOrNull(context.params.priorSurveyId)
+      if (!reportId || !priorSurveyId) return notFoundResponse(context, 'Prior survey record not found')
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+      let returnTo = safeReturnTo(optionalText(form, 'return_to'), routes.jobReports.detail.href({ reportId }))
+      try {
+        await client.rpc('job_report_prior_survey_delete', { p_prior_survey_id: priorSurveyId })
+        return redirect(appendQueryParam(returnTo, 'message', 'Transfer prior survey date removed.'))
+      } catch (error: unknown) {
+        if (!isJsonOrProblemRequest(context.request)) {
+          return redirect(appendQueryParam(returnTo, 'error', safeActionError(error, 'Failed to remove prior survey date')))
+        }
+        return reportErrorResponse(context, error, 'Failed to remove prior survey date')
       }
     },
 

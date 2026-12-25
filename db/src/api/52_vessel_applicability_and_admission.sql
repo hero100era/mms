@@ -479,68 +479,30 @@ begin
       continue;
     end if;
 
-    -- Materialize scheduled periodic obligations anchored to the certificate's canonical cycle & windows
-    for v_cat in
-      select id, code, name, obligation_kind, survey_audit_type_code, item_kind
-        from core.survey_audit_catalog
-       where certificate_type_code = v_dec.target_code
-         and is_periodical is true
-         and is_active is true
-       order by id
-    loop
-      select id, survey_cycle_id into v_existing_sa
-        from fleet.survey_audit
-       where ship_id = v_ship.id
-         and survey_catalog_id = v_cat.id
-         and is_active is true
+    -- Delegate periodic cycle & obligation materialization to shared WS3 helper
+    declare
+      v_sync jsonb;
+    begin
+      v_sync := private.sync_certificate_survey_obligations(v_ship.id, v_cert.id, null, '{}'::text[]);
+      v_created := v_created + coalesce((v_sync->>'created')::integer, 0);
+      v_reused := v_reused + coalesce((v_sync->>'reused')::integer, 0);
+
+      select sa.id, sa.survey_cycle_id into v_existing_sa
+        from fleet.survey_audit sa
+       where sa.ship_id = v_ship.id
+         and sa.certificate_id = v_cert.id
+         and sa.is_active is true
+       order by sa.id
        limit 1;
 
       if found then
-        v_reused := v_reused + 1;
-        v_cycle_id := v_existing_sa.survey_cycle_id;
-        v_sa_id := v_existing_sa.id;
-      else
-        v_cycle_id := private.ensure_ship_survey_cycle(
-          v_ship.id,
-          v_cert.id,
-          v_cat.id,
-          v_cert.expiry_date,
-          null
-        );
-
-        v_obl_kind := coalesce(
-          v_cat.obligation_kind,
-          private.infer_obligation_kind(v_cat.code, v_cat.survey_audit_type_code, v_cat.item_kind)
-        );
-
-        select w.due_date, w.window_from, w.window_to
-          into v_win
-          from private.survey_window(v_cycle_id, v_obl_kind, null, null, v_cat.id) w;
-
-        v_sched_status := case
-          when v_win.window_to is not null and current_date > v_win.window_to then 'O'
-          when v_win.window_from is not null and current_date >= v_win.window_from then 'D'
-          else 'B'
-        end;
-
-        insert into fleet.survey_audit (
-          ship_id, certificate_type_code, certificate_id, survey_cycle_id, survey_catalog_id,
-          obligation_kind, description, place_held,
-          due_date, window_from, window_to, schedule_status, is_active, created_by
-        ) values (
-          v_ship.id, v_dec.target_code, v_cert.id, v_cycle_id, v_cat.id,
-          v_obl_kind, left(v_cat.name, 120), coalesce(v_ship.port_of_registry, 'TBD'),
-          v_win.due_date, v_win.window_from, v_win.window_to, v_sched_status, true, private.uid()
-        ) returning id into v_sa_id;
-        v_created := v_created + 1;
+        update fleet.ship_applicability_decision
+           set materialized_survey_cycle_id = coalesce(materialized_survey_cycle_id, v_existing_sa.survey_cycle_id),
+               materialized_survey_audit_id = coalesce(materialized_survey_audit_id, v_existing_sa.id),
+               updated_by = private.uid()
+         where id = v_dec.id;
       end if;
-
-      update fleet.ship_applicability_decision
-         set materialized_survey_cycle_id = coalesce(materialized_survey_cycle_id, v_cycle_id),
-             materialized_survey_audit_id = coalesce(materialized_survey_audit_id, v_sa_id),
-             updated_by = private.uid()
-       where id = v_dec.id;
-    end loop;
+    end;
   end loop;
 
   -- Delta reconciliation: deactivate un-ordered, un-commenced obligations for certificates
@@ -871,6 +833,11 @@ begin
   if not found then
     raise exception 'requirement_not_found' using errcode = 'P0002';
   end if;
+  if p_status = 'satisfied'
+     and (v_req.survey_catalog_id is not null or v_req.kind in ('class_survey', 'statutory_survey')) then
+    raise exception 'survey_requirement_requires_report: survey requirements can only be satisfied by releasing a completed job report'
+      using errcode = '22023';
+  end if;
   select * into v_a from survey.class_admission_assessment where id = v_req.assessment_id;
   select * into v_ship from fleet.ship where id = v_a.ship_id;
 
@@ -908,69 +875,6 @@ begin
            updated_by = private.uid()
      where id = v_a.id;
   end if;
-end;
-$$;
-
-create function api.class_admission_add_to_request(
-  p_assessment_id uuid,
-  p_request_id uuid,
-  p_reason text default 'Added approved class admission scope to survey request'
-)
-returns integer
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  v_a survey.class_admission_assessment;
-  v_req survey.survey_request;
-  v_item record;
-  v_sri_id uuid;
-  v_added integer := 0;
-begin
-  perform private.assert_role_in(array['int_coordinator', 'int_manager']);
-  select * into v_a from survey.class_admission_assessment where id = p_assessment_id for update;
-  if not found then
-    raise exception 'class_admission_not_found' using errcode = 'P0002';
-  end if;
-  if v_a.status not in ('scope_approved', 'interim_issued') then
-    raise exception 'admission_scope_not_approved' using errcode = '22023';
-  end if;
-
-  select * into v_req from survey.survey_request where id = p_request_id for update;
-  if not found then
-    raise exception 'survey_request_not_found' using errcode = 'P0002';
-  end if;
-  if v_req.ship_id is distinct from v_a.ship_id then
-    raise exception 'cross_ship_request_linkage_denied' using errcode = '42501';
-  end if;
-  perform private.assert_in_scope(v_req.office_unit_id);
-
-  perform private.set_change_context(p_reason);
-
-  for v_item in
-    select *
-      from survey.class_admission_requirement
-     where assessment_id = p_assessment_id
-       and survey_catalog_id is not null
-       and status in ('open', 'in_progress')
-     order by id
-  loop
-    v_sri_id := api.survey_request_item_add(
-      p_request_id => p_request_id,
-      p_survey_catalog_id => v_item.survey_catalog_id,
-      p_notes => format('[%s %s] %s', v_item.procedure_code, v_item.clause_reference, left(v_item.description, 350))
-    );
-
-    update survey.class_admission_requirement
-       set linked_request_item_id = v_sri_id,
-           updated_by = private.uid()
-     where id = v_item.id;
-
-    v_added := v_added + 1;
-  end loop;
-
-  return v_added;
 end;
 $$;
 
@@ -1027,7 +931,9 @@ create function api.class_admission_decide(
   p_effective_date date,
   p_decision_basis text,
   p_expected_version integer,
-  p_decision_document_id uuid default null
+  p_decision_document_id uuid default null,
+  p_full_term_expiry_date date default null,
+  p_upgrade_interim_statutory boolean default true
 )
 returns uuid
 language plpgsql
@@ -1040,9 +946,21 @@ declare
   v_prior_id uuid;
   v_dec_id uuid;
   v_open_blockers integer;
+  v_overdue_cocs integer;
   v_new_status text;
+  v_from_ms_job boolean := (current_setting('mms.internal_ms_job_final_entry', true) = '1');
+  v_decided_by_basis text := 'manual';
+  v_has_released_report boolean := false;
+  v_has_cl_renewal boolean := false;
+  v_ft_expiry date;
+  v_own_soc varchar(20) := private.own_society_code();
+  v_ft_cert_id uuid;
+  v_stat_cert record;
+  v_stat_ft_id uuid;
 begin
-  perform private.assert_role_in(array['int_manager', 'int_compliance']);
+  if not (p_decision = 'final_entry' and v_from_ms_job) then
+    perform private.assert_role_in(array['int_manager', 'int_compliance']);
+  end if;
   if p_decision not in ('issue_interim', 'withdraw_interim', 'final_entry', 'reject', 'defer') then
     raise exception 'invalid_admission_decision' using errcode = '22023';
   end if;
@@ -1055,17 +973,49 @@ begin
     raise exception 'class_admission_not_found' using errcode = 'P0002';
   end if;
   select * into v_ship from fleet.ship where id = v_a.ship_id for update;
-  perform private.assert_ship_in_scope(v_ship.responsible_office_unit_id);
+  if not (p_decision = 'final_entry' and v_from_ms_job) then
+    perform private.assert_ship_in_scope(v_ship.responsible_office_unit_id);
+  end if;
 
   if v_a.row_version <> p_expected_version then
     raise exception 'stale_row_version' using errcode = '40001';
   end if;
+
+  -- Check for active overdue Conditions of Class on the vessel
+  select count(*)::int into v_overdue_cocs
+    from fleet.finding_comment fc
+   where fc.ship_id = v_ship.id
+     and fc.finding_type = 'C'
+     and fc.is_active is true
+     and fc.status = 'A'
+     and coalesce(fc.postponed_due_date, fc.due_date) < current_date;
 
   -- Enforce stage gates
   if p_decision = 'issue_interim' then
     if v_a.status <> 'scope_approved' then
       raise exception 'scope_must_be_approved_before_interim' using errcode = '22023';
     end if;
+
+    -- Interim Class requires a linked survey request and a released survey job report
+    if v_a.survey_request_id is not null then
+      select exists (
+        select 1
+          from survey.job j
+          join survey.job_report jr on jr.job_id = j.id
+         where j.survey_request_id = v_a.survey_request_id
+           and jr.status = 'released'
+      ) into v_has_released_report;
+    end if;
+    if not v_has_released_report then
+      raise exception 'interim_requires_completed_survey: interim certificate of classification cannot be issued without a completed and released TOCA survey report'
+        using errcode = '22023';
+    end if;
+
+    if v_overdue_cocs > 0 then
+      raise exception 'toca_overdue_coc_open: % active overdue Condition(s) of Class must be rectified or postponed before interim issuance', v_overdue_cocs
+        using errcode = '22023';
+    end if;
+
     select count(*)::int into v_open_blockers
       from survey.class_admission_requirement
      where assessment_id = p_assessment_id
@@ -1079,11 +1029,21 @@ begin
     v_new_status := 'interim_issued';
 
   elsif p_decision = 'final_entry' then
+    if not v_from_ms_job then
+      raise exception 'final_entry_requires_ms_job: Final Class Entry and Full-Term issuance must be completed by approving a Manual Support (MS) job'
+        using errcode = '22023';
+    end if;
+    v_decided_by_basis := 'ms_job_approval';
+
     if v_a.status <> 'interim_issued' then
       raise exception 'interim_must_be_issued_before_final_entry' using errcode = '22023';
     end if;
     if v_a.status_source = 'owner' and v_a.entry_route not in ('readmission', 'flag_change_only') then
       raise exception 'cannot_finalize_on_owner_status_only: losing society Form L records required before final entry (PR1A A.1.3 / A.1.8)'
+        using errcode = '22023';
+    end if;
+    if v_overdue_cocs > 0 then
+      raise exception 'toca_overdue_coc_open: % active overdue Condition(s) of Class remain open on the vessel', v_overdue_cocs
         using errcode = '22023';
     end if;
     select count(*)::int into v_open_blockers
@@ -1107,6 +1067,31 @@ begin
       raise exception 'waiver_decider_sod_violation: final_entry decider cannot have waived a mandatory requirement on this assessment'
         using errcode = '42501';
     end if;
+
+    -- Determine harmonized Full-Term Class Certificate expiry date
+    if v_a.entry_route <> 'flag_change_only' then
+      select exists (
+        select 1
+          from survey.job j
+          join survey.job_report jr on jr.job_id = j.id and jr.status = 'released'
+          join survey.survey_line sl on sl.job_id = j.id and sl.execution_status = 'completed'
+          join core.survey_audit_catalog sac on sac.id = sl.survey_catalog_id
+         where j.ship_id = v_ship.id
+           and (v_a.survey_request_id is null or j.survey_request_id = v_a.survey_request_id)
+           and sac.certificate_type_code = 'CL'
+           and sac.obligation_kind = 'renewal'
+      ) into v_has_cl_renewal;
+
+      if p_full_term_expiry_date is not null then
+        v_ft_expiry := p_full_term_expiry_date;
+      elsif v_a.entry_route = 'pr1a' and not v_has_cl_renewal then
+        raise exception 'full_term_expiry_date_required: harmonized Full-Term Class Certificate expiry date is required for PR1A transfer without a credited Class Renewal'
+          using errcode = '22023';
+      else
+        v_ft_expiry := (coalesce(p_effective_date, current_date) + interval '5 years')::date;
+      end if;
+    end if;
+
     v_new_status := 'final_entered';
 
   elsif p_decision = 'withdraw_interim' then
@@ -1130,10 +1115,10 @@ begin
   perform private.set_change_context(p_decision_basis);
 
   insert into survey.class_admission_decision (
-    assessment_id, decision, effective_date, decision_basis,
+    assessment_id, decision, effective_date, decision_basis, decided_by_basis,
     decision_document_id, approved_by, prior_decision_id, created_by
   ) values (
-    p_assessment_id, p_decision, coalesce(p_effective_date, current_date), btrim(p_decision_basis),
+    p_assessment_id, p_decision, coalesce(p_effective_date, current_date), btrim(p_decision_basis), v_decided_by_basis,
     p_decision_document_id, private.uid(), v_prior_id, private.uid()
   ) returning id into v_dec_id;
 
@@ -1151,7 +1136,7 @@ begin
       category, internal_category, description, issue_date, expiry_date,
       flag_code_at_issuance, is_active, created_by
     ) values (
-      v_ship.id, 'V', 'RINA', 'CL', 'I',
+      v_ship.id, 'V', v_own_soc, 'CL', 'I',
       'IC', 'CL',
       left('Interim Certificate of Classification (' || upper(v_a.entry_route) || ')', 120),
       coalesce(p_effective_date, current_date),
@@ -1173,23 +1158,61 @@ begin
       category, internal_category, description, issue_date, expiry_date,
       flag_code_at_issuance, is_active, created_by
     ) values (
-      v_ship.id, 'V', 'RINA', 'CL', 'F',
+      v_ship.id, 'V', v_own_soc, 'CL', 'F',
       'IC', 'CL',
       left('Certificate of Classification (' || upper(v_a.entry_route) || ')', 120),
       coalesce(p_effective_date, current_date),
-      (coalesce(p_effective_date, current_date) + interval '5 years')::date,
+      v_ft_expiry,
       coalesce(v_a.proposed_flag_code, v_ship.flag_code),
       true, private.uid()
-    );
+    ) returning id into v_ft_cert_id;
 
     update fleet.ship
-       set classed_by = 'RINA',
+       set classed_by = v_own_soc,
            previous_society = coalesce(v_a.previous_society, previous_society),
            class_status = 'V',
            class_entry_date = coalesce(p_effective_date, current_date),
            flag_code = coalesce(v_a.proposed_flag_code, flag_code),
            updated_by = private.uid()
      where id = v_ship.id;
+
+    perform private.sync_certificate_survey_obligations(v_ship.id, v_ft_cert_id, p_assessment_id, '{}'::text[]);
+
+    -- Optionally upgrade active Interim statutory certificates to Full-Term (preserving harmonized expiry dates)
+    if coalesce(p_upgrade_interim_statutory, true) then
+      for v_stat_cert in
+        select c.*
+          from fleet.certificate c
+         where c.ship_id = v_ship.id
+           and c.cert_code <> 'CL'
+           and c.validity_type = 'I'
+           and c.is_active is true
+           and c.status = 'V'
+           and upper(coalesce(c.issuing_society_code, '')) = upper(v_own_soc)
+         order by c.cert_code, c.created_at
+      loop
+        update fleet.certificate
+           set is_active = false,
+               updated_by = private.uid()
+         where id = v_stat_cert.id;
+
+        insert into fleet.certificate (
+          ship_id, status, issuing_society_code, cert_code, validity_type,
+          category, internal_category, description, issue_date, expiry_date,
+          flag_code_at_issuance, is_active, created_by
+        ) values (
+          v_ship.id, 'V', v_own_soc, v_stat_cert.cert_code, 'F',
+          v_stat_cert.category, v_stat_cert.internal_category,
+          left(coalesce(v_stat_cert.description, v_stat_cert.cert_code || ' Full-Term Certificate'), 120),
+          coalesce(p_effective_date, current_date),
+          v_stat_cert.expiry_date,
+          coalesce(v_stat_cert.flag_code_at_issuance, v_a.proposed_flag_code, v_ship.flag_code),
+          true, private.uid()
+        ) returning id into v_stat_ft_id;
+
+        perform private.sync_certificate_survey_obligations(v_ship.id, v_stat_ft_id, p_assessment_id, '{}'::text[]);
+      end loop;
+    end if;
   elsif p_decision = 'withdraw_interim' and v_a.entry_route <> 'flag_change_only' then
     update fleet.certificate
        set status = 'W',
@@ -1209,14 +1232,19 @@ begin
   perform private.emit_event(
     'survey.class_admission.decided', 'success', 'ship', v_ship.id,
     v_ship.responsible_office_unit_id, p_decision_basis,
-    jsonb_build_object('assessment_id', p_assessment_id, 'decision_id', v_dec_id, 'decision', p_decision, 'effective_date', coalesce(p_effective_date, current_date))
+    jsonb_build_object(
+      'assessment_id', p_assessment_id,
+      'decision_id', v_dec_id,
+      'decision', p_decision,
+      'decided_by_basis', v_decided_by_basis,
+      'new_status', v_new_status
+    )
   );
 
   return v_dec_id;
 end;
 $$;
 
--- Grants & PUBLIC revocations
 revoke all on function api.ship_applicability_preview(uuid, date) from public;
 grant execute on function api.ship_applicability_preview(uuid, date) to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager, int_compliance;
@@ -1257,16 +1285,12 @@ revoke all on function api.class_admission_update_requirement(uuid, text, text, 
 grant execute on function api.class_admission_update_requirement(uuid, text, text, uuid) to
   int_surveyor, int_coordinator, int_manager, int_compliance;
 
-revoke all on function api.class_admission_add_to_request(uuid, uuid, text) from public;
-grant execute on function api.class_admission_add_to_request(uuid, uuid, text) to
-  int_coordinator, int_manager;
-
 revoke all on function api.survey_request_configure_admission(uuid, jsonb, text) from public;
 grant execute on function api.survey_request_configure_admission(uuid, jsonb, text) to
   ext_user, int_surveyor, int_coordinator, int_manager, int_compliance;
 
-revoke all on function api.class_admission_decide(uuid, text, date, text, integer, uuid) from public;
-grant execute on function api.class_admission_decide(uuid, text, date, text, integer, uuid) to
+revoke all on function api.class_admission_decide(uuid, text, date, text, integer, uuid, date, boolean) from public;
+grant execute on function api.class_admission_decide(uuid, text, date, text, integer, uuid, date, boolean) to
   int_manager, int_compliance;
 
 -- =============================================================================
@@ -1329,6 +1353,7 @@ select
   a.id,
   a.ship_id,
   a.survey_request_id,
+  a.final_entry_job_id,
   a.assessment_revision,
   a.entry_route,
   a.statutory_route,
@@ -2110,3 +2135,599 @@ $$;
 revoke all on function api.class_admission_standing_rule_condition_delete(integer, text) from public;
 grant execute on function api.class_admission_standing_rule_condition_delete(integer, text) to
   int_compliance, int_manager, int_sysadmin;
+
+
+-- =============================================================================
+-- Controlled Change-of-Flag effective transition (A1)
+-- =============================================================================
+create function api.ship_flag_change_effect(
+  p_assessment_id uuid,
+  p_effective_date date,
+  p_registry_evidence_doc_id uuid,
+  p_expected_version integer,
+  p_remarks text default null
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_a survey.class_admission_assessment;
+  v_ship fleet.ship;
+  v_hist_id uuid;
+  v_invalidated integer := 0;
+  v_deactivated integer := 0;
+begin
+  perform private.assert_role_in(array['int_manager', 'int_compliance']);
+  if not (private.user_in_department('ho_toca') or private.active_role() in ('int_manager', 'int_compliance')) then
+    raise exception 'insufficient_privilege' using errcode = '42501';
+  end if;
+
+  select * into v_a from survey.class_admission_assessment where id = p_assessment_id for update;
+  if not found then
+    raise exception 'class_admission_not_found' using errcode = 'P0002';
+  end if;
+  if v_a.row_version <> p_expected_version then
+    raise exception 'stale_row_version' using errcode = '40001';
+  end if;
+  if v_a.status not in ('scope_approved', 'interim_issued', 'final_entered') then
+    raise exception 'admission_scope_not_approved' using errcode = '22023';
+  end if;
+
+  select * into v_ship from fleet.ship where id = v_a.ship_id for update;
+  perform private.assert_ship_in_scope(v_ship.responsible_office_unit_id);
+
+  if nullif(upper(btrim(coalesce(v_a.proposed_flag_code, ''))), '') is null
+     or upper(btrim(v_a.proposed_flag_code)) = upper(btrim(coalesce(v_ship.flag_code, ''))) then
+    raise exception 'cof_proposed_flag_required: proposed_flag_code must differ from current ship flag'
+      using errcode = '22023';
+  end if;
+  if not exists (
+    select 1 from core.flag f
+     where f.code = upper(btrim(v_a.proposed_flag_code))
+       and coalesce(f.is_active, true) is true
+  ) then
+    raise exception 'cof_invalid_proposed_flag' using errcode = '22023';
+  end if;
+  if p_effective_date is null then
+    raise exception 'effective_date_required' using errcode = '22023';
+  end if;
+  if p_registry_evidence_doc_id is null
+     or not exists (select 1 from core.document d where d.id = p_registry_evidence_doc_id) then
+    raise exception 'registry_evidence_doc_required' using errcode = '22023';
+  end if;
+  if exists (select 1 from fleet.ship_flag_history fh where fh.assessment_id = p_assessment_id) then
+    raise exception 'flag_change_already_effected' using errcode = '22023';
+  end if;
+
+  perform private.set_change_context(coalesce(nullif(btrim(p_remarks), ''), format('Change of flag from %s to %s effective %s', v_ship.flag_code, v_a.proposed_flag_code, p_effective_date)));
+
+  insert into fleet.ship_flag_history (
+    ship_id, assessment_id, previous_flag_code, new_flag_code,
+    effective_date, registry_evidence_doc_id, effected_by, effected_at,
+    remarks, created_by
+  ) values (
+    v_ship.id, p_assessment_id, v_ship.flag_code, upper(btrim(v_a.proposed_flag_code)),
+    p_effective_date, p_registry_evidence_doc_id, private.uid(), now(),
+    nullif(btrim(p_remarks), ''), private.uid()
+  ) returning id into v_hist_id;
+
+  update fleet.ship
+     set flag_code = upper(btrim(v_a.proposed_flag_code)),
+         updated_by = private.uid()
+   where id = v_ship.id;
+
+  -- Invalidate old-flag statutory certificates (SOLAS: statutory certs cease validity on flag transfer)
+  update fleet.certificate c
+     set is_active = false,
+         status = 'W',
+         remarks = left(trim(both ' ' from coalesce(c.remarks || '; ', '') || format('Change of flag effective %s', p_effective_date)), 500),
+         updated_by = private.uid()
+    from core.certificate_type ct
+   where c.ship_id = v_ship.id
+     and c.is_active is true
+     and ct.code = c.cert_code
+     and ct.convention_code is not null
+     and coalesce(c.flag_code_at_issuance, v_ship.flag_code) = v_ship.flag_code;
+  get diagnostics v_invalidated = row_count;
+
+  -- Deactivate un-ordered obligations tied to those invalidated old-flag certificates
+  update fleet.survey_audit sa
+     set is_active = false,
+         updated_by = private.uid()
+    from fleet.certificate c
+   where sa.ship_id = v_ship.id
+     and sa.certificate_id = c.id
+     and c.is_active is false
+     and sa.is_active is true
+     and sa.is_ordered is false
+     and sa.commenced_date is null
+     and sa.completed_for_cycle is false;
+  get diagnostics v_deactivated = row_count;
+
+  update survey.class_admission_assessment
+     set updated_by = private.uid()
+   where id = p_assessment_id;
+
+  perform private.emit_event(
+    'fleet.ship.flag_changed', 'success', 'ship', v_ship.id,
+    v_ship.responsible_office_unit_id,
+    coalesce(nullif(btrim(p_remarks), ''), format('Change of flag %s -> %s effective %s', v_ship.flag_code, v_a.proposed_flag_code, p_effective_date)),
+    jsonb_build_object(
+      'flag_history_id', v_hist_id,
+      'assessment_id', p_assessment_id,
+      'previous_flag_code', v_ship.flag_code,
+      'new_flag_code', upper(btrim(v_a.proposed_flag_code)),
+      'effective_date', p_effective_date,
+      'registry_evidence_doc_id', p_registry_evidence_doc_id,
+      'invalidated_statutory_certs', v_invalidated,
+      'deactivated_obligations', v_deactivated
+    )
+  );
+
+  return v_hist_id;
+end;
+$$;
+revoke all on function api.ship_flag_change_effect(uuid, date, uuid, integer, text) from public;
+grant execute on function api.ship_flag_change_effect(uuid, date, uuid, integer, text) to int_manager, int_compliance;
+
+-- =============================================================================
+-- Structured losing-society survey history & conditions of class (A3)
+-- =============================================================================
+create function api.class_admission_create_final_entry_ms_job(
+  p_assessment_id uuid,
+  p_full_term_expiry_date date default null,
+  p_upgrade_interim_statutory boolean default true,
+  p_description text default null,
+  p_reason text default 'Registered Final Class Entry Manual Support (MS) job'
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_a survey.class_admission_assessment;
+  v_ship fleet.ship;
+  v_existing_job survey.job;
+  v_parent_job_id uuid;
+  v_org_id uuid;
+  v_office_unit_id uuid;
+  v_handling_unit_id uuid;
+  v_job_id uuid;
+  v_payload jsonb;
+begin
+  perform private.assert_role_in(array['int_coordinator', 'int_manager', 'int_compliance']);
+
+  select * into v_a from survey.class_admission_assessment where id = p_assessment_id for update;
+  if not found then
+    raise exception 'class_admission_not_found' using errcode = 'P0002';
+  end if;
+  if v_a.status <> 'interim_issued' then
+    raise exception 'interim_must_be_issued_before_final_entry' using errcode = '22023';
+  end if;
+
+  if v_a.final_entry_job_id is not null then
+    select * into v_existing_job from survey.job where id = v_a.final_entry_job_id;
+    if found and v_existing_job.job_status <> 'cancelled' then
+      raise exception 'final_entry_ms_job_already_exists: MS job % is already linked to this assessment',
+        v_existing_job.id
+        using errcode = '22023';
+    end if;
+  end if;
+
+  select * into v_ship from fleet.ship where id = v_a.ship_id;
+  if private.active_role() <> 'int_compliance' and not private.user_in_department('ho_toca') then
+    perform private.assert_ship_in_scope(v_ship.responsible_office_unit_id);
+  end if;
+
+  if v_a.survey_request_id is not null then
+    select j.id into v_parent_job_id
+      from survey.job j
+     where j.survey_request_id = v_a.survey_request_id
+     order by j.created_at desc
+     limit 1;
+  end if;
+
+  select sp.org_id
+    into v_org_id
+    from fleet.ship_party sp
+   where sp.ship_id = v_ship.id
+     and (upper(sp.valid) is null or sp.valid @> now())
+   order by case sp.party_role
+              when 'ism_manager' then 1
+              when 'doc_company' then 2
+              when 'registered_owner' then 3
+              else 4
+            end,
+            sp.created_at
+   limit 1;
+  if v_org_id is null then
+    select sp.org_id into v_org_id from fleet.ship_party sp where sp.ship_id = v_ship.id order by sp.created_at desc limit 1;
+  end if;
+
+  v_office_unit_id := coalesce(
+    v_ship.responsible_office_unit_id,
+    (select u.id from core.org_unit u where u.active is true order by u.code limit 1)
+  );
+  v_handling_unit_id := private.resolve_job_handling_unit('manual_support', v_office_unit_id);
+
+  v_payload := jsonb_strip_nulls(jsonb_build_object(
+    'action_kind', 'class_admission_final_entry',
+    'assessment_id', p_assessment_id,
+    'full_term_expiry_date', p_full_term_expiry_date,
+    'upgrade_interim_statutory', coalesce(p_upgrade_interim_statutory, true),
+    'decision_basis', coalesce(nullif(btrim(p_reason), ''), 'Final Class Entry and Full-Term certificate issuance')
+  ));
+
+  perform private.set_change_context(coalesce(nullif(btrim(p_reason), ''), 'Registered Final Class Entry MS job'), v_org_id);
+
+  insert into survey.job (
+    job_type, parent_job_id, ship_id, org_id, office_unit_id, handling_unit_id,
+    job_status, description, staged_payload, created_by
+  ) values (
+    'manual_support',
+    v_parent_job_id,
+    v_ship.id,
+    v_org_id,
+    v_office_unit_id,
+    v_handling_unit_id,
+    'draft',
+    left(coalesce(nullif(btrim(p_description), ''), format('Final Class Entry & Full-Term Issuance (%s rev %s)', upper(v_a.entry_route), v_a.assessment_revision)), 200),
+    v_payload,
+    private.uid()
+  ) returning id into v_job_id;
+
+  update survey.class_admission_assessment
+     set final_entry_job_id = v_job_id,
+         updated_by = private.uid()
+   where id = p_assessment_id;
+
+  perform private.emit_event(
+    'survey.job.created', 'success', 'survey_job', v_job_id, coalesce(v_handling_unit_id, v_office_unit_id),
+    coalesce(nullif(btrim(p_reason), ''), 'Registered Final Class Entry MS job'),
+    jsonb_build_object('job_type', 'manual_support', 'action_kind', 'class_admission_final_entry', 'assessment_id', p_assessment_id, 'ship_id', v_ship.id)
+  );
+
+  return jsonb_build_object(
+    'assessmentId', p_assessment_id,
+    'jobId', v_job_id
+  );
+end;
+$$;
+revoke all on function api.class_admission_create_final_entry_ms_job(uuid, date, boolean, text, text) from public;
+grant execute on function api.class_admission_create_final_entry_ms_job(uuid, date, boolean, text, text) to int_coordinator, int_manager, int_compliance;
+
+create function api.class_admission_create_survey_request(
+  p_assessment_id uuid,
+  p_port_name text,
+  p_requested_date date default current_date,
+  p_scope_description text default null,
+  p_auto_accept boolean default false,
+  p_idempotency_key text default null,
+  p_reason text default 'Created TOCA survey request from approved class admission scope'
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_a survey.class_admission_assessment;
+  v_ship fleet.ship;
+  v_existing_req survey.survey_request;
+  v_idem text := nullif(btrim(coalesce(p_idempotency_key, '')), '');
+  v_survey_types text[];
+  v_req_id uuid;
+  v_req_no text;
+  v_items_added integer := 0;
+  v_job_id uuid := null;
+  v_org_id uuid;
+begin
+  perform private.assert_role_in(array['int_coordinator', 'int_manager']);
+  if nullif(btrim(coalesce(p_port_name, '')), '') is null then
+    raise exception 'port_name_required' using errcode = '22023';
+  end if;
+
+  select * into v_a from survey.class_admission_assessment where id = p_assessment_id for update;
+  if not found then
+    raise exception 'class_admission_not_found' using errcode = 'P0002';
+  end if;
+  select * into v_ship from fleet.ship where id = v_a.ship_id;
+  perform private.assert_ship_in_scope(v_ship.responsible_office_unit_id);
+
+  -- Idempotent replay by client key
+  if v_idem is not null and v_a.request_idempotency_key = v_idem and v_a.survey_request_id is not null then
+    select * into v_existing_req from survey.survey_request where id = v_a.survey_request_id;
+    select j.id into v_job_id from survey.job j where j.survey_request_id = v_a.survey_request_id order by j.created_at desc limit 1;
+    select count(*)::int into v_items_added from survey.survey_request_item where survey_request_id = v_a.survey_request_id;
+    return jsonb_build_object(
+      'assessmentId', p_assessment_id,
+      'requestId', v_existing_req.id,
+      'requestNo', v_existing_req.request_no,
+      'itemsAdded', v_items_added,
+      'autoAccepted', (v_job_id is not null),
+      'jobId', v_job_id,
+      'idempotentReplay', true
+    );
+  end if;
+
+  if v_a.status not in ('scope_approved', 'interim_issued') then
+    raise exception 'admission_scope_not_approved' using errcode = '22023';
+  end if;
+
+  if v_a.survey_request_id is not null then
+    select * into v_existing_req from survey.survey_request where id = v_a.survey_request_id;
+    if found and v_existing_req.status not in ('cancelled', 'rejected') then
+      raise exception 'admission_request_already_exists: request % is already linked to this assessment',
+        v_existing_req.request_no
+        using errcode = '22023';
+    end if;
+  end if;
+
+  -- WS2 guardrail: auto-accept is strictly restricted to receiving local_office staff
+  if coalesce(p_auto_accept, false) and not private.user_in_department('local_office') then
+    raise exception 'auto_accept_requires_local_office: only receiving local_office staff may auto-accept a TOCA request into a job'
+      using errcode = '42501';
+  end if;
+
+  -- Derive survey types strictly from survey requirement kinds (no document_review / flag_notification)
+  select coalesce(array_agg(distinct c.code order by c.code), '{}'::text[])
+    into v_survey_types
+    from survey.class_admission_requirement r
+    join core.survey_audit_catalog c on c.id = r.survey_catalog_id
+   where r.assessment_id = p_assessment_id
+     and r.kind in ('class_survey', 'statutory_survey', 'overdue_clearance')
+     and r.status in ('open', 'in_progress');
+
+  if v_a.entry_route = 'flag_change_only' then
+    if not ('OCC-COF' = any(v_survey_types)) then
+      v_survey_types := array_append(v_survey_types, 'OCC-COF');
+    end if;
+  else
+    if not ('OCC-TOCA' = any(v_survey_types)) then
+      v_survey_types := array_append(v_survey_types, 'OCC-TOCA');
+    end if;
+    if v_a.statutory_route = 'pr28' and not ('OCC-COF' = any(v_survey_types)) then
+      v_survey_types := array_append(v_survey_types, 'OCC-COF');
+    end if;
+  end if;
+
+  select sp.org_id
+    into v_org_id
+    from fleet.ship_party sp
+   where sp.ship_id = v_ship.id
+     and (upper(sp.valid) is null or sp.valid @> now())
+   order by case sp.party_role
+              when 'ism_manager' then 1
+              when 'doc_company' then 2
+              when 'registered_owner' then 3
+              when 'bareboat_charterer' then 4
+              when 'commercial_operator' then 5
+              else 6
+            end,
+            sp.created_at
+   limit 1;
+  if v_org_id is null then
+    select sp.org_id
+      into v_org_id
+      from fleet.ship_party sp
+     where sp.ship_id = v_ship.id
+     order by sp.created_at desc
+     limit 1;
+  end if;
+  if v_org_id is null then
+    raise exception 'Assign an active managing company or registered owner to the vessel before creating a survey request'
+      using errcode = '22023',
+            detail = jsonb_build_object('code', 'ship_party_org_required', 'shipId', v_ship.id)::text;
+  end if;
+
+  perform private.set_change_context(p_reason, v_org_id);
+
+  v_req_id := api.survey_request_create(
+    p_ship_id => v_ship.id,
+    p_org_id => v_org_id,
+    p_office_unit_id => coalesce(
+      v_ship.responsible_office_unit_id,
+      (select u.id from core.org_unit u where u.active is true order by u.code limit 1)
+    ),
+    p_port_name => btrim(p_port_name),
+    p_estimated_arrival => coalesce(p_requested_date::timestamptz, now() + interval '7 days'),
+    p_estimated_departure => (coalesce(p_requested_date, current_date) + 3)::timestamptz,
+    p_survey_types => v_survey_types,
+    p_scope_description => coalesce(
+      nullif(btrim(p_scope_description), ''),
+      format('TOCA / Class Admission (%s) rev %s', upper(v_a.entry_route), v_a.assessment_revision)
+    ),
+    p_request_kind => 'ship'
+  );
+
+  update survey.class_admission_assessment
+     set request_idempotency_key = coalesce(v_idem, request_idempotency_key),
+         updated_by = private.uid()
+   where id = p_assessment_id;
+
+  perform api.survey_request_submit(v_req_id, p_reason);
+
+  if coalesce(p_auto_accept, false) then
+    perform api.survey_request_accept(v_req_id, p_reason, 'Auto-accepted from approved class admission scope (local_office)');
+    select j.id into v_job_id
+      from survey.job j
+     where j.survey_request_id = v_req_id
+     order by j.created_at desc
+     limit 1;
+  end if;
+
+  select request_no into v_req_no from survey.survey_request where id = v_req_id;
+  select count(*)::int into v_items_added from survey.survey_request_item where survey_request_id = v_req_id;
+
+  perform private.emit_event(
+    'survey.class_admission.request_created', 'success', 'ship', v_ship.id,
+    v_ship.responsible_office_unit_id, p_reason,
+    jsonb_build_object(
+      'assessment_id', p_assessment_id,
+      'request_id', v_req_id,
+      'request_no', v_req_no,
+      'items_added', v_items_added,
+      'auto_accepted', coalesce(p_auto_accept, false),
+      'job_id', v_job_id
+    )
+  );
+
+  return jsonb_build_object(
+    'assessmentId', p_assessment_id,
+    'requestId', v_req_id,
+    'requestNo', v_req_no,
+    'itemsAdded', v_items_added,
+    'autoAccepted', coalesce(p_auto_accept, false),
+    'jobId', v_job_id,
+    'idempotentReplay', false
+  );
+end;
+$$;
+revoke all on function api.class_admission_create_survey_request(uuid, text, date, text, boolean, text, text) from public;
+grant execute on function api.class_admission_create_survey_request(uuid, text, date, text, boolean, text, text) to int_coordinator, int_manager;
+
+-- =============================================================================
+-- Single source-of-truth gate status for /reports/:reportId TOCA banner (WS5)
+-- Reuses the exact predicate of toca_ho_initiation_incomplete (47a_job_reports_core.sql).
+-- =============================================================================
+create function api.class_admission_gate_status(p_job_report_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_rep survey.job_report;
+  v_job survey.job;
+  v_adm survey.class_admission_assessment;
+  v_open_ho jsonb := '[]'::jsonb;
+  v_open_survey_cnt integer := 0;
+  v_interim_expiry date := null;
+  v_flag_effected boolean := false;
+begin
+  perform private.assert_role_in(array[
+    'int_viewer', 'int_surveyor', 'int_auditor', 'int_coordinator',
+    'int_manager', 'int_compliance', 'int_sysadmin'
+  ]);
+
+  select * into v_rep from survey.job_report where id = p_job_report_id;
+  if not found then
+    return jsonb_build_object('hasAdmission', false);
+  end if;
+
+  select * into v_job from survey.job where id = v_rep.job_id;
+  if not found then
+    return jsonb_build_object('hasAdmission', false);
+  end if;
+
+  select a.* into v_adm
+    from survey.class_admission_assessment a
+   where (
+       a.survey_request_id = v_job.survey_request_id
+       or exists (
+         select 1
+           from survey.class_admission_requirement r_sl
+           join survey.survey_line sl on sl.id = r_sl.linked_survey_line_id
+          where r_sl.assessment_id = a.id
+            and sl.job_id = v_job.id
+       )
+     )
+     and a.status in ('draft', 'submitted', 'scope_approved', 'interim_issued', 'final_entered')
+   order by a.assessment_revision desc
+   limit 1;
+
+  if not found then
+    return jsonb_build_object('hasAdmission', false);
+  end if;
+
+  select coalesce(
+    jsonb_agg(
+      jsonb_build_object(
+        'id', r.id,
+        'requirementCode', r.requirement_code,
+        'ownerDepartmentType', r.owner_department_type,
+        'procedureCode', r.procedure_code,
+        'clauseReference', r.clause_reference,
+        'description', r.description,
+        'status', r.status,
+        'dueDate', r.due_date
+      ) order by r.owner_department_type, r.requirement_code
+    ),
+    '[]'::jsonb
+  ) into v_open_ho
+    from survey.class_admission_requirement r
+   where r.assessment_id = v_adm.id
+     and r.blocks_stage = 'interim'
+     and r.mandatory is true
+     and r.owner_department_type in ('ho_toca', 'plan_approval_centre')
+     and r.status not in ('satisfied', 'waived');
+
+  select count(*)::int into v_open_survey_cnt
+    from survey.class_admission_requirement r
+   where r.assessment_id = v_adm.id
+     and r.linked_survey_line_id is not null
+     and r.status in ('open', 'in_progress');
+
+  select c.expiry_date into v_interim_expiry
+    from fleet.certificate c
+   where c.ship_id = v_adm.ship_id
+     and c.cert_code = 'CL'
+     and c.validity_type = 'I'
+     and c.is_active is true
+   order by c.issue_date desc
+   limit 1;
+
+  select exists (
+    select 1 from fleet.ship_flag_history fh where fh.assessment_id = v_adm.id
+  ) into v_flag_effected;
+
+  return jsonb_build_object(
+    'hasAdmission', true,
+    'assessmentId', v_adm.id,
+    'shipId', v_adm.ship_id,
+    'status', v_adm.status,
+    'entryRoute', v_adm.entry_route,
+    'statutoryRoute', v_adm.statutory_route,
+    'openHoBlockers', v_open_ho,
+    'openHoCount', jsonb_array_length(v_open_ho),
+    'openSurveyBlockersCount', v_open_survey_cnt,
+    'interimExpiryDate', v_interim_expiry,
+    'flagChangeEffected', v_flag_effected,
+    'willAutoIssueInterim', (
+      v_adm.status = 'scope_approved'
+      and v_adm.entry_route <> 'flag_change_only'
+      and jsonb_array_length(v_open_ho) = 0
+    )
+  );
+end;
+$$;
+revoke all on function api.class_admission_gate_status(uuid) from public;
+grant execute on function api.class_admission_gate_status(uuid) to
+  int_viewer, int_surveyor, int_auditor, int_coordinator,
+  int_manager, int_compliance, int_sysadmin;
+
+-- =============================================================================
+-- Read Views for Flag History and Losing-Society History / Conditions
+-- =============================================================================
+create view api.ship_flag_history
+with (security_invoker = true) as
+select
+  fh.id,
+  fh.ship_id,
+  fh.assessment_id,
+  fh.previous_flag_code,
+  fh.new_flag_code,
+  fh.effective_date,
+  fh.registry_evidence_doc_id,
+  fh.effected_by,
+  fh.effected_at,
+  fh.remarks,
+  fh.created_at
+from fleet.ship_flag_history fh;
+
+grant select on api.ship_flag_history to
+  ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;

@@ -160,6 +160,8 @@ export default createController(routes.jobReports, {
         checklistTemplatesRes,
         certificateTemplatesRes,
         shipCertificateDataRes,
+        admissionGateRes,
+        priorSurveysRes,
       ] = await Promise.all([
         softLoad(context, 'amendment reasons', () => client.select('report_amendment_reasons', { is_active: 'eq.true', order: 'code.asc' }), []),
         softLoad(context, 'survey catalog', () => client.select('survey_audit_catalog', { order: 'code.asc' }), []),
@@ -175,8 +177,22 @@ export default createController(routes.jobReports, {
               : Promise.resolve([]),
           [],
         ),
+        softLoad(
+          context,
+          'class admission gate status',
+          () => client.rpc('class_admission_gate_status', { p_job_report_id: reportId }),
+          null,
+        ),
+        softLoad(
+          context,
+          'prior surveys',
+          () => client.select('job_report_prior_surveys', { report_id: `eq.${reportId}`, order: 'cert_code.asc,survey_code.asc' }),
+          [],
+        ),
       ])
       let amendmentReasons = amendmentReasonsRes.data
+      let admissionGateStatus = admissionGateRes.data
+      let priorSurveys = priorSurveysRes.data
       let surveyCatalog = surveyCatalogRes.data
       let certificateTypes = certificateTypesRes.data
       let checklistTemplates = checklistTemplatesRes.data
@@ -200,6 +216,8 @@ export default createController(routes.jobReports, {
           certificateTemplates={certificateTemplates || []}
           shipCertificateData={shipCertificateData || []}
           checklistTemplates={checklistTemplates || []}
+          admissionGateStatus={admissionGateStatus}
+          priorSurveys={priorSurveys || []}
           message={message}
           error={error}
         />,

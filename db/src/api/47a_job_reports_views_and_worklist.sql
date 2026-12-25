@@ -659,3 +659,25 @@ begin
   order by b.updated_at desc;
 end;
 $$;
+
+create view api.job_report_prior_surveys
+with (security_invoker = true)
+as
+select
+  ps.id,
+  ps.report_id,
+  ps.survey_catalog_id,
+  sac.code as survey_code,
+  sac.name as survey_name,
+  sac.certificate_type_code as cert_code,
+  ps.last_held_date,
+  ps.notes,
+  ps.created_at,
+  ps.updated_at,
+  ps.row_version
+from survey.job_report_prior_survey ps
+join core.survey_audit_catalog sac on sac.id = ps.survey_catalog_id;
+
+grant select on api.job_report_prior_surveys to
+  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;

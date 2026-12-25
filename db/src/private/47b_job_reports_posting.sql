@@ -114,6 +114,7 @@ begin
     raise exception 'job_report_not_found' using errcode = 'P0002';
   end if;
   select * into v_job from survey.job where id = v_report.job_id for update;
+  perform set_config('mms.posting_report_id', p_job_report_id::text, true);
   v_unit_id := coalesce(v_job.handling_unit_id, v_job.office_unit_id);
 
   select coalesce(v_job.completed_date, max(a.attended_to)::date, v_report.last_attendance_date, current_date)
@@ -844,6 +845,38 @@ begin
           jsonb_build_object('job_id', v_job.id, 'job_report_id', p_job_report_id, 'certificate_line_id', v_cl.id, 'evaluation_id', v_eval_id)
         );
       else
+        -- A1: Gate PR28 Full-Term statutory certificate posting until Change-of-Flag has been effected
+        if v_is_statutory and v_cl.validity_type = 'F' and v_job.ship_id is not null then
+          declare
+            v_pr28_adm_id uuid;
+          begin
+            select a.id into v_pr28_adm_id
+              from survey.class_admission_assessment a
+             where (
+                 a.survey_request_id = v_job.survey_request_id
+                 or exists (
+                   select 1
+                     from survey.class_admission_requirement r_sl
+                     join survey.survey_line sl on sl.id = r_sl.linked_survey_line_id
+                    where r_sl.assessment_id = a.id
+                      and sl.job_id = v_job.id
+                 )
+               )
+               and a.statutory_route = 'pr28'
+               and a.status in ('scope_approved', 'interim_issued', 'final_entered')
+             order by a.assessment_revision desc
+             limit 1;
+
+            if v_pr28_adm_id is not null and not exists (
+              select 1 from fleet.ship_flag_history fh where fh.assessment_id = v_pr28_adm_id
+            ) then
+              raise exception 'flag_change_not_yet_effected: PR28 Full-Term statutory certificate % cannot be posted before api.ship_flag_change_effect is recorded for this assessment',
+                v_cl.cert_code
+                using errcode = '22023';
+            end if;
+          end;
+        end if;
+
         insert into fleet.certificate (
           certificate_no, version, ship_id, org_id, certificate_template_code,
           status, issuing_society_code, cert_code, validity_type, category,
@@ -856,7 +889,7 @@ begin
           is_active, created_by, updated_by
         ) values (
           v_cl.certificate_no, v_cl.version, v_job.ship_id, v_job.org_id, v_cl.certificate_template_code,
-          'V', 'MMS', v_cl.cert_code, v_cl.validity_type, v_cl.category,
+          'V', private.own_society_code(), v_cl.cert_code, v_cl.validity_type, v_cl.category,
           v_cl.internal_category, v_cl.description, coalesce(v_cl.issued_onboard_at::date, v_done_date),
           v_cl.expiry_date, v_cl.extended_date, v_cl.mlc_declaration_date,
           v_cl.mlc_declaration_place, v_cl.doc_administration,
@@ -868,6 +901,49 @@ begin
           v_cl.pdf_sha256, v_cl.signed_at, v_cl.signer_subject, v_cl.signature_level, v_cl.issued_pdf_storage_key,
           true, private.uid(), private.uid()
         ) returning id into v_new_cert_id;
+
+        -- WS3: Auto-sync HSSC survey cycle & periodic obligations when a Full-Term certificate is posted
+        if v_job.ship_id is not null and v_cl.validity_type = 'F' and v_cl.expiry_date is not null then
+          declare
+            v_sync_adm_id uuid;
+            v_credited_renewals text[];
+          begin
+            select a.id into v_sync_adm_id
+              from survey.class_admission_assessment a
+             where (
+                 a.survey_request_id = v_job.survey_request_id
+                 or exists (
+                   select 1
+                     from survey.class_admission_requirement r_sl
+                     join survey.survey_line sl on sl.id = r_sl.linked_survey_line_id
+                    where r_sl.assessment_id = a.id
+                      and sl.job_id = v_job.id
+                 )
+               )
+               and a.status in ('scope_approved', 'interim_issued', 'final_entered')
+             order by a.assessment_revision desc
+             limit 1;
+
+            select coalesce(array_agg(distinct coalesce(sa.certificate_type_code, cat.certificate_type_code)), '{}'::text[])
+              into v_credited_renewals
+              from survey.survey_line sl
+              left join fleet.survey_audit sa on sa.id = sl.survey_audit_id
+              left join core.survey_audit_catalog cat on cat.id = coalesce(sl.survey_catalog_id, sa.survey_catalog_id)
+             where sl.job_id = v_job.id
+               and sl.execution_status = 'completed'
+               and sl.credit_periodical is true
+               and coalesce(sa.obligation_kind, cat.obligation_kind,
+                     case when cat.id is not null then private.infer_obligation_kind(cat.code, cat.survey_audit_type_code, cat.item_kind) end
+                   ) in ('renewal', 'audit_renewal');
+
+            perform private.sync_certificate_survey_obligations(
+              v_job.ship_id,
+              v_new_cert_id,
+              v_sync_adm_id,
+              v_credited_renewals
+            );
+          end;
+        end if;
 
         -- Layer 2 write-back: persist living ship certificate technical data for future renewals/reissues
         if v_job.ship_id is not null and v_cl.form_data is not null and v_cl.form_data <> '{}'::jsonb then
@@ -1023,12 +1099,26 @@ begin
          and r.mandatory is true
          and r.status not in ('satisfied', 'waived');
 
-      if v_open_interim = 0 then
+      if v_open_interim = 0
+         and not exists (
+           select 1
+             from fleet.finding_comment fc
+            where fc.ship_id = v_adm.ship_id
+              and fc.finding_type = 'C'
+              and fc.is_active is true
+              and fc.status = 'A'
+              and coalesce(fc.postponed_due_date, fc.due_date) < current_date
+         )
+         and (
+           private.active_role() in ('int_manager', 'int_compliance')
+           or private.user_in_department('ho_toca')
+         ) then
         insert into survey.class_admission_decision (
-          assessment_id, decision, effective_date, decision_basis, approved_by, created_by
+          assessment_id, decision, effective_date, decision_basis, decided_by_basis, approved_by, created_by
         ) values (
           v_adm.id, 'issue_interim', v_eff_date,
           format('Auto-issued Interim Certificate of Classification on release of TOCA job report rev %s', v_report.revision_no),
+          'report_release_auto',
           private.uid(), private.uid()
         ) returning id into v_dec_id;
 
@@ -1052,7 +1142,7 @@ begin
             category, internal_category, description, issue_date, expiry_date,
             flag_code_at_issuance, is_active, created_by
           ) values (
-            v_adm.ship_id, 'V', 'RINA', 'CL', 'I',
+            v_adm.ship_id, 'V', private.own_society_code(), 'CL', 'I',
             'IC', 'CL',
             left('Interim Certificate of Classification (' || upper(v_adm.entry_route) || ')', 120),
             v_eff_date,

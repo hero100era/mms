@@ -187,6 +187,10 @@ begin
     );
   end if;
 
+  if nullif(upper(btrim(coalesce(v_ctx->>'flag_code', ''))), '') is not null then
+    v_ship.flag_code := upper(btrim(v_ctx->>'flag_code'));
+  end if;
+
   v_input_snapshot := jsonb_build_object(
     'eval_scope', 'certificate',
     'ship_id', v_ship.id,

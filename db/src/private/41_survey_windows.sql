@@ -704,3 +704,304 @@ end;
 $$;
 
 revoke all on function private.recompute_cycle_survey_windows(uuid, boolean) from public;
+
+
+-- Shared certificate-to-HSSC survey cycle & obligation sync (WS3 / A3).
+-- Anchors strictly to active Full-Term ('F') valid certificates issued by own society with real expiry_date.
+-- Uses structured losing-society survey history when available, validates harmonized transfer expiry,
+-- and deactivates superseded / old-regime un-ordered obligations for the same certificate type.
+create function private.sync_certificate_survey_obligations(
+  p_ship_id uuid,
+  p_certificate_id uuid,
+  p_assessment_id uuid default null,
+  p_credited_renewal_certs text[] default '{}'::text[]
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_cert fleet.certificate;
+  v_own_soc varchar(20) := private.own_society_code();
+  v_adm_id uuid := p_assessment_id;
+  v_lss_expiry date;
+  v_cat record;
+  v_obligation_kind text;
+  v_anniv_idx smallint;
+  v_last_completed date;
+  v_cycle_id uuid;
+  v_cycle fleet.survey_cycle;
+  v_exp_year integer;
+  v_anniv_k date;
+  v_anniv2 date;
+  v_interm_done date;
+  v_eff_last_annual date;
+  v_completed_for_cycle boolean := false;
+  v_max_done_k integer := 0;
+  v_k integer;
+  v_win record;
+  v_sched_status varchar(2);
+  v_existing_sa_id uuid;
+  v_created integer := 0;
+  v_reused integer := 0;
+  v_deactivated integer := 0;
+  v_has_periodical boolean := false;
+begin
+  select * into v_cert
+    from fleet.certificate
+   where id = p_certificate_id
+     and ship_id = p_ship_id;
+
+  if not found
+     or v_cert.is_active is not true
+     or v_cert.status <> 'V'
+     or v_cert.validity_type <> 'F'
+     or v_cert.expiry_date is null
+     or upper(coalesce(v_cert.issuing_society_code, '')) <> upper(v_own_soc) then
+    return jsonb_build_object(
+      'created', 0,
+      'reused', 0,
+      'deactivated', 0,
+      'skipped', true
+    );
+  end if;
+
+  if v_adm_id is null then
+    select a.id into v_adm_id
+      from survey.class_admission_assessment a
+     where a.ship_id = p_ship_id
+       and a.status in ('scope_approved', 'interim_issued', 'final_entered')
+     order by a.assessment_revision desc
+     limit 1;
+  end if;
+
+  -- Close superseded / old-regime un-ordered obligations for the same certificate type
+  update fleet.survey_audit sa
+     set is_active = false,
+         updated_by = private.uid()
+    from fleet.certificate old_c
+   where sa.ship_id = p_ship_id
+     and sa.certificate_type_code = v_cert.cert_code
+     and sa.is_active is true
+     and sa.is_ordered is false
+     and sa.commenced_date is null
+     and sa.completed_for_cycle is false
+     and sa.certificate_id = old_c.id
+     and old_c.id <> v_cert.id
+     and (
+       old_c.is_active is not true
+       or upper(coalesce(old_c.issuing_society_code, '')) <> upper(v_own_soc)
+       or (
+         old_c.flag_code_at_issuance is not null
+         and v_cert.flag_code_at_issuance is not null
+         and old_c.flag_code_at_issuance <> v_cert.flag_code_at_issuance
+       )
+     );
+  get diagnostics v_deactivated = row_count;
+
+  for v_cat in
+    select c.id, c.code, c.name, c.description, c.survey_audit_type_code, c.item_kind,
+           c.obligation_kind, c.window_rule
+      from core.survey_audit_catalog c
+     where c.certificate_type_code = v_cert.cert_code
+       and c.is_active is true
+       and c.is_periodical is true
+     order by c.id
+  loop
+    v_has_periodical := true;
+
+    select sa.id into v_existing_sa_id
+      from fleet.survey_audit sa
+     where sa.ship_id = p_ship_id
+       and sa.survey_catalog_id = v_cat.id
+       and sa.certificate_id = v_cert.id
+       and sa.is_active is true
+     limit 1;
+
+    if v_existing_sa_id is not null then
+      v_reused := v_reused + 1;
+      continue;
+    end if;
+
+    v_obligation_kind := coalesce(
+      v_cat.obligation_kind,
+      private.infer_obligation_kind(v_cat.code, v_cat.survey_audit_type_code, v_cat.item_kind)
+    );
+    v_anniv_idx := case
+      when v_obligation_kind = 'annual' or v_cat.window_rule = 'each_anniversary' then 1::smallint
+      when v_obligation_kind in ('intermediate', 'audit_intermediate')
+           or v_cat.window_rule = 'second_or_third_anniversary' then 3::smallint
+      when v_obligation_kind in ('renewal', 'audit_renewal') then 5::smallint
+      else null
+    end;
+
+    -- Look up Form G / Form L prior survey date captured on released (or currently posting) TOCA/COF job report
+    v_last_completed := null;
+    select ps.last_held_date into v_last_completed
+      from survey.job_report_prior_survey ps
+      join survey.job_report jr on jr.id = ps.report_id
+      join survey.job j on j.id = jr.job_id
+     where j.ship_id = p_ship_id
+       and ps.survey_catalog_id = v_cat.id
+       and (
+         jr.status = 'released'
+         or jr.id = nullif(current_setting('mms.posting_report_id', true), '')::uuid
+       )
+     order by coalesce(jr.released_at, jr.updated_at, jr.created_at) desc, ps.updated_at desc
+     limit 1;
+    if v_last_completed is null then
+      select max(sa.last_held_date) into v_last_completed
+        from fleet.survey_audit sa
+       where sa.ship_id = p_ship_id
+         and sa.survey_catalog_id = v_cat.id
+         and sa.last_held_date is not null;
+    end if;
+
+    v_cycle_id := private.ensure_ship_survey_cycle(
+      p_ship_id,
+      v_cert.id,
+      v_cat.id,
+      v_cert.expiry_date,
+      v_last_completed
+    );
+
+    if v_cycle_id is null then
+      continue;
+    end if;
+
+    -- Dynamic mid-cycle HSSC/audit anniversary advancement from losing-society / prior survey history
+    v_completed_for_cycle := false;
+    select * into v_cycle from fleet.survey_cycle where id = v_cycle_id;
+    if v_cycle.id is not null and v_cycle.cycle_expiry_date is not null then
+      v_exp_year := extract(year from v_cycle.cycle_expiry_date)::integer;
+      if private.anniversary_in_year(v_cycle.anniversary_month, v_cycle.anniversary_day, v_exp_year) > v_cycle.cycle_expiry_date then
+        v_exp_year := v_exp_year - 1;
+      end if;
+
+      if v_obligation_kind = 'annual' or v_cat.window_rule = 'each_anniversary' then
+        -- Under HSSC, an Intermediate/Periodical survey credited in Year 2 or 3 also satisfies that year's Annual
+        v_interm_done := null;
+        select max(ps.last_held_date) into v_interm_done
+          from survey.job_report_prior_survey ps
+          join survey.job_report jr on jr.id = ps.report_id
+          join survey.job j on j.id = jr.job_id
+          join core.survey_audit_catalog sc_i on sc_i.id = ps.survey_catalog_id
+         where j.ship_id = p_ship_id
+           and sc_i.certificate_type_code = v_cert.cert_code
+           and (sc_i.obligation_kind in ('intermediate', 'periodical') or sc_i.window_rule = 'second_or_third_anniversary')
+           and (
+             jr.status = 'released'
+             or jr.id = nullif(current_setting('mms.posting_report_id', true), '')::uuid
+           );
+        v_eff_last_annual := greatest(v_last_completed, v_interm_done);
+        if v_eff_last_annual is not null then
+          v_max_done_k := 0;
+          for v_k in 1..4 loop
+            v_anniv_k := private.anniversary_in_year(
+              v_cycle.anniversary_month,
+              v_cycle.anniversary_day,
+              v_exp_year - (5 - v_k)
+            );
+            if v_eff_last_annual >= (v_anniv_k - interval '3 months')::date then
+              v_max_done_k := v_k;
+            end if;
+          end loop;
+          if v_max_done_k >= 4 then
+            v_anniv_idx := 4::smallint;
+            v_completed_for_cycle := true;
+          elsif v_max_done_k >= 1 then
+            v_anniv_idx := (v_max_done_k + 1)::smallint;
+          else
+            v_anniv_idx := 1::smallint;
+          end if;
+        end if;
+      elsif v_obligation_kind in ('intermediate', 'audit_intermediate')
+            or v_cat.window_rule in ('second_or_third_anniversary', 'audit_2nd_3rd') then
+        v_anniv2 := private.anniversary_in_year(
+          v_cycle.anniversary_month,
+          v_cycle.anniversary_day,
+          v_exp_year - 3
+        );
+        if v_last_completed is not null and (
+          (v_cat.window_rule = 'audit_2nd_3rd' and v_last_completed >= v_anniv2)
+          or (coalesce(v_cat.window_rule, '') <> 'audit_2nd_3rd' and v_last_completed >= (v_anniv2 - interval '3 months')::date)
+        ) then
+          v_completed_for_cycle := true;
+        end if;
+      end if;
+    end if;
+
+    select w.due_date, w.window_from, w.window_to
+      into v_win
+      from private.survey_window(
+        v_cycle_id,
+        v_obligation_kind,
+        v_anniv_idx,
+        v_last_completed,
+        v_cat.id
+      ) w;
+
+    if v_completed_for_cycle then
+      v_sched_status := 'B';
+    elsif coalesce(v_win.window_to, v_win.due_date) is not null
+       and current_date > coalesce(v_win.window_to, v_win.due_date) then
+      v_sched_status := 'O';
+    elsif (v_win.window_from is not null and current_date >= v_win.window_from)
+          or (v_win.due_date is not null and current_date >= v_win.due_date) then
+      v_sched_status := 'D';
+    else
+      v_sched_status := 'B';
+    end if;
+
+    insert into fleet.survey_audit (
+      ship_id,
+      certificate_type_code,
+      certificate_id,
+      survey_catalog_id,
+      survey_cycle_id,
+      obligation_kind,
+      cycle_anniversary_index,
+      completed_for_cycle,
+      description,
+      place_held,
+      last_held_date,
+      due_date,
+      window_from,
+      window_to,
+      schedule_status,
+      is_ordered,
+      is_active,
+      created_by
+    ) values (
+      p_ship_id,
+      v_cert.cert_code,
+      v_cert.id,
+      v_cat.id,
+      v_cycle_id,
+      v_obligation_kind,
+      v_anniv_idx,
+      v_completed_for_cycle,
+      left(coalesce(v_cat.name, v_cat.description, v_cat.code), 120),
+      coalesce((select s.port_of_registry from fleet.ship s where s.id = p_ship_id), 'TBD'),
+      v_last_completed,
+      v_win.due_date,
+      v_win.window_from,
+      v_win.window_to,
+      v_sched_status,
+      false,
+      true,
+      private.uid()
+    );
+    v_created := v_created + 1;
+  end loop;
+
+  return jsonb_build_object(
+    'created', v_created,
+    'reused', v_reused,
+    'deactivated', v_deactivated,
+    'skipped', (not v_has_periodical)
+  );
+end;
+$$;
+revoke all on function private.sync_certificate_survey_obligations(uuid, uuid, uuid, text[]) from public;

@@ -369,10 +369,23 @@ export default createController(routes.jobs, {
       try {
         let rowVersion = requireRowVersion(form)
         let reason = validateReason(optionalText(form, 'reason') ?? '')
+        let stagedPayload: Record<string, unknown> | null = null
+        if (optionalText(form, 'ms_final_entry_payload') === '1') {
+          let assessmentId = parseUuidOrNull(optionalText(form, 'assessment_id'))
+          if (!assessmentId) throw new ValidationError({ assessment_id: 'Class admission assessment ID is required' })
+          stagedPayload = {
+            action_kind: 'class_admission_final_entry',
+            assessment_id: assessmentId,
+            full_term_expiry_date: optionalText(form, 'full_term_expiry_date'),
+            upgrade_interim_statutory: form.get('upgrade_interim_statutory') === 'true',
+            decision_basis: optionalText(form, 'decision_basis') ?? reason,
+          }
+        }
         await client.rpc('job_submit_for_review', {
           p_job_id: id,
           p_expected_row_version: rowVersion,
           p_reason: reason,
+          ...(stagedPayload ? { p_staged_payload: stagedPayload } : {}),
         })
         return redirect(safeReturnTo(optionalText(form, 'return_to'), routes.jobs.detail.href({ id })))
       } catch (error: unknown) {

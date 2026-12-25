@@ -1438,6 +1438,34 @@ export interface ShipCertificateDataRow {
   updated_at: string
 }
 
+export interface ShipFlagHistoryRow {
+  id: string
+  ship_id: string
+  assessment_id: string | null
+  previous_flag_code: string
+  new_flag_code: string
+  effective_date: string
+  registry_evidence_doc_id: string
+  effected_by: string | null
+  effected_at: string
+  remarks: string | null
+  created_at: string
+}
+
+export interface JobReportPriorSurveyRow {
+  id: string
+  report_id: string
+  survey_catalog_id: number
+  survey_code: string
+  survey_name: string
+  cert_code: string | null
+  last_held_date: string
+  notes: string | null
+  created_at: string
+  updated_at: string
+  row_version: number
+}
+
 export interface ApiViews {
   ship_applicability_assessments: ShipApplicabilityAssessmentRow
   ship_applicability_decisions: ShipApplicabilityDecisionRow
@@ -1446,6 +1474,8 @@ export interface ApiViews {
   class_admission_standing_rules: ClassAdmissionStandingRuleRow
   class_admission_standing_rule_conditions: ClassAdmissionStandingRuleConditionRow
   class_admission_decisions: ClassAdmissionDecisionRow
+  ship_flag_history: ShipFlagHistoryRow
+  job_report_prior_surveys: JobReportPriorSurveyRow
   certificate_type_applicability_conditions: CertificateTypeApplicabilityConditionRow
   survey_requests: SurveyRequestRow
   ships: ShipRow
@@ -2744,6 +2774,7 @@ export interface ClassAdmissionAssessmentRow {
   id: string
   ship_id: string
   survey_request_id: string | null
+  final_entry_job_id: string | null
   assessment_revision: number
   entry_route: 'pr1a' | 'pr1a_delivery' | 'pr1d' | 'readmission' | 'flag_change_only' | 'ho_review'
   statutory_route: 'pr12' | 'pr28' | 'none'

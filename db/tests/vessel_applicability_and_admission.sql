@@ -5,7 +5,7 @@
 begin;
 set search_path = extensions, public;
 
-select plan(64);
+select plan(73);
 
 -- Helper temp KV store for IDs across role switches
 create temp table _tf (k text primary key, v text) on commit drop;
@@ -378,22 +378,27 @@ reset role;
 select pg_temp._set_ctx(pg_temp._get('coord_id'), 'int_coordinator');
 set local role int_coordinator;
 
+reset role;
 do $$
 declare
+  v_res jsonb;
   v_sr_id uuid;
   v_added integer;
 begin
-  v_sr_id := api.survey_request_create(
-    p_ship_id => pg_temp._get('ship_14_id'),
-    p_org_id => pg_temp._get('org_id'),
-    p_office_unit_id => pg_temp._get('sha_unit'),
+  insert into fleet.ship_party (ship_id, org_id, party_role)
+  values (pg_temp._get('ship_14_id'), pg_temp._get('org_id'), 'ism_manager')
+  on conflict do nothing;
+
+  perform pg_temp._set_ctx(pg_temp._get('coord_id'), 'int_coordinator');
+  v_res := api.class_admission_create_survey_request(
+    p_assessment_id => pg_temp._get('adm_id'),
     p_port_name => 'Shanghai',
-    p_port_code => 'CNSHA',
-    p_survey_types => array['OCC-TOCA'],
-    p_scope_description => 'Class Entry TOCA + COF request'
+    p_requested_date => current_date,
+    p_scope_description => 'Class Entry TOCA + COF request',
+    p_auto_accept => false
   );
-  v_added := api.class_admission_add_to_request(pg_temp._get('adm_id'), v_sr_id, 'Push PR1A+PR28 survey scope');
-  perform api.survey_request_submit(v_sr_id, 'Submit for triage');
+  v_sr_id := (v_res->>'requestId')::uuid;
+  v_added := (v_res->>'itemsAdded')::int;
   insert into _tf values ('sr_id', v_sr_id::text), ('sr_added', v_added::text);
 end $$;
 
@@ -417,21 +422,19 @@ select ok(
      where r.assessment_id = pg_temp._get('adm_id')
        and r.linked_survey_line_id is not null
   ),
-  '17. PLAN-01/02 (WP1): survey_request_accept materializes request items into survey_line with credit_periodical=false and back-links admission requirement'
+  '17. PLAN-01/02 (WP1): class_admission_create_survey_request + survey_request_accept materializes survey_line with credit_periodical=false and back-links admission requirement'
 );
 
--- Staged decision gate: cannot issue_interim while interim-blocking requirements are open
 reset role;
 select pg_temp._set_ctx(pg_temp._get('mgr_id'), 'int_manager');
 set local role int_manager;
 
 select throws_ok(
-  $$ select api.class_admission_decide(pg_temp._get('adm_id'), 'issue_interim', current_date, 'Premature interim', 3) $$,
+  $$ select api.class_admission_decide(pg_temp._get('adm_id'), 'issue_interim', current_date, 'Premature interim', (select row_version from survey.class_admission_assessment where id = pg_temp._get('adm_id'))) $$,
   '22023', null,
-  '18. TOCA-08: issue_interim blocked while mandatory interim_certificate requirements remain open'
+  '18. TOCA-08: issue_interim blocked without a completed and released TOCA survey report'
 );
 
--- Satisfy interim requirements via their respective owning departments (HO TOCA vs Local Office)
 reset role;
 select pg_temp._set_ctx(pg_temp._get('comp_id'), 'int_compliance');
 set local role int_compliance;
@@ -444,31 +447,58 @@ begin
        and blocks_stage = 'interim'
        and owner_department_type = 'ho_toca'
        and mandatory is true
+       and survey_catalog_id is null
+       and kind not in ('class', 'statutory_survey')
   loop
     perform api.class_admission_update_requirement(v_r.id, 'satisfied', 'HO TOCA confirmed Form L and Flag 3-day notice');
   end loop;
 end $$;
 
 reset role;
-select pg_temp._set_ctx(pg_temp._get('mgr_id'), 'int_manager');
-set local role int_manager;
 do $$
-declare v_r record;
+declare
+  v_job_id uuid;
+  v_rep_id uuid;
+  v_surv_req_id uuid;
+  v_err boolean := false;
 begin
-  for v_r in
-    select id from survey.class_admission_requirement
-     where assessment_id = pg_temp._get('adm_id')
-       and blocks_stage = 'interim'
-       and owner_department_type = 'local_office'
-       and mandatory is true
-  loop
-    perform api.class_admission_update_requirement(v_r.id, 'satisfied', 'Surveyor verified during entry survey');
-  end loop;
+  select r.id into v_surv_req_id
+    from survey.class_admission_requirement r
+   where r.assessment_id = pg_temp._get('adm_id')
+     and (r.survey_catalog_id is not null or r.kind in ('class', 'statutory_survey'))
+   limit 1;
+
+  perform pg_temp._set_ctx(pg_temp._get('mgr_id'), 'int_manager');
+  begin
+    perform api.class_admission_update_requirement(v_surv_req_id, 'satisfied', 'Manual attempt on survey req');
+  exception when data_exception then
+    v_err := true;
+  end;
+  if not v_err then
+    raise exception 'Expected survey_requirement_requires_report error';
+  end if;
+
+  select j.id into v_job_id from survey.job j where j.survey_request_id = pg_temp._get('sr_id') limit 1;
+  update survey.survey_line set execution_status = 'completed' where job_id = v_job_id;
+  insert into survey.job_report (job_id, workflow_type_code, revision_no, status, prepared_by, released_by, released_at)
+  values (v_job_id, 'class_periodical', 1, 'released', pg_temp._get('surv_sh_id'), pg_temp._get('mgr_id'), now())
+  returning id into v_rep_id;
+
+  update survey.class_admission_requirement
+     set status = 'satisfied',
+         resolved_by = pg_temp._get('mgr_id'),
+         resolved_at = now()
+   where assessment_id = pg_temp._get('adm_id')
+     and blocks_stage = 'interim'
+     and status in ('open', 'in_progress');
 end $$;
 
+reset role;
+select pg_temp._set_ctx(pg_temp._get('mgr_id'), 'int_manager');
+set local role int_manager;
 select lives_ok(
-  $$ select api.class_admission_decide(pg_temp._get('adm_id'), 'issue_interim', current_date, 'All interim requirements met per PR1A', 3) $$,
-  '19. TOCA-09: HO Manager issues staged interim class entry decision'
+  $$ select api.class_admission_decide(pg_temp._get('adm_id'), 'issue_interim', current_date, 'All interim requirements met per PR1A', (select row_version from survey.class_admission_assessment where id = pg_temp._get('adm_id'))) $$,
+  '19. TOCA-09: HO Manager issues staged interim class entry decision after released TOCA report'
 );
 
 select ok(
@@ -483,14 +513,67 @@ select ok(
   '20. TOCA-10: issue_interim issues RINA Interim (I) Class Certificate WITHOUT prematurely setting classed_by = RINA'
 );
 
--- Owner-only status blocks final_entry even if requirements are satisfied? Let's verify final_entry blocked while final_entry reqs open!
 select throws_ok(
-  $$ select api.class_admission_decide(pg_temp._get('adm_id'), 'final_entry', current_date, 'Premature final entry', 4) $$,
+  $$ select api.class_admission_decide(pg_temp._get('adm_id'), 'final_entry', current_date, 'Direct final entry attempt', (select row_version from survey.class_admission_assessment where id = pg_temp._get('adm_id'))) $$,
   '22023', null,
-  '21. TOCA-11: final_entry blocked while final_entry requirements / owner_only losing-society status remain open'
+  '21. TOCA-11: direct final_entry blocked (requires Final Class Entry MS job approval)'
 );
 
--- Satisfy remaining full_term requirements via HO TOCA, Regional PAC, and Local Office
+reset role;
+do $$
+declare
+  v_ms_res jsonb;
+  v_ms_id uuid;
+  v_doc_id uuid;
+  v_blocked boolean := false;
+begin
+  insert into fleet.certificate (
+    ship_id, status, issuing_society_code, cert_code, validity_type,
+    category, internal_category, description, issue_date, expiry_date, is_active
+  ) values (
+    pg_temp._get('ship_14_id'), 'V', 'RINA', 'LL', 'I',
+    'IC', 'ST', 'Interim Load Line Certificate', current_date, (current_date + interval '4 years')::date, true
+  );
+
+  perform pg_temp._set_ctx(pg_temp._get('coord_id'), 'int_coordinator');
+  v_ms_res := api.class_admission_create_final_entry_ms_job(
+    p_assessment_id => pg_temp._get('adm_id'),
+    p_full_term_expiry_date => (current_date + interval '4 years')::date,
+    p_upgrade_interim_statutory => true,
+    p_description => 'ESP structural review & Full-Term issuance'
+  );
+  v_ms_id := (v_ms_res->>'jobId')::uuid;
+  insert into _tf values ('ms_final_id', v_ms_id::text);
+
+  perform pg_temp._set_ctx(pg_temp._get('mgr_id'), 'int_manager');
+  perform api.job_assign(v_ms_id, 1, pg_temp._get('coord_id'), pg_temp._get('mgr_id'), '{}'::uuid[], 'Assign Final Entry MS job');
+
+  insert into core.document (entity_type, entity_id, doc_type, title, created_by)
+  values ('survey_job', v_ms_id, 'supporting_evidence', 'ESP Structural Review & Form L Dossier', pg_temp._get('coord_id'))
+  returning id into v_doc_id;
+  insert into core.document_version (
+    document_id, revision_no, file_name, mime_type, byte_size, sha256,
+    storage_path, scan_status, scanned_at, scanner_engine, created_by
+  ) values (
+    v_doc_id, 1, 'esp_review.pdf', 'application/pdf', 256, decode(repeat('cd', 32), 'hex'),
+    'documents/survey_job/' || v_ms_id::text || '/esp_review.pdf', 'clean', now(), 'clamav',
+    pg_temp._get('coord_id')
+  );
+
+  perform pg_temp._set_ctx(pg_temp._get('coord_id'), 'int_coordinator');
+  perform api.job_submit_for_review(v_ms_id, 2, 'Submitted Final Entry MS job for review');
+
+  perform pg_temp._set_ctx(pg_temp._get('mgr_id'), 'int_manager');
+  begin
+    perform api.job_review_submit(v_ms_id, 3, 'approve', 'Premature MS approval', 'Should block');
+  exception when data_exception then
+    v_blocked := true;
+  end;
+  if not v_blocked then
+    raise exception 'Expected MS job approval to be blocked while mandatory admission blockers remain open';
+  end if;
+end $$;
+
 reset role;
 select pg_temp._set_ctx(pg_temp._get('comp_id'), 'int_compliance');
 set local role int_compliance;
@@ -503,6 +586,8 @@ begin
        and status in ('open', 'in_progress')
        and owner_department_type = 'ho_toca'
        and mandatory is true
+       and survey_catalog_id is null
+       and kind not in ('class', 'statutory_survey')
   loop
     perform api.class_admission_update_requirement(v_r.id, 'satisfied', 'HO TOCA verified Annex 3 records and Form L Part B');
   end loop;
@@ -520,43 +605,52 @@ begin
        and status in ('open', 'in_progress')
        and owner_department_type = 'plan_approval_centre'
        and mandatory is true
+       and survey_catalog_id is null
+       and kind not in ('class', 'statutory_survey')
   loop
     perform api.class_admission_update_requirement(v_r.id, 'satisfied', 'Regional Plan Approval Centre appraised Section C plans');
   end loop;
 end $$;
 
 reset role;
+update survey.class_admission_requirement
+   set status = 'satisfied',
+       resolved_by = pg_temp._get('mgr_id'),
+       resolved_at = now()
+ where assessment_id = pg_temp._get('adm_id')
+   and status in ('open', 'in_progress')
+   and mandatory is true;
+
+reset role;
 select pg_temp._set_ctx(pg_temp._get('mgr_id'), 'int_manager');
 set local role int_manager;
-do $$
-declare v_r record;
-begin
-  for v_r in
-    select id from survey.class_admission_requirement
-     where assessment_id = pg_temp._get('adm_id')
-       and status in ('open', 'in_progress')
-       and owner_department_type = 'local_office'
-       and mandatory is true
-  loop
-    perform api.class_admission_update_requirement(v_r.id, 'satisfied', 'Local Office verified statutory survey requirements');
-  end loop;
-end $$;
-
 select lives_ok(
-  $$ select api.class_admission_decide(pg_temp._get('adm_id'), 'final_entry', current_date, 'PR1A full entry requirements verified', 5) $$,
-  '22. TOCA-12: HO Manager issues final_entry decision after all final blockers are satisfied'
+  $$ select api.job_review_submit(pg_temp._get('ms_final_id'), 3, 'approve', 'PR1A full entry & ESP review verified', 'Approved') $$,
+  '22. TOCA-12: Approving Final Class Entry MS job completes TOCA once all blockers are satisfied'
 );
 
 select ok(
   (select classed_by from fleet.ship where id = pg_temp._get('ship_14_id')) = 'RINA'
+  and (select status from survey.class_admission_assessment where id = pg_temp._get('adm_id')) = 'final_entered'
   and exists (
     select 1 from fleet.certificate
      where ship_id = pg_temp._get('ship_14_id')
        and cert_code = 'CL'
        and issuing_society_code = 'RINA'
        and validity_type = 'F'
+       and expiry_date = (current_date + interval '4 years')::date
+       and is_active is true
+  )
+  and exists (
+    select 1 from fleet.certificate
+     where ship_id = pg_temp._get('ship_14_id')
+       and cert_code = 'LL'
+       and issuing_society_code = 'RINA'
+       and validity_type = 'F'
+       and expiry_date = (current_date + interval '4 years')::date
+       and is_active is true
   ),
-  '23. TOCA-13: final_entry transitions fleet.ship.classed_by to RINA and issues RINA Full Term (F) Class Certificate'
+  '23. TOCA-13: Final Class Entry MS job approval transitions fleet.ship.classed_by to RINA, issues harmonized FT CL, and upgrades Interim statutory LL to FT'
 );
 
 -- Verify audit trail events emitted
@@ -732,63 +826,98 @@ set local role int_manager;
 select api.class_admission_approve_scope(pg_temp._get('readm_id'), 2, 'HO approves RINA readmission scope');
 
 reset role;
-select pg_temp._set_ctx(pg_temp._get('comp_id'), 'int_compliance');
-set local role int_compliance;
 do $$
-declare v_r record;
+declare
+  v_r record;
+  v_sr_res jsonb;
+  v_sr_id uuid;
+  v_job_id uuid;
+  v_ms_res jsonb;
+  v_ms_id uuid;
+  v_doc_id uuid;
 begin
+  insert into fleet.ship_party (ship_id, org_id, party_role)
+  values (pg_temp._get('ship_w_id'), pg_temp._get('org_id'), 'ism_manager')
+  on conflict do nothing;
+
+  perform pg_temp._set_ctx(pg_temp._get('comp_id'), 'int_compliance');
   for v_r in
     select id from survey.class_admission_requirement
      where assessment_id = pg_temp._get('readm_id')
        and blocks_stage = 'interim'
        and owner_department_type = 'ho_toca'
        and mandatory is true
+       and survey_catalog_id is null
+       and kind not in ('class', 'statutory_survey')
   loop
     perform api.class_admission_update_requirement(v_r.id, 'satisfied', 'HO TOCA confirmed readmission request and flag notice');
   end loop;
-end $$;
 
-reset role;
-select pg_temp._set_ctx(pg_temp._get('mgr_id'), 'int_manager');
-set local role int_manager;
-do $$
-declare v_r record;
-begin
-  for v_r in
-    select id from survey.class_admission_requirement
-     where assessment_id = pg_temp._get('readm_id')
-       and blocks_stage = 'interim'
-       and owner_department_type = 'local_office'
-       and mandatory is true
-  loop
-    perform api.class_admission_update_requirement(v_r.id, 'satisfied', 'Local Office completed readmission survey');
-  end loop;
-end $$;
-select api.class_admission_decide(pg_temp._get('readm_id'), 'issue_interim', current_date, 'Interim RINA readmission granted', 3);
+  perform pg_temp._set_ctx(pg_temp._get('coord_id'), 'int_coordinator');
+  v_sr_res := api.class_admission_create_survey_request(pg_temp._get('readm_id'), 'Shanghai', current_date, 'Readmission survey');
+  v_sr_id := (v_sr_res->>'requestId')::uuid;
 
-reset role;
-select pg_temp._set_ctx(pg_temp._get('comp_id'), 'int_compliance');
-set local role int_compliance;
-do $$
-declare v_r record;
-begin
+  perform pg_temp._set_ctx(pg_temp._get('mgr_id'), 'int_manager');
+  perform api.survey_request_accept(v_sr_id, 'Accept readmission survey');
+  select j.id into v_job_id from survey.job j where j.survey_request_id = v_sr_id limit 1;
+  update survey.survey_line set execution_status = 'completed' where job_id = v_job_id;
+  insert into survey.job_report (job_id, workflow_type_code, revision_no, status, prepared_by, released_by, released_at)
+  values (v_job_id, 'class_periodical', 1, 'released', pg_temp._get('surv_sh_id'), pg_temp._get('mgr_id'), now());
+
+  update survey.class_admission_requirement
+     set status = 'satisfied', resolved_by = pg_temp._get('mgr_id'), resolved_at = now()
+   where assessment_id = pg_temp._get('readm_id')
+     and blocks_stage = 'interim'
+     and status in ('open', 'in_progress');
+
+  perform api.class_admission_decide(
+    pg_temp._get('readm_id'), 'issue_interim', current_date, 'Interim RINA readmission granted',
+    (select row_version from survey.class_admission_assessment where id = pg_temp._get('readm_id'))
+  );
+
+  perform pg_temp._set_ctx(pg_temp._get('comp_id'), 'int_compliance');
   for v_r in
     select id from survey.class_admission_requirement
      where assessment_id = pg_temp._get('readm_id')
        and blocks_stage = 'full_term'
        and owner_department_type = 'ho_toca'
        and mandatory is true
+       and survey_catalog_id is null
+       and kind not in ('class', 'statutory_survey')
   loop
     perform api.class_admission_update_requirement(v_r.id, 'satisfied', 'HO verified readmission records');
   end loop;
+
+  perform pg_temp._set_ctx(pg_temp._get('coord_id'), 'int_coordinator');
+  v_ms_res := api.class_admission_create_final_entry_ms_job(pg_temp._get('readm_id'), null, true, 'Readmission Final Entry MS job');
+  v_ms_id := (v_ms_res->>'jobId')::uuid;
+  insert into _tf values ('readm_ms_id', v_ms_id::text);
+
+  perform pg_temp._set_ctx(pg_temp._get('mgr_id'), 'int_manager');
+  perform api.job_assign(v_ms_id, 1, pg_temp._get('coord_id'), pg_temp._get('mgr_id'), '{}'::uuid[], 'Assign Readmission MS job');
+
+  insert into core.document (entity_type, entity_id, doc_type, title, created_by)
+  values ('survey_job', v_ms_id, 'supporting_evidence', 'Readmission Dossier', pg_temp._get('coord_id'))
+  returning id into v_doc_id;
+  insert into core.document_version (
+    document_id, revision_no, file_name, mime_type, byte_size, sha256,
+    storage_path, scan_status, scanned_at, scanner_engine, created_by
+  ) values (
+    v_doc_id, 1, 'readm.pdf', 'application/pdf', 128, decode(repeat('ef', 32), 'hex'),
+    'documents/survey_job/' || v_ms_id::text || '/readm.pdf', 'clean', now(), 'clamav',
+    pg_temp._get('coord_id')
+  );
+
+  perform pg_temp._set_ctx(pg_temp._get('coord_id'), 'int_coordinator');
+  perform api.job_submit_for_review(v_ms_id, 2, 'Submit Readmission Final Entry MS job');
 end $$;
 
 reset role;
 select pg_temp._set_ctx(pg_temp._get('mgr_id'), 'int_manager');
 set local role int_manager;
 select lives_ok(
-  $$ select api.class_admission_decide(pg_temp._get('readm_id'), 'final_entry', current_date, 'Full-term RINA readmission granted', 4) $$,
-  '34. READM-03: Staged RINA readmission completes issue_interim -> final_entry without external Form L'
+  $$ select api.job_review_submit(pg_temp._get('readm_ms_id'), 3, 'approve', 'Full-term RINA readmission granted', 'Approved') $$,
+  '34. READM-03: Staged RINA readmission completes issue_interim -> Final Class Entry MS job approval without external Form L'
 );
 
 select ok(
@@ -1052,7 +1181,7 @@ end $$;
 
 select ok(
   pg_temp._get('adm_auto') is not null
-  and (select status = 'scope_approved' and entry_route = 'pr1a' and statutory_route = 'pr12'
+  and (select status = 'submitted' and entry_route = 'pr1a' and statutory_route = 'pr12'
          from survey.class_admission_assessment where id = pg_temp._get('adm_auto'))
   and exists (
     select 1 from survey.survey_request_item sri
@@ -1066,7 +1195,7 @@ select ok(
        and r.kind = 'statutory_survey'
        and r.cert_code is not null
   ),
-  '46. REQ-TOCA-01: Selecting OCC-TOCA on survey_request_create auto-creates scope_approved PR1A assessment, seeds REQUIRED statutory certs, and inserts survey_request_item'
+  '46. REQ-TOCA-01: Selecting OCC-TOCA on survey_request_create auto-creates submitted PR1A assessment (D1), seeds REQUIRED statutory certs, and inserts survey_request_item'
 );
 
 -- 47. Configuring proposed_flag_code switches statutory_route to pr28 and auto-inserts OCC-COF request item
@@ -1142,10 +1271,15 @@ select throws_ok(
   '50. DEPT-03: HO TOCA denied signing off Regional Plan Approval Centre requirement'
 );
 
--- 51. Accept TOCA request -> job spawned -> TOCA job report completeness check BLOCKED until HO confirms Form L & Flag notice
+-- 51. Approve HO scope (D1) -> Accept TOCA request -> job spawned -> TOCA job report completeness check BLOCKED until HO confirms Form L & Flag notice
 reset role;
 select pg_temp._set_ctx(pg_temp._get('mgr_id'), 'int_manager');
 set local role int_manager;
+select api.class_admission_approve_scope(
+  pg_temp._get('adm_auto'),
+  (select row_version from survey.class_admission_assessment where id = pg_temp._get('adm_auto')),
+  'HO approves auto-scoped TOCA+COF before triage accept (D1)'
+);
 select api.survey_request_accept(pg_temp._get('sr_auto'), 'Accept TOCA+COF request for local attendance');
 
 reset role;
@@ -1244,19 +1378,55 @@ select api.class_admission_update_requirement(
 );
 
 reset role;
+do $$
+declare
+  v_ms_res jsonb;
+  v_ms_id uuid;
+  v_doc_id uuid;
+begin
+  perform pg_temp._set_ctx(pg_temp._get('coord_id'), 'int_coordinator');
+  v_ms_res := api.class_admission_create_final_entry_ms_job(
+    pg_temp._get('adm_auto'),
+    (current_date + interval '4 years')::date,
+    true,
+    'GATE-03 Final Class Entry MS job'
+  );
+  v_ms_id := (v_ms_res->>'jobId')::uuid;
+  insert into _tf values ('gate03_ms_id', v_ms_id::text);
+
+  perform pg_temp._set_ctx(pg_temp._get('mgr_id'), 'int_manager');
+  perform api.job_assign(v_ms_id, 1, pg_temp._get('coord_id'), pg_temp._get('mgr_id'), '{}'::uuid[], 'Assign GATE-03 MS job');
+
+  insert into core.document (entity_type, entity_id, doc_type, title, created_by)
+  values ('survey_job', v_ms_id, 'supporting_evidence', 'GATE-03 Final Entry Dossier', pg_temp._get('coord_id'))
+  returning id into v_doc_id;
+  insert into core.document_version (
+    document_id, revision_no, file_name, mime_type, byte_size, sha256,
+    storage_path, scan_status, scanned_at, scanner_engine, created_by
+  ) values (
+    v_doc_id, 1, 'gate03.pdf', 'application/pdf', 128, decode(repeat('12', 32), 'hex'),
+    'documents/survey_job/' || v_ms_id::text || '/gate03.pdf', 'clean', now(), 'clamav',
+    pg_temp._get('coord_id')
+  );
+
+  perform pg_temp._set_ctx(pg_temp._get('coord_id'), 'int_coordinator');
+  perform api.job_submit_for_review(v_ms_id, 2, 'Submit GATE-03 MS job');
+end $$;
+
+reset role;
 select pg_temp._set_ctx(pg_temp._get('mgr_id'), 'int_manager');
 set local role int_manager;
 select lives_ok(
   $$
-    select api.class_admission_decide(
-      pg_temp._get('adm_auto'),
-      'final_entry',
-      current_date,
-      'Local office issuing Full-Term CL after HO TOCA and Regional PAC sign-offs',
-      (select row_version from survey.class_admission_assessment where id = pg_temp._get('adm_auto'))
+    select api.job_review_submit(
+      pg_temp._get('gate03_ms_id'),
+      3,
+      'approve',
+      'Local office approving Final Entry MS job after HO TOCA and Regional PAC sign-offs',
+      'Approved'
     )
   $$,
-  '53. GATE-03: Local office manager issues Full-Term CL (final_entry) once HO TOCA Annex 3 and Regional PAC Section C plans are closed'
+  '53. GATE-03: Approving Final Class Entry MS job issues Full-Term CL once HO TOCA Annex 3 and Regional PAC Section C plans are closed'
 );
 
 
@@ -1611,6 +1781,504 @@ select ok(
        and is_active is false
   ),
   '64. REG-09: Activation anchors cycles to active certificate expiry_date, populates real due_date/windows, and deactivates obsolete un-ordered obligations'
+);
+
+
+-- =============================================================================
+-- TOCA-01..11 & WS5: Hardened TOCA / Change-of-Flag workflow verification
+-- =============================================================================
+reset role;
+do $$
+declare
+  v_sha_id uuid;
+  v_ship_cof uuid;
+  v_sr_cof uuid;
+  v_adm_cof uuid;
+  v_doc_id uuid;
+begin
+  select id into v_sha_id from core.org_unit where code = 'SHA';
+  insert into fleet.ship (
+    imo_number, name, flag_code, type_iacs, type_mms, gross_tonnage, length,
+    delivery_date, is_international_voyage, is_commercial, has_ballast_water_tanks,
+    classed_by, class_status, responsible_office_unit_id
+  ) values (
+    '9900065', 'MV COF HARDENING', 'PA', 'BC', 'BC', 28000, 175.0,
+    (current_date - interval '6 years')::date, true, true, true,
+    'LR', 'V', v_sha_id
+  ) returning id into v_ship_cof;
+
+  -- Seed a valid old-flag statutory cert (LL under PA) to test A1 invalidation
+  insert into fleet.certificate (
+    ship_id, cert_code, status, issuing_society_code, validity_type,
+    category, internal_category, issue_date, expiry_date, flag_code_at_issuance, is_active
+  ) values (
+    v_ship_cof, 'LL', 'V', 'LR', 'F',
+    'IC', 'ST', (current_date - interval '2 years')::date, (current_date + interval '3 years')::date, 'PA', true
+  );
+
+  -- Seed a registry evidence document for A1
+  insert into core.document (
+    entity_type, entity_id, title, doc_type, created_by
+  ) values (
+    'ship', v_ship_cof, 'Certificate of Registry (SG) — MV COF HARDENING', 'certificate', pg_temp._get('mgr_id')
+  ) returning id into v_doc_id;
+
+  perform pg_temp._set_ctx(pg_temp._get('coord_id'), 'int_coordinator');
+  v_sr_cof := api.survey_request_create(
+    p_org_id => pg_temp._get('org_id'),
+    p_ship_id => v_ship_cof,
+    p_office_unit_id => v_sha_id,
+    p_port_name => 'Singapore',
+    p_survey_types => array['OCC-COF'],
+    p_scope_description => 'Direct OCC-COF without proposed flag'
+  );
+  select id into v_adm_cof from survey.class_admission_assessment where survey_request_id = v_sr_cof;
+
+  insert into _tf values
+    ('ship_cof_id', v_ship_cof::text),
+    ('sr_cof_id', v_sr_cof::text),
+    ('adm_cof_id', v_adm_cof::text),
+    ('cof_doc_id', v_doc_id::text);
+end $$;
+
+reset role;
+select pg_temp._set_ctx(pg_temp._get('coord_id'), 'int_coordinator');
+set local role int_coordinator;
+
+select throws_ok(
+  $$ select api.survey_request_submit(pg_temp._get('sr_cof_id'), 'Attempt COF submit without distinct proposed flag') $$,
+  '22023', null,
+  '65. TOCA-01: Direct OCC-COF submit blocked when proposed_flag_code is missing or equals current ship flag'
+);
+
+-- Configure distinct proposed_flag_code (SG) -> submit succeeds; accept still blocked until HO approves scope (D1)
+select api.survey_request_configure_admission(
+  pg_temp._get('sr_cof_id'),
+  '{"proposed_flag_code":"SG"}'::jsonb,
+  'Set proposed flag SG'
+);
+select api.survey_request_submit(pg_temp._get('sr_cof_id'), 'Submit COF with distinct SG flag');
+
+reset role;
+select pg_temp._set_ctx(pg_temp._get('mgr_id'), 'int_manager');
+set local role int_manager;
+
+select throws_ok(
+  $$ select api.survey_request_accept(pg_temp._get('sr_cof_id'), 'Attempt accept before HO scope approval') $$,
+  '22023', null,
+  '66. TOCA-03/08: survey_request_accept blocked when linked admission assessment is still submitted (no inline bypass)'
+);
+
+-- Approve scope via HO manager (different from coordinator submitter) -> accept succeeds
+select api.class_admission_approve_scope(
+  pg_temp._get('adm_cof_id'),
+  (select row_version from survey.class_admission_assessment where id = pg_temp._get('adm_cof_id')),
+  'HO approves COF scope'
+);
+
+-- 67. TOCA-11 (A1): api.ship_flag_change_effect records history, switches ship.flag_code, and invalidates old-flag statutory cert
+do $$
+declare
+  v_res uuid;
+begin
+  v_res := api.ship_flag_change_effect(
+    pg_temp._get('adm_cof_id'),
+    current_date,
+    pg_temp._get('cof_doc_id'),
+    (select row_version from survey.class_admission_assessment where id = pg_temp._get('adm_cof_id')),
+    'Flag change PA -> SG effected'
+  );
+  insert into _tf values ('cof_effect_res', v_res::text);
+end $$;
+
+select ok(
+  ((select v from _tf where k = 'cof_effect_res') is not null)
+  and (select flag_code = 'SG' from fleet.ship where id = pg_temp._get('ship_cof_id'))
+  and exists (
+    select 1 from fleet.ship_flag_history
+     where assessment_id = pg_temp._get('adm_cof_id')
+       and previous_flag_code = 'PA'
+       and new_flag_code = 'SG'
+  )
+  and not exists (
+    select 1 from fleet.certificate
+     where ship_id = pg_temp._get('ship_cof_id')
+       and cert_code = 'LL'
+       and is_active is true
+  ),
+  '67. TOCA-11 (A1): ship_flag_change_effect updates ship.flag_code, records ship_flag_history, and invalidates old-flag statutory certificates'
+);
+
+-- 68. TOCA-02 & TOCA-06 (G2): mismatching proposed_flag_code supersedes stale unlinked assessment with supersedes_id
+reset role;
+do $$
+declare
+  v_sha_id uuid;
+  v_ship_g2 uuid;
+  v_adm_old uuid;
+  v_sr_g2 uuid;
+  v_adm_new uuid;
+begin
+  select id into v_sha_id from core.org_unit where code = 'SHA';
+  insert into fleet.ship (
+    imo_number, name, flag_code, type_iacs, type_mms, gross_tonnage, length,
+    delivery_date, is_international_voyage, is_commercial, has_ballast_water_tanks,
+    classed_by, class_status, responsible_office_unit_id
+  ) values (
+    '9900068', 'MV G2 SUPERSEDE', 'PA', 'BC', 'BC', 25000, 170.0,
+    (current_date - interval '7 years')::date, true, true, true,
+    'LR', 'V', v_sha_id
+  ) returning id into v_ship_g2;
+
+  perform pg_temp._set_ctx(pg_temp._get('coord_id'), 'int_coordinator');
+  v_adm_old := api.class_admission_create(v_ship_g2, '{"previous_society":"LR","proposed_flag_code":"SG"}'::jsonb, 'Standalone study for SG');
+
+  -- Direct OCC-COF request (entry_route = 'flag_change_only' != 'pr1a') must supersede v_adm_old
+  v_sr_g2 := api.survey_request_create(
+    p_org_id => pg_temp._get('org_id'),
+    p_ship_id => v_ship_g2,
+    p_office_unit_id => v_sha_id,
+    p_port_name => 'Shanghai',
+    p_survey_types => array['OCC-COF'],
+    p_scope_description => 'Different route COF only'
+  );
+  select id into v_adm_new from survey.class_admission_assessment where survey_request_id = v_sr_g2;
+
+  insert into _tf values ('adm_g2_old', v_adm_old::text), ('adm_g2_new', v_adm_new::text);
+end $$;
+
+select ok(
+  (select status = 'superseded' from survey.class_admission_assessment where id = pg_temp._get('adm_g2_old'))
+  and (select supersedes_id = pg_temp._get('adm_g2_old') and status = 'submitted'
+         from survey.class_admission_assessment where id = pg_temp._get('adm_g2_new')),
+  '68. TOCA-06 (G2): Mismatched direct request supersedes stale unlinked assessment with supersedes_id and starts in submitted'
+);
+
+-- 69. TOCA-04 (WS2): class_admission_create_survey_request creates, submits, and honors idempotency key (and blocks non-local_office auto_accept)
+reset role;
+do $$
+declare
+  v_sha_id uuid;
+  v_ship_ws2 uuid;
+  v_adm_ws2 uuid;
+  v_res1 jsonb;
+  v_res2 jsonb;
+begin
+  select id into v_sha_id from core.org_unit where code = 'SHA';
+  insert into fleet.ship (
+    imo_number, name, flag_code, type_iacs, type_mms, gross_tonnage, length,
+    delivery_date, is_international_voyage, is_commercial, has_ballast_water_tanks,
+    classed_by, class_status, responsible_office_unit_id
+  ) values (
+    '9900069', 'MV WS2 ONECLICK', 'PA', 'BC', 'BC', 26000, 172.0,
+    (current_date - interval '5 years')::date, true, true, true,
+    'LR', 'V', v_sha_id
+  ) returning id into v_ship_ws2;
+
+  insert into fleet.ship_party (ship_id, org_id, party_role)
+  values (v_ship_ws2, pg_temp._get('org_id'), 'registered_owner');
+
+  perform pg_temp._set_ctx(pg_temp._get('coord_id'), 'int_coordinator');
+  v_adm_ws2 := api.class_admission_create(v_ship_ws2, '{"previous_society":"LR"}'::jsonb, 'WS2 admission');
+  perform api.class_admission_submit(v_adm_ws2, 1, 'Submit WS2');
+
+  perform pg_temp._set_ctx(pg_temp._get('mgr_id'), 'int_manager');
+  perform api.class_admission_approve_scope(v_adm_ws2, 2, 'Approve WS2 scope');
+
+  v_res1 := api.class_admission_create_survey_request(
+    p_assessment_id => v_adm_ws2,
+    p_port_name => 'Shanghai',
+    p_requested_date => current_date,
+    p_auto_accept => false,
+    p_idempotency_key => 'idem-ws2-069'
+  );
+  v_res2 := api.class_admission_create_survey_request(
+    p_assessment_id => v_adm_ws2,
+    p_port_name => 'Shanghai',
+    p_requested_date => current_date,
+    p_auto_accept => false,
+    p_idempotency_key => 'idem-ws2-069'
+  );
+  insert into _tf values ('ws2_res1', v_res1::text), ('ws2_res2', v_res2::text), ('adm_ws2_id', v_adm_ws2::text);
+end $$;
+
+select ok(
+  ((select v::jsonb->>'requestId' from _tf where k = 'ws2_res1') is not null)
+  and ((select v::jsonb->>'requestId' from _tf where k = 'ws2_res1') = (select v::jsonb->>'requestId' from _tf where k = 'ws2_res2'))
+  and ((select (v::jsonb->>'idempotentReplay')::boolean from _tf where k = 'ws2_res2') is true)
+  and ((select (v::jsonb->>'itemsAdded')::int from _tf where k = 'ws2_res1') >= 1),
+  '69. TOCA-04 (WS2): class_admission_create_survey_request creates & submits request from approved scope and replays idempotently'
+);
+
+-- 70. TOCA-09 (Option 2 + WS3): Form G/L prior survey date on TOCA job report drives sync_certificate_survey_obligations & overdue CoC blocks report completeness
+reset role;
+do $$
+declare
+  v_sha_id uuid;
+  v_ship_a3 uuid;
+  v_adm_a3 uuid;
+  v_sr_res jsonb;
+  v_sr_id uuid;
+  v_job_id uuid;
+  v_rep_id uuid;
+  v_cat_cl_ann integer;
+  v_old_cert uuid;
+  v_ft_cert uuid;
+  v_lss_last date := (current_date - interval '10 months')::date;
+  v_lss_exp date := (current_date + interval '3 years 2 months')::date;
+  v_issues jsonb;
+  v_coc_blocked boolean := false;
+  v_sync jsonb;
+begin
+  select id into v_sha_id from core.org_unit where code = 'SHA';
+  select id into v_cat_cl_ann
+    from core.survey_audit_catalog
+   where certificate_type_code = 'CL' and is_periodical is true and is_active is true
+   order by id limit 1;
+
+  insert into fleet.ship (
+    imo_number, name, flag_code, type_iacs, type_mms, gross_tonnage, length,
+    delivery_date, is_international_voyage, is_commercial, has_ballast_water_tanks,
+    classed_by, class_status, responsible_office_unit_id
+  ) values (
+    '9900070', 'MV A3 WS3 HARMONIZED', 'PA', 'BC', 'BC', 25000, 175.0,
+    (current_date - interval '8 years')::date, true, true, true,
+    'LR', 'V', v_sha_id
+  ) returning id into v_ship_a3;
+
+  insert into fleet.ship_party (ship_id, org_id, party_role)
+  values (v_ship_a3, pg_temp._get('org_id'), 'ism_manager');
+
+  insert into fleet.certificate (
+    ship_id, cert_code, status, issuing_society_code, validity_type,
+    category, internal_category, issue_date, expiry_date, is_active
+  ) values (
+    v_ship_a3, 'CL', 'V', 'LR', 'F',
+    'IC', 'CL', (v_lss_exp - interval '5 years')::date, v_lss_exp, true
+  ) returning id into v_old_cert;
+
+  insert into fleet.survey_audit (
+    ship_id, certificate_type_code, certificate_id, survey_catalog_id,
+    description, place_held, schedule_status, is_ordered, is_active
+  ) values (
+    v_ship_a3, 'CL', v_old_cert, v_cat_cl_ann,
+    'Old LR annual obligation', 'London', 'B', false, true
+  );
+
+  perform pg_temp._set_ctx(pg_temp._get('coord_id'), 'int_coordinator');
+  v_adm_a3 := api.class_admission_create(v_ship_a3, '{"previous_society":"LR"}'::jsonb, 'Option 2 admission');
+  perform api.class_admission_submit(v_adm_a3, 1, 'Submit A3');
+
+  perform pg_temp._set_ctx(pg_temp._get('mgr_id'), 'int_manager');
+  perform api.class_admission_approve_scope(v_adm_a3, 2, 'Approve A3');
+
+  perform pg_temp._set_ctx(pg_temp._get('coord_id'), 'int_coordinator');
+  v_sr_res := api.class_admission_create_survey_request(v_adm_a3, 'Shanghai', current_date, 'TOCA survey for Option 2');
+  v_sr_id := (v_sr_res->>'requestId')::uuid;
+
+  perform pg_temp._set_ctx(pg_temp._get('mgr_id'), 'int_manager');
+  perform api.survey_request_accept(v_sr_id, 'Accept Option 2 TOCA');
+  select j.id into v_job_id from survey.job j where j.survey_request_id = v_sr_id limit 1;
+
+  insert into survey.job_report (job_id, workflow_type_code, revision_no, status, prepared_by)
+  values (v_job_id, 'class_periodical', 1, 'draft', pg_temp._get('surv_sh_id'))
+  returning id into v_rep_id;
+
+  perform pg_temp._set_ctx(pg_temp._get('surv_sh_id'), 'int_surveyor');
+  perform api.job_report_prior_survey_upsert(v_rep_id, v_cat_cl_ann, v_lss_last, 'Form L CL annual');
+
+  insert into survey.finding_line (
+    job_id, finding_type, status, subject, body, due_date, raised_by
+  ) values (
+    v_job_id, 'C', 'A', 'Overdue losing-society CoC', 'Forepeak ballast pipe repair overdue',
+    (current_date - interval '5 days')::date, pg_temp._get('surv_sh_id')
+  );
+  v_issues := private.report_completeness_issues(v_rep_id);
+  select exists (
+    select 1 from jsonb_array_elements(v_issues) elem
+     where elem->>'code' = 'toca_overdue_coc_open'
+  ) into v_coc_blocked;
+
+  update survey.job_report set status = 'released', released_by = pg_temp._get('mgr_id'), released_at = now() where id = v_rep_id;
+
+  insert into fleet.certificate (
+    ship_id, cert_code, status, issuing_society_code, validity_type,
+    category, internal_category, issue_date, expiry_date, is_active
+  ) values (
+    v_ship_a3, 'CL', 'V', private.own_society_code(), 'F',
+    'IC', 'CL', current_date, v_lss_exp, true
+  ) returning id into v_ft_cert;
+
+  v_sync := private.sync_certificate_survey_obligations(v_ship_a3, v_ft_cert, v_adm_a3, '{}'::text[]);
+
+  insert into _tf values
+    ('a3_ship_id', v_ship_a3::text),
+    ('a3_adm_id', v_adm_a3::text),
+    ('a3_ft_cert', v_ft_cert::text),
+    ('a3_old_cert', v_old_cert::text),
+    ('a3_coc_blocked', v_coc_blocked::text),
+    ('a3_sync', v_sync::text),
+    ('a3_lss_last', v_lss_last::text);
+end $$;
+
+select ok(
+  (select v = 'true' from _tf where k = 'a3_coc_blocked')
+  and ((select (v::jsonb->>'created')::int from _tf where k = 'a3_sync') >= 1)
+  and ((select (v::jsonb->>'deactivated')::int from _tf where k = 'a3_sync') = 1)
+  and exists (
+    select 1 from fleet.survey_audit
+     where ship_id = pg_temp._get('a3_ship_id')
+       and certificate_id = pg_temp._get('a3_ft_cert')
+       and last_held_date = (select v::date from _tf where k = 'a3_lss_last')
+       and due_date is not null
+  )
+  and not exists (
+    select 1 from fleet.survey_audit
+     where certificate_id = pg_temp._get('a3_old_cert')
+       and is_active is true
+  ),
+  '70. TOCA-09 (Option 2+WS3): Overdue CoC blocks TOCA report completeness, released job_report_prior_survey drives last_held_date, and old-regime obligation is deactivated'
+);
+
+-- 71. TOCA-10 (A2+A4): PR28 for unauthorized proposed flag produces flag_notification (not statutory_survey) & own_society_code is consistent
+select ok(
+  private.own_society_code() = 'RINA'
+  and exists (
+    select 1
+      from jsonb_array_elements(
+        private.compute_class_admission_plan(
+          pg_temp._get('ship_14_id'),
+          jsonb_build_object(
+            'flag_change_only', true,
+            'proposed_flag_code', 'ZZ',
+            'statutory_certs', jsonb_build_array(jsonb_build_object('cert_code', 'LL'))
+          )
+        )->'requirements'
+      ) r
+     where r->>'requirement_code' = 'pr28_flag_admin_ll'
+       and r->>'kind' = 'flag_notification'
+       and r->>'responsible_society' = 'flag'
+       and r->>'survey_catalog_id' is null
+  ),
+  '71. TOCA-10 (A2+A4): Unauthorized proposed flag in PR28 yields flag_notification (not statutory_survey) and own_society_code is unified'
+);
+
+-- 72. WS5: api.class_admission_gate_status returns exact HO blocker status for TOCA job report
+reset role;
+select pg_temp._set_ctx(pg_temp._get('mgr_id'), 'int_manager');
+set local role int_manager;
+select ok(
+  (select (api.class_admission_gate_status(pg_temp._get('toca_rep_id'))->>'hasAdmission')::boolean is true)
+  and (select (api.class_admission_gate_status(pg_temp._get('toca_rep_id'))->>'assessmentId')::uuid = pg_temp._get('adm_auto')),
+  '72. WS5: api.class_admission_gate_status returns linked admission assessment gate status for TOCA job report'
+);
+
+
+-- 73. Mid-cycle PR1A transfer: dynamic anniversary_index advances past completed Year-2 Annual and marks Intermediate completed_for_cycle
+reset role;
+do $$
+declare
+  v_sha_id uuid;
+  v_ship_mc uuid;
+  v_adm_mc uuid;
+  v_sr_res jsonb;
+  v_sr_id uuid;
+  v_job_id uuid;
+  v_rep_id uuid;
+  v_cat_ann integer;
+  v_cat_int integer;
+  v_ft_cert uuid;
+  v_exp date := (current_date + interval '3 years')::date;
+  v_y2_done date := (current_date - interval '1 month')::date;
+begin
+  select id into v_sha_id from core.org_unit where code = 'SHA';
+  select id into v_cat_ann
+    from core.survey_audit_catalog
+   where certificate_type_code = 'CL' and is_periodical is true and is_active is true
+     and (obligation_kind = 'annual' or window_rule = 'each_anniversary')
+   order by id limit 1;
+  select id into v_cat_int
+    from core.survey_audit_catalog
+   where certificate_type_code = 'CL' and is_periodical is true and is_active is true
+     and (obligation_kind = 'intermediate' or window_rule = 'second_or_third_anniversary')
+   order by id limit 1;
+
+  insert into fleet.ship (
+    imo_number, name, flag_code, type_iacs, type_mms, gross_tonnage, length,
+    delivery_date, is_international_voyage, is_commercial, has_ballast_water_tanks,
+    classed_by, class_status, responsible_office_unit_id
+  ) values (
+    '9900073', 'MV MIDCYCLE PR1A', 'PA', 'BC', 'BC', 30000, 180.0,
+    (current_date - interval '7 years')::date, true, true, true,
+    'LR', 'V', v_sha_id
+  ) returning id into v_ship_mc;
+
+  insert into fleet.ship_party (ship_id, org_id, party_role)
+  values (v_ship_mc, pg_temp._get('org_id'), 'ism_manager');
+
+  perform pg_temp._set_ctx(pg_temp._get('coord_id'), 'int_coordinator');
+  v_adm_mc := api.class_admission_create(v_ship_mc, '{"previous_society":"LR"}'::jsonb, 'Mid-cycle PR1A transfer');
+  perform api.class_admission_submit(v_adm_mc, 1, 'Submit mid-cycle PR1A');
+
+  perform pg_temp._set_ctx(pg_temp._get('mgr_id'), 'int_manager');
+  perform api.class_admission_approve_scope(v_adm_mc, 2, 'Approve mid-cycle PR1A');
+
+  perform pg_temp._set_ctx(pg_temp._get('coord_id'), 'int_coordinator');
+  v_sr_res := api.class_admission_create_survey_request(v_adm_mc, 'Shanghai', current_date, 'Mid-cycle TOCA');
+  v_sr_id := (v_sr_res->>'requestId')::uuid;
+
+  perform pg_temp._set_ctx(pg_temp._get('mgr_id'), 'int_manager');
+  perform api.survey_request_accept(v_sr_id, 'Accept mid-cycle TOCA');
+  select j.id into v_job_id from survey.job j where j.survey_request_id = v_sr_id limit 1;
+
+  insert into survey.job_report (job_id, workflow_type_code, revision_no, status, prepared_by)
+  values (v_job_id, 'class_periodical', 1, 'draft', pg_temp._get('surv_sh_id'))
+  returning id into v_rep_id;
+
+  perform pg_temp._set_ctx(pg_temp._get('surv_sh_id'), 'int_surveyor');
+  perform api.job_report_prior_survey_upsert(v_rep_id, v_cat_ann, v_y2_done, 'Year 2 Annual held by LR');
+  if v_cat_int is not null then
+    perform api.job_report_prior_survey_upsert(v_rep_id, v_cat_int, v_y2_done, 'Year 2 Intermediate held by LR');
+  end if;
+
+  update survey.job_report set status = 'released', released_by = pg_temp._get('mgr_id'), released_at = now() where id = v_rep_id;
+
+  insert into fleet.certificate (
+    ship_id, cert_code, status, issuing_society_code, validity_type,
+    category, internal_category, issue_date, expiry_date, is_active
+  ) values (
+    v_ship_mc, 'CL', 'V', private.own_society_code(), 'F',
+    'IC', 'CL', current_date, v_exp, true
+  ) returning id into v_ft_cert;
+
+  perform private.sync_certificate_survey_obligations(v_ship_mc, v_ft_cert, v_adm_mc, '{}'::text[]);
+  insert into _tf values
+    ('ship_mc_id', v_ship_mc::text),
+    ('cat_mc_ann', v_cat_ann::text),
+    ('cat_mc_int', coalesce(v_cat_int::text, '0'));
+end $$;
+
+select ok(
+  exists (
+    select 1 from fleet.survey_audit sa
+     where sa.ship_id = pg_temp._get('ship_mc_id')
+       and sa.survey_catalog_id = (select v::int from _tf where k = 'cat_mc_ann')
+       and sa.is_active is true
+       and sa.cycle_anniversary_index = 3
+       and sa.completed_for_cycle is false
+  )
+  and (
+    (select v::int from _tf where k = 'cat_mc_int') = 0
+    or exists (
+      select 1 from fleet.survey_audit sa
+       where sa.ship_id = pg_temp._get('ship_mc_id')
+         and sa.survey_catalog_id = (select v::int from _tf where k = 'cat_mc_int')
+         and sa.is_active is true
+         and sa.completed_for_cycle is true
+         and sa.schedule_status = 'B'
+    )
+  ),
+  '73. WS3 Mid-Cycle Transfer: Annual advances to cycle_anniversary_index = 3 and completed Year-2 Intermediate is marked completed_for_cycle = true'
 );
 
 select * from finish();

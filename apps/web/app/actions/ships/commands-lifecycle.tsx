@@ -57,7 +57,7 @@ import {
 type ControllerType = ReturnType<typeof createController<typeof routes.ships>>
 type ActionMap = Parameters<typeof createController<typeof routes.ships>>[1]['actions']
 
-export const commandsPartB: Pick<ActionMap, 'setRetroactiveRequirementStatus' | 'updateParticulars' | 'applicabilityCreate' | 'applicabilitySubmit' | 'applicabilityApprove' | 'applicabilityActivate' | 'admissionCreate' | 'admissionSubmit' | 'admissionApproveScope' | 'admissionUpdateRequirement' | 'admissionAddRequirement' | 'admissionRemoveRequirement' | 'admissionAddToRequest' | 'admissionDecide'> = {
+export const commandsPartB: Pick<ActionMap, 'setRetroactiveRequirementStatus' | 'updateParticulars' | 'applicabilityCreate' | 'applicabilitySubmit' | 'applicabilityApprove' | 'applicabilityActivate' | 'admissionCreate' | 'admissionSubmit' | 'admissionApproveScope' | 'admissionUpdateRequirement' | 'admissionAddRequirement' | 'admissionRemoveRequirement' | 'admissionCreateRequest' | 'admissionCreateFinalEntryMsJob' | 'admissionDecide'> = {
     async setRetroactiveRequirementStatus(context) {
       let auth = requireRole(context, ['int_compliance', 'int_manager', 'int_surveyor', 'int_sysadmin'])
       if (auth instanceof Response) return auth
@@ -356,20 +356,68 @@ export const commandsPartB: Pick<ActionMap, 'setRetroactiveRequirementStatus' | 
       }
     },
 
-    async admissionAddToRequest(context) {
-      let auth = requireRole(context, ['int_coordinator', 'int_manager'])
+    async admissionCreateRequest(context) {
+      requireRole(context, ['int_coordinator', 'int_manager'])
+      let id = parseUuidOrNull(context.params.id)
+      let assessmentId = parseUuidOrNull(context.params.assessmentId)
+      if (!id || !assessmentId) return notFoundResponse(context, 'Ship or assessment not found')
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let portName = optionalText(form, 'port_name')
+        if (!portName) throw new ValidationError({ port_name: 'Port name is required.' })
+        let requestedDate = optionalText(form, 'requested_date') ?? new Date().toISOString().slice(0, 10)
+        let scopeDescription = optionalText(form, 'scope_description')
+        let autoAccept = optionalText(form, 'auto_accept') === 'true'
+        let idempotencyKey = optionalText(form, 'idempotency_key')
+        let result = await client.rpc('class_admission_create_survey_request', {
+          p_assessment_id: assessmentId,
+          p_port_name: portName,
+          p_requested_date: requestedDate,
+          p_scope_description: scopeDescription,
+          p_auto_accept: autoAccept,
+          p_idempotency_key: idempotencyKey,
+          p_reason: 'Created TOCA survey request from approved class admission scope',
+        })
+        if (result?.autoAccepted && result?.jobId) {
+          return redirect(routes.jobs.detail.href({ id: result.jobId }))
+        }
+        if (result?.requestId) {
+          return redirect(routes.requests.detail.href({ id: result.requestId }))
+        }
+        return redirect(`${routes.ships.detail.href({ id })}?view=admission&notice=admission_request_created`)
+      } catch (error: unknown) {
+        let protocolResponse = mutationProtocolResponse(context, error)
+        if (protocolResponse) return protocolResponse
+        let msg = safeActionError(error, 'Failed to create TOCA survey request')
+        return redirect(`${routes.ships.detail.href({ id })}?view=admission&error=${encodeURIComponent(msg)}`)
+      }
+    },
+
+    async admissionCreateFinalEntryMsJob(context) {
+      let auth = requireRole(context, ['int_coordinator', 'int_manager', 'int_compliance'])
       if (auth instanceof Response) return auth
       let id = parseUuidOrNull(context.params.id)
       let assessmentId = parseUuidOrNull(context.params.assessmentId)
       if (!id || !assessmentId) throw notFoundResponse(context)
       let client = getPgrst(context)
       try {
-        let fd = (await context.get(FormData)) as FormData
-        let requestId = requireUuid(fd, 'request_id')
-        await client.rpc('class_admission_add_to_request', { p_assessment_id: assessmentId, p_request_id: requestId })
-        return redirect(`${routes.ships.detail.href({ id })}?view=admission&notice=admission_pushed#ship-admission-heading`)
-      } catch (err) {
-        return handleScheduleMutationError(context, client, id, auth.activeRole, auth.userId, err, 'Unable to push admission scope to survey request.')
+        let form = (await context.get(FormData)) as FormData
+        let fullTermExpiryDate = optionalText(form, 'full_term_expiry_date')
+        let upgradeInterimStatutory = form.get('upgrade_interim_statutory') === 'true'
+        let description = optionalText(form, 'description')
+        let reason = optionalText(form, 'reason') ?? 'Registered Final Class Entry Manual Support (MS) job'
+        let res = await client.rpc('class_admission_create_final_entry_ms_job', {
+          p_assessment_id: assessmentId,
+          p_full_term_expiry_date: fullTermExpiryDate,
+          p_upgrade_interim_statutory: upgradeInterimStatutory,
+          p_description: description,
+          p_reason: reason,
+        })
+        return redirect(routes.msjobs.detail.href({ id: res.jobId }))
+      } catch (error) {
+        return handleScheduleMutationError(context, client, id, auth.activeRole, auth.userId, error, 'Unable to register Final Class Entry MS job.')
       }
     },
 
@@ -383,6 +431,12 @@ export const commandsPartB: Pick<ActionMap, 'setRetroactiveRequirementStatus' | 
       try {
         let fd = (await context.get(FormData)) as FormData
         let decision = requireText(fd, 'decision') as 'issue_interim' | 'withdraw_interim' | 'final_entry' | 'reject' | 'defer'
+        if (decision === 'issue_interim') {
+          throw new ValidationError({ decision: 'Interim Class Certificate is issued automatically when the TOCA Job Report is released.' })
+        }
+        if (decision === 'final_entry') {
+          throw new ValidationError({ decision: 'Final Class Entry and Full-Term issuance must be completed by approving a Final Class Entry MS Job.' })
+        }
         let expectedVersion = Number(requireText(fd, 'expected_version'))
         let decisionBasis = requireText(fd, 'decision_basis', { minLength: 3 })
         let effectiveDate = new Date().toISOString().slice(0, 10)

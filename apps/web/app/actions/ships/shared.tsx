@@ -79,6 +79,8 @@ export const SHIP_NOTICE_MESSAGES: Record<string, string> = {
   admission_req_added: 'Custom class admission blocker added.',
   admission_req_removed: 'Custom class admission blocker removed.',
   admission_pushed: 'Approved class admission scope pushed to survey request.',
+  admission_request_created: 'TOCA survey request created from approved class admission scope.',
+  admission_final_ms_job_created: 'Final Class Entry Manual Support (MS) job registered.',
   admission_decided: 'Class admission decision recorded.',
 }
 

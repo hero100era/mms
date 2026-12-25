@@ -482,7 +482,17 @@ export default createController(routes.ships, {
       ])
       let latestAppId = applicabilityAssessments[0]?.id
       let latestAdmId = classAdmissionAssessments[0]?.id
-      let [applicabilityDecisions, classAdmissionRequirements, classAdmissionDecisions] = await Promise.all([
+      let latestAdmReqId = classAdmissionAssessments[0]?.survey_request_id ?? null
+      let [
+        applicabilityDecisions,
+        classAdmissionRequirements,
+        classAdmissionDecisions,
+        finalEntryMsJob,
+        shipFlagHistoryRows,
+        linkedAdmJobs,
+        admissionCertificateTypes,
+        admissionSurveyCatalog,
+      ] = await Promise.all([
         latestAppId
           ? softLoadValue(context, 'ship_applicability_decisions', () => client
               .select('ship_applicability_decisions', { assessment_id: `eq.${latestAppId}`, order: 'target_code.asc' }), [], degradedLabels)
@@ -495,7 +505,33 @@ export default createController(routes.ships, {
           ? softLoadValue(context, 'class_admission_decisions', () => client
               .select('class_admission_decisions', { assessment_id: `eq.${latestAdmId}`, order: 'approved_at.desc' }), [], degradedLabels)
           : Promise.resolve([]),
+        classAdmissionAssessments[0]?.final_entry_job_id
+          ? softLoadValue(context, 'jobs', async () => {
+              let rows = await client.select('jobs', { id: `eq.${classAdmissionAssessments[0]!.final_entry_job_id}`, limit: '1' })
+              let j = rows[0]
+              return j ? { id: j.id, job_status: j.job_status, review_status: j.review_status } : null
+            }, null, degradedLabels)
+          : Promise.resolve(null),
+        latestAdmId
+          ? softLoadValue(context, 'ship_flag_history', () => client
+              .select('ship_flag_history', { assessment_id: `eq.${latestAdmId}`, order: 'effective_date.desc' }), [], degradedLabels)
+          : Promise.resolve([]),
+        latestAdmReqId
+          ? softLoadValue(context, 'jobs', () => client
+              .select('jobs', { survey_request_id: `eq.${latestAdmReqId}`, order: 'created_at.desc', limit: '1' }), [], degradedLabels)
+          : Promise.resolve([]),
+        latestAdmId
+          ? softLoadValue(context, 'certificate_types', () => client
+              .select('certificate_types', { order: 'code.asc' }), [], degradedLabels)
+          : Promise.resolve([]),
+        latestAdmId
+          ? softLoadValue(context, 'survey_audit_catalog', () => client
+              .select('survey_audit_catalog', { is_periodical: 'eq.true', order: 'certificate_type_code.asc,code.asc' }), [], degradedLabels)
+          : Promise.resolve([]),
       ])
+      let linkedAdmissionJob = linkedAdmJobs[0]
+        ? { id: linkedAdmJobs[0].id, job_no: linkedAdmJobs[0].id.slice(0, 8), job_status: linkedAdmJobs[0].job_status }
+        : null
       let url = context.url ?? new URL(context.request.url)
       let rawView = url.searchParams.get('view') ?? 'status'
       let activeView: ShipDetailView =
@@ -552,6 +588,11 @@ export default createController(routes.ships, {
           classAdmissionAssessments={classAdmissionAssessments}
           classAdmissionRequirements={classAdmissionRequirements}
           classAdmissionDecisions={classAdmissionDecisions}
+          finalEntryMsJob={finalEntryMsJob}
+          admissionCertificateTypes={admissionCertificateTypes}
+          admissionSurveyCatalog={admissionSurveyCatalog}
+          shipFlagHistory={shipFlagHistoryRows[0] ?? null}
+          linkedAdmissionJob={linkedAdmissionJob}
           canManageApplicability={canManageApplicability}
           canApproveApplicability={canApproveApplicability}
           canManageAdmission={canManageAdmission}

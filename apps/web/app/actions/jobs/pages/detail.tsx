@@ -506,6 +506,50 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
               <input type="hidden" name="_csrf" value={csrf} />
               <input type="hidden" name="row_version" value={String(job.row_version)} />
               <input type="hidden" name="return_to" value={sectionHref('approval')} />
+              {job.job_type === 'manual_support' &&
+              job.staged_payload &&
+              (job.staged_payload as Record<string, unknown>).action_kind === 'class_admission_final_entry' ? (
+                <div mix={[formRowStyle]}>
+                  <input type="hidden" name="ms_final_entry_payload" value="1" />
+                  <input
+                    type="hidden"
+                    name="assessment_id"
+                    value={String((job.staged_payload as Record<string, unknown>).assessment_id ?? '')}
+                  />
+                  <div mix={[fieldStyle]}>
+                    <label htmlFor={`ms-ft-exp-${returnSection}`} mix={[labelStyle]}>Full-Term CL Expiry Date</label>
+                    <input
+                      id={`ms-ft-exp-${returnSection}`}
+                      name="full_term_expiry_date"
+                      type="date"
+                      defaultValue={String((job.staged_payload as Record<string, unknown>).full_term_expiry_date ?? '')}
+                      mix={[inputStyle]}
+                    />
+                  </div>
+                  <div mix={[fieldStyle]}>
+                    <label htmlFor={`ms-basis-${returnSection}`} mix={[labelStyle]}>Final Entry Basis</label>
+                    <input
+                      id={`ms-basis-${returnSection}`}
+                      name="decision_basis"
+                      type="text"
+                      defaultValue={String((job.staged_payload as Record<string, unknown>).decision_basis ?? '')}
+                      placeholder="ESP structural review & Form L verification complete"
+                      mix={[inputStyle]}
+                    />
+                  </div>
+                  <div mix={[fieldStyle]}>
+                    <label mix={[labelStyle]}>
+                      <input
+                        type="checkbox"
+                        name="upgrade_interim_statutory"
+                        value="true"
+                        defaultChecked={(job.staged_payload as Record<string, unknown>).upgrade_interim_statutory !== false}
+                      />{' '}
+                      Upgrade active Interim statutory certificates to Full-Term
+                    </label>
+                  </div>
+                </div>
+              ) : null}
               <div mix={[formRowStyle]}>
                 <div mix={[fieldStyle]}>
                   <label htmlFor={`sub-rev-${returnSection}`} mix={[labelStyle]}>Submission Reason *</label>

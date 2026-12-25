@@ -238,7 +238,7 @@ begin
     if p_staged_payload is not null then
       v_action_kind := p_staged_payload ->> 'action_kind';
       if v_action_kind is null or v_action_kind not in (
-        'ship_status_change', 'finding_issue', 'finding_update', 'finding_close', 'finding_delete'
+        'ship_status_change', 'finding_issue', 'finding_update', 'finding_close', 'finding_delete', 'class_admission_final_entry'
       ) then
         raise exception 'invalid_manual_support_action_kind' using errcode = '22023';
       end if;
@@ -1072,7 +1072,7 @@ begin
     end if;
     v_action_kind := v_payload ->> 'action_kind';
     if v_action_kind is null or v_action_kind not in (
-      'ship_status_change', 'finding_issue', 'finding_update', 'finding_close', 'finding_delete'
+      'ship_status_change', 'finding_issue', 'finding_update', 'finding_close', 'finding_delete', 'class_admission_final_entry'
     ) then
       raise exception 'invalid_manual_support_action_kind' using errcode = '22023';
     end if;
@@ -1385,6 +1385,37 @@ begin
         'fleet.finding.deleted', 'success', 'finding_comment', v_target_id, coalesce(v_job.handling_unit_id, v_job.office_unit_id), p_reason,
         jsonb_build_object('manual_support_job_id', p_job_id)
       );
+    elsif v_action_kind = 'class_admission_final_entry' then
+      declare
+        v_adm_id uuid := (v_job.staged_payload ->> 'assessment_id')::uuid;
+        v_adm survey.class_admission_assessment;
+        v_ft_exp date := nullif(btrim(coalesce(v_job.staged_payload ->> 'full_term_expiry_date', '')), '')::date;
+        v_upgrade_stat boolean := coalesce((v_job.staged_payload ->> 'upgrade_interim_statutory')::boolean, true);
+        v_dec_basis text := coalesce(nullif(btrim(v_job.staged_payload ->> 'decision_basis'), ''), p_reason);
+      begin
+        if v_adm_id is null then
+          raise exception 'invalid_staged_payload: assessment_id required' using errcode = '22023';
+        end if;
+        select * into v_adm from survey.class_admission_assessment where id = v_adm_id;
+        if not found then
+          raise exception 'class_admission_not_found' using errcode = 'P0002';
+        end if;
+        if v_job.ship_id is not null and v_adm.ship_id <> v_job.ship_id then
+          raise exception 'staged_payload_ship_mismatch' using errcode = '22023';
+        end if;
+
+        perform set_config('mms.internal_ms_job_final_entry', '1', true);
+        perform api.class_admission_decide(
+          p_assessment_id => v_adm.id,
+          p_decision => 'final_entry',
+          p_effective_date => current_date,
+          p_decision_basis => v_dec_basis,
+          p_expected_version => v_adm.row_version,
+          p_decision_document_id => null,
+          p_full_term_expiry_date => v_ft_exp,
+          p_upgrade_interim_statutory => v_upgrade_stat
+        );
+      end;
     else
       raise exception 'invalid_manual_support_action_kind' using errcode = '22023';
     end if;

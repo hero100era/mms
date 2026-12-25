@@ -1249,6 +1249,7 @@ create table survey.class_admission_assessment (
   id uuid not null default uuidv7(),
   ship_id uuid not null,
   survey_request_id uuid,
+  final_entry_job_id uuid,
   assessment_revision integer not null default 1,
   entry_route text not null,
   statutory_route text not null default 'none',
@@ -1280,6 +1281,7 @@ create table survey.class_admission_assessment (
   interim_issued_at timestamptz,
   final_entry_at timestamptz,
   supersedes_id uuid,
+  request_idempotency_key text,
   remarks text,
   created_at timestamptz not null default now(),
   created_by uuid,
@@ -1289,6 +1291,7 @@ create table survey.class_admission_assessment (
   constraint class_adm_pk primary key (id),
   constraint class_adm_ship_fk foreign key (ship_id) references fleet.ship (id) on delete restrict,
   constraint class_adm_request_fk foreign key (survey_request_id) references survey.survey_request (id) on delete set null,
+  constraint class_adm_final_job_fk foreign key (final_entry_job_id) references survey.job (id) on delete set null,
   constraint class_adm_supersedes_fk foreign key (supersedes_id) references survey.class_admission_assessment (id) on delete set null,
   constraint class_adm_ship_rev_uk unique (ship_id, assessment_revision),
   constraint class_adm_entry_route_ck check (
@@ -1310,6 +1313,8 @@ create table survey.class_admission_assessment (
 create index class_adm_ship_ix on survey.class_admission_assessment (ship_id, created_at desc);
 create unique index class_adm_request_uk on survey.class_admission_assessment (survey_request_id)
   where survey_request_id is not null;
+create unique index class_adm_final_job_uk on survey.class_admission_assessment (final_entry_job_id)
+  where final_entry_job_id is not null;
 
 create table survey.class_admission_requirement (
   id uuid not null default uuidv7(),
@@ -1376,6 +1381,7 @@ create table survey.class_admission_decision (
   decision text not null,
   effective_date date not null default current_date,
   decision_basis text not null,
+  decided_by_basis text not null default 'manual',
   decision_document_id uuid references core.document (id) on delete set null,
   approved_by uuid not null,
   approved_at timestamptz not null default now(),
@@ -1386,6 +1392,9 @@ create table survey.class_admission_decision (
   constraint class_adm_dec_assess_fk foreign key (assessment_id) references survey.class_admission_assessment (id) on delete restrict,
   constraint class_adm_dec_type_ck check (
     decision in ('issue_interim', 'withdraw_interim', 'final_entry', 'reject', 'defer')
+  ),
+  constraint class_adm_dec_basis_ck check (
+    decided_by_basis in ('manual', 'report_release_auto', 'ms_job_approval')
   )
 );
 create index class_adm_dec_assess_ix on survey.class_admission_decision (assessment_id, approved_at desc);
@@ -1432,5 +1441,41 @@ create policy class_adm_dec_staff_read on survey.class_admission_decision
 grant select on survey.class_admission_assessment,
                 survey.class_admission_requirement,
                 survey.class_admission_decision to
+  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
+
+-- Transfer prior survey dates (Form G / Form L) captured by surveyor on TOCA / COF job reports
+create table survey.job_report_prior_survey (
+  id uuid not null default uuidv7(),
+  report_id uuid not null references survey.job_report (id) on delete cascade,
+  survey_catalog_id integer not null references core.survey_audit_catalog (id) on delete restrict,
+  last_held_date date not null,
+  notes text,
+  created_at timestamptz not null default now(),
+  created_by uuid,
+  updated_at timestamptz not null default now(),
+  updated_by uuid,
+  row_version int not null default 1,
+  constraint job_report_prior_survey_pk primary key (id),
+  constraint job_report_prior_survey_uk unique (report_id, survey_catalog_id)
+);
+create index job_report_prior_survey_report_ix on survey.job_report_prior_survey (report_id);
+
+create trigger job_report_prior_survey_stamp
+  before insert or update on survey.job_report_prior_survey
+  for each row execute function private.stamp();
+
+create trigger job_report_prior_survey_audit_capture
+  after insert or update or delete on survey.job_report_prior_survey
+  for each row execute function private.audit_capture();
+
+alter table survey.job_report_prior_survey enable row level security;
+
+create policy job_report_prior_survey_staff_read on survey.job_report_prior_survey
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (true);
+
+grant select on survey.job_report_prior_survey to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_training, int_finance, int_sysadmin;

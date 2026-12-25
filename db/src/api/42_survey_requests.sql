@@ -595,6 +595,48 @@ begin
     raise exception 'survey_types_required' using errcode = '22023';
   end if;
 
+  -- G1: Strict Change-of-Flag validation when OCC-COF is in scope
+  if v_req.ship_id is not null and (
+    'OCC-COF' = any(coalesce(v_req.survey_types, '{}'::text[]))
+    or exists (
+      select 1
+        from survey.survey_request_item sri
+        join core.survey_audit_catalog c on c.id = sri.survey_catalog_id
+       where sri.survey_request_id = p_id
+         and c.code = 'OCC-COF'
+    )
+  ) then
+    declare
+      v_ship_flag varchar(3);
+      v_adm_cof survey.class_admission_assessment;
+      v_flag_ok boolean := false;
+    begin
+      select s.flag_code into v_ship_flag from fleet.ship s where s.id = v_req.ship_id;
+      select * into v_adm_cof from survey.class_admission_assessment where survey_request_id = p_id;
+      if not found or nullif(upper(btrim(coalesce(v_adm_cof.proposed_flag_code, ''))), '') is null
+         or upper(btrim(v_adm_cof.proposed_flag_code)) = upper(btrim(coalesce(v_ship_flag, ''))) then
+        raise exception 'cof_proposed_flag_required: Change-of-Flag (OCC-COF) requires a distinct proposed_flag_code different from current ship flag %',
+          coalesce(v_ship_flag, '(none)')
+          using errcode = '22023';
+      end if;
+      if upper(btrim(coalesce(v_adm_cof.previous_flag_code, ''))) <> upper(btrim(coalesce(v_ship_flag, ''))) then
+        raise exception 'cof_previous_flag_mismatch: assessment previous_flag_code % does not match current ship flag %',
+          coalesce(v_adm_cof.previous_flag_code, '(none)'), coalesce(v_ship_flag, '(none)')
+          using errcode = '22023';
+      end if;
+      select exists (
+        select 1 from core.flag f
+         where f.code = upper(btrim(v_adm_cof.proposed_flag_code))
+           and coalesce(f.is_active, true) is true
+      ) into v_flag_ok;
+      if not v_flag_ok then
+        raise exception 'cof_invalid_proposed_flag: proposed flag % is not an active flag in core.flag',
+          v_adm_cof.proposed_flag_code
+          using errcode = '22023';
+      end if;
+    end;
+  end if;
+
   perform private.set_change_context(p_reason, v_req.org_id);
 
   update survey.survey_request
@@ -693,6 +735,17 @@ declare
   v_has_survey boolean := false;
   v_has_audit boolean := false;
 begin
+  -- D1 extended: No inline approval bypass in Triage; linked class admission must be scope_approved first
+  if exists (
+    select 1
+      from survey.class_admission_assessment a
+     where a.survey_request_id = p_id
+       and a.status not in ('scope_approved', 'interim_issued', 'final_entered')
+  ) then
+    raise exception 'admission_scope_approval_required_before_accept: linked class admission assessment must be approved via api.class_admission_approve_scope before accepting this survey request'
+      using errcode = '22023';
+  end if;
+
   perform private.survey_request_triage_transition(
     p_id, 'accepted', 'survey.request.accepted', p_reason, p_triage_notes
   );

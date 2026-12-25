@@ -350,24 +350,25 @@ insert into core.finding_status (code, name) values
   ('X', 'Voided/Deleted')
 on conflict (code) do update set name = excluded.name;
 
-insert into core.classification_society (code, name, is_iacs_member, is_qscs_compliant) values
-  ('ABS', 'American Bureau of Shipping', true, true),
-  ('BV', 'Bureau Veritas', true, true),
-  ('CCS', 'China Classification Society', true, true),
-  ('CRS', 'Croatian Register of Shipping', true, true),
-  ('IRS', 'Indian Register of Shipping', true, true),
-  ('KR', 'Korean Register of Shipping', true, true),
-  ('LR', 'Lloyd''s Register of Shipping', true, true),
-  ('MMS', 'MMS Classification', true, true),
-  ('NK', 'Nippon Kaiji Kyokai', true, true),
-  ('PRS', 'Polish Register of Shipping', true, true),
-  ('RINA', 'RINA Services S.p.A.', true, true),
-  ('RS', 'Russian Maritime Register of Shipping', false, false),
-  ('VL', 'DNV GL', true, true)
+insert into core.classification_society (code, name, is_iacs_member, is_qscs_compliant, is_own_society) values
+  ('ABS', 'American Bureau of Shipping', true, true, false),
+  ('BV', 'Bureau Veritas', true, true, false),
+  ('CCS', 'China Classification Society', true, true, false),
+  ('CRS', 'Croatian Register of Shipping', true, true, false),
+  ('IRS', 'Indian Register of Shipping', true, true, false),
+  ('KR', 'Korean Register of Shipping', true, true, false),
+  ('LR', 'Lloyd''s Register of Shipping', true, true, false),
+  ('MMS', 'MMS Classification', true, true, false),
+  ('NK', 'Nippon Kaiji Kyokai', true, true, false),
+  ('PRS', 'Polish Register of Shipping', true, true, false),
+  ('RINA', 'RINA Services S.p.A.', true, true, true),
+  ('RS', 'Russian Maritime Register of Shipping', false, false, false),
+  ('VL', 'DNV GL', true, true, false)
 on conflict (code) do update
   set name = excluded.name,
       is_iacs_member = excluded.is_iacs_member,
-      is_qscs_compliant = excluded.is_qscs_compliant;
+      is_qscs_compliant = excluded.is_qscs_compliant,
+      is_own_society = excluded.is_own_society;
 
 insert into core.vessel_type_iacs (code, name) values
   ('BC', 'Bulk carrier (all combinations OB, OBO,OO)'),
@@ -2011,6 +2012,8 @@ insert into audit_trail.event_type (code, description, regulated, reason_require
   ('core.class_admission_standing_rule.toggled', 'Class admission standing overlay rule activated or deactivated', true, true, 'RC-2'),
   ('core.class_admission_standing_rule.condition_added', 'Ship applicability condition added to class admission standing rule', true, true, 'RC-2'),
   ('core.class_admission_standing_rule.condition_removed', 'Ship applicability condition removed from class admission standing rule', true, true, 'RC-2'),
+  ('fleet.ship.flag_changed', 'Vessel flag administration changed via controlled Change-of-Flag transition', true, true, 'RC-1'),
+  ('survey.class_admission.request_created', 'TOCA / Change-of-Flag survey request created from approved class admission scope', true, false, 'RC-2'),
   ('core.certificate_applicability_rule.created', 'Certificate applicability condition rule created', true, true, 'RC-2'),
   ('core.certificate_applicability_rule.deleted', 'Certificate applicability condition rule deleted', true, true, 'RC-2')
 on conflict (code) do update

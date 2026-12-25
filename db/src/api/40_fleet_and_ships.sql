@@ -834,7 +834,7 @@ begin
   if v_classed_by is not null and not exists (select 1 from core.classification_society where code = v_classed_by) then
     raise exception 'classification_society_not_found' using errcode = 'P0002';
   end if;
-  if v_classed_by = 'RINA' then
+  if v_classed_by = private.own_society_code() then
     raise exception 'rina_class_requires_admission: direct RINA class assignment requires an approved Class Admission decision'
       using errcode = '42501';
   end if;
@@ -1213,7 +1213,7 @@ begin
   perform private.assert_ship_in_scope(v_ship.responsible_office_unit_id);
 
   -- ADR-0046 (WP2): Prevent bypassing Class Admission / TOCA to self-assign RINA class.
-  if v_field = 'classed_by' and v_society_code = 'RINA' then
+  if v_field = 'classed_by' and v_society_code = private.own_society_code() then
     raise exception 'rina_class_requires_admission: direct RINA class assignment requires an approved Class Admission decision'
       using errcode = '42501';
   end if;

@@ -599,3 +599,18 @@ end;
 $$;
 
 revoke all on function private.guard_certificate_issuance_immutability() from public;
+
+-- Single source of truth for the system's own classification society code (A4).
+create function private.own_society_code()
+returns varchar(20)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select coalesce(
+    (select cs.code from core.classification_society cs where cs.is_own_society is true limit 1),
+    'RINA'::varchar(20)
+  );
+$$;
+revoke all on function private.own_society_code() from public;
