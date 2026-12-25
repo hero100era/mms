@@ -797,6 +797,38 @@ begin
 end;
 $$;
 
+-- F-17: Authoritative worker lookup returning the subset of candidate e-Certificate
+-- PDF storage keys currently committed on fleet.certificate or
+-- survey.certificate_line. Used by scheduled orphan PDF reconciliation
+-- so committed official PDFs are never deleted.
+create function private.ecert_committed_storage_keys(p_keys text[])
+returns table(storage_key text)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if not private.is_worker_or_admin() then
+    raise exception 'worker_or_admin_role_required' using errcode = '42501';
+  end if;
+  if p_keys is null or cardinality(p_keys) = 0 then
+    return;
+  end if;
+  return query
+  select distinct k.storage_key
+    from (
+      select c.issued_pdf_storage_key as storage_key
+        from fleet.certificate c
+       where c.issued_pdf_storage_key = any(p_keys)
+      union all
+      select cl.issued_pdf_storage_key as storage_key
+        from survey.certificate_line cl
+       where cl.issued_pdf_storage_key = any(p_keys)
+    ) k
+   where k.storage_key is not null;
+end;
+$$;
+
 revoke all on function private.quarantine_sweep_expired(interval) from public;
 revoke all on function private.quarantine_sweep_restore(uuid) from public;
 
@@ -809,4 +841,5 @@ revoke all on function private.upload_mark_verdict_by_path(text, text, text, tex
 grant execute on function private.upload_mark_verdict_by_path(text, text, text, text, uuid) to worker, int_sysadmin;
 grant execute on function private.quarantine_sweep_expired(interval) to worker, int_sysadmin;
 grant execute on function private.quarantine_sweep_restore(uuid) to worker, int_sysadmin;
-
+revoke all on function private.ecert_committed_storage_keys(text[]) from public;
+grant execute on function private.ecert_committed_storage_keys(text[]) to worker, int_sysadmin;

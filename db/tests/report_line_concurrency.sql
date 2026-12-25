@@ -10,7 +10,7 @@
 begin;
 set search_path = extensions, public;
 
-select plan(15);
+select plan(22);
 
 create temp table _rlc (k text primary key, v text) on commit drop;
 grant all on _rlc to public;
@@ -339,6 +339,151 @@ select is(
   'Cert updated by Client A',
   '15. Stale certificate line update did not overwrite Client A data'
 );
+
+-- =============================================================================
+-- F-16: Atomic survey extension grant + report survey-line postponement
+-- =============================================================================
+do $$
+declare
+  v_mgr uuid;
+  v_ship_id uuid;
+  v_cat_id integer;
+  v_sa_id uuid;
+begin
+  select id into v_mgr from iam.app_user where email = 'manager.shanghai@test.mms.local';
+  select ship_id into v_ship_id from survey.job where id = (select v::uuid from _rlc where k = 'job_id');
+  select id into v_cat_id from core.survey_audit_catalog where coalesce(is_statutory, false) is false limit 1;
+
+  insert into fleet.survey_audit (
+    ship_id, survey_catalog_id, description, place_held, obligation_kind, due_date, window_from, window_to,
+    is_active, completed_for_cycle, schedule_status
+  ) values (
+    v_ship_id, v_cat_id, 'Annual Hull Survey', 'Shanghai', 'annual', date '2026-06-01', date '2026-03-01', date '2026-09-01',
+    true, false, (select code from core.survey_audit_status where code <> 'PP' limit 1)
+  ) returning id into v_sa_id;
+
+  insert into _rlc values
+    ('mgr', v_mgr::text),
+    ('sa_id', v_sa_id::text);
+end $$;
+
+select set_config('request.jwt.claims', jsonb_build_object(
+  'sub', (select v from _rlc where k = 'mgr'),
+  'role', 'int_manager',
+  'org_id', (select id::text from party.organization limit 1)
+)::text, true);
+set local role int_manager;
+
+-- 16. Missing survey line expected_row_version fails with 22023
+select throws_ok(
+  format(
+    $q$select api.job_report_survey_extension_grant(
+      p_survey_audit_id => %L::uuid,
+      p_extension_until => date '2026-10-15',
+      p_extension_basis => 'class_postponement',
+      p_reason => 'Missing row version check',
+      p_mark_postponed => true,
+      p_job_id => %L::uuid,
+      p_survey_line_id => %L::uuid,
+      p_expected_survey_line_row_version => null
+    )$q$,
+    (select v from _rlc where k = 'sa_id'),
+    (select v from _rlc where k = 'job_id'),
+    (select v from _rlc where k = 'sl_id')
+  ),
+  '22023',
+  'expected_row_version_required: survey line update requires expected_row_version',
+  '16. Atomic extension grant rejects NULL p_expected_survey_line_row_version'
+);
+
+reset role;
+select is(
+  (select extension_until from fleet.survey_audit where id = (select v::uuid from _rlc where k = 'sa_id')),
+  null::date,
+  '17. Extension grant rolled back when survey line expected_row_version was NULL'
+);
+
+set local role int_manager;
+
+-- 18. Stale survey line expected_row_version (1 vs current 2) fails with 40001
+select throws_ok(
+  format(
+    $q$select api.job_report_survey_extension_grant(
+      p_survey_audit_id => %L::uuid,
+      p_extension_until => date '2026-10-15',
+      p_extension_basis => 'class_postponement',
+      p_reason => 'Stale row version check',
+      p_mark_postponed => true,
+      p_job_id => %L::uuid,
+      p_survey_line_id => %L::uuid,
+      p_expected_survey_line_row_version => 1
+    )$q$,
+    (select v from _rlc where k = 'sa_id'),
+    (select v from _rlc where k = 'job_id'),
+    (select v from _rlc where k = 'sl_id')
+  ),
+  '40001',
+  'stale_row_version',
+  '18. Atomic extension grant rejects stale survey line row_version with 40001'
+);
+
+reset role;
+select is(
+  (select extension_until from fleet.survey_audit where id = (select v::uuid from _rlc where k = 'sa_id')),
+  null::date,
+  '19. Extension grant rolled back completely when survey line update hit stale_row_version'
+);
+
+set local role int_manager;
+
+-- 20. Valid survey line expected_row_version = 2 commits both extension and survey line atomically
+select lives_ok(
+  format(
+    $q$select api.job_report_survey_extension_grant(
+      p_survey_audit_id => %L::uuid,
+      p_extension_until => date '2026-10-15',
+      p_extension_basis => 'class_postponement',
+      p_reason => 'Atomic extension and postponement',
+      p_mark_postponed => true,
+      p_job_id => %L::uuid,
+      p_survey_line_id => %L::uuid,
+      p_expected_survey_line_row_version => 2
+    )$q$,
+    (select v from _rlc where k = 'sa_id'),
+    (select v from _rlc where k = 'job_id'),
+    (select v from _rlc where k = 'sl_id')
+  ),
+  '20. Atomic extension grant commits when survey line row_version matches'
+);
+
+reset role;
+select ok(
+  (select extension_until = date '2026-10-15' and schedule_status = 'PP'
+     from fleet.survey_audit where id = (select v::uuid from _rlc where k = 'sa_id'))
+  and
+  (select execution_status = 'postponed' and postponement_date = date '2026-10-15' and row_version = 3
+     from survey.survey_line where id = (select v::uuid from _rlc where k = 'sl_id')),
+  '21. Both survey_audit extension and survey_line postponement committed together'
+);
+
+-- =============================================================================
+-- F-17: Authoritative worker lookup for committed e-Certificate PDF storage keys
+-- =============================================================================
+update survey.certificate_line
+   set issued_pdf_storage_key = 'ecerts/MMS-2026-COMMITTED-KEY/abc.pdf'
+ where id = (select v::uuid from _rlc where k = 'cl_id');
+
+set local role worker;
+select is(
+  (select array_agg(storage_key order by storage_key)
+     from private.ecert_committed_storage_keys(array[
+       'ecerts/MMS-2026-COMMITTED-KEY/abc.pdf',
+       'ecerts/MMS-2026-ORPHAN-KEY/def.pdf'
+     ])),
+  array['ecerts/MMS-2026-COMMITTED-KEY/abc.pdf'],
+  '22. worker private.ecert_committed_storage_keys returns committed keys and excludes orphans'
+);
+reset role;
 
 select * from finish();
 rollback;

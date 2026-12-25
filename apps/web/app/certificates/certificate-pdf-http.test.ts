@@ -6,6 +6,7 @@ import { resetStorageForTest } from '../storage/config.ts'
 import { getStorage } from '../storage/config.ts'
 import {
   buildCertificatePdfResponse,
+  cleanupUncommittedIssuedPdf,
   issueCertificatePdfResponse,
   reconcileOrphanedCertificatePdfs,
 } from './certificate-pdf-http.ts'
@@ -337,5 +338,73 @@ describe('e-Certificate HTTP issuance & read-only GET (EC-1, EC-3, EC-4, EC-5, E
     assert.deepEqual(reconcileResult.failed, [])
     assert.equal(await storage.has(writtenKey!), false)
     assert.equal(await storage.has(committedKey), true)
+  })
+
+  it('F-15: fails closed and preserves PDF when DB verification fails after a post-commit timeout', async () => {
+    let storage = getStorage()
+    let writtenKeys: string[] = []
+    let removedKeys: string[] = []
+    let origSet = storage.set.bind(storage)
+    let origRemove = storage.remove.bind(storage)
+    storage.set = async (key: string, file: File) => {
+      writtenKeys.push(key)
+      return origSet(key, file)
+    }
+    storage.remove = async (key: string) => {
+      removedKeys.push(key)
+      return origRemove(key)
+    }
+
+    try {
+      let renderContextCalls = 0
+      let timeoutAfterCommitClient = {
+        async rpc(name: string) {
+          if (name === 'certificate_allocate_utn') {
+            return { utn: 'MMS-2026-VERIFY-FAIL-01', alreadyIssued: false }
+          }
+          if (name === 'certificate_render_context') {
+            renderContextCalls += 1
+            if (renderContextCalls === 1) {
+              return {
+                mode: 'certificate',
+                template: { code: 'TPL-SC', name: 'SC', version: '1.0', rmlContent: SAMPLE_RML, rmlSha256: null, fieldSchema: [] },
+                cert: { certificateNo: '2005', certCode: 'SC', status: 'V', isDraft: false, issuedPdfStorageKey: null },
+                form: {},
+                endorsements: [],
+              }
+            }
+            // Cleanup verification query times out after DB committed the issuance
+            throw new PgrstError(503, { code: '08006', message: 'verification_query_timeout' })
+          }
+          if (name === 'certificate_record_issued_pdf') {
+            // Simulate a post-commit network/timeout error where DB committed but client saw error
+            throw new PgrstError(500, { code: '57014', message: 'post_commit_timeout' })
+          }
+          throw new Error(`Unexpected RPC: ${name}`)
+        },
+      } as unknown as PgrstClient
+
+      let res = await issueCertificatePdfResponse(timeoutAfterCommitClient, 'https://mms.test', {
+        certificateId: '66666666-6666-4666-8666-666666666666',
+      })
+      assert.ok(res.status >= 500)
+      assert.equal(writtenKeys.length, 1)
+      let key = writtenKeys[0]!
+      assert.deepEqual(removedKeys, [], 'cleanup must NEVER call storage.remove when DB verification fails')
+      assert.equal(await storage.has(key), true, 'committed PDF must remain intact in storage for reconciliation')
+
+      // Direct unit check on cleanupUncommittedIssuedPdf return reason
+      let directOutcome = await cleanupUncommittedIssuedPdf(
+        timeoutAfterCommitClient,
+        { certificateId: '66666666-6666-4666-8666-666666666666' },
+        'MMS-2026-VERIFY-FAIL-01',
+        key,
+      )
+      assert.deepEqual(directOutcome, { deleted: false, reason: 'verify_failed' })
+      assert.equal(await storage.has(key), true)
+    } finally {
+      storage.set = origSet
+      storage.remove = origRemove
+    }
   })
 })

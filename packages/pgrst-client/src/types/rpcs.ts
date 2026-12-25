@@ -3067,6 +3067,250 @@ export interface ApiRpcs {
       }>
     }
   }
+
+  // F-16: Atomic survey extension grant + optional report survey-line postponement
+  job_report_survey_extension_grant: {
+    args: {
+      p_survey_audit_id: string
+      p_extension_until: string
+      p_extension_basis: string
+      p_authorisation_document_id?: string | null
+      p_reason?: string | null
+      p_force_majeure_override?: boolean | null
+      p_expected_survey_audit_row_version?: number | null
+      p_mark_postponed?: boolean | null
+      p_job_id?: string | null
+      p_survey_line_id?: string | null
+      p_expected_survey_line_row_version?: number | null
+    }
+    result: Record<string, unknown>
+  }
+
+  // F-18: Complete ApiRpcs coverage of all api.* PostgreSQL RPCs
+  break_glass_register: {
+    args: {
+      p_user_id: string
+      p_label: string
+      p_reason: string
+    }
+    result: void
+  }
+  break_glass_state: {
+    args: Record<string, never>
+    result: Record<string, unknown>
+  }
+  checklist_entry_set_applicability: {
+    args: {
+      p_entry_id: number | string
+      p_is_applicable: boolean
+      p_reason: string
+      p_expected_row_version: number
+    }
+    result: number | string
+  }
+  emergency_reenable_break_glass: {
+    args: {
+      p_user_id: string
+      p_operator: string
+      p_reason: string
+    }
+    result: boolean
+  }
+  emergency_revoke_assignment: {
+    args: {
+      p_assignment_id: string
+      p_reason: string
+      p_operator?: string | null
+    }
+    result: boolean
+  }
+  emergency_revoke_sessions: {
+    args: {
+      p_user_id: string
+      p_reason: string
+      p_operator?: string | null
+    }
+    result: number
+  }
+  emergency_suspend_user: {
+    args: {
+      p_user_id: string
+      p_reason: string
+      p_operator?: string | null
+    }
+    result: boolean
+  }
+  job_competence_bypass_revoke: {
+    args: {
+      p_bypass_id: string
+      p_reason: string
+    }
+    result: string
+  }
+  job_update_description: {
+    args: {
+      p_job_id: string
+      p_expected_row_version: number
+      p_description: string
+      p_reason?: string | null
+    }
+    result: string
+  }
+  my_authorities: {
+    args: Record<string, never>
+    result: Array<{
+      action_code: string
+      rule_id: string
+      max_amount: number | string | null
+      currency: string | null
+      requires_qualification: boolean
+    }>
+  }
+  my_identities: {
+    args: Record<string, never>
+    result: Array<{
+      id: string
+      provider: string
+      issuer: string
+      email_at_link: string | null
+      linked_at: string
+    }>
+  }
+  my_position: {
+    args: Record<string, never>
+    result: Array<{
+      job_title_code: string
+      job_family: string
+      grade: number
+      unit_id: string
+      unit_type: string
+    }>
+  }
+  my_profile: {
+    args: Record<string, never>
+    result: Array<{
+      id: string
+      email: string
+      display_name: string
+      kind: string
+      status: string
+      created_at: string
+      email_verified_at: string | null
+    }>
+  }
+  my_reports: {
+    args: Record<string, never>
+    result: Array<{
+      user_id: string
+      display_name: string
+      title: string | null
+      unit_id: string | null
+    }>
+  }
+  my_scope_units: {
+    args: Record<string, never>
+    result: Array<{
+      unit_id: string
+      unit_type: string
+      name: string
+    }>
+  }
+  my_sessions: {
+    args: Record<string, never>
+    result: Array<{
+      id: string
+      active_role: string
+      auth_method: string
+      created_at: string
+      last_seen_at: string
+      idle_expires_at: string
+      expires_at: string
+      client_ip: string | null
+      user_agent: string | null
+      is_current: boolean
+    }>
+  }
+  org_chart_for_user: {
+    args: {
+      p_user_id?: string | null
+    }
+    result: Array<Record<string, unknown>>
+  }
+  org_chart_management_chain: {
+    args: {
+      p_user_id: string
+    }
+    result: Array<Record<string, unknown>>
+  }
+  org_chart_peers: {
+    args: {
+      p_user_id: string
+    }
+    result: Array<Record<string, unknown>>
+  }
+  org_chart_reports: {
+    args: {
+      p_manager_id: string
+      p_max_depth?: number | null
+    }
+    result: Array<Record<string, unknown>>
+  }
+  organization_portal_visibility_set: {
+    args: {
+      p_org_id: string
+      p_party_roles: string[]
+      p_reason: string
+    }
+    result: string
+  }
+  privileged_change_approve: {
+    args: {
+      p_change_id: string
+      p_expected_row_version: number
+      p_decision_note: string
+    }
+    result: Record<string, unknown>
+  }
+  privileged_change_cancel: {
+    args: {
+      p_change_id: string
+      p_expected_row_version: number
+      p_reason: string
+    }
+    result: string
+  }
+  privileged_change_propose: {
+    args: {
+      p_change_kind: string
+      p_target_entity_type: string
+      p_target_entity_id: string
+      p_target_user_id: string
+      p_payload: Record<string, unknown>
+      p_reason: string
+      p_expires_in_hours?: number | null
+    }
+    result: string
+  }
+  privileged_change_reject: {
+    args: {
+      p_change_id: string
+      p_expected_row_version: number
+      p_decision_note: string
+    }
+    result: string
+  }
+  revoke_all_my_sessions: {
+    args: {
+      p_keep_current?: boolean | null
+    }
+    result: void
+  }
+  revoke_my_session: {
+    args: {
+      p_session_id: string
+    }
+    result: void
+  }
 }
 
 export interface RetroactiveRequirementFleetPreviewRow {

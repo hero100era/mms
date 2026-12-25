@@ -120,4 +120,27 @@ describe('check-pgrst-types RPC type, overload, and default-parameter validation
     let reviewed = validateCatalog(catalog, EMPTY_VIEWS, rpcsSource, { my_rpc: ['p_user_id'] })
     assert.deepEqual(reviewed.errors, [])
   })
+
+  it('F-18: flags DB api.* RPCs that are missing from TypeScript ApiRpcs (reverse validation)', () => {
+    let catalog: DbCatalog = {
+      views: {},
+      rpcs: {
+        documented_rpc: [{ params: [{ name: 'p_id', pgType: 'uuid', required: true }] }],
+        undocumented_db_rpc: [{ params: [{ name: 'p_code', pgType: 'text', required: true }] }],
+      },
+    }
+    let rpcsSource = `
+      export interface ApiRpcs {
+        documented_rpc: {
+          args: { p_id: string }
+          result: void
+        }
+      }
+    `
+    let res = validateCatalog(catalog, EMPTY_VIEWS, rpcsSource, {})
+    assert.ok(
+      res.errors.some((e) => e.includes('RPC api.undocumented_db_rpc exists in DB but is missing from ApiRpcs')),
+      `expected reverse DB->TS RPC error, got: ${res.errors.join('; ')}`,
+    )
+  })
 })

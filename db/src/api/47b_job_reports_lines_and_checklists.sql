@@ -557,6 +557,102 @@ begin
 end;
 $$;
 
+-- F-16: Atomic survey extension grant + optional report survey-line postponement.
+-- Runs both mutations in a single database transaction so a stale/missing
+-- survey-line row_version (or locked/posted report) rolls back the extension
+-- grant instead of leaving the survey schedule and job report out of sync.
+create function api.job_report_survey_extension_grant(
+  p_survey_audit_id uuid,
+  p_extension_until date,
+  p_extension_basis text,
+  p_authorisation_document_id uuid default null,
+  p_reason text default null,
+  p_force_majeure_override boolean default false,
+  p_expected_survey_audit_row_version integer default null,
+  p_mark_postponed boolean default true,
+  p_job_id uuid default null,
+  p_survey_line_id uuid default null,
+  p_expected_survey_line_row_version integer default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_ext jsonb;
+  v_sl survey.survey_line;
+  v_job_id uuid := p_job_id;
+  v_updated_line_id uuid := null;
+  v_updated_line_version integer := null;
+begin
+  -- Delegate all extension role/authority/regulatory/scope/document checks
+  -- to api.survey_extension_grant within the same transaction.
+  v_ext := api.survey_extension_grant(
+    p_survey_audit_id => p_survey_audit_id,
+    p_extension_until => p_extension_until,
+    p_extension_basis => p_extension_basis,
+    p_authorisation_document_id => p_authorisation_document_id,
+    p_reason => p_reason,
+    p_force_majeure_override => p_force_majeure_override,
+    p_expected_row_version => p_expected_survey_audit_row_version
+  );
+
+  if coalesce(p_mark_postponed, false) is true and p_survey_line_id is not null then
+    if v_job_id is null then
+      select sl.job_id into v_job_id
+        from survey.survey_line sl
+       where sl.id = p_survey_line_id;
+      if not found then
+        raise exception 'survey_line_not_found' using errcode = 'P0002';
+      end if;
+    end if;
+
+    perform private.assert_job_scope_editable(v_job_id);
+
+    select * into v_sl
+      from survey.survey_line sl
+     where sl.id = p_survey_line_id
+       and sl.job_id = v_job_id
+       for update;
+    if not found then
+      raise exception 'survey_line_not_found' using errcode = 'P0002';
+    end if;
+    if v_sl.posted_report_id is not null then
+      raise exception 'survey_line_already_posted: released survey lines are immutable'
+        using errcode = '22023';
+    end if;
+    if v_sl.onboard_locked_at is not null then
+      raise exception 'survey_line_onboard_locked: onboard-approved survey lines cannot be updated'
+        using errcode = '22023';
+    end if;
+    if p_expected_survey_line_row_version is null then
+      raise exception 'expected_row_version_required: survey line update requires expected_row_version'
+        using errcode = '22023';
+    end if;
+    if v_sl.row_version <> p_expected_survey_line_row_version then
+      raise exception 'stale_row_version' using errcode = '40001';
+    end if;
+
+    update survey.survey_line
+       set survey_audit_id = coalesce(p_survey_audit_id, survey_audit_id),
+           execution_status = 'postponed'::core.survey_execution_status_enum,
+           postponement_date = p_extension_until,
+           credit_periodical = false,
+           updated_by = private.uid(),
+           row_version = row_version + 1
+     where id = p_survey_line_id
+       and job_id = v_job_id
+     returning id, row_version into v_updated_line_id, v_updated_line_version;
+  end if;
+
+  return v_ext || jsonb_build_object(
+    'surveyLineId', v_updated_line_id,
+    'surveyLineRowVersion', v_updated_line_version
+  );
+end;
+$$;
+
 create function api.job_report_survey_line_reset(p_survey_line_id uuid)
 returns uuid
 language plpgsql

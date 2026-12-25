@@ -206,29 +206,20 @@ export const commandsPartA: Pick<ActionMap, 'surveyLineUpsert' | 'surveyLineRese
         let surveyLineId = parseUuidOrNull(optionalText(form, 'survey_line_id'))
         let expectedRowVersion = parseOptionalInt(optionalText(form, 'expected_row_version'))
 
-        await client.rpc('survey_extension_grant', {
+        let jobId = markPostponed && surveyLineId ? await loadJobIdForReport(client, reportId) : null
+        await client.rpc('job_report_survey_extension_grant', {
           p_survey_audit_id: surveyAuditId,
           p_extension_until: extensionUntil,
           p_extension_basis: extensionBasis,
           p_authorisation_document_id: authDocId,
           p_reason: reason,
           p_force_majeure_override: forceMajeure,
+          p_expected_survey_audit_row_version: parseOptionalInt(optionalText(form, 'expected_survey_audit_row_version')),
+          p_mark_postponed: Boolean(markPostponed && surveyLineId && jobId),
+          p_job_id: jobId,
+          p_survey_line_id: surveyLineId,
+          p_expected_survey_line_row_version: expectedRowVersion,
         })
-
-        if (markPostponed && surveyLineId) {
-          let jobId = await loadJobIdForReport(client, reportId)
-          if (jobId) {
-            await client.rpc('job_report_survey_line_upsert', {
-              p_job_id: jobId,
-              p_survey_line_id: surveyLineId,
-              p_survey_audit_id: surveyAuditId,
-              p_execution_status: 'postponed',
-              p_postponement_date: extensionUntil,
-              p_credit_periodical: false,
-              p_expected_row_version: expectedRowVersion,
-            })
-          }
-        }
 
         return redirect(
           appendQueryParam(returnTo, 'message', `Survey extension granted until ${extensionUntil}.`),

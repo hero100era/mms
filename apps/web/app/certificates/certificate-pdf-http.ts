@@ -198,17 +198,21 @@ export async function buildCertificatePdfResponse(
  * to object storage, records the write-once snapshot/digest/storage key, and returns the official PDF.
  */
 /**
- * F-15: Best-effort cleanup of a newly uploaded signed PDF when DB snapshot
+ * F-15: Fail-closed cleanup of a newly uploaded signed PDF when DB snapshot
  * recording fails or loses a concurrent issuance race. Checks the committed
- * certificate record first so cleanup can never delete an object referenced by
- * a successfully committed issuance.
+ * certificate record first:
+ * - Verification succeeds and key is committed -> skip delete (`committed`).
+ * - Verification fails/times out -> fail closed, skip delete (`verify_failed`),
+ *   log with full operational context, and leave the object for scheduled
+ *   reconciliation so a post-commit timeout can never delete an official PDF.
+ * - Verification succeeds and key is NOT committed -> delete orphan (`deleted`).
  */
-async function cleanupUncommittedIssuedPdf(
+export async function cleanupUncommittedIssuedPdf(
   client: PgrstClient,
   target: { certificateId?: string | null; certificateLineId?: string | null },
   utn: string,
   storageKey: string,
-): Promise<{ deleted: boolean; reason: 'deleted' | 'committed' | 'cleanup_failed' }> {
+): Promise<{ deleted: boolean; reason: 'deleted' | 'committed' | 'verify_failed' | 'cleanup_failed' }> {
   try {
     let checkRaw = (await client.rpc('certificate_render_context', {
       p_certificate_id: target.certificateId ?? null,
@@ -228,15 +232,16 @@ async function cleanupUncommittedIssuedPdf(
       return { deleted: false, reason: 'committed' }
     }
   } catch (verifyErr: unknown) {
-    // If we cannot confirm DB state, still log the verification failure and
-    // proceed only when the caller already received a definitive DB error;
-    // record cleanup_failed if removal itself fails.
+    // Fail closed: a DB verification error does NOT prove the PDF is uncommitted.
+    // Preserve the object in storage and leave it for scheduled reconciliation.
     logError('certificate_orphan_cleanup_verify_failed', verifyErr, {
       certificateId: target.certificateId ?? null,
       certificateLineId: target.certificateLineId ?? null,
       utn,
       storageKey,
+      reconciliationRequired: true,
     })
+    return { deleted: false, reason: 'verify_failed' }
   }
 
   try {
@@ -248,6 +253,7 @@ async function cleanupUncommittedIssuedPdf(
       certificateLineId: target.certificateLineId ?? null,
       utn,
       storageKey,
+      reconciliationRequired: true,
     })
     return { deleted: false, reason: 'cleanup_failed' }
   }

@@ -425,6 +425,16 @@ export function validateCatalog(
     })
   }
 
+  // F-18: Reverse DB -> TS RPC validation so new api.* DB RPCs cannot escape ApiRpcs typing
+  let tsRpcSet = new Set(apiRpcs.map((r) => r.rpcName))
+  for (let dbRpcName of Object.keys(catalog.rpcs).sort()) {
+    if (!tsRpcSet.has(dbRpcName)) {
+      errors.push(
+        `RPC api.${dbRpcName} exists in DB but is missing from ApiRpcs in packages/pgrst-client/src/types/rpcs.ts`,
+      )
+    }
+  }
+
   return { errors, viewCount: apiViews.length, rpcCount: apiRpcs.length }
 }
 

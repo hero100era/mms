@@ -1126,6 +1126,10 @@ revoke all on function api.job_report_survey_line_upsert(uuid, uuid, uuid, integ
 grant execute on function api.job_report_survey_line_upsert(uuid, uuid, uuid, integer, text, text, date, boolean, boolean, date, text, date, text, boolean, integer) to
   int_surveyor, int_auditor, int_coordinator, int_manager;
 
+revoke all on function api.job_report_survey_extension_grant(uuid, date, text, uuid, text, boolean, integer, boolean, uuid, uuid, integer) from public;
+grant execute on function api.job_report_survey_extension_grant(uuid, date, text, uuid, text, boolean, integer, boolean, uuid, uuid, integer) to
+  int_manager, int_compliance;
+
 revoke all on function api.job_report_survey_line_reset(uuid) from public;
 grant execute on function api.job_report_survey_line_reset(uuid) to
   int_surveyor, int_auditor, int_coordinator, int_manager;
