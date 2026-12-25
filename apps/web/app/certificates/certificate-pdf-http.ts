@@ -2,8 +2,9 @@ import { createHash } from 'node:crypto'
 import { PgrstError, type PgrstClient } from '@mms/pgrst-client'
 
 import { actionStatusFor, safeActionError } from '../actions/errors.ts'
+import { defaultAlerter } from '../audit_trail/alerter.ts'
 import { logError } from '../logger.ts'
-import { getStorage } from '../storage/config.ts'
+import { getEcertStorage } from '../storage/config.ts'
 import { renderAndSignCertificatePdf } from './certificate-pdf-service.ts'
 import type { CertificateRenderContext } from './rml-template-binder.ts'
 
@@ -116,9 +117,10 @@ export async function buildCertificatePdfResponse(
   let officialSha256 =
     typeof certObj.pdfSha256 === 'string' && certObj.pdfSha256.trim() ? certObj.pdfSha256.trim() : null
 
+  let originalUnavailableReason: 'digest_mismatch' | 'storage_error' | null = null
   if (isIssued && storageKey && officialSha256 && !certObj.isWithdrawn && !certObj.isSuperseded) {
     try {
-      let storedFile = await getStorage().get(storageKey)
+      let storedFile = await getEcertStorage().get(storageKey)
       if (storedFile) {
         let bytes = new Uint8Array(await storedFile.arrayBuffer())
         let actualSha = createHash('sha256').update(bytes).digest('hex')
@@ -137,14 +139,34 @@ export async function buildCertificatePdfResponse(
             },
           })
         }
+        originalUnavailableReason = 'digest_mismatch'
         logError('certificate_stored_pdf_digest_mismatch', new Error('Stored PDF digest mismatch'), {
           utn,
           storageKey,
           expectedSha256: officialSha256,
           actualSha256: actualSha,
         })
+        await defaultAlerter.emit(
+          'ECERT_DIGEST_MISMATCH',
+          'CRITICAL',
+          'certificate-pdf-http',
+          `Stored signed e-Certificate PDF SHA-256 digest mismatch for UTN ${utn}`,
+          {
+            utn,
+            storageKey,
+            expectedSha256: officialSha256,
+            actualSha256: actualSha,
+          },
+        )
+      } else {
+        originalUnavailableReason = 'storage_error'
+        logError('certificate_stored_pdf_missing', new Error('Stored signed PDF object not found'), {
+          utn,
+          storageKey,
+        })
       }
     } catch (storageErr) {
+      originalUnavailableReason = 'storage_error'
       logError('certificate_stored_pdf_read_failed', storageErr, { utn, storageKey })
     }
   }
@@ -164,7 +186,9 @@ export async function buildCertificatePdfResponse(
       ? 'WITHDRAWN'
       : certObj.isSuperseded
         ? 'SUPERSEDED'
-        : 'REFERENCE COPY — VERIFY VIA UTN'
+        : originalUnavailableReason
+          ? 'ORIGINAL UNAVAILABLE — VERIFY VIA UTN'
+          : 'REFERENCE COPY — VERIFY VIA UTN'
 
   let rendered = await renderAndSignCertificatePdf(tpl.rmlContent, renderCtx, {
     skipSign: true,
@@ -183,6 +207,10 @@ export async function buildCertificatePdfResponse(
   // EC-4: Keep official digest distinct from unsigned reference copy digest
   if (officialSha256) {
     headers['X-Certificate-Official-SHA256'] = officialSha256
+  }
+  // EC-14: Distinguish digest-mismatch / storage-error fallbacks from normal reference copies
+  if (originalUnavailableReason) {
+    headers['X-Certificate-Original-Unavailable'] = originalUnavailableReason
   }
 
   return new Response(new Uint8Array(rendered.pdf), {
@@ -245,7 +273,7 @@ export async function cleanupUncommittedIssuedPdf(
   }
 
   try {
-    await getStorage().remove(storageKey)
+    await getEcertStorage().remove(storageKey)
     return { deleted: true, reason: 'deleted' }
   } catch (cleanupErr: unknown) {
     logError('certificate_orphan_pdf_cleanup_failed', cleanupErr, {
@@ -259,29 +287,45 @@ export async function cleanupUncommittedIssuedPdf(
   }
 }
 
+export const ECERT_TRASH_PREFIX = 'ecerts-trash/'
+export const ECERT_TRASH_RETENTION_DAYS = 30
+
 export interface OrphanPdfReconciliationResult {
   scanned: number
   deleted: string[]
+  quarantined: string[]
   skippedCommitted: string[]
   failed: string[]
 }
 
 /**
- * F-15: Reconciles orphaned signed e-Certificate PDFs left in object storage
- * after failed DB recordings or failed inline cleanups. Never deletes any key
- * present in `committedKeys`.
+ * F-15 / EC-13: Reconciles orphaned signed e-Certificate PDFs left in object
+ * storage after failed DB recordings or failed inline cleanups. Never touches
+ * any key present in `committedKeys`.
+ *
+ * When the storage backend supports `get` and `set`, uncommitted PDFs are
+ * soft-deleted by copying them to `ecerts-trash/<YYYY-MM-DD>/<key>` (retained
+ * for >= 30 days under storage lifecycle policy) BEFORE removing the active
+ * key. If the quarantine copy fails, the active key is preserved (fail closed).
  */
 export async function reconcileOrphanedCertificatePdfs(
-  storage: { remove(key: string): Promise<void> | void },
+  storage: {
+    get?(key: string): Promise<File | null> | File | null
+    set?(key: string, file: File): Promise<void> | void
+    remove(key: string): Promise<void> | void
+  },
   candidateKeys: Iterable<string>,
   committedKeys: ReadonlySet<string>,
+  options?: { nowMs?: number },
 ): Promise<OrphanPdfReconciliationResult> {
   let result: OrphanPdfReconciliationResult = {
     scanned: 0,
     deleted: [],
+    quarantined: [],
     skippedCommitted: [],
     failed: [],
   }
+  let dateBucket = new Date(options?.nowMs ?? Date.now()).toISOString().slice(0, 10)
   for (let key of candidateKeys) {
     if (!key.startsWith('ecerts/')) continue
     result.scanned += 1
@@ -290,6 +334,14 @@ export async function reconcileOrphanedCertificatePdfs(
       continue
     }
     try {
+      if (typeof storage.get === 'function' && typeof storage.set === 'function') {
+        let existing = await storage.get(key)
+        if (existing) {
+          let trashKey = `${ECERT_TRASH_PREFIX}${dateBucket}/${key}`
+          await storage.set(trashKey, existing)
+          result.quarantined.push(trashKey)
+        }
+      }
       await storage.remove(key)
       result.deleted.push(key)
     } catch (err: unknown) {
@@ -356,7 +408,7 @@ export async function issueCertificatePdfResponse(
   try {
     let pdfBytes = new Uint8Array(rendered.pdf)
     let file = new File([pdfBytes], `${utn}.pdf`, { type: 'application/pdf' })
-    await getStorage().set(storageKey, file)
+    await getEcertStorage().set(storageKey, file)
   } catch (storageErr: unknown) {
     logError('certificate_signed_pdf_store_failed', storageErr, {
       certificateId: target.certificateId ?? null,

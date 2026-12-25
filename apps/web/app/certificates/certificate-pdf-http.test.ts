@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it, beforeEach } from 'remix/test'
 import { PgrstError, type PgrstClient } from '@mms/pgrst-client'
 
+import { defaultAlerter, MemoryAlertSink } from '../audit_trail/alerter.ts'
 import { resetStorageForTest } from '../storage/config.ts'
 import { getStorage } from '../storage/config.ts'
 import {
@@ -406,5 +407,113 @@ describe('e-Certificate HTTP issuance & read-only GET (EC-1, EC-3, EC-4, EC-5, E
       storage.set = origSet
       storage.remove = origRemove
     }
+  })
+
+  it('EC-14: emits CRITICAL ECERT_DIGEST_MISMATCH alert and sets X-Certificate-Original-Unavailable when stored PDF digest mismatches', async () => {
+    let storage = getStorage()
+    let sink = new MemoryAlertSink()
+    defaultAlerter.addSink(sink)
+
+    let storageKey = 'ecerts/MMS-2026-TAMPER-01/expected.pdf'
+    await storage.set(storageKey, new File([new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x00])], 'tampered.pdf', { type: 'application/pdf' }))
+
+    let client = {
+      async rpc(name: string) {
+        if (name === 'certificate_render_context') {
+          return {
+            mode: 'certificate',
+            existingSnapshot: {
+              mode: 'certificate',
+              ship: { name: 'MV TAMPER', imo: '9000001' },
+              flag: {},
+              party: {},
+              cert: { utn: 'MMS-2026-TAMPER-01', certificateNo: '3001', certCode: 'SC', status: 'V', isDraft: false },
+              job: {},
+              verify: { url: 'https://mms.test/verify/MMS-2026-TAMPER-01' },
+              form: {},
+              endorsements: [],
+            },
+            template: { code: 'TPL-SC', name: 'SC', version: '1.0', rmlContent: SAMPLE_RML, rmlSha256: null, fieldSchema: [] },
+            cert: {
+              utn: 'MMS-2026-TAMPER-01',
+              certificateNo: '3001',
+              certCode: 'SC',
+              status: 'V',
+              isDraft: false,
+              pdfSha256: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+              issuedPdfStorageKey: storageKey,
+            },
+            form: {},
+            endorsements: [],
+          }
+        }
+        throw new Error(`Unexpected RPC: ${name}`)
+      },
+    } as unknown as PgrstClient
+
+    let res = await buildCertificatePdfResponse(client, 'https://mms.test', {
+      certificateId: '77777777-7777-4777-8777-777777777777',
+    })
+    assert.equal(res.status, 200)
+    assert.equal(res.headers.get('X-Certificate-Original'), null)
+    assert.equal(res.headers.get('X-Certificate-Original-Unavailable'), 'digest_mismatch')
+    assert.equal(res.headers.get('X-Certificate-Signature-Level'), 'unsigned')
+
+    let alerts = sink.findByType('ECERT_DIGEST_MISMATCH')
+    assert.equal(alerts.length, 1, 'must emit CRITICAL ECERT_DIGEST_MISMATCH security alert')
+    assert.equal(alerts[0]!.severity, 'CRITICAL')
+    assert.equal(alerts[0]!.details?.utn, 'MMS-2026-TAMPER-01')
+  })
+
+  it('EC-11: failed issuance after UTN allocation can be retried and succeeds reusing the allocated UTN', async () => {
+    let recordAttempts = 0
+    let recordedUtn: string | null = null
+    let recordedKey: string | null = null
+    let client = {
+      async rpc(name: string, args: Record<string, unknown>) {
+        if (name === 'certificate_allocate_utn') {
+          return { utn: 'MMS-2026-RETRY-01', alreadyIssued: false }
+        }
+        if (name === 'certificate_render_context') {
+          return {
+            mode: 'certificate_line',
+            template: { code: 'TPL-SC', name: 'SC', version: '1.0', rmlContent: SAMPLE_RML, rmlSha256: null, fieldSchema: [] },
+            cert: {
+              utn: 'MMS-2026-RETRY-01',
+              certificateNo: '3002',
+              certCode: 'SC',
+              status: 'V',
+              isDraft: false,
+              pdfSha256: null,
+              issuedPdfStorageKey: recordedKey,
+            },
+            form: {},
+            endorsements: [],
+          }
+        }
+        if (name === 'certificate_record_issued_pdf') {
+          recordAttempts += 1
+          if (recordAttempts === 1) {
+            throw new PgrstError(500, { code: '57014', message: 'transient_db_timeout' })
+          }
+          recordedUtn = String(args.p_utn)
+          recordedKey = String(args.p_issued_pdf_storage_key)
+          return { ok: true }
+        }
+        throw new Error(`Unexpected RPC: ${name}`)
+      },
+    } as unknown as PgrstClient
+
+    let target = { certificateLineId: '88888888-8888-4888-8888-888888888888' }
+    let firstRes = await issueCertificatePdfResponse(client, 'https://mms.test', target)
+    assert.ok(firstRes.status >= 500, 'first attempt fails when DB snapshot recording errors')
+    assert.equal(recordedUtn, null)
+
+    let retryRes = await issueCertificatePdfResponse(client, 'https://mms.test', target)
+    assert.equal(retryRes.status, 200, 'retry succeeds once transient DB failure clears')
+    assert.equal(retryRes.headers.get('X-Certificate-UTN'), 'MMS-2026-RETRY-01')
+    assert.equal(retryRes.headers.get('X-Certificate-Original'), 'true')
+    assert.equal(recordedUtn, 'MMS-2026-RETRY-01')
+    assert.ok(recordedKey && (await getStorage().has(recordedKey)))
   })
 })

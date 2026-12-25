@@ -8,7 +8,7 @@ import { buildCertificatePdfResponse } from '../../../certificates/certificate-p
 import { forbiddenResponse, getPgrst, notFoundResponse, render, requireRole } from '../../context.ts'
 import { actionStatusFor, isJsonOrProblemRequest, mutationProtocolResponse, safeActionError } from '../../errors.ts'
 import { parseUuidOrNull, safeReturnTo } from '../../utils.ts'
-import { ensureText, optionalText, parseOptionalUtcDateTime, validateReason, ValidationError } from '../../validation.ts'
+import { ensureText, optionalText, parseLocalDateTimeWithOffset, validateReason, ValidationError } from '../../validation.ts'
 import { formatDegradedBanner, softLoad , softLoadValue } from '../../soft-load.ts'
 import { INTERNAL_JOB_ROLES as INTERNAL_REPORT_ROLES, JOB_WRITE_ROLES as REPORT_WRITE_ROLES } from '../../../auth/capabilities.ts'
 import { renderJobReportHtml, renderOnboardStatementHtml } from '../../../jobs/report-renderer.ts'
@@ -58,8 +58,13 @@ export function appendQueryParam(path: string, key: 'message' | 'error', value: 
   return `${url.pathname}${url.search}${url.hash}`
 }
 
-export function parseOptionalIsoDateTime(raw: string | null): string | null {
-  return parseOptionalUtcDateTime(raw, 'date')
+export function parseOptionalIsoDateTime(
+  raw: string | null,
+  utcOffsetMinutes: number | null = null,
+  fieldName = 'issued_onboard_at',
+): string | null {
+  if (!raw || raw.trim() === '') return null
+  return parseLocalDateTimeWithOffset(raw, utcOffsetMinutes, fieldName).isoUtc
 }
 
 export function reportErrorResponse(context: Parameters<typeof forbiddenResponse>[0], error: unknown, fallback: string) {

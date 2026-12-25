@@ -1,6 +1,6 @@
 import { requireCapability } from '../context.ts'
 import { commands } from './commands.tsx'
-import { softLoadValue, formatDegradedLabels } from '../../lib/load.ts'
+import { softLoadValue } from '../../lib/load.ts'
 import { createController } from 'remix/router'
 import { getCsrfToken } from 'remix/middleware/csrf'
 import { redirect } from 'remix/response/redirect'
@@ -77,7 +77,21 @@ export default createController(routes.ships, {
       if (!shipId || !certId) throw notFoundResponse(context)
       let client = getPgrst(context)
       let origin = new URL(context.request.url).origin
-      return issueCertificatePdfResponse(client, origin, { certificateId: certId, shipId })
+      let form = context.has(FormData) ? ((await context.get(FormData)) as FormData) : null
+      let rawReturnTo = form ? optionalText(form, 'return_to') : null
+      let returnTo = rawReturnTo && rawReturnTo.startsWith('/') && !rawReturnTo.startsWith('//') ? rawReturnTo : ''
+      let res = await issueCertificatePdfResponse(client, origin, { certificateId: certId, shipId })
+      if (returnTo && !isJsonOrProblemRequest(context.request) && !(context.request.headers.get('accept') ?? '').includes('application/pdf')) {
+        let sep = returnTo.includes('?') ? '&' : '?'
+        if (res.ok) {
+          let utn = res.headers.get('X-Certificate-UTN') ?? ''
+          let msg = utn ? `Official e-Certificate issued (UTN ${utn}).` : 'Official e-Certificate issued.'
+          return redirect(`${returnTo}${sep}message=${encodeURIComponent(msg)}`, 303)
+        }
+        let errMsg = (await res.text()).trim() || 'Failed to issue official e-Certificate.'
+        return redirect(`${returnTo}${sep}error=${encodeURIComponent(errMsg)}`, 303)
+      }
+      return res
     },
     async index(context) {
       let auth = requireAuth(context)
@@ -495,10 +509,13 @@ export default createController(routes.ships, {
       let notice = url.searchParams.get('notice')
       let errorCode = url.searchParams.get('error')
       let message =
-        notice && Object.hasOwn(SHIP_NOTICE_MESSAGES, notice) ? SHIP_NOTICE_MESSAGES[notice] : undefined
+        (notice && Object.hasOwn(SHIP_NOTICE_MESSAGES, notice) ? SHIP_NOTICE_MESSAGES[notice] : undefined) ??
+        url.searchParams.get('message') ??
+        undefined
       let error =
         (errorCode && Object.hasOwn(SHIP_ERROR_MESSAGES, errorCode) ? SHIP_ERROR_MESSAGES[errorCode] : undefined) ??
-        formatDegradedLabels(degradedLabels)
+        errorCode ??
+        undefined
 
       return render(
         context,

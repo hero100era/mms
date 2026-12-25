@@ -16,6 +16,7 @@ export interface StorageConfig {
 }
 
 let globalStorage: FileStorage<File> | null = null
+let ecertStorage: FileStorage<File> | null = null
 let azureStorageHelper: ReturnType<typeof createAzureBlobFileStorage> | null = null
 
 export function getAzureStorageHelper(): ReturnType<typeof createAzureBlobFileStorage> | null {
@@ -63,8 +64,37 @@ export function getStorage(): FileStorage<File> {
   return globalStorage
 }
 
+/**
+ * EC-13: Dedicated storage accessor for official signed e-Certificate PDFs.
+ * When `AZURE_ECERT_STORAGE_CONTAINER` is configured alongside Azure credentials,
+ * e-Certs are stored in a dedicated container (which can carry immutability,
+ * versioning, and soft-delete policies independently of general uploads).
+ * Falls back to `getStorage()` in dev/test or single-container deployments.
+ */
+export function getEcertStorage(): FileStorage<File> {
+  if (ecertStorage) return ecertStorage
+  let ecertContainer = process.env.AZURE_ECERT_STORAGE_CONTAINER?.trim()
+  if (ecertContainer) {
+    let allowAzurite = process.env.AZURITE_ENABLED === '1' && isDevEnvironment()
+    let accountName = process.env.AZURE_STORAGE_ACCOUNT || (allowAzurite ? 'devstoreaccount1' : '')
+    let accountKey = process.env.AZURE_STORAGE_KEY || (allowAzurite ? 'Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==' : '')
+    let endpoint = process.env.AZURE_STORAGE_ENDPOINT || (allowAzurite ? 'http://127.0.0.1:10000/devstoreaccount1' : '')
+    if (accountName && accountKey && endpoint) {
+      ecertStorage = createAzureBlobFileStorage({
+        accountName,
+        accountKey,
+        endpoint,
+        container: ecertContainer,
+      })
+      return ecertStorage
+    }
+  }
+  return getStorage()
+}
+
 export function resetStorageForTest(mockStorage?: FileStorage<File>) {
   globalStorage = mockStorage ?? createMemoryFileStorage()
+  ecertStorage = null
   azureStorageHelper = null
 }
 

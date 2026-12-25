@@ -1,6 +1,6 @@
 import { optionalNumber } from '../../validation.ts'
 import { parseEnumParam } from '../../../lib/parse/tab.ts'
-import { softLoadValue, formatDegradedLabels } from '../../../lib/load.ts'
+import { softLoadValue } from '../../../lib/load.ts'
 import type { TrainingPathPreviewResult } from '@mms/pgrst-client'
 import { createController } from 'remix/router'
 import { getCsrfToken } from 'remix/middleware/csrf'
@@ -57,7 +57,6 @@ async function loadCatalogData(
     matrixRows: matrixRows || [],
     matrixColumns: matrixColumns || [],
     pathPreview,
-    degradedBanner: formatDegradedLabels(degradedLabels),
   }
 }
 

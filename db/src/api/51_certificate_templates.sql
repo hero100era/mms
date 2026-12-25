@@ -955,18 +955,28 @@ begin
     return jsonb_build_object('found', false);
   end if;
 
-  select * into v_cert from fleet.certificate where utn = v_utn;
+  -- EC-12: Only verify certificates that have a recorded signed PDF digest.
+  select * into v_cert
+    from fleet.certificate
+   where utn = v_utn
+     and pdf_sha256 is not null;
   if not found then
-    -- EC-2: Also verify onboard-issued certificate lines prior to office report release.
+    -- EC-2/EC-12/EC-17: Also verify onboard-issued certificate lines prior to office report release,
+    -- requiring a recorded signed PDF digest + timestamp and reporting withdrawn/superseded lines
+    -- explicitly instead of returning not found.
     declare
       v_line survey.certificate_line;
       v_job survey.job;
       v_line_valid boolean;
+      v_line_status text;
+      v_line_status_label text;
+      v_line_superseded_utn text;
     begin
       select * into v_line
         from survey.certificate_line
        where utn = v_utn
-         and line_status = 'active'
+         and pdf_sha256 is not null
+         and signed_at is not null
          and (onboard_locked_at is not null or posted_report_id is not null)
        limit 1;
       if not found then
@@ -982,13 +992,31 @@ begin
       select * into v_flag from core.flag where code = v_ship.flag_code;
       select * into v_ct from core.certificate_type where code = v_line.cert_code;
       select * into v_vt from core.certificate_validity_type where code = v_line.validity_type;
-      v_line_valid := (v_line.expiry_date is null or coalesce(v_line.extended_date, v_line.expiry_date) >= current_date);
+      if v_line.line_status = 'superseded' then
+        select cl2.utn into v_line_superseded_utn
+          from survey.certificate_line cl2
+         where cl2.supersedes_line_id = v_line.id
+           and cl2.pdf_sha256 is not null
+         order by cl2.created_at desc
+         limit 1;
+        v_line_valid := false;
+        v_line_status := 'W';
+        v_line_status_label := 'Superseded';
+      elsif v_line.line_status = 'withdrawn' then
+        v_line_valid := false;
+        v_line_status := 'W';
+        v_line_status_label := 'Withdrawn';
+      else
+        v_line_valid := (v_line.expiry_date is null or coalesce(v_line.extended_date, v_line.expiry_date) >= current_date);
+        v_line_status := 'V';
+        v_line_status_label := case when v_line_valid then 'Issued on board – pending office release' else 'Expired' end;
+      end if;
       if v_imo = '' then
         return jsonb_build_object(
           'found', true,
           'utn', v_line.utn,
-          'status', 'V',
-          'statusLabel', case when v_line_valid then 'Issued on board – pending office release' else 'Expired' end,
+          'status', v_line_status,
+          'statusLabel', v_line_status_label,
           'issuanceStage', 'onboard_pending_release',
           'isValid', v_line_valid,
           'certCode', v_line.cert_code,
@@ -996,7 +1024,7 @@ begin
           'pdfSha256', v_line.pdf_sha256,
           'signedAt', v_line.signed_at,
           'signatureLevel', v_line.signature_level,
-          'supersededByUtn', null,
+          'supersededByUtn', v_line_superseded_utn,
           'detailsRestricted', true
         );
       end if;
@@ -1005,8 +1033,8 @@ begin
         'utn', v_line.utn,
         'certificateNo', v_line.certificate_no,
         'version', v_line.version,
-        'status', 'V',
-        'statusLabel', case when v_line_valid then 'Issued on board – pending office release' else 'Expired' end,
+        'status', v_line_status,
+        'statusLabel', v_line_status_label,
         'issuanceStage', 'onboard_pending_release',
         'isValid', v_line_valid,
         'certCode', v_line.cert_code,
@@ -1025,7 +1053,7 @@ begin
         'pdfSha256', v_line.pdf_sha256,
         'signedAt', v_line.signed_at,
         'signatureLevel', v_line.signature_level,
-        'supersededByUtn', null,
+        'supersededByUtn', v_line_superseded_utn,
         'endorsements', '[]'::jsonb
       );
     end;

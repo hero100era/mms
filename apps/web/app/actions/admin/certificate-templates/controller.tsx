@@ -1,4 +1,4 @@
-import { softLoadValue, formatDegradedLabels } from '../../../lib/load.ts'
+import { softLoadValue } from '../../../lib/load.ts'
 import { createHash } from 'node:crypto'
 import { createController } from 'remix/router'
 import { getCsrfToken } from 'remix/middleware/csrf'
@@ -68,7 +68,7 @@ export default createController(routes.admin.certificateTemplates, {
           validityTypes={validityTypes}
           documentOutcomes={documentOutcomes}
           message={message}
-          error={error ?? formatDegradedLabels(degradedLabels)}
+          error={error}
         />,
       )
     },

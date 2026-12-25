@@ -1,3 +1,4 @@
+import { parseOptionalIsoDateTime } from './jobs/report/shared.ts'
 import assert from 'node:assert/strict'
 import { describe, it } from 'remix/test'
 
@@ -112,5 +113,19 @@ describe('R4.1: Shared validation layer', () => {
     let parsed = parseLocalDateTimeWithOffset('2027-02-02T09:00', 480, 'attended_from')
     assert.equal(parsed.isoUtc, '2027-02-02T01:00:00.000Z')
     assert.equal(parsed.localDate, '2027-02-02')
+  })
+})
+
+describe('§3.4: issued_onboard_at local-time offset preservation', () => {
+  it('converts bare local timestamps using utc_offset_minutes and falls back to UTC when omitted', () => {
+    // UTC+8 (Singapore/Shanghai) at 23:30 local -> 15:30Z same day
+    assert.equal(parseOptionalIsoDateTime('2026-12-25T23:30', 480), '2026-12-25T15:30:00.000Z')
+    // UTC-5 (New York) at 21:00 local -> 02:00Z next day
+    assert.equal(parseOptionalIsoDateTime('2026-12-25T21:00', -300), '2026-12-26T02:00:00.000Z')
+    // Explicit offset in string is preserved
+    assert.equal(parseOptionalIsoDateTime('2026-12-25T23:30+08:00', null), '2026-12-25T15:30:00.000Z')
+    // Omitted offset falls back cleanly to UTC
+    assert.equal(parseOptionalIsoDateTime('2026-12-10T10:00', null), '2026-12-10T10:00:00.000Z')
+    assert.equal(parseOptionalIsoDateTime(null, 480), null)
   })
 })

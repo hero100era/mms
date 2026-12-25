@@ -1,5 +1,5 @@
 import { parseEnumParam } from '../../../lib/parse/tab.ts'
-import { softLoadValue, formatDegradedLabels } from '../../../lib/load.ts'
+import { softLoadValue } from '../../../lib/load.ts'
 import { createController } from 'remix/router'
 import { getCsrfToken } from 'remix/middleware/csrf'
 import { redirect } from 'remix/response/redirect'
@@ -50,7 +50,6 @@ async function loadAdminCatalogData(context: Parameters<typeof getPgrst>[0]) {
     vesselTypesMms: vesselTypesMms || [],
     surveyCatalog: surveyCatalog || [],
     qualifications: qualifications || [],
-    degradedBanner: formatDegradedLabels(degradedLabels),
   }
 }
 

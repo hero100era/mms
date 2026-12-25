@@ -306,6 +306,11 @@ export function safeActionError(error: unknown, fallback: string): string {
       : { value: String(error) }
 
   logError('action_failed', error, detail)
+  let code = error instanceof Error ? String((error as Error & { code?: unknown }).code ?? '') : ''
+  let msg = error instanceof Error ? error.message : ''
+  if (code === '40001' || msg.includes('stale_row_version') || msg.includes('expected_row_version_required')) {
+    return 'This record was modified by another user. Please reload the page and try again.'
+  }
   return fallback
 }
 

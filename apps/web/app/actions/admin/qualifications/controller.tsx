@@ -1,5 +1,5 @@
 import { parseCodeList } from '../../training/shared.ts'
-import { softLoadValue, formatDegradedLabels } from '../../../lib/load.ts'
+import { softLoadValue } from '../../../lib/load.ts'
 import type { QualComplianceSweepResult, RemedialCaseOpenResult, StaffMatrixSaveResult } from '@mms/pgrst-client'
 import { createController } from 'remix/router'
 import { getCsrfToken } from 'remix/middleware/csrf'
@@ -100,7 +100,6 @@ export default createController(routes.admin.qualifications, {
           courseEnrollments={data.courseEnrollments}
           trainingCourses={data.trainingCourses}
           message={message}
-          error={formatDegradedLabels(degradedLabels)}
         />,
       )
     },

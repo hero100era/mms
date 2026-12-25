@@ -18,6 +18,7 @@ export type AlertType =
   | 'BREAK_GLASS_ACTIVATED'
   | 'BREAK_GLASS_DRILL_OVERDUE'
   | 'ENTRA_SYNC_FAILURE'
+  | 'ECERT_DIGEST_MISMATCH'
 
 export interface SecurityAlert {
   id: string

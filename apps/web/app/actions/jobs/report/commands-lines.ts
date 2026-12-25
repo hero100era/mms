@@ -481,7 +481,7 @@ export const commandsPartA: Pick<ActionMap, 'surveyLineUpsert' | 'surveyLineRese
           p_regulatory_reference: optionalText(form, 'regulatory_reference'),
           p_severity: optionalText(form, 'severity'),
           p_ship_breakdown_node_id: parseUuidOrNull(optionalText(form, 'ship_breakdown_node_id')),
-          p_issued_onboard_at: parseOptionalIsoDateTime(optionalText(form, 'issued_onboard_at')),
+          p_issued_onboard_at: parseOptionalIsoDateTime(optionalText(form, 'issued_onboard_at'), parseOptionalInt(optionalText(form, 'utc_offset_minutes'))),
           p_flag_concurrence_doc_id: parseUuidOrNull(optionalText(form, 'flag_concurrence_doc_id')),
           p_risk_mitigation: optionalText(form, 'risk_mitigation'),
           p_expected_row_version: parseOptionalInt(optionalText(form, 'expected_row_version')),

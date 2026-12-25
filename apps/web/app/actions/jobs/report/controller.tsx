@@ -8,7 +8,7 @@ import { forbiddenResponse, getPgrst, notFoundResponse, render, requireRole } fr
 import { actionStatusFor, isJsonOrProblemRequest, mutationProtocolResponse, safeActionError } from '../../errors.ts'
 import { parseUuidOrNull, safeReturnTo } from '../../utils.ts'
 import { ensureText, optionalText, parseOptionalUtcDateTime, validateReason, ValidationError } from '../../validation.ts'
-import { formatDegradedBanner, softLoad , softLoadValue } from '../../soft-load.ts'
+import { softLoad, softLoadValue } from '../../soft-load.ts'
 import { INTERNAL_JOB_ROLES as INTERNAL_REPORT_ROLES, JOB_WRITE_ROLES as REPORT_WRITE_ROLES } from '../../../auth/capabilities.ts'
 import { renderJobReportHtml, renderOnboardStatementHtml } from '../../../jobs/report-renderer.ts'
 import { renderOnboardStatementPdf } from '../../../jobs/statement-pdf-renderer.ts'
@@ -182,15 +182,6 @@ export default createController(routes.jobReports, {
       let checklistTemplates = checklistTemplatesRes.data
       let certificateTemplates = certificateTemplatesRes.data
       let shipCertificateData = shipCertificateDataRes.data
-      let degradedBanner = formatDegradedBanner([
-        amendmentReasonsRes,
-        surveyCatalogRes,
-        certificateTypesRes,
-        checklistTemplatesRes,
-        certificateTemplatesRes,
-        shipCertificateDataRes,
-      ])
-      if (!error && degradedBanner) error = degradedBanner
 
       return render(
         context,

@@ -739,7 +739,7 @@ export default createController(routes.jobs, {
           p_advance_reason: optionalText(form, 'advance_reason'),
           p_completed_date: optionalText(form, 'completed_date'),
           p_advance_mode: advanceMode,
-          p_expected_row_version: optionalText(form, 'expected_row_version') && /^\d+$/.test(optionalText(form, 'expected_row_version')!) ? Number(optionalText(form, 'expected_row_version')) : null,
+          p_expected_row_version: optionalInteger(form, 'expected_row_version', { min: 1 }),
         })
         return redirect(
           safeReturnTo(optionalText(form, 'return_to'), `${routes.jobs.detail.href({ id })}?section=scope`),

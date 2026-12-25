@@ -47,6 +47,7 @@ const UNIT_FILES = [
   'app/lib/format/format.test.ts',
   'app/lib/parse/parse.test.ts',
   'app/actions/context.test.ts',
+  'app/actions/document-degraded.test.tsx',
   'app/actions/errors.test.ts',
   'app/actions/loaders.test.ts',
   'app/actions/ships/loaders.test.ts',

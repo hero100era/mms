@@ -2,7 +2,7 @@ import type { FileStorage } from 'remix/file-storage'
 
 import { reconcileOrphanedCertificatePdfs } from '../certificates/certificate-pdf-http.ts'
 import { log, logError } from '../logger.ts'
-import { getStorage } from '../storage/service.ts'
+import { getEcertStorage } from '../storage/service.ts'
 import { createScheduler } from './scheduler.ts'
 import { getWorkerPool } from './worker-client.ts'
 
@@ -16,7 +16,7 @@ const DEFAULT_BATCH_SIZE = 200
 const DEFAULT_INTERVAL_MS = 15 * 60 * 1000
 
 export interface EcertOrphanReconcileOptions {
-  /** Override storage backend (defaults to `getStorage()`). */
+  /** Override storage backend (defaults to `getEcertStorage()`). */
   storage?: FileStorage<File>
   /** Override authoritative DB lookup (defaults to `private.ecert_committed_storage_keys`). */
   queryCommittedKeys?: (candidateKeys: string[]) => Promise<ReadonlySet<string>>
@@ -33,6 +33,7 @@ export interface EcertOrphanReconcileRunResult {
   skippedRecent: string[]
   skippedCommitted: string[]
   deleted: string[]
+  quarantined: string[]
   failed: string[]
 }
 
@@ -70,7 +71,7 @@ async function defaultQueryCommittedKeys(candidateKeys: string[]): Promise<Reado
 export async function runEcertOrphanReconciliation(
   options: EcertOrphanReconcileOptions = {},
 ): Promise<EcertOrphanReconcileRunResult> {
-  let storage = options.storage ?? getStorage()
+  let storage = options.storage ?? getEcertStorage()
   let queryCommittedKeys = options.queryCommittedKeys ?? defaultQueryCommittedKeys
   let minAgeMs = resolveGraceMs(options.minAgeMs)
   let batchSize = options.batchSize ?? DEFAULT_BATCH_SIZE
@@ -82,6 +83,7 @@ export async function runEcertOrphanReconciliation(
     skippedRecent: [],
     skippedCommitted: [],
     deleted: [],
+    quarantined: [],
     failed: [],
   }
 
@@ -116,8 +118,9 @@ export async function runEcertOrphanReconciliation(
     if (agedCandidates.length > 0) {
       // Fail closed: if DB lookup fails, abort this run without deleting any object
       let committedKeys = await queryCommittedKeys(agedCandidates)
-      let batchResult = await reconcileOrphanedCertificatePdfs(storage, agedCandidates, committedKeys)
+      let batchResult = await reconcileOrphanedCertificatePdfs(storage, agedCandidates, committedKeys, { nowMs })
       summary.deleted.push(...batchResult.deleted)
+      summary.quarantined.push(...batchResult.quarantined)
       summary.skippedCommitted.push(...batchResult.skippedCommitted)
       summary.failed.push(...batchResult.failed)
     }
@@ -133,6 +136,7 @@ export async function runEcertOrphanReconciliation(
       scanned: summary.scanned,
       deletedCount: summary.deleted.length,
       deletedKeys: summary.deleted,
+      quarantinedCount: summary.quarantined.length,
       skippedCommittedCount: summary.skippedCommitted.length,
       skippedRecentCount: summary.skippedRecent.length,
       failedCount: summary.failed.length,

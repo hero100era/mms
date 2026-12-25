@@ -280,8 +280,15 @@ export function CertificatesPanel(handle: Handle<CertificatesPanelProps>) {
                             >
                               {isLocked || isPosted ? 'Certificate PDF' : 'Preview Draft PDF'}
                             </a>
-                            {!cl.utn && (isLocked || isPosted) && cl.lineStatus === 'active' ? <CertificateIssueForm action={routes.jobReports.certificateIssue.href({ reportId, lineId: cl.id })} csrf={csrf} /> : null}
-                            {cl.utn ? (<>{' · '}<a href={routes.verify.lookup.href({ utn: cl.utn })} target="_blank" rel="noreferrer">{cl.utn}</a></>) : null}
+                            {!cl.pdfSha256 && (isLocked || isPosted) && cl.lineStatus === 'active' ? (
+                              <CertificateIssueForm
+                                action={routes.jobReports.certificateIssue.href({ reportId, lineId: cl.id })}
+                                csrf={csrf}
+                                label={cl.utn ? 'Issuance incomplete – Retry e-Cert' : 'Issue e-Cert'}
+                                returnTo={returnTo || `${routes.jobReports.detail.href({ reportId })}?tab=certificates`}
+                              />
+                            ) : null}
+                            {cl.utn && cl.pdfSha256 ? (<>{' · '}<a href={routes.verify.lookup.href({ utn: cl.utn })} target="_blank" rel="noreferrer">{cl.utn}</a></>) : null}
                           </div>
                         </td>
                         {showActionsCol ? (
@@ -334,7 +341,7 @@ export function CertificatesPanel(handle: Handle<CertificatesPanelProps>) {
               <form method="post" action={routes.jobReports.certificateUpsert.href({ reportId })} mix={[stackedFormStyle]}>
                 <input type="hidden" name="_csrf" value={csrf} />
                 <input type="hidden" name="certificate_line_id" value={editingCert.id} />
-                {editingCert.rowVersion != null ? <input type="hidden" name="expected_row_version" value={String(editingCert.rowVersion)} /> : null}
+                <input type="hidden" name="expected_row_version" value={String(editingCert.rowVersion ?? 1)} />
                 {editingCert.refCertificateId ? (
                   <>
                     <input type="hidden" name="ref_certificate_id" value={editingCert.refCertificateId} />

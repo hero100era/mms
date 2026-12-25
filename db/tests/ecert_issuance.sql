@@ -6,7 +6,7 @@
 begin;
 set search_path = extensions, public;
 
-select plan(15);
+select plan(18);
 
 create temp table _et (k text primary key, v text) on commit drop;
 grant all on _et to public;
@@ -312,6 +312,77 @@ select is(
   api.certificate_template_publish('TPL_EC7_OK'),
   'TPL_EC7_OK',
   'EC-7: independent publisher can publish draft template'
+);
+
+-- 16 & 17. EC-12: Allocated-but-unsigned UTNs must NOT verify publicly (both fleet.certificate and survey.certificate_line)
+reset role;
+do $$
+declare
+  v_ship_a uuid := (select v::uuid from _et where k = 'ship_a');
+  v_org_id uuid := (select id from party.organization limit 1);
+  v_job_id uuid := (select job_id from survey.certificate_line where id = (select v::uuid from _et where k = 'line_onboard'));
+  v_cert_unsigned uuid;
+  v_line_unsigned uuid;
+begin
+  insert into fleet.certificate (
+    certificate_no, version, ship_id, org_id, status, issuing_society_code,
+    cert_code, validity_type, category, internal_category, issue_date, expiry_date, is_active
+  ) values (
+    900006, 1, v_ship_a, v_org_id, 'V', 'MMS',
+    'SC', 'F', (select code from core.certificate_category limit 1), (select code from core.certificate_internal_category limit 1), current_date, current_date + interval '5 years', true
+  ) returning id into v_cert_unsigned;
+
+  insert into survey.certificate_line (
+    job_id, action_code, cert_code, validity_type, category, internal_category,
+    certificate_no, version, expiry_date, line_status, onboard_locked_at, issued_onboard_at
+  ) values (
+    v_job_id, (select code from core.certificate_action limit 1), 'SC', 'S',
+    (select code from core.certificate_category limit 1),
+    (select code from core.certificate_internal_category limit 1),
+    900007, 1, current_date + interval '5 months', 'active', now(), now()
+  ) returning id into v_line_unsigned;
+
+  insert into _et values
+    ('cert_unsigned', v_cert_unsigned::text),
+    ('line_unsigned', v_line_unsigned::text);
+end $$;
+
+set local role int_manager;
+select set_config('request.jwt.claims', jsonb_build_object('sub', (select v from _et where k = 'mgr_id'), 'role', 'int_manager')::text, true);
+do $$
+declare
+  v_u1 text;
+  v_u2 text;
+begin
+  v_u1 := api.certificate_allocate_utn(p_certificate_id => (select v::uuid from _et where k = 'cert_unsigned'))->>'utn';
+  v_u2 := api.certificate_allocate_utn(p_certificate_line_id => (select v::uuid from _et where k = 'line_unsigned'))->>'utn';
+  insert into _et values ('utn_cert_unsigned', v_u1), ('utn_line_unsigned', v_u2);
+end $$;
+
+set local role web_anon;
+select is(
+  (api.certificate_verify_public((select v from _et where k = 'utn_cert_unsigned'), '9876501')->>'found')::boolean,
+  false,
+  'EC-12: fleet.certificate UTN allocated without signed PDF digest returns found=false'
+);
+select is(
+  (api.certificate_verify_public((select v from _et where k = 'utn_line_unsigned'), '9876501')->>'found')::boolean,
+  false,
+  'EC-12: survey.certificate_line UTN allocated without signed PDF digest returns found=false'
+);
+
+-- 18. EC-17: Withdrawn signed onboard certificate_line verifies as found=true, isValid=false, statusLabel=Withdrawn
+reset role;
+update survey.certificate_line
+   set line_status = 'withdrawn'
+ where id = (select v::uuid from _et where k = 'line_onboard');
+
+set local role web_anon;
+select ok(
+  (api.certificate_verify_public((select v from _et where k = 'utn_onboard'), '9876501')->>'found')::boolean is true
+  and (api.certificate_verify_public((select v from _et where k = 'utn_onboard'), '9876501')->>'isValid')::boolean is false
+  and (api.certificate_verify_public((select v from _et where k = 'utn_onboard'), '9876501')->>'statusLabel') = 'Withdrawn',
+  'EC-17: withdrawn signed onboard certificate_line verifies explicitly as Withdrawn (isValid=false)'
 );
 
 select * from finish();

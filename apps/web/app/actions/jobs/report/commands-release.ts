@@ -125,7 +125,7 @@ export const commandsPartB: Pick<ActionMap, 'continuousSurveyBulkStage' | 'conti
           p_description: optionalText(form, 'description'),
           p_expiry_date: optionalText(form, 'expiry_date'),
           p_extended_date: extendedDate,
-          p_issued_onboard_at: parseOptionalIsoDateTime(optionalText(form, 'issued_onboard_at')),
+          p_issued_onboard_at: parseOptionalIsoDateTime(optionalText(form, 'issued_onboard_at'), parseOptionalInt(optionalText(form, 'utc_offset_minutes'))),
           p_endorsement_kind: endorsementKind,
           p_anniversary_index: anniversaryIndex,
           p_survey_audit_id: parseUuidOrNull(optionalText(form, 'survey_audit_id')),
@@ -212,7 +212,18 @@ export const commandsPartB: Pick<ActionMap, 'continuousSurveyBulkStage' | 'conti
       if (!lineId) throw notFoundResponse(context)
       let client = getPgrst(context)
       let origin = new URL(context.request.url).origin
-      return issueCertificatePdfResponse(client, origin, { certificateLineId: lineId })
+      let form = context.has(FormData) ? ((await context.get(FormData)) as FormData) : null
+      let returnTo = form ? safeReturnTo(optionalText(form, 'return_to'), '') : ''
+      let res = await issueCertificatePdfResponse(client, origin, { certificateLineId: lineId })
+      if (returnTo && !isJsonOrProblemRequest(context.request) && !(context.request.headers.get('accept') ?? '').includes('application/pdf')) {
+        if (res.ok) {
+          let utn = res.headers.get('X-Certificate-UTN') ?? ''
+          return redirect(appendQueryParam(returnTo, 'message', utn ? `Official e-Certificate issued (UTN ${utn}).` : 'Official e-Certificate issued.'), 303)
+        }
+        let errMsg = (await res.text()).trim() || 'Failed to issue official e-Certificate.'
+        return redirect(appendQueryParam(returnTo, 'error', errMsg), 303)
+      }
+      return res
     },
 
     async onboardApprove(context) {

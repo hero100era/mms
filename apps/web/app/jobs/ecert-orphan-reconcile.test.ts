@@ -42,7 +42,10 @@ describe('F-17: Operational e-Certificate orphan PDF reconciliation worker', () 
     assert.deepEqual(result.deleted, [agedOrphanKey])
     assert.deepEqual(result.failed, [])
 
-    assert.equal(await backing.has(agedOrphanKey), false, 'aged uncommitted orphan must be deleted')
+    assert.equal(await backing.has(agedOrphanKey), false, 'aged uncommitted orphan must be removed from active prefix')
+    let expectedTrashKey = `ecerts-trash/2026-12-25/${agedOrphanKey}`
+    assert.deepEqual(result.quarantined, [expectedTrashKey])
+    assert.equal(await backing.has(expectedTrashKey), true, 'EC-13: soft-deleted orphan must be preserved in ecerts-trash/ quarantine')
     assert.equal(await backing.has(agedCommittedKey), true, 'committed official PDF must never be deleted')
     assert.equal(await backing.has(recentInFlightKey), true, 'recent in-flight PDF within grace window must be preserved')
     assert.equal(await backing.has(unrelatedKey), true, 'non-ecerts/ objects must never be touched')
@@ -101,5 +104,37 @@ describe('F-17: Operational e-Certificate orphan PDF reconciliation worker', () 
     assert.deepEqual(res.deleted, ['ecerts/UTN-1/1.pdf'])
     assert.deepEqual(res.skippedCommitted, ['ecerts/UTN-2/2.pdf'])
     assert.deepEqual(removedKeys, ['ecerts/UTN-1/1.pdf'])
+  })
+
+  it('EC-13: fails closed and preserves active PDF if soft-delete quarantine copy fails, and ignores ecerts-trash/ on re-runs', async () => {
+    let backing = createMemoryFileStorage()
+    let nowMs = Date.parse('2026-12-25T12:00:00Z')
+    let oldMs = nowMs - DEFAULT_ECERT_ORPHAN_GRACE_MS - 60_000
+    let orphanKey = 'ecerts/MMS-2026-ORPHAN-FAIL/zzz.pdf'
+    let existingTrashKey = 'ecerts-trash/2026-12-01/ecerts/MMS-2026-OLD/old.pdf'
+
+    await backing.set(orphanKey, new File([new Uint8Array([9, 9])], 'z.pdf', { type: 'application/pdf', lastModified: oldMs }))
+    await backing.set(existingTrashKey, new File([new Uint8Array([8, 8])], 'old.pdf', { type: 'application/pdf', lastModified: oldMs }))
+
+    let failingQuarantineStorage = {
+      list: backing.list.bind(backing),
+      get: backing.get.bind(backing),
+      async set(key: string) {
+        if (key.startsWith('ecerts-trash/')) throw new Error('quarantine write failed')
+      },
+      remove: backing.remove.bind(backing),
+    } as unknown as FileStorage<File>
+
+    let failRes = await runEcertOrphanReconciliation({
+      storage: failingQuarantineStorage,
+      nowMs,
+      queryCommittedKeys: async () => new Set(),
+    })
+    assert.equal(failRes.scanned, 1, 'ecerts-trash/ must not be scanned as active ecerts/')
+    assert.deepEqual(failRes.deleted, [])
+    assert.deepEqual(failRes.quarantined, [])
+    assert.deepEqual(failRes.failed, [orphanKey])
+    assert.equal(await backing.has(orphanKey), true, 'active PDF must remain intact if quarantine copy fails')
+    assert.equal(await backing.has(existingTrashKey), true, 'existing ecerts-trash/ object must remain untouched')
   })
 })

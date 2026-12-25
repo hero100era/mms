@@ -26,7 +26,7 @@ import {
 import { JobDetailPage } from './pages/detail.tsx'
 
 import { INTERNAL_JOB_ROLES, JOB_WRITE_ROLES } from '../../auth/capabilities.ts'
-import { softLoad , softLoadValue, formatDegradedLabels } from '../soft-load.ts'
+import { softLoad, softLoadValue } from '../soft-load.ts'
 
 const REPORT_ONLY_SECTIONS = new Set<JobWorkspaceSection>([
   'checklists',
@@ -366,7 +366,7 @@ export async function renderUnifiedJobDetail(
       applicabilitySummary={applicabilitySummary}
       classAdmission={classAdmission}
       message={message}
-      error={error ?? formatDegradedLabels(degradedLabels)}
+      error={error}
     />,
   )
 }

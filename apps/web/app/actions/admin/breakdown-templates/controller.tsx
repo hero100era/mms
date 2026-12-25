@@ -1,4 +1,4 @@
-import { softLoadValue, formatDegradedLabels } from '../../../lib/load.ts'
+import { softLoadValue } from '../../../lib/load.ts'
 import { createController } from 'remix/router'
 import { getCsrfToken } from 'remix/middleware/csrf'
 import { redirect } from 'remix/response/redirect'
@@ -95,7 +95,7 @@ export default createController(routes.admin.breakdownTemplates, {
           surveyCatalog={surveyCatalog}
           notations={notations}
           message={message}
-          error={error ?? formatDegradedLabels(degradedLabels)}
+          error={error}
         />,
       )
     },

@@ -33,6 +33,7 @@ import {
   tableTrStyle,
 } from '../../theme.ts'
 import { routes } from '../../../routes.ts'
+import { can } from '../../../auth/capabilities.ts'
 import { DropdownMenu, type DropdownMenuGroup } from '../../public/dropdown-menu.tsx'
 import { InlineSelectDialogEditor } from '../../public/inline-select-dialog-editor.tsx'
 import { ResponsibleOfficeEditor } from '../../public/responsible-office-editor.tsx'
@@ -456,13 +457,19 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
                       >
                         PDF
                       </a>
-                      {!c.pdf_sha256 && c.status === 'V' && ['int_surveyor', 'int_auditor', 'int_coordinator', 'int_manager', 'int_compliance'].includes(role) ? (
+                      {!c.pdf_sha256 &&
+                      c.status === 'V' &&
+                      c.is_active !== false &&
+                      (!(c.extended_date ?? c.expiry_date) || String(c.extended_date ?? c.expiry_date).slice(0, 10) >= new Date().toISOString().slice(0, 10)) &&
+                      can(role, 'cert.issue') ? (
                         <CertificateIssueForm
                           action={routes.ships.certificateIssue.href({ id: ship.id, certificateId: c.id })}
                           csrf={csrf}
+                          label={c.utn ? 'Issuance incomplete – Retry e-Cert' : 'Issue e-Cert'}
+                          returnTo={routes.ships.detail.href({ id: ship.id })}
                         />
                       ) : null}
-                      {c.utn ? (
+                      {c.utn && c.pdf_sha256 ? (
                         <span mix={subMetaStyle}>
                           <a
                             href={routes.verify.lookup.href({ utn: c.utn })}

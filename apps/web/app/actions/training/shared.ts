@@ -1,6 +1,6 @@
 import { commands } from './commands.tsx'
 import { optionalNumber } from '../validation.ts'
-import { softLoadValue, formatDegradedLabels } from '../../lib/load.ts'
+import { softLoadValue } from '../../lib/load.ts'
 import type { RemedialCaseOpenResult, TrainingPlanCreateResult, TrainingPlanDetail } from '@mms/pgrst-client'
 import { createController } from 'remix/router'
 import { getCsrfToken } from 'remix/middleware/csrf'
@@ -51,7 +51,6 @@ export async function loadComplianceData(context: Parameters<typeof getPgrst>[0]
     staffQualifications: staffQualifications || [],
     staffDirectory: staffDirectory || [],
     courses: courses || [],
-    degradedBanner: formatDegradedLabels(degradedLabels),
   }
 }
 
@@ -165,7 +164,6 @@ export async function loadTrainingData(context: Parameters<typeof getPgrst>[0], 
     pendingMonitoring: pendingMonitoring || [],
     activeTrainingPlans: activeTrainingPlans || [],
     pendingRemedialCases: pendingRemedialCases || [],
-    degradedBanner: formatDegradedLabels(degradedLabels),
   }
 }
 
@@ -218,6 +216,5 @@ export async function loadPlanDetailData(
     traineeTrainingRecords: traineeTrainingRecords || [],
     callerCanExamine,
     callerCanTutor,
-    degradedBanner: formatDegradedLabels(degradedLabels),
   }
 }
