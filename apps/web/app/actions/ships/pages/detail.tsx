@@ -50,7 +50,7 @@ import {
   formatSociety,
   formatText,
 } from '../presenters.ts'
-import type { ShipDetailProps } from '../types.ts'
+import type { ShipDetailProps, ShipDetailView } from '../types.ts'
 import { ShipParticularsSection } from './particulars-section.tsx'
 
 function buildRequestSurveyHref(
@@ -68,18 +68,6 @@ function buildRequestSurveyHref(
 }
 
 const titleRowStyle = css({ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' })
-const viewBarStyle = css({
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'space-between',
-  gap: '0.75rem',
-  flexWrap: 'wrap',
-  padding: '0.75rem 1rem',
-  marginBottom: '1.15rem',
-  borderRadius: '10px',
-  border: '1px solid var(--line)',
-  backgroundColor: 'var(--panel-subtle)',
-})
 const espBannerStyle = css({
   padding: '0.75rem 1rem',
   marginBottom: '1.15rem',
@@ -183,13 +171,14 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
     let memoFindings = findings.filter((f) => f.finding_type === 'M')
     let shipBaseHref = routes.ships.detail.href({ id: ship.id })
     let viewHref = (v: string) => (v === 'status' ? shipBaseHref : `${shipBaseHref}?view=${v}`)
-    let viewTitles: Record<string, string> = {
+    let viewBreadcrumbLabels: Record<Exclude<ShipDetailView, 'status'>, string> = {
       notations: 'Class Notations',
-      applicability: 'Regulatory Applicability Assessment',
-      admission: 'Class Admission, Transfer & Readmission (PR1A / PR1D / PR28)',
+      applicability: 'Regulatory Applicability',
+      admission: 'Class Admission',
       retroactive: 'Retroactive Requirements',
       requests: 'Survey Requests',
     }
+    let currentViewLabel = activeView === 'status' ? null : viewBreadcrumbLabels[activeView]
     let particularsAction = routes.ships.updateParticulars.href({ id: ship.id })
     let particularsHidden = { expected_row_version: String(ship.row_version ?? 1) }
     let triBoolOptions = [
@@ -270,15 +259,6 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
             badge: String(retroactiveRequirements.length),
             badgeTone: 'count',
           },
-          ...(canManageRetroactiveRequirements
-            ? [
-                {
-                  label: 'Re-evaluate Retroactive Requirements',
-                  postAction: routes.ships.syncRetroactiveRequirements.href({ id: ship.id }),
-                  csrf,
-                },
-              ]
-            : []),
         ],
       },
       ...(isInternal
@@ -300,14 +280,22 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
     ]
 
     return (
-      <Document title={`${ship.name} (IMO ${ship.imo_number}) | Vessel Particulars`}>
+      <Document title={`${ship.name} (IMO ${ship.imo_number}) | ${currentViewLabel ?? 'Vessel Particulars'}`}>
         <main mix={pageShellStyle}>
           <nav aria-label="Breadcrumb" mix={breadcrumbNavStyle}>
             <a href={routes.session.home.href()}>Home</a>
             <span aria-hidden="true">/</span>
             <a href={routes.ships.index.href()}>Fleet Vessels</a>
             <span aria-hidden="true">/</span>
-            <span aria-current="page">{ship.name}</span>
+            {currentViewLabel ? (
+              <>
+                <a href={shipBaseHref}>{ship.name}</a>
+                <span aria-hidden="true">/</span>
+                <span aria-current="page">{currentViewLabel}</span>
+              </>
+            ) : (
+              <span aria-current="page">{ship.name}</span>
+            )}
           </nav>
 
           <header mix={heroHeaderStyle}>
@@ -359,15 +347,6 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
           {error ? (
             <div role="alert" mix={alertBannerStyle}>
               {error}
-            </div>
-          ) : null}
-
-          {activeView !== 'status' ? (
-            <div mix={viewBarStyle}>
-              <strong>{viewTitles[activeView] ?? 'Vessel Section'}</strong>
-              <a href={shipBaseHref} mix={secondaryLinkButtonStyle}>
-                &larr; Back to Vessel Status
-              </a>
             </div>
           ) : null}
 
@@ -697,6 +676,14 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
                 <h2 id="ship-retroactive-heading" mix={sectionTitleStyle}>
                   Retroactive Requirements <span mix={countPillStyle}>{retroactiveRequirements.length}</span>
                 </h2>
+                {canManageRetroactiveRequirements ? (
+                  <form method="post" action={routes.ships.syncRetroactiveRequirements.href({ id: ship.id })}>
+                    <input type="hidden" name="_csrf" value={csrf} />
+                    <button type="submit" mix={compactSecondaryButtonStyle}>
+                      Re-evaluate Retroactive Requirements
+                    </button>
+                  </form>
+                ) : null}
               </div>
               {retroactiveRequirements.length === 0 ? (
                 <p mix={css({ color: 'var(--muted)', margin: 0, fontSize: '0.9rem' })}>

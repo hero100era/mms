@@ -72,6 +72,37 @@ function daysUntil(isoDate: string | null | undefined): number | null {
   return Math.round((target - today) / 86400000)
 }
 
+function formatEntryRouteBadge(latestAdm: ClassAdmissionAssessmentRow): {
+  label: string
+  tone: keyof typeof badgeToneStyles
+} {
+  let prev = latestAdm.previous_society
+  let done = latestAdm.status === 'final_entered'
+  let tone: keyof typeof badgeToneStyles =
+    done
+      ? 'success'
+      : latestAdm.status === 'rejected' || latestAdm.status === 'withdrawn'
+        ? 'danger'
+        : latestAdm.entry_route === 'flag_change_only'
+          ? 'neutral'
+          : 'info'
+
+  switch (latestAdm.entry_route) {
+    case 'pr1a':
+      return { label: `PR1A TOCA (${prev ?? 'IACS'} → RINA)`, tone }
+    case 'pr1a_delivery':
+      return { label: `PR1A Delivery TOCA (${prev ?? 'IACS'} → RINA)`, tone }
+    case 'pr1d':
+      return { label: `PR1D Class Entry (${prev ? `${prev} → RINA` : 'Unclassed → RINA'})`, tone }
+    case 'readmission':
+      return { label: `Class Readmission (${prev ?? 'Withdrawn'} → RINA)`, tone }
+    case 'ho_review':
+      return { label: `HO Review Admission (${prev ?? 'Unclassed'} → RINA)`, tone }
+    case 'flag_change_only':
+      return { label: 'Flag Change Only (No TOCA)', tone }
+  }
+}
+
 export function TocaProgressStrip(handle: Handle<TocaProgressStripProps>) {
   return () => {
     let {
@@ -159,17 +190,24 @@ export function TocaProgressStrip(handle: Handle<TocaProgressStripProps>) {
           {latestAdm.request_received_date ? (
             <span mix={mutedNoteStyle}>Received: {latestAdm.request_received_date}</span>
           ) : null}
-          {interimExpiryDate ? (
-            <span mix={badgeToneStyles[interimDays !== null && interimDays <= 30 ? 'danger' : 'warn']}>
-              Interim CL expires {interimExpiryDate}
-              {interimDays !== null ? ` (${interimDays >= 0 ? `${interimDays}d left` : `${Math.abs(interimDays)}d overdue`})` : ''}
-            </span>
+          {(() => {
+            let routeBadge = formatEntryRouteBadge(latestAdm)
+            return <span mix={badgeToneStyles[routeBadge.tone]}>{routeBadge.label}</span>
+          })()}
+          {latestAdm.statutory_route === 'pr12' ? (
+            <span mix={badgeToneStyles[finalDone ? 'success' : 'info']}>PR12 Statutory Transfer</span>
           ) : null}
           {latestAdm.statutory_route === 'pr28' ? (
             <span mix={badgeToneStyles[flagHistory ? 'success' : 'warn']}>
               {flagHistory
                 ? `Flag changed ${flagHistory.previous_flag_code} → ${flagHistory.new_flag_code} (${flagHistory.effective_date})`
                 : `PR28 Flag Change pending (${latestAdm.previous_flag_code ?? '?'} → ${latestAdm.proposed_flag_code ?? '?'})`}
+            </span>
+          ) : null}
+          {interimExpiryDate ? (
+            <span mix={badgeToneStyles[interimDays !== null && interimDays <= 30 ? 'danger' : 'warn']}>
+              Interim CL expires {interimExpiryDate}
+              {interimDays !== null ? ` (${interimDays >= 0 ? `${interimDays}d left` : `${Math.abs(interimDays)}d overdue`})` : ''}
             </span>
           ) : null}
         </div>
