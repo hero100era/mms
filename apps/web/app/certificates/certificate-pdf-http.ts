@@ -197,6 +197,103 @@ export async function buildCertificatePdfResponse(
  * ship consistency, and valid-state gates), PAdES-signs once, persists the signed PDF bytes
  * to object storage, records the write-once snapshot/digest/storage key, and returns the official PDF.
  */
+/**
+ * F-15: Best-effort cleanup of a newly uploaded signed PDF when DB snapshot
+ * recording fails or loses a concurrent issuance race. Checks the committed
+ * certificate record first so cleanup can never delete an object referenced by
+ * a successfully committed issuance.
+ */
+async function cleanupUncommittedIssuedPdf(
+  client: PgrstClient,
+  target: { certificateId?: string | null; certificateLineId?: string | null },
+  utn: string,
+  storageKey: string,
+): Promise<{ deleted: boolean; reason: 'deleted' | 'committed' | 'cleanup_failed' }> {
+  try {
+    let checkRaw = (await client.rpc('certificate_render_context', {
+      p_certificate_id: target.certificateId ?? null,
+      p_certificate_line_id: target.certificateLineId ?? null,
+    })) as unknown as RenderContextRpcResult
+    let committedKey =
+      typeof checkRaw?.cert?.issuedPdfStorageKey === 'string' && checkRaw.cert.issuedPdfStorageKey.trim()
+        ? checkRaw.cert.issuedPdfStorageKey.trim()
+        : null
+    if (committedKey === storageKey) {
+      logError('certificate_orphan_cleanup_skipped_committed', new Error('storageKey matches committed certificate record'), {
+        certificateId: target.certificateId ?? null,
+        certificateLineId: target.certificateLineId ?? null,
+        utn,
+        storageKey,
+      })
+      return { deleted: false, reason: 'committed' }
+    }
+  } catch (verifyErr: unknown) {
+    // If we cannot confirm DB state, still log the verification failure and
+    // proceed only when the caller already received a definitive DB error;
+    // record cleanup_failed if removal itself fails.
+    logError('certificate_orphan_cleanup_verify_failed', verifyErr, {
+      certificateId: target.certificateId ?? null,
+      certificateLineId: target.certificateLineId ?? null,
+      utn,
+      storageKey,
+    })
+  }
+
+  try {
+    await getStorage().remove(storageKey)
+    return { deleted: true, reason: 'deleted' }
+  } catch (cleanupErr: unknown) {
+    logError('certificate_orphan_pdf_cleanup_failed', cleanupErr, {
+      certificateId: target.certificateId ?? null,
+      certificateLineId: target.certificateLineId ?? null,
+      utn,
+      storageKey,
+    })
+    return { deleted: false, reason: 'cleanup_failed' }
+  }
+}
+
+export interface OrphanPdfReconciliationResult {
+  scanned: number
+  deleted: string[]
+  skippedCommitted: string[]
+  failed: string[]
+}
+
+/**
+ * F-15: Reconciles orphaned signed e-Certificate PDFs left in object storage
+ * after failed DB recordings or failed inline cleanups. Never deletes any key
+ * present in `committedKeys`.
+ */
+export async function reconcileOrphanedCertificatePdfs(
+  storage: { remove(key: string): Promise<void> | void },
+  candidateKeys: Iterable<string>,
+  committedKeys: ReadonlySet<string>,
+): Promise<OrphanPdfReconciliationResult> {
+  let result: OrphanPdfReconciliationResult = {
+    scanned: 0,
+    deleted: [],
+    skippedCommitted: [],
+    failed: [],
+  }
+  for (let key of candidateKeys) {
+    if (!key.startsWith('ecerts/')) continue
+    result.scanned += 1
+    if (committedKeys.has(key)) {
+      result.skippedCommitted.push(key)
+      continue
+    }
+    try {
+      await storage.remove(key)
+      result.deleted.push(key)
+    } catch (err: unknown) {
+      result.failed.push(key)
+      logError('certificate_orphan_reconciliation_delete_failed', err, { storageKey: key })
+    }
+  }
+  return result
+}
+
 export async function issueCertificatePdfResponse(
   client: PgrstClient,
   origin: string,
@@ -287,6 +384,9 @@ export async function issueCertificatePdfResponse(
     })
   } catch (err: unknown) {
     let msg = err instanceof Error ? err.message : String(err)
+    // F-15: Best-effort cleanup of uncommitted PDF object (never deletes a committed object)
+    await cleanupUncommittedIssuedPdf(client, target, utn, storageKey)
+
     // EC-6: Concurrent issuance race loser gets HTTP 409 Conflict instead of misleading 500
     if (msg.includes('certificate_already_issued')) {
       return new Response(
@@ -303,6 +403,7 @@ export async function issueCertificatePdfResponse(
       certificateId: target.certificateId ?? null,
       certificateLineId: target.certificateLineId ?? null,
       utn,
+      storageKey,
       code: pgCode ?? null,
       status: httpStatus ?? null,
     })

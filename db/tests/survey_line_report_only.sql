@@ -148,7 +148,8 @@ select api.job_report_survey_line_upsert(
   'Annual Statutory Survey (In Window)',
   'completed',
   null,
-  false
+  false,
+  p_expected_row_version => 1
 );
 
 select is(

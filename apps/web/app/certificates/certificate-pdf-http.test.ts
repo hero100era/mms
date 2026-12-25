@@ -3,7 +3,12 @@ import { describe, it, beforeEach } from 'remix/test'
 import { PgrstError, type PgrstClient } from '@mms/pgrst-client'
 
 import { resetStorageForTest } from '../storage/config.ts'
-import { buildCertificatePdfResponse, issueCertificatePdfResponse } from './certificate-pdf-http.ts'
+import { getStorage } from '../storage/config.ts'
+import {
+  buildCertificatePdfResponse,
+  issueCertificatePdfResponse,
+  reconcileOrphanedCertificatePdfs,
+} from './certificate-pdf-http.ts'
 
 const SAMPLE_RML = `<?xml version="1.0" encoding="utf-8"?>
 <document filename="cert.pdf">
@@ -155,5 +160,182 @@ describe('e-Certificate HTTP issuance & read-only GET (EC-1, EC-3, EC-4, EC-5, E
     assert.equal(errRes.status, 500)
     let errText = await errRes.text()
     assert.ok(!errText.includes('INTERNAL_RAW_SQL_DETAIL_SHOULD_NOT_LEAK'))
+  })
+
+  it('F-15: deletes orphaned PDF object when DB recording fails and preserves winner object on 409 race', async () => {
+    let storage = getStorage()
+    let writtenKeys: string[] = []
+    let removedKeys: string[] = []
+    let origSet = storage.set.bind(storage)
+    let origRemove = storage.remove.bind(storage)
+    storage.set = async (key: string, file: File) => {
+      writtenKeys.push(key)
+      return origSet(key, file)
+    }
+    storage.remove = async (key: string) => {
+      removedKeys.push(key)
+      return origRemove(key)
+    }
+
+    try {
+      // 1. DB recording fails (500) -> uploaded object is cleaned up
+      let dbFailClient = {
+        async rpc(name: string) {
+          if (name === 'certificate_allocate_utn') return { utn: 'MMS-2026-ORPHAN-FAIL-01', alreadyIssued: false }
+          if (name === 'certificate_render_context') {
+            return {
+              mode: 'certificate',
+              template: { code: 'TPL-SC', name: 'SC', version: '1.0', rmlContent: SAMPLE_RML, rmlSha256: null, fieldSchema: [] },
+              cert: { certificateNo: '2001', certCode: 'SC', status: 'V', isDraft: false, issuedPdfStorageKey: null },
+              form: {},
+              endorsements: [],
+            }
+          }
+          if (name === 'certificate_record_issued_pdf') {
+            throw new PgrstError(500, { code: '08006', message: 'connection_failure' })
+          }
+          throw new Error(`Unexpected RPC: ${name}`)
+        },
+      } as unknown as PgrstClient
+
+      let failRes = await issueCertificatePdfResponse(dbFailClient, 'https://mms.test', {
+        certificateId: '22222222-2222-4222-8222-222222222222',
+      })
+      assert.equal(failRes.status, 503)
+      assert.equal(writtenKeys.length, 1)
+      let failKey = writtenKeys[0]!
+      assert.deepEqual(removedKeys, [failKey])
+      assert.equal(await storage.has(failKey), false)
+
+      // 2. Concurrent race loser (409) -> loser's object is deleted while winner's committed object stays intact
+      let winnerKey = 'ecerts/MMS-2026-ORPHAN-RACE-01/winner-committed-sha.pdf'
+      await origSet(winnerKey, new File([new Uint8Array([37, 80, 68, 70])], 'winner.pdf', { type: 'application/pdf' }))
+      let raceClient = {
+        async rpc(name: string) {
+          if (name === 'certificate_allocate_utn') return { utn: 'MMS-2026-ORPHAN-RACE-01', alreadyIssued: false }
+          if (name === 'certificate_render_context') {
+            return {
+              mode: 'certificate',
+              template: { code: 'TPL-SC', name: 'SC', version: '1.0', rmlContent: SAMPLE_RML, rmlSha256: null, fieldSchema: [] },
+              cert: { certificateNo: '2002', certCode: 'SC', status: 'V', isDraft: false, issuedPdfStorageKey: winnerKey },
+              form: {},
+              endorsements: [],
+            }
+          }
+          if (name === 'certificate_record_issued_pdf') {
+            throw new PgrstError(400, { code: '22023', message: 'certificate_already_issued: write-once' })
+          }
+          throw new Error(`Unexpected RPC: ${name}`)
+        },
+      } as unknown as PgrstClient
+
+      let raceRes = await issueCertificatePdfResponse(raceClient, 'https://mms.test', {
+        certificateId: '33333333-3333-4333-8333-333333333333',
+      })
+      assert.equal(raceRes.status, 409)
+      let loserKey = writtenKeys[1]!
+      assert.notEqual(loserKey, winnerKey)
+      assert.equal(await storage.has(loserKey), false, 'race loser orphan must be removed')
+      assert.equal(await storage.has(winnerKey), true, 'committed winner PDF must never be removed')
+
+      // 3. Committed object guard: if DB already committed THIS exact storageKey, cleanup skips deletion
+      let lastWritten: string | null = null
+      let committedGuardClient = {
+        async rpc(name: string) {
+          if (name === 'certificate_allocate_utn') return { utn: 'MMS-2026-COMMITTED-01', alreadyIssued: false }
+          if (name === 'certificate_render_context') {
+            return {
+              mode: 'certificate',
+              template: { code: 'TPL-SC', name: 'SC', version: '1.0', rmlContent: SAMPLE_RML, rmlSha256: null, fieldSchema: [] },
+              cert: {
+                certificateNo: '2003',
+                certCode: 'SC',
+                status: 'V',
+                isDraft: false,
+                issuedPdfStorageKey: lastWritten,
+              },
+              form: {},
+              endorsements: [],
+            }
+          }
+          if (name === 'certificate_record_issued_pdf') {
+            lastWritten = writtenKeys[writtenKeys.length - 1] ?? null
+            throw new PgrstError(500, { code: '57014', message: 'post_commit_timeout' })
+          }
+          throw new Error(`Unexpected RPC: ${name}`)
+        },
+      } as unknown as PgrstClient
+
+      let guardRes = await issueCertificatePdfResponse(committedGuardClient, 'https://mms.test', {
+        certificateId: '44444444-4444-4444-8444-444444444444',
+      })
+      assert.ok(guardRes.status >= 500)
+      assert.ok(lastWritten)
+      assert.equal(await storage.has(lastWritten), true, 'cleanup must never delete a committed storageKey')
+    } finally {
+      storage.set = origSet
+      storage.remove = origRemove
+    }
+  })
+
+  it('F-15: handles inline cleanup failure gracefully and reconciles leftover orphans without touching committed keys', async () => {
+    let storage = getStorage()
+    let writtenKey: string | null = null
+    let origSet = storage.set.bind(storage)
+    let origRemove = storage.remove.bind(storage)
+    storage.set = async (key: string, file: File) => {
+      writtenKey = key
+      return origSet(key, file)
+    }
+    storage.remove = async () => {
+      throw new Error('transient storage delete error')
+    }
+
+    try {
+      let dbFailClient = {
+        async rpc(name: string) {
+          if (name === 'certificate_allocate_utn') return { utn: 'MMS-2026-CLEANUP-ERR-01', alreadyIssued: false }
+          if (name === 'certificate_render_context') {
+            return {
+              mode: 'certificate',
+              template: { code: 'TPL-SC', name: 'SC', version: '1.0', rmlContent: SAMPLE_RML, rmlSha256: null, fieldSchema: [] },
+              cert: { certificateNo: '2004', certCode: 'SC', status: 'V', isDraft: false, issuedPdfStorageKey: null },
+              form: {},
+              endorsements: [],
+            }
+          }
+          if (name === 'certificate_record_issued_pdf') {
+            throw new PgrstError(500, { code: '42883', message: 'rpc_error' })
+          }
+          throw new Error(`Unexpected RPC: ${name}`)
+        },
+      } as unknown as PgrstClient
+
+      // Cleanup failure must not mask the 500 response
+      let res = await issueCertificatePdfResponse(dbFailClient, 'https://mms.test', {
+        certificateId: '55555555-5555-4555-8555-555555555555',
+      })
+      assert.equal(res.status, 500)
+      assert.ok(writtenKey)
+      assert.equal(await storage.has(writtenKey), true, 'orphan remains when inline cleanup fails')
+    } finally {
+      storage.set = origSet
+      storage.remove = origRemove
+    }
+
+    // Reconciliation removes the unreferenced orphan, skips committed keys, and ignores non-ecerts keys
+    let committedKey = 'ecerts/MMS-2026-VALID/committed.pdf'
+    await storage.set(committedKey, new File([new Uint8Array([1, 2, 3])], 'ok.pdf', { type: 'application/pdf' }))
+    let reconcileResult = await reconcileOrphanedCertificatePdfs(
+      storage,
+      [writtenKey!, committedKey, 'uploads/unrelated.pdf'],
+      new Set([committedKey]),
+    )
+    assert.equal(reconcileResult.scanned, 2)
+    assert.deepEqual(reconcileResult.deleted, [writtenKey!])
+    assert.deepEqual(reconcileResult.skippedCommitted, [committedKey])
+    assert.deepEqual(reconcileResult.failed, [])
+    assert.equal(await storage.has(writtenKey!), false)
+    assert.equal(await storage.has(committedKey), true)
   })
 })

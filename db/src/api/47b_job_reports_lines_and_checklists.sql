@@ -520,7 +520,11 @@ begin
     if not found then
       raise exception 'survey_line_not_found' using errcode = 'P0002';
     end if;
-    if p_expected_row_version is not null and v_existing_row_version <> p_expected_row_version then
+    if p_expected_row_version is null then
+      raise exception 'expected_row_version_required: survey line update requires expected_row_version'
+        using errcode = '22023';
+    end if;
+    if v_existing_row_version <> p_expected_row_version then
       raise exception 'stale_row_version' using errcode = '40001';
     end if;
     update survey.survey_line
@@ -1501,6 +1505,7 @@ declare
   v_effective_due date;
   v_max_due date;
   v_is_statutory boolean;
+  v_existing_row_version integer;
 begin
   perform private.assert_not_break_glass('survey.report.prepare');
   perform private.assert_authority('survey.report.prepare');
@@ -1642,12 +1647,19 @@ begin
       private.uid(), private.uid()
     ) returning id into v_id;
   else
-    if p_expected_row_version is not null and exists (
-      select 1 from survey.finding_line fl
-       where fl.id = p_finding_line_id
-         and fl.job_id = p_job_id
-         and fl.row_version <> p_expected_row_version
-    ) then
+    select fl.row_version into v_existing_row_version
+      from survey.finding_line fl
+     where fl.id = p_finding_line_id
+       and fl.job_id = p_job_id
+       for update;
+    if not found then
+      raise exception 'finding_line_not_found' using errcode = 'P0002';
+    end if;
+    if p_expected_row_version is null then
+      raise exception 'expected_row_version_required: finding line update requires expected_row_version'
+        using errcode = '22023';
+    end if;
+    if v_existing_row_version <> p_expected_row_version then
       raise exception 'stale_row_version' using errcode = '40001';
     end if;
     update survey.finding_line
@@ -1761,6 +1773,7 @@ declare
   v_anniv_idx smallint := p_anniversary_index;
   v_slot_err text;
   v_ref_cert fleet.certificate;
+  v_existing_row_version integer;
 begin
   perform private.assert_not_break_glass('survey.report.prepare');
   perform private.assert_authority('survey.report.prepare');
@@ -1860,12 +1873,19 @@ begin
       private.uid(), private.uid()
     ) returning id into v_id;
   else
-    if p_expected_row_version is not null and exists (
-      select 1 from survey.certificate_line cl
-       where cl.id = p_certificate_line_id
-         and cl.job_id = p_job_id
-         and cl.row_version <> p_expected_row_version
-    ) then
+    select cl.row_version into v_existing_row_version
+      from survey.certificate_line cl
+     where cl.id = p_certificate_line_id
+       and cl.job_id = p_job_id
+       for update;
+    if not found then
+      raise exception 'certificate_line_not_found' using errcode = 'P0002';
+    end if;
+    if p_expected_row_version is null then
+      raise exception 'expected_row_version_required: certificate line update requires expected_row_version'
+        using errcode = '22023';
+    end if;
+    if v_existing_row_version <> p_expected_row_version then
       raise exception 'stale_row_version' using errcode = '40001';
     end if;
     update survey.certificate_line

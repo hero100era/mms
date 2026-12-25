@@ -714,6 +714,7 @@ export function SurveyLinesPanel(handle: Handle<SurveyLinesPanelProps>) {
               <input type="hidden" name="_csrf" value={csrf} />
               <input type="hidden" name="survey_audit_id" value={extendingAudit.id} />
               <input type="hidden" name="survey_line_id" value={extendingLine.id} />
+              <input type="hidden" name="expected_row_version" value={String(extendingLine.rowVersion)} />
               {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
 
               <div mix={[formGridStyle]}>

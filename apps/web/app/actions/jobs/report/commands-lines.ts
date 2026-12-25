@@ -204,6 +204,7 @@ export const commandsPartA: Pick<ActionMap, 'surveyLineUpsert' | 'surveyLineRese
         let forceMajeure = parseOptionalBoolField(form, 'force_majeure_override') ?? (extensionBasis === 'force_majeure_class')
         let markPostponed = parseOptionalBoolField(form, 'mark_postponed') ?? true
         let surveyLineId = parseUuidOrNull(optionalText(form, 'survey_line_id'))
+        let expectedRowVersion = parseOptionalInt(optionalText(form, 'expected_row_version'))
 
         await client.rpc('survey_extension_grant', {
           p_survey_audit_id: surveyAuditId,
@@ -224,6 +225,7 @@ export const commandsPartA: Pick<ActionMap, 'surveyLineUpsert' | 'surveyLineRese
               p_execution_status: 'postponed',
               p_postponement_date: extensionUntil,
               p_credit_periodical: false,
+              p_expected_row_version: expectedRowVersion,
             })
           }
         }

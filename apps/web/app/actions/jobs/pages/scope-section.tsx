@@ -333,6 +333,7 @@ export function JobScopeSection(
                                     <form method="post" action={routes.jobs.scopeUpsert.href({ id: job.id })} mix={[inlineFormStyle]}>
                                       <input type="hidden" name="_csrf" value={csrf} />
                                       <input type="hidden" name="survey_line_id" value={sl.id} />
+                                      <input type="hidden" name="expected_row_version" value={String(sl.row_version)} />
                                       {sl.survey_audit_id ? <input type="hidden" name="survey_audit_id" value={sl.survey_audit_id} /> : null}
                                       {sl.survey_catalog_id ? <input type="hidden" name="survey_catalog_id" value={String(sl.survey_catalog_id)} /> : null}
                                       {sl.description ? <input type="hidden" name="description" value={sl.description} /> : null}
@@ -367,6 +368,7 @@ export function JobScopeSection(
                                   <form method="post" action={routes.jobs.scopeUpsert.href({ id: job.id })} mix={[inlineFormStyle]}>
                                     <input type="hidden" name="_csrf" value={csrf} />
                                     <input type="hidden" name="survey_line_id" value={sl.id} />
+                                    <input type="hidden" name="expected_row_version" value={String(sl.row_version)} />
                                     {sl.survey_audit_id ? <input type="hidden" name="survey_audit_id" value={sl.survey_audit_id} /> : null}
                                     {sl.survey_catalog_id ? <input type="hidden" name="survey_catalog_id" value={String(sl.survey_catalog_id)} /> : null}
                                     {sl.description ? <input type="hidden" name="description" value={sl.description} /> : null}
