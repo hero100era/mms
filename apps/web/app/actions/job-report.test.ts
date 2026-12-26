@@ -533,7 +533,7 @@ describe('ADR-0039 Survey Job Reporting Workflow, Workbench, Admin & Client Port
          certificate_no, version, ship_id, org_id, status, issuing_society_code,
          cert_code, validity_type, category, internal_category, description, issue_date, expiry_date, is_active, created_by, updated_by
        ) values (
-         900001, 1, $1, $2, 'V', 'MMS',
+         900001, 1, $1, $2, 'V', 'RINA',
          'CL', 'F', 'IC', 'CL', 'Class Certificate', '2025-12-10', '2030-12-10', true, $3, $3
        ) returning id`,
       [shipId, orgId, jrLeadId],
@@ -1049,7 +1049,7 @@ describe('ADR-0039 Survey Job Reporting Workflow, Workbench, Admin & Client Port
              certificate_no, version, ship_id, org_id, status, issuing_society_code,
              cert_code, validity_type, category, internal_category, description, issue_date, expiry_date, is_active, created_by, updated_by
            ) values (
-             900099, 1, $1, $2, 'V', 'MMS',
+             900099, 1, $1, $2, 'V', 'RINA',
              'BWM', 'F', 'IC', 'ST', 'TOCA Mid-Cycle BWM Certificate', '2026-01-01', $3::date, true, $4, $4
            ) returning id`,
           [shipId, orgId, tocaExpIso, jrLeadId],

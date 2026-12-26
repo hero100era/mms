@@ -110,11 +110,11 @@ describe('Class Notation Lifecycle, Catalog Admin, Integration & Governance (Pha
       ) values
         (
           '${shipId}', '9888001', 'MV Notation Alpha', 'BC', 'BC', 'PA', 52000, 2022, 'in_service',
-          'MMS', 'V', (select id from core.org_unit where code = 'SHA')
+          'RINA', 'V', (select id from core.org_unit where code = 'SHA')
         ),
         (
           '${shipBulkId}', '9888002', 'MV Notation Transfer', 'BC', 'BC', 'SG', 48000, 2021, 'in_service',
-          'MMS', 'V', (select id from core.org_unit where code = 'SHA')
+          'RINA', 'V', (select id from core.org_unit where code = 'SHA')
         );
 
       insert into fleet.ship_party (ship_id, org_id, party_role, valid) values
@@ -272,7 +272,7 @@ describe('Class Notation Lifecycle, Catalog Admin, Integration & Governance (Pha
         ship_id, cert_code, issuing_society_code, status, validity_type, category, internal_category,
         issue_date, expiry_date, description, version
       ) values (
-        $1, 'CL', 'MMS', 'V', 'F', 'IC', 'CL', current_date - interval '30 days', current_date + interval '4 years',
+        $1, 'CL', 'RINA', 'V', 'F', 'IC', 'CL', current_date - interval '30 days', current_date + interval '4 years',
         'Classification Certificate', 1
       )
     `, [shipId])

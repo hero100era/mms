@@ -65,7 +65,7 @@ begin
     validity_type, category, internal_category, description,
     issue_date, expiry_date, is_active, created_by, updated_by
   ) values (
-    v_ship_id, v_org_id, 'V', 'Original class remarks', 'MMS', 'CL',
+    v_ship_id, v_org_id, 'V', 'Original class remarks', 'RINA', 'CL',
     'F', 'IC', 'CL', 'Full-Term Classification Certificate',
     date '2024-01-15', date '2029-01-15', true, v_surv_id, v_surv_id
   ) returning id into v_cert_cl_ft;
@@ -75,7 +75,7 @@ begin
     validity_type, category, internal_category, description,
     issue_date, expiry_date, is_active, created_by, updated_by
   ) values (
-    v_ship_id, v_org_id, 'V', 'MMS', 'CL',
+    v_ship_id, v_org_id, 'V', 'RINA', 'CL',
     'I', 'IC', 'CL', 'Interim Classification Certificate',
     date '2026-01-15', date '2026-06-15', true, v_surv_id, v_surv_id
   ) returning id into v_cert_cl_int;
@@ -85,7 +85,7 @@ begin
     validity_type, category, internal_category, description,
     issue_date, expiry_date, is_active, created_by, updated_by
   ) values (
-    v_ship_id, v_org_id, 'V', 'MMS', 'PSS',
+    v_ship_id, v_org_id, 'V', 'RINA', 'PSS',
     'F', 'IC', 'ST', 'Passenger Ship Safety Certificate',
     date '2026-01-15', date '2027-01-15', true, v_surv_id, v_surv_id
   ) returning id into v_cert_pss;

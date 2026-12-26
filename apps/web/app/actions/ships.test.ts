@@ -91,11 +91,11 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
       ) values
         (
           '${shipAId}', '9777001', 'MV ShipTest Alpha', 'BC', 'BC', 'PA', 42500, 2020, 'in_service',
-          '3EST1', 'Panama', 75000, 225.50, 32.20, 14.10, 'MMS', 'LR'
+          '3EST1', 'Panama', 75000, 225.50, 32.20, 14.10, 'RINA', 'LR'
         ),
         (
           '${shipBId}', '9777002', 'MV ShipTest Bravo', 'OT', 'OT', 'SG', 61000, 2021, 'laid_up',
-          '9VST2', 'Singapore', 105000, 249.00, 44.00, 15.20, 'MMS', null
+          '9VST2', 'Singapore', 105000, 249.00, 44.00, 15.20, 'RINA', null
         );
 
       update fleet.ship
@@ -479,7 +479,7 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
     let newHtml = await newRes.text()
     assert.ok(newHtml.includes('Register New Vessel'))
     assert.ok(newHtml.includes('Previous Classification Society'), 'Uses Previous Classification Society label')
-    assert.ok(newHtml.includes('MMS Classification (MMS)'), 'Includes seeded MMS society option')
+    assert.ok(newHtml.includes('RINA Services S.p.A. (RINA)'), 'Includes seeded RINA society option')
     assert.ok(!newHtml.includes('name="main_class"'), 'Removes main_class field from /ships/new')
     assert.ok(!newHtml.includes('name="classed_by"'), 'Omits classed_by at registration')
     assert.ok(!newHtml.includes('name="breakdown_template_id"'), 'Omits breakdown_template_id at registration')
@@ -620,12 +620,31 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
         body: new URLSearchParams({
           _csrf: 'csrf-' + userAId,
           field: 'classed_by',
-          society_code: 'MMS',
+          society_code: 'RINA',
           reason: 'External user must be denied',
         }),
       },
     )
     assert.equal(extSocietyRes.status, 403)
+
+    // ADR-0046 (WP2): direct assignment to own society (RINA) is blocked without approved Class Admission
+    let deniedOwnSocietyRes = await router.fetch(
+      new URL(routes.ships.setClassificationSociety.href({ id: createdShipId }), 'http://localhost'),
+      {
+        method: 'POST',
+        headers: {
+          cookie: surveyor.cookie,
+          'content-type': 'application/x-www-form-urlencoded',
+        },
+        body: new URLSearchParams({
+          _csrf: 'csrf-' + surveyorId,
+          field: 'classed_by',
+          society_code: 'RINA',
+          reason: 'Attempt direct RINA class assignment without admission',
+        }),
+      },
+    )
+    assert.equal(deniedOwnSocietyRes.status, 403, 'Direct RINA classed_by assignment requires approved Class Admission')
 
     let setClassedByRes = await router.fetch(
       new URL(routes.ships.setClassificationSociety.href({ id: createdShipId }), 'http://localhost'),
@@ -638,8 +657,8 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
         body: new URLSearchParams({
           _csrf: 'csrf-' + surveyorId,
           field: 'classed_by',
-          society_code: 'MMS',
-          reason: 'Assigned vessel primary classification to MMS',
+          society_code: 'LR',
+          reason: 'Assigned vessel primary classification to LR',
         }),
       },
     )
@@ -686,7 +705,7 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
       { headers: { cookie: surveyor.cookie } },
     )
     let editedSocietyHtml = await editedSocietyDetail.text()
-    assert.ok(editedSocietyHtml.includes('MMS Classification (MMS)'), 'Updated Classed By displays on detail page')
+    assert.ok(editedSocietyHtml.includes("Lloyd&#39;s Register of Shipping (LR)") || editedSocietyHtml.includes("Lloyd's Register of Shipping (LR)"), 'Updated Classed By displays on detail page')
     assert.ok(editedSocietyHtml.includes('American Bureau of Shipping (ABS)'), 'Updated Previous Society displays on detail page')
 
     // 6b. Out-of-scope station reassignment is denied for SHA-scoped surveyor (403);

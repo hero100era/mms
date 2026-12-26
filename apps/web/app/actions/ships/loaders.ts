@@ -205,11 +205,9 @@ export async function loadShipDetailViewData(
     notationReasons,
   ] = await Promise.all([
     permissions.canSetResponsibleOffice ? loadShipOfficeUnits(client) : Promise.resolve(undefined),
-    permissions.canSetClassificationSociety
-      ? getCachedCatalog('classification_societies', () =>
-          client.select('classification_societies', { order: 'name.asc,code.asc' }),
-        )
-      : Promise.resolve(undefined),
+    getCachedCatalog('classification_societies', () =>
+      client.select('classification_societies', { order: 'name.asc,code.asc' }),
+    ),
     needsNotationLookups
       ? client.select('class_notations', { is_active: 'eq.true', order: 'group_display_order.asc,display_order.asc,notation_code.asc' })
       : Promise.resolve(undefined),

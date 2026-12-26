@@ -104,8 +104,8 @@ begin
     id, ship_id, status, issuing_society_code, cert_code,
     validity_type, category, internal_category, issue_date, expiry_date
   ) values
-    (v_cert, v_ship, 'V', 'MMS', 'SC', 'F', 'C', 'ST', date '2025-06-15', date '2030-06-15'),
-    (v_cert_unaligned, v_ship, 'V', 'MMS', 'SE', 'F', 'C', 'ST', date '2024-01-10', date '2029-01-10');
+    (v_cert, v_ship, 'V', 'RINA', 'SC', 'F', 'C', 'ST', date '2025-06-15', date '2030-06-15'),
+    (v_cert_unaligned, v_ship, 'V', 'RINA', 'SE', 'F', 'C', 'ST', date '2024-01-10', date '2029-01-10');
 
   insert into fleet.survey_audit (
     id, ship_id, certificate_id, survey_cycle_id, obligation_kind, cycle_anniversary_index,

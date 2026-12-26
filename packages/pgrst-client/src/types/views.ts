@@ -1314,6 +1314,7 @@ export interface CertificateTypeRow {
 export interface ClassificationSocietyRow {
   code: string
   name: string
+  is_own_society: boolean
 }
 
 export interface CertificateStatusRow {

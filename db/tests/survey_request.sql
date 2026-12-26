@@ -1691,7 +1691,7 @@ select throws_ok(
 );
 
 select throws_ok(
-  $$ select api.ship_set_classification_society(_get_test_id('ship_office_only'), 'classed_by', 'MMS', 'Unauthorized society update') $$,
+  $$ select api.ship_set_classification_society(_get_test_id('ship_office_only'), 'classed_by', 'RINA', 'Unauthorized society update') $$,
   '42501', 'out_of_scope',
   'Out-of-scope coordinator denied ship_set_classification_society'
 );
@@ -1720,7 +1720,7 @@ select lives_ok(
 );
 
 select throws_ok(
-  $$ select api.ship_set_classification_society(_get_test_id('ship_office_only'), 'invalid_col', 'MMS', 'Reject unknown field') $$,
+  $$ select api.ship_set_classification_society(_get_test_id('ship_office_only'), 'invalid_col', 'RINA', 'Reject unknown field') $$,
   '22023', 'invalid_classification_society_field',
   'ship_set_classification_society rejects unsupported target column'
 );

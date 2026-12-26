@@ -8,7 +8,7 @@ select code, description, convention_code, flag_code
 create view api.classification_societies
 with (security_invoker = true)
 as
-select code, name
+select code, name, is_own_society
   from core.classification_society
  order by name, code;
 
@@ -119,9 +119,6 @@ begin
   -- MMS statutory/class certificates must be issued exclusively through ADR-0039 four-eyes report release.
   if upper(coalesce(nullif(btrim(p_issuing_society_code), ''), 'CCS')) = upper(private.own_society_code()) then
     raise exception 'rina_certificate_requires_released_report' using errcode = '42501';
-  end if;
-  if upper(coalesce(nullif(btrim(p_issuing_society_code), ''), 'CCS')) = 'MMS' then
-    raise exception 'mms_certificate_requires_released_report' using errcode = '42501';
   end if;
 
   select * into v_ship from fleet.ship where id = p_ship_id;

@@ -358,7 +358,6 @@ insert into core.classification_society (code, name, is_iacs_member, is_qscs_com
   ('IRS', 'Indian Register of Shipping', true, true, false),
   ('KR', 'Korean Register of Shipping', true, true, false),
   ('LR', 'Lloyd''s Register of Shipping', true, true, false),
-  ('MMS', 'MMS Classification', true, true, false),
   ('NK', 'Nippon Kaiji Kyokai', true, true, false),
   ('PRS', 'Polish Register of Shipping', true, true, false),
   ('RINA', 'RINA Services S.p.A.', true, true, true),

@@ -299,6 +299,7 @@ export function ApplicabilityAndAdmissionPanels(handle: Handle<ApplicabilityAndA
                 linkedJob={linkedAdmissionJob}
                 interimExpiryDate={interimExpiryDate}
                 flagHistory={shipFlagHistory}
+                ownSocietyCode={classificationSocieties.find((cs) => cs.is_own_society)?.code ?? 'RINA'}
               />
 
               {canManageAdmission && (latestAdm.status === 'scope_approved' || latestAdm.status === 'interim_issued') && !latestAdm.survey_request_id ? (

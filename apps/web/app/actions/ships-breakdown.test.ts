@@ -142,11 +142,11 @@ describe('Ship Breakdown Lifecycle, Templates, CMS/CHS & ESP Advisories (Phases 
       ) values
         (
           '${shipAlphaId}', '9899001', 'MV Breakdown Alpha', 'BC', 'BC', 'PA', 58000, 2023, 'in_service',
-          'MMS', 'V', (select id from core.org_unit where code = 'SHA')
+          'RINA', 'V', (select id from core.org_unit where code = 'SHA')
         ),
         (
           '${shipSisterId}', '9899002', 'MV Breakdown Sister', 'BC', 'BC', 'PA', 58000, 2024, 'in_service',
-          'MMS', 'V', (select id from core.org_unit where code = 'SHA')
+          'RINA', 'V', (select id from core.org_unit where code = 'SHA')
         );
 
       insert into fleet.ship_party (ship_id, org_id, party_role, valid) values

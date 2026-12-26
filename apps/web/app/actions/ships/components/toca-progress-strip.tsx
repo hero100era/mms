@@ -61,6 +61,7 @@ export interface TocaProgressStripProps {
   linkedReport?: { id: string; revision_no: number; status: string } | null
   interimExpiryDate?: string | null
   flagHistory?: ShipFlagHistoryRow | null
+  ownSocietyCode?: string
 }
 
 function daysUntil(isoDate: string | null | undefined): number | null {
@@ -72,7 +73,10 @@ function daysUntil(isoDate: string | null | undefined): number | null {
   return Math.round((target - today) / 86400000)
 }
 
-function formatEntryRouteBadge(latestAdm: ClassAdmissionAssessmentRow): {
+function formatEntryRouteBadge(
+  latestAdm: ClassAdmissionAssessmentRow,
+  ownSocietyCode: string,
+): {
   label: string
   tone: keyof typeof badgeToneStyles
 } {
@@ -89,15 +93,15 @@ function formatEntryRouteBadge(latestAdm: ClassAdmissionAssessmentRow): {
 
   switch (latestAdm.entry_route) {
     case 'pr1a':
-      return { label: `PR1A TOCA (${prev ?? 'IACS'} → RINA)`, tone }
+      return { label: `PR1A TOCA (${prev ?? 'IACS'} → ${ownSocietyCode})`, tone }
     case 'pr1a_delivery':
-      return { label: `PR1A Delivery TOCA (${prev ?? 'IACS'} → RINA)`, tone }
+      return { label: `PR1A Delivery TOCA (${prev ?? 'IACS'} → ${ownSocietyCode})`, tone }
     case 'pr1d':
-      return { label: `PR1D Class Entry (${prev ? `${prev} → RINA` : 'Unclassed → RINA'})`, tone }
+      return { label: `PR1D Class Entry (${prev ? `${prev} → ${ownSocietyCode}` : `Unclassed → ${ownSocietyCode}`})`, tone }
     case 'readmission':
-      return { label: `Class Readmission (${prev ?? 'Withdrawn'} → RINA)`, tone }
+      return { label: `Class Readmission (${prev ?? 'Withdrawn'} → ${ownSocietyCode})`, tone }
     case 'ho_review':
-      return { label: `HO Review Admission (${prev ?? 'Unclassed'} → RINA)`, tone }
+      return { label: `HO Review Admission (${prev ?? 'Unclassed'} → ${ownSocietyCode})`, tone }
     case 'flag_change_only':
       return { label: 'Flag Change Only (No TOCA)', tone }
   }
@@ -113,6 +117,7 @@ export function TocaProgressStrip(handle: Handle<TocaProgressStripProps>) {
       linkedReport = null,
       interimExpiryDate = null,
       flagHistory = null,
+      ownSocietyCode = 'RINA',
     } = handle.props
 
     let appDone = latestApp?.status === 'activated'
@@ -191,7 +196,7 @@ export function TocaProgressStrip(handle: Handle<TocaProgressStripProps>) {
             <span mix={mutedNoteStyle}>Received: {latestAdm.request_received_date}</span>
           ) : null}
           {(() => {
-            let routeBadge = formatEntryRouteBadge(latestAdm)
+            let routeBadge = formatEntryRouteBadge(latestAdm, ownSocietyCode)
             return <span mix={badgeToneStyles[routeBadge.tone]}>{routeBadge.label}</span>
           })()}
           {latestAdm.statutory_route === 'pr12' ? (

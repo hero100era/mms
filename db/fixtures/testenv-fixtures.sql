@@ -420,7 +420,7 @@ update fleet.ship
        commissioning_date = (current_date - interval '5 years')::date,
        class_entry_date   = (current_date - interval '5 years')::date,
        administration_type = 'C',
-       classed_by         = 'MMS',
+       classed_by         = 'RINA',
        previous_society   = 'NK',
        dual_class         = null,
        class_status       = 'V',

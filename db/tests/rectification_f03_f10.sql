@@ -3,7 +3,7 @@
 --   F-04: api.finding_comment_postpone flag concurrence doc status/scan/ownership verification
 --   F-05: api.finding_comment_postpone date bounds (non-null, future, extending, window cap)
 --   F-06: Uniform portal_visible_party_roles enforcement across jobs, client reports, documents, previews
---   F-07: api.ship_certificate_create blocks non-manager 'MMS' issuance while preserving external onboarding
+--   F-07: api.ship_certificate_create blocks non-manager 'RINA' issuance while preserving external onboarding
 --   F-08: Unassigned lead/reviewer fails closed in SoD/report RPCs; int_manager review bypass removed
 --   F-09: Returning an approved report requires designated reviewer + release_action_code qualification
 --   F-10: Provisional survey cycles return 'provisional' validity and are excluded from overdue worklist
@@ -125,7 +125,7 @@ begin
     id, ship_id, cert_code, issuing_society_code, status, validity_type, category, internal_category,
     issue_date, expiry_date, created_by, updated_by
   ) values (
-    v_cert_prov, v_ship, 'SC', 'MMS', 'V', 'I', 'C', 'CL',
+    v_cert_prov, v_ship, 'SC', 'RINA', 'V', 'I', 'C', 'CL',
     current_date - 120, current_date + 60, v_mgr, v_mgr
   );
 
@@ -403,11 +403,11 @@ set local role int_surveyor;
 select throws_ok(
   $$select api.ship_certificate_create(
       'f1000000-0000-0000-0000-000000000010'::uuid,
-      'SC', current_date, 'MMS', 'V', 'F', 'C', 'CL',
+      'SC', current_date, 'RINA', 'V', 'F', 'C', 'CL',
       current_date + 365, null, null, null
     )$$,
   '42501',
-  'mms_certificate_requires_released_report',
+  'rina_certificate_requires_released_report',
   'F-07: int_surveyor cannot mint MMS certificate directly via ship_certificate_create'
 );
 
@@ -427,11 +427,11 @@ set local role int_manager;
 select throws_ok(
   $$select api.ship_certificate_create(
       'f1000000-0000-0000-0000-000000000010'::uuid,
-      'SC', current_date, 'MMS', 'V', 'F', 'C', 'CL',
+      'SC', current_date, 'RINA', 'V', 'F', 'C', 'CL',
       current_date + 365, null, null, null
     )$$,
   '42501',
-  'mms_certificate_requires_released_report',
+  'rina_certificate_requires_released_report',
   'F-07: int_manager also cannot mint MMS certificate directly via ship_certificate_create'
 );
 

@@ -43,7 +43,7 @@ begin
     certificate_no, version, ship_id, org_id, status, issuing_society_code,
     cert_code, validity_type, category, internal_category, issue_date, expiry_date, is_active
   ) values (
-    900001, 1, v_ship_a, v_org_id, 'V', 'MMS',
+    900001, 1, v_ship_a, v_org_id, 'V', 'RINA',
     'SC', 'F', (select code from core.certificate_category limit 1), (select code from core.certificate_internal_category limit 1), current_date, current_date + interval '5 years', true
   ) returning id into v_cert_valid;
 
@@ -51,7 +51,7 @@ begin
     certificate_no, version, ship_id, org_id, status, issuing_society_code,
     cert_code, validity_type, category, internal_category, issue_date, expiry_date, is_active
   ) values (
-    900002, 1, v_ship_a, v_org_id, 'W', 'MMS',
+    900002, 1, v_ship_a, v_org_id, 'W', 'RINA',
     'SC', 'F', (select code from core.certificate_category limit 1), (select code from core.certificate_internal_category limit 1), current_date, current_date + interval '5 years', true
   ) returning id into v_cert_withdrawn;
 
@@ -59,7 +59,7 @@ begin
     certificate_no, version, ship_id, org_id, status, issuing_society_code,
     cert_code, validity_type, category, internal_category, issue_date, expiry_date, is_active
   ) values (
-    900003, 1, v_ship_a, v_org_id, 'V', 'MMS',
+    900003, 1, v_ship_a, v_org_id, 'V', 'RINA',
     'SC', 'F', (select code from core.certificate_category limit 1), (select code from core.certificate_internal_category limit 1), current_date - interval '6 years', current_date - interval '10 days', true
   ) returning id into v_cert_expired;
 
@@ -328,7 +328,7 @@ begin
     certificate_no, version, ship_id, org_id, status, issuing_society_code,
     cert_code, validity_type, category, internal_category, issue_date, expiry_date, is_active
   ) values (
-    900006, 1, v_ship_a, v_org_id, 'V', 'MMS',
+    900006, 1, v_ship_a, v_org_id, 'V', 'RINA',
     'SC', 'F', (select code from core.certificate_category limit 1), (select code from core.certificate_internal_category limit 1), current_date, current_date + interval '5 years', true
   ) returning id into v_cert_unsigned;
 
