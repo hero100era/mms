@@ -10,6 +10,10 @@ import {
   heroSubtitleStyle,
   heroTitleStyle,
   monoTextStyle,
+  navCardDescriptionStyle,
+  navCardGridStyle,
+  navCardLinkStyle,
+  navCardStyle,
   panelCardStyle,
   secondaryLinkButtonStyle,
   sectionHeaderRowStyle,
@@ -60,13 +64,13 @@ export function AdminHubPage(handle: Handle<AdminHubPageProps>) {
               </div>
             </div>
 
-            <ul mix={cardGridStyle}>
+            <ul mix={navCardGridStyle}>
               {group.items.map((item) => (
-                <li key={item.key} mix={moduleCardStyle}>
-                  <a href={item.href} mix={moduleLinkStyle}>
+                <li key={item.key} mix={navCardStyle}>
+                  <a href={item.href} mix={navCardLinkStyle}>
                     {item.label}
                   </a>
-                  <p mix={moduleDescriptionStyle}>{item.description}</p>
+                  <p mix={navCardDescriptionStyle}>{item.description}</p>
                 </li>
               ))}
             </ul>
@@ -98,42 +102,10 @@ const groupDescriptionStyle = css({
   color: 'var(--muted)',
 })
 
-const cardGridStyle = css({
-  listStyle: 'none',
-  margin: 0,
-  padding: 0,
-  display: 'grid',
-  gap: '0.85rem',
-  gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
-})
-
-const moduleCardStyle = css({
-  padding: '0.95rem 1.05rem',
-  borderRadius: '8px',
-  border: '1px solid var(--line)',
-  backgroundColor: 'var(--panel-subtle)',
-  display: 'flex',
-  flexDirection: 'column',
-  gap: '0.3rem',
-})
-
-const moduleLinkStyle = css({
-  color: 'var(--accent)',
-  fontWeight: 600,
-  fontSize: '0.96rem',
-  textDecoration: 'none',
-  '&:hover': { textDecoration: 'underline' },
-})
-
-const moduleDescriptionStyle = css({
-  margin: 0,
-  color: 'var(--muted)',
-  fontSize: '0.86rem',
-  lineHeight: 1.45,
-})
-
 const summaryFooterStyle = css({
   margin: '0.25rem 0 0',
+  paddingBlockStart: '0.75rem',
+  borderBlockStart: '1px solid var(--line)',
   fontSize: '0.84rem',
   color: 'var(--muted)',
 })

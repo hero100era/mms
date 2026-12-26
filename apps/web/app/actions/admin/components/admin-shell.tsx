@@ -149,19 +149,21 @@ const quickNavBarStyle = css({
   padding: '0.55rem 0.75rem',
   backgroundColor: 'var(--panel)',
   border: '1px solid var(--line)',
-  borderRadius: '8px',
+  borderRadius: '10px',
+  boxShadow: 'var(--shadow-xs)',
 })
 
 const quickNavPillBase = {
   display: 'inline-flex',
   alignItems: 'center',
-  padding: '0.3rem 0.65rem',
-  borderRadius: '6px',
+  padding: '0.32rem 0.7rem',
+  borderRadius: '7px',
   textDecoration: 'none',
   fontSize: '0.82rem',
   fontWeight: 600,
   borderWidth: '1px',
   borderStyle: 'solid',
+  transition: 'background-color 120ms ease, border-color 120ms ease, color 120ms ease',
 }
 
 const quickNavPillStyle = css({
@@ -171,6 +173,7 @@ const quickNavPillStyle = css({
   borderColor: 'var(--line)',
   '&:hover': {
     backgroundColor: 'var(--row-hover)',
+    borderColor: 'var(--accent)',
   },
 })
 

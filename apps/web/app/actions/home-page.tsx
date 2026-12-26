@@ -24,6 +24,10 @@ import {
   heroSubtitleStyle,
   heroTitleStyle,
   monoTextStyle,
+  navCardDescriptionStyle,
+  navCardGridStyle,
+  navCardLinkStyle,
+  navCardStyle,
   pageShellStyle,
   panelCardStyle,
   primaryLinkButtonStyle,
@@ -329,13 +333,13 @@ export function HomePage(handle: Handle<HomePageProps>) {
                   <span mix={countPillStyle}>{section.items.length}</span>
                 </h2>
               </div>
-              <ul mix={listStyle}>
+              <ul mix={navCardGridStyle}>
                 {section.items.map((item) => (
                   <li key={item.href} mix={navCardStyle}>
-                    <a href={item.href} mix={navLinkStyle}>
+                    <a href={item.href} mix={navCardLinkStyle}>
                       {item.label}
                     </a>
-                    <p mix={navDescriptionStyle}>{item.description}</p>
+                    <p mix={navCardDescriptionStyle}>{item.description}</p>
                   </li>
                 ))}
               </ul>
@@ -364,9 +368,10 @@ const adminCalloutCardStyle = css({
   backgroundColor: 'var(--panel)',
   border: '1px solid var(--accent)',
   borderLeft: '4px solid var(--accent)',
-  borderRadius: '10px',
-  padding: '1.1rem 1.4rem',
+  borderRadius: '12px',
+  padding: '1.15rem 1.45rem',
   marginBottom: '1.5rem',
+  boxShadow: 'var(--shadow-sm)',
 })
 
 const adminCalloutSubtitleStyle = css({
@@ -382,41 +387,15 @@ const definitionListStyle = css({
   display: 'grid',
   gridTemplateColumns: 'max-content 1fr',
   columnGap: '1.25rem',
-  rowGap: '0.4rem',
+  rowGap: '0.45rem',
   '@media (max-width: 480px)': { gridTemplateColumns: '1fr', rowGap: '0.15rem' },
 })
 const termStyle = css({ margin: 0, color: 'var(--muted)', fontWeight: 500 })
 const detailStyle = css({ margin: 0, wordBreak: 'break-word' })
 
-const listStyle = css({
-  listStyle: 'none',
-  margin: 0,
-  padding: 0,
-  display: 'grid',
-  gap: '0.85rem',
-  gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
-})
-
-const navCardStyle = css({
-  padding: '0.9rem 1rem',
-  borderRadius: '8px',
-  border: '1px solid var(--line)',
-  backgroundColor: 'var(--panel-subtle)',
-  display: 'flex',
-  flexDirection: 'column',
-  gap: '0.25rem',
-})
-
-const navLinkStyle = css({
-  color: 'var(--accent)',
-  fontWeight: 600,
-  textDecoration: 'none',
-  '&:hover': { textDecoration: 'underline' },
-})
-const navDescriptionStyle = css({ margin: 0, color: 'var(--muted)', fontSize: '0.875rem' })
-
 const footerStyle = css({
   color: 'var(--muted)',
   fontSize: '0.84rem',
-  paddingBlockStart: '0.25rem',
+  paddingBlockStart: '0.5rem',
+  borderBlockStart: '1px solid var(--line)',
 })

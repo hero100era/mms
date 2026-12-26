@@ -61,7 +61,13 @@ const devCardStyle = css({
   justifyContent: 'space-between',
   alignItems: 'center',
   gap: '1rem',
-  backgroundColor: 'var(--panel)',
+  backgroundColor: 'var(--panel-subtle)',
+  transition: 'border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease',
+  '&:hover': {
+    borderColor: 'var(--accent)',
+    backgroundColor: 'var(--panel)',
+    boxShadow: 'var(--shadow-sm)',
+  },
   '@media (max-width: 640px)': {
     flexDirection: 'column',
     alignItems: 'stretch',

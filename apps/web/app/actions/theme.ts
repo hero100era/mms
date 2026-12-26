@@ -37,6 +37,9 @@ export const pageShellStyle = css({
   '--neutral-bg': '#e2e8f0',
   '--neutral-ink': '#334155',
   '--neutral-line': '#cbd5e1',
+  '--shadow-xs': '0 1px 2px rgba(15, 23, 42, 0.04)',
+  '--shadow-sm': '0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04)',
+  '--shadow-md': '0 6px 16px -4px rgba(15, 23, 42, 0.1), 0 2px 6px -2px rgba(15, 23, 42, 0.05)',
   '@media (prefers-color-scheme: dark)': {
     '--surface': '#11161d',
     '--panel': '#19212b',
@@ -65,6 +68,9 @@ export const pageShellStyle = css({
     '--neutral-bg': '#252f3c',
     '--neutral-ink': '#cbd5e1',
     '--neutral-line': '#3d4c5f',
+    '--shadow-xs': '0 1px 2px rgba(0, 0, 0, 0.25)',
+    '--shadow-sm': '0 2px 6px rgba(0, 0, 0, 0.3)',
+    '--shadow-md': '0 10px 24px -6px rgba(0, 0, 0, 0.45)',
   },
   colorScheme: 'light dark',
   accentColor: 'var(--accent)',
@@ -78,7 +84,7 @@ export const pageShellStyle = css({
   fontSize: '0.95rem',
   lineHeight: 1.55,
   '& *, & *::before, & *::after': { boxSizing: 'border-box' },
-  '& a': { color: 'var(--accent)' },
+  '& :where(a)': { color: 'var(--accent)' },
   '& :where(a, button, input, select, textarea, [tabindex]):focus-visible': {
     outline: '3px solid var(--accent)',
     outlineOffset: '2px',
@@ -111,9 +117,10 @@ export const heroHeaderStyle = css({
   backgroundColor: 'var(--panel)',
   border: '1px solid var(--line)',
   borderTop: '3px solid var(--accent)',
-  borderRadius: '10px',
-  padding: '1.25rem 1.5rem',
+  borderRadius: '12px',
+  padding: '1.35rem 1.5rem',
   marginBottom: '1.5rem',
+  boxShadow: 'var(--shadow-sm)',
 })
 
 export const heroTitleStyle = css({
@@ -140,42 +147,100 @@ export const primaryLinkButtonStyle = css({
   display: 'inline-flex',
   alignItems: 'center',
   justifyContent: 'center',
-  minBlockSize: '36px',
+  minBlockSize: '38px',
   backgroundColor: 'var(--accent)',
   color: 'var(--accent-ink)',
   border: '1px solid transparent',
   textDecoration: 'none',
-  padding: '0.5rem 1rem',
-  borderRadius: '7px',
+  padding: '0.5rem 1.05rem',
+  borderRadius: '8px',
+  fontFamily: 'inherit',
   fontWeight: 600,
   fontSize: '0.9rem',
+  whiteSpace: 'nowrap',
   cursor: 'pointer',
-  '&:hover:not(:disabled)': { backgroundColor: 'var(--accent-hover)' },
+  boxShadow: 'var(--shadow-xs)',
+  transition: 'background-color 120ms ease, box-shadow 120ms ease, transform 80ms ease',
+  '&:hover:not(:disabled)': {
+    backgroundColor: 'var(--accent-hover)',
+    boxShadow: 'var(--shadow-sm)',
+  },
+  '&:active:not(:disabled)': { transform: 'translateY(1px)' },
 })
 
 export const secondaryLinkButtonStyle = css({
   display: 'inline-flex',
   alignItems: 'center',
   justifyContent: 'center',
-  minBlockSize: '36px',
-  backgroundColor: 'var(--panel-subtle)',
+  minBlockSize: '38px',
+  backgroundColor: 'var(--panel)',
   color: 'var(--ink)',
   border: '1px solid var(--line-strong)',
   textDecoration: 'none',
   padding: '0.5rem 1rem',
-  borderRadius: '7px',
+  borderRadius: '8px',
+  fontFamily: 'inherit',
   fontWeight: 600,
   fontSize: '0.9rem',
+  whiteSpace: 'nowrap',
   cursor: 'pointer',
-  '&:hover:not(:disabled)': { backgroundColor: 'var(--row-hover)' },
+  boxShadow: 'var(--shadow-xs)',
+  transition: 'background-color 120ms ease, border-color 120ms ease, transform 80ms ease',
+  '&:hover:not(:disabled)': {
+    backgroundColor: 'var(--row-hover)',
+    borderColor: 'var(--accent)',
+  },
+  '&:active:not(:disabled)': { transform: 'translateY(1px)' },
 })
 
 export const panelCardStyle = css({
   backgroundColor: 'var(--panel)',
   border: '1px solid var(--line)',
-  borderRadius: '10px',
-  padding: '1.25rem 1.5rem',
+  borderRadius: '12px',
+  padding: '1.35rem 1.5rem',
   marginBottom: '1.5rem',
+  boxShadow: 'var(--shadow-xs)',
+})
+
+export const navCardGridStyle = css({
+  listStyle: 'none',
+  margin: 0,
+  padding: 0,
+  display: 'grid',
+  gap: '0.85rem',
+  gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
+})
+
+export const navCardStyle = css({
+  padding: '1rem 1.1rem',
+  borderRadius: '10px',
+  border: '1px solid var(--line)',
+  backgroundColor: 'var(--panel-subtle)',
+  display: 'flex',
+  flexDirection: 'column',
+  gap: '0.3rem',
+  transition: 'border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease, transform 120ms ease',
+  '&:hover': {
+    borderColor: 'var(--accent)',
+    backgroundColor: 'var(--panel)',
+    boxShadow: 'var(--shadow-sm)',
+    transform: 'translateY(-1px)',
+  },
+})
+
+export const navCardLinkStyle = css({
+  color: 'var(--accent)',
+  fontWeight: 600,
+  fontSize: '0.96rem',
+  textDecoration: 'none',
+  '&:hover': { textDecoration: 'underline' },
+})
+
+export const navCardDescriptionStyle = css({
+  margin: 0,
+  color: 'var(--muted)',
+  fontSize: '0.86rem',
+  lineHeight: 1.45,
 })
 
 export const kpiGridStyle = css({
@@ -476,15 +541,28 @@ export const fieldLabelStyle = css({
 
 export const inputFieldStyle = css({
   width: '100%',
-  minBlockSize: '42px',
-  padding: '0.5rem 0.75rem',
-  borderRadius: '7px',
+  minBlockSize: '44px',
+  padding: '0.55rem 0.8rem',
+  borderRadius: '8px',
   border: '1px solid var(--line-strong)',
-  backgroundColor: 'var(--panel-subtle)',
+  backgroundColor: 'var(--panel)',
   color: 'var(--ink)',
   fontFamily: 'inherit',
   fontSize: 'max(1rem, 1em)',
   lineHeight: 1.4,
+  transition: 'border-color 120ms ease, box-shadow 120ms ease, background-color 120ms ease',
+  '&:hover:not(:focus):not(:disabled):not(:user-invalid)': {
+    borderColor: 'var(--accent)',
+  },
+  '&:focus-visible': {
+    borderColor: 'var(--accent)',
+    boxShadow: '0 0 0 3px var(--accent-soft)',
+    outline: '2px solid transparent',
+  },
+  '&:user-invalid': {
+    borderColor: 'var(--danger-line)',
+    backgroundColor: 'var(--danger-bg)',
+  },
 })
 
 export const hintTextStyle = css({
