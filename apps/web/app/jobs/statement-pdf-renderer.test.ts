@@ -253,4 +253,153 @@ describe('ADR-0044 RML2PDF Onboard Survey Statement Renderer', () => {
     let supRml = renderOnboardStatementRml(detail, [], { statementId: stmt.id })
     assert.ok(supRml.includes('SUPERSEDED ONBOARD STATEMENT (STMT-44444444-01)'))
   })
+
+  it('renders credited, postponed, and deferred continuous survey items while excluding not_examined in Section 1B RML and compiles valid PDF', async () => {
+    let detail = makeDetail('draft')
+    detail.content.continuousSurveyItems = [
+      {
+        id: 'c1111111-1111-4111-8111-111111111111',
+        shipBreakdownSurveyItemId: 'd1111111-1111-4111-8111-111111111111',
+        shipBreakdownNodeId: 'd2222222-2222-4222-8222-222222222222',
+        surveyCatalogId: 10,
+        ceEligible: true,
+        lastCreditedDate: '2021-12-09',
+        nextDueDate: '2026-12-09',
+        effectiveDueDate: '2026-12-09',
+        postponementCount: 0,
+        evidenceDocumentId: null,
+        evidenceDocumentTitle: null,
+        postedReportId: null,
+        updatedByName: 'Lead Surveyor',
+        rowVersion: 1,
+        nodeCode: 'ME-CYL-01',
+        nodeName: 'Main Engine Cylinder No. 1',
+        surveyCatalogCode: 'CMS-ME',
+        surveyCatalogName: 'Main Engine Continuous Survey',
+        scheme: 'CMS',
+        intervalMonths: 60,
+        action: 'credit',
+        creditMethod: 'surveyor_open_up',
+        examinationDate: '2026-12-09',
+        ceOverhaulDate: '2026-11-20',
+        postponeTo: null,
+        postponementReason: null,
+        linkedFindingLineId: null,
+        linkedFindingSubject: null,
+        remarks: 'Opened up & gauged within limits',
+      },
+      {
+        id: 'c2222222-2222-4222-8222-222222222222',
+        shipBreakdownSurveyItemId: 'd1111111-1111-4111-8111-111111111111',
+        shipBreakdownNodeId: 'd2222222-2222-4222-8222-222222222222',
+        surveyCatalogId: 10,
+        ceEligible: true,
+        lastCreditedDate: '2021-12-09',
+        nextDueDate: '2026-12-09',
+        effectiveDueDate: '2026-12-09',
+        postponementCount: 0,
+        evidenceDocumentId: null,
+        evidenceDocumentTitle: null,
+        postedReportId: null,
+        updatedByName: 'Lead Surveyor',
+        rowVersion: 1,
+        nodeCode: 'AUX-GEN-02',
+        nodeName: 'Auxiliary Generator No. 2',
+        surveyCatalogCode: 'CMS-AUX',
+        surveyCatalogName: 'Auxiliary Engine Continuous Survey',
+        scheme: 'CMS',
+        intervalMonths: 60,
+        action: 'postpone',
+        creditMethod: null,
+        examinationDate: null,
+        ceOverhaulDate: null,
+        postponeTo: '2027-03-09',
+        postponementReason: 'Awaiting spares',
+        linkedFindingLineId: null,
+        linkedFindingSubject: null,
+        remarks: 'External check ok',
+      },
+      {
+        id: 'c3333333-3333-4333-8333-333333333333',
+        shipBreakdownSurveyItemId: 'd1111111-1111-4111-8111-111111111111',
+        shipBreakdownNodeId: 'd2222222-2222-4222-8222-222222222222',
+        surveyCatalogId: 10,
+        ceEligible: true,
+        lastCreditedDate: '2021-12-09',
+        nextDueDate: '2026-12-09',
+        effectiveDueDate: '2026-12-09',
+        postponementCount: 0,
+        evidenceDocumentId: null,
+        evidenceDocumentTitle: null,
+        postedReportId: null,
+        updatedByName: 'Lead Surveyor',
+        rowVersion: 1,
+        nodeCode: 'WBT-3P',
+        nodeName: 'Water Ballast Tank 3P',
+        surveyCatalogCode: 'CHS-WBT',
+        surveyCatalogName: 'Ballast Tank Continuous Hull Survey',
+        scheme: 'CHS',
+        intervalMonths: 60,
+        action: 'defer_with_coc',
+        creditMethod: null,
+        examinationDate: null,
+        ceOverhaulDate: null,
+        postponeTo: null,
+        postponementReason: null,
+        linkedFindingLineId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+        linkedFindingSubject: 'Port Hatch Coaming Wastage',
+        remarks: 'CoC issued for bearing wear',
+      },
+      {
+        id: 'c4444444-4444-4444-8444-444444444444',
+        shipBreakdownSurveyItemId: 'd1111111-1111-4111-8111-111111111111',
+        shipBreakdownNodeId: 'd2222222-2222-4222-8222-222222222222',
+        surveyCatalogId: 10,
+        ceEligible: true,
+        lastCreditedDate: '2021-12-09',
+        nextDueDate: '2026-12-09',
+        effectiveDueDate: '2026-12-09',
+        postponementCount: 0,
+        evidenceDocumentId: null,
+        evidenceDocumentTitle: null,
+        postedReportId: null,
+        updatedByName: 'Lead Surveyor',
+        rowVersion: 1,
+        nodeCode: 'FW-PUMP-01',
+        nodeName: 'Fresh Water Pump No. 1',
+        surveyCatalogCode: 'CMS-PUMP',
+        surveyCatalogName: 'Pump Continuous Survey',
+        scheme: 'CMS',
+        intervalMonths: 60,
+        action: 'not_examined',
+        creditMethod: null,
+        examinationDate: null,
+        ceOverhaulDate: null,
+        postponeTo: null,
+        postponementReason: null,
+        linkedFindingLineId: null,
+        linkedFindingSubject: null,
+        remarks: 'Not examined during this attendance',
+      },
+    ]
+
+    let rml = renderOnboardStatementRml(detail, [])
+    assert.ok(rml.includes('1B. Continuous Survey Items (CMS / CHS / Periodic)'))
+    assert.ok(rml.includes('ME-CYL-01'))
+    assert.ok(rml.includes('Surveyor Open-Up'))
+    assert.ok(rml.includes('CE: 2026-11-20'))
+    assert.ok(rml.includes('Opened up &amp; gauged within limits'))
+    assert.ok(rml.includes('AUX-GEN-02'))
+    assert.ok(rml.includes('Postpone to 2027-03-09'))
+    assert.ok(rml.includes('Awaiting spares'))
+    assert.ok(rml.includes('WBT-3P'))
+    assert.ok(rml.includes('Defer (CoC)'))
+    assert.ok(rml.includes('CoC: Port Hatch Coaming Wastage'))
+    assert.ok(!rml.includes('FW-PUMP-01'))
+
+    let pdf = await renderOnboardStatementPdf(detail, [])
+    assert.ok(Buffer.isBuffer(pdf))
+    assert.equal(pdf.subarray(0, 5).toString('ascii'), '%PDF-')
+    assert.ok(pdf.length > 1500)
+  })
 })

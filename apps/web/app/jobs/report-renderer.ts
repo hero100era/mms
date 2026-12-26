@@ -245,6 +245,38 @@ export interface OnboardAttendanceSummary {
  * When an official statement has been issued (Stage 1 Onboard Approval), renders strictly
  * from its immutable contentSnapshot with Statement No., Class Status, and SHA-256 seal hash.
  */
+function formatContinuousAction(action: string): string {
+  switch (action) {
+    case 'credit':
+      return 'Credit'
+    case 'postpone':
+      return 'Postpone'
+    case 'defer_with_coc':
+      return 'Defer (CoC)'
+    case 'not_examined':
+      return 'Not Examined'
+    default:
+      return action
+  }
+}
+
+function formatContinuousCreditMethod(method: string | null | undefined): string {
+  switch (method) {
+    case 'surveyor_open_up':
+      return 'Surveyor Open-Up'
+    case 'surveyor_external_running':
+      return 'External / Running Test'
+    case 'ce_confirmatory':
+      return 'CE Confirmatory'
+    case 'pms_audit':
+      return 'PMS Audit (UR Z20)'
+    case 'checklist_auto':
+      return 'Checklist Auto'
+    default:
+      return '—'
+  }
+}
+
 export function renderOnboardStatementHtml(
   detail: JobReportDetailPayload,
   attendanceRecords: OnboardAttendanceSummary[] = [],
@@ -284,6 +316,9 @@ export function renderOnboardStatementHtml(
     : activeCerts.filter((c) => Boolean(c.issuedOnboardAt))
 
   let retroReqs = content.retroactiveRequirements ?? []
+  let continuousItems = (content.continuousSurveyItems ?? []).filter(
+    (item) => item.action !== 'not_examined',
+  )
 
   let portSummary =
     targetStatement?.issuedPlace ||
@@ -347,6 +382,37 @@ export function renderOnboardStatementHtml(
 </tr>`,
           )
           .join('\n')
+
+  let continuousSection =
+    continuousItems.length === 0
+      ? ''
+      : `  <h3>1B. Continuous Survey Items (CMS / CHS / Periodic)</h3>
+  <table>
+    <thead><tr><th>Equipment / Node</th><th>Scheme</th><th>Decision</th><th>Method / Dates</th><th>Remarks</th></tr></thead>
+    <tbody>${continuousItems
+      .map((item) => {
+        let detailCell = '—'
+        if (item.action === 'credit') {
+          let cePart = item.ceOverhaulDate ? ` · CE Overhaul: ${escapeHtml(fmtDate(item.ceOverhaulDate))}` : ''
+          detailCell = `${escapeHtml(formatContinuousCreditMethod(item.creditMethod))}<div class="muted">Exam: ${escapeHtml(fmtDate(item.examinationDate))}${cePart}</div>`
+        } else if (item.action === 'postpone') {
+          let reasonPart = item.postponementReason ? `<div class="muted">${escapeHtml(item.postponementReason)}</div>` : ''
+          detailCell = `Postpone to ${escapeHtml(fmtDate(item.postponeTo))}${reasonPart}`
+        } else if (item.action === 'defer_with_coc') {
+          detailCell = item.linkedFindingSubject
+            ? `CoC: ${escapeHtml(item.linkedFindingSubject)}`
+            : 'Deferred with CoC'
+        }
+        return `<tr>
+  <td><span class="mono"><strong>${escapeHtml(item.nodeCode)}</strong></span> — <strong>${escapeHtml(item.nodeName)}</strong><div class="muted"><span class="mono">${escapeHtml(item.surveyCatalogCode)}</span> · ${escapeHtml(item.surveyCatalogName)}</div></td>
+  <td>${escapeHtml(item.scheme)}</td>
+  <td>${escapeHtml(formatContinuousAction(item.action))}</td>
+  <td>${detailCell}</td>
+  <td>${escapeHtml(item.remarks ?? '—')}</td>
+</tr>`
+      })
+      .join('\n')}</tbody>
+  </table>`
 
   let retroSection =
     retroReqs.length === 0
@@ -456,6 +522,7 @@ export function renderOnboardStatementHtml(
     <thead><tr><th>Description</th><th>Execution Status</th><th>Next Due</th><th>Window</th><th>Periodical Credit</th></tr></thead>
     <tbody>${surveyRows}</tbody>
   </table>
+  ${continuousSection}
 
   <h2>2. Findings, Conditions of Class &amp; Deficiencies Issued Onboard</h2>
   <h3>2A. Conditions of Class &amp; Statutory Deficiencies</h3>

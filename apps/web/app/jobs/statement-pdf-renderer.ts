@@ -34,6 +34,38 @@ export interface StatementPdfOptions {
  * Uses standard PDF fonts (Helvetica / Courier) so PDF generation is self-contained and reproducible.
  * Strictly omits private/internal findings and renders issued statements from their immutable snapshot.
  */
+function formatContinuousAction(action: string): string {
+  switch (action) {
+    case 'credit':
+      return 'Credit'
+    case 'postpone':
+      return 'Postpone'
+    case 'defer_with_coc':
+      return 'Defer (CoC)'
+    case 'not_examined':
+      return 'Not Examined'
+    default:
+      return action
+  }
+}
+
+function formatContinuousCreditMethod(method: string | null | undefined): string {
+  switch (method) {
+    case 'surveyor_open_up':
+      return 'Surveyor Open-Up'
+    case 'surveyor_external_running':
+      return 'External / Running Test'
+    case 'ce_confirmatory':
+      return 'CE Confirmatory'
+    case 'pms_audit':
+      return 'PMS Audit (UR Z20)'
+    case 'checklist_auto':
+      return 'Checklist Auto'
+    default:
+      return '—'
+  }
+}
+
 export function renderOnboardStatementRml(
   detail: JobReportDetailPayload,
   attendanceRecords: OnboardAttendanceSummary[] = [],
@@ -79,6 +111,9 @@ export function renderOnboardStatementRml(
       : activeCerts.filter((c) => Boolean(c.issuedOnboardAt))
 
   let retroReqs = content.retroactiveRequirements ?? []
+  let continuousItems = (content.continuousSurveyItems ?? []).filter(
+    (item) => item.action !== 'not_examined',
+  )
 
   let portSummary =
     targetStatement?.issuedPlace ||
@@ -191,6 +226,47 @@ export function renderOnboardStatementRml(
       </tr>`
           })
           .join('\n')
+
+  let continuousBlock =
+    continuousItems.length === 0
+      ? ''
+      : `
+    <spacer length="6"/>
+    <para style="subHeading">1B. Continuous Survey Items (CMS / CHS / Periodic)</para>
+    <blockTable colWidths="155,44,64,145,115" style="dataTable" repeatRows="1">
+      <tr>
+        <td><para style="th">Equipment / Node</para></td>
+        <td><para style="th">Scheme</para></td>
+        <td><para style="th">Decision</para></td>
+        <td><para style="th">Method / Dates</para></td>
+        <td><para style="th">Remarks</para></td>
+      </tr>
+      ${continuousItems
+        .map((item) => {
+          let detailCell = '—'
+          if (item.action === 'credit') {
+            let cePart = item.ceOverhaulDate ? ` · CE: ${escapeXml(fmtDate(item.ceOverhaulDate))}` : ''
+            detailCell = `${escapeXml(formatContinuousCreditMethod(item.creditMethod))}<br/><font color="#52606d">Exam: ${escapeXml(fmtDate(item.examinationDate))}${cePart}</font>`
+          } else if (item.action === 'postpone') {
+            let reasonPart = item.postponementReason
+              ? `<br/><font color="#52606d">${escapeXml(item.postponementReason)}</font>`
+              : ''
+            detailCell = `Postpone to ${escapeXml(fmtDate(item.postponeTo))}${reasonPart}`
+          } else if (item.action === 'defer_with_coc') {
+            detailCell = item.linkedFindingSubject
+              ? `CoC: ${escapeXml(item.linkedFindingSubject)}`
+              : 'Deferred with CoC'
+          }
+          return `<tr>
+        <td><para style="cell"><font name="Courier-Bold" size="7.5">${escapeXml(item.nodeCode)}</font> — <b>${escapeXml(item.nodeName)}</b><br/><font color="#52606d">${escapeXml(item.surveyCatalogCode)} · ${escapeXml(item.surveyCatalogName)}</font></para></td>
+        <td><para style="cellBold">${escapeXml(item.scheme)}</para></td>
+        <td><para style="cellBold">${escapeXml(formatContinuousAction(item.action))}</para></td>
+        <td><para style="cell">${detailCell}</para></td>
+        <td><para style="cell">${escapeXml(item.remarks ?? '—')}</para></td>
+      </tr>`
+        })
+        .join('\n')}
+    </blockTable>`
 
   let retroBlock =
     retroReqs.length === 0
@@ -404,6 +480,7 @@ export function renderOnboardStatementRml(
       </tr>
       ${surveyRows}
     </blockTable>
+    ${continuousBlock}
 
     <spacer length="8"/>
     <para style="sectionHeading">2. Findings, Conditions of Class &amp; Recommendations</para>

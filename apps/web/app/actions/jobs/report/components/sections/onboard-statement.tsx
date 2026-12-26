@@ -102,6 +102,51 @@ export interface OnboardStatementPanelProps {
   approvalSectionHref?: string
 }
 
+function formatContinuousActionLabel(action: string): string {
+  switch (action) {
+    case 'credit':
+      return 'Credit'
+    case 'postpone':
+      return 'Postpone'
+    case 'defer_with_coc':
+      return 'Defer (CoC)'
+    case 'not_examined':
+      return 'Not Examined'
+    default:
+      return action
+  }
+}
+
+function continuousActionTone(action: string): keyof typeof badgeToneStyles {
+  switch (action) {
+    case 'credit':
+      return 'success'
+    case 'postpone':
+      return 'warn'
+    case 'defer_with_coc':
+      return 'danger'
+    default:
+      return 'neutral'
+  }
+}
+
+function formatCreditMethodLabel(method: string | null | undefined): string {
+  switch (method) {
+    case 'surveyor_open_up':
+      return 'Surveyor Open-Up'
+    case 'surveyor_external_running':
+      return 'External / Running Test'
+    case 'ce_confirmatory':
+      return 'CE Confirmatory'
+    case 'pms_audit':
+      return 'PMS Audit (UR Z20)'
+    case 'checklist_auto':
+      return 'Checklist Auto'
+    default:
+      return '—'
+  }
+}
+
 export function OnboardStatementPanel(handle: Handle<OnboardStatementPanelProps>) {
   return () => {
     let {
@@ -132,6 +177,9 @@ export function OnboardStatementPanel(handle: Handle<OnboardStatementPanelProps>
     let privateCount = effectiveContent.findings.length - publicFindings.length
     let activeCerts = effectiveContent.certificateLines.filter((c) => (c.lineStatus ?? 'active') === 'active')
     let retroReqs = effectiveContent.retroactiveRequirements ?? []
+    let continuousItems = (effectiveContent.continuousSurveyItems ?? []).filter(
+      (item) => item.action !== 'not_examined',
+    )
 
     let isDraft = report ? report.status === 'draft' : true
     let isOnboardApproved = report?.status === 'onboard_approved'
@@ -588,6 +636,75 @@ export function OnboardStatementPanel(handle: Handle<OnboardStatementPanelProps>
             </div>
           )}
         </section>
+
+        {continuousItems.length > 0 ? (
+          <section mix={[panelCardStyle]}>
+            <div mix={[sectionHeaderRowStyle]}>
+              <h3 mix={[sectionTitleStyle]}>1B. Continuous Survey Items (CMS / CHS / Periodic)</h3>
+              <span mix={[countPillStyle]}>{continuousItems.length}</span>
+            </div>
+            <div mix={[tableRegionStyle]}>
+              <table mix={[dataTableStyle]}>
+                <thead mix={[tableHeadStyle]}>
+                  <tr>
+                    <th mix={[tableThStyle]}>Equipment / Node</th>
+                    <th mix={[tableThStyle]}>Scheme</th>
+                    <th mix={[tableThStyle]}>Decision</th>
+                    <th mix={[tableThStyle]}>Method / Dates</th>
+                    <th mix={[tableThStyle]}>Remarks</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {continuousItems.map((item) => (
+                    <tr key={item.id} mix={[tableTrStyle]}>
+                      <td mix={[tableTdStyle]}>
+                        <strong>
+                          <span mix={[monoTextStyle]}>{item.nodeCode}</span> — {item.nodeName}
+                        </strong>
+                        <div mix={[metaTextStyle]}>
+                          <span mix={[monoTextStyle]}>{item.surveyCatalogCode}</span> · {item.surveyCatalogName}
+                        </div>
+                      </td>
+                      <td mix={[tableTdStyle]}>
+                        <span mix={[badgeToneStyles.info]}>{item.scheme}</span>
+                      </td>
+                      <td mix={[tableTdStyle]}>
+                        <span mix={[badgeToneStyles[continuousActionTone(item.action)]]}>
+                          {formatContinuousActionLabel(item.action)}
+                        </span>
+                      </td>
+                      <td mix={[tableTdStyle]}>
+                        {item.action === 'credit' ? (
+                          <>
+                            <div>{formatCreditMethodLabel(item.creditMethod)}</div>
+                            <div mix={[metaTextStyle]}>
+                              Exam: {item.examinationDate ?? '—'}
+                              {item.ceOverhaulDate ? ` · CE Overhaul: ${item.ceOverhaulDate}` : ''}
+                            </div>
+                          </>
+                        ) : item.action === 'postpone' ? (
+                          <>
+                            <div>Postpone to {item.postponeTo ?? '—'}</div>
+                            {item.postponementReason ? (
+                              <div mix={[metaTextStyle]}>{item.postponementReason}</div>
+                            ) : null}
+                          </>
+                        ) : item.action === 'defer_with_coc' ? (
+                          <div>
+                            {item.linkedFindingSubject ? `CoC: ${item.linkedFindingSubject}` : 'Deferred with CoC'}
+                          </div>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+                      <td mix={[tableTdStyle]}>{item.remarks ?? '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        ) : null}
 
         <section mix={[panelCardStyle]}>
           <div mix={[sectionHeaderRowStyle]}>
