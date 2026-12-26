@@ -261,7 +261,7 @@ export function ApplicabilityAndAdmissionPanels(handle: Handle<ApplicabilityAndA
                   Overdue CoC(s)
                   <select name="has_overdue_cocs" defaultValue="false" mix={fieldInputStyle}>
                     <option value="false">None</option>
-                    <option value="true">Yes (Age 15 Gate Applies)</option>
+                    <option value="true">Yes</option>
                   </select>
                 </label>
                 <label mix={fieldLabelStyle}>
