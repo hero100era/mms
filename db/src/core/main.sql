@@ -932,6 +932,7 @@ create table core.checklist_section_condition (
       'max_passengers_lte',
       'certified_persons_gt',
       'has_ballast_water_tanks',
+      'is_self_propelled',
       'propulsion_power_kw_gt'
     )
   ),
@@ -1043,6 +1044,7 @@ create table core.checklist_item_condition (
       'max_passengers_lte',
       'certified_persons_gt',
       'has_ballast_water_tanks',
+      'is_self_propelled',
       'propulsion_power_kw_gt'
     )
   ),
@@ -2078,6 +2080,7 @@ create table core.retroactive_requirement_condition (
       'max_passengers_lte',
       'certified_persons_gt',
       'has_ballast_water_tanks',
+      'is_self_propelled',
       'propulsion_power_kw_gt'
     )
   ),
@@ -2190,6 +2193,7 @@ create table core.certificate_type_applicability_condition (
       'max_passengers_lte',
       'certified_persons_gt',
       'has_ballast_water_tanks',
+      'is_self_propelled',
       'propulsion_power_kw_gt'
     )
   ),
@@ -2322,6 +2326,7 @@ create table core.class_admission_standing_rule_condition (
       'max_passengers_lte',
       'certified_persons_gt',
       'has_ballast_water_tanks',
+      'is_self_propelled',
       'propulsion_power_kw_gt'
     )
   ),

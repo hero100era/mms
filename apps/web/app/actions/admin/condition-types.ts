@@ -8,7 +8,7 @@ export interface ShipConditionTypeOption {
 export const SHIP_CONDITION_OPERATORS = ['eq', 'neq', 'in', 'not_in'] as const
 
 /**
- * Canonical 31-type ship applicability condition catalog shared across:
+ * Canonical 32-type ship applicability condition catalog shared across:
  * - Certificate Applicability Rules (/admin/applicability-rules)
  * - Checklist Section & Item Conditions (/admin/checklist-templates)
  * - Retroactive Requirement Conditions (/admin/retroactive-requirements)
@@ -56,6 +56,7 @@ export const SHIP_CONDITION_TYPE_OPTIONS: ReadonlyArray<ShipConditionTypeOption>
   { value: 'max_passengers_lte', label: 'Max passengers <=', example: '12', group: 'Statutory & Operations' },
   { value: 'certified_persons_gt', label: 'Certified persons >', example: '15', group: 'Statutory & Operations' },
   { value: 'has_ballast_water_tanks', label: 'Has ballast water tanks (boolean)', example: 'true / false', group: 'Statutory & Operations' },
+  { value: 'is_self_propelled', label: 'Self-propelled vessel (boolean)', example: 'true / false', group: 'Statutory & Operations' },
   { value: 'propulsion_power_kw_gt', label: 'Propulsion power > (kW)', example: '130', group: 'Statutory & Operations' },
 ]
 

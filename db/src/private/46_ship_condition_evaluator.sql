@@ -7,7 +7,7 @@
 --   4. Checklist Items           (ADR-0040, core.checklist_item_condition)
 --   5. Class Admission Standing  (core.class_admission_standing_rule_condition)
 --
--- Canonical 31-type condition catalog + Kleene 3-valued predicate evaluator
+-- Canonical 32-type condition catalog + Kleene 3-valued predicate evaluator
 -- (state in 'TRUE', 'FALSE', 'UNKNOWN'; missing_field populated on 'UNKNOWN').
 -- ============================================================================
 
@@ -45,7 +45,7 @@ begin
     -- Statutory / operational particulars
     'is_international_voyage', 'is_commercial', 'is_inland_waterway',
     'max_passengers_gt', 'max_passengers_lte', 'certified_persons_gt',
-    'has_ballast_water_tanks', 'propulsion_power_kw_gt'
+    'has_ballast_water_tanks', 'is_self_propelled', 'propulsion_power_kw_gt'
   ) then
     raise exception 'invalid_condition_type: %', v_type using errcode = '22023';
   end if;
@@ -84,7 +84,7 @@ begin
       raise exception 'invalid_condition_date_value: % requires a YYYY-MM-DD date', v_type using errcode = '22023';
     end;
   elsif v_type in (
-    'is_international_voyage', 'is_commercial', 'is_inland_waterway', 'has_ballast_water_tanks'
+    'is_international_voyage', 'is_commercial', 'is_inland_waterway', 'has_ballast_water_tanks', 'is_self_propelled'
   ) then
     if lower(v_val) not in ('true', 'false') then
       raise exception 'invalid_condition_boolean_value: % requires true or false', v_type using errcode = '22023';
@@ -399,6 +399,16 @@ begin
       end if;
       v_bool := v_raw::boolean;
       v_match := (p_ship.has_ballast_water_tanks = v_bool);
+      if v_op in ('neq', 'not_in') then v_match := not v_match; end if;
+      return query select case when v_match then 'TRUE' else 'FALSE' end, null::text;
+
+    when 'is_self_propelled' then
+      if p_ship.is_self_propelled is null then
+        return query select 'UNKNOWN'::text, 'is_self_propelled'::text;
+        return;
+      end if;
+      v_bool := v_raw::boolean;
+      v_match := (p_ship.is_self_propelled = v_bool);
       if v_op in ('neq', 'not_in') then v_match := not v_match; end if;
       return query select case when v_match then 'TRUE' else 'FALSE' end, null::text;
 

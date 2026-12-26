@@ -217,6 +217,7 @@ export interface ShipRow {
   max_passengers?: number | null
   certified_persons_count?: number | null
   has_ballast_water_tanks?: boolean | null
+  is_self_propelled?: boolean | null
   propulsion_power_kw?: number | null
   row_version?: number
 }

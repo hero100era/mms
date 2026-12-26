@@ -527,6 +527,16 @@ export function ShipRegisterPage(handle: Handle<ShipRegisterProps>) {
                       <option value="false">No</option>
                     </select>
                   </div>
+                  <div>
+                    <label htmlFor="ship-self-propelled" mix={fieldLabelStyle}>
+                      Self-Propelled Vessel
+                    </label>
+                    <select id="ship-self-propelled" name="is_self_propelled" defaultValue={values?.is_self_propelled ?? ''} mix={inputFieldStyle}>
+                      <option value="">Default (Yes)</option>
+                      <option value="true">Yes (Self-Propelled)</option>
+                      <option value="false">No (Non-Self-Propelled)</option>
+                    </select>
+                  </div>
                 </div>
               </fieldset>
 

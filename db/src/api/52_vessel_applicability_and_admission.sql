@@ -63,6 +63,7 @@ begin
     'max_passengers', v_ship.max_passengers,
     'certified_persons_count', v_ship.certified_persons_count,
     'has_ballast_water_tanks', v_ship.has_ballast_water_tanks,
+    'is_self_propelled', v_ship.is_self_propelled,
     'propulsion_power_kw', v_ship.propulsion_power_kw,
     'effective_date', p_effective_date
   );
@@ -1660,7 +1661,7 @@ grant execute on function api.class_admission_remove_requirement(uuid, text) to
 
 -- ============================================================================
 -- Layer 3: Admin Class Admission Standing Overlay Rules View & CRUD RPCs
--- Uses the unified 31-type ship applicability condition engine (condition_group DNF).
+-- Uses the unified 32-type ship applicability condition engine (condition_group DNF).
 -- ============================================================================
 create view api.class_admission_standing_rules
 with (security_invoker = true)

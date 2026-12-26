@@ -134,6 +134,7 @@ export interface ApiRpcs {
       p_port_of_registry?: string | null
       p_call_sign?: string | null
       p_mmsi_number?: string | null
+      p_is_self_propelled?: boolean | null
     }
     result: number
   }

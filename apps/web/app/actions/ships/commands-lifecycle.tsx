@@ -136,6 +136,7 @@ export const commandsPartB: Pick<ActionMap, 'setRetroactiveRequirementStatus' | 
           p_is_commercial: optBool('is_commercial'),
           p_is_inland_waterway: optBool('is_inland_waterway'),
           p_has_ballast_water_tanks: optBool('has_ballast_water_tanks'),
+          p_is_self_propelled: optBool('is_self_propelled'),
           p_port_of_registry: optStr('port_of_registry'),
           p_call_sign: optStr('call_sign'),
           p_mmsi_number: optStr('mmsi_number'),

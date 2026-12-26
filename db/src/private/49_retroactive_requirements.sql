@@ -101,6 +101,7 @@ begin
     'max_passengers', v_ship.max_passengers,
     'certified_persons_count', v_ship.certified_persons_count,
     'has_ballast_water_tanks', v_ship.has_ballast_water_tanks,
+    'is_self_propelled', v_ship.is_self_propelled,
     'propulsion_power_kw', v_ship.propulsion_power_kw,
     'notations', to_jsonb(v_notations),
     'active_certificate_codes', to_jsonb(v_certs),

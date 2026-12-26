@@ -246,6 +246,7 @@ export default createController(routes.ships, {
           is_commercial: rawText('is_commercial'),
           is_inland_waterway: rawText('is_inland_waterway'),
           has_ballast_water_tanks: rawText('has_ballast_water_tanks'),
+          is_self_propelled: rawText('is_self_propelled'),
           port_of_registry: rawText('port_of_registry'),
           date_of_registry: rawText('date_of_registry'),
           registry_number: rawText('registry_number'),
@@ -322,6 +323,7 @@ export default createController(routes.ships, {
         let isCommercial = optTriBool('is_commercial')
         let isInlandWaterway = optTriBool('is_inland_waterway')
         let hasBallastWaterTanks = optTriBool('has_ballast_water_tanks')
+        let isSelfPropelled = optTriBool('is_self_propelled')
 
         let shipId = await createShip(client, {
           imoNumber,
@@ -375,7 +377,8 @@ export default createController(routes.ships, {
           isInternationalVoyage !== null ||
           isCommercial !== null ||
           isInlandWaterway !== null ||
-          hasBallastWaterTanks !== null
+          hasBallastWaterTanks !== null ||
+          isSelfPropelled !== null
         ) {
           await client.rpc('ship_update_particulars', {
             p_ship_id: shipId,
@@ -389,6 +392,7 @@ export default createController(routes.ships, {
             p_is_commercial: isCommercial,
             p_is_inland_waterway: isInlandWaterway,
             p_has_ballast_water_tanks: hasBallastWaterTanks,
+            p_is_self_propelled: isSelfPropelled,
           })
         }
 

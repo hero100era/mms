@@ -72,7 +72,8 @@ select
   s.certified_persons_count,
   s.has_ballast_water_tanks,
   s.propulsion_power_kw,
-  s.row_version
+  s.row_version,
+  s.is_self_propelled
 from fleet.ship s
 left join core.flag f on f.code = s.flag_code
 left join core.vessel_type_iacs vt on vt.code = s.type_iacs
@@ -1293,7 +1294,8 @@ create function api.ship_update_particulars(
   p_propulsion_power_kw integer default null,
   p_port_of_registry text default null,
   p_call_sign text default null,
-  p_mmsi_number text default null
+  p_mmsi_number text default null,
+  p_is_self_propelled boolean default null
 )
 returns integer
 language plpgsql
@@ -1353,6 +1355,7 @@ begin
          max_passengers = coalesce(p_max_passengers, max_passengers),
          certified_persons_count = coalesce(p_certified_persons_count, certified_persons_count),
          has_ballast_water_tanks = coalesce(p_has_ballast_water_tanks, has_ballast_water_tanks),
+         is_self_propelled = coalesce(p_is_self_propelled, is_self_propelled),
          propulsion_power_kw = coalesce(p_propulsion_power_kw, propulsion_power_kw),
          port_of_registry = coalesce(left(nullif(btrim(p_port_of_registry), ''), 50), port_of_registry),
          call_sign = coalesce(left(nullif(btrim(p_call_sign), ''), 10), call_sign),
@@ -1382,9 +1385,9 @@ $$;
 
 revoke all on function api.ship_update_particulars(
   uuid, integer, text, text, date, numeric, integer, numeric, text, text,
-  boolean, boolean, boolean, integer, integer, boolean, integer, text, text, text
+  boolean, boolean, boolean, integer, integer, boolean, integer, text, text, text, boolean
 ) from public;
 grant execute on function api.ship_update_particulars(
   uuid, integer, text, text, date, numeric, integer, numeric, text, text,
-  boolean, boolean, boolean, integer, integer, boolean, integer, text, text, text
+  boolean, boolean, boolean, integer, integer, boolean, integer, text, text, text, boolean
 ) to int_surveyor, int_coordinator, int_manager;

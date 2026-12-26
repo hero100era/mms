@@ -27,5 +27,6 @@
   "20261225T045443Z_applicability-activate-cert-anchored": "b56fcc38eef2b0eb511c941f30cde2e6c54997c2d2b34531a8a6e3ade55cf628",
   "20261225T101551Z_toca-cof-workflow-hardening": "2cbb29edce906887bed97d30020151b95df595ffa8a3db778a448b7eb92b8d78",
   "20261225T123409Z_applicability-drop-four-eyes": "58d7e71ec2dcf6759eb7b311f5d39d3c70b46c0b50f110b14605ca787f1e00ed",
-  "20261225T135924Z_survey-request-triage-drop-four-eyes": "8e1f3b919b8d44ff15162c07fb492c523c7910438018d30c517ea2506607cea5"
+  "20261225T135924Z_survey-request-triage-drop-four-eyes": "8e1f3b919b8d44ff15162c07fb492c523c7910438018d30c517ea2506607cea5",
+  "20261226T020631Z_add-is-self-propelled-condition": "d85976961de3f97e16b598cfe954e075f97b38f41c3e5674d27c588533987366"
 }

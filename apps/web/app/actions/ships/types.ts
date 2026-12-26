@@ -205,6 +205,7 @@ export type ShipRegisterFormValues = {
   is_commercial?: string
   is_inland_waterway?: string
   has_ballast_water_tanks?: string
+  is_self_propelled?: string
   port_of_registry?: string
   date_of_registry?: string
   registry_number?: string

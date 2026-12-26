@@ -5,7 +5,7 @@
 begin;
 set search_path = extensions, public;
 
-select plan(73);
+select plan(74);
 
 -- Helper temp KV store for IDs across role switches
 create temp table _tf (k text primary key, v text) on commit drop;
@@ -2270,6 +2270,47 @@ select ok(
     )
   ),
   '73. WS3 Mid-Cycle Transfer: Annual advances to cycle_anniversary_index = 3 and completed Year-2 Intermediate is marked completed_for_cycle = true'
+);
+
+-- 74. Unified 32-type condition engine: is_self_propelled (true / false / neq / NULL)
+do $$
+declare
+  v_barge_id uuid;
+  v_eval_true record;
+  v_eval_false record;
+  v_eval_neq record;
+  v_eval_null record;
+begin
+  insert into fleet.ship (
+    imo_number, name, gross_tonnage, deadweight, length, build_year, build_date,
+    flag_code, type_iacs, type_mms, status, responsible_office_unit_id,
+    is_international_voyage, is_commercial, has_ballast_water_tanks, is_self_propelled, propulsion_power_kw
+  ) values (
+    '9870099', 'NON-SELF-PROPELLED BARGE', 2500, 4000, 80, 2018, date '2018-06-01',
+    'PA', 'ZZ', 'OC', 'in_service', pg_temp._get('office_sh_id'),
+    true, true, true, false, 0
+  ) returning id into v_barge_id;
+
+  select * into v_eval_true from private.evaluate_ship_condition(v_barge_id, 'is_self_propelled', 'eq', 'true');
+  select * into v_eval_false from private.evaluate_ship_condition(v_barge_id, 'is_self_propelled', 'eq', 'false');
+  select * into v_eval_neq from private.evaluate_ship_condition(v_barge_id, 'is_self_propelled', 'neq', 'true');
+
+  update fleet.ship set is_self_propelled = null where id = v_barge_id;
+  select * into v_eval_null from private.evaluate_ship_condition(v_barge_id, 'is_self_propelled', 'eq', 'false');
+
+  insert into _tf values
+    ('sp_eval_true', v_eval_true.state),
+    ('sp_eval_false', v_eval_false.state),
+    ('sp_eval_neq', v_eval_neq.state),
+    ('sp_eval_null', v_eval_null.state || ':' || coalesce(v_eval_null.missing_field, ''));
+end $$;
+
+select ok(
+  (select v from _tf where k = 'sp_eval_true') = 'FALSE'
+  and (select v from _tf where k = 'sp_eval_false') = 'TRUE'
+  and (select v from _tf where k = 'sp_eval_neq') = 'TRUE'
+  and (select v from _tf where k = 'sp_eval_null') = 'UNKNOWN:is_self_propelled',
+  '74. Unified 32-type condition engine evaluates is_self_propelled for eq/neq and returns UNKNOWN on NULL'
 );
 
 select * from finish();

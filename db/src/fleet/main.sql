@@ -57,6 +57,7 @@ create table fleet.ship (
   max_passengers integer default 0,
   certified_persons_count integer default 25,
   has_ballast_water_tanks boolean default true,
+  is_self_propelled boolean default true,
   propulsion_power_kw integer,
   status varchar(20) not null default 'in_service',
   responsible_office_unit_id uuid,

@@ -702,6 +702,29 @@ export function ShipParticularsSection(handle: Handle<ShipParticularsSectionProp
                             )}
                           </dd>
                         </div>
+                        <div mix={propertyCellStyle}>
+                          <dt mix={propertyLabelStyle}>Self-Propelled</dt>
+                          <dd mix={propertyValueStyle}>
+                            {canManageApplicability ? (
+                              <InlineSelectDialogEditor
+                                dialogId={`ship-self-propelled-${ship.id}`}
+                                action={particularsAction}
+                                csrf={csrf}
+                                fieldName="is_self_propelled"
+                                fieldLabel="Self-Propelled"
+                                currentValue={ship.is_self_propelled == null ? '' : String(ship.is_self_propelled)}
+                                currentDisplayName={formatTriBool(ship.is_self_propelled)}
+                                emptyOptionLabel="-- Unknown --"
+                                dialogTitle="Update Self-Propelled Status"
+                                defaultReason="Updated self-propelled propulsion status"
+                                options={triBoolOptions}
+                                hiddenFields={particularsHidden}
+                              />
+                            ) : (
+                              formatTriBoolStatic(ship.is_self_propelled)
+                            )}
+                          </dd>
+                        </div>
                       </dl>
                     </div>
                   </div>

@@ -146,7 +146,7 @@ export function AdmissionRulesAdminPage(handle: Handle<AdmissionRulesAdminPagePr
       >
         <p mix={mutedNoteStyle}>
           Layer 3 additive Society &amp; Flag Administration overlay rules evaluated on top of the immutable IACS
-          PR1A/PR1C/PR1D/PR12/PR28 baseline. Ship-level applicability uses the unified 31-type condition engine (AND
+          PR1A/PR1C/PR1D/PR12/PR28 baseline. Ship-level applicability uses the unified 32-type condition engine (AND
           within each condition group, OR across groups; missing ship particulars fail-open with a verification warning).
         </p>
 
