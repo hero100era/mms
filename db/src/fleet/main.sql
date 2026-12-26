@@ -1416,6 +1416,14 @@ create policy ship_certificate_data_staff_read on fleet.ship_certificate_data
                 int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 
+create policy ship_certificate_data_ext_read on fleet.ship_certificate_data
+  for select to ext_user
+  using (private.ext_can_read_ship(ship_id));
+
+grant select on fleet.ship_certificate_data to
+  ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
+
 -- ---------------------------------------------------------------------------
 -- ADR-0046: Versioned Vessel Regulatory Applicability Assessment
 -- ---------------------------------------------------------------------------

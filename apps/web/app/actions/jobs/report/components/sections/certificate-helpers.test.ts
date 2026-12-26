@@ -1,0 +1,162 @@
+import assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
+import type {
+  CertificateTypeRow,
+  FlagCertMatrixRow,
+  ShipApplicabilityDecisionRow,
+  ShipCertificateRow,
+  ShipSurveyAuditRow,
+  SurveyAuditCatalogRow,
+} from '@mms/pgrst-client'
+import { buildCertificateTypeOptionGroups } from './certificate-helpers.ts'
+
+const SAMPLE_CERT_TYPES: CertificateTypeRow[] = [
+  { code: 'CL', description: 'Classification', convention_code: null, flag_code: null },
+  { code: 'SC', description: 'Cargo Ships Safety Construction', convention_code: 'SOLAS', flag_code: null },
+  { code: 'SE', description: 'Cargo Ships Safety Equipment', convention_code: 'SOLAS', flag_code: null },
+  { code: 'LL', description: 'International Convention on Load Lines', convention_code: 'LOAD_LINES', flag_code: null },
+  { code: 'PSS', description: 'Passenger Ships Safety', convention_code: 'SOLAS', flag_code: null },
+  { code: 'IGC', description: 'Fitness for the Carriage of Liquefied Gases in Bulk', convention_code: 'SOLAS', flag_code: null },
+  { code: 'SMC', description: 'Safety Management - Vessel', convention_code: 'ISM', flag_code: null },
+  { code: 'ISO9001', description: 'Quality management systems', convention_code: null, flag_code: null },
+  { code: 'PA-NSC', description: 'Panama National Safety Certificate', convention_code: null, flag_code: 'PA' },
+  { code: 'LR-NSC', description: 'Liberia National Safety Certificate', convention_code: null, flag_code: 'LR' },
+]
+
+function makeMatrix(overrides: Partial<FlagCertMatrixRow> & { cert_code: string; flag_code: string }): FlagCertMatrixRow {
+  return {
+    id: `m-${overrides.cert_code}`,
+    instrument_id: 'inst-1',
+    instrument_reference_no: 'RO-PA-2026',
+    instrument_status: 'active',
+    cert_description: overrides.cert_code,
+    convention_code: 'SOLAS',
+    document_outcome_code: 'FULL_TERM',
+    document_outcome_name: 'Full Term',
+    full_term_auth: 'full',
+    short_term_auth: 'full',
+    conditional_auth: 'full',
+    endorse_auth: 'full',
+    extend_auth: 'full',
+    exemption_auth: 'none',
+    template_code: null,
+    max_validity_months: 60,
+    ship_type_iacs: null,
+    min_gt: null,
+    max_gt: null,
+    notes: null,
+    updated_at: '2026-01-01T00:00:00Z',
+    ...overrides,
+  }
+}
+
+function makeDecision(
+  target_code: string,
+  decision: ShipApplicabilityDecisionRow['decision'],
+): ShipApplicabilityDecisionRow {
+  return {
+    id: `dec-${target_code}`,
+    assessment_id: 'ass-1',
+    target_kind: 'certificate',
+    target_code,
+    decision,
+    delegation_route: null,
+    reason_code: null,
+    explanation: null,
+    clause_reference: null,
+    missing_inputs: [],
+    materialized_survey_cycle_id: null,
+    materialized_survey_audit_id: null,
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+  }
+}
+
+describe('buildCertificateTypeOptionGroups', () => {
+  it('filters out other-flag national certs, audit certs on survey jobs, and NOT_APPLICABLE certs while grouping by scope and delegation', () => {
+    let surveyCatalog = [
+      { id: 10, code: 'SC-A', name: 'SC Annual', item_kind: 'survey', certificate_type_code: 'SC' },
+      { id: 20, code: 'SMC-I', name: 'SMC Initial', item_kind: 'audit', certificate_type_code: 'SMC' },
+    ] as SurveyAuditCatalogRow[]
+
+    let shipCertificates = [
+      { id: 'c1', cert_code: 'CL', is_active: true },
+    ] as ShipCertificateRow[]
+
+    let shipSurveyAudits = [
+      { id: 'sa1', certificate_type_code: 'SC', survey_catalog_id: 10 },
+    ] as ShipSurveyAuditRow[]
+
+    let groups = buildCertificateTypeOptionGroups({
+      certificateTypes: SAMPLE_CERT_TYPES,
+      shipFlagCode: 'PA',
+      jobType: 'survey',
+      surveyLines: [
+        {
+          id: 'sl1',
+          surveyAuditId: 'sa1',
+          surveyCatalogId: 10,
+          description: 'SC Annual',
+          executionStatus: 'pending',
+          dueDate: null,
+          postponementDate: null,
+          windowFrom: null,
+          windowTo: null,
+          creditPeriodical: true,
+        },
+      ],
+      surveyCatalog,
+      shipSurveyAudits,
+      shipCertificates,
+      applicabilityDecisions: [
+        makeDecision('SC', 'REQUIRED'),
+        makeDecision('SE', 'REQUIRED'),
+        makeDecision('LL', 'CONDITIONAL'),
+        makeDecision('PA-NSC', 'REQUIRED'),
+        makeDecision('PSS', 'NOT_APPLICABLE'),
+        makeDecision('IGC', 'NOT_APPLICABLE'),
+      ],
+      flagCertMatrices: [
+        makeMatrix({ flag_code: 'PA', cert_code: 'SC', full_term_auth: 'full' }),
+        makeMatrix({ flag_code: 'PA', cert_code: 'SE', full_term_auth: 'admin_only', short_term_auth: 'admin_only', document_outcome_code: 'SURVEY_RECOMMENDATION' }),
+        makeMatrix({ flag_code: 'PA', cert_code: 'LL', full_term_auth: 'none', short_term_auth: 'none', conditional_auth: 'none' }),
+        makeMatrix({ flag_code: 'PA', cert_code: 'PA-NSC', full_term_auth: 'case_by_case', short_term_auth: 'case_by_case' }),
+      ],
+    })
+
+    let allCodes = groups.flatMap((g) => g.options.map((o) => o.code))
+    assert.ok(!allCodes.includes('LR-NSC'), 'must exclude other-flag national cert')
+    assert.ok(!allCodes.includes('SMC'), 'must exclude ISM audit cert on survey job')
+    assert.ok(!allCodes.includes('ISO9001'), 'must exclude ISO cert on survey job')
+    assert.ok(!allCodes.includes('PSS'), 'must exclude NOT_APPLICABLE passenger cert')
+    assert.ok(!allCodes.includes('IGC'), 'must exclude NOT_APPLICABLE gas carrier cert')
+
+    assert.equal(groups[0]?.label, "In This Job's Scope")
+    assert.deepEqual(groups[0]?.options.map((o) => o.code), ['SC'])
+
+    assert.equal(groups[1]?.label, 'Applicable & Authorized for Vessel')
+    assert.deepEqual(groups[1]?.options.map((o) => o.code), ['CL', 'SE', 'PA-NSC'])
+    assert.match(groups[1]!.options[1]!.label, /Admin Only \/ Recommendation/)
+    assert.match(groups[1]!.options[2]!.label, /PA National/)
+    assert.match(groups[1]!.options[2]!.label, /Case-by-Case/)
+
+    assert.equal(groups[2]?.label, 'Other Catalog Types (Unscoped / Ad-hoc)')
+    assert.deepEqual(groups[2]?.options.map((o) => o.code), ['LL'])
+    assert.match(groups[2]!.options[0]!.label, /Not Delegated/)
+  })
+
+  it('scopes audit jobs to audit/MS certificates and preserves currently staged code on edit', () => {
+    let groups = buildCertificateTypeOptionGroups({
+      certificateTypes: SAMPLE_CERT_TYPES,
+      shipFlagCode: 'PA',
+      jobType: 'audit',
+      preserveCode: 'LR-NSC',
+    })
+
+    let allCodes = groups.flatMap((g) => g.options.map((o) => o.code))
+    assert.ok(allCodes.includes('SMC'))
+    assert.ok(allCodes.includes('ISO9001'))
+    assert.ok(allCodes.includes('LR-NSC'), 'must preserve currently staged code when editing')
+    assert.ok(!allCodes.includes('SC'), 'must exclude technical survey certs on audit job')
+  })
+})

@@ -184,6 +184,8 @@ export function JobExecutionAndConclusionSections(
       amendmentReasons = [],
       surveyCatalog = [],
       certificateTypes = [],
+      applicabilityDecisions = [],
+      flagCertMatrices = [],
       certificateTemplates = [],
       shipCertificateData = [],
       checklistTemplates = [],
@@ -383,10 +385,23 @@ export function JobExecutionAndConclusionSections(
               userId !== job.reviewer_user_id &&
               (userId === job.lead_user_id || userId === reportDetail.report.preparedBy || role === 'int_manager')
             }
+            jobType={job.job_type}
             certificateTypes={certificateTypes}
+            applicabilityDecisions={applicabilityDecisions}
+            flagCertMatrices={flagCertMatrices}
             certificateTemplates={certificateTemplates}
             shipCertificateData={shipCertificateData}
             shipFlagCode={shipDetail?.flag_code ?? null}
+            defaultPlaceOfIssue={
+              job.location ||
+              [
+                attendanceRecords[attendanceRecords.length - 1]?.port_code,
+                attendanceRecords[attendanceRecords.length - 1]?.location_detail,
+              ]
+                .filter(Boolean)
+                .join(' — ') ||
+              null
+            }
             shipCertificates={shipCertificates}
             shipSurveyAudits={shipSurveyAudits}
             surveyCatalog={surveyCatalog}

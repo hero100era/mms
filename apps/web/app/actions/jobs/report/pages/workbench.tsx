@@ -4,7 +4,9 @@ import type {
   JobReportPriorSurveyRow,
   CertificateTemplateRow,
   CertificateTypeRow,
+  FlagCertMatrixRow,
   ReportAmendmentReasonRow,
+  ShipApplicabilityDecisionRow,
   ChecklistTemplateRow,
   ShipCertificateDataRow,
   SurveyAuditCatalogRow,
@@ -88,7 +90,10 @@ export interface ReportWorkbenchPageProps {
   editCertificateLineId?: string | null
   amendmentReasons: ReportAmendmentReasonRow[]
   surveyCatalog: SurveyAuditCatalogRow[]
+  shipFlagCode?: string | null
   certificateTypes: CertificateTypeRow[]
+  applicabilityDecisions?: ShipApplicabilityDecisionRow[]
+  flagCertMatrices?: FlagCertMatrixRow[]
   certificateTemplates?: CertificateTemplateRow[]
   shipCertificateData?: ShipCertificateDataRow[]
   checklistTemplates: ChecklistTemplateRow[]
@@ -133,7 +138,10 @@ export function ReportWorkbenchPage(handle: Handle<ReportWorkbenchPageProps>) {
       editCertificateLineId = null,
       amendmentReasons,
       surveyCatalog,
+      shipFlagCode = null,
       certificateTypes,
+      applicabilityDecisions = [],
+      flagCertMatrices = [],
       certificateTemplates = [],
       shipCertificateData = [],
       checklistTemplates,
@@ -443,7 +451,13 @@ export function ReportWorkbenchPage(handle: Handle<ReportWorkbenchPageProps>) {
             reportId={report.id}
             content={content}
             isEditable={isEditable}
+            jobType={job.jobType}
+            shipFlagCode={shipFlagCode}
+            defaultPlaceOfIssue={job.location ?? null}
+            surveyCatalog={surveyCatalog}
             certificateTypes={certificateTypes}
+            applicabilityDecisions={applicabilityDecisions}
+            flagCertMatrices={flagCertMatrices}
             certificateTemplates={certificateTemplates}
             shipCertificateData={shipCertificateData}
             editCertificateLineId={editCertificateLineId}

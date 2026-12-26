@@ -1,54 +1,14 @@
 import { daysBetween } from '../../../../../lib/format/date.ts'
-import type { Handle } from 'remix/component'
-import { css } from 'remix/component'
 import type {
-  CertificateTemplateRow,
   CertificateTypeRow,
-  ReportAmendmentReasonRow,
-  ChecklistTemplateRow,
-  ShipCertificateDataRow,
+  FlagCertMatrixRow,
+  ShipApplicabilityDecisionRow,
   ShipCertificateRow,
-  ShipFindingCommentRow,
   ShipSurveyAuditRow,
   SurveyAuditCatalogRow,
 } from '@mms/pgrst-client'
-import type { CertificateFieldDef } from '../../../../../certificates/rml-template-binder.ts'
-
-import { routes } from '../../../../../routes.ts'
-import { ChecklistItemEditor } from '../../../../public/checklist-item-editor.tsx'
-import { ChecklistParticularEditor } from '../../../../public/checklist-particular-editor.tsx'
-import {
-  actionGroupStyle,
-  badgeToneStyles,
-  compactDangerButtonStyle,
-  compactSecondaryButtonStyle,
-  countPillStyle,
-  dataTableStyle,
-  emptyStateStyle,
-  kpiCardStyle,
-  kpiGridStyle,
-  kpiLabelStyle,
-  kpiValueStyle,
-  monoTextStyle,
-  panelCardStyle,
-  primaryLinkButtonStyle,
-  secondaryLinkButtonStyle,
-  sectionHeaderRowStyle,
-  sectionTitleStyle,
-  tableHeadStyle,
-  tableRegionStyle,
-  tableTdStyle,
-  tableThStyle,
-  tableTrStyle,
-} from '../../../../theme.ts'
-import {
-  railCardHeaderStyle,
-  railCardHighlightStyle,
-  railCardStyle,
-  railCardTitleStyle,
-  type WorkflowStep,
-} from '../../../../components/two-column-workspace.tsx'
-import type { JobReportContent, JobReportDetailPayload } from '../../types.ts'
+import type { badgeToneStyles } from '../../../../theme.ts'
+import type { JobReportContent } from '../../types.ts'
 
 
 export function certificateActionMeta(code: string | null | undefined): {
@@ -444,4 +404,235 @@ export function hasAmendExpiryAdvanceSurvey(
       sa.certificate_type_code === cert.cert_code
     )
   })
+}
+
+export interface CertificateTypeOption {
+  code: string
+  label: string
+}
+
+export interface CertificateTypeOptionGroup {
+  label: string
+  options: CertificateTypeOption[]
+}
+
+export interface BuildCertificateTypeOptionGroupsInput {
+  certificateTypes: CertificateTypeRow[]
+  shipFlagCode?: string | null
+  jobType?: string | null
+  surveyLines?: JobReportContent['surveyLines']
+  surveyCatalog?: SurveyAuditCatalogRow[]
+  shipSurveyAudits?: ShipSurveyAuditRow[]
+  shipCertificates?: ShipCertificateRow[]
+  applicabilityDecisions?: ShipApplicabilityDecisionRow[]
+  flagCertMatrices?: FlagCertMatrixRow[]
+  preserveCode?: string | null
+}
+
+const AUDIT_AND_MS_CERT_CODES = new Set([
+  'DOC',
+  'SMC',
+  'ISPS',
+  'MLC',
+  'ISO9001',
+  'ISO14001',
+  'ISO45001',
+  'ISO50001',
+])
+
+type FlagDelegationTag = 'authorized' | 'case_by_case' | 'admin_only' | 'not_delegated' | 'unknown'
+
+function resolveFlagDelegationTag(
+  code: string,
+  hasFlagMatrix: boolean,
+  matrixByCode: Map<string, FlagCertMatrixRow>,
+): FlagDelegationTag {
+  if (code === 'CL') return 'authorized'
+  if (!hasFlagMatrix) return 'unknown'
+  let row = matrixByCode.get(code)
+  if (!row) return 'not_delegated'
+  if (
+    row.full_term_auth === 'none' &&
+    row.short_term_auth === 'none' &&
+    row.conditional_auth === 'none'
+  ) {
+    return 'not_delegated'
+  }
+  if (
+    row.document_outcome_code === 'SURVEY_RECOMMENDATION' ||
+    (row.full_term_auth === 'admin_only' && row.short_term_auth === 'admin_only')
+  ) {
+    return 'admin_only'
+  }
+  if (row.full_term_auth === 'case_by_case' || row.short_term_auth === 'case_by_case') {
+    return 'case_by_case'
+  }
+  return 'authorized'
+}
+
+export function buildCertificateTypeOptionGroups(
+  input: BuildCertificateTypeOptionGroupsInput,
+): CertificateTypeOptionGroup[] {
+  let {
+    certificateTypes,
+    shipFlagCode = null,
+    jobType = null,
+    surveyLines = [],
+    surveyCatalog = [],
+    shipSurveyAudits = [],
+    shipCertificates = [],
+    applicabilityDecisions = [],
+    flagCertMatrices = [],
+    preserveCode = null,
+  } = input
+
+  let normFlag = shipFlagCode?.trim().toUpperCase() || null
+  let normPreserve = preserveCode?.trim().toUpperCase() || null
+
+  let catById = new Map<number, SurveyAuditCatalogRow>()
+  let auditOnlyCatalogCodes = new Set<string>()
+  let surveyCatalogCodes = new Set<string>()
+  for (let cat of surveyCatalog) {
+    catById.set(cat.id, cat)
+    if (cat.certificate_type_code) {
+      if (cat.item_kind === 'audit' || cat.item_kind === 'doc') {
+        auditOnlyCatalogCodes.add(cat.certificate_type_code)
+      } else {
+        surveyCatalogCodes.add(cat.certificate_type_code)
+      }
+    }
+  }
+  for (let code of surveyCatalogCodes) auditOnlyCatalogCodes.delete(code)
+
+  let isAuditCertCode = (code: string) =>
+    AUDIT_AND_MS_CERT_CODES.has(code) || auditOnlyCatalogCodes.has(code)
+
+  let saById = new Map<string, ShipSurveyAuditRow>()
+  let vesselCertCodes = new Set<string>()
+  for (let sa of shipSurveyAudits) {
+    saById.set(sa.id, sa)
+    if (sa.certificate_type_code) vesselCertCodes.add(sa.certificate_type_code)
+  }
+  for (let sc of shipCertificates) {
+    if (sc.is_active) vesselCertCodes.add(sc.cert_code)
+  }
+
+  let inScopeCertCodes = new Set<string>()
+  for (let sl of surveyLines) {
+    if (sl.surveyCatalogId != null) {
+      let cat = catById.get(sl.surveyCatalogId)
+      if (cat?.certificate_type_code) inScopeCertCodes.add(cat.certificate_type_code)
+    }
+    if (sl.surveyAuditId) {
+      let sa = saById.get(sl.surveyAuditId)
+      if (sa?.certificate_type_code) inScopeCertCodes.add(sa.certificate_type_code)
+      if (sa?.survey_catalog_id != null) {
+        let cat = catById.get(sa.survey_catalog_id)
+        if (cat?.certificate_type_code) inScopeCertCodes.add(cat.certificate_type_code)
+      }
+    }
+  }
+
+  let applicabilityByCode = new Map<string, ShipApplicabilityDecisionRow>()
+  for (let dec of applicabilityDecisions) {
+    if (dec.target_kind === 'certificate') {
+      applicabilityByCode.set(dec.target_code, dec)
+    }
+  }
+  let hasApplicability = applicabilityByCode.size > 0
+
+  let matrixByCode = new Map<string, FlagCertMatrixRow>()
+  for (let m of flagCertMatrices) {
+    if (!normFlag || m.flag_code.toUpperCase() === normFlag) {
+      matrixByCode.set(m.cert_code, m)
+    }
+  }
+  let hasFlagMatrix = matrixByCode.size > 0
+
+  let isSurveyStream = jobType === 'survey' || jobType === 'newbuilding'
+  let isAuditStream = jobType === 'audit'
+
+  let inScope: CertificateTypeOption[] = []
+  let applicableAndAuthorized: CertificateTypeOption[] = []
+  let otherCatalog: CertificateTypeOption[] = []
+  let includedCodes = new Set<string>()
+
+  for (let ct of certificateTypes) {
+    let isPreserved = normPreserve !== null && ct.code.toUpperCase() === normPreserve
+    let ctFlag = ct.flag_code?.trim().toUpperCase() || null
+
+    // 1. Exclude other flags' national certificates (unless preserved on edit)
+    if (ctFlag !== null && (!normFlag || ctFlag !== normFlag) && !isPreserved) {
+      continue
+    }
+
+    let inJobScope = inScopeCertCodes.has(ct.code)
+
+    // 2. Stream scoping: keep technical surveys and management-system audits separated
+    if (!inJobScope && !isPreserved) {
+      if (isSurveyStream && isAuditCertCode(ct.code)) continue
+      if (isAuditStream && !isAuditCertCode(ct.code)) continue
+    }
+
+    let appDec = applicabilityByCode.get(ct.code)
+    let isNotApplicable = hasApplicability && appDec?.decision === 'NOT_APPLICABLE'
+    let onVessel = vesselCertCodes.has(ct.code)
+
+    // 3. Exclude certificates explicitly assessed NOT_APPLICABLE for this vessel
+    if (isNotApplicable && !inJobScope && !onVessel && !isPreserved) {
+      continue
+    }
+
+    let delegation = resolveFlagDelegationTag(ct.code, hasFlagMatrix, matrixByCode)
+    let tags: string[] = []
+    if (ctFlag) tags.push(`${ctFlag} National`)
+    if (delegation === 'admin_only') tags.push('Admin Only / Recommendation')
+    else if (delegation === 'case_by_case') tags.push('Case-by-Case')
+    else if (delegation === 'not_delegated') tags.push('Not Delegated')
+
+    let label =
+      tags.length > 0
+        ? `${ct.code} — ${ct.description} [${tags.join(' · ')}]`
+        : `${ct.code} — ${ct.description}`
+    let opt: CertificateTypeOption = { code: ct.code, label }
+    includedCodes.add(ct.code)
+
+    if (inJobScope) {
+      inScope.push(opt)
+      continue
+    }
+
+    let isApplicable = hasApplicability
+      ? appDec?.decision === 'REQUIRED' ||
+        appDec?.decision === 'CONDITIONAL' ||
+        ct.code === 'CL' ||
+        (onVessel && !isNotApplicable)
+      : ct.code === 'CL' || onVessel
+
+    if (isApplicable && delegation !== 'not_delegated') {
+      applicableAndAuthorized.push(opt)
+    } else {
+      otherCatalog.push(opt)
+    }
+  }
+
+  if (normPreserve && !includedCodes.has(normPreserve)) {
+    let exact = certificateTypes.find((ct) => ct.code.toUpperCase() === normPreserve)
+    inScope.unshift({
+      code: exact?.code ?? preserveCode!,
+      label: exact ? `${exact.code} — ${exact.description}` : preserveCode!,
+    })
+  }
+
+  let groups: CertificateTypeOptionGroup[] = []
+  if (inScope.length > 0) {
+    groups.push({ label: "In This Job's Scope", options: inScope })
+  }
+  if (applicableAndAuthorized.length > 0) {
+    groups.push({ label: 'Applicable & Authorized for Vessel', options: applicableAndAuthorized })
+  }
+  if (otherCatalog.length > 0) {
+    groups.push({ label: 'Other Catalog Types (Unscoped / Ad-hoc)', options: otherCatalog })
+  }
+  return groups
 }

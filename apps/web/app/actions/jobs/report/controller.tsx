@@ -162,6 +162,8 @@ export default createController(routes.jobReports, {
         shipCertificateDataRes,
         admissionGateRes,
         priorSurveysRes,
+        shipRowsRes,
+        certAssessmentsRes,
       ] = await Promise.all([
         softLoad(context, 'amendment reasons', () => client.select('report_amendment_reasons', { is_active: 'eq.true', order: 'code.asc' }), []),
         softLoad(context, 'survey catalog', () => client.select('survey_audit_catalog', { order: 'code.asc' }), []),
@@ -189,6 +191,55 @@ export default createController(routes.jobReports, {
           () => client.select('job_report_prior_surveys', { report_id: `eq.${reportId}`, order: 'cert_code.asc,survey_code.asc' }),
           [],
         ),
+        softLoad(
+          context,
+          'ship detail',
+          () => (reportShipId ? client.select('ships', { id: `eq.${reportShipId}`, limit: '1' }) : Promise.resolve([])),
+          [],
+        ),
+        softLoad(
+          context,
+          'ship applicability assessments',
+          () =>
+            reportShipId
+              ? client.select('ship_applicability_assessments', {
+                  ship_id: `eq.${reportShipId}`,
+                  order: 'revision_no.desc',
+                  limit: '1',
+                })
+              : Promise.resolve([]),
+          [],
+        ),
+      ])
+      let shipFlagCode = shipRowsRes.data?.[0]?.flag_code ?? null
+      let latestAssessmentId = certAssessmentsRes.data?.[0]?.id ?? null
+      let [applicabilityDecisionsRes, flagCertMatricesRes] = await Promise.all([
+        softLoad(
+          context,
+          'ship applicability decisions',
+          () =>
+            latestAssessmentId
+              ? client.select('ship_applicability_decisions', {
+                  assessment_id: `eq.${latestAssessmentId}`,
+                  target_kind: 'eq.certificate',
+                  order: 'target_code.asc',
+                })
+              : Promise.resolve([]),
+          [],
+        ),
+        softLoad(
+          context,
+          'flag certificate matrix',
+          () =>
+            shipFlagCode
+              ? client.select('flag_cert_matrices', {
+                  flag_code: `eq.${shipFlagCode}`,
+                  instrument_status: 'eq.active',
+                  order: 'cert_code.asc',
+                })
+              : Promise.resolve([]),
+          [],
+        ),
       ])
       let amendmentReasons = amendmentReasonsRes.data
       let admissionGateStatus = admissionGateRes.data
@@ -212,7 +263,10 @@ export default createController(routes.jobReports, {
           editCertificateLineId={parseUuidOrNull(url.searchParams.get('edit_cert'))}
           amendmentReasons={amendmentReasons || []}
           surveyCatalog={surveyCatalog || []}
+          shipFlagCode={shipFlagCode}
           certificateTypes={certificateTypes || []}
+          applicabilityDecisions={applicabilityDecisionsRes.data || []}
+          flagCertMatrices={flagCertMatricesRes.data || []}
           certificateTemplates={certificateTemplates || []}
           shipCertificateData={shipCertificateData || []}
           checklistTemplates={checklistTemplates || []}

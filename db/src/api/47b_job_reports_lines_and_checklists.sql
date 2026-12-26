@@ -1842,8 +1842,8 @@ create function api.job_report_certificate_line_upsert(
   p_action_code text default 'I',
   p_cert_code text default null,
   p_validity_type text default 'F',
-  p_category text default 'IC',
-  p_internal_category text default 'CL',
+  p_category text default null,
+  p_internal_category text default null,
   p_description text default null,
   p_expiry_date date default null,
   p_extended_date date default null,
@@ -1864,12 +1864,20 @@ as $$
 declare
   v_id uuid;
   v_org_id uuid;
+  v_ship_id uuid;
   v_action text := coalesce(p_action_code, 'I');
   v_endorsement_kind text := nullif(lower(btrim(p_endorsement_kind)), '');
   v_anniv_idx smallint := p_anniversary_index;
   v_slot_err text;
   v_ref_cert fleet.certificate;
-  v_existing_row_version integer;
+  v_existing survey.certificate_line;
+  v_eff_cert_code text;
+  v_eff_validity text;
+  v_ct_convention_code text;
+  v_ct_flag_code text;
+  v_doc_outcome text;
+  v_category text;
+  v_internal_category text;
 begin
   perform private.assert_not_break_glass('survey.report.prepare');
   perform private.assert_authority('survey.report.prepare');
@@ -1945,31 +1953,11 @@ begin
     end if;
   end if;
 
-  select org_id into v_org_id from survey.job where id = p_job_id;
+  select org_id, ship_id into v_org_id, v_ship_id from survey.job where id = p_job_id;
   perform private.set_change_context('Update report certificate line', v_org_id);
 
-  if p_certificate_line_id is null then
-    if p_cert_code is null then
-      raise exception 'cert_code_required' using errcode = '22023';
-    end if;
-    insert into survey.certificate_line (
-      job_id, ref_certificate_id, action_code, certificate_template_code, cert_code, validity_type,
-      category, internal_category, issued_by_user_id, issued_onboard_at,
-      description, expiry_date, extended_date,
-      endorsement_kind, anniversary_index, survey_audit_id,
-      form_data, place_of_issue,
-      created_by, updated_by
-    ) values (
-      p_job_id, p_ref_certificate_id, v_action, nullif(btrim(p_certificate_template_code), ''), p_cert_code,
-      coalesce(p_validity_type, 'F'), coalesce(p_category, 'IC'), coalesce(p_internal_category, 'CL'),
-      private.uid(), p_issued_onboard_at, left(p_description, 120),
-      p_expiry_date, p_extended_date,
-      v_endorsement_kind, v_anniv_idx, p_survey_audit_id,
-      coalesce(p_form_data, '{}'::jsonb), left(nullif(btrim(p_place_of_issue), ''), 100),
-      private.uid(), private.uid()
-    ) returning id into v_id;
-  else
-    select cl.row_version into v_existing_row_version
+  if p_certificate_line_id is not null then
+    select cl.* into v_existing
       from survey.certificate_line cl
      where cl.id = p_certificate_line_id
        and cl.job_id = p_job_id
@@ -1981,16 +1969,81 @@ begin
       raise exception 'expected_row_version_required: certificate line update requires expected_row_version'
         using errcode = '22023';
     end if;
-    if v_existing_row_version <> p_expected_row_version then
+    if v_existing.row_version <> p_expected_row_version then
       raise exception 'stale_row_version' using errcode = '40001';
     end if;
+  elsif p_cert_code is null then
+    raise exception 'cert_code_required' using errcode = '22023';
+  end if;
+
+  v_eff_cert_code := coalesce(nullif(btrim(p_cert_code), ''), v_existing.cert_code);
+  v_eff_validity := coalesce(nullif(btrim(p_validity_type), ''), v_existing.validity_type, 'F');
+
+  select ct.convention_code, ct.flag_code
+    into v_ct_convention_code, v_ct_flag_code
+    from core.certificate_type ct
+   where ct.code = v_eff_cert_code;
+
+  if v_ship_id is not null and v_eff_cert_code is not null and v_eff_cert_code <> 'CL' then
+    select m.document_outcome_code into v_doc_outcome
+      from fleet.ship s
+      join core.ro_delegation_instrument i
+        on i.flag_code = s.flag_code
+       and i.status = 'active'
+      join core.flag_cert_matrix m
+        on m.instrument_id = i.id
+       and m.cert_code = v_eff_cert_code
+     where s.id = v_ship_id
+     limit 1;
+  end if;
+
+  v_category := coalesce(
+    nullif(btrim(p_category), ''),
+    case
+      when p_certificate_line_id is not null and v_existing.ref_certificate_id is not null then v_existing.category
+      when v_eff_validity = 'C' then 'C'
+      when v_doc_outcome = 'SOC' then 'SoC'
+      else 'IC'
+    end
+  );
+
+  v_internal_category := coalesce(
+    nullif(btrim(p_internal_category), ''),
+    case
+      when p_certificate_line_id is not null and v_existing.ref_certificate_id is not null then v_existing.internal_category
+      when v_eff_cert_code = 'CL' then 'CL'
+      when v_eff_cert_code = 'DOC' then 'DoC'
+      when v_category = 'SoC' or v_doc_outcome = 'SOC' then 'SoC'
+      when v_ct_convention_code is not null or v_ct_flag_code is not null or v_doc_outcome is not null then 'ST'
+      else 'OT'
+    end
+  );
+
+  if p_certificate_line_id is null then
+    insert into survey.certificate_line (
+      job_id, ref_certificate_id, action_code, certificate_template_code, cert_code, validity_type,
+      category, internal_category, issued_by_user_id, issued_onboard_at,
+      description, expiry_date, extended_date,
+      endorsement_kind, anniversary_index, survey_audit_id,
+      form_data, place_of_issue,
+      created_by, updated_by
+    ) values (
+      p_job_id, p_ref_certificate_id, v_action, nullif(btrim(p_certificate_template_code), ''), v_eff_cert_code,
+      v_eff_validity, v_category, v_internal_category,
+      private.uid(), p_issued_onboard_at, left(p_description, 120),
+      p_expiry_date, p_extended_date,
+      v_endorsement_kind, v_anniv_idx, p_survey_audit_id,
+      coalesce(p_form_data, '{}'::jsonb), left(nullif(btrim(p_place_of_issue), ''), 100),
+      private.uid(), private.uid()
+    ) returning id into v_id;
+  else
     update survey.certificate_line
        set ref_certificate_id = coalesce(p_ref_certificate_id, ref_certificate_id),
            action_code = coalesce(p_action_code, action_code),
            cert_code = coalesce(p_cert_code, cert_code),
            validity_type = coalesce(p_validity_type, validity_type),
-           category = coalesce(p_category, category),
-           internal_category = coalesce(p_internal_category, internal_category),
+           category = v_category,
+           internal_category = v_internal_category,
            issued_onboard_at = p_issued_onboard_at,
            description = left(p_description, 120),
            expiry_date = p_expiry_date,

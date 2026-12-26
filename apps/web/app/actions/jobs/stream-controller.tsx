@@ -141,6 +141,7 @@ export async function renderUnifiedJobDetail(
     checklistTemplates,
     certificateTemplates,
     shipCertificateData,
+    certApplicabilityAssessments,
   ] = await Promise.all([
     needAssignableStaff
       ? softLoad(context, 'assignable staff', () => client.rpc('job_assignable_staff', { p_job_id: id }), [])
@@ -234,7 +235,34 @@ export async function renderUnifiedJobDetail(
       ? softLoadValue(context, 'ship_certificate_data', () => client
           .select('ship_certificate_data', { ship_id: `eq.${shipId}`, order: 'cert_code.asc' }), [], degradedLabels)
       : Promise.resolve([]),
+    needCertificateCatalogs && shipId
+      ? softLoadValue(context, 'ship_applicability_assessments', () => client
+          .select('ship_applicability_assessments', { ship_id: `eq.${shipId}`, order: 'revision_no.desc', limit: '1' }), [], degradedLabels)
+      : Promise.resolve([]),
   ])
+
+  let certShipFlagCode = shipRows?.[0]?.flag_code ?? null
+  let latestCertAssessmentId = certApplicabilityAssessments?.[0]?.id ?? null
+  let [applicabilityDecisions, flagCertMatrices] = needCertificateCatalogs
+    ? await Promise.all([
+        latestCertAssessmentId
+          ? softLoadValue(context, 'ship_applicability_decisions', () => client
+              .select('ship_applicability_decisions', {
+                assessment_id: `eq.${latestCertAssessmentId}`,
+                target_kind: 'eq.certificate',
+                order: 'target_code.asc',
+              }), [], degradedLabels)
+          : Promise.resolve([]),
+        certShipFlagCode
+          ? softLoadValue(context, 'flag_cert_matrices', () => client
+              .select('flag_cert_matrices', {
+                flag_code: `eq.${certShipFlagCode}`,
+                instrument_status: 'eq.active',
+                order: 'cert_code.asc',
+              }), [], degradedLabels)
+          : Promise.resolve([]),
+      ])
+    : [[], []]
 
   let assignableStaff = assignableStaffRes.data
   let qualificationsCatalog = qualificationsCatalogRes.data
@@ -359,6 +387,8 @@ export async function renderUnifiedJobDetail(
       amendmentReasons={amendmentReasons || []}
       surveyCatalog={surveyCatalog || []}
       certificateTypes={certificateTypes || []}
+      applicabilityDecisions={applicabilityDecisions || []}
+      flagCertMatrices={flagCertMatrices || []}
       certificateTemplates={certificateTemplates || []}
       shipCertificateData={shipCertificateData || []}
       checklistTemplates={checklistTemplates || []}

@@ -7,6 +7,7 @@ import type {
   CertificateTemplateRow,
   CertificateTypeRow,
   DocumentVersionRow,
+  FlagCertMatrixRow,
   JobAssignableStaffRow,
   JobParticipantRow,
   JobReviewRow,
@@ -14,6 +15,7 @@ import type {
   QualificationRow,
   ReportAmendmentReasonRow,
   ChecklistTemplateRow,
+  ShipApplicabilityDecisionRow,
   ShipBreakdownNodeRow,
   ShipBreakdownSurveyItemRow,
   ShipCertificateDataRow,
@@ -163,6 +165,8 @@ export interface JobDetailPageProps {
   amendmentReasons?: ReportAmendmentReasonRow[]
   surveyCatalog?: SurveyAuditCatalogRow[]
   certificateTypes?: CertificateTypeRow[]
+  applicabilityDecisions?: ShipApplicabilityDecisionRow[]
+  flagCertMatrices?: FlagCertMatrixRow[]
   certificateTemplates?: CertificateTemplateRow[]
   shipCertificateData?: ShipCertificateDataRow[]
   checklistTemplates?: ChecklistTemplateRow[]

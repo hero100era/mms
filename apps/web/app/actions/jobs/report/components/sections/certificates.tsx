@@ -1,23 +1,17 @@
 import { CertificateIssueForm } from '../../../../components/certificate-issue-form.tsx'
-import { daysBetween } from '../../../../../lib/format/date.ts'
 import type { Handle } from 'remix/component'
-import { css } from 'remix/component'
 import type {
   CertificateTemplateRow,
   CertificateTypeRow,
-  ReportAmendmentReasonRow,
-  ChecklistTemplateRow,
+  FlagCertMatrixRow,
+  ShipApplicabilityDecisionRow,
   ShipCertificateDataRow,
   ShipCertificateRow,
-  ShipFindingCommentRow,
   ShipSurveyAuditRow,
   SurveyAuditCatalogRow,
 } from '@mms/pgrst-client'
-import type { CertificateFieldDef } from '../../../../../certificates/rml-template-binder.ts'
 
 import { routes } from '../../../../../routes.ts'
-import { ChecklistItemEditor } from '../../../../public/checklist-item-editor.tsx'
-import { ChecklistParticularEditor } from '../../../../public/checklist-particular-editor.tsx'
 import {
   actionGroupStyle,
   badgeToneStyles,
@@ -26,10 +20,6 @@ import {
   countPillStyle,
   dataTableStyle,
   emptyStateStyle,
-  kpiCardStyle,
-  kpiGridStyle,
-  kpiLabelStyle,
-  kpiValueStyle,
   monoTextStyle,
   panelCardStyle,
   primaryLinkButtonStyle,
@@ -42,17 +32,10 @@ import {
   tableThStyle,
   tableTrStyle,
 } from '../../../../theme.ts'
-import {
-  railCardHeaderStyle,
-  railCardHighlightStyle,
-  railCardStyle,
-  railCardTitleStyle,
-  type WorkflowStep,
-} from '../../../../components/two-column-workspace.tsx'
-import type { JobReportContent, JobReportDetailPayload } from '../../types.ts'
+import type { JobReportContent } from '../../types.ts'
 
 import { formGridStyle, stackedFormStyle, inlineFormStyle, labelStyle, inputStyle, metaTextStyle, addSectionFormStyle, subHeadingStyle, findingMetaRowStyle, findingFullRowFieldStyle, findingEditorCardStyle, findingEditorHeaderStyle } from './shared.ts'
-import { certificateActionMeta, certificateValidityLabel, certificateInternalCategoryLabel, vesselCertificateExpiryMeta, formatEndorsementSlotLabel, addThreeMonthsIso, computeAvailableEndorsementSlots, endorsementProgressSummary, resolveAutoEndorsementSlot, hasAmendExpiryAdvanceSurvey } from './certificate-helpers.ts'
+import { buildCertificateTypeOptionGroups, certificateActionMeta, certificateValidityLabel, certificateInternalCategoryLabel, vesselCertificateExpiryMeta, formatEndorsementSlotLabel, addThreeMonthsIso, computeAvailableEndorsementSlots, endorsementProgressSummary, resolveAutoEndorsementSlot, hasAmendExpiryAdvanceSurvey } from './certificate-helpers.ts'
 import { CertificateTemplateFieldsSection } from './certificate-template-fields.tsx'
 
 export interface CertificatesPanelProps {
@@ -65,10 +48,14 @@ export interface CertificatesPanelProps {
   certificateTypes: CertificateTypeRow[]
   certificateTemplates?: CertificateTemplateRow[]
   shipCertificateData?: ShipCertificateDataRow[]
+  jobType?: string | null
   shipFlagCode?: string | null
+  defaultPlaceOfIssue?: string | null
   shipCertificates?: ShipCertificateRow[]
   shipSurveyAudits?: ShipSurveyAuditRow[]
   surveyCatalog?: SurveyAuditCatalogRow[]
+  applicabilityDecisions?: ShipApplicabilityDecisionRow[]
+  flagCertMatrices?: FlagCertMatrixRow[]
   editCertificateLineId?: string | null
   replaceCertificateLineId?: string | null
   vesselCertificateId?: string | null
@@ -92,10 +79,14 @@ export function CertificatesPanel(handle: Handle<CertificatesPanelProps>) {
       certificateTypes,
       certificateTemplates = [],
       shipCertificateData = [],
+      jobType = null,
       shipFlagCode = null,
+      defaultPlaceOfIssue = null,
       shipCertificates = [],
       shipSurveyAudits = [],
       surveyCatalog = [],
+      applicabilityDecisions = [],
+      flagCertMatrices = [],
       editCertificateLineId = null,
       replaceCertificateLineId = null,
       vesselCertificateId = null,
@@ -112,6 +103,15 @@ export function CertificatesPanel(handle: Handle<CertificatesPanelProps>) {
 
     let certTypeMap = new Map<string, string>()
     for (let ct of certificateTypes) certTypeMap.set(ct.code, ct.description)
+    let renderCertTypeOptions = (preserveCode?: string | null) =>
+      buildCertificateTypeOptionGroups({
+        certificateTypes, shipFlagCode, jobType, surveyLines: content.surveyLines,
+        surveyCatalog, shipSurveyAudits, shipCertificates, applicabilityDecisions, flagCertMatrices, preserveCode,
+      }).map((group) => (
+        <optgroup key={group.label} label={group.label}>
+          {group.options.map((opt) => <option key={opt.code} value={opt.code}>{opt.label}</option>)}
+        </optgroup>
+      ))
 
     let shipCertById = new Map<string, ShipCertificateRow>()
     for (let sc of shipCertificates) shipCertById.set(sc.id, sc)
@@ -367,9 +367,7 @@ export function CertificatesPanel(handle: Handle<CertificatesPanelProps>) {
                       <div>
                         <label htmlFor="edit-c-code" mix={[labelStyle]}>Certificate Type *</label>
                         <select id="edit-c-code" name="cert_code" required defaultValue={editingCert.certCode} mix={[inputStyle]}>
-                          {certificateTypes.map((ct) => (
-                            <option key={ct.code} value={ct.code}>{ct.code} — {ct.description}</option>
-                          ))}
+                          {renderCertTypeOptions(editingCert.certCode)}
                         </select>
                       </div>
                       <div>
@@ -379,30 +377,6 @@ export function CertificatesPanel(handle: Handle<CertificatesPanelProps>) {
                           <option value="S">S — Short Term</option>
                           <option value="I">I — Interim</option>
                           <option value="C">C — Conditional</option>
-                        </select>
-                      </div>
-                      <div>
-                        <label htmlFor="edit-c-cat" mix={[labelStyle]}>Category</label>
-                        <select id="edit-c-cat" name="category" defaultValue={editingCert.category} mix={[inputStyle]}>
-                          <option value="IC">IC — International Certificates</option>
-                          <option value="C">C — Conditional</option>
-                          <option value="SoC">SoC — Statement of Compliance</option>
-                        </select>
-                      </div>
-                      <div>
-                        <label htmlFor="edit-c-int-cat" mix={[labelStyle]}>Internal Category</label>
-                        <select
-                          id="edit-c-int-cat"
-                          name="internal_category"
-                          defaultValue={editingCert.internalCategory ?? 'CL'}
-                          mix={[inputStyle]}
-                        >
-                          <option value="CL">CL — Classification</option>
-                          <option value="ST">ST — Statutory (Flag Authority)</option>
-                          <option value="SI">SI — Statement for Issue</option>
-                          <option value="DoC">DoC — Document of Compliance</option>
-                          <option value="SoC">SoC — Statement of Compliance</option>
-                          <option value="OT">OT — Other</option>
                         </select>
                       </div>
                     </>
@@ -477,7 +451,7 @@ export function CertificatesPanel(handle: Handle<CertificatesPanelProps>) {
                   validityType={editingCert.validityType}
                   flagCode={shipFlagCode}
                   selectedTemplateCode={editingCert.certificateTemplateCode ?? null}
-                  placeOfIssue={editingCert.placeOfIssue ?? null}
+                  placeOfIssue={editingCert.placeOfIssue || defaultPlaceOfIssue}
                   currentFormData={editingCert.formData ?? null}
                   savedProfileData={shipCertDataByCode.get(editingCert.certCode)?.form_data ?? null}
                   templates={certificateTemplates}
@@ -527,30 +501,6 @@ export function CertificatesPanel(handle: Handle<CertificatesPanelProps>) {
                       <option value="S">S — Short Term</option>
                       <option value="I">I — Interim</option>
                       <option value="C">C — Conditional</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label htmlFor="rep-c-cat" mix={[labelStyle]}>Category</label>
-                    <select id="rep-c-cat" name="category" defaultValue={replacingCert.category} mix={[inputStyle]}>
-                      <option value="IC">IC — International Certificates</option>
-                      <option value="C">C — Conditional</option>
-                      <option value="SoC">SoC — Statement of Compliance</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label htmlFor="rep-c-int-cat" mix={[labelStyle]}>Internal Category</label>
-                    <select
-                      id="rep-c-int-cat"
-                      name="internal_category"
-                      defaultValue={replacingCert.internalCategory ?? 'CL'}
-                      mix={[inputStyle]}
-                    >
-                      <option value="CL">CL — Classification</option>
-                      <option value="ST">ST — Statutory (Flag Authority)</option>
-                      <option value="SI">SI — Statement for Issue</option>
-                      <option value="DoC">DoC — Document of Compliance</option>
-                      <option value="SoC">SoC — Statement of Compliance</option>
-                      <option value="OT">OT — Other</option>
                     </select>
                   </div>
                   <div>
@@ -608,10 +558,9 @@ export function CertificatesPanel(handle: Handle<CertificatesPanelProps>) {
                 </div>
                 <div>
                   <label htmlFor="c-code" mix={[labelStyle]}>Certificate Type *</label>
-                  <select id="c-code" name="cert_code" required mix={[inputStyle]}>
-                    {certificateTypes.map((ct) => (
-                      <option key={ct.code} value={ct.code}>{ct.code} — {ct.description}</option>
-                    ))}
+                  <select id="c-code" name="cert_code" required defaultValue="" mix={[inputStyle]}>
+                    <option value="">Select certificate type…</option>
+                    {renderCertTypeOptions()}
                   </select>
                 </div>
                 <div>
@@ -624,39 +573,8 @@ export function CertificatesPanel(handle: Handle<CertificatesPanelProps>) {
                   </select>
                 </div>
                 <div>
-                  <label htmlFor="c-cat" mix={[labelStyle]}>Category</label>
-                  <select id="c-cat" name="category" defaultValue="IC" mix={[inputStyle]}>
-                    <option value="IC">IC — International Certificates</option>
-                    <option value="C">C — Conditional</option>
-                    <option value="SoC">SoC — Statement of Compliance</option>
-                  </select>
-                </div>
-                <div>
-                  <label htmlFor="c-int-cat" mix={[labelStyle]}>Internal Category</label>
-                  <select id="c-int-cat" name="internal_category" defaultValue="CL" mix={[inputStyle]}>
-                    <option value="CL">CL — Classification</option>
-                    <option value="ST">ST — Statutory (Flag Authority)</option>
-                    <option value="SI">SI — Statement for Issue</option>
-                    <option value="DoC">DoC — Document of Compliance</option>
-                    <option value="SoC">SoC — Statement of Compliance</option>
-                    <option value="OT">OT — Other</option>
-                  </select>
-                </div>
-                <div>
                   <label htmlFor="c-exp" mix={[labelStyle]}>Expiry Date</label>
                   <input id="c-exp" name="expiry_date" type="date" mix={[inputStyle]} />
-                </div>
-                <div>
-                  <label htmlFor="c-tpl" mix={[labelStyle]}>Certificate Template</label>
-                  <select id="c-tpl" name="certificate_template_code" defaultValue="" mix={[inputStyle]}>
-                    <option value="">Auto-resolve by certificate type &amp; flag</option>
-                    {certificateTemplates.map((t) => (
-                      <option key={t.code} value={t.code}>
-                        {t.code} ({t.version}) — {t.name}
-                        {t.cert_code ? ` [${t.cert_code}]` : ''}
-                      </option>
-                    ))}
-                  </select>
                 </div>
                 <div>
                   <label htmlFor="c-place" mix={[labelStyle]}>Place of Issue</label>
@@ -664,6 +582,7 @@ export function CertificatesPanel(handle: Handle<CertificatesPanelProps>) {
                     id="c-place"
                     name="place_of_issue"
                     type="text"
+                    defaultValue={defaultPlaceOfIssue ?? ''}
                     placeholder="e.g. Singapore"
                     mix={[inputStyle]}
                   />
