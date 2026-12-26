@@ -423,8 +423,8 @@ export function JobExecutionAndConclusionSections(
         {activeSection === 'statement' && reportDetail && reportContent ? (() => {
           let latestAttendance = attendanceRecords[attendanceRecords.length - 1]
           let defaultIssuedPlace =
-            [latestAttendance?.port_code, latestAttendance?.location_detail].filter(Boolean).join(' — ') ||
             job.location ||
+            [latestAttendance?.port_code, latestAttendance?.location_detail].filter(Boolean).join(' — ') ||
             null
           let cleanJobDocs = versions
             .filter((v) => v.scan_status === 'clean')
@@ -733,17 +733,6 @@ export function JobExecutionAndConclusionSections(
               <span mix={[countPillStyle]}>{attendanceRecords.length}</span>
             </div>
 
-            <div mix={[kpiGridStyle]}>
-              <div mix={[kpiCardStyle]}>
-                <p mix={[kpiLabelStyle]}>Attendance Sessions</p>
-                <p mix={[kpiValueStyle]}>{attendanceRecords.length}</p>
-              </div>
-              <div mix={[kpiCardStyle]}>
-                <p mix={[kpiLabelStyle]}>Total Attended Hours</p>
-                <p mix={[kpiValueStyle]}>{Math.round(totalAttendedHours * 100) / 100} h</p>
-              </div>
-            </div>
-
             {attendanceRecords.length > 0 ? (
               <div mix={[tableRegionStyle]}>
                 <table mix={[dataTableStyle]}>
@@ -821,25 +810,6 @@ export function JobExecutionAndConclusionSections(
             <div mix={[sectionHeaderRowStyle]}>
               <h2 mix={[sectionTitleStyle]}>Invoices &amp; Billing Milestones</h2>
               <span mix={[countPillStyle]}>{billingMilestones.length}</span>
-            </div>
-
-            <div mix={[kpiGridStyle]}>
-              <div mix={[kpiCardStyle]}>
-                <p mix={[kpiLabelStyle]}>Billing Milestones</p>
-                <p mix={[kpiValueStyle]}>{billingMilestones.length}</p>
-              </div>
-              <div mix={[kpiCardStyle]}>
-                <p mix={[kpiLabelStyle]}>Recorded Totals</p>
-                <p mix={[kpiValueStyle]}>
-                  {billingByCurrency.size > 0
-                    ? Array.from(billingByCurrency.entries())
-                        .map(([cur, amt]) => `${cur} ${amt.toFixed(2)}`)
-                        .join(' · ')
-                    : job.fee !== null
-                      ? `$${job.fee}`
-                      : '—'}
-                </p>
-              </div>
             </div>
 
             {billingMilestones.length > 0 ? (

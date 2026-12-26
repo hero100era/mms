@@ -47,7 +47,7 @@ const filterBarStyle = css({
   marginBottom: '1rem',
   padding: '0.75rem 0.9rem',
   borderRadius: '0.65rem',
-  border: '1px solid var(--border-subtle)',
+  border: '1px solid var(--line)',
   backgroundColor: 'var(--panel-subtle)',
 })
 
@@ -67,7 +67,7 @@ const editPanelStyle = css({
   marginBottom: '1.15rem',
   padding: '1rem',
   borderRadius: '0.75rem',
-  border: '1px solid var(--accent-soft-border, var(--border-strong))',
+  border: '1px solid var(--accent)',
   backgroundColor: 'var(--panel-subtle)',
 })
 
@@ -75,30 +75,36 @@ const compactPrimaryButtonStyle = css({
   display: 'inline-flex',
   alignItems: 'center',
   justifyContent: 'center',
-  padding: '0.32rem 0.65rem',
-  borderRadius: '0.45rem',
-  border: '1px solid var(--accent-primary)',
-  backgroundColor: 'var(--accent-primary)',
-  color: '#ffffff',
-  fontSize: '0.8rem',
+  minBlockSize: '32px',
+  padding: '0.35rem 0.75rem',
+  borderRadius: '6px',
+  border: '1px solid var(--accent)',
+  backgroundColor: 'var(--accent)',
+  color: 'var(--accent-ink)',
+  fontFamily: 'inherit',
+  fontSize: '0.84rem',
   fontWeight: 600,
   cursor: 'pointer',
   whiteSpace: 'nowrap',
+  '&:hover:not(:disabled)': {
+    backgroundColor: 'var(--accent-hover)',
+    borderColor: 'var(--accent-hover)',
+  },
 })
 
 const warningCalloutStyle = css({
   padding: '0.75rem 0.95rem',
   borderRadius: '0.65rem',
-  border: '1px solid var(--status-warning-border, #d97706)',
-  backgroundColor: 'var(--status-warning-bg, #fffbeb)',
-  color: 'var(--status-warning-fg, #92400e)',
+  border: '1px solid var(--warn-line)',
+  backgroundColor: 'var(--warn-bg)',
+  color: 'var(--warn-ink)',
   fontSize: '0.86rem',
   marginBottom: '1rem',
 })
 
 const kpiSubStyle = css({
   fontSize: '0.78rem',
-  color: 'var(--ink-muted)',
+  color: 'var(--muted)',
   marginTop: '0.25rem',
 })
 
@@ -289,34 +295,6 @@ export function ContinuousSurveyPanel(handle: Handle<ContinuousSurveyPanelProps>
 
     return (
       <>
-        {/* ── KPI & 5-Year Cycle Compliance Strip ── */}
-        <div mix={[kpiGridStyle]}>
-          <div mix={[kpiCardStyle]}>
-            <div mix={[kpiLabelStyle]}>Overdue Items</div>
-            <div mix={[kpiValueStyle]}>{overdueCount}</div>
-            <div mix={[kpiSubStyle]}>Past effective due date ({refIso})</div>
-          </div>
-          <div mix={[kpiCardStyle]}>
-            <div mix={[kpiLabelStyle]}>Due Within 90 Days</div>
-            <div mix={[kpiValueStyle]}>{due90Count}</div>
-            <div mix={[kpiSubStyle]}>Upcoming CMS / CSH / Periodic window</div>
-          </div>
-          <div mix={[kpiCardStyle]}>
-            <div mix={[kpiLabelStyle]}>In This Job Scope</div>
-            <div mix={[kpiValueStyle]}>{stagedItems.length}</div>
-            <div mix={[kpiSubStyle]}>
-              {stagedCreditCount} Credit · {stagedPostponeCount} Postpone · {stagedDeferCount} Defer
-            </div>
-          </div>
-          <div mix={[kpiCardStyle]}>
-            <div mix={[kpiLabelStyle]}>12-Month Cycle Spread</div>
-            <div mix={[kpiValueStyle]}>{annualSpreadPct}%</div>
-            <div mix={[kpiSubStyle]}>
-              {creditedLast12m}/{registerItems.length} credited (Target ~20%/yr)
-            </div>
-          </div>
-        </div>
-
         {/* ── ESP / CHS Regulatory Advisory Banner ── */}
         {shipHasEspNotation && espChsItemsCount > 0 ? (
           <div mix={[warningCalloutStyle]}>

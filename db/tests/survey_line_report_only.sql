@@ -8,7 +8,7 @@ set local search_path = public, extensions;
 \i db/seed/020_iam_reference.sql
 \i db/seed/025_qual_reference.sql
 
-select plan(10);
+select plan(13);
 
 do $$
 declare
@@ -178,6 +178,92 @@ select is(
   (select sl.survey_audit_id from survey.survey_line sl where sl.id = current_setting('test.unsched_line_id')::uuid),
   null::uuid,
   'Adding an unscheduled periodical catalog item with credit_periodical = false does not create fleet.survey_audit'
+);
+
+-- 3b. Updating an unscheduled report-only periodical line to advance_complete links/creates fleet.survey_audit and sets advance_mode
+select api.job_report_survey_line_upsert(
+  'e2000000-0000-0000-0000-000000000040'::uuid,
+  current_setting('test.unsched_line_id')::uuid,
+  null,
+  current_setting('test.unsched_cat_id')::int,
+  'Unscheduled Periodical Report-Only',
+  'scheduled',
+  null,
+  true,
+  null,
+  null,
+  null,
+  null,
+  'advance_complete',
+  false,
+  1
+);
+
+select is(
+  (select row(sl.survey_audit_id is not null, sl.credit_periodical, sl.is_advance_survey, sl.advance_mode)::text
+     from survey.survey_line sl where sl.id = current_setting('test.unsched_line_id')::uuid),
+  '(t,t,t,keep_expiry_add_surveys)',
+  'Switching unscheduled report-only periodical line to advance_complete links fleet.survey_audit and sets advance_mode'
+);
+
+-- 3c. Switching back via p_advance_mode => 'report_only' clears credit_periodical, is_advance_survey, and advance_mode
+select api.job_report_survey_line_upsert(
+  'e2000000-0000-0000-0000-000000000040'::uuid,
+  current_setting('test.unsched_line_id')::uuid,
+  null,
+  current_setting('test.unsched_cat_id')::int,
+  'Unscheduled Periodical Report-Only',
+  'scheduled',
+  null,
+  true,
+  null,
+  null,
+  null,
+  null,
+  'report_only',
+  false,
+  2
+);
+
+select is(
+  (select row(sl.credit_periodical, sl.is_advance_survey, sl.advance_mode is null)::text
+     from survey.survey_line sl where sl.id = current_setting('test.unsched_line_id')::uuid),
+  '(f,f,t)',
+  'Switching a line to report_only clears credit_periodical, is_advance_survey, and advance_mode'
+);
+
+-- 3d. Adding a second unscheduled periodical catalog item with p_advance_mode => 'report_only' creates no fleet.survey_audit
+select set_config(
+  'test.unsched_ro_id',
+  api.job_report_survey_line_upsert(
+    'e2000000-0000-0000-0000-000000000040'::uuid,
+    null,
+    null,
+    (
+      select id from core.survey_audit_catalog
+       where is_periodical is true
+         and id <> current_setting('test.unsched_cat_id')::int
+         and id not in (select coalesce(survey_catalog_id, -1) from fleet.survey_audit where ship_id = 'e2000000-0000-0000-0000-000000000060'::uuid)
+       order by id limit 1
+    ),
+    'TOCA Report-Only Periodical',
+    'scheduled',
+    null,
+    true,
+    null,
+    null,
+    null,
+    null,
+    'report_only'
+  )::text,
+  true
+);
+
+select is(
+  (select row(sl.survey_audit_id is null, sl.credit_periodical, sl.is_advance_survey, sl.advance_mode is null)::text
+     from survey.survey_line sl where sl.id = current_setting('test.unsched_ro_id')::uuid),
+  '(t,f,f,t)',
+  'Adding an unscheduled periodical item with p_advance_mode = report_only skips fleet.survey_audit creation and clears advance flags'
 );
 
 -- 4-6. Gate 7k: EN endorsement blocked on credit_periodical = false, I issuance allowed, EN allowed when credit_periodical = true

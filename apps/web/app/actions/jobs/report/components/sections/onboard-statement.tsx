@@ -154,7 +154,7 @@ export function OnboardStatementPanel(handle: Handle<OnboardStatementPanelProps>
     let resolvedPlace = defaultIssuedPlace ?? job?.location ?? ''
     let activeStatementHref = activeStatement
       ? `${statementHref}${statementHref.includes('?') ? '&' : '?'}statement=${encodeURIComponent(activeStatement.id)}`
-      : statementHref
+      : null
     let statementPdfHref = statementHref.includes('format=statement')
       ? statementHref.replace('format=statement', 'format=statement_pdf')
       : `${statementHref}${statementHref.includes('?') ? '&' : '?'}format=statement_pdf`
@@ -167,7 +167,16 @@ export function OnboardStatementPanel(handle: Handle<OnboardStatementPanelProps>
         <section mix={[panelCardStyle]}>
           <div mix={[sectionHeaderRowStyle]}>
             <div>
-              <h2 mix={[sectionTitleStyle]}>{heading}</h2>
+              <h2 mix={[sectionTitleStyle]}>
+                {heading}{' '}
+                {activeStatement ? (
+                  <span mix={[badgeToneStyles[statementStatusTone(activeStatement.status)]]}>
+                    {statementStatusLabel(activeStatement.status)}
+                  </span>
+                ) : (
+                  <span mix={[badgeToneStyles.warn]}>Draft — Not Issued</span>
+                )}
+              </h2>
               <p mix={[metaTextStyle]}>
                 Issuing the Onboard Survey Statement completes <strong>Stage 1 Onboard Approval</strong>: it locks survey actions, active certificates, public findings, and before-approval checklists into an immutable sealed baseline for the Master &amp; Port State Control while keeping Stage 2 post-attendance reporting open.
               </p>
@@ -181,50 +190,21 @@ export function OnboardStatementPanel(handle: Handle<OnboardStatementPanelProps>
               >
                 {activeStatement ? 'Download Official Statement (PDF)' : 'Preview Draft Statement (PDF)'}
               </a>
-              <a
-                href={activeStatementHref}
-                target="_blank"
-                rel="noopener noreferrer"
-                mix={[secondaryLinkButtonStyle]}
-              >
-                {activeStatement ? 'View HTML' : 'Preview Draft Statement (Watermarked)'}
-              </a>
+              {activeStatement && activeStatementHref ? (
+                <a
+                  href={activeStatementHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  mix={[secondaryLinkButtonStyle]}
+                >
+                  View HTML
+                </a>
+              ) : null}
               {isOnboardApproved && approvalSectionHref ? (
                 <a href={approvalSectionHref} mix={[secondaryLinkButtonStyle]}>
                   Stage 2: Review &amp; Release →
                 </a>
               ) : null}
-            </div>
-          </div>
-
-          <div mix={[kpiGridStyle]}>
-            <div mix={[kpiCardStyle]}>
-              <p mix={[kpiLabelStyle]}>Statement Status</p>
-              <p mix={[kpiValueStyle]}>
-                {activeStatement ? (
-                  <span mix={[badgeToneStyles[statementStatusTone(activeStatement.status)]]}>
-                    {statementStatusLabel(activeStatement.status)}
-                  </span>
-                ) : (
-                  <span mix={[badgeToneStyles.warn]}>Draft — Not Issued</span>
-                )}
-              </p>
-            </div>
-            <div mix={[kpiCardStyle]}>
-              <p mix={[kpiLabelStyle]}>Surveys Attended</p>
-              <p mix={[kpiValueStyle]}>{effectiveContent.surveyLines.length}</p>
-            </div>
-            <div mix={[kpiCardStyle]}>
-              <p mix={[kpiLabelStyle]}>Public Findings / CoCs</p>
-              <p mix={[kpiValueStyle]}>{publicFindings.length}</p>
-            </div>
-            <div mix={[kpiCardStyle]}>
-              <p mix={[kpiLabelStyle]}>Active Certificates</p>
-              <p mix={[kpiValueStyle]}>{activeCerts.length}</p>
-            </div>
-            <div mix={[kpiCardStyle]}>
-              <p mix={[kpiLabelStyle]}>Attendance Logs</p>
-              <p mix={[kpiValueStyle]}>{attendanceCount}</p>
             </div>
           </div>
 

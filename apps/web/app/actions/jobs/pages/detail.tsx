@@ -409,7 +409,11 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
       return diff > 0 ? diff : null
     }
 
-    let periodicalScopeCount = surveyLines.filter((sl) => Boolean(sl.survey_audit_id)).length
+    let periodicalScopeCount = surveyLines.filter(
+      (sl) =>
+        Boolean(sl.survey_audit_id) ||
+        (sl.survey_catalog_id != null && Boolean(catalogById.get(sl.survey_catalog_id)?.is_periodical)),
+    ).length
     let nonPeriodicalScopeCount = surveyLines.length - periodicalScopeCount
 
     let totalAttendedHours = attendanceRecords.reduce(

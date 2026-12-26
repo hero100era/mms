@@ -362,6 +362,7 @@ declare
   v_is_advance boolean := p_is_advance_survey;
   v_adv_reason text := nullif(btrim(p_advance_reason), '');
   v_adv_mode text := nullif(btrim(p_advance_mode), '');
+  v_clear_advance_mode boolean := false;
   v_exec_status text := p_execution_status;
   v_credit_periodical boolean := p_credit_periodical;
   v_existing_row_version integer;
@@ -374,15 +375,28 @@ begin
     perform private.assert_authority('survey.report.prepare');
   end if;
 
-  -- C-4: Resolve advance-survey mode inside the DB so all clients follow the same HSSC / UR Z7 rule.
-  if v_adv_mode is not null and v_adv_mode not in ('partial', 'advance_complete', 'keep_expiry_add_surveys', 'amend_expiry') then
+  -- C-4: Resolve advance-survey / schedule-intent mode inside the DB so all clients follow the same HSSC / UR Z7 rule.
+  if v_adv_mode is not null and v_adv_mode not in ('credit', 'report_only', 'partial', 'advance_complete', 'keep_expiry_add_surveys', 'amend_expiry') then
     raise exception 'invalid_advance_mode' using errcode = '22023';
   end if;
-  if v_adv_mode = 'partial' then
+  if v_adv_mode = 'report_only' then
+    v_exec_status := case when coalesce(v_exec_status, 'scheduled') = 'partial' then 'scheduled' else coalesce(v_exec_status, 'scheduled') end;
+    v_credit_periodical := false;
+    v_is_advance := false;
+    v_adv_mode := null;
+    v_clear_advance_mode := true;
+  elsif v_adv_mode = 'credit' then
+    v_exec_status := case when coalesce(v_exec_status, 'scheduled') = 'partial' then 'scheduled' else coalesce(v_exec_status, 'scheduled') end;
+    v_credit_periodical := true;
+    v_is_advance := null;
+    v_adv_mode := null;
+    v_clear_advance_mode := true;
+  elsif v_adv_mode = 'partial' then
     v_exec_status := 'partial';
     v_credit_periodical := false;
-    v_is_advance := true;
+    v_is_advance := coalesce(v_is_advance, true);
     v_adv_mode := null;
+    v_clear_advance_mode := true;
   elsif v_adv_mode = 'advance_complete' then
     v_exec_status := coalesce(v_exec_status, 'scheduled');
     v_credit_periodical := true;
@@ -478,11 +492,21 @@ begin
     v_desc := v_cat.name;
   end if;
 
-  -- Auto-flag advance periodical survey when added ahead of window_from (IMO HSSC / SOLAS I/14(h))
-  v_is_advance := coalesce(
-    v_is_advance,
-    (v_survey_audit_id is not null and v_window_from is not null and current_date < v_window_from)
-  );
+  -- Auto-flag advance periodical survey when credited or commenced ahead of window_from (IMO HSSC / SOLAS I/14(h)).
+  -- Report-only lines (credit_periodical = false and not partial) do not amend or advance the vessel schedule.
+  if coalesce(v_credit_periodical, false) is false and coalesce(v_exec_status, 'scheduled') <> 'partial' then
+    v_is_advance := false;
+    v_adv_mode := null;
+    v_clear_advance_mode := true;
+  else
+    v_is_advance := coalesce(
+      v_is_advance,
+      (v_survey_audit_id is not null and v_window_from is not null and current_date < v_window_from)
+    );
+    if v_is_advance is true and coalesce(v_credit_periodical, false) is true and v_adv_mode is null then
+      v_adv_mode := 'keep_expiry_add_surveys';
+    end if;
+  end if;
 
   if p_survey_line_id is null then
     insert into survey.survey_line (
@@ -539,7 +563,7 @@ begin
            completed_date = coalesce(p_completed_date, completed_date),
            credit_periodical = coalesce(v_credit_periodical, credit_periodical),
            is_advance_survey = coalesce(v_is_advance, is_advance_survey),
-           advance_mode = coalesce(v_adv_mode, advance_mode),
+           advance_mode = case when v_clear_advance_mode then v_adv_mode else coalesce(v_adv_mode, advance_mode) end,
            amended_anniversary_date = coalesce(p_amended_anniversary_date, amended_anniversary_date),
            advance_reason = coalesce(left(v_adv_reason, 255), advance_reason),
            dispensation_i_14_g = coalesce(p_dispensation_i_14_g, dispensation_i_14_g),

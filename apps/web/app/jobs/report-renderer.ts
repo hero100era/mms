@@ -244,7 +244,6 @@ export interface OnboardAttendanceSummary {
  * Deterministic, CSP-safe HTML renderer for the Onboard Survey Statement (ADR-0044).
  * When an official statement has been issued (Stage 1 Onboard Approval), renders strictly
  * from its immutable contentSnapshot with Statement No., Class Status, and SHA-256 seal hash.
- * Before Stage 1 issuance, renders a prominently watermarked DRAFT PREVIEW.
  */
 export function renderOnboardStatementHtml(
   detail: JobReportDetailPayload,
@@ -269,12 +268,9 @@ export function renderOnboardStatementHtml(
 
   // Never include internal-only private findings on an onboard statement handed to the vessel Master.
   let publicFindings = content.publicFindings ?? content.findings.filter((f) => !f.isPrivate)
-  let isDraftPreview = !targetStatement && status === 'draft'
   let findingsToShow = targetStatement
     ? publicFindings
-    : isDraftPreview
-      ? publicFindings
-      : publicFindings.filter((f) => Boolean(f.issuedOnboardAt))
+    : publicFindings.filter((f) => Boolean(f.issuedOnboardAt))
 
   let cocAndDefFindings = findingsToShow.filter((f) => {
     let t = (f.findingType ?? 'C').toUpperCase()
@@ -285,9 +281,7 @@ export function renderOnboardStatementHtml(
   let activeCerts = content.certificateLines.filter((c) => (c.lineStatus ?? 'active') === 'active')
   let certsToShow = targetStatement
     ? activeCerts
-    : isDraftPreview
-      ? activeCerts
-      : activeCerts.filter((c) => Boolean(c.issuedOnboardAt))
+    : activeCerts.filter((c) => Boolean(c.issuedOnboardAt))
 
   let retroReqs = content.retroactiveRequirements ?? []
 
@@ -378,9 +372,6 @@ export function renderOnboardStatementHtml(
   if (targetStatement?.status === 'superseded') {
     bannerClass = 'banner superseded'
     statusBanner = `SUPERSEDED ONBOARD STATEMENT (${escapeHtml(targetStatement.statementNo)}) — REPLACED BY SUBSEQUENT REVISED STATEMENT`
-  } else if (isDraftPreview) {
-    bannerClass = 'banner draft'
-    statusBanner = 'DRAFT PREVIEW — NOT ISSUED ONBOARD (COMPLETE STAGE 1 ONBOARD APPROVAL TO ISSUE OFFICIAL STATEMENT)'
   } else if (status === 'released') {
     bannerClass = 'banner released'
     statusBanner = targetStatement
@@ -413,7 +404,6 @@ export function renderOnboardStatementHtml(
   .sheet { max-width: 960px; margin: 0 auto; }
   .banner { padding: 9px 13px; border-radius: 6px; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; margin-bottom: 16px; border: 1px solid #93c5fd; background: #eff6ff; color: #1e3a8a; }
   .banner.released { border-color: #86efac; background: #dcfce7; color: #14532d; }
-  .banner.draft { border-color: #f59e0b; background: #fef3c7; color: #92400e; }
   .banner.superseded { border-color: #fca5a5; background: #fee2e2; color: #991b1b; }
   header { border-bottom: 2px solid #0b6bcb; padding-bottom: 12px; margin-bottom: 18px; display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
   h1 { margin: 0; font-size: 21px; }

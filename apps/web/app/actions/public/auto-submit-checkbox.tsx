@@ -14,17 +14,19 @@ const checkboxLabelStyle = css({
   display: 'inline-flex',
   alignItems: 'center',
   gap: '0.4rem',
-  fontSize: '0.85rem',
+  fontSize: '0.84rem',
   fontWeight: 500,
   color: '#1e293b',
   cursor: 'pointer',
   userSelect: 'none',
-  whiteSpace: 'nowrap',
+  whiteSpace: 'normal',
+  lineHeight: 1.25,
 })
 
 const checkboxInputStyle = css({
   width: '1rem',
   height: '1rem',
+  flexShrink: 0,
   margin: 0,
   cursor: 'pointer',
   accentColor: '#0f766e',

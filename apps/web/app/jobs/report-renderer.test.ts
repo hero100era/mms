@@ -218,7 +218,7 @@ describe('ADR-0039 Deterministic HTML Report Renderer', () => {
     assert.equal(renderJobReportHtml(detail), renderJobReportHtml(detail))
   })
 
-  it('renders Onboard Survey Statement with surveys, public findings, certificates, and signature blocks while hiding private findings', () => {
+  it('renders Onboard Survey Statement with surveys, signature blocks, and only onboard-issued findings/certificates while hiding private findings', () => {
     let detail = makeSampleDetail({ status: 'draft' })
     let html = renderOnboardStatementHtml(detail, [
       {
@@ -231,9 +231,7 @@ describe('ADR-0039 Deterministic HTML Report Renderer', () => {
     ])
     assert.ok(html.includes('Onboard Survey Statement'))
     assert.ok(html.includes('Annual Classification Survey'))
-    assert.ok(html.includes('Hatch coaming bracket wastage'))
-    assert.ok(html.includes('Class Certificate Endorsed'))
-    assert.ok(html.includes('DRAFT PREVIEW — NOT ISSUED ONBOARD'))
+    assert.ok(!html.includes('DRAFT PREVIEW — NOT ISSUED ONBOARD'))
     assert.ok(html.includes('Attending Surveyor'))
     assert.ok(html.includes('Master'))
     assert.ok(!html.includes('Internal surveyor handover note'))

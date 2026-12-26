@@ -133,6 +133,79 @@ import {
   type JobDetailPageProps,
 } from './detail-shared.ts'
 
+const scopeTableStyle = css({
+  width: '100%',
+  tableLayout: 'fixed',
+  borderCollapse: 'separate',
+  borderSpacing: 0,
+  textAlign: 'left',
+  fontSize: '0.86rem',
+  fontVariantNumeric: 'tabular-nums',
+})
+
+const scopeThStyle = css({
+  padding: '0.55rem 0.6rem',
+  fontSize: '0.74rem',
+  textTransform: 'uppercase',
+  letterSpacing: '0.03em',
+  color: 'var(--muted)',
+  fontWeight: 700,
+  borderBottom: '1px solid var(--line)',
+  whiteSpace: 'normal',
+  lineHeight: 1.25,
+})
+
+const scopeTdStyle = css({
+  padding: '0.6rem 0.6rem',
+  verticalAlign: 'top',
+  borderBottom: '1px solid var(--line)',
+  overflowWrap: 'anywhere',
+  '& select, & input[type="date"], & input[type="text"]': {
+    maxWidth: '100%',
+    minWidth: 0,
+    boxSizing: 'border-box',
+  },
+  '& form': {
+    maxWidth: '100%',
+  },
+})
+
+const scopeTdBoldStyle = css({
+  padding: '0.6rem 0.6rem',
+  verticalAlign: 'top',
+  fontWeight: 600,
+  borderBottom: '1px solid var(--line)',
+  overflowWrap: 'anywhere',
+})
+
+const scopeBadgeRowStyle = css({
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'center',
+  gap: '0.35rem',
+  marginTop: '0.3rem',
+})
+
+const scopeColItemStyle = css({ width: '29%' })
+const scopeColScheduleStyle = css({ width: '21%' })
+const scopeColStatusStyle = css({ width: '10%' })
+const scopeColCreditStyle = css({ width: '16%' })
+const scopeColChecklistStyle = css({ width: '15%' })
+const scopeColActionStyle = css({ width: '9%' })
+
+const scopeColItemNoActionStyle = css({ width: '32%' })
+const scopeColScheduleNoActionStyle = css({ width: '23%' })
+const scopeColStatusNoActionStyle = css({ width: '11%' })
+const scopeColCreditNoActionStyle = css({ width: '17%' })
+const scopeColChecklistNoActionStyle = css({ width: '17%' })
+
+const scheduleActionSelectStyle = css({
+  maxWidth: '14rem',
+  minWidth: 0,
+  width: 'auto',
+  boxSizing: 'border-box',
+})
+
 export function JobScopeSection(
   handle: Handle<{ pageProps: JobDetailPageProps; ctx: JobDetailDerivedContext }>,
 ) {
@@ -224,6 +297,7 @@ export function JobScopeSection(
       renderLifecycleActionsCard,
       renderParticipantSetForm,
     } = ctx
+    let isTocaOrCofJob = tocaCofScopeCodes.length > 0 || Boolean(classAdmission)
     return (
       <>
         {activeSection === 'scope' ? (
@@ -251,56 +325,40 @@ export function JobScopeSection(
                 </div>
               </div>
 
-              <div mix={[kpiGridStyle]}>
-                <div mix={[kpiCardStyle]}>
-                  <p mix={[kpiLabelStyle]}>Total Scope Lines</p>
-                  <p mix={[kpiValueStyle]}>{surveyLines.length}</p>
-                </div>
-                <div mix={[kpiCardStyle]}>
-                  <p mix={[kpiLabelStyle]}>Periodical Surveys</p>
-                  <p mix={[kpiValueStyle]}>{periodicalScopeCount}</p>
-                </div>
-                <div mix={[kpiCardStyle]}>
-                  <p mix={[kpiLabelStyle]}>Non-Periodical Surveys</p>
-                  <p mix={[kpiValueStyle]}>{nonPeriodicalScopeCount}</p>
-                </div>
-              </div>
-
               {surveyLines.length === 0 ? (
                 <div mix={[emptyStateStyle]}>
                   No survey lines in scope yet. Add periodical surveys from the vessel schedule or non-periodical surveys from the catalog below.
                 </div>
               ) : (
                 <div mix={[tableRegionStyle]}>
-                  <table mix={[dataTableStyle]}>
+                  <table mix={[scopeTableStyle]}>
+                    <colgroup>
+                      <col mix={[canEditScope ? scopeColItemStyle : scopeColItemNoActionStyle]} />
+                      <col mix={[canEditScope ? scopeColScheduleStyle : scopeColScheduleNoActionStyle]} />
+                      <col mix={[canEditScope ? scopeColStatusStyle : scopeColStatusNoActionStyle]} />
+                      <col mix={[canEditScope ? scopeColCreditStyle : scopeColCreditNoActionStyle]} />
+                      <col mix={[canEditScope ? scopeColChecklistStyle : scopeColChecklistNoActionStyle]} />
+                      {canEditScope ? <col mix={[scopeColActionStyle]} /> : null}
+                    </colgroup>
                     <thead mix={[tableHeadStyle]}>
                       <tr>
-                        <th mix={[tableThStyle]}>Category</th>
-                        <th mix={[tableThStyle]}>Survey / Audit Item</th>
-                        <th mix={[tableThStyle]}>Schedule / Window</th>
-                        <th mix={[tableThStyle]}>Status</th>
-                        <th mix={[tableThStyle]}>Credit Periodical</th>
-                        <th mix={[tableThStyle]}>Checklists</th>
-                        {canEditScope ? <th mix={[tableThStyle]}>Actions</th> : null}
+                        <th mix={[scopeThStyle]}>Survey / Audit Item</th>
+                        <th mix={[scopeThStyle]}>Schedule / Window</th>
+                        <th mix={[scopeThStyle]}>Status</th>
+                        <th mix={[scopeThStyle]}>Credit Periodical</th>
+                        <th mix={[scopeThStyle]}>Checklists</th>
+                        {canEditScope ? <th mix={[scopeThStyle]}>Actions</th> : null}
                       </tr>
                     </thead>
                     <tbody>
                       {surveyLines.map((sl) => {
                         let cat = sl.survey_catalog_id ? catalogById.get(sl.survey_catalog_id) : undefined
-                        let isPeriodical = Boolean(sl.survey_audit_id)
+                        let isLinkedSchedule = Boolean(sl.survey_audit_id)
+                        let isPeriodical = isLinkedSchedule || Boolean(cat?.is_periodical)
+                        let isOutsideWindow = Boolean(sl.window_from && daysBeforeWindow(sl.window_from) !== null)
                         return (
                           <tr key={sl.id} mix={[tableTrStyle]}>
-                            <td mix={[tableTdStyle]}>
-                              <div mix={[inlineFormStyle]}>
-                                <span mix={[isPeriodical ? badgeToneStyles.info : badgeToneStyles.neutral]}>
-                                  {isPeriodical ? 'Periodical' : 'Non-Periodical'}
-                                </span>
-                                {sl.is_advance_survey ? (
-                                  <span mix={[badgeToneStyles.warn]}>Advance (Early)</span>
-                                ) : null}
-                              </div>
-                            </td>
-                            <td mix={[tableTdBoldStyle]}>
+                            <td mix={[scopeTdBoldStyle]}>
                               {sl.description || cat?.name || 'Unnamed survey item'}
                               {cat ? (
                                 <div mix={[mutedTextStyle]}>
@@ -308,12 +366,20 @@ export function JobScopeSection(
                                   {cat.certificate_type_code ? ` · Cert: ${cat.certificate_type_code}` : ''}
                                 </div>
                               ) : null}
+                              <div mix={[scopeBadgeRowStyle]}>
+                                <span mix={[isPeriodical ? badgeToneStyles.info : badgeToneStyles.neutral]}>
+                                  {isPeriodical ? 'Periodical' : 'Non-Periodical'}
+                                </span>
+                                {sl.is_advance_survey ? (
+                                  <span mix={[badgeToneStyles.warn]}>Advance (Early)</span>
+                                ) : null}
+                              </div>
                               {sl.advance_reason ? (
                                 <div mix={[mutedTextStyle]}>Advance reason: {sl.advance_reason}</div>
                               ) : null}
                             </td>
-                            <td mix={[tableTdStyle]}>
-                              {isPeriodical ? (
+                            <td mix={[scopeTdStyle]}>
+                              {isLinkedSchedule ? (
                                 <>
                                   <div>Due: {formatDateCell(sl.due_date)}</div>
                                   {sl.window_from || sl.window_to ? (
@@ -323,7 +389,7 @@ export function JobScopeSection(
                                   ) : null}
                                   {sl.amended_anniversary_date ? (
                                     <div mix={[mutedTextStyle]}>
-                                      Amended Anniversary: <strong>{formatDateCell(sl.amended_anniversary_date)}</strong>
+                                      Amended Anniv.: <strong>{formatDateCell(sl.amended_anniversary_date)}</strong>
                                     </div>
                                   ) : null}
                                   {sl.postponement_date ? (
@@ -353,59 +419,69 @@ export function JobScopeSection(
                                     </form>
                                   ) : null}
                                 </>
+                              ) : isPeriodical ? (
+                                <span mix={[mutedTextStyle]}>Not on vessel schedule (Report Only)</span>
                               ) : (
                                 <span mix={[mutedTextStyle]}>Occasional / Ad-hoc</span>
                               )}
                             </td>
-                            <td mix={[tableTdStyle]}>
+                            <td mix={[scopeTdStyle]}>
                               <span mix={[sl.execution_status === 'partial' ? badgeToneStyles.warn : badgeToneStyles.info]}>
                                 {sl.execution_status ?? 'scheduled'}
                               </span>
                             </td>
-                            <td mix={[tableTdStyle]}>
+                            <td mix={[scopeTdStyle]}>
                               {isPeriodical ? (
                                 canEditScope && !sl.posted_report_id ? (
-                                  <form method="post" action={routes.jobs.scopeUpsert.href({ id: job.id })} mix={[inlineFormStyle]}>
-                                    <input type="hidden" name="_csrf" value={csrf} />
-                                    <input type="hidden" name="survey_line_id" value={sl.id} />
-                                    <input type="hidden" name="expected_row_version" value={String(sl.row_version)} />
-                                    {sl.survey_audit_id ? <input type="hidden" name="survey_audit_id" value={sl.survey_audit_id} /> : null}
-                                    {sl.survey_catalog_id ? <input type="hidden" name="survey_catalog_id" value={String(sl.survey_catalog_id)} /> : null}
-                                    {sl.description ? <input type="hidden" name="description" value={sl.description} /> : null}
-                                    <input
-                                      type="hidden"
-                                      name="execution_status"
-                                      value={
-                                        !sl.credit_periodical && sl.execution_status === 'partial'
-                                          ? 'scheduled'
-                                          : (sl.execution_status ?? 'scheduled')
-                                      }
-                                    />
-                                    {sl.postponement_date ? <input type="hidden" name="postponement_date" value={sl.postponement_date} /> : null}
-                                    {sl.is_advance_survey ? <input type="hidden" name="is_advance_survey" value="true" /> : null}
-                                    {sl.amended_anniversary_date ? <input type="hidden" name="amended_anniversary_date" value={sl.amended_anniversary_date} /> : null}
-                                    {sl.advance_reason ? <input type="hidden" name="advance_reason" value={sl.advance_reason} /> : null}
-                                    <input type="hidden" name="credit_periodical" value="false" />
-                                    <input type="hidden" name="return_to" value={sectionHref('scope')} />
-                                    <AutoSubmitCheckbox
-                                      name="credit_periodical"
-                                      value="true"
-                                      checked={sl.credit_periodical}
-                                      label={
-                                        sl.credit_periodical
-                                          ? 'Yes'
-                                          : sl.execution_status === 'partial'
-                                            ? 'No (Part-Held)'
-                                            : 'No (Report Only)'
-                                      }
-                                      ariaLabel={`Credit periodical survey for ${sl.description || cat?.name || 'survey line'}`}
-                                      title={
-                                        sl.credit_periodical
-                                          ? 'Uncheck for Report Only — vessel periodical survey status will remain unchanged'
-                                          : 'Check to credit this periodical survey on report release'
-                                      }
-                                    />
-                                  </form>
+                                  <>
+                                    <form method="post" action={routes.jobs.scopeUpsert.href({ id: job.id })} mix={[inlineFormStyle]}>
+                                      <input type="hidden" name="_csrf" value={csrf} />
+                                      <input type="hidden" name="survey_line_id" value={sl.id} />
+                                      <input type="hidden" name="expected_row_version" value={String(sl.row_version)} />
+                                      {sl.survey_audit_id ? <input type="hidden" name="survey_audit_id" value={sl.survey_audit_id} /> : null}
+                                      {sl.survey_catalog_id ? <input type="hidden" name="survey_catalog_id" value={String(sl.survey_catalog_id)} /> : null}
+                                      {sl.description ? <input type="hidden" name="description" value={sl.description} /> : null}
+                                      <input
+                                        type="hidden"
+                                        name="execution_status"
+                                        value={
+                                          !sl.credit_periodical && sl.execution_status === 'partial'
+                                            ? 'scheduled'
+                                            : (sl.execution_status ?? 'scheduled')
+                                        }
+                                      />
+                                      {sl.postponement_date ? <input type="hidden" name="postponement_date" value={sl.postponement_date} /> : null}
+                                      {sl.amended_anniversary_date ? <input type="hidden" name="amended_anniversary_date" value={sl.amended_anniversary_date} /> : null}
+                                      {sl.advance_reason ? <input type="hidden" name="advance_reason" value={sl.advance_reason} /> : null}
+                                      <input type="hidden" name="credit_periodical" value="false" />
+                                      <input type="hidden" name="return_to" value={sectionHref('scope')} />
+                                      <AutoSubmitCheckbox
+                                        name="credit_periodical"
+                                        value="true"
+                                        checked={sl.credit_periodical}
+                                        label={
+                                          sl.credit_periodical
+                                            ? isOutsideWindow || sl.is_advance_survey
+                                              ? 'Yes (Advance)'
+                                              : 'Yes'
+                                            : sl.execution_status === 'partial'
+                                              ? 'No (Part-Held)'
+                                              : 'No (Report Only)'
+                                        }
+                                        ariaLabel={`Credit periodical survey for ${sl.description || cat?.name || 'survey line'}`}
+                                        title={
+                                          sl.credit_periodical
+                                            ? 'Uncheck for Report Only — vessel periodical survey status will remain unchanged'
+                                            : 'Check to credit this periodical survey on ship status at report release'
+                                        }
+                                      />
+                                    </form>
+                                    {sl.credit_periodical && isOutsideWindow ? (
+                                      <div mix={[mutedTextStyle]}>
+                                        Outside window &mdash; amends anniv. / cycle (SOLAS I/14(h)).
+                                      </div>
+                                    ) : null}
+                                  </>
                                 ) : (
                                   <span
                                     mix={[
@@ -417,7 +493,9 @@ export function JobScopeSection(
                                     ]}
                                   >
                                     {sl.credit_periodical
-                                      ? 'Yes'
+                                      ? isOutsideWindow || sl.is_advance_survey
+                                        ? 'Yes (Advance)'
+                                        : 'Yes'
                                       : sl.execution_status === 'partial'
                                         ? 'No (Part-Held)'
                                         : 'No (Report Only)'}
@@ -427,7 +505,7 @@ export function JobScopeSection(
                                 <span mix={[mutedTextStyle]}>N/A</span>
                               )}
                             </td>
-                            <td mix={[tableTdStyle]}>
+                            <td mix={[scopeTdStyle]}>
                               {sl.initialized ? (
                                 <span mix={[badgeToneStyles.success]}>Initialized</span>
                               ) : reportDetail && isReportEditable ? (
@@ -445,7 +523,7 @@ export function JobScopeSection(
                               )}
                             </td>
                             {canEditScope ? (
-                              <td mix={[tableTdStyle]}>
+                              <td mix={[scopeTdStyle]}>
                                 <form method="post" action={routes.jobs.scopeRemove.href({ id: job.id })} mix={[inlineFormStyle]}>
                                   <input type="hidden" name="_csrf" value={csrf} />
                                   <input type="hidden" name="survey_line_id" value={sl.id} />
@@ -473,7 +551,7 @@ export function JobScopeSection(
                       <span mix={[countPillStyle]}>{periodicalCandidates.length}</span>
                     </h2>
                     <p mix={[mutedTextStyle]}>
-                      Active periodical {auditMode ? 'audits' : 'surveys'} from the vessel&apos;s class &amp; statutory schedule. Overdue and in-window items are listed first. Items not yet in window may be added <strong>in advance</strong> per IMO HSSC Res. A.1207(34) / SOLAS Reg. I/14(h) &amp; IACS UR Z7 either as <em>Advance Commencement (Part-Held)</em> without shifting the cycle or as <em>Advance Completion</em> (which amends the anniversary date or resets a 5-year renewal cycle upon release).
+                      Active periodical {auditMode ? 'audits' : 'surveys'} from the vessel&apos;s class &amp; statutory schedule. Overdue and in-window items are listed first. Choose whether to <strong>Credit on Ship Status</strong>, record as <strong>Part-Held (Commence Only)</strong>, or include as <strong>Report Only</strong> (e.g. during TOCA / COF without modifying the vessel schedule). Items before their window may also be credited in advance per IMO HSSC Res. A.1207(34) / SOLAS Reg. I/14(h).
                     </p>
                   </div>
                 </div>
@@ -562,26 +640,36 @@ export function JobScopeSection(
                                       <>
                                         <select
                                           name="advance_mode"
-                                          aria-label="Advance Survey Mode"
-                                          defaultValue={defaultAdvanceMode}
-                                          mix={[inputStyle]}
+                                          aria-label="Schedule Intent"
+                                          defaultValue={isTocaOrCofJob ? 'report_only' : defaultAdvanceMode}
+                                          mix={[inputStyle, scheduleActionSelectStyle]}
                                         >
+                                          <option value="report_only">Report Only (Do Not Credit Schedule)</option>
                                           <option value="partial">Advance Commencement (Part-Held)</option>
                                           <option value="advance_complete">Advance Completion (Amend Anniv./Cycle)</option>
                                         </select>
                                         <input
                                           type="text"
                                           name="advance_reason"
-                                          placeholder="Advance reason (optional)"
+                                          placeholder="Reason (optional)"
                                           mix={[inputStyle]}
                                         />
                                         <input type="hidden" name="return_to" value={sectionHref('scope')} />
-                                        <button type="submit" mix={[compactSecondaryButtonStyle]}>+ Add in Advance</button>
+                                        <button type="submit" mix={[compactSecondaryButtonStyle]}>+ Add to Scope</button>
                                       </>
                                     ) : (
                                       <>
-                                        <input type="hidden" name="execution_status" value="scheduled" />
-                                        <input type="hidden" name="credit_periodical" value="true" />
+                                        <input type="hidden" name="is_advance_survey" value="false" />
+                                        <select
+                                          name="advance_mode"
+                                          aria-label="Schedule Intent"
+                                          defaultValue={isTocaOrCofJob ? 'report_only' : 'credit'}
+                                          mix={[inputStyle, scheduleActionSelectStyle]}
+                                        >
+                                          <option value="credit">Credit on Ship Status (In Window)</option>
+                                          <option value="report_only">Report Only (Do Not Credit Schedule)</option>
+                                          <option value="partial">Part-Held (Commence Only)</option>
+                                        </select>
                                         <input type="hidden" name="return_to" value={sectionHref('scope')} />
                                         <button type="submit" mix={[compactSecondaryButtonStyle]}>+ Add to Scope</button>
                                       </>
@@ -607,11 +695,11 @@ export function JobScopeSection(
                 <div mix={[sectionHeaderRowStyle]}>
                   <div>
                     <h2 mix={[sectionTitleStyle]}>
-                      Add Unscheduled Periodical Survey (Advance / New Schedule Item){' '}
+                      Add Unscheduled Periodical Survey (Report Only / New Schedule Item){' '}
                       <span mix={[countPillStyle]}>{unscheduledPeriodicalCatalog.length}</span>
                     </h2>
                     <p mix={[mutedTextStyle]}>
-                      Add a periodical {auditMode ? 'audit' : 'survey'} from the master catalog that is not yet in this vessel&apos;s active schedule. Adding it automatically registers and links a <code>fleet.survey_audit</code> schedule record so release crediting and HSSC cycle tracking remain intact.
+                      Add a periodical {auditMode ? 'audit' : 'survey'} from the master catalog that is not yet in this vessel&apos;s active schedule. Choose <strong>Report Only</strong> (e.g. TOCA / COF scope) to avoid creating a vessel schedule record, or choose <strong>Credit &amp; Establish Cycle</strong> / <strong>Part-Held</strong> to register and link a <code>fleet.survey_audit</code> record.
                     </p>
                   </div>
                 </div>
@@ -631,9 +719,15 @@ export function JobScopeSection(
                       </select>
                     </div>
                     <div mix={[fieldStyle]}>
-                      <label htmlFor="scope-unsched-per-mode" mix={[labelStyle]}>Execution / Advance Mode</label>
-                      <select id="scope-unsched-per-mode" name="advance_mode" defaultValue="advance_complete" mix={[inputStyle]}>
-                        <option value="advance_complete">Advance Completion (Credit &amp; Establish Cycle)</option>
+                      <label htmlFor="scope-unsched-per-mode" mix={[labelStyle]}>Schedule Intent</label>
+                      <select
+                        id="scope-unsched-per-mode"
+                        name="advance_mode"
+                        defaultValue={isTocaOrCofJob ? 'report_only' : 'advance_complete'}
+                        mix={[inputStyle]}
+                      >
+                        <option value="report_only">Report Only (Do Not Add to Ship Status)</option>
+                        <option value="advance_complete">Credit &amp; Establish Cycle (Advance / Initial)</option>
                         <option value="partial">Advance Commencement (Part-Held / No Credit Yet)</option>
                       </select>
                     </div>

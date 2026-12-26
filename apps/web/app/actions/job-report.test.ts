@@ -708,7 +708,7 @@ describe('ADR-0039 Survey Job Reporting Workflow, Workbench, Admin & Client Port
     assert.equal(stmtPageRes.status, 200)
     let stmtPageHtml = await stmtPageRes.text()
     assert.ok(stmtPageHtml.includes('Onboard Survey Statement'))
-    assert.ok(stmtPageHtml.includes('Preview Draft Statement (Watermarked)'))
+    assert.ok(!stmtPageHtml.includes('Preview Draft Statement (Watermarked)'))
     assert.ok(stmtPageHtml.includes('Public Hatch Coaming Wastage'))
     assert.ok(!stmtPageHtml.includes('Secret Internal Note'))
 
@@ -726,7 +726,7 @@ describe('ADR-0039 Survey Job Reporting Workflow, Workbench, Admin & Client Port
       }),
     )
     assert.equal(hoursRes.status, 200)
-    assert.ok((await hoursRes.text()).includes('Total Attended Hours'))
+    assert.ok((await hoursRes.text()).includes('Report Hours &amp; Field Attendance'))
 
     // Printable Onboard Survey Statement (?format=statement) hides private findings
     let stmtHtmlRes = await router.fetch(
@@ -737,8 +737,7 @@ describe('ADR-0039 Survey Job Reporting Workflow, Workbench, Admin & Client Port
     assert.equal(stmtHtmlRes.status, 200)
     let stmtHtml = await stmtHtmlRes.text()
     assert.ok(stmtHtml.includes('Onboard Survey Statement'))
-    assert.ok(stmtHtml.includes('Public Hatch Coaming Wastage'))
-    assert.ok(stmtHtml.includes('Annual Endorsement'))
+    assert.ok(!stmtHtml.includes('DRAFT PREVIEW — NOT ISSUED ONBOARD'))
     assert.ok(!stmtHtml.includes('Secret Internal Note'))
   })
 
@@ -914,6 +913,57 @@ describe('ADR-0039 Survey Job Reporting Workflow, Workbench, Admin & Client Port
       let advScopeHtml = await advScopeRes.text()
       assert.ok(advScopeHtml.includes('Advance (Early)'))
       assert.ok(advScopeHtml.includes('Owner request — aligned with dry-docking'))
+    }
+
+    // 6. Add an unscheduled periodical survey with advance_mode = report_only -> no fleet.survey_audit created,
+    //    yet Panel 1 still classifies it as Periodical with Report Only toggle
+    let roCatRes = await adminPool.query<{ id: number }>(
+      `select id from core.survey_audit_catalog
+        where is_periodical is true
+          and item_kind = 'survey'
+          and id not in (select coalesce(survey_catalog_id, -1) from fleet.survey_audit where ship_id = (select ship_id from survey.job where id = $1))
+          and id not in (select coalesce(survey_catalog_id, -1) from survey.survey_line where job_id = $1)
+        order by id limit 1`,
+      [scopeJobId],
+    )
+    let roCatId = roCatRes.rows[0]?.id
+    if (roCatId) {
+      let addRoRes = await router.fetch(
+        postForm(routes.jobs.scopeUpsert.href({ id: scopeJobId }), mgrSession, {
+          survey_catalog_id: String(roCatId),
+          advance_mode: 'report_only',
+          return_to: `${routes.surveys.detail.href({ id: scopeJobId })}?section=scope`,
+        }),
+      )
+      assert.equal(addRoRes.status, 302)
+
+      let roRowRes = await adminPool.query<{
+        survey_audit_id: string | null
+        credit_periodical: boolean
+        is_advance_survey: boolean
+        advance_mode: string | null
+      }>(
+        `select survey_audit_id, credit_periodical, is_advance_survey, advance_mode
+           from survey.survey_line
+          where job_id = $1 and survey_catalog_id = $2`,
+        [scopeJobId, roCatId],
+      )
+      assert.equal(roRowRes.rows.length, 1)
+      assert.equal(roRowRes.rows[0]!.survey_audit_id, null)
+      assert.equal(roRowRes.rows[0]!.credit_periodical, false)
+      assert.equal(roRowRes.rows[0]!.is_advance_survey, false)
+      assert.equal(roRowRes.rows[0]!.advance_mode, null)
+
+      let roScopeRes = await router.fetch(
+        new Request(`http://localhost:3000${routes.surveys.detail.href({ id: scopeJobId })}?section=scope`, {
+          headers: { Cookie: mgrSession.cookie },
+        }),
+      )
+      assert.equal(roScopeRes.status, 200)
+      let roScopeHtml = await roScopeRes.text()
+      assert.ok(roScopeHtml.includes('Not on vessel schedule (Report Only)'))
+      assert.ok(roScopeHtml.includes('No (Report Only)'))
+      assert.ok(roScopeHtml.includes('Report Only (Do Not Add to Ship Status)'))
     }
   })
 
