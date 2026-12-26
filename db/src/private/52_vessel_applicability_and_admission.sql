@@ -282,7 +282,11 @@ declare
   v_credit_periodical boolean := coalesce((p_inputs->>'credit_as_periodical')::boolean, false);
   v_direct_voyage boolean := coalesce((p_inputs->>'direct_voyage_only')::boolean, false);
   v_is_esp boolean;
-  v_has_overdue boolean := coalesce((p_inputs->>'has_overdue_surveys_or_cocs')::boolean, false);
+  v_ls_due_date date := nullif(p_inputs->>'ls_due_date', '')::date;
+  v_has_overdue_surveys boolean := (v_ls_due_date is not null and v_ls_due_date < v_req_date);
+  v_has_overdue_cocs boolean := coalesce((p_inputs->>'has_overdue_cocs')::boolean, false);
+  v_has_overdue boolean := v_has_overdue_surveys or v_has_overdue_cocs;
+  v_overdue_basis text;
   v_entry_route text;
   v_stat_route text := 'none';
   v_manifest jsonb := '[]'::jsonb;
@@ -403,14 +407,20 @@ begin
     -- Age-15 overdue gate (PR1A A.1.4.1)
     v_resp_soc := case when coalesce(v_age, 15) < 15 then 'gaining' else 'losing' end;
     if v_has_overdue then
+      v_overdue_basis := case
+        when v_has_overdue_surveys and v_has_overdue_cocs then format('overdue LS survey (LS due date %s) and overdue CoC(s)', v_ls_due_date)
+        when v_has_overdue_surveys then format('overdue LS survey (LS due date %s)', v_ls_due_date)
+        else 'overdue CoC(s)'
+      end;
       v_reqs := v_reqs || jsonb_build_array(jsonb_build_object(
         'requirement_code', 'pr1a_overdue_clearance',
         'procedure_code', 'PR1A', 'procedure_revision', 'Rev.11', 'clause_reference', 'A.1.4.1',
         'kind', 'overdue_clearance', 'blocks_stage', 'interim', 'owner_department_type', case when v_resp_soc = 'losing' then 'ho_toca' else 'local_office' end, 'responsible_society', v_resp_soc,
         'mandatory', true, 'credit_periodical', false,
+        'due_date', case when v_has_overdue_surveys then v_ls_due_date else null end,
         'description', case
-          when v_resp_soc = 'gaining' then format('Vessel age %s (< 15 yrs): Gaining Society must complete all overdue surveys and clear all overdue Conditions of Class prior to Interim Certificate of Class.', coalesce(v_age::text, 'unknown'))
-          else format('Vessel age %s (>= 15 yrs): Losing Society must complete all overdue surveys and clear all overdue Conditions of Class (evidenced by updated Form L) prior to Interim Certificate of Class.', coalesce(v_age::text, 'unknown'))
+          when v_resp_soc = 'gaining' then format('Vessel age %s (< 15 yrs): Gaining Society must clear %s prior to Interim Certificate of Class.', coalesce(v_age::text, 'unknown'), v_overdue_basis)
+          else format('Vessel age %s (>= 15 yrs): Losing Society must clear %s (evidenced by updated Form L) prior to Interim Certificate of Class.', coalesce(v_age::text, 'unknown'), v_overdue_basis)
         end,
         'evidence_required', case when v_resp_soc = 'gaining' then 'Surveyor clearance report' else 'Updated Form L from losing society confirming zero overdue items' end
       ));

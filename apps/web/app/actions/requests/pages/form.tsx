@@ -323,8 +323,17 @@ export function NewSurveyRequestPage(handle: Handle<NewSurveyProps>) {
                         </select>
                       </div>
                       <div>
-                        <label htmlFor="request-toca-overdue" mix={agentLabelStyle}>Overdue Surveys / CoCs</label>
-                        <select id="request-toca-overdue" name="toca_has_overdue" defaultValue="false" mix={agentInputStyle}>
+                        <label htmlFor="request-toca-ls-due-date" mix={agentLabelStyle}>LS Due Date</label>
+                        <input
+                          type="date"
+                          id="request-toca-ls-due-date"
+                          name="toca_ls_due_date"
+                          mix={agentInputStyle}
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="request-toca-overdue-cocs" mix={agentLabelStyle}>Overdue CoC(s)</label>
+                        <select id="request-toca-overdue-cocs" name="toca_has_overdue_cocs" defaultValue="false" mix={agentInputStyle}>
                           <option value="false">None</option>
                           <option value="true">Yes (Age-15 Gate Applies)</option>
                         </select>

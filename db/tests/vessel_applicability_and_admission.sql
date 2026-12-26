@@ -232,32 +232,42 @@ reset role;
 select pg_temp._set_ctx(pg_temp._get('coord_id'), 'int_coordinator');
 set local role int_coordinator;
 
--- PR1A Age 14 (<15y): overdue handled by gaining society
+-- PR1A Age 14 (<15y): overdue LS due date handled by gaining society; future LS due date does NOT trigger gate
 select ok(
   (api.class_admission_preview(pg_temp._get('ship_14_id'), jsonb_build_object(
     'previous_society', 'LR',
-    'has_overdue_surveys_or_cocs', true,
-    'has_overdue_cocs', true,
+    'ls_due_date', (current_date - interval '10 days')::date,
+    'has_overdue_cocs', false,
     'status_source', 'losing_society'
   ))->>'entryRoute') = 'pr1a'
   and exists (
     select 1
       from jsonb_array_elements(api.class_admission_preview(pg_temp._get('ship_14_id'), jsonb_build_object(
         'previous_society', 'LR',
-        'has_overdue_surveys_or_cocs', true,
+        'ls_due_date', (current_date - interval '10 days')::date,
         'status_source', 'losing_society'
       ))->'requirements') r
      where r->>'requirement_code' = 'pr1a_overdue_clearance'
        and r->>'responsible_society' = 'gaining'
+       and (r->>'due_date')::date = (current_date - interval '10 days')::date
+  )
+  and not exists (
+    select 1
+      from jsonb_array_elements(api.class_admission_preview(pg_temp._get('ship_14_id'), jsonb_build_object(
+        'previous_society', 'LR',
+        'ls_due_date', (current_date + interval '30 days')::date,
+        'has_overdue_cocs', false,
+        'status_source', 'losing_society'
+      ))->'requirements') r
+     where r->>'requirement_code' = 'pr1a_overdue_clearance'
   ),
-  '9. TOCA-02: PR1A vessel age 14 (<15y) routes overdue clearance to gaining society'
+  '9. TOCA-02: PR1A vessel age 14 (<15y) triggers gaining-society overdue clearance on past ls_due_date and skips on future ls_due_date'
 );
 
--- PR1A Age 15 (>=15y): overdue MUST be dealt with by losing society
+-- PR1A Age 15 (>=15y): overdue CoC(s) or past ls_due_date MUST be dealt with by losing society
 select ok(
   (api.class_admission_preview(pg_temp._get('ship_15_id'), jsonb_build_object(
     'previous_society', 'ABS',
-    'has_overdue_surveys_or_cocs', true,
     'has_overdue_cocs', true,
     'status_source', 'losing_society'
   ))->>'entryRoute') = 'pr1a'
@@ -265,7 +275,7 @@ select ok(
     select 1
       from jsonb_array_elements(api.class_admission_preview(pg_temp._get('ship_15_id'), jsonb_build_object(
         'previous_society', 'ABS',
-        'has_overdue_surveys_or_cocs', true,
+        'has_overdue_cocs', true,
         'status_source', 'losing_society'
       ))->'requirements') r
      where r->>'requirement_code' = 'pr1a_overdue_clearance'

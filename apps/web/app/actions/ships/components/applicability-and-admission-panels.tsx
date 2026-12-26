@@ -254,8 +254,12 @@ export function ApplicabilityAndAdmissionPanels(handle: Handle<ApplicabilityAndA
                   </select>
                 </label>
                 <label mix={fieldLabelStyle}>
-                  Overdue Surveys / CoCs
-                  <select name="has_overdue_surveys_or_cocs" defaultValue="false" mix={fieldInputStyle}>
+                  LS Due Date(PR1A)
+                  <input type="date" name="ls_due_date" mix={fieldInputStyle} />
+                </label>
+                <label mix={fieldLabelStyle}>
+                  Overdue CoC(s)
+                  <select name="has_overdue_cocs" defaultValue="false" mix={fieldInputStyle}>
                     <option value="false">None</option>
                     <option value="true">Yes (Age 15 Gate Applies)</option>
                   </select>

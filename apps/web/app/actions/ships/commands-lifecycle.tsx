@@ -193,15 +193,17 @@ export const commandsPartB: Pick<ActionMap, 'setRetroactiveRequirementStatus' | 
         let withdrawnDate = String(fd.get('previous_class_withdrawn_date') ?? '').trim() || null
         let alteredSinceWithdrawal = String(fd.get('altered_since_withdrawal') ?? 'false') === 'true'
         let statusSource = String(fd.get('status_source') ?? 'losing_society').trim()
-        let hasOverdue = String(fd.get('has_overdue_surveys_or_cocs') ?? 'false') === 'true'
+        let lsDueDate = String(fd.get('ls_due_date') ?? '').trim() || null
+        let hasOverdueCocs = String(fd.get('has_overdue_cocs') ?? 'false') === 'true'
         let proposedFlag = String(fd.get('proposed_flag_code') ?? '').trim().toUpperCase() || null
         let inputs: Record<string, unknown> = {
           previous_society: previousSociety,
           previous_class_status: previousClassStatus,
           altered_since_withdrawal: alteredSinceWithdrawal,
           status_source: statusSource,
-          has_overdue_surveys_or_cocs: hasOverdue,
+          has_overdue_cocs: hasOverdueCocs,
         }
+        if (lsDueDate) inputs.ls_due_date = lsDueDate
         if (withdrawnDate) inputs.previous_class_withdrawn_date = withdrawnDate
         if (proposedFlag) inputs.proposed_flag_code = proposedFlag
         await client.rpc('class_admission_create', { p_ship_id: id, p_inputs: inputs })
