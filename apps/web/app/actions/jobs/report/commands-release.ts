@@ -123,6 +123,7 @@ export const commandsPartB: Pick<ActionMap, 'continuousSurveyBulkStage' | 'conti
           p_category: optionalText(form, 'category'),
           p_internal_category: optionalText(form, 'internal_category'),
           p_description: optionalText(form, 'description'),
+          p_issue_date: optionalText(form, 'issue_date'),
           p_expiry_date: optionalText(form, 'expiry_date'),
           p_extended_date: extendedDate,
           p_issued_onboard_at: parseOptionalIsoDateTime(optionalText(form, 'issued_onboard_at'), parseOptionalInt(optionalText(form, 'utc_offset_minutes'))),

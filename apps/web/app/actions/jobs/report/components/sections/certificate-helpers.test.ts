@@ -8,7 +8,7 @@ import type {
   ShipSurveyAuditRow,
   SurveyAuditCatalogRow,
 } from '@mms/pgrst-client'
-import { buildCertificateTypeOptionGroups } from './certificate-helpers.ts'
+import { addMonthsClampedIso, buildCertificateTypeOptionGroups, getCertificateDraftWarnings } from './certificate-helpers.ts'
 
 const SAMPLE_CERT_TYPES: CertificateTypeRow[] = [
   { code: 'CL', description: 'Classification', convention_code: null, flag_code: null },
@@ -158,5 +158,107 @@ describe('buildCertificateTypeOptionGroups', () => {
     assert.ok(allCodes.includes('ISO9001'))
     assert.ok(allCodes.includes('LR-NSC'), 'must preserve currently staged code when editing')
     assert.ok(!allCodes.includes('SC'), 'must exclude technical survey certs on audit job')
+  })
+})
+
+describe('addMonthsClampedIso', () => {
+  it('clamps month-end dates without overflowing like Date.UTC', () => {
+    assert.equal(addMonthsClampedIso('2026-11-30', 3), '2027-02-28')
+    assert.equal(addMonthsClampedIso('2026-09-30', 5), '2027-02-28')
+    assert.equal(addMonthsClampedIso('2027-11-30', 3), '2028-02-29')
+  })
+})
+
+describe('getCertificateDraftWarnings', () => {
+  const baseLine = {
+    id: 'cl-1',
+    certificateNo: 1,
+    refCertificateId: null,
+    actionCode: 'I',
+    certCode: 'CL',
+    validityType: 'F',
+    category: 'IC',
+    description: null,
+    issueDate: '2026-12-27',
+    expiryDate: '2027-03-27',
+    extendedDate: null,
+    surveyAuditId: null,
+    issuedOnboardAt: null,
+    lineStatus: 'active' as const,
+  }
+
+  it('requires linked survey completion only for I/RI actions', () => {
+    const sa = { id: 'sa-1', completed_for_cycle: false, obligation_kind: 'annual', window_to: '2027-05-01', due_date: '2027-02-01' } as unknown as ShipSurveyAuditRow
+    const warnI = getCertificateDraftWarnings({
+      line: { ...baseLine, actionCode: 'I', surveyAuditId: 'sa-1' },
+      surveyLines: [],
+      shipSurveyAudits: [sa],
+      referenceDate: '2026-12-27',
+    })
+    assert.ok(warnI.some((w) => w.code === 'linked_survey_not_completed'))
+
+    const warnEn = getCertificateDraftWarnings({
+      line: { ...baseLine, actionCode: 'EN', surveyAuditId: 'sa-1' },
+      surveyLines: [],
+      shipSurveyAudits: [sa],
+      referenceDate: '2026-12-27',
+    })
+    assert.ok(!warnEn.some((w) => w.code === 'linked_survey_not_completed'))
+
+    const warnCompletedSa = getCertificateDraftWarnings({
+      line: { ...baseLine, actionCode: 'RI', surveyAuditId: 'sa-1' },
+      surveyLines: [],
+      shipSurveyAudits: [{ ...sa, completed_for_cycle: true }],
+      referenceDate: '2026-12-27',
+    })
+    assert.ok(!warnCompletedSa.some((w) => w.code === 'linked_survey_not_completed'))
+  })
+
+  it('flags future issue date and job completion date against reference date', () => {
+    const warnings = getCertificateDraftWarnings({
+      line: { ...baseLine, issueDate: '2026-12-28' },
+      surveyLines: [],
+      shipSurveyAudits: [],
+      jobCompletedDate: '2026-12-29',
+      referenceDate: '2026-12-27',
+    })
+    assert.ok(warnings.some((w) => w.code === 'certificate_issue_date_in_future'))
+    assert.ok(warnings.some((w) => w.code === 'job_completed_date_in_future'))
+  })
+
+  it('enforces 5m (I/S), 3m (C), and non-renewal FT window due caps', () => {
+    const warnS = getCertificateDraftWarnings({
+      line: { ...baseLine, validityType: 'S', issueDate: '2026-09-30', expiryDate: '2027-03-01' },
+      surveyLines: [],
+      shipSurveyAudits: [],
+      referenceDate: '2026-12-27',
+    })
+    assert.ok(warnS.some((w) => w.code === 'certificate_expiry_exceeds_5_months'))
+
+    const warnC = getCertificateDraftWarnings({
+      line: { ...baseLine, validityType: 'C', issueDate: '2026-11-30', expiryDate: '2027-03-01' },
+      surveyLines: [],
+      shipSurveyAudits: [],
+      referenceDate: '2026-12-27',
+    })
+    assert.ok(warnC.some((w) => w.code === 'certificate_expiry_exceeds_3_months'))
+
+    const annualSa = { id: 'sa-a', completed_for_cycle: true, obligation_kind: 'annual', window_to: '2027-03-01', due_date: '2027-01-01' } as unknown as ShipSurveyAuditRow
+    const warnF = getCertificateDraftWarnings({
+      line: { ...baseLine, validityType: 'F', surveyAuditId: 'sa-a', expiryDate: '2027-03-02' },
+      surveyLines: [],
+      shipSurveyAudits: [annualSa],
+      referenceDate: '2026-12-27',
+    })
+    assert.ok(warnF.some((w) => w.code === 'certificate_expiry_after_window_due'))
+
+    const renewalSa = { id: 'sa-r', completed_for_cycle: true, obligation_kind: 'renewal', window_to: '2027-03-01', due_date: '2027-03-01' } as unknown as ShipSurveyAuditRow
+    const okRenewal = getCertificateDraftWarnings({
+      line: { ...baseLine, validityType: 'F', surveyAuditId: 'sa-r', expiryDate: '2032-03-01' },
+      surveyLines: [],
+      shipSurveyAudits: [renewalSa],
+      referenceDate: '2026-12-27',
+    })
+    assert.ok(!okRenewal.some((w) => w.code === 'certificate_expiry_after_window_due'))
   })
 })

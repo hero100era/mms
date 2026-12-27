@@ -95,6 +95,7 @@ begin
   update survey.certificate_line
      set onboard_locked_at = coalesce(onboard_locked_at, v_now),
          issued_onboard_at = coalesce(issued_onboard_at, v_now),
+         issue_date = coalesce(issue_date, (v_now at time zone 'UTC')::date),
          updated_by = private.uid()
    where job_id = v_job.id
      and line_status = 'active';
@@ -351,6 +352,7 @@ begin
   update survey.certificate_line
      set onboard_locked_at = coalesce(onboard_locked_at, v_now),
          issued_onboard_at = coalesce(issued_onboard_at, v_now),
+         issue_date = coalesce(issue_date, (v_now at time zone 'UTC')::date),
          updated_by = private.uid()
    where job_id = v_job.id
      and line_status = 'active';

@@ -35,7 +35,7 @@ import {
 import type { JobReportContent } from '../../types.ts'
 
 import { formGridStyle, stackedFormStyle, inlineFormStyle, labelStyle, inputStyle, metaTextStyle, addSectionFormStyle, subHeadingStyle, findingMetaRowStyle, findingFullRowFieldStyle, findingEditorCardStyle, findingEditorHeaderStyle } from './shared.ts'
-import { buildCertificateTypeOptionGroups, certificateActionMeta, certificateValidityLabel, certificateInternalCategoryLabel, vesselCertificateExpiryMeta, formatEndorsementSlotLabel, addThreeMonthsIso, computeAvailableEndorsementSlots, endorsementProgressSummary, resolveAutoEndorsementSlot, hasAmendExpiryAdvanceSurvey } from './certificate-helpers.ts'
+import { buildCertificateTypeOptionGroups, certificateActionMeta, certificateValidityLabel, certificateInternalCategoryLabel, vesselCertificateExpiryMeta, formatEndorsementSlotLabel, addThreeMonthsIso, computeAvailableEndorsementSlots, getCertificateDraftWarnings, endorsementProgressSummary, resolveAutoEndorsementSlot, hasAmendExpiryAdvanceSurvey } from './certificate-helpers.ts'
 import { CertificateTemplateFieldsSection } from './certificate-template-fields.tsx'
 
 export interface CertificatesPanelProps {
@@ -213,6 +213,13 @@ export function CertificatesPanel(handle: Handle<CertificatesPanelProps>) {
                     let certTypeName = certTypeMap.get(cl.certCode)
                     let refCert = cl.refCertificateId ? shipCertById.get(cl.refCertificateId) : undefined
                     let intCatLabel = certificateInternalCategoryLabel(cl.internalCategory)
+                    let draftWarnings = isPosted
+                      ? []
+                      : getCertificateDraftWarnings({
+                          line: cl,
+                          surveyLines: content.surveyLines,
+                          shipSurveyAudits,
+                        })
 
                     return (
                       <tr key={cl.id} mix={[tableTrStyle]}>
@@ -245,6 +252,11 @@ export function CertificatesPanel(handle: Handle<CertificatesPanelProps>) {
                           {cl.supersededReason ? (
                             <div mix={[metaTextStyle]}>Superseded: {cl.supersededReason}</div>
                           ) : null}
+                          {draftWarnings.map((w) => (
+                            <div key={w.code} mix={[findingMetaRowStyle]}>
+                              <span mix={[badgeToneStyles.warn]}>{w.message}</span>
+                            </div>
+                          ))}
                         </td>
                         <td mix={[tableTdStyle]}>
                           <div>{certificateValidityLabel(cl.validityType)}</div>
@@ -255,6 +267,9 @@ export function CertificatesPanel(handle: Handle<CertificatesPanelProps>) {
                         </td>
                         <td mix={[tableTdStyle]}>
                           <div>{cl.expiryDate ? cl.expiryDate.slice(0, 10) : '—'}</div>
+                          {cl.issueDate ? (
+                            <div mix={[metaTextStyle]}>Issued: {cl.issueDate.slice(0, 10)}</div>
+                          ) : null}
                           {cl.extendedDate ? (
                             <div mix={[metaTextStyle]}>Extended: {cl.extendedDate.slice(0, 10)}</div>
                           ) : null}
@@ -406,16 +421,52 @@ export function CertificatesPanel(handle: Handle<CertificatesPanelProps>) {
                   })() : null}
 
                   {editingCert.actionCode === 'I' || editingCert.actionCode === 'RI' ? (
-                    <div>
-                      <label htmlFor="edit-c-exp" mix={[labelStyle]}>Expiry Date</label>
-                      <input
-                        id="edit-c-exp"
-                        name="expiry_date"
-                        type="date"
-                        defaultValue={editingCert.expiryDate?.slice(0, 10) ?? ''}
-                        mix={[inputStyle]}
-                      />
-                    </div>
+                    <>
+                      <div>
+                        <label htmlFor="edit-c-issue" mix={[labelStyle]}>Issue Date (optional)</label>
+                        <input
+                          id="edit-c-issue"
+                          name="issue_date"
+                          type="date"
+                          defaultValue={editingCert.issueDate?.slice(0, 10) ?? ''}
+                          mix={[inputStyle]}
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="edit-c-exp" mix={[labelStyle]}>Expiry Date</label>
+                        <input
+                          id="edit-c-exp"
+                          name="expiry_date"
+                          type="date"
+                          defaultValue={editingCert.expiryDate?.slice(0, 10) ?? ''}
+                          mix={[inputStyle]}
+                        />
+                      </div>
+                      {shipSurveyAudits.length > 0 ? (
+                        <div>
+                          <label htmlFor="edit-c-sa" mix={[labelStyle]}>Linked Survey (optional)</label>
+                          <select
+                            id="edit-c-sa"
+                            name="survey_audit_id"
+                            defaultValue={editingCert.surveyAuditId ?? ''}
+                            mix={[inputStyle]}
+                          >
+                            <option value="">None (unlinked)</option>
+                            {shipSurveyAudits.map((sa) => {
+                              let stagedStatus = content.surveyLines.find(
+                                (sl) => sl.surveyAuditId === sa.id,
+                              )?.executionStatus
+                              let statusLabel = stagedStatus ?? (sa.completed_for_cycle ? 'completed' : sa.schedule_status ?? 'pending')
+                              return (
+                                <option key={sa.id} value={sa.id}>
+                                  {(sa.description || sa.survey_catalog_name || sa.obligation_kind || sa.id.slice(0, 8))} ({statusLabel})
+                                </option>
+                              )
+                            })}
+                          </select>
+                        </div>
+                      ) : null}
+                    </>
                   ) : null}
 
                   {editingCert.actionCode === 'EX' ? (
@@ -450,6 +501,7 @@ export function CertificatesPanel(handle: Handle<CertificatesPanelProps>) {
                   certCode={editingCert.certCode}
                   validityType={editingCert.validityType}
                   flagCode={shipFlagCode}
+                  documentOutcomeCode={editingCert.documentOutcomeCode ?? null}
                   selectedTemplateCode={editingCert.certificateTemplateCode ?? null}
                   placeOfIssue={editingCert.placeOfIssue || defaultPlaceOfIssue}
                   currentFormData={editingCert.formData ?? null}
@@ -573,9 +625,32 @@ export function CertificatesPanel(handle: Handle<CertificatesPanelProps>) {
                   </select>
                 </div>
                 <div>
+                  <label htmlFor="c-issue" mix={[labelStyle]}>Issue Date (optional)</label>
+                  <input id="c-issue" name="issue_date" type="date" mix={[inputStyle]} />
+                </div>
+                <div>
                   <label htmlFor="c-exp" mix={[labelStyle]}>Expiry Date</label>
                   <input id="c-exp" name="expiry_date" type="date" mix={[inputStyle]} />
                 </div>
+                {shipSurveyAudits.length > 0 ? (
+                  <div>
+                    <label htmlFor="c-sa" mix={[labelStyle]}>Linked Survey (optional)</label>
+                    <select id="c-sa" name="survey_audit_id" defaultValue="" mix={[inputStyle]}>
+                      <option value="">None (unlinked)</option>
+                      {shipSurveyAudits.map((sa) => {
+                        let stagedStatus = content.surveyLines.find(
+                          (sl) => sl.surveyAuditId === sa.id,
+                        )?.executionStatus
+                        let statusLabel = stagedStatus ?? (sa.completed_for_cycle ? 'completed' : sa.schedule_status ?? 'pending')
+                        return (
+                          <option key={sa.id} value={sa.id}>
+                            {(sa.description || sa.survey_catalog_name || sa.obligation_kind || sa.id.slice(0, 8))} ({statusLabel})
+                          </option>
+                        )
+                      })}
+                    </select>
+                  </div>
+                ) : null}
                 <div>
                   <label htmlFor="c-place" mix={[labelStyle]}>Place of Issue</label>
                   <input

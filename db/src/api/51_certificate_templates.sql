@@ -673,7 +673,7 @@ begin
       'validityType', v_line.validity_type,
       'validityTypeName', coalesce(v_validity.name, v_line.validity_type),
       'issuingSocietyCode', private.own_society_code(),
-      'issueDate', coalesce(v_line.issued_onboard_at::date, current_date),
+      'issueDate', coalesce(v_line.issue_date, (v_line.issued_onboard_at at time zone 'UTC')::date, current_date),
       'expiryDate', v_line.expiry_date,
       'extendedDate', v_line.extended_date,
       'placeOfIssue', v_line.place_of_issue,
@@ -773,6 +773,14 @@ begin
     if v_line.pdf_sha256 is not null then
       return jsonb_build_object('utn', v_line.utn, 'alreadyIssued', true);
     end if;
+    declare
+      v_line_issues jsonb := private.certificate_line_issuance_issues(p_certificate_line_id);
+    begin
+      if jsonb_array_length(v_line_issues) > 0 then
+        raise exception 'certificate_issuance_validation_failed: %', v_line_issues->0->>'message'
+          using errcode = '22023';
+      end if;
+    end;
     v_utn := v_line.utn;
     if v_utn is null then
       v_utn := 'MMS-' || extract(year from now() at time zone 'UTC')::int::text || '-' ||
@@ -1046,7 +1054,7 @@ begin
         'imoNumber', coalesce(v_line.data_snapshot->'ship'->>'imoNumber', v_ship.imo_number),
         'flagCode', v_ship.flag_code,
         'flagName', coalesce(v_flag.fullname, v_flag.name, v_ship.flag_code),
-        'issueDate', coalesce(v_line.issued_onboard_at::date, v_line.signed_at::date),
+        'issueDate', coalesce(v_line.issue_date, (v_line.issued_onboard_at at time zone 'UTC')::date, v_line.signed_at::date),
         'expiryDate', v_line.expiry_date,
         'extendedDate', v_line.extended_date,
         'placeOfIssue', v_line.place_of_issue,

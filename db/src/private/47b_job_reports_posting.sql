@@ -890,7 +890,7 @@ begin
         ) values (
           v_cl.certificate_no, v_cl.version, v_job.ship_id, v_job.org_id, v_cl.certificate_template_code,
           'V', private.own_society_code(), v_cl.cert_code, v_cl.validity_type, v_cl.category,
-          v_cl.internal_category, v_cl.description, coalesce(v_cl.issued_onboard_at::date, v_done_date),
+          v_cl.internal_category, v_cl.description, coalesce(v_cl.issue_date, (v_cl.issued_onboard_at at time zone 'UTC')::date, v_done_date),
           v_cl.expiry_date, v_cl.extended_date, v_cl.mlc_declaration_date,
           v_cl.mlc_declaration_place, v_cl.doc_administration,
           v_cl.cert_document_id, v_cl.draft_document_id,
@@ -1216,6 +1216,7 @@ revoke all on function private.assert_job_scope_editable(uuid) from public;
 revoke all on function private.report_content_hash(uuid, boolean) from public;
 revoke all on function private.report_build_snapshot(uuid, uuid) from public;
 revoke all on function private.report_requires_countersign(uuid) from public;
+revoke all on function private.certificate_line_issuance_issues(uuid, date) from public;
 revoke all on function private.report_completeness_issues(uuid) from public;
 revoke all on function private.assert_report_complete(uuid) from public;
 revoke all on function private.finding_comment_apply_close(uuid, uuid, text, uuid) from public;

@@ -105,13 +105,117 @@ export function formatEndorsementSlotLabel(
   return kind
 }
 
-export function addThreeMonthsIso(dateStr: string | null | undefined): string | undefined {
+export function addMonthsClampedIso(
+  dateStr: string | null | undefined,
+  months: number,
+): string | undefined {
   if (!dateStr) return undefined
   let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(dateStr)
   if (!m) return undefined
-  let dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1 + 3, Number(m[3])))
+  let year = Number(m[1])
+  let monthIndex = Number(m[2]) - 1 + months
+  let targetYear = year + Math.floor(monthIndex / 12)
+  let targetMonthIndex = ((monthIndex % 12) + 12) % 12
+  let lastDay = new Date(Date.UTC(targetYear, targetMonthIndex + 1, 0)).getUTCDate()
+  let clampedDay = Math.min(Number(m[3]), lastDay)
+  let dt = new Date(Date.UTC(targetYear, targetMonthIndex, clampedDay))
   if (Number.isNaN(dt.getTime())) return undefined
   return dt.toISOString().slice(0, 10)
+}
+
+export function addThreeMonthsIso(dateStr: string | null | undefined): string | undefined {
+  return addMonthsClampedIso(dateStr, 3)
+}
+
+export interface CertificateDraftWarning {
+  code: string
+  message: string
+}
+
+export function getCertificateDraftWarnings(params: {
+  line: JobReportContent['certificateLines'][number]
+  surveyLines: JobReportContent['surveyLines']
+  shipSurveyAudits: ShipSurveyAuditRow[]
+  jobCompletedDate?: string | null
+  referenceDate?: string | null
+}): CertificateDraftWarning[] {
+  let { line, surveyLines, shipSurveyAudits, jobCompletedDate } = params
+  if (line.lineStatus && line.lineStatus !== 'active') return []
+
+  let warnings: CertificateDraftWarning[] = []
+  let today = params.referenceDate?.slice(0, 10) || new Date().toISOString().slice(0, 10)
+  let issueDate = line.issueDate?.slice(0, 10) ?? line.issuedOnboardAt?.slice(0, 10) ?? null
+  let completedDate = jobCompletedDate?.slice(0, 10) ?? null
+  let anchor = issueDate ?? completedDate ?? today
+
+  let linkedSa = line.surveyAuditId
+    ? shipSurveyAudits.find((a) => a.id === line.surveyAuditId)
+    : undefined
+
+  // (a) Only for issue/reissue actions (I/RI) with a linked survey.
+  if ((line.actionCode === 'I' || line.actionCode === 'RI') && line.surveyAuditId) {
+    let stagedCompleted = surveyLines.some(
+      (sl) => sl.surveyAuditId === line.surveyAuditId && sl.executionStatus === 'completed',
+    )
+    let alreadyCompleted = linkedSa?.completed_for_cycle === true
+    if (!stagedCompleted && !alreadyCompleted) {
+      warnings.push({
+        code: 'linked_survey_not_completed',
+        message: 'Linked survey must be completed before onboard approval / issuing.',
+      })
+    }
+  }
+
+  // (b) Issue date and job completion date <= reference today (UTC).
+  if (issueDate && issueDate > today) {
+    warnings.push({
+      code: 'certificate_issue_date_in_future',
+      message: `Issue date (${issueDate}) cannot be later than ${today}.`,
+    })
+  }
+  if (completedDate && completedDate > today) {
+    warnings.push({
+      code: 'job_completed_date_in_future',
+      message: `Job completion date (${completedDate}) cannot be later than ${today}.`,
+    })
+  }
+
+  // (c) Expiry date caps by validity type (skip withdrawals and blank expiry dates).
+  let exp = line.expiryDate?.slice(0, 10) ?? null
+  if (line.actionCode !== 'W' && exp) {
+    if (line.validityType === 'I' || line.validityType === 'S') {
+      let max5m = addMonthsClampedIso(anchor, 5)
+      if (max5m && exp > max5m) {
+        warnings.push({
+          code: 'certificate_expiry_exceeds_5_months',
+          message: `Interim/Short-Term expiry exceeds 5 months from ${anchor} (max ${max5m}).`,
+        })
+      }
+    } else if (line.validityType === 'C') {
+      let max3m = addMonthsClampedIso(anchor, 3)
+      if (max3m && exp > max3m) {
+        warnings.push({
+          code: 'certificate_expiry_exceeds_3_months',
+          message: `Conditional expiry exceeds 3 months from ${anchor} (max ${max3m}).`,
+        })
+      }
+    } else if (
+      line.validityType === 'F' &&
+      linkedSa &&
+      linkedSa.obligation_kind !== 'renewal' &&
+      linkedSa.obligation_kind !== 'audit_renewal'
+    ) {
+      let windowDue = linkedSa.window_to?.slice(0, 10) ?? linkedSa.due_date?.slice(0, 10) ?? null
+      if (windowDue && exp > windowDue) {
+        warnings.push({
+          code: 'certificate_expiry_after_window_due',
+          message: `Full-Term expiry is after linked window due date (${windowDue}).`,
+        })
+      }
+    }
+  }
+
+  return warnings
 }
 
 export function computeAvailableEndorsementSlots(

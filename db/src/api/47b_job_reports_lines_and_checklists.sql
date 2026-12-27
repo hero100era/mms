@@ -1776,7 +1776,8 @@ create function api.job_report_certificate_line_upsert(
   p_expected_row_version integer default null,
   p_certificate_template_code text default null,
   p_form_data jsonb default null,
-  p_place_of_issue text default null
+  p_place_of_issue text default null,
+  p_issue_date date default null
 )
 returns uuid
 language plpgsql
@@ -1944,16 +1945,16 @@ begin
   if p_certificate_line_id is null then
     insert into survey.certificate_line (
       job_id, ref_certificate_id, action_code, certificate_template_code, cert_code, validity_type,
-      category, internal_category, issued_by_user_id, issued_onboard_at,
-      description, expiry_date, extended_date,
+      category, internal_category, document_outcome_code, issued_by_user_id, issued_onboard_at,
+      description, issue_date, expiry_date, extended_date,
       endorsement_kind, anniversary_index, survey_audit_id,
       form_data, place_of_issue,
       created_by, updated_by
     ) values (
       p_job_id, p_ref_certificate_id, v_action, nullif(btrim(p_certificate_template_code), ''), v_eff_cert_code,
-      v_eff_validity, v_category, v_internal_category,
+      v_eff_validity, v_category, v_internal_category, v_doc_outcome,
       private.uid(), p_issued_onboard_at, left(p_description, 120),
-      p_expiry_date, p_extended_date,
+      p_issue_date, p_expiry_date, p_extended_date,
       v_endorsement_kind, v_anniv_idx, p_survey_audit_id,
       coalesce(p_form_data, '{}'::jsonb), left(nullif(btrim(p_place_of_issue), ''), 100),
       private.uid(), private.uid()
@@ -1966,8 +1967,10 @@ begin
            validity_type = coalesce(p_validity_type, validity_type),
            category = v_category,
            internal_category = v_internal_category,
+           document_outcome_code = coalesce(v_doc_outcome, document_outcome_code),
            issued_onboard_at = p_issued_onboard_at,
            description = left(p_description, 120),
+           issue_date = p_issue_date,
            expiry_date = p_expiry_date,
            extended_date = p_extended_date,
            endorsement_kind = coalesce(v_endorsement_kind, endorsement_kind),

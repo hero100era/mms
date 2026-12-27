@@ -189,6 +189,7 @@ export interface JobReportCertificateLine {
   category: string
   internalCategory?: string | null
   description: string | null
+  issueDate?: string | null
   expiryDate: string | null
   extendedDate: string | null
   endorsementKind?: string | null
@@ -201,6 +202,7 @@ export interface JobReportCertificateLine {
   supersedesLineId?: string | null
   supersededReason?: string | null
   certificateTemplateCode?: string | null
+  documentOutcomeCode?: string | null
   formData?: Record<string, unknown> | null
   utn?: string | null
   placeOfIssue?: string | null

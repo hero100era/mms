@@ -996,6 +996,7 @@ begin
         'category', cl.category,
         'internalCategory', cl.internal_category,
         'description', cl.description,
+        'issueDate', cl.issue_date,
         'expiryDate', cl.expiry_date,
         'extendedDate', cl.extended_date,
         'endorsementKind', cl.endorsement_kind,
@@ -1008,6 +1009,7 @@ begin
         'supersedesLineId', cl.supersedes_line_id,
         'supersededReason', cl.superseded_reason,
         'certificateTemplateCode', cl.certificate_template_code,
+        'documentOutcomeCode', cl.document_outcome_code,
         'formData', cl.form_data,
         'utn', cl.utn,
         'placeOfIssue', cl.place_of_issue,
@@ -1124,6 +1126,153 @@ begin
     v_has_release := private.user_has_active_qualification(v_report.prepared_by, v_wf.release_action_code);
     return not v_has_release;
   end if;
+end;
+$$;
+
+
+-- Single source of truth for certificate issuance & onboard-approval validation:
+--   (a) Linked survey completion (only for issue/reissue actions 'I'/'RI' with survey_audit_id).
+--   (b) Certificate issue date and job completion date <= reference date (UTC date of onboard approval).
+--   (c) Expiry caps: Interim/Short Term <= 5 months, Conditional <= 3 months,
+--       Full Term (non-renewal) <= cycle/window due date (renewal FT uses check 7i / renewal_new_expiry).
+create function private.certificate_line_issuance_issues(
+  p_certificate_line_id uuid,
+  p_reference_date date default null
+)
+returns jsonb
+language plpgsql
+stable
+set search_path = ''
+as $$
+declare
+  v_cl survey.certificate_line;
+  v_job survey.job;
+  v_report survey.job_report;
+  v_sa fleet.survey_audit;
+  v_ref_cert fleet.certificate;
+  v_cycle fleet.survey_cycle;
+  v_today date;
+  v_issue_date date;
+  v_anchor date;
+  v_window_due date;
+  v_issues jsonb := '[]'::jsonb;
+begin
+  select * into v_cl from survey.certificate_line where id = p_certificate_line_id;
+  if not found or v_cl.line_status <> 'active' then
+    return v_issues;
+  end if;
+
+  select * into v_job from survey.job where id = v_cl.job_id;
+  select * into v_report
+    from survey.job_report
+   where job_id = v_cl.job_id
+   order by revision_no desc, created_at desc
+   limit 1;
+
+  v_today := coalesce(p_reference_date, (coalesce(v_report.onboard_approved_at, now()) at time zone 'UTC')::date);
+  v_issue_date := coalesce(v_cl.issue_date, (v_cl.issued_onboard_at at time zone 'UTC')::date);
+  v_anchor := coalesce(v_issue_date, v_job.completed_date, v_today);
+
+  if v_cl.survey_audit_id is not null then
+    select * into v_sa from fleet.survey_audit where id = v_cl.survey_audit_id;
+  end if;
+  if v_cl.ref_certificate_id is not null then
+    select * into v_ref_cert from fleet.certificate where id = v_cl.ref_certificate_id;
+  end if;
+
+  -- (a) Only when issuing/reissuing a certificate, the linked survey must be completed (staged or already completed).
+  if v_cl.action_code in ('I', 'RI') and v_cl.survey_audit_id is not null then
+    if not (
+      coalesce(v_sa.completed_for_cycle, false) is true
+      or exists (
+        select 1
+          from survey.survey_line sl
+         where sl.job_id = v_cl.job_id
+           and sl.survey_audit_id = v_cl.survey_audit_id
+           and sl.execution_status = 'completed'
+      )
+    ) then
+      v_issues := v_issues || jsonb_build_array(jsonb_build_object(
+        'code', 'linked_survey_not_completed',
+        'certificateLineId', v_cl.id,
+        'field', 'survey_audit_id',
+        'message', format('Certificate %s cannot be issued until the linked survey is completed.', v_cl.cert_code)
+      ));
+    end if;
+  end if;
+
+  -- (b) Issue date and job completion date must not be later than reference today (UTC).
+  if v_issue_date is not null and v_issue_date > v_today then
+    v_issues := v_issues || jsonb_build_array(jsonb_build_object(
+      'code', 'certificate_issue_date_in_future',
+      'certificateLineId', v_cl.id,
+      'field', 'issue_date',
+      'message', format('Certificate %s issue date (%s) cannot be later than %s.', v_cl.cert_code, v_issue_date, v_today)
+    ));
+  end if;
+  if v_job.completed_date is not null and v_job.completed_date > v_today then
+    v_issues := v_issues || jsonb_build_array(jsonb_build_object(
+      'code', 'job_completed_date_in_future',
+      'certificateLineId', v_cl.id,
+      'field', 'completed_date',
+      'message', format('Job completion date (%s) cannot be later than %s.', v_job.completed_date, v_today)
+    ));
+  end if;
+
+  -- (c) Expiry date caps by validity type (skip withdrawals and blank expiry dates).
+  if v_cl.action_code <> 'W' and v_cl.expiry_date is not null then
+    if v_cl.validity_type in ('I', 'S') and v_cl.expiry_date > (v_anchor + interval '5 months')::date then
+      v_issues := v_issues || jsonb_build_array(jsonb_build_object(
+        'code', 'certificate_expiry_exceeds_5_months',
+        'certificateLineId', v_cl.id,
+        'field', 'expiry_date',
+        'message', format(
+          'Interim/Short-Term certificate %s expiry (%s) cannot exceed 5 months from %s (max %s).',
+          v_cl.cert_code, v_cl.expiry_date, v_anchor, (v_anchor + interval '5 months')::date
+        )
+      ));
+    elsif v_cl.validity_type = 'C' and v_cl.expiry_date > (v_anchor + interval '3 months')::date then
+      v_issues := v_issues || jsonb_build_array(jsonb_build_object(
+        'code', 'certificate_expiry_exceeds_3_months',
+        'certificateLineId', v_cl.id,
+        'field', 'expiry_date',
+        'message', format(
+          'Conditional certificate %s expiry (%s) cannot exceed 3 months from %s (max %s).',
+          v_cl.cert_code, v_cl.expiry_date, v_anchor, (v_anchor + interval '3 months')::date
+        )
+      ));
+    elsif v_cl.validity_type = 'F'
+          and coalesce(v_sa.obligation_kind, '') not in ('renewal', 'audit_renewal') then
+      v_window_due := null;
+      if v_sa.id is not null then
+        if v_sa.survey_cycle_id is not null then
+          select * into v_cycle from fleet.survey_cycle where id = v_sa.survey_cycle_id;
+        end if;
+        v_window_due := coalesce(v_cycle.cycle_expiry_date, v_sa.window_to, v_sa.due_date);
+      elsif v_ref_cert.id is not null then
+        select * into v_cycle
+          from fleet.survey_cycle sc
+         where sc.certificate_id = v_ref_cert.id
+           and sc.status = 'active'
+         limit 1;
+        v_window_due := v_cycle.cycle_expiry_date;
+      end if;
+
+      if v_window_due is not null and v_cl.expiry_date > v_window_due then
+        v_issues := v_issues || jsonb_build_array(jsonb_build_object(
+          'code', 'certificate_expiry_after_window_due',
+          'certificateLineId', v_cl.id,
+          'field', 'expiry_date',
+          'message', format(
+            'Full-Term certificate %s expiry (%s) cannot be after the window due date (%s).',
+            v_cl.cert_code, v_cl.expiry_date, v_window_due
+          )
+        ));
+      end if;
+    end if;
+  end if;
+
+  return v_issues;
 end;
 $$;
 
@@ -1725,8 +1874,8 @@ begin
         on cl.job_id = v_job.id
        and cl.line_status = 'active'
        and cl.cert_code = rrc.certificate_type_code
-       and cl.validity_type = 'FT'
-       and cl.action_code in ('IS', 'EN')
+       and cl.validity_type = 'F'
+       and cl.action_code in ('I', 'RI', 'EN')
      where srr.ship_id = v_job.ship_id
        and srr.applicability_status = 'applicable'
        and fc.finding_type = 'R'
@@ -1753,6 +1902,33 @@ begin
       ));
     end if;
   end if;
+
+  -- 7p. Certificate issuance validation (linked survey completed for I/RI, issue/job dates <= approval UTC date, expiry caps)
+  declare
+    v_cert_ref_date date := (coalesce(v_report.onboard_approved_at, now()) at time zone 'UTC')::date;
+    v_cert_line_id uuid;
+    v_cert_line_issues jsonb;
+    v_cert_issue jsonb;
+  begin
+    for v_cert_line_id in
+      select cl.id
+        from survey.certificate_line cl
+       where cl.job_id = v_job.id
+         and cl.line_status = 'active'
+         and cl.posted_report_id is null
+       order by cl.created_at, cl.id
+    loop
+      v_cert_line_issues := private.certificate_line_issuance_issues(v_cert_line_id, v_cert_ref_date);
+      for v_cert_issue in select value from jsonb_array_elements(v_cert_line_issues)
+      loop
+        v_issues := v_issues || jsonb_build_array(jsonb_build_object(
+          'code', v_cert_issue->>'code',
+          'count', 1,
+          'message', v_cert_issue->>'message'
+        ));
+      end loop;
+    end loop;
+  end;
 
   -- 9. TOCA / Class Admission: block submission/release if any active overdue Condition of Class remains open (IACS PR1A)
   if v_job.ship_id is not null and exists (

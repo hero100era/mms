@@ -142,6 +142,7 @@ export function resolveBestCertificateTemplate(
   flagCode?: string | null,
   validityType?: string | null,
   preferredCode?: string | null,
+  documentOutcomeCode?: string | null,
 ): CertificateTemplateRow | null {
   if (preferredCode) {
     let exact = templates.find((t) => t.code === preferredCode)
@@ -151,20 +152,26 @@ export function resolveBestCertificateTemplate(
   if (candidates.length === 0) return null
   let normFlag = flagCode?.trim().toUpperCase() || null
   let normVal = validityType?.trim().toUpperCase() || null
+  let normOutcome = documentOutcomeCode?.trim().toUpperCase() || null
   let best: CertificateTemplateRow | null = null
   let bestScore = -1
   for (let t of candidates) {
     let tFlag = t.flag_code?.trim().toUpperCase() || null
     let tVal = t.validity_type?.trim().toUpperCase() || null
-    if (tFlag && normFlag && tFlag !== normFlag) continue
-    if (tVal && normVal && tVal !== normVal) continue
-    let score = (tFlag && normFlag && tFlag === normFlag ? 4 : 0) + (tVal && normVal && tVal === normVal ? 2 : 0)
+    let tOutcome = t.document_outcome_code?.trim().toUpperCase() || null
+    if (tFlag && tFlag !== normFlag) continue
+    if (tVal && tVal !== normVal) continue
+    if (tOutcome && tOutcome !== normOutcome) continue
+    let score =
+      (tFlag && normFlag && tFlag === normFlag ? 8 : 2) +
+      (tVal && normVal && tVal === normVal ? 4 : 1) +
+      (tOutcome && normOutcome && tOutcome === normOutcome ? 2 : 1)
     if (score > bestScore) {
       bestScore = score
       best = t
     }
   }
-  return best ?? candidates[0] ?? null
+  return best
 }
 
 export function formatFormFieldStringValue(val: unknown): string {
@@ -178,6 +185,7 @@ export interface CertificateTemplateFieldsSectionProps {
   certCode: string
   validityType?: string | null
   flagCode?: string | null
+  documentOutcomeCode?: string | null
   selectedTemplateCode?: string | null
   placeOfIssue?: string | null
   currentFormData?: Record<string, unknown> | null
@@ -192,6 +200,7 @@ export function CertificateTemplateFieldsSection(handle: Handle<CertificateTempl
       certCode,
       validityType = null,
       flagCode = null,
+      documentOutcomeCode = null,
       selectedTemplateCode = null,
       placeOfIssue = null,
       currentFormData = null,
@@ -207,6 +216,7 @@ export function CertificateTemplateFieldsSection(handle: Handle<CertificateTempl
       flagCode,
       validityType,
       selectedTemplateCode,
+      documentOutcomeCode,
     )
     let fields = resolvedTemplate ? parseTemplateFieldSchema(resolvedTemplate.field_schema) : []
     let hasCurrentData = Boolean(currentFormData && Object.keys(currentFormData).length > 0)

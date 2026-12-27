@@ -228,6 +228,7 @@ create table survey.certificate_line (
   supersedes_line_id uuid,
   superseded_reason text,
   description varchar(120),
+  issue_date date,
   expiry_date date,
   extended_date date,
   endorsement_kind text,
