@@ -275,7 +275,16 @@ export const InlineSelectDialogEditor = clientEntry(
               <h2 id={headingId} mix={dialogTitleStyle}>
                 {dialogTitle}
               </h2>
-              <form method="post" action={action} mix={fieldStackStyle}>
+              <form
+                method="post"
+                action={action}
+                mix={[
+                  fieldStackStyle,
+                  on('submit', () => {
+                    dialogEl?.close()
+                  }),
+                ]}
+              >
                 <input type="hidden" name="_csrf" value={csrf} />
                 {hiddenFields
                   ? Object.entries(hiddenFields).map(([name, value]) => (

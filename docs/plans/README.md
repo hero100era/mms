@@ -8,7 +8,7 @@ This document is the **single unified record and master roadmap** of the Maritim
 
 | Dimension | Authoritative Current Value | Source of Truth |
 |---|---|---|
-| **Runtime & Framework** | Node `^24.7.0 \|\| ^26.0.0`, TypeScript `7.0.2`, Remix `3.5.0`, `esbuild` `0.27.2` *(override for GHSA-g7r4-m6w7-qqqr)* | [package.json](../../package.json), [apps/web/package.json](../../apps/web/package.json), [ADR-0002](../adr/0002-remix-version.md) |
+| **Runtime & Framework** | Node `^24.7.0 \|\| ^26.0.0`, TypeScript `7.0.2`, Remix `3.5.0` | [package.json](../../package.json), [apps/web/package.json](../../apps/web/package.json), [ADR-0002](../adr/0002-remix-version.md) |
 | **Database & Data Plane** | PostgreSQL `18.7`, PostgREST `16.5`, pgschema `1.14.1` | [.tool-versions](../../.tool-versions), [db/scripts/postgres-policy.ts](../../db/scripts/postgres-policy.ts) |
 | **Workloads** | 3 isolated processes: `web` (`server.ts`), `worker` (`worker.ts`), `audit_sealer` (`sealer.ts`) | [ADR-0021](../adr/0021-separate-worker-and-sealer-deployments.md), [deployment-topology.md](../runbooks/deployment-topology.md) |
 | **Schema Topology** | `private`, `core`, `party`, `iam`, `auth`, `audit_trail`, `fleet`, `survey`, `qual` (with reserved `audit` namespace for future Company Audit) | [db/schemas.txt](../../db/schemas.txt), [ADR-0006](../adr/0006-schema-boundaries.md), [ADR-0032](../adr/0032-production-baseline-and-migration-immutability.md) |
