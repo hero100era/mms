@@ -2234,16 +2234,6 @@ export interface ApiRpcs {
     args: { p_evidence_id: string }
     result: string
   }
-  job_checklist_post_approval_update: {
-    args: {
-      p_entry_id: number
-      p_result: string
-      p_remark?: string | null
-      p_not_applicable_reason?: string | null
-      p_expected_row_version?: number | null
-    }
-    result: number
-  }
   job_report_finding_line_upsert: {
     args: {
       p_job_id: string
@@ -2466,6 +2456,8 @@ export interface ApiRpcs {
       p_section_id?: number | null
       p_template_version_id?: string | null
       p_sort_order?: number | null
+      p_expected_row_version?: number | null
+      p_default_completion_stage?: string | null
     }
     result: number
   }

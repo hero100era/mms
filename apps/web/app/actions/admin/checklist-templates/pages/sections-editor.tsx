@@ -26,6 +26,7 @@ import {
   tableTrStyle,
 } from '../../../theme.ts'
 import {
+  COMPLETION_STAGE_OPTIONS,
   CONDITION_OPERATORS,
   PARTICULAR_DATA_TYPES,
   SHIP_CONDITION_TYPE_GROUPS,
@@ -142,13 +143,42 @@ export function ChecklistSectionsEditor(handle: Handle<ChecklistSectionsEditorPr
                                 <span mix={[countPillStyle]}>
                                   {sec.items.length} {sec.items.length === 1 ? 'item' : 'items'}
                                 </span>
+                                {sec.defaultCompletionStage === 'after_approval' ? (
+                                  <span mix={[badgeToneStyles.warn]}>Default: Post-Onboard</span>
+                                ) : null}
                               </h3>
                               {sec.description ? <p mix={[sectionDescTextStyle]}>{sec.description}</p> : null}
                             </div>
                           </div>
 
                           {isDraftEditable ? (
-                            <form method="post" action={routes.admin.checklistTemplates.sectionDelete.href()}>
+                            <div mix={[actionGroupStyle]}>
+                              <form method="post" action={routes.admin.checklistTemplates.sectionUpsert.href()} mix={[inlineFormStyle]}>
+                                <input type="hidden" name="_csrf" value={csrf} />
+                                <input type="hidden" name="checklist_template_code" value={selectedTemplate.code} />
+                                {versionId ? <input type="hidden" name="template_version_id" value={versionId} /> : null}
+                                <input type="hidden" name="section_id" value={String(sec.id)} />
+                                <input type="hidden" name="code" value={sec.code} />
+                                <input type="hidden" name="section_number" value={sec.sectionNumber} />
+                                <input type="hidden" name="title" value={sec.title} />
+                                <input type="hidden" name="description" value={sec.description ?? ''} />
+                                {sec.sortOrder != null ? <input type="hidden" name="sort_order" value={String(sec.sortOrder)} /> : null}
+                                <label htmlFor={`sec-${sec.id}-default-stage`} mix={[visuallyHiddenStyle]}>
+                                  Default Completion Stage for section {sec.code}
+                                </label>
+                                <select
+                                  id={`sec-${sec.id}-default-stage`}
+                                  name="default_completion_stage"
+                                  defaultValue={sec.defaultCompletionStage ?? 'before_approval'}
+                                  mix={[compactInputStyle]}
+                                >
+                                  {COMPLETION_STAGE_OPTIONS.map((opt) => (
+                                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                  ))}
+                                </select>
+                                <button type="submit" mix={[compactSecondaryButtonStyle]}>Save Default Stage</button>
+                              </form>
+                              <form method="post" action={routes.admin.checklistTemplates.sectionDelete.href()}>
                               <input type="hidden" name="_csrf" value={csrf} />
                               <input type="hidden" name="template_code" value={selectedTemplate.code} />
                               {versionId ? <input type="hidden" name="version_id" value={versionId} /> : null}
@@ -161,6 +191,7 @@ export function ChecklistSectionsEditor(handle: Handle<ChecklistSectionsEditorPr
                                 Delete Section
                               </button>
                             </form>
+                            </div>
                           ) : null}
                         </header>
 
@@ -468,7 +499,7 @@ export function ChecklistSectionsEditor(handle: Handle<ChecklistSectionsEditorPr
                                                 </div>
 
                                                 <div mix={[builderBoxStyle]}>
-                                                  <div mix={[builderBoxTitleStyle]}>Breakdown Targets</div>
+                                                  <div mix={[builderBoxTitleStyle]}>Stage &amp; Breakdown Targets</div>
                                                   <form
                                                     method="post"
                                                     action={routes.admin.checklistTemplates.itemUpsert.href()}
@@ -486,8 +517,20 @@ export function ChecklistSectionsEditor(handle: Handle<ChecklistSectionsEditorPr
                                                     <input type="hidden" name="required_notation_id" value={it.requiredNotationId ? String(it.requiredNotationId) : ''} />
                                                     <input type="hidden" name="reg_reference" value={it.regReference ?? ''} />
                                                     <input type="hidden" name="is_mandatory" value={it.isMandatory ? 'true' : 'false'} />
-                                                    <input type="hidden" name="completion_stage" value={it.completionStage ?? 'before_approval'} />
                                                     <input type="hidden" name="sort_order" value={String(it.sortOrder)} />
+                                                    <div>
+                                                      <label htmlFor={`item-${it.id}-stage`} mix={[compactLabelStyle]}>Completion Stage</label>
+                                                      <select
+                                                        id={`item-${it.id}-stage`}
+                                                        name="completion_stage"
+                                                        defaultValue={it.completionStage ?? 'before_approval'}
+                                                        mix={[compactInputStyle]}
+                                                      >
+                                                        {COMPLETION_STAGE_OPTIONS.map((opt) => (
+                                                          <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                                        ))}
+                                                      </select>
+                                                    </div>
                                                     <div>
                                                       <label htmlFor={`item-${it.id}-space-type`} mix={[compactLabelStyle]}>Target Space Type</label>
                                                       <select
@@ -521,7 +564,7 @@ export function ChecklistSectionsEditor(handle: Handle<ChecklistSectionsEditorPr
                                                       </select>
                                                     </div>
                                                     <div>
-                                                      <button type="submit" mix={[compactSecondaryButtonStyle]}>Save Targets</button>
+                                                      <button type="submit" mix={[compactSecondaryButtonStyle]}>Save Settings</button>
                                                     </div>
                                                   </form>
                                                 </div>
@@ -538,7 +581,7 @@ export function ChecklistSectionsEditor(handle: Handle<ChecklistSectionsEditorPr
                                               {it.isMandatory ? 'Mandatory' : 'Optional'}
                                             </span>
                                             {it.completionStage === 'after_approval' ? (
-                                              <span mix={[badgeToneStyles.warn]}>After Approval</span>
+                                              <span mix={[badgeToneStyles.warn]}>Post-Onboard</span>
                                             ) : null}
                                           </div>
                                         </td>
@@ -662,9 +705,15 @@ export function ChecklistSectionsEditor(handle: Handle<ChecklistSectionsEditorPr
                                     </div>
                                     <div>
                                       <label htmlFor={`sec-${sec.id}-add-stage`} mix={[labelStyle]}>Completion Stage</label>
-                                      <select id={`sec-${sec.id}-add-stage`} name="completion_stage" mix={[inputStyle]}>
-                                        <option value="before_approval">Before Approval</option>
-                                        <option value="after_approval">After Approval</option>
+                                      <select
+                                        id={`sec-${sec.id}-add-stage`}
+                                        name="completion_stage"
+                                        defaultValue={sec.defaultCompletionStage ?? 'before_approval'}
+                                        mix={[inputStyle]}
+                                      >
+                                        {COMPLETION_STAGE_OPTIONS.map((opt) => (
+                                          <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                        ))}
                                       </select>
                                     </div>
                                   </div>
@@ -722,6 +771,14 @@ export function ChecklistSectionsEditor(handle: Handle<ChecklistSectionsEditorPr
                         <div>
                           <label htmlFor="sec-desc" mix={[labelStyle]}>Description</label>
                           <input id="sec-desc" name="description" type="text" mix={[inputStyle]} />
+                        </div>
+                        <div>
+                          <label htmlFor="sec-default-stage" mix={[labelStyle]}>Default Completion Stage</label>
+                          <select id="sec-default-stage" name="default_completion_stage" defaultValue="before_approval" mix={[inputStyle]}>
+                            {COMPLETION_STAGE_OPTIONS.map((opt) => (
+                              <option key={opt.value} value={opt.value}>{opt.label}</option>
+                            ))}
+                          </select>
                         </div>
                       </div>
                       <button type="submit" mix={[primaryLinkButtonStyle]}>Add Section</button>

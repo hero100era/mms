@@ -299,7 +299,10 @@ end;
 $$;
 
 -- F20: Checklist attestation guard — only lead or attending non-monitor participants may record results, measurements, or evidence.
-create function private.assert_checklist_editable(p_job_id uuid)
+create function private.assert_checklist_editable(
+  p_job_id uuid,
+  p_completion_stage text default 'before_approval'
+)
 returns uuid
 language plpgsql
 security definer
@@ -330,8 +333,14 @@ begin
     raise exception 'report_not_editable: no open draft report revision' using errcode = '22023';
   end if;
 
-  if v_report.status <> 'draft' then
-    raise exception 'report_not_editable: report is frozen in status %', v_report.status using errcode = '22023';
+  if coalesce(p_completion_stage, 'before_approval') = 'after_approval' then
+    if v_report.status not in ('draft', 'onboard_approved') then
+      raise exception 'report_not_editable: post-onboard checklist items are locked in status %', v_report.status using errcode = '22023';
+    end if;
+  else
+    if v_report.status <> 'draft' then
+      raise exception 'report_not_editable: report is frozen in status %', v_report.status using errcode = '22023';
+    end if;
   end if;
 
   select exists (
@@ -429,7 +438,10 @@ begin
 end;
 $$;
 
-create function private.report_content_hash(p_job_id uuid)
+create function private.report_content_hash(
+  p_job_id uuid,
+  p_include_after_approval boolean default true
+)
 returns text
 language plpgsql
 stable
@@ -503,7 +515,7 @@ begin
       ) order by ce.id)
       from survey.checklist_entry ce
       where ce.job_id = p_job_id
-        and ce.completion_stage = 'before_approval'
+        and (p_include_after_approval is true or ce.completion_stage = 'before_approval')
     ), '[]'::jsonb),
     'finding_lines', coalesce((
       select jsonb_agg(jsonb_build_object(
@@ -1299,6 +1311,7 @@ begin
    where ce.job_id = v_job.id
      and coalesce(sl.execution_status::text, 'completed') <> 'postponed'
      and ce.is_applicable is true
+     and ce.completion_stage = 'before_approval'
      and cr.requires_remark is true
      and cr.outcome = 'not_applicable'
      and nullif(btrim(coalesce(ce.not_applicable_reason, '')), '') is null;
@@ -1317,6 +1330,7 @@ begin
    where ce.job_id = v_job.id
      and coalesce(sl.execution_status::text, 'completed') <> 'postponed'
      and ce.is_applicable is true
+     and ce.completion_stage = 'before_approval'
      and cr.requires_remark is true
      and cr.outcome <> 'not_applicable'
      and nullif(btrim(coalesce(ce.remark, '')), '') is null;
@@ -1336,6 +1350,7 @@ begin
    where ce.job_id = v_job.id
      and coalesce(sl.execution_status::text, 'completed') <> 'postponed'
      and ce.is_applicable is true
+     and ce.completion_stage = 'before_approval'
      and cr.requires_finding is true
      and ce.finding_line_id is null;
   if v_cnt > 0 then
@@ -1355,6 +1370,7 @@ begin
    where ce.job_id = v_job.id
      and coalesce(sl.execution_status::text, 'completed') <> 'postponed'
      and ce.is_applicable is true
+     and ce.completion_stage = 'before_approval'
      and cr.outcome not in ('not_examined', 'not_applicable')
      and cep.is_required is true
      and nullif(btrim(coalesce(cep.attr_result, '')), '') is null;

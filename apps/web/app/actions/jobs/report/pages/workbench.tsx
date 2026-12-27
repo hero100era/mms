@@ -427,6 +427,7 @@ export function ReportWorkbenchPage(handle: Handle<ReportWorkbenchPageProps>) {
             reportId={report.id}
             content={content}
             isEditable={isEditable}
+            isOnboardApproved={report.status === 'onboard_approved'}
             selectedNodeFilter={selectedNodeFilter}
             nodeFilterHref={(nodeId) =>
               nodeId ? `${baseHref}?tab=checklists&node=${nodeId}` : `${baseHref}?tab=checklists`

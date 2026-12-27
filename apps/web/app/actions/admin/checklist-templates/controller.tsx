@@ -301,6 +301,7 @@ export default createController(routes.admin.checklistTemplates, {
           p_section_id: parseIntOrNull(form.get('section_id')),
           p_template_version_id: versionId,
           p_sort_order: parseIntOrNull(form.get('sort_order')) ?? 0,
+          p_default_completion_stage: optionalText(form, 'default_completion_stage') ?? 'before_approval',
         })
         return adminRedirect({ template: rtCode, version: versionId, message: `Saved section ${code}` })
       } catch (err: unknown) {
@@ -481,7 +482,7 @@ export default createController(routes.admin.checklistTemplates, {
           p_is_mandatory: optionalText(form, 'is_mandatory') !== 'false',
           p_sort_order: parseIntOrNull(form.get('sort_order')) ?? itemNumber * 10,
           p_item_id: parseIntOrNull(form.get('item_id')),
-          p_completion_stage: optionalText(form, 'completion_stage') ?? 'before_approval',
+          p_completion_stage: optionalText(form, 'completion_stage'),
           p_target_space_type: optionalText(form, 'target_space_type'),
           p_target_equipment_type: optionalText(form, 'target_equipment_type'),
         })

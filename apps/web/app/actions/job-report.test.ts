@@ -1244,7 +1244,7 @@ describe('ADR-0039 Survey Job Reporting Workflow, Workbench, Admin & Client Port
     )
     assert.equal(privRes.status, 302)
 
-    // Draft preview HTML has DRAFT PREVIEW watermark and hides private memo
+    // Unissued ?format=statement HTML no longer renders a draft preview watermark or unissued findings, and hides private memo
     let draftStmtRes = await router.fetch(
       new Request(`http://localhost:3000${routes.jobReports.detail.href({ reportId: stmtReportId })}?format=statement`, {
         headers: { Cookie: jrLeadSession.cookie },
@@ -1252,8 +1252,8 @@ describe('ADR-0039 Survey Job Reporting Workflow, Workbench, Admin & Client Port
     )
     assert.equal(draftStmtRes.status, 200)
     let draftStmtHtml = await draftStmtRes.text()
-    assert.ok(draftStmtHtml.includes('DRAFT PREVIEW — NOT ISSUED ONBOARD'))
-    assert.ok(draftStmtHtml.includes('Port Anchor Windlass Brake Lining'))
+    assert.ok(!draftStmtHtml.includes('DRAFT PREVIEW — NOT ISSUED ONBOARD'))
+    assert.ok(!draftStmtHtml.includes('Port Anchor Windlass Brake Lining'))
     assert.ok(!draftStmtHtml.includes('Internal Only Crew Observation'))
 
     // Stage 1 Onboard Approval = Issue Official Onboard Survey Statement (-01)

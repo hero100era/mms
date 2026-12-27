@@ -827,13 +827,23 @@ declare
 begin
   perform private.assert_not_break_glass('survey.report.prepare');
   perform private.assert_authority('survey.report.prepare');
-  perform private.assert_checklist_editable(p_job_id);
 
   -- F9: Entry creation must go through initialize / import / ad-hoc RPCs
   if p_entry_id is null then
     raise exception 'checklist_entry_id_required: use job_survey_line_initialize, job_checklist_import_catalog_items, or job_checklist_add_ad_hoc_entry to create entries'
       using errcode = '22023';
   end if;
+
+  select * into v_cur
+    from survey.checklist_entry
+   where id = p_entry_id
+     and job_id = p_job_id
+     for update;
+  if not found then
+    raise exception 'checklist_entry_not_found' using errcode = 'P0002';
+  end if;
+
+  perform private.assert_checklist_editable(p_job_id, v_cur.completion_stage);
 
   if p_result is not null then
     select * into v_res from core.checklist_result where code = p_result;
@@ -850,15 +860,6 @@ begin
   ) then
     raise exception 'invalid_finding_line: finding line must belong to the same survey job'
       using errcode = '22023';
-  end if;
-
-  select * into v_cur
-    from survey.checklist_entry
-   where id = p_entry_id
-     and job_id = p_job_id
-     for update;
-  if not found then
-    raise exception 'checklist_entry_not_found' using errcode = 'P0002';
   end if;
   if v_cur.is_applicable is false then
     raise exception 'checklist_entry_not_applicable: override applicability via checklist_entry_set_applicability before recording a result'
@@ -941,7 +942,7 @@ begin
   if not found then
     raise exception 'checklist_entry_not_found' using errcode = 'P0002';
   end if;
-  perform private.assert_checklist_editable(v_cur.job_id);
+  perform private.assert_checklist_editable(v_cur.job_id, v_cur.completion_stage);
 
   if p_expected_row_version is null or v_cur.row_version <> p_expected_row_version then
     raise exception 'stale_row_version: checklist entry was modified by another user'
@@ -1080,27 +1081,28 @@ as $$
 declare
   v_cur survey.checklist_entry_particular;
   v_job_id uuid;
+  v_completion_stage text;
   v_org_id uuid;
   v_validated text;
 begin
   perform private.assert_not_break_glass('survey.report.prepare');
   perform private.assert_authority('survey.report.prepare');
 
-  select cep.*, ce.job_id
+  select cep.*
     into v_cur
     from survey.checklist_entry_particular cep
-    join survey.checklist_entry ce on ce.id = cep.checklist_entry_id
    where cep.id = p_particular_id
      for update of cep;
   if not found then
     raise exception 'checklist_particular_not_found' using errcode = 'P0002';
   end if;
 
-  select ce.job_id into v_job_id
+  select ce.job_id, ce.completion_stage
+    into v_job_id, v_completion_stage
     from survey.checklist_entry ce
    where ce.id = v_cur.checklist_entry_id;
 
-  perform private.assert_checklist_editable(v_job_id);
+  perform private.assert_checklist_editable(v_job_id, v_completion_stage);
   if p_expected_row_version is not null and v_cur.row_version <> p_expected_row_version then
     raise exception 'stale_row_version: checklist particular was modified by another user'
       using errcode = '40001';
@@ -1315,7 +1317,7 @@ begin
   if not found then
     raise exception 'checklist_entry_not_found' using errcode = 'P0002';
   end if;
-  perform private.assert_checklist_editable(v_ce.job_id);
+  perform private.assert_checklist_editable(v_ce.job_id, v_ce.completion_stage);
   select org_id into v_org_id from survey.job where id = v_ce.job_id;
   perform private.set_change_context('Create finding from deficient checklist entry', v_org_id);
 
@@ -1431,7 +1433,7 @@ begin
   if not found then
     raise exception 'checklist_entry_not_found' using errcode = 'P0002';
   end if;
-  perform private.assert_checklist_editable(v_ce.job_id);
+  perform private.assert_checklist_editable(v_ce.job_id, v_ce.completion_stage);
 
   select * into v_doc from core.document where id = p_document_id;
   if not found or v_doc.entity_type <> 'survey_job' or v_doc.entity_id <> v_ce.job_id then
@@ -1467,6 +1469,7 @@ set search_path = ''
 as $$
 declare
   v_ev survey.checklist_entry_evidence;
+  v_completion_stage text;
   v_org_id uuid;
 begin
   perform private.assert_not_break_glass('survey.report.prepare');
@@ -1476,7 +1479,10 @@ begin
   if not found then
     raise exception 'checklist_evidence_not_found' using errcode = 'P0002';
   end if;
-  perform private.assert_checklist_editable(v_ev.job_id);
+  select ce.completion_stage into v_completion_stage
+    from survey.checklist_entry ce
+   where ce.id = v_ev.checklist_entry_id;
+  perform private.assert_checklist_editable(v_ev.job_id, v_completion_stage);
   select org_id into v_org_id from survey.job where id = v_ev.job_id;
   perform private.set_change_context('Remove checklist entry evidence', v_org_id);
 
@@ -1484,114 +1490,6 @@ begin
   return p_evidence_id;
 end;
 $$;
-
--- ADR-0040 Phase 5: Complete or update 'after_approval' checklist items on an approved/released job
-create function api.job_checklist_post_approval_update(
-  p_entry_id bigint,
-  p_result text,
-  p_remark text default null,
-  p_not_applicable_reason text default null,
-  p_expected_row_version integer default null
-)
-returns bigint
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  v_ce survey.checklist_entry;
-  v_job survey.job;
-  v_report_status text;
-  v_uid uuid := private.uid();
-  v_role text := private.active_role();
-  v_is_participant boolean := false;
-  v_res core.checklist_result;
-begin
-  perform private.assert_not_break_glass('survey.report.prepare');
-  perform private.assert_authority('survey.report.prepare');
-
-  select * into v_ce from survey.checklist_entry where id = p_entry_id for update;
-  if not found then
-    raise exception 'checklist_entry_not_found' using errcode = 'P0002';
-  end if;
-
-  if v_ce.completion_stage <> 'after_approval' then
-    raise exception 'checklist_entry_locked_before_approval: only after_approval items may be updated post-approval'
-      using errcode = '42501';
-  end if;
-
-  if p_expected_row_version is not null and v_ce.row_version <> p_expected_row_version then
-    raise exception 'stale_row_version: checklist entry was modified by another user'
-      using errcode = '40001';
-  end if;
-
-  select * into v_job from survey.job where id = v_ce.job_id;
-  select status into v_report_status
-    from survey.job_report
-   where job_id = v_ce.job_id
-   order by revision_no desc
-   limit 1;
-
-  if v_report_status not in ('onboard_approved', 'approved') then
-    raise exception 'post_approval_update_requires_approved_report: after-approval items may only be updated while the report is onboard-approved or approved and not yet released'
-      using errcode = '22023';
-  end if;
-  select * into v_res from core.checklist_result where code = p_result;
-  if not found then
-    raise exception 'invalid_checklist_result' using errcode = '22023';
-  end if;
-
-  if v_res.requires_remark is true and v_res.outcome = 'not_applicable'
-     and nullif(btrim(coalesce(p_not_applicable_reason, v_ce.not_applicable_reason, '')), '') is null then
-    raise exception 'checklist_na_reason_required: N/A justification is required for this result'
-      using errcode = '22023';
-  end if;
-  if v_res.requires_remark is true and v_res.outcome <> 'not_applicable'
-     and nullif(btrim(coalesce(p_remark, v_ce.remark, '')), '') is null then
-    raise exception 'checklist_remark_required: remark is required for this result'
-      using errcode = '22023';
-  end if;
-
-  select exists (
-    select 1 from survey.job_participant jp
-     where jp.job_id = v_ce.job_id
-       and jp.user_id = v_uid
-       and jp.is_monitor is false
-  ) into v_is_participant;
-
-  -- F8 + F20 + R-06: Only attending lead or non-monitor participants in scope may attest post-approval checklist items
-  if v_uid is null then
-    raise exception 'insufficient_privilege: authenticated user required' using errcode = '42501';
-  end if;
-  if not private.can_read_job(v_ce.job_id) then
-    raise exception 'out_of_scope' using errcode = '42501';
-  end if;
-  if v_uid is distinct from v_job.lead_user_id
-     and not v_is_participant then
-    raise exception 'insufficient_privilege: only attending lead or non-monitor participant may update after-approval checklist items'
-      using errcode = '42501';
-  end if;
-
-  perform private.set_change_context('Post-approval checklist item update', v_job.org_id);
-
-  update survey.checklist_entry
-     set result = p_result,
-         result_outcome = v_res.outcome,
-         remark = case when p_remark is not null then nullif(btrim(p_remark), '') else remark end,
-         not_applicable_reason = case when p_not_applicable_reason is not null then nullif(btrim(p_not_applicable_reason), '') else not_applicable_reason end,
-         completed_by = case when v_res.outcome in ('satisfactory', 'not_applicable') then v_uid else null end,
-         completed_at = case when v_res.outcome in ('satisfactory', 'not_applicable') then now() else null end,
-         recorded_by = v_uid,
-         recorded_at = now(),
-         updated_at = now(),
-         updated_by = v_uid,
-         row_version = row_version + 1
-   where id = p_entry_id;
-
-  return p_entry_id;
-end;
-$$;
-
 
 create function api.job_report_finding_line_upsert(
   p_job_id uuid,

@@ -67,6 +67,7 @@ begin
       'sectionNumber', cs.section_number,
       'title', cs.title,
       'description', cs.description,
+      'defaultCompletionStage', cs.default_completion_stage,
       'sortOrder', cs.sort_order,
       'isActive', cs.is_active,
       'conditions', coalesce((
@@ -348,9 +349,9 @@ begin
      order by sort_order, section_number, id
   loop
     insert into core.checklist_section (
-      template_version_id, code, section_number, title, description, sort_order, is_active
+      template_version_id, code, section_number, title, description, default_completion_stage, sort_order, is_active
     ) values (
-      v_new_ver_id, v_sec.code, v_sec.section_number, v_sec.title, v_sec.description, v_sec.sort_order, v_sec.is_active
+      v_new_ver_id, v_sec.code, v_sec.section_number, v_sec.title, v_sec.description, v_sec.default_completion_stage, v_sec.sort_order, v_sec.is_active
     ) returning id into v_new_sec_id;
 
     insert into core.checklist_section_condition (
@@ -664,7 +665,8 @@ create function api.checklist_section_upsert(
   p_section_id integer default null,
   p_template_version_id uuid default null,
   p_sort_order integer default 0,
-  p_expected_row_version integer default null
+  p_expected_row_version integer default null,
+  p_default_completion_stage text default 'before_approval'
 )
 returns integer
 language plpgsql
@@ -710,9 +712,11 @@ begin
     end if;
     perform private.set_change_context('Create checklist section', null);
     insert into core.checklist_section (
-      template_version_id, code, section_number, title, description, sort_order
+      template_version_id, code, section_number, title, description, default_completion_stage, sort_order
     ) values (
-      v_ver_id, btrim(p_code), btrim(p_section_number), btrim(p_title), p_description, coalesce(p_sort_order, 0)
+      v_ver_id, btrim(p_code), btrim(p_section_number), btrim(p_title), p_description,
+      coalesce(nullif(btrim(p_default_completion_stage), ''), 'before_approval'),
+      coalesce(p_sort_order, 0)
     ) returning id into v_id;
   else
     perform private.set_change_context('Update checklist section', null);
@@ -728,6 +732,7 @@ begin
            section_number = btrim(p_section_number),
            title = btrim(p_title),
            description = p_description,
+           default_completion_stage = coalesce(nullif(btrim(p_default_completion_stage), ''), default_completion_stage),
            sort_order = coalesce(p_sort_order, sort_order),
            row_version = row_version + 1
      where id = p_section_id
@@ -770,7 +775,7 @@ create function api.checklist_item_upsert(
   p_is_mandatory boolean default true,
   p_sort_order integer default 0,
   p_item_id integer default null,
-  p_completion_stage text default 'before_approval',
+  p_completion_stage text default null,
   p_target_space_type text default null,
   p_target_equipment_type text default null,
   p_expected_row_version integer default null
@@ -782,12 +787,17 @@ set search_path = ''
 as $$
 declare
   v_id integer;
+  v_sec_default_stage text;
 begin
   perform private.assert_not_break_glass('core.checklist_template.manage');
   perform private.assert_authority('core.checklist_template.manage');
   perform private.set_change_context('Upsert checklist item', null);
 
   if p_item_id is null then
+    select cs.default_completion_stage into v_sec_default_stage
+      from core.checklist_section cs
+     where cs.id = p_section_id;
+
     insert into core.checklist_item (
       section_id, code, item_number, content, description,
       target_space_type, target_equipment_type,
@@ -795,7 +805,9 @@ begin
     ) values (
       p_section_id, nullif(btrim(p_code), ''), p_item_number, left(p_content, 1000), p_description,
       nullif(btrim(p_target_space_type), ''), nullif(btrim(p_target_equipment_type), ''),
-      p_required_notation_id, p_reg_reference, coalesce(p_is_mandatory, true), coalesce(nullif(btrim(p_completion_stage), ''), 'before_approval'), coalesce(p_sort_order, 0)
+      p_required_notation_id, p_reg_reference, coalesce(p_is_mandatory, true),
+      coalesce(nullif(btrim(p_completion_stage), ''), v_sec_default_stage, 'before_approval'),
+      coalesce(p_sort_order, 0)
     ) returning id into v_id;
   else
     if p_expected_row_version is not null and exists (
@@ -1226,8 +1238,8 @@ revoke all on function api.checklist_template_delete(text) from public;
 grant execute on function api.checklist_template_delete(text) to
   int_manager, int_compliance, int_sysadmin;
 
-revoke all on function api.checklist_section_upsert(text, text, text, text, text, integer, uuid, integer, integer) from public;
-grant execute on function api.checklist_section_upsert(text, text, text, text, text, integer, uuid, integer, integer) to
+revoke all on function api.checklist_section_upsert(text, text, text, text, text, integer, uuid, integer, integer, text) from public;
+grant execute on function api.checklist_section_upsert(text, text, text, text, text, integer, uuid, integer, integer, text) to
   int_manager, int_compliance, int_sysadmin;
 
 revoke all on function api.checklist_section_delete(integer) from public;
@@ -1315,9 +1327,6 @@ revoke all on function api.checklist_section_condition_delete(integer) from publ
 grant execute on function api.checklist_section_condition_delete(integer) to
   int_manager, int_compliance, int_sysadmin;
 
-revoke all on function api.job_checklist_post_approval_update(bigint, text, text, text, integer) from public;
-grant execute on function api.job_checklist_post_approval_update(bigint, text, text, text, integer) to
-  int_surveyor, int_auditor, int_manager;
 -- =============================================================================
 -- ADR-0042: Continuous Survey Items (CSM / CSH / Periodic) Staging RPCs
 -- =============================================================================

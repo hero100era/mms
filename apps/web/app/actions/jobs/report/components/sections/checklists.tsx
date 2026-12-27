@@ -67,9 +67,11 @@ export interface ChecklistsPanelProps {
   reportId: string
   content: JobReportContent
   isEditable: boolean
-  isPostApprovalEditable?: boolean
+  isOnboardApproved?: boolean
   selectedNodeFilter: string | null
   nodeFilterHref: (nodeId: string | null) => string
+  selectedStageFilter?: 'all' | 'before_approval' | 'after_approval'
+  stageFilterHref?: (stage: 'all' | 'before_approval' | 'after_approval') => string
   showNotApplicable?: boolean
   toggleNotApplicableHref?: string
   heading?: string
@@ -95,9 +97,11 @@ export function ChecklistsPanel(handle: Handle<ChecklistsPanelProps>) {
       reportId,
       content,
       isEditable,
-      isPostApprovalEditable = false,
+      isOnboardApproved = false,
       selectedNodeFilter,
       nodeFilterHref,
+      selectedStageFilter = 'all',
+      stageFilterHref,
       showNotApplicable = false,
       toggleNotApplicableHref,
       heading = 'Checklists & Breakdown Verification',
@@ -120,10 +124,24 @@ export function ChecklistsPanel(handle: Handle<ChecklistsPanelProps>) {
     let nodeScopedChecklists = selectedNodeFilter
       ? content.checklistEntries.filter((e) => e.shipBreakdownNodeId === selectedNodeFilter)
       : content.checklistEntries
-    let notApplicableCount = nodeScopedChecklists.filter((e) => e.isApplicable === false).length
+    let applicableScoped = nodeScopedChecklists.filter((e) => e.isApplicable !== false)
+    let stage1Entries = applicableScoped.filter((e) => (e.completionStage ?? 'before_approval') === 'before_approval')
+    let stage2Entries = applicableScoped.filter((e) => e.completionStage === 'after_approval')
+    let isExaminedEntry = (e: (typeof applicableScoped)[number]) =>
+      e.result != null && e.result !== 'N' && e.result !== 'PI'
+    let stage1Examined = stage1Entries.filter(isExaminedEntry).length
+    let stage2Examined = stage2Entries.filter(isExaminedEntry).length
+
+    let stageScopedChecklists =
+      selectedStageFilter === 'all'
+        ? nodeScopedChecklists
+        : nodeScopedChecklists.filter(
+            (e) => (e.completionStage ?? 'before_approval') === selectedStageFilter,
+          )
+    let notApplicableCount = stageScopedChecklists.filter((e) => e.isApplicable === false).length
     let filteredChecklists = showNotApplicable
-      ? nodeScopedChecklists
-      : nodeScopedChecklists.filter((e) => e.isApplicable !== false)
+      ? stageScopedChecklists
+      : stageScopedChecklists.filter((e) => e.isApplicable !== false)
 
     let checklistHeadersByLine = new Map(
       (content.jobChecklists ?? []).map((jc) => [jc.surveyLineId, jc]),
@@ -155,7 +173,16 @@ export function ChecklistsPanel(handle: Handle<ChecklistsPanelProps>) {
         <div mix={[sectionHeaderRowStyle]}>
           <h2 mix={[sectionTitleStyle]}>{heading}</h2>
           <div mix={[inlineFormStyle]}>
-            <span mix={[countPillStyle]}>{totalExamined} / {totalApplicable} examined</span>
+            <span mix={[countPillStyle]}>
+              {stage2Entries.length > 0
+                ? `Onboard Gate: ${stage1Examined} / ${stage1Entries.length}`
+                : `${totalExamined} / ${totalApplicable} examined`}
+            </span>
+            {stage2Entries.length > 0 ? (
+              <span mix={[stage2Examined === stage2Entries.length ? badgeToneStyles.success : badgeToneStyles.warn]}>
+                Post-Onboard: {stage2Examined} / {stage2Entries.length}
+              </span>
+            ) : null}
             {totalDeficient > 0 ? <span mix={[badgeToneStyles.danger]}>{totalDeficient} deficient</span> : null}
             {notApplicableCount > 0 && toggleNotApplicableHref ? (
               <a href={toggleNotApplicableHref} mix={[secondaryLinkButtonStyle]}>
@@ -164,6 +191,29 @@ export function ChecklistsPanel(handle: Handle<ChecklistsPanelProps>) {
             ) : null}
           </div>
         </div>
+
+        {stage2Entries.length > 0 && stageFilterHref ? (
+          <div mix={[filterRowStyle]}>
+            <a
+              href={stageFilterHref('all')}
+              mix={[selectedStageFilter === 'all' ? primaryLinkButtonStyle : secondaryLinkButtonStyle]}
+            >
+              All Stages ({applicableScoped.length})
+            </a>
+            <a
+              href={stageFilterHref('before_approval')}
+              mix={[selectedStageFilter === 'before_approval' ? primaryLinkButtonStyle : secondaryLinkButtonStyle]}
+            >
+              Before Onboard ({stage1Entries.length})
+            </a>
+            <a
+              href={stageFilterHref('after_approval')}
+              mix={[selectedStageFilter === 'after_approval' ? primaryLinkButtonStyle : secondaryLinkButtonStyle]}
+            >
+              Post-Onboard ({stage2Entries.length})
+            </a>
+          </div>
+        ) : null}
 
         {nodeOptions.length > 0 ? (
           <div mix={[filterRowStyle]}>
@@ -256,6 +306,8 @@ export function ChecklistsPanel(handle: Handle<ChecklistsPanelProps>) {
                           let hasInheritedEntries = lineEntries.some((entry) => entry.scopeOrigin === 'inherited')
                           return lineEntries.map((ce) => {
                           let applicable = ce.isApplicable !== false
+                          let isPostOnboardItem = ce.completionStage === 'after_approval'
+                          let entryEditable = isEditable || (isOnboardApproved && isPostOnboardItem)
 
                           return (
                             <tr key={ce.id} mix={[tableTrStyle]} style={applicable ? undefined : { opacity: 0.65 }}>
@@ -263,7 +315,10 @@ export function ChecklistsPanel(handle: Handle<ChecklistsPanelProps>) {
                                 <strong>{ce.sectionCode ?? '—'}</strong>
                                 <div mix={[metaTextStyle]}>{ce.sectionTitle ?? ''}</div>
                                 {ce.isAdHoc ? <span mix={[badgeToneStyles.info]}>Ad-Hoc</span> : null}
-                                {ce.completionStage === 'after_approval' ? <span mix={[badgeToneStyles.warn]}>After Approval</span> : null}
+                                {isPostOnboardItem ? <span mix={[badgeToneStyles.warn]}>Post-Onboard</span> : null}
+                                {isOnboardApproved && !isPostOnboardItem ? (
+                                  <span mix={[badgeToneStyles.neutral]}>Locked (Onboard)</span>
+                                ) : null}
                                 {!applicable ? <span mix={[badgeToneStyles.neutral]}>Not Applicable</span> : null}
                               </td>
                               <td mix={[tableTdStyle]}>
@@ -318,7 +373,7 @@ export function ChecklistsPanel(handle: Handle<ChecklistsPanelProps>) {
                                             {prev ? ` · Prev: ${prev.attrResult}${prev.unit ? ` ${prev.unit}` : ''}` : ''}
                                             {outOfRange ? ' · ⚠ Out of normal range' : ''}
                                           </div>
-                                          {isEditable && part.id ? (
+                                          {entryEditable && part.id ? (
                                             <ChecklistParticularEditor
                                               action={routes.jobReports.particularUpdate.href({ reportId })}
                                               csrf={csrf}
@@ -354,7 +409,7 @@ export function ChecklistsPanel(handle: Handle<ChecklistsPanelProps>) {
                                     {(ce.evidence ?? []).map((ev) => (
                                       <div key={ev.id} mix={[inlineFormStyle]} style={{ fontSize: '0.78rem' }}>
                                         <span mix={[badgeToneStyles.neutral]}>{ev.caption ?? ev.title ?? 'Evidence'}</span>
-                                        {isEditable ? (
+                                        {entryEditable ? (
                                           <form method="post" action={routes.jobReports.checklistEvidenceRemove.href({ reportId })}>
                                             <input type="hidden" name="_csrf" value={csrf} />
                                             <input type="hidden" name="evidence_id" value={ev.id} />
@@ -366,7 +421,7 @@ export function ChecklistsPanel(handle: Handle<ChecklistsPanelProps>) {
                                     ))}
                                   </div>
                                 ) : null}
-                                {isEditable && jobDocuments.length > 0 ? (
+                                {entryEditable && jobDocuments.length > 0 ? (
                                   <form
                                     method="post"
                                     action={routes.jobReports.checklistEvidenceAttach.href({ reportId })}
@@ -387,7 +442,7 @@ export function ChecklistsPanel(handle: Handle<ChecklistsPanelProps>) {
                                 ) : null}
                               </td>
                               <td mix={[tableTdStyle]}>
-                                {isEditable ? (
+                                {entryEditable ? (
                                   <ChecklistItemEditor
                                     action={routes.jobReports.checklistUpsert.href({ reportId })}
                                     csrf={csrf}
@@ -399,16 +454,6 @@ export function ChecklistsPanel(handle: Handle<ChecklistsPanelProps>) {
                                     hasFindingLinked={Boolean(ce.findingLineId)}
                                     createFindingAction={routes.jobReports.checklistCreateFinding.href({ reportId })}
                                     returnTo={returnTo}
-                                  />
-                                ) : isPostApprovalEditable && ce.completionStage === 'after_approval' ? (
-                                  <ChecklistItemEditor
-                                    action={routes.jobReports.checklistPostApprovalUpdate.href({ reportId })}
-                                    csrf={csrf}
-                                    entryId={ce.id}
-                                    initialResult={ce.result ?? ''}
-                                    initialRemark={ce.remark ?? ce.notApplicableReason ?? ''}
-                                    initialRowVersion={ce.rowVersion ?? null}
-                                    isPostApproval
                                   />
                                 ) : (
                                   <div>

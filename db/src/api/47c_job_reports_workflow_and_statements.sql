@@ -122,7 +122,7 @@ begin
     nullif(btrim(v_job.location), '')
   ) into v_default_place;
 
-  v_onboard_hash := private.report_content_hash(v_job.id);
+  v_onboard_hash := private.report_content_hash(v_job.id, false);
   v_onboard_snap := private.report_build_snapshot(v_job.id, p_job_report_id);
 
   update survey.job_report
@@ -371,7 +371,7 @@ begin
      where id = v_prev.id;
   end if;
 
-  v_onboard_hash := private.report_content_hash(v_job.id);
+  v_onboard_hash := private.report_content_hash(v_job.id, false);
   v_onboard_snap := private.report_build_snapshot(v_job.id, p_job_report_id);
 
   update survey.job_report
@@ -572,6 +572,7 @@ declare
   v_next_status text;
   v_hash text;
   v_last_att date;
+  v_after_issues jsonb := '[]'::jsonb;
   v_changed int;
 begin
   if p_reason is null or btrim(p_reason) = '' then
@@ -601,6 +602,13 @@ begin
   end if;
 
   perform private.assert_report_complete(p_job_report_id);
+
+  v_after_issues := private.after_approval_checklist_issues(v_job.id);
+  if jsonb_array_length(v_after_issues) > 0 then
+    raise exception 'after_approval_checklist_incomplete'
+      using errcode = '22023',
+            detail = v_after_issues::text;
+  end if;
 
   select * into v_wf from core.report_workflow_type where code = v_report.workflow_type_code;
   if v_report.status = 'draft' and v_wf.requires_onboard_approval is true then

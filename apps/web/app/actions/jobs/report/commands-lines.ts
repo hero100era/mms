@@ -30,7 +30,7 @@ import {
 type ControllerType = ReturnType<typeof createController<typeof routes.jobReports>>
 type ActionMap = Parameters<typeof createController<typeof routes.jobReports>>[1]['actions']
 
-export const commandsPartA: Pick<ActionMap, 'surveyLineUpsert' | 'surveyLineReset' | 'surveyLineRemove' | 'surveyLineInit' | 'surveyExtensionGrant' | 'checklistUpsert' | 'checklistBatch' | 'particularUpdate' | 'checklistAdHocAdd' | 'checklistCreateFinding' | 'checklistEvidenceAttach' | 'checklistEvidenceRemove' | 'checklistPostApprovalUpdate' | 'findingUpsert' | 'findingRemove' | 'continuousSurveyUpsert' | 'priorSurveySave' | 'priorSurveyDelete'> = {
+export const commandsPartA: Pick<ActionMap, 'surveyLineUpsert' | 'surveyLineReset' | 'surveyLineRemove' | 'surveyLineInit' | 'surveyExtensionGrant' | 'checklistUpsert' | 'checklistBatch' | 'particularUpdate' | 'checklistAdHocAdd' | 'checklistCreateFinding' | 'checklistEvidenceAttach' | 'checklistEvidenceRemove' | 'findingUpsert' | 'findingRemove' | 'continuousSurveyUpsert' | 'priorSurveySave' | 'priorSurveyDelete'> = {
     async surveyLineUpsert(context) {
       requireRole(context, REPORT_WRITE_ROLES)
       let reportId = parseUuidOrNull(context.params.reportId)
@@ -422,37 +422,6 @@ export const commandsPartA: Pick<ActionMap, 'surveyLineUpsert' | 'surveyLineRese
         return redirect(safeReturnTo(optionalText(form, 'return_to'), `${routes.jobReports.detail.href({ reportId })}?tab=checklists`))
       } catch (error: unknown) {
         return reportErrorResponse(context, error, 'Failed to remove checklist evidence')
-      }
-    },
-
-    async checklistPostApprovalUpdate(context) {
-      requireRole(context, REPORT_WRITE_ROLES)
-      let reportId = parseUuidOrNull(context.params.reportId)
-      if (!reportId) throw notFoundResponse(context)
-      let form = (await context.get(FormData)) as FormData
-      let client = getPgrst(context)
-
-      try {
-        let entryId = parseOptionalInt(optionalText(form, 'entry_id'))
-        let result = ensureText(form.get('result'), 'result')
-        if (!entryId) throw new ValidationError({ entry_id: 'entry_id is required' })
-        let expectedRowVersion = parseOptionalInt(optionalText(form, 'expected_row_version'))
-        await client.rpc('job_checklist_post_approval_update', {
-          p_entry_id: entryId,
-          p_result: result,
-          p_remark: optionalText(form, 'remark'),
-          p_not_applicable_reason: optionalText(form, 'not_applicable_reason'),
-          p_expected_row_version: expectedRowVersion,
-        })
-        if (isJsonOrProblemRequest(context.request)) {
-          return Response.json(
-            { ok: true, rowVersion: expectedRowVersion != null ? expectedRowVersion + 1 : null },
-            { headers: { 'Cache-Control': 'no-store' } },
-          )
-        }
-        return redirect(safeReturnTo(optionalText(form, 'return_to'), `${routes.jobReports.detail.href({ reportId })}?tab=checklists`))
-      } catch (error: unknown) {
-        return reportErrorResponse(context, error, 'Failed to update post-approval checklist item')
       }
     },
 

@@ -128,6 +128,7 @@ export interface JobDetailPageProps {
   selectedRevisionNo?: number | null
   selectedNodeFilter?: string | null
   showNotApplicableChecklists?: boolean
+  selectedStageFilter?: 'all' | 'before_approval' | 'after_approval'
   editFindingId?: string | null
   editContinuousSurveyId?: string | null
   csSchemeFilter?: string

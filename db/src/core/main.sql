@@ -882,11 +882,13 @@ create table core.checklist_section (
   section_number varchar(20) not null,
   title text not null,
   description text,
+  default_completion_stage varchar(20) not null default 'before_approval',
   sort_order integer not null default 0,
   is_active boolean not null default true,
   row_version int not null default 1,
   constraint checklist_section_ver_code_uk unique (template_version_id, code),
-  constraint checklist_section_ver_num_uk unique (template_version_id, section_number)
+  constraint checklist_section_ver_num_uk unique (template_version_id, section_number),
+  constraint checklist_section_default_stage_ck check (default_completion_stage in ('before_approval', 'after_approval'))
 );
 create index checklist_section_ver_ix on core.checklist_section (template_version_id);
 

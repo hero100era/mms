@@ -462,7 +462,6 @@ export const routes = route({
     checklistCreateFinding: post('/reports/:reportId/checklists/create-finding'),
     checklistEvidenceAttach: post('/reports/:reportId/checklists/evidence/attach'),
     checklistEvidenceRemove: post('/reports/:reportId/checklists/evidence/remove'),
-    checklistPostApprovalUpdate: post('/reports/:reportId/checklists/post-approval'),
     findingUpsert: post('/reports/:reportId/findings/upsert'),
     findingRemove: post('/reports/:reportId/findings/remove'),
     continuousSurveyUpsert: post('/reports/:reportId/continuous-survey/upsert'),

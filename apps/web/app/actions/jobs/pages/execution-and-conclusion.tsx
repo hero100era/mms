@@ -147,6 +147,7 @@ export function JobExecutionAndConclusionSections(
       selectedRevisionNo = null,
       selectedNodeFilter = null,
       showNotApplicableChecklists = false,
+      selectedStageFilter = 'all',
       editFindingId = null,
       editContinuousSurveyId = null,
       csSchemeFilter = 'all',
@@ -279,17 +280,26 @@ export function JobExecutionAndConclusionSections(
             reportId={reportDetail.report.id}
             content={reportContent}
             isEditable={isReportEditable}
-            isPostApprovalEditable={reportDetail.report.status === 'onboard_approved' || reportDetail.report.status === 'approved'}
+            isOnboardApproved={reportDetail.report.status === 'onboard_approved'}
             selectedNodeFilter={selectedNodeFilter}
+            selectedStageFilter={selectedStageFilter}
             showNotApplicable={showNotApplicableChecklists}
             toggleNotApplicableHref={
               `${baseHref}?section=checklists` +
               (selectedNodeFilter ? `&node=${selectedNodeFilter}` : '') +
+              (selectedStageFilter !== 'all' ? `&stage=${selectedStageFilter}` : '') +
               (showNotApplicableChecklists ? '' : '&show_na=1')
             }
             nodeFilterHref={(nodeId) =>
               `${baseHref}?section=checklists` +
               (nodeId ? `&node=${nodeId}` : '') +
+              (selectedStageFilter !== 'all' ? `&stage=${selectedStageFilter}` : '') +
+              (showNotApplicableChecklists ? '&show_na=1' : '')
+            }
+            stageFilterHref={(stage) =>
+              `${baseHref}?section=checklists` +
+              (selectedNodeFilter ? `&node=${selectedNodeFilter}` : '') +
+              (stage !== 'all' ? `&stage=${stage}` : '') +
               (showNotApplicableChecklists ? '&show_na=1' : '')
             }
             heading={stream.sectionLabels.checklists}

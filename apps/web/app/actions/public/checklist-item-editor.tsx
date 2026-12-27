@@ -13,7 +13,6 @@ export interface ChecklistItemEditorProps {
   hasFindingLinked?: boolean
   createFindingAction?: string
   returnTo?: string
-  isPostApproval?: boolean
 }
 
 const RESULT_CODES = ['X', 'R', 'D', 'NA', 'NS', 'OS', 'PI', 'N'] as const
@@ -123,9 +122,6 @@ export const ChecklistItemEditor = clientEntry(
       if (result === lastSavedResult && remark === lastSavedRemark) {
         return
       }
-      if (handle.props.isPostApproval && !result) {
-        return
-      }
       if (inFlight) {
         queued = true
         return
@@ -194,15 +190,15 @@ export const ChecklistItemEditor = clientEntry(
     }
 
     return () => {
-      let { hasFindingLinked, createFindingAction, csrf, entryId, returnTo, isPostApproval } = handle.props
+      let { hasFindingLinked, createFindingAction, csrf, entryId, returnTo } = handle.props
       let needsRemark = Boolean(result && RESULT_REQUIRES_REMARK.has(result) && !remark.trim())
-      let needsFinding = !isPostApproval && result === 'D' && !hasFindingLinked
+      let needsFinding = result === 'D' && !hasFindingLinked
 
       return (
         <div mix={[wrapperStyle]}>
           <div mix={[topRowStyle]}>
             <select
-              aria-label={isPostApproval ? 'Post-approval result' : 'Checklist result'}
+              aria-label="Checklist result"
               value={result}
               mix={[
                 selectStyle,
@@ -234,14 +230,12 @@ export const ChecklistItemEditor = clientEntry(
 
           <input
             type="text"
-            aria-label={isPostApproval ? 'Post-approval remark' : 'Remark or N/A reason'}
+            aria-label="Remark or N/A reason"
             value={remark}
             placeholder={
-              isPostApproval
-                ? 'Post-approval remark'
-                : needsRemark
-                  ? 'Remark / N/A reason required *'
-                  : 'Remark or N/A reason'
+              needsRemark
+                ? 'Remark / N/A reason required *'
+                : 'Remark or N/A reason'
             }
             mix={[
               remarkInputStyle,

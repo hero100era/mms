@@ -54,6 +54,9 @@ export async function renderUnifiedJobDetail(
   let selectedRevisionNo = parseOptionalInt(url.searchParams.get('rev'))
   let selectedNodeFilter = parseUuidOrNull(url.searchParams.get('node'))
   let showNotApplicableChecklists = url.searchParams.get('show_na') === '1'
+  let rawStageFilter = url.searchParams.get('stage')
+  let selectedStageFilter: 'all' | 'before_approval' | 'after_approval' =
+    rawStageFilter === 'before_approval' || rawStageFilter === 'after_approval' ? rawStageFilter : 'all'
   let editFindingId = parseUuidOrNull(url.searchParams.get('edit_finding'))
   let editContinuousSurveyId = parseUuidOrNull(url.searchParams.get('edit_cs'))
   let csSchemeFilter = url.searchParams.get('cs_scheme') ?? 'all'
@@ -350,6 +353,7 @@ export async function renderUnifiedJobDetail(
       selectedRevisionNo={selectedRevisionNo}
       selectedNodeFilter={selectedNodeFilter}
       showNotApplicableChecklists={showNotApplicableChecklists}
+      selectedStageFilter={selectedStageFilter}
       editFindingId={editFindingId}
       editContinuousSurveyId={editContinuousSurveyId}
       csSchemeFilter={csSchemeFilter}
