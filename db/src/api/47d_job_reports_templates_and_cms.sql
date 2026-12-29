@@ -1174,8 +1174,8 @@ revoke all on function api.job_report_finding_line_remove(uuid) from public;
 grant execute on function api.job_report_finding_line_remove(uuid) to
   int_surveyor, int_auditor, int_manager;
 
-revoke all on function api.job_report_certificate_line_upsert(uuid, uuid, uuid, text, text, text, text, text, text, date, date, timestamptz, text, smallint, uuid, integer, text, jsonb, text, date) from public;
-grant execute on function api.job_report_certificate_line_upsert(uuid, uuid, uuid, text, text, text, text, text, text, date, date, timestamptz, text, smallint, uuid, integer, text, jsonb, text, date) to
+revoke all on function api.job_report_certificate_line_upsert(uuid, uuid, uuid, text, text, text, text, text, text, date, date, timestamptz, text, smallint, uuid, integer, text, jsonb, text, date, text, text) from public;
+grant execute on function api.job_report_certificate_line_upsert(uuid, uuid, uuid, text, text, text, text, text, text, date, date, timestamptz, text, smallint, uuid, integer, text, jsonb, text, date, text, text) to
   int_surveyor, int_auditor, int_manager;
 
 revoke all on function api.job_report_certificate_line_remove(uuid) from public;

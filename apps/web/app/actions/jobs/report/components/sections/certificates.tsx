@@ -35,7 +35,7 @@ import {
 import type { JobReportContent } from '../../types.ts'
 
 import { formGridStyle, stackedFormStyle, inlineFormStyle, labelStyle, inputStyle, metaTextStyle, addSectionFormStyle, subHeadingStyle, findingMetaRowStyle, findingFullRowFieldStyle, findingEditorCardStyle, findingEditorHeaderStyle } from './shared.ts'
-import { buildCertificateTypeOptionGroups, certificateActionMeta, certificateValidityLabel, certificateInternalCategoryLabel, vesselCertificateExpiryMeta, formatEndorsementSlotLabel, addThreeMonthsIso, computeAvailableEndorsementSlots, getCertificateDraftWarnings, endorsementProgressSummary, resolveAutoEndorsementSlot, hasAmendExpiryAdvanceSurvey } from './certificate-helpers.ts'
+import { addMonthsClampedIso, buildCertificateTypeOptionGroups, certificateActionMeta, certificateValidityLabel, certificateInternalCategoryLabel, vesselCertificateExpiryMeta, formatEndorsementSlotLabel, addThreeMonthsIso, computeAvailableEndorsementSlots, getCertificateDraftWarnings, endorsementProgressSummary, resolveAutoEndorsementSlot, hasAmendExpiryAdvanceSurvey } from './certificate-helpers.ts'
 import { CertificateTemplateFieldsSection } from './certificate-template-fields.tsx'
 
 export interface CertificatesPanelProps {
@@ -178,8 +178,142 @@ export function CertificatesPanel(handle: Handle<CertificatesPanelProps>) {
             ? 'Stage Extension'
             : 'Stage Withdrawal'
 
+    let mandatoryAdmissionCerts = content.mandatoryAdmissionCertificates ?? []
+    let addressedMandatoryCount = mandatoryAdmissionCerts.filter((m) => m.coverageStatus !== 'missing').length
+    let missingMandatoryCount = mandatoryAdmissionCerts.length - addressedMandatoryCount
+    let todayIso = new Date().toISOString().slice(0, 10)
+    let defaultInterimExpiry = addMonthsClampedIso(todayIso, 5) ?? ''
+    let defaultTmCarryoverExpiry = addMonthsClampedIso(todayIso, 3) ?? ''
+
     return (
       <>
+        {mandatoryAdmissionCerts.length > 0 ? (
+          <section mix={[panelCardStyle]}>
+            <div mix={[sectionHeaderRowStyle]}>
+              <h2 mix={[sectionTitleStyle]}>Mandatory TOCA / Change-of-Flag Certificates</h2>
+              <span mix={[badgeToneStyles[missingMandatoryCount === 0 ? 'success' : 'warn']]}>
+                {addressedMandatoryCount} / {mandatoryAdmissionCerts.length} addressed
+              </span>
+            </div>
+            <div mix={[metaTextStyle]}>
+              All mandatory certificates below must be issued, recommended to Flag, or registered (e.g. previous-flag TM for up to 3 months under ITC 1969 Art. 10(3)) before Onboard Statement approval.
+            </div>
+            <div mix={[tableRegionStyle]}>
+              <table mix={[dataTableStyle]}>
+                <thead mix={[tableHeadStyle]}>
+                  <tr>
+                    <th mix={[tableThStyle]}>Certificate</th>
+                    <th mix={[tableThStyle]}>Status</th>
+                    <th mix={[tableThStyle]}>Details</th>
+                    {canAddCert ? <th mix={[tableThStyle]}>Quick Action</th> : null}
+                  </tr>
+                </thead>
+                <tbody>
+                  {mandatoryAdmissionCerts.map((mc) => {
+                    let statusBadge: { label: string; tone: keyof typeof badgeToneStyles } =
+                      mc.coverageStatus === 'issued'
+                        ? { label: `Issued (${mc.validityType ?? 'I'})`, tone: 'success' }
+                        : mc.coverageStatus === 'registered'
+                          ? { label: 'Registered (Art. 10(3))', tone: 'info' }
+                          : mc.coverageStatus === 'flag_recommendation'
+                            ? { label: 'Flag Recommendation', tone: 'info' }
+                            : mc.coverageStatus === 'waived'
+                              ? { label: 'Waived', tone: 'neutral' }
+                              : { label: 'Missing', tone: 'danger' }
+                    return (
+                      <tr key={mc.certCode} mix={[tableTrStyle]}>
+                        <td mix={[tableTdStyle]}>
+                          <strong>{mc.certCode}</strong> — {mc.certName}
+                          {mc.isFlagAdminOnly ? (
+                            <div mix={[metaTextStyle]}>Flag Administration direct issuance (Survey Recommendation)</div>
+                          ) : null}
+                          {mc.tmCarryoverEligible ? (
+                            <div mix={[metaTextStyle]}>
+                              ITC 1969 Art. 10(3): previous-flag TM ({mc.previousFlagCode ?? 'prior flag'}) remains valid up to 3 months; register (REG) or issue new TM.
+                            </div>
+                          ) : null}
+                        </td>
+                        <td mix={[tableTdStyle]}>
+                          <span mix={[badgeToneStyles[statusBadge.tone]]}>{statusBadge.label}</span>
+                        </td>
+                        <td mix={[tableTdStyle]}>
+                          {mc.coverageStatus === 'registered' ? (
+                            <span mix={[metaTextStyle]}>
+                              Issuer: {mc.issuingSocietyCode ?? 'External'}
+                              {mc.expiryDate ? ` · Expires ${mc.expiryDate.slice(0, 10)}` : ''}
+                            </span>
+                          ) : mc.expiryDate ? (
+                            <span mix={[metaTextStyle]}>Expires {mc.expiryDate.slice(0, 10)}</span>
+                          ) : (
+                            <span mix={[metaTextStyle]}>—</span>
+                          )}
+                        </td>
+                        {canAddCert ? (
+                          <td mix={[tableTdStyle]}>
+                            {mc.coverageStatus === 'missing' ? (
+                              <div mix={[actionGroupStyle]}>
+                                {mc.tmCarryoverEligible ? (
+                                  <form method="post" action={routes.jobReports.certificateUpsert.href({ reportId })} mix={[inlineFormStyle]}>
+                                    <input type="hidden" name="_csrf" value={csrf} />
+                                    {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
+                                    <input type="hidden" name="action_code" value="REG" />
+                                    <input type="hidden" name="cert_code" value="TM" />
+                                    <input type="hidden" name="validity_type" value="S" />
+                                    <input type="hidden" name="issuing_society_code" value={mc.previousSociety || 'FLAG'} />
+                                    {mc.previousFlagCode ? (
+                                      <input type="hidden" name="flag_code_at_issuance" value={mc.previousFlagCode} />
+                                    ) : null}
+                                    <input type="hidden" name="issue_date" value={todayIso} />
+                                    <input type="hidden" name="expiry_date" value={defaultTmCarryoverExpiry} />
+                                    <input
+                                      type="hidden"
+                                      name="description"
+                                      value={`Previous-flag ITC 1969 TM registered for up to 3 months under Art. 10(3) (${mc.previousFlagCode ?? 'prior flag'} -> ${mc.proposedFlagCode ?? 'new flag'})`}
+                                    />
+                                    <button type="submit" mix={[primaryLinkButtonStyle]}>
+                                      Register Previous TM (3m)
+                                    </button>
+                                  </form>
+                                ) : null}
+                                <form method="post" action={routes.jobReports.certificateUpsert.href({ reportId })} mix={[inlineFormStyle]}>
+                                  <input type="hidden" name="_csrf" value={csrf} />
+                                  {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
+                                  <input type="hidden" name="action_code" value="I" />
+                                  <input type="hidden" name="cert_code" value={mc.certCode} />
+                                  <input type="hidden" name="validity_type" value="I" />
+                                  <input type="hidden" name="issue_date" value={todayIso} />
+                                  <input type="hidden" name="expiry_date" value={defaultInterimExpiry} />
+                                  {defaultPlaceOfIssue ? (
+                                    <input type="hidden" name="place_of_issue" value={defaultPlaceOfIssue} />
+                                  ) : null}
+                                  <input
+                                    type="hidden"
+                                    name="description"
+                                    value={
+                                      mc.isFlagAdminOnly
+                                        ? `Survey recommendation for ${mc.certCode} submitted to Flag Administration`
+                                        : `Interim ${mc.certCode} issued onboard for TOCA / Change of Flag`
+                                    }
+                                  />
+                                  <button type="submit" mix={[compactSecondaryButtonStyle]}>
+                                    {mc.isFlagAdminOnly ? 'Stage Flag Rec.' : 'Stage Interim'}
+                                  </button>
+                                </form>
+                              </div>
+                            ) : (
+                              <span mix={[metaTextStyle]}>Addressed</span>
+                            )}
+                          </td>
+                        ) : null}
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        ) : null}
+
         <section mix={[panelCardStyle]}>
           <div mix={[sectionHeaderRowStyle]}>
             <h2 mix={[sectionTitleStyle]}>{heading}</h2>
@@ -243,6 +377,12 @@ export function CertificatesPanel(handle: Handle<CertificatesPanelProps>) {
                         <td mix={[tableTdStyle]}>
                           <strong>{cl.certCode}</strong>
                           {certTypeName ? <span> — {certTypeName}</span> : null}
+                          {cl.actionCode === 'REG' && cl.issuingSocietyCode ? (
+                            <div mix={[metaTextStyle]}>
+                              External Issuer: {cl.issuingSocietyCode}
+                              {cl.flagCodeAtIssuance ? ` · Flag: ${cl.flagCodeAtIssuance}` : ''}
+                            </div>
+                          ) : null}
                           {cl.certificateTemplateCode ? (
                             <div mix={[metaTextStyle]}>Template: {cl.certificateTemplateCode}</div>
                           ) : null}
@@ -600,13 +740,14 @@ export function CertificatesPanel(handle: Handle<CertificatesPanelProps>) {
             <form method="post" action={routes.jobReports.certificateUpsert.href({ reportId })} mix={[addSectionFormStyle]}>
               <input type="hidden" name="_csrf" value={csrf} />
               {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
-              <h3 mix={[subHeadingStyle]}>Issue / Reissue Certificate</h3>
+              <h3 mix={[subHeadingStyle]}>Issue / Reissue / Register Certificate</h3>
               <div mix={[formGridStyle]}>
                 <div>
                   <label htmlFor="c-action" mix={[labelStyle]}>Action *</label>
                   <select id="c-action" name="action_code" defaultValue="I" mix={[inputStyle]}>
                     <option value="I">I — Issue New Certificate</option>
                     <option value="RI">RI — Reissue / Renewal Certificate</option>
+                    <option value="REG">REG — Register External Certificate (e.g. Previous-Flag TM)</option>
                   </select>
                 </div>
                 <div>
@@ -660,6 +801,27 @@ export function CertificatesPanel(handle: Handle<CertificatesPanelProps>) {
                     type="text"
                     defaultValue={defaultPlaceOfIssue ?? ''}
                     placeholder="e.g. Singapore"
+                    mix={[inputStyle]}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="c-issuer" mix={[labelStyle]}>External Issuing Society (for REG)</label>
+                  <input
+                    id="c-issuer"
+                    name="issuing_society_code"
+                    type="text"
+                    placeholder="e.g. ABS, BV, LR, VL, or FLAG"
+                    mix={[inputStyle]}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="c-flag" mix={[labelStyle]}>Flag at Issuance (for REG)</label>
+                  <input
+                    id="c-flag"
+                    name="flag_code_at_issuance"
+                    type="text"
+                    maxLength={3}
+                    placeholder="e.g. PAN, LBR, MHL"
                     mix={[inputStyle]}
                   />
                 </div>

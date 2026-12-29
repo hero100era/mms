@@ -321,7 +321,8 @@ insert into core.certificate_action (code, name) values
   ('S', 'Statement for Endorsement'),
   ('W', 'Withdrawn'),
   ('EX', 'Extended'),
-  ('RI', 'Registered')
+  ('RI', 'Reissued'),
+  ('REG', 'Registered')
 on conflict (code) do update set name = excluded.name;
 
 insert into core.survey_audit_status (code, name) values
@@ -362,7 +363,8 @@ insert into core.classification_society (code, name, is_iacs_member, is_qscs_com
   ('PRS', 'Polish Register of Shipping', true, true, false),
   ('RINA', 'RINA Services S.p.A.', true, true, true),
   ('RS', 'Russian Maritime Register of Shipping', false, false, false),
-  ('VL', 'DNV GL', true, true, false)
+  ('VL', 'DNV GL', true, true, false),
+  ('FLAG', 'Flag Administration', false, false, false)
 on conflict (code) do update
   set name = excluded.name,
       is_iacs_member = excluded.is_iacs_member,

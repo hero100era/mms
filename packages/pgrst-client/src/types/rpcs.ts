@@ -2309,6 +2309,9 @@ export interface ApiRpcs {
       p_certificate_template_code?: string | null
       p_form_data?: Record<string, unknown> | null
       p_place_of_issue?: string | null
+      p_issue_date?: string | null
+      p_issuing_society_code?: string | null
+      p_flag_code_at_issuance?: string | null
     }
     result: string
   }

@@ -201,6 +201,8 @@ export interface JobReportCertificateLine {
   lineStatus?: 'active' | 'superseded' | 'withdrawn'
   supersedesLineId?: string | null
   supersededReason?: string | null
+  issuingSocietyCode?: string | null
+  flagCodeAtIssuance?: string | null
   certificateTemplateCode?: string | null
   documentOutcomeCode?: string | null
   formData?: Record<string, unknown> | null
@@ -266,6 +268,25 @@ export interface JobReportRetroactiveRequirement {
   closedJobId: string | null
 }
 
+export interface JobReportMandatoryAdmissionCertificate {
+  certCode: string
+  certName: string
+  requirementId: string | null
+  requirementKind: string
+  isFlagAdminOnly: boolean
+  isWaived: boolean
+  tmCarryoverEligible: boolean
+  coverageStatus: 'missing' | 'issued' | 'registered' | 'flag_recommendation' | 'waived'
+  certificateLineId: string | null
+  actionCode: string | null
+  validityType: string | null
+  issuingSocietyCode: string | null
+  expiryDate: string | null
+  previousSociety: string | null
+  previousFlagCode: string | null
+  proposedFlagCode: string | null
+}
+
 export interface JobReportContent {
   surveyLines: JobReportSurveyLine[]
   jobChecklists?: JobChecklistHeader[]
@@ -276,6 +297,7 @@ export interface JobReportContent {
   attendance: JobReportAttendance[]
   continuousSurveyItems?: JobReportContinuousSurveyItem[]
   retroactiveRequirements?: JobReportRetroactiveRequirement[]
+  mandatoryAdmissionCertificates?: JobReportMandatoryAdmissionCertificate[]
 }
 
 export type SurveyStatementClassStatus =

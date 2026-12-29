@@ -242,6 +242,7 @@ create table survey.certificate_line (
   cert_document_id uuid,
   document_outcome_code text,
   delegation_evaluation_id uuid,
+  issuing_society_code varchar(20),
   flag_code_at_issuance varchar(3),
   posted_report_id uuid,
   utn text,
@@ -276,6 +277,7 @@ create table survey.certificate_line (
   constraint certificate_line_doc_admin_fk foreign key (doc_administration) references core.flag (code),
   constraint certificate_line_doc_outcome_fk foreign key (document_outcome_code) references core.certificate_document_outcome (code),
   constraint certificate_line_delegation_eval_fk foreign key (delegation_evaluation_id) references fleet.flag_authorization_evaluation (id) on delete set null,
+  constraint certificate_line_issuing_society_fk foreign key (issuing_society_code) references core.classification_society (code),
   constraint certificate_line_flag_at_issuance_fk foreign key (flag_code_at_issuance) references core.flag (code),
   constraint certificate_line_sa_fk foreign key (survey_audit_id) references fleet.survey_audit (id) on delete set null,
   constraint certificate_line_endorsement_kind_ck check (

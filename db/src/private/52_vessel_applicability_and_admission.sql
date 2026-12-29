@@ -785,6 +785,37 @@ begin
           end if;
         end if;
 
+        if v_cert_code = 'TM' then
+          if v_old_flag_party and not v_altered then
+            v_stat_scope := 'ITC 1969 Art. 10(3) / PR28 (TM): Existing International Tonnage Certificate (1969) remains valid for up to 3 months on flag transfer between Contracting Governments. Register previous-flag TM (REG, max 3 months) or issue a new TM if authorized by the gaining Flag.';
+            v_stat_clause := 'ITC 69 Art. 10(3)';
+          else
+            v_stat_scope := 'ITC 1969 / PR28 (TM): Losing flag is not an ITC 1969 party or vessel altered — new International Tonnage Certificate (TM) required immediately upon flag transfer.';
+            v_stat_clause := 'ITC 69 Art. 7 / 10';
+          end if;
+          v_reqs := v_reqs || jsonb_build_array(jsonb_build_object(
+            'requirement_code', 'pr28_flag_tm',
+            'procedure_code', 'PR28', 'procedure_revision', 'Rev.2', 'clause_reference', v_stat_clause,
+            'kind', 'statutory_survey', 'cert_code', 'TM', 'survey_catalog_id', v_cof_cat_id,
+            'blocks_stage', 'statutory_certificate', 'owner_department_type', 'local_office', 'responsible_society', 'gaining',
+            'mandatory', true, 'credit_periodical', false,
+            'existing_cert_expiry', v_cert_expiry,
+            'description', v_stat_scope,
+            'evidence_required', 'New TM issued or previous-flag TM registered (REG, max 3 months under ITC 1969 Art. 10(3))'
+          ));
+          v_reqs := v_reqs || jsonb_build_array(jsonb_build_object(
+            'requirement_code', 'pr28_full_term_tm',
+            'procedure_code', 'PR28', 'procedure_revision', 'Rev.2', 'clause_reference', 'ITC 69 Art. 10(3)',
+            'kind', 'statutory_survey', 'cert_code', 'TM', 'survey_catalog_id', null,
+            'blocks_stage', 'full_term', 'owner_department_type', 'ho_toca', 'responsible_society', 'gaining',
+            'mandatory', true, 'credit_periodical', false,
+            'existing_cert_expiry', v_cert_expiry,
+            'description', 'ITC 1969 Art. 10(3) (TM): HO/Plan Approval to verify tonnage calculations and issue gaining-flag Full-Term International Tonnage Certificate (1969) within 3 months of flag transfer.',
+            'evidence_required', 'Full-Term International Tonnage Certificate (1969) issued under gaining flag'
+          ));
+          continue;
+        end if;
+
         if not v_old_flag_party or not v_soc_auth_old_flag then
           v_stat_scope := format('PR28 3.6 (%s): Old flag not party or society not authorized by old flag — Initial/Renewal Survey required.', v_cert_code);
           v_stat_clause := '3.6';

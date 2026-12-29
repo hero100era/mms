@@ -550,6 +550,8 @@ begin
         'expiry_date', cl.expiry_date,
         'extended_date', cl.extended_date,
         'issued_onboard_at', cl.issued_onboard_at,
+        'issuing_society_code', cl.issuing_society_code,
+        'flag_code_at_issuance', cl.flag_code_at_issuance,
         'line_status', cl.line_status,
         'supersedes_line_id', cl.supersedes_line_id
       ) order by cl.id)
@@ -774,6 +776,223 @@ begin
   end if;
 
   return null;
+end;
+$$;
+
+create function private.flag_ratified_convention(
+  p_flag_code text,
+  p_convention_code text,
+  p_at timestamptz default now()
+)
+returns boolean
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_has_rows boolean;
+  v_ratified boolean;
+begin
+  if p_flag_code is null or btrim(p_flag_code) = '' or p_convention_code is null or btrim(p_convention_code) = '' then
+    return true;
+  end if;
+
+  select exists (
+    select 1
+      from core.flag_convention_applicability fca
+     where fca.flag_code = p_flag_code
+       and fca.convention_code = p_convention_code
+       and fca.status = 'active'
+  ) into v_has_rows;
+
+  if not v_has_rows then
+    return true;
+  end if;
+
+  select coalesce(bool_or(fca.party_status in ('party', 'territorial_extension')), false)
+    into v_ratified
+    from core.flag_convention_applicability fca
+   where fca.flag_code = p_flag_code
+     and fca.convention_code = p_convention_code
+     and fca.status = 'active'
+     and fca.effective_period @> coalesce(p_at, now());
+
+  return coalesce(v_ratified, false);
+end;
+$$;
+
+-- Single source of truth for mandatory TOCA / Change-of-Flag certificate coverage on a job.
+-- Used by both report_build_snapshot (UI coverage strip) and report_completeness_issues (Onboard Statement gate).
+create function private.job_admission_mandatory_certificates(p_job_id uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_job survey.job;
+  v_adm survey.class_admission_assessment;
+  v_result jsonb := '[]'::jsonb;
+  v_rec record;
+  v_cl survey.certificate_line;
+  v_cov text;
+  v_tm_eligible boolean;
+  v_cl_name text;
+begin
+  select * into v_job from survey.job where id = p_job_id;
+  if not found or v_job.ship_id is null then
+    return '[]'::jsonb;
+  end if;
+
+  select a.*
+    into v_adm
+    from survey.class_admission_assessment a
+   where (
+       (v_job.survey_request_id is not null and a.survey_request_id = v_job.survey_request_id)
+       or a.final_entry_job_id = v_job.id
+       or exists (
+         select 1
+           from survey.class_admission_requirement r_sl
+           join survey.survey_line sl on sl.id = r_sl.linked_survey_line_id
+          where r_sl.assessment_id = a.id
+            and sl.job_id = v_job.id
+       )
+     )
+     and a.status in ('scope_approved', 'interim_issued')
+   order by a.assessment_revision desc
+   limit 1;
+
+  if not found then
+    return '[]'::jsonb;
+  end if;
+
+  -- 1. Certificate of Classification (CL) is mandatory for TOCA / admission routes (not flag_change_only)
+  if v_adm.entry_route <> 'flag_change_only'
+     and (
+       v_adm.status = 'scope_approved'
+       or not exists (
+         select 1
+           from fleet.certificate fc
+          where fc.ship_id = v_job.ship_id
+            and fc.cert_code = 'CL'
+            and fc.is_active is true
+            and fc.status = 'V'
+       )
+     ) then
+    select ct.description into v_cl_name from core.certificate_type ct where ct.code = 'CL';
+    select cl.*
+      into v_cl
+      from survey.certificate_line cl
+     where cl.job_id = v_job.id
+       and cl.line_status = 'active'
+       and cl.cert_code = 'CL'
+       and cl.action_code in ('I', 'RI')
+     order by cl.created_at desc, cl.id desc
+     limit 1;
+
+    v_cov := case when v_cl.id is not null then 'issued' else 'missing' end;
+
+    v_result := v_result || jsonb_build_array(jsonb_build_object(
+      'certCode', 'CL',
+      'certName', coalesce(v_cl_name, 'Certificate of Classification'),
+      'requirementId', null,
+      'requirementKind', 'class_survey',
+      'isFlagAdminOnly', false,
+      'isWaived', false,
+      'tmCarryoverEligible', false,
+      'coverageStatus', v_cov,
+      'certificateLineId', v_cl.id,
+      'actionCode', v_cl.action_code,
+      'validityType', v_cl.validity_type,
+      'issuingSocietyCode', v_cl.issuing_society_code,
+      'expiryDate', v_cl.expiry_date,
+      'previousSociety', v_adm.previous_society,
+      'previousFlagCode', v_adm.previous_flag_code,
+      'proposedFlagCode', v_adm.proposed_flag_code
+    ));
+  end if;
+
+  -- 2. Statutory certificates required at onboard/statutory_certificate stage by PR12 / PR28
+  for v_rec in
+    select distinct on (r.cert_code)
+           r.id as requirement_id,
+           r.cert_code,
+           coalesce(ct.description, r.cert_code) as cert_name,
+           r.kind as requirement_kind,
+           (r.kind = 'flag_notification' or r.responsible_society = 'flag') as is_flag_admin_only,
+           (r.status = 'waived') as is_waived
+      from survey.class_admission_requirement r
+      left join core.certificate_type ct on ct.code = r.cert_code
+     where r.assessment_id = v_adm.id
+       and r.mandatory is true
+       and r.cert_code is not null
+       and r.cert_code <> 'CL'
+       and r.blocks_stage = 'statutory_certificate'
+       and r.status <> 'satisfied'
+     order by r.cert_code, r.id
+  loop
+    v_cl := null;
+    select cl.*
+      into v_cl
+      from survey.certificate_line cl
+     where cl.job_id = v_job.id
+       and cl.line_status = 'active'
+       and cl.cert_code = v_rec.cert_code
+       and (
+         (cl.action_code in ('I', 'RI') and not (cl.cert_code = 'TM' and cl.validity_type = 'C'))
+         or cl.action_code = 'REG'
+       )
+     order by
+       case when cl.action_code in ('I', 'RI') then 0 else 1 end,
+       cl.created_at desc,
+       cl.id desc
+     limit 1;
+
+    v_tm_eligible := (
+      v_rec.cert_code = 'TM'
+      and v_adm.statutory_route = 'pr28'
+      and not coalesce(v_adm.altered_since_withdrawal, false)
+      and private.flag_ratified_convention(v_adm.previous_flag_code, 'TONNAGE_69', now())
+      and private.flag_ratified_convention(v_adm.proposed_flag_code, 'TONNAGE_69', now())
+    );
+
+    if v_cl.id is not null then
+      if v_cl.action_code = 'REG' then
+        v_cov := 'registered';
+      elsif v_cl.document_outcome_code = 'SURVEY_RECOMMENDATION' or v_rec.is_flag_admin_only then
+        v_cov := 'flag_recommendation';
+      else
+        v_cov := 'issued';
+      end if;
+    elsif v_rec.is_waived then
+      v_cov := 'waived';
+    else
+      v_cov := 'missing';
+    end if;
+
+    v_result := v_result || jsonb_build_array(jsonb_build_object(
+      'certCode', v_rec.cert_code,
+      'certName', v_rec.cert_name,
+      'requirementId', v_rec.requirement_id,
+      'requirementKind', v_rec.requirement_kind,
+      'isFlagAdminOnly', v_rec.is_flag_admin_only,
+      'isWaived', v_rec.is_waived,
+      'tmCarryoverEligible', v_tm_eligible,
+      'coverageStatus', v_cov,
+      'certificateLineId', v_cl.id,
+      'actionCode', v_cl.action_code,
+      'validityType', v_cl.validity_type,
+      'issuingSocietyCode', v_cl.issuing_society_code,
+      'expiryDate', v_cl.expiry_date,
+      'previousSociety', v_adm.previous_society,
+      'previousFlagCode', v_adm.previous_flag_code,
+      'proposedFlagCode', v_adm.proposed_flag_code
+    ));
+  end loop;
+
+  return v_result;
 end;
 $$;
 
@@ -1008,6 +1227,8 @@ begin
         'lineStatus', cl.line_status,
         'supersedesLineId', cl.supersedes_line_id,
         'supersededReason', cl.superseded_reason,
+        'issuingSocietyCode', cl.issuing_society_code,
+        'flagCodeAtIssuance', cl.flag_code_at_issuance,
         'certificateTemplateCode', cl.certificate_template_code,
         'documentOutcomeCode', cl.document_outcome_code,
         'formData', cl.form_data,
@@ -1093,7 +1314,8 @@ begin
       where v_job.ship_id is not null
         and srr.ship_id = v_job.ship_id
         and srr.applicability_status in ('applicable', 'exempted')
-    ), '[]'::jsonb)
+    ), '[]'::jsonb),
+    'mandatoryAdmissionCertificates', private.job_admission_mandatory_certificates(p_job_id)
   );
 end;
 $$;
@@ -1271,6 +1493,85 @@ begin
           ));
         end if;
       end if;
+    end if;
+  end if;
+
+  -- (a2) ITC 1969: Conditional (C) validity is not permitted for International Tonnage Certificate (TM).
+  if v_cl.action_code in ('I', 'RI') and v_cl.cert_code = 'TM' and v_cl.validity_type = 'C' then
+    v_issues := v_issues || jsonb_build_array(jsonb_build_object(
+      'code', 'tm_conditional_not_permitted',
+      'certificateLineId', v_cl.id,
+      'field', 'validity_type',
+      'message', 'International Tonnage Certificate (TM) cannot be issued as Conditional (C) under ITC 1969. Issue Interim/Short-Term (I/S) if authorized, Full-Term (F), or Register the previous-flag TM (REG) for up to 3 months under ITC 1969 Art. 10(3).'
+    ));
+  end if;
+
+  -- (a3) External certificate registration (REG): require external issuer; enforce ITC 1969 Art. 10(3) for TM carryover.
+  if v_cl.action_code = 'REG' then
+    if v_cl.issuing_society_code is null or btrim(v_cl.issuing_society_code) = '' or v_cl.issuing_society_code = private.own_society_code() then
+      v_issues := v_issues || jsonb_build_array(jsonb_build_object(
+        'code', 'registered_certificate_requires_external_issuer',
+        'certificateLineId', v_cl.id,
+        'field', 'issuing_society_code',
+        'message', format('Registered certificate %s (REG) must specify the external issuing society or Flag Administration (not %s).', v_cl.cert_code, private.own_society_code())
+      ));
+    end if;
+
+    if v_cl.cert_code = 'TM' then
+      declare
+        v_adm_tm survey.class_admission_assessment;
+      begin
+        select a.*
+          into v_adm_tm
+          from survey.class_admission_assessment a
+         where (
+             (v_job.survey_request_id is not null and a.survey_request_id = v_job.survey_request_id)
+             or a.final_entry_job_id = v_job.id
+             or exists (
+               select 1
+                 from survey.class_admission_requirement r_sl
+                 join survey.survey_line sl on sl.id = r_sl.linked_survey_line_id
+                where r_sl.assessment_id = a.id
+                  and sl.job_id = v_job.id
+             )
+           )
+           and a.statutory_route = 'pr28'
+           and a.status in ('scope_approved', 'interim_issued')
+         order by a.assessment_revision desc
+         limit 1;
+
+        if found then
+          if coalesce(v_adm_tm.altered_since_withdrawal, false) is true then
+            v_issues := v_issues || jsonb_build_array(jsonb_build_object(
+              'code', 'tm_carryover_not_eligible_altered',
+              'certificateLineId', v_cl.id,
+              'field', 'action_code',
+              'message', 'Cannot register previous-flag TM under ITC 1969 Art. 10(3) because vessel has alterations affecting tonnage; issue a new TM instead.'
+            ));
+          end if;
+          if not private.flag_ratified_convention(v_adm_tm.previous_flag_code, 'TONNAGE_69', now())
+             or not private.flag_ratified_convention(v_adm_tm.proposed_flag_code, 'TONNAGE_69', now()) then
+            v_issues := v_issues || jsonb_build_array(jsonb_build_object(
+              'code', 'tm_carryover_flag_not_party',
+              'certificateLineId', v_cl.id,
+              'field', 'action_code',
+              'message', format('Cannot register previous-flag TM under ITC 1969 Art. 10(3): both losing flag (%s) and gaining flag (%s) must be ITC 1969 Contracting Governments.', coalesce(v_adm_tm.previous_flag_code, '?'), coalesce(v_adm_tm.proposed_flag_code, '?'))
+            ));
+          end if;
+        end if;
+
+        if v_cl.expiry_date is null or v_cl.expiry_date > (v_anchor + interval '3 months')::date then
+          v_issues := v_issues || jsonb_build_array(jsonb_build_object(
+            'code', 'tm_carryover_exceeds_3_months',
+            'certificateLineId', v_cl.id,
+            'field', 'expiry_date',
+            'message', format(
+              'Registered previous-flag TM (ITC 1969 Art. 10(3)) must specify an expiry date not exceeding 3 months from %s (max %s).',
+              v_anchor, (v_anchor + interval '3 months')::date
+            )
+          ));
+        end if;
+      end;
     end if;
   end if;
 
@@ -1810,6 +2111,29 @@ begin
       'message', format('%s mandatory HO TOCA / Plan Approval prerequisite(s) (e.g. Form L confirmation, Flag 3-day notice, or Plan Appraisal) must be confirmed before approving this TOCA job report.', v_cnt)
     ));
   end if;
+
+  -- 8b. TOCA / Change-of-Flag mandatory certificates must all be issued, recommended to Flag, or registered (e.g. TM Art. 10(3)) before Onboard Statement
+  declare
+    v_missing_certs text[];
+  begin
+    select array_agg(elem->>'certCode' order by elem->>'certCode')
+      into v_missing_certs
+      from jsonb_array_elements(private.job_admission_mandatory_certificates(v_job.id)) elem
+     where elem->>'coverageStatus' = 'missing';
+
+    if coalesce(array_length(v_missing_certs, 1), 0) > 0 then
+      v_issues := v_issues || jsonb_build_array(jsonb_build_object(
+        'code', 'mandatory_admission_certificates_unaddressed',
+        'count', array_length(v_missing_certs, 1),
+        'missingCertCodes', to_jsonb(v_missing_certs),
+        'message', format(
+          '%s mandatory TOCA / Change-of-Flag certificate(s) must be issued, recommended to Flag, or registered before Onboard Statement approval: %s.',
+          array_length(v_missing_certs, 1),
+          array_to_string(v_missing_certs, ', ')
+        )
+      ));
+    end if;
+  end;
 
   -- 7k. Endorsing an existing certificate (EN) requires the matching periodical survey line to credit the schedule (SOLAS I/14)
   select count(distinct cl.id)::int into v_cnt

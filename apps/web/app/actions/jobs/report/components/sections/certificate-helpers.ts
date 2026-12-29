@@ -20,6 +20,8 @@ export function certificateActionMeta(code: string | null | undefined): {
       return { label: 'Issued', tone: 'success' }
     case 'RI':
       return { label: 'Reissued', tone: 'info' }
+    case 'REG':
+      return { label: 'Registered', tone: 'info' }
     case 'EN':
       return { label: 'Endorsed', tone: 'success' }
     case 'S':
@@ -203,6 +205,35 @@ export function getCertificateDraftWarnings(params: {
             message: `A related ${line.certCode} survey must be completed before onboard approval / issuing.`,
           })
         }
+      }
+    }
+  }
+
+  // (a2) ITC 1969: Conditional (C) validity is not permitted for International Tonnage Certificate (TM).
+  if ((line.actionCode === 'I' || line.actionCode === 'RI') && line.certCode === 'TM' && line.validityType === 'C') {
+    warnings.push({
+      code: 'tm_conditional_not_permitted',
+      message:
+        'TM cannot be issued as Conditional (C) under ITC 1969. Issue Interim/Short-Term (I/S) if authorized, Full-Term (F), or Register previous-flag TM (REG, max 3m).',
+    })
+  }
+
+  // (a3) External registration (REG): require external issuer and enforce ITC 1969 Art. 10(3) 3-month ceiling for TM.
+  if (line.actionCode === 'REG') {
+    if (!line.issuingSocietyCode || !line.issuingSocietyCode.trim()) {
+      warnings.push({
+        code: 'registered_certificate_requires_external_issuer',
+        message: 'Registered certificate (REG) must specify the external issuing society or Flag Administration.',
+      })
+    }
+    if (line.certCode === 'TM') {
+      let max3m = addMonthsClampedIso(anchor, 3)
+      let expTm = line.expiryDate?.slice(0, 10) ?? null
+      if (!expTm || (max3m && expTm > max3m)) {
+        warnings.push({
+          code: 'tm_carryover_exceeds_3_months',
+          message: `Registered previous-flag TM (ITC 1969 Art. 10(3)) must specify an expiry date <= 3 months from ${anchor} (max ${max3m}).`,
+        })
       }
     }
   }

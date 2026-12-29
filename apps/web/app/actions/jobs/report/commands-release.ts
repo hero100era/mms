@@ -133,6 +133,8 @@ export const commandsPartB: Pick<ActionMap, 'continuousSurveyBulkStage' | 'conti
           p_certificate_template_code: optionalText(form, 'certificate_template_code')?.toUpperCase() ?? null,
           p_form_data: parseCertificateFormData(form),
           p_place_of_issue: optionalText(form, 'place_of_issue'),
+          p_issuing_society_code: optionalText(form, 'issuing_society_code'),
+          p_flag_code_at_issuance: optionalText(form, 'flag_code_at_issuance'),
           p_expected_row_version: parseOptionalInt(optionalText(form, 'expected_row_version')),
         })
         return redirect(safeReturnTo(optionalText(form, 'return_to'), `${routes.jobReports.detail.href({ reportId })}?tab=certificates`))

@@ -778,7 +778,7 @@ begin
       v_job.ship_id is not null
       and v_cl.cert_code <> 'CL'
       and coalesce(v_cl.internal_category, 'ST') <> 'CL'
-      and v_cl.action_code <> 'W'
+      and v_cl.action_code not in ('W', 'REG')
     );
 
     if v_is_statutory then
@@ -810,7 +810,7 @@ begin
       v_eval_id := private.record_flag_authorization_evaluation(v_flag_eval, v_job.id, v_cl.id);
     end if;
 
-    if v_cl.action_code in ('I', 'RI') and v_cl.ref_certificate_id is null then
+    if v_cl.action_code in ('I', 'RI', 'REG') and v_cl.ref_certificate_id is null then
       if v_is_statutory and (
         v_flag_eval->>'document_outcome_code' = 'SURVEY_RECOMMENDATION'
         or v_flag_eval->>'auth_level' = 'admin_only'
@@ -889,21 +889,21 @@ begin
           is_active, created_by, updated_by
         ) values (
           v_cl.certificate_no, v_cl.version, v_job.ship_id, v_job.org_id, v_cl.certificate_template_code,
-          'V', private.own_society_code(), v_cl.cert_code, v_cl.validity_type, v_cl.category,
+          'V', coalesce(nullif(btrim(v_cl.issuing_society_code), ''), private.own_society_code()), v_cl.cert_code, v_cl.validity_type, v_cl.category,
           v_cl.internal_category, v_cl.description, coalesce(v_cl.issue_date, (v_cl.issued_onboard_at at time zone 'UTC')::date, v_done_date),
           v_cl.expiry_date, v_cl.extended_date, v_cl.mlc_declaration_date,
           v_cl.mlc_declaration_place, v_cl.doc_administration,
           v_cl.cert_document_id, v_cl.draft_document_id,
-          case when v_is_statutory then v_flag_eval->>'document_outcome_code' else null end,
+          case when v_is_statutory then v_flag_eval->>'document_outcome_code' else v_cl.document_outcome_code end,
           v_eval_id,
-          case when v_is_statutory then v_flag_eval->>'flag_code' else null end,
+          case when v_is_statutory then v_flag_eval->>'flag_code' else v_cl.flag_code_at_issuance end,
           v_cl.utn, v_cl.place_of_issue, coalesce(v_cl.form_data, '{}'::jsonb), v_cl.data_snapshot,
           v_cl.pdf_sha256, v_cl.signed_at, v_cl.signer_subject, v_cl.signature_level, v_cl.issued_pdf_storage_key,
           true, private.uid(), private.uid()
         ) returning id into v_new_cert_id;
 
-        -- WS3: Auto-sync HSSC survey cycle & periodic obligations when a Full-Term certificate is posted
-        if v_job.ship_id is not null and v_cl.validity_type = 'F' and v_cl.expiry_date is not null then
+        -- WS3: Auto-sync HSSC survey cycle & periodic obligations when an own-issued Full-Term certificate is posted
+        if v_job.ship_id is not null and v_cl.action_code <> 'REG' and v_cl.validity_type = 'F' and v_cl.expiry_date is not null then
           declare
             v_sync_adm_id uuid;
             v_credited_renewals text[];
@@ -1046,7 +1046,7 @@ begin
         format('Action %s applied by released report rev %s', v_cl.action_code, v_report.revision_no),
         jsonb_build_object('job_id', v_job.id, 'job_report_id', p_job_report_id, 'action_code', v_cl.action_code)
       );
-    elsif v_cl.action_code not in ('I', 'RI') then
+    elsif v_cl.action_code not in ('I', 'RI', 'REG') then
       raise exception 'invalid_certificate_action: action % requires ref_certificate_id', v_cl.action_code
         using errcode = '22023';
     end if;
@@ -1054,6 +1054,33 @@ begin
 
   -- 4. Breakdown credits (R3: moved from approve to release, idempotent per job)
   v_credited_breakdown := private.credit_ship_breakdown_items_for_job(v_job.id, p_job_report_id);
+
+  -- 4a. Sync PR28 Tonnage (TM) full-term due date when a previous-flag TM is registered under ITC 1969 Art. 10(3)
+  update survey.class_admission_requirement r
+     set due_date = coalesce(cl.expiry_date, r.due_date),
+         resolution_remarks = coalesce(r.resolution_remarks, format('Previous-flag TM registered (REG) until %s under ITC 1969 Art. 10(3); HO Full-Term TM required before expiry.', cl.expiry_date)),
+         updated_by = private.uid()
+    from survey.certificate_line cl,
+         survey.class_admission_assessment a
+   where cl.job_id = v_job.id
+     and cl.line_status = 'active'
+     and cl.cert_code = 'TM'
+     and cl.action_code = 'REG'
+     and r.assessment_id = a.id
+     and r.requirement_code = 'pr28_full_term_tm'
+     and r.status in ('open', 'in_progress')
+     and a.status in ('scope_approved', 'interim_issued')
+     and (
+       (v_job.survey_request_id is not null and a.survey_request_id = v_job.survey_request_id)
+       or a.final_entry_job_id = v_job.id
+       or exists (
+         select 1
+           from survey.class_admission_requirement r_sl
+           join survey.survey_line sl on sl.id = r_sl.linked_survey_line_id
+          where r_sl.assessment_id = a.id
+            and sl.job_id = v_job.id
+       )
+     );
 
   -- 4b. Auto-satisfy completed TOCA / Change-of-Flag survey requirements and auto-issue Interim CL when all interim gates are clear
   update survey.class_admission_requirement r
@@ -1216,6 +1243,8 @@ revoke all on function private.assert_job_scope_editable(uuid) from public;
 revoke all on function private.report_content_hash(uuid, boolean) from public;
 revoke all on function private.report_build_snapshot(uuid, uuid) from public;
 revoke all on function private.report_requires_countersign(uuid) from public;
+revoke all on function private.flag_ratified_convention(text, text, timestamptz) from public;
+revoke all on function private.job_admission_mandatory_certificates(uuid) from public;
 revoke all on function private.certificate_line_issuance_issues(uuid, date) from public;
 revoke all on function private.report_completeness_issues(uuid) from public;
 revoke all on function private.assert_report_complete(uuid) from public;

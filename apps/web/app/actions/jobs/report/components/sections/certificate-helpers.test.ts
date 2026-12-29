@@ -8,7 +8,7 @@ import type {
   ShipSurveyAuditRow,
   SurveyAuditCatalogRow,
 } from '@mms/pgrst-client'
-import { addMonthsClampedIso, buildCertificateTypeOptionGroups, getCertificateDraftWarnings } from './certificate-helpers.ts'
+import { addMonthsClampedIso, buildCertificateTypeOptionGroups, getCertificateDraftWarnings, certificateActionMeta } from './certificate-helpers.ts'
 
 const SAMPLE_CERT_TYPES: CertificateTypeRow[] = [
   { code: 'CL', description: 'Classification', convention_code: null, flag_code: null },
@@ -334,5 +334,94 @@ describe('getCertificateDraftWarnings', () => {
       referenceDate: '2026-12-27',
     })
     assert.ok(!okFollowUp.some((w) => w.code === 'linked_survey_not_completed'))
+  })
+})
+
+describe('TM Conditional prohibition & REG external certificate validation', () => {
+  let baseLine = {
+    id: 'cl-tm-1',
+    certificateNo: 1001,
+    refCertificateId: null,
+    actionCode: 'I',
+    certCode: 'TM',
+    validityType: 'I',
+    category: 'IC',
+    internalCategory: 'ST',
+    description: null,
+    issueDate: '2026-06-01',
+    expiryDate: '2026-09-01',
+    extendedDate: null,
+    issuedOnboardAt: null,
+  }
+  it('labels REG action as Registered', () => {
+    assert.deepEqual(certificateActionMeta('REG'), { label: 'Registered', tone: 'info' })
+  })
+
+  it('rejects Conditional (C) validity for International Tonnage Certificate (TM)', () => {
+    let warnings = getCertificateDraftWarnings({
+      line: {
+        ...baseLine,
+        certCode: 'TM',
+        actionCode: 'I',
+        validityType: 'C',
+        expiryDate: '2026-08-01',
+      },
+      surveyLines: [],
+      shipSurveyAudits: [],
+      surveyCatalog: [],
+      referenceDate: '2026-06-01',
+    })
+    assert.ok(warnings.some((w) => w.code === 'tm_conditional_not_permitted'))
+  })
+
+  it('requires external issuer and <= 3m expiry for REG TM without requiring a completed survey', () => {
+    let missingIssuer = getCertificateDraftWarnings({
+      line: {
+        ...baseLine,
+        certCode: 'TM',
+        actionCode: 'REG',
+        validityType: 'S',
+        expiryDate: '2026-08-15',
+        issuingSocietyCode: null,
+      },
+      surveyLines: [],
+      shipSurveyAudits: [],
+      surveyCatalog: [{ id: 99, code: 'TM-I', certificate_type_code: 'TM' } as any],
+      referenceDate: '2026-06-01',
+    })
+    assert.ok(missingIssuer.some((w) => w.code === 'registered_certificate_requires_external_issuer'))
+    assert.ok(!missingIssuer.some((w) => w.code === 'linked_survey_not_completed'))
+
+    let tooLong = getCertificateDraftWarnings({
+      line: {
+        ...baseLine,
+        certCode: 'TM',
+        actionCode: 'REG',
+        validityType: 'S',
+        expiryDate: '2026-10-01',
+        issuingSocietyCode: 'LR',
+      },
+      surveyLines: [],
+      shipSurveyAudits: [],
+      surveyCatalog: [],
+      referenceDate: '2026-06-01',
+    })
+    assert.ok(tooLong.some((w) => w.code === 'tm_carryover_exceeds_3_months'))
+
+    let validReg = getCertificateDraftWarnings({
+      line: {
+        ...baseLine,
+        certCode: 'TM',
+        actionCode: 'REG',
+        validityType: 'S',
+        expiryDate: '2026-09-01',
+        issuingSocietyCode: 'LR',
+      },
+      surveyLines: [],
+      shipSurveyAudits: [],
+      surveyCatalog: [{ id: 99, code: 'TM-I', certificate_type_code: 'TM' } as any],
+      referenceDate: '2026-06-01',
+    })
+    assert.equal(validReg.length, 0)
   })
 })
