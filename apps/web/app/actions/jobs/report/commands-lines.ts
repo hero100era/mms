@@ -51,6 +51,11 @@ export const commandsPartA: Pick<ActionMap, 'surveyLineUpsert' | 'surveyLineRese
             : ensureText(form.get('description'), 'description')
         let executionStatus = optionalText(form, 'execution_status') ?? 'completed'
         let postponementDate = optionalText(form, 'postponement_date')
+        if (executionStatus === 'postponed' && !surveyAuditId) {
+          throw new ValidationError({
+            execution_status: 'Only scheduled periodical surveys can be marked as Postponed.',
+          })
+        }
         if (executionStatus === 'postponed' && !postponementDate) {
           throw new ValidationError({
             postponement_date: 'Please specify the Postponed Until date when marking a survey as Postponed.',

@@ -366,6 +366,7 @@ declare
   v_exec_status text := p_execution_status;
   v_credit_periodical boolean := p_credit_periodical;
   v_existing_row_version integer;
+  v_existing_audit_id uuid;
 begin
   if private.active_role() = 'int_coordinator' then
     perform private.assert_not_break_glass('survey.job.assign');
@@ -509,6 +510,13 @@ begin
   end if;
 
   if p_survey_line_id is null then
+    if coalesce(v_exec_status, 'scheduled') = 'postponed' and v_survey_audit_id is null then
+      raise exception 'postponement_requires_periodical_survey: only scheduled periodical surveys can be postponed'
+        using errcode = '22023';
+    end if;
+    if v_survey_audit_id is null then
+      v_postponed := null;
+    end if;
     insert into survey.survey_line (
       job_id, survey_audit_id, survey_catalog_id, description, execution_status,
       due_date, postponement_date, window_from, window_to, completed_date, credit_periodical,
@@ -536,7 +544,7 @@ begin
       raise exception 'survey_line_already_posted: released survey lines are immutable'
         using errcode = '22023';
     end if;
-    select sl.row_version into v_existing_row_version
+    select sl.row_version, sl.survey_audit_id into v_existing_row_version, v_existing_audit_id
       from survey.survey_line sl
      where sl.id = p_survey_line_id
        and sl.job_id = p_job_id
@@ -550,6 +558,13 @@ begin
     end if;
     if v_existing_row_version <> p_expected_row_version then
       raise exception 'stale_row_version' using errcode = '40001';
+    end if;
+    if coalesce(v_exec_status, '') = 'postponed' and coalesce(v_survey_audit_id, v_existing_audit_id) is null then
+      raise exception 'postponement_requires_periodical_survey: only scheduled periodical surveys can be postponed'
+        using errcode = '22023';
+    end if;
+    if coalesce(v_survey_audit_id, v_existing_audit_id) is null then
+      v_postponed := null;
     end if;
     update survey.survey_line
        set survey_audit_id = coalesce(v_survey_audit_id, survey_audit_id),

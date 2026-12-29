@@ -17,6 +17,7 @@ import type { CertificateFieldDef } from '../../../../../certificates/rml-templa
 import { routes } from '../../../../../routes.ts'
 import { ChecklistItemEditor } from '../../../../public/checklist-item-editor.tsx'
 import { ChecklistParticularEditor } from '../../../../public/checklist-particular-editor.tsx'
+import { SurveyLineEditDialog } from '../../../../public/survey-line-edit-dialog.tsx'
 import {
   actionGroupStyle,
   badgeToneStyles,
@@ -250,27 +251,6 @@ export function SurveyLinesPanel(handle: Handle<SurveyLinesPanelProps>) {
 
     let effectiveDoneDateFor = (sl: JobReportContent['surveyLines'][number]): string =>
       sl.completedDate?.slice(0, 10) ?? jobCompletedDate?.slice(0, 10) ?? new Date().toISOString().slice(0, 10)
-
-    let editingLine =
-      isEditable && editSurveyLineId
-        ? content.surveyLines.find(
-            (sl) => sl.id === editSurveyLineId && !sl.onboardLockedAt && !sl.postedReportId,
-          ) ?? null
-        : null
-    let editingAudit = editingLine?.surveyAuditId ? auditById.get(editingLine.surveyAuditId) : undefined
-    let editingCatalog = editingLine?.surveyCatalogId ? catalogById.get(editingLine.surveyCatalogId) : undefined
-    let editingIsPeriodical = Boolean(editingLine?.surveyAuditId || editingCatalog?.is_periodical)
-    let editingIsRenewal =
-      editingAudit?.obligation_kind === 'renewal' ||
-      editingAudit?.obligation_kind === 'audit_renewal' ||
-      editingCatalog?.survey_audit_type_code === 'R'
-    let editingWindowFrom = editingLine?.windowFrom?.slice(0, 10) ?? editingAudit?.window_from?.slice(0, 10) ?? null
-    let editingIsAutoAdvance = Boolean(
-      editingLine &&
-        editingIsPeriodical &&
-        (editingLine.isAdvanceSurvey ||
-          (editingWindowFrom && effectiveDoneDateFor(editingLine) < editingWindowFrom)),
-    )
 
     let extendingLine =
       canGrantExtension && extendSurveyLineId
@@ -506,11 +486,57 @@ export function SurveyLinesPanel(handle: Handle<SurveyLinesPanelProps>) {
                         <td mix={[tableTdStyle]}>
                           {!isLocked ? (
                             <div mix={[inlineFormStyle]}>
-                              {isEditable && editSurveyHref ? (
-                                <a href={editSurveyHref(sl.id)} mix={[compactSecondaryButtonStyle]}>
-                                  Edit
-                                </a>
-                              ) : null}
+                              {isEditable ? (() => {
+                                let rowCanPostpone = Boolean(sl.surveyAuditId)
+                                let rowWindowFrom = sl.windowFrom?.slice(0, 10) ?? sa?.window_from?.slice(0, 10) ?? null
+                                let rowIsAutoAdvance = Boolean(
+                                  isPeriodical &&
+                                    (sl.isAdvanceSurvey ||
+                                      (rowWindowFrom && effectiveDoneDateFor(sl) < rowWindowFrom)),
+                                )
+                                return (
+                                  <SurveyLineEditDialog
+                                    dialogId={`edit-survey-dialog-${sl.id}`}
+                                    action={routes.jobReports.surveyLineUpsert.href({ reportId })}
+                                    csrf={csrf}
+                                    surveyLineId={sl.id}
+                                    expectedRowVersion={sl.rowVersion ?? null}
+                                    surveyAuditId={sl.surveyAuditId ?? null}
+                                    surveyCatalogId={sl.surveyCatalogId ?? null}
+                                    returnTo={returnTo}
+                                    title={sl.description ?? cat?.name ?? 'Survey Item'}
+                                    subtitle={[
+                                      cat?.code ?? null,
+                                      isPeriodical ? 'Periodical Survey' : 'Occasional Survey',
+                                      sl.dueDate ? `Due ${sl.dueDate.slice(0, 10)}` : null,
+                                      `Credit Periodical: ${sl.creditPeriodical ? 'Yes' : 'No'}`,
+                                    ].filter(Boolean).join(' · ')}
+                                    executionStatus={sl.executionStatus ?? 'scheduled'}
+                                    canPostpone={rowCanPostpone}
+                                    postponementDate={
+                                      sl.postponementDate?.slice(0, 10) ??
+                                      sa?.extension_until?.slice(0, 10) ??
+                                      ''
+                                    }
+                                    isAutoAdvance={rowIsAutoAdvance}
+                                    windowFrom={rowWindowFrom}
+                                    advanceMode={sl.advanceMode ?? null}
+                                    amendedAnniversaryDate={sl.amendedAnniversaryDate?.slice(0, 10) ?? null}
+                                    advanceReason={sl.advanceReason ?? null}
+                                    isRenewal={Boolean(isRenewal)}
+                                    dispensationI14g={Boolean(sl.dispensationI14g)}
+                                    approvedExtensionUntil={sa?.extension_until?.slice(0, 10) ?? null}
+                                    approvedExtensionBasisLabel={
+                                      sa?.extension_basis ? extensionBasisLabel(sa.extension_basis) : null
+                                    }
+                                    extendHref={
+                                      canGrantExtension && sl.surveyAuditId && extendSurveyHref
+                                        ? extendSurveyHref(sl.id)
+                                        : null
+                                    }
+                                  />
+                                )
+                              })() : null}
                               {isEditable && hasStagedOperation ? (
                                 <form method="post" action={routes.jobReports.surveyLineReset.href({ reportId })}>
                                   <input type="hidden" name="_csrf" value={csrf} />
@@ -543,157 +569,6 @@ export function SurveyLinesPanel(handle: Handle<SurveyLinesPanelProps>) {
             </table>
           </div>
         )}
-
-        {editingLine ? (
-          <section mix={[findingEditorCardStyle]} aria-label="Edit Survey Line">
-            <div mix={[findingEditorHeaderStyle]}>
-              <div>
-                <h3 mix={[subHeadingStyle]}>
-                  {editingLine.description ?? editingCatalog?.name ?? 'Survey Item'}
-                </h3>
-                <div mix={[metaTextStyle]}>
-                  {editingCatalog?.code ? `${editingCatalog.code} · ` : ''}
-                  {editingIsPeriodical ? 'Periodical Survey' : 'Occasional Survey'}
-                  {editingLine.dueDate ? ` · Due ${editingLine.dueDate.slice(0, 10)}` : ''}
-                  {` · Credit Periodical: ${editingLine.creditPeriodical ? 'Yes' : 'No'}`}
-                </div>
-              </div>
-            </div>
-            <form method="post" action={routes.jobReports.surveyLineUpsert.href({ reportId })} mix={[stackedFormStyle]}>
-              <input type="hidden" name="_csrf" value={csrf} />
-              <input type="hidden" name="survey_line_id" value={editingLine.id} />
-              {editingLine.rowVersion != null ? (
-                <input type="hidden" name="expected_row_version" value={String(editingLine.rowVersion)} />
-              ) : null}
-              {editingLine.surveyAuditId ? (
-                <input type="hidden" name="survey_audit_id" value={editingLine.surveyAuditId} />
-              ) : null}
-              {editingLine.surveyCatalogId ? (
-                <input type="hidden" name="survey_catalog_id" value={String(editingLine.surveyCatalogId)} />
-              ) : null}
-              {returnTo ? <input type="hidden" name="return_to" value={returnTo} /> : null}
-
-              <div mix={[formGridStyle]}>
-                <div>
-                  <label htmlFor="edit-sl-status" mix={[labelStyle]}>Execution Status</label>
-                  <select
-                    id="edit-sl-status"
-                    name="execution_status"
-                    defaultValue={editingLine.executionStatus ?? 'scheduled'}
-                    mix={[inputStyle]}
-                  >
-                    <option value="completed">Completed</option>
-                    <option value="partial">Part-Held (Commenced)</option>
-                    <option value="executing">Executing (In Progress)</option>
-                    <option value="scheduled">Scheduled</option>
-                    <option value="postponed">Postponed</option>
-                  </select>
-                </div>
-                <div>
-                  <label htmlFor="edit-sl-postponed" mix={[labelStyle]}>Postponed Until Date</label>
-                  <input
-                    id="edit-sl-postponed"
-                    name="postponement_date"
-                    type="date"
-                    defaultValue={
-                      editingLine.postponementDate?.slice(0, 10) ??
-                      editingAudit?.extension_until?.slice(0, 10) ??
-                      ''
-                    }
-                    mix={[inputStyle]}
-                  />
-                  <div mix={[metaTextStyle]}>
-                    Required when status is Postponed (formal extension approval is required before release).
-                  </div>
-                </div>
-              </div>
-
-              {editingIsAutoAdvance ? (
-                <div mix={[subSectionBoxStyle]}>
-                  <div mix={[findingMetaRowStyle]}>
-                    <span mix={[badgeToneStyles.warn]}>Advance Survey (SOLAS Reg. I/14(h))</span>
-                    <span mix={[metaTextStyle]}>
-                      Detected before window ({editingWindowFrom ?? 'early'}).
-                    </span>
-                  </div>
-                  <div mix={[formGridStyle]}>
-                    <div>
-                      <label htmlFor="edit-sl-adv-mode" mix={[labelStyle]}>Advance Mode (SOLAS I/14(h))</label>
-                      <select
-                        id="edit-sl-adv-mode"
-                        name="advance_mode"
-                        defaultValue={editingLine.advanceMode ?? ''}
-                        mix={[inputStyle]}
-                      >
-                        <option value="">— Flag / Default Policy —</option>
-                        <option value="keep_expiry_add_surveys">Keep Expiry &amp; Add Surveys — I/14(h)(iii)</option>
-                        <option value="amend_expiry">Amend Certificate Expiry — I/14(h)(ii)</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label htmlFor="edit-sl-anniv" mix={[labelStyle]}>Amended Anniversary Date</label>
-                      <input
-                        id="edit-sl-anniv"
-                        name="amended_anniversary_date"
-                        type="date"
-                        defaultValue={editingLine.amendedAnniversaryDate?.slice(0, 10) ?? ''}
-                        mix={[inputStyle]}
-                      />
-                      <div mix={[metaTextStyle]}>Must be within 3 months after completion (SOLAS I/14(h)).</div>
-                    </div>
-                    <div mix={[findingFullRowFieldStyle]}>
-                      <label htmlFor="edit-sl-adv-reason" mix={[labelStyle]}>Advance Survey Reason</label>
-                      <input
-                        id="edit-sl-adv-reason"
-                        name="advance_reason"
-                        type="text"
-                        defaultValue={editingLine.advanceReason ?? ''}
-                        placeholder="e.g. Dry-docking alignment or owner request prior to voyage"
-                        mix={[inputStyle]}
-                      />
-                    </div>
-                  </div>
-                </div>
-              ) : null}
-
-              {editingIsRenewal ? (
-                <div mix={[findingFieldBlockStyle]}>
-                  <input type="hidden" name="dispensation_i_14_g" value="false" />
-                  <label mix={[checkboxRowStyle]}>
-                    <input
-                      type="checkbox"
-                      name="dispensation_i_14_g"
-                      value="true"
-                      defaultChecked={Boolean(editingLine.dispensationI14g)}
-                    />
-                    <span>
-                      <strong>SOLAS Reg. I/14(g) Administration Dispensation</strong> — allows 5-year renewal expiry from completion date instead of existing certificate expiry.
-                    </span>
-                  </label>
-                </div>
-              ) : null}
-
-              {editingAudit?.extension_until ? (
-                <div mix={[metaTextStyle]}>
-                  Approved Extension on Vessel Schedule: <strong>{editingAudit.extension_until.slice(0, 10)}</strong>
-                  {editingAudit.extension_basis ? ` (${extensionBasisLabel(editingAudit.extension_basis)})` : ''}.
-                </div>
-              ) : null}
-
-              <div mix={[actionGroupStyle]}>
-                <button type="submit" mix={[primaryLinkButtonStyle]}>Save Changes</button>
-                {canGrantExtension && editingLine.surveyAuditId && extendSurveyHref ? (
-                  <a href={extendSurveyHref(editingLine.id)} mix={[secondaryLinkButtonStyle]}>
-                    Grant Formal Extension
-                  </a>
-                ) : null}
-                {returnTo ? (
-                  <a href={returnTo} mix={[secondaryLinkButtonStyle]}>Cancel</a>
-                ) : null}
-              </div>
-            </form>
-          </section>
-        ) : null}
 
         {extendingLine && extendingAudit ? (
           <section mix={[findingEditorCardStyle]} aria-label="Grant Survey Extension">

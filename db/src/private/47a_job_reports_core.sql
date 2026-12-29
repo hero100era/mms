@@ -1702,6 +1702,19 @@ begin
     ));
   end if;
 
+  -- 2b. Survey lines must reach a final attendance outcome before Onboard Statement / submission
+  select count(*)::int into v_cnt
+    from survey.survey_line sl
+   where sl.job_id = v_job.id
+     and sl.execution_status in ('scheduled', 'executing');
+  if v_cnt > 0 then
+    v_issues := v_issues || jsonb_build_array(jsonb_build_object(
+      'code', 'survey_line_status_not_final',
+      'count', v_cnt,
+      'message', format('%s survey line(s) are still Scheduled or Executing; set each to Completed, Part-Held, or Postponed (or remove from scope).', v_cnt)
+    ));
+  end if;
+
   -- 3. Statutory completed survey lines require at least one certificate action
   if v_wf.code = 'statutory' then
     select count(*)::int into v_cnt
@@ -1991,10 +2004,10 @@ begin
   -- 7g. Postponed survey lines must have an approved extension granted via api.survey_extension_grant (V6)
   select count(*)::int into v_cnt
     from survey.survey_line sl
-    join fleet.survey_audit sa on sa.id = sl.survey_audit_id
+    left join fleet.survey_audit sa on sa.id = sl.survey_audit_id
    where sl.job_id = v_job.id
      and sl.execution_status = 'postponed'
-     and (sa.extension_until is null or sa.extension_basis is null);
+     and (sa.id is null or sa.extension_until is null or sa.extension_basis is null);
   if v_cnt > 0 then
     v_issues := v_issues || jsonb_build_array(jsonb_build_object(
       'code', 'postponement_extension_required',

@@ -785,15 +785,6 @@ export function JobScopeSection(
                         mix={[inputStyle]}
                       />
                     </div>
-                    <div mix={[fieldStyle]}>
-                      <label htmlFor="scope-np-status" mix={[labelStyle]}>Initial Status</label>
-                      <select id="scope-np-status" name="execution_status" mix={[inputStyle]}>
-                        <option value="scheduled">Scheduled</option>
-                        <option value="executing">Executing</option>
-                        <option value="completed">Completed</option>
-                        <option value="partial">Partial</option>
-                      </select>
-                    </div>
                     <button type="submit" mix={[primaryLinkButtonStyle]}>+ Add Non-Periodical Survey</button>
                   </div>
                 </form>
