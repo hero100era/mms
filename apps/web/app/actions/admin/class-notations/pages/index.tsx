@@ -283,7 +283,7 @@ export function ClassNotationsAdminPage(handle: Handle<ClassNotationsAdminPagePr
                         name="notation_code"
                         required
                         defaultValue={editingNotation?.notation_code ?? ''}
-                        placeholder="e.g. UMS, ICE, DP"
+                        placeholder="e.g. AUT_UMS, ICE_CLASS_IA, DYNAPOS_DP2"
                         mix={inputStyle}
                       />
                     </div>
@@ -294,7 +294,7 @@ export function ClassNotationsAdminPage(handle: Handle<ClassNotationsAdminPagePr
                         id="cn-symbol"
                         name="notation_symbol"
                         defaultValue={editingNotation?.notation_symbol ?? ''}
-                        placeholder="e.g. ★, +LMC, Ice Class {grade}"
+                        placeholder="e.g. C, ✠SYS-NEQ, WINTERIZATION ({temp})"
                         mix={inputStyle}
                       />
                     </div>
@@ -372,6 +372,15 @@ export function ClassNotationsAdminPage(handle: Handle<ClassNotationsAdminPagePr
                         checked={editingNotation ? editingNotation.requires_assignment_survey : true}
                       />
                       Requires assignment survey
+                    </label>
+                    <label mix={checkboxLabelStyle}>
+                      <input
+                        type="checkbox"
+                        name="supports_construction_mark"
+                        value="true"
+                        checked={Boolean(editingNotation?.supports_construction_mark)}
+                      />
+                      Supports construction mark (§3 / Table 3)
                     </label>
                     <label mix={checkboxLabelStyle}>
                       <input

@@ -85,7 +85,7 @@ describe('Class Notation Lifecycle, Catalog Admin, Integration & Governance (Pha
     await adminPool.query(`delete from survey.job where ship_id in ($1, $2)`, [shipId, shipBulkId])
     await adminPool.query(`delete from fleet.ship_party where ship_id in ($1, $2)`, [shipId, shipBulkId])
     await adminPool.query(`delete from fleet.ship where id in ($1, $2)`, [shipId, shipBulkId])
-    await adminPool.query(`delete from core.class_notation where notation_code in ('TEST_ICE_X', 'TEST_QUAL_X')`)
+    await adminPool.query(`delete from core.class_notation where notation_code in ('TEST_ICE_X', 'TEST_QUAL_X', 'TEST_CUSTOM_X', 'TEMP_DELETE_ME')`)
     await adminPool.query(`delete from iam.session where user_id = any($1::uuid[])`, [userIds])
     await adminPool.query(`delete from iam.role_assignment where user_id = any($1::uuid[]) or granted_by = any($1::uuid[])`, [userIds])
     await adminPool.query(`delete from iam.staff_position where user_id = any($1::uuid[])`, [userIds])
@@ -169,12 +169,12 @@ describe('Class Notation Lifecycle, Catalog Admin, Integration & Governance (Pha
       `select id, notation_code from core.class_notation`,
     )
     let byCode = new Map(seeded.rows.map((r) => [r.notation_code, r.id]))
-    hullNotationId = byCode.get('100A1')!
-    lmcNotationId = byCode.get('LMC')!
-    umsNotationId = byCode.get('UMS')!
-    iceNotationId = byCode.get('ICE')!
+    hullNotationId = byCode.get('C')!
+    lmcNotationId = byCode.get('CMARK_BOTH_MALTESE')!
+    umsNotationId = byCode.get('AUT_UMS')!
+    iceNotationId = byCode.get('COMF_NOISE')!
     espNotationId = byCode.get('ESP')!
-    assert.ok(hullNotationId && lmcNotationId && umsNotationId && iceNotationId && espNotationId, 'Seeded MMS notations must exist')
+    assert.ok(hullNotationId && lmcNotationId && umsNotationId && iceNotationId && espNotationId, 'Seeded RINA 2026 notations must exist')
   })
 
   after(async () => {
@@ -199,7 +199,7 @@ describe('Class Notation Lifecycle, Catalog Admin, Integration & Governance (Pha
     assert.equal(mgrRes.status, 200)
     let html = await mgrRes.text()
     assert.ok(html.includes('Class Notations Catalogue'))
-    assert.ok(html.includes('UMS'))
+    assert.ok(html.includes('AUT_UMS'))
 
     let groupRow = await adminPool.query<{ id: number }>(`select id from core.notation_group order by display_order desc limit 1`)
     let groupId = groupRow.rows[0]!.id
@@ -350,11 +350,11 @@ describe('Class Notation Lifecycle, Catalog Admin, Integration & Governance (Pha
     )
     assert.equal(certCheck.rows[0]?.notation_reissue_required, true)
 
-    // 5. Request & assign UMS (which has a seeded periodic survey requirement CL-AUT) and ICE (grade=1A)
+    // 5. Request & assign AUT_UMS (supports construction mark ✠, requires C, seeded CL-AUT) and COMF_NOISE (grade=B)
     let reqUms = await postForm(
       surveyor,
       routes.ships.notationRequest.href({ id: shipId }),
-      { notation_id: String(umsNotationId) },
+      { notation_id: String(umsNotationId), construction_mark: '✠' },
       { Accept: 'application/json' },
     )
     assert.equal(reqUms.status, 201)
@@ -376,11 +376,11 @@ describe('Class Notation Lifecycle, Catalog Admin, Integration & Governance (Pha
     assert.ok(autoSa.rows.length >= 1, 'Expected auto-scheduled survey_audit for UMS')
     assert.equal(autoSa.rows[0]?.is_active, true)
 
-    // Request & assign parameterized ICE (grade=1A)
+    // Request & assign parameterized COMF_NOISE (grade=B)
     let reqIce = await postForm(
       surveyor,
       routes.ships.notationRequest.href({ id: shipId }),
-      { notation_id: String(iceNotationId), parameter_values_json: JSON.stringify({ grade: '1A' }) },
+      { notation_id: String(iceNotationId), parameter_values_json: JSON.stringify({ grade: 'B' }) },
       { Accept: 'application/json' },
     )
     assert.equal(reqIce.status, 201)
@@ -394,20 +394,20 @@ describe('Class Notation Lifecycle, Catalog Admin, Integration & Governance (Pha
     )
     assert.equal(assignIce.status, 200)
 
-    // 6. Optimistic concurrency: stale row_version=1 on ICE (now version 2) returns 409
+    // 6. Optimistic concurrency: stale row_version=1 on COMF_NOISE (now version 2) returns 409
     let staleAmend = await postForm(
       manager,
       routes.ships.notationAmend.href({ id: shipId, notationId: iceShipNotId }),
-      { expected_row_version: '1', param_grade: '1AS', reason_code: 'TECHNICAL_UPDATE' },
+      { expected_row_version: '1', param_grade: 'A', reason_code: 'TECHNICAL_UPDATE' },
       { Accept: 'application/json' },
     )
     assert.ok(staleAmend.status === 409 || staleAmend.status === 400, `Expected 409/400 for stale version, got ${staleAmend.status}`)
 
-    // 7. Amend ICE parameter 1A -> 1AS with correct row_version=2
+    // 7. Amend COMF_NOISE parameter B -> A with correct row_version=2
     let amendIce = await postForm(
       manager,
       routes.ships.notationAmend.href({ id: shipId, notationId: iceShipNotId }),
-      { expected_row_version: '2', param_grade: '1AS', reason_code: 'TECHNICAL_UPDATE' },
+      { expected_row_version: '2', param_grade: 'A', reason_code: 'TECHNICAL_UPDATE' },
       { Accept: 'application/json' },
     )
     assert.equal(amendIce.status, 200)
@@ -436,7 +436,7 @@ describe('Class Notation Lifecycle, Catalog Admin, Integration & Governance (Pha
       notations: Array<{ resolved_notation: string; status: string }>
       notationEvents: Array<{ internal_note?: string | null }>
     }
-    assert.ok(extDetail.composedClassString.includes('Ice Class 1AS'), `Expected Ice Class 1AS in "${extDetail.composedClassString}"`)
+    assert.ok(extDetail.composedClassString.includes('COMF-NOISE A'), `Expected COMF-NOISE A in "${extDetail.composedClassString}"`)
     assert.ok(!JSON.stringify(extDetail.notationEvents).includes('SECRET_STAFF_ONLY_NOTE_999'), 'ext_user must not see internal_note')
 
     // Reinstate UMS (now row_version=3)
@@ -448,10 +448,10 @@ describe('Class Notation Lifecycle, Catalog Admin, Integration & Governance (Pha
     )
     assert.equal(reinstateRes.status, 200)
 
-    // 9. Dependency guard: cannot withdraw LMC while UMS (which requires LMC) is active
+    // 9. Dependency guard: cannot withdraw C while AUT_UMS (which requires C) is active
     let blockedWithdraw = await postForm(
       manager,
-      routes.ships.notationWithdraw.href({ id: shipId, notationId: lmcShipNotId }),
+      routes.ships.notationWithdraw.href({ id: shipId, notationId: hullShipNotId }),
       { expected_row_version: '2', reason_code: 'OWNER_REQUEST_WD' },
       { Accept: 'application/json' },
     )
@@ -466,7 +466,7 @@ describe('Class Notation Lifecycle, Catalog Admin, Integration & Governance (Pha
         where ship_class_notation_id = $1`,
       [umsShipNotId],
     )
-    let listRes = await router.fetch(`http://localhost${routes.ships.index.href()}?notation=Ice`, {
+    let listRes = await router.fetch(`http://localhost${routes.ships.index.href()}?notation=COMF-NOISE`, {
       headers: { Cookie: manager.cookie, Accept: 'application/json' },
     })
     assert.equal(listRes.status, 200)

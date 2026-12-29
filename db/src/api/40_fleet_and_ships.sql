@@ -120,6 +120,8 @@ select
   ng.display_order as group_display_order,
   cn.is_parameterized,
   cn.parameter_template,
+  cn.supports_construction_mark,
+  scn.construction_mark,
   scn.status,
   case
     when scn.status = 'active' and coalesce(cs.suspends_notations, false) then 'suspended_by_class'
@@ -135,7 +137,8 @@ select
     cn.notation_symbol,
     cn.is_parameterized,
     cn.parameter_template,
-    scn.parameter_values
+    scn.parameter_values,
+    scn.construction_mark
   ) as resolved_notation,
   scn.approved_by,
   private.staff_display_name(scn.approved_by) as approved_by_name,

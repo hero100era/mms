@@ -517,6 +517,7 @@ create table fleet.ship_class_notation (
   effective_date date,
   expiry_date date,
   parameter_values jsonb,
+  construction_mark varchar(10),
   approved_by uuid,
   approval_reference varchar(200),
   survey_request_id uuid,
@@ -531,6 +532,9 @@ create table fleet.ship_class_notation (
   constraint ship_class_notation_pk primary key (id),
   constraint ship_class_notation_status_ck check (
     status in ('requested', 'active', 'suspended', 'withdrawn', 'cancelled')
+  ),
+  constraint ship_class_notation_construction_mark_ck check (
+    construction_mark is null or construction_mark in ('✠', '✠·', '●')
   ),
   constraint ship_class_notation_assigned_date_ck check (
     status in ('requested', 'cancelled') or assigned_date is not null

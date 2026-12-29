@@ -298,11 +298,20 @@ export function ShipNotationsSection(handle: Handle<ShipNotationsSectionProps>) 
                     </select>
                   </label>
                   <label mix={fieldLabelStyle}>
+                    Construction Mark (if eligible)
+                    <select name="construction_mark" mix={fieldInputStyle}>
+                      <option value="">None</option>
+                      <option value="✠">✠ — Built under Society survey</option>
+                      <option value="✠·">✠· — Built under QSCS survey</option>
+                      <option value="●">● — Other assignment procedure</option>
+                    </select>
+                  </label>
+                  <label mix={fieldLabelStyle}>
                     Parameters (JSON object, if parameterized)
                     <input
                       type="text"
                       name="parameter_values_json"
-                      placeholder='e.g. {"grade":"1A"} or {"temp":"-25"}'
+                      placeholder='e.g. {"grade":"B"} or {"temp":"-25"}'
                       mix={fieldInputStyle}
                     />
                   </label>

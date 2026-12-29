@@ -144,6 +144,7 @@ export const commandsPartA: Pick<ActionMap, 'setResponsibleOffice' | 'setClassif
         let expiryDate = validateOptionalIsoDate(optionalText(formData, 'expiry_date', 20), 'expiry_date')
         let surveyRequestId = optionalUuid(formData, 'survey_request_id')
         let remarks = optionalText(formData, 'remarks', 500)
+        let constructionMark = optionalText(formData, 'construction_mark', 10)
         let rawDisplayOrder = optionalText(formData, 'display_order', 10)
         let displayOrder = rawDisplayOrder ? Number(rawDisplayOrder) : 0
 
@@ -156,6 +157,7 @@ export const commandsPartA: Pick<ActionMap, 'setResponsibleOffice' | 'setClassif
           p_display_order: Number.isInteger(displayOrder) ? displayOrder : 0,
           p_survey_request_id: surveyRequestId,
           p_remarks: remarks,
+          p_construction_mark: constructionMark,
         })
 
         if (isJsonOrProblemRequest(context.request)) {

@@ -389,6 +389,7 @@ export interface ApiRpcs {
       p_display_order?: number
       p_survey_request_id?: string | null
       p_remarks?: string | null
+      p_construction_mark?: string | null
     }
     result: string
   }
@@ -519,6 +520,7 @@ export interface ApiRpcs {
       p_is_active?: boolean
       p_display_order?: number
       p_ship_type_codes?: string[] | null
+      p_supports_construction_mark?: boolean
     }
     result: number
   }

@@ -63,6 +63,7 @@ select
   cn.rule_edition,
   cn.requires_design_review,
   cn.requires_assignment_survey,
+  cn.supports_construction_mark,
   cn.effective_from,
   cn.superseded_date,
   cn.superseded_by,
@@ -224,7 +225,8 @@ select
     cn.notation_symbol,
     cn.is_parameterized,
     cn.parameter_template,
-    scn.parameter_values
+    scn.parameter_values,
+    scn.construction_mark
   ) as resolved_notation,
   'overdue_survey'::text as trigger_kind,
   sa.id as source_id,
@@ -258,7 +260,8 @@ select
     cn.notation_symbol,
     cn.is_parameterized,
     cn.parameter_template,
-    scn.parameter_values
+    scn.parameter_values,
+    scn.construction_mark
   ) as resolved_notation,
   'overdue_condition_of_class'::text as trigger_kind,
   fc.id as source_id,
@@ -308,7 +311,8 @@ create function api.ship_notation_request(
   p_expiry_date date default null,
   p_display_order integer default 0,
   p_survey_request_id uuid default null,
-  p_remarks text default null
+  p_remarks text default null,
+  p_construction_mark text default null
 )
 returns uuid
 language plpgsql
@@ -353,10 +357,15 @@ begin
   v_norm_params := private.validate_notation_parameters(p_notation_id, p_parameter_values);
   perform private.validate_ship_notation_addition(p_ship_id, p_notation_id, null, false);
 
-  select cn.notation_code
+  select cn.notation_code, cn.supports_construction_mark
     into v_not
     from core.class_notation cn
    where cn.id = p_notation_id;
+
+  if nullif(btrim(coalesce(p_construction_mark, '')), '') is not null
+     and not coalesce(v_not.supports_construction_mark, false) then
+    raise exception 'notation_does_not_support_construction_mark' using errcode = '22023';
+  end if;
 
   insert into fleet.ship_class_notation (
     ship_id,
@@ -366,6 +375,7 @@ begin
     effective_date,
     expiry_date,
     parameter_values,
+    construction_mark,
     survey_request_id,
     remarks,
     is_current
@@ -377,6 +387,7 @@ begin
     p_effective_date,
     p_expiry_date,
     v_norm_params,
+    nullif(btrim(coalesce(p_construction_mark, '')), ''),
     p_survey_request_id,
     nullif(btrim(coalesce(p_remarks, '')), ''),
     true
@@ -1343,7 +1354,8 @@ create function api.ship_notation_preview_string(
   p_ship_id uuid,
   p_add_notation_id integer default null,
   p_add_parameter_values jsonb default null,
-  p_remove_ship_notation_id uuid default null
+  p_remove_ship_notation_id uuid default null,
+  p_add_construction_mark text default null
 )
 returns jsonb
 language plpgsql
@@ -1379,6 +1391,7 @@ begin
         cn.is_parameterized,
         cn.parameter_template,
         scn.parameter_values,
+        scn.construction_mark,
         scn.display_order as scn_order,
         cn.display_order as cn_order
       from fleet.ship_class_notation scn
@@ -1395,6 +1408,7 @@ begin
         cn.is_parameterized,
         cn.parameter_template,
         p_add_parameter_values as parameter_values,
+        p_add_construction_mark as construction_mark,
         0 as scn_order,
         cn.display_order as cn_order
       from core.class_notation cn
@@ -1414,7 +1428,8 @@ begin
           c.notation_symbol,
           c.is_parameterized,
           c.parameter_template,
-          c.parameter_values
+          c.parameter_values,
+          c.construction_mark
         ),
         coalesce(ngr.separator_within, ng.separator_within, ', ')
         order by c.scn_order, c.cn_order, c.notation_code
@@ -1483,7 +1498,8 @@ begin
       p_effective_date => coalesce((v_item ->> 'effective_date')::date, current_date),
       p_display_order => coalesce((v_item ->> 'display_order')::integer, 0),
       p_survey_request_id => p_survey_request_id,
-      p_remarks => coalesce(v_item ->> 'remarks', p_remarks, 'Transfer of Class bulk request')
+      p_remarks => coalesce(v_item ->> 'remarks', p_remarks, 'Transfer of Class bulk request'),
+      p_construction_mark => v_item ->> 'construction_mark'
     );
     v_ids := array_append(v_ids, v_new_id);
   end loop;
@@ -1519,7 +1535,8 @@ create function api.class_notation_upsert(
   p_superseded_by integer default null,
   p_is_active boolean default true,
   p_display_order integer default 0,
-  p_ship_type_codes text[] default null
+  p_ship_type_codes text[] default null,
+  p_supports_construction_mark boolean default false
 )
 returns integer
 language plpgsql
@@ -1551,7 +1568,7 @@ begin
       group_id, notation_code, notation_symbol, notation_name,
       description, is_parameterized, parameter_template, applicable_rules,
       rule_reference, rule_edition, requires_design_review, requires_assignment_survey,
-      effective_from, superseded_date, superseded_by,
+      supports_construction_mark, effective_from, superseded_date, superseded_by,
       is_active, display_order
     ) values (
       p_group_id, v_code, nullif(btrim(coalesce(p_notation_symbol, '')), ''), v_name,
@@ -1560,7 +1577,7 @@ begin
       nullif(btrim(coalesce(p_applicable_rules, '')), ''),
       nullif(btrim(coalesce(p_rule_reference, '')), ''), p_rule_edition,
       coalesce(p_requires_design_review, false), coalesce(p_requires_assignment_survey, true),
-      p_effective_from, p_superseded_date, p_superseded_by,
+      coalesce(p_supports_construction_mark, false), p_effective_from, p_superseded_date, p_superseded_by,
       coalesce(p_is_active, true), coalesce(p_display_order, 0)
     )
     returning id into v_id;
@@ -1589,6 +1606,7 @@ begin
            rule_edition = p_rule_edition,
            requires_design_review = coalesce(p_requires_design_review, false),
            requires_assignment_survey = coalesce(p_requires_assignment_survey, true),
+           supports_construction_mark = coalesce(p_supports_construction_mark, false),
            effective_from = p_effective_from,
            superseded_date = p_superseded_date,
            superseded_by = p_superseded_by,
@@ -1948,9 +1966,9 @@ $$;
 -- 4. Function Grants & Revokes
 -- ---------------------------------------------------------------------------
 
-grant execute on function api.ship_notation_request(uuid, integer, jsonb, date, date, integer, uuid, text) to
+grant execute on function api.ship_notation_request(uuid, integer, jsonb, date, date, integer, uuid, text, text) to
   int_surveyor, int_coordinator, int_manager;
-revoke execute on function api.ship_notation_request(uuid, integer, jsonb, date, date, integer, uuid, text) from public;
+revoke execute on function api.ship_notation_request(uuid, integer, jsonb, date, date, integer, uuid, text, text) from public;
 
 grant execute on function api.ship_notation_assign(uuid, integer, date, date, text, uuid, text) to
   int_surveyor, int_manager;
@@ -1980,18 +1998,18 @@ grant execute on function api.ship_notation_convert(uuid, integer, integer, json
   int_manager, int_compliance;
 revoke execute on function api.ship_notation_convert(uuid, integer, integer, jsonb, text, text, date, text) from public;
 
-grant execute on function api.ship_notation_preview_string(uuid, integer, jsonb, uuid) to
+grant execute on function api.ship_notation_preview_string(uuid, integer, jsonb, uuid, text) to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_training, int_finance, int_sysadmin;
-revoke execute on function api.ship_notation_preview_string(uuid, integer, jsonb, uuid) from public;
+revoke execute on function api.ship_notation_preview_string(uuid, integer, jsonb, uuid, text) from public;
 
 grant execute on function api.ship_notation_bulk_transfer(uuid, jsonb, uuid, text) to
   int_surveyor, int_coordinator, int_manager;
 revoke execute on function api.ship_notation_bulk_transfer(uuid, jsonb, uuid, text) from public;
 
-grant execute on function api.class_notation_upsert(integer, integer, integer, text, text, text, text, boolean, text, text, text, date, boolean, boolean, date, date, integer, boolean, integer, text[]) to
+grant execute on function api.class_notation_upsert(integer, integer, integer, text, text, text, text, boolean, text, text, text, date, boolean, boolean, date, date, integer, boolean, integer, text[], boolean) to
   int_manager, int_compliance, int_sysadmin;
-revoke execute on function api.class_notation_upsert(integer, integer, integer, text, text, text, text, boolean, text, text, text, date, boolean, boolean, date, date, integer, boolean, integer, text[]) from public;
+revoke execute on function api.class_notation_upsert(integer, integer, integer, text, text, text, text, boolean, text, text, text, date, boolean, boolean, date, date, integer, boolean, integer, text[], boolean) from public;
 
 grant execute on function api.class_notation_delete(integer) to
   int_manager, int_compliance, int_sysadmin;

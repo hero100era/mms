@@ -104,6 +104,7 @@ export default createController(routes.admin.classNotations, {
           p_rule_reference: optionalText(form, 'rule_reference'),
           p_requires_design_review: form.get('requires_design_review') === 'true',
           p_requires_assignment_survey: form.get('requires_assignment_survey') === 'true',
+          p_supports_construction_mark: form.get('supports_construction_mark') === 'true',
           p_is_active: form.get('is_active') === 'true',
           p_display_order: parseIntOrNull(form.get('display_order')) ?? 0,
           p_ship_type_codes: shipTypeCodes,

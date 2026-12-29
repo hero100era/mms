@@ -21,7 +21,8 @@ create function private.render_notation_token(
   p_notation_symbol text,
   p_is_parameterized boolean,
   p_parameter_template text,
-  p_parameter_values jsonb
+  p_parameter_values jsonb,
+  p_construction_mark text default null
 )
 returns text
 language plpgsql
@@ -31,6 +32,7 @@ as $$
 declare
   v_result text;
   v_rec record;
+  v_mark text := nullif(btrim(coalesce(p_construction_mark, '')), '');
 begin
   if coalesce(p_is_parameterized, false)
      and nullif(btrim(coalesce(p_parameter_template, '')), '') is not null then
@@ -43,17 +45,29 @@ begin
         v_result := replace(v_result, '{' || v_rec.key || '}', coalesce(v_rec.value, ''));
       end loop;
     end if;
-    return btrim(v_result);
+    -- Strip any unpopulated optional {param_key} placeholders and clean empty delimiters
+    v_result := regexp_replace(v_result, '\{[a-zA-Z0-9_]+\}', '', 'g');
+    v_result := regexp_replace(v_result, '\(\s*,?\s*\)', '', 'g');
+    v_result := regexp_replace(v_result, '\[\s*,?\s*\]', '', 'g');
+    v_result := regexp_replace(v_result, ',\s*([\)\]])', '\1', 'g');
+    v_result := regexp_replace(v_result, '([\(\[])\s*,\s*', '\1', 'g');
+    v_result := regexp_replace(v_result, '\s{2,}', ' ', 'g');
+    v_result := btrim(v_result, ' -');
+  else
+    v_result := coalesce(nullif(btrim(coalesce(p_notation_symbol, '')), ''), p_notation_code);
   end if;
 
-  return coalesce(nullif(btrim(coalesce(p_notation_symbol, '')), ''), p_notation_code);
+  if v_mark is not null then
+    return v_mark || v_result;
+  end if;
+  return v_result;
 end;
 $$;
 
-grant execute on function private.render_notation_token(text, text, boolean, text, jsonb) to
+grant execute on function private.render_notation_token(text, text, boolean, text, jsonb, text) to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_training, int_finance, int_sysadmin;
-revoke execute on function private.render_notation_token(text, text, boolean, text, jsonb) from public;
+revoke execute on function private.render_notation_token(text, text, boolean, text, jsonb, text) from public;
 
 -- Composes the full class notation string for a vessel.
 -- Uses only 'active' notations, grouped by core.notation_group and formatted
@@ -87,7 +101,8 @@ begin
           cn.notation_symbol,
           cn.is_parameterized,
           cn.parameter_template,
-          scn.parameter_values
+          scn.parameter_values,
+          scn.construction_mark
         ),
         coalesce(ngr.separator_within, ng.separator_within, ', ')
         order by scn.display_order, cn.display_order, cn.notation_code
