@@ -89,7 +89,6 @@ export const SHIP_ERROR_MESSAGES: Record<string, string> = {
 export const NOTATION_DOMAIN_ERRORS: Array<[string, string]> = [
   ['four_eyes_violation', 'Four-eyes separation of duties: you cannot assign a notation that you requested yourself.'],
   ['workflow_conflict', 'This notation was updated by another user. Refresh the page and try again.'],
-  ['missing_notation_qualification', 'You do not hold the active surveyor qualification required to approve this notation.'],
   ['notation_incompatible', 'This notation is incompatible with an active or requested notation already on the vessel.'],
   ['notation_missing_prerequisite', 'A required prerequisite notation must be active or requested on the vessel first.'],
   ['notation_duplicate_active', 'This notation is already active, requested, or suspended on the vessel.'],

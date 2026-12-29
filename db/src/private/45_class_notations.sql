@@ -595,47 +595,6 @@ $$;
 
 revoke all on function private.sync_notation_survey_schedules(uuid, uuid, integer, date) from public;
 
--- Phase 5: Qualification gate helper for notations specifying required_qualification_code
-create function private.assert_notation_qualification(
-  p_user_id uuid,
-  p_notation_id integer
-)
-returns void
-language plpgsql
-stable
-security definer
-set search_path = ''
-as $$
-declare
-  v_req_qual text;
-begin
-  select cn.required_qualification_code
-    into v_req_qual
-    from core.class_notation cn
-   where cn.id = p_notation_id;
-
-  if v_req_qual is null or btrim(v_req_qual) = '' then
-    return;
-  end if;
-
-  -- Check active staff_qualification matching the qualification code directly
-  -- or via qual.qualification_action.
-  if not exists (
-    select 1
-      from qual.staff_qualification sq
-     where sq.user_id = p_user_id
-       and sq.qualification_code = v_req_qual
-       and sq.revoked_at is null
-       and sq.status = 'active'
-       and sq.valid @> now()
-  ) and not private.user_has_active_qualification(p_user_id, v_req_qual) then
-    raise exception 'missing_notation_qualification:%', v_req_qual using errcode = '42501';
-  end if;
-end;
-$$;
-
-revoke all on function private.assert_notation_qualification(uuid, integer) from public;
-
 -- Safe staff display name lookup for views readable by ext_user (redacts names for external users).
 create or replace function private.staff_display_name(p_user_id uuid)
 returns text

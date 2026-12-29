@@ -63,7 +63,6 @@ describe('Class Notation Lifecycle, Catalog Admin, Integration & Governance (Pha
   let umsNotationId: number
   let iceNotationId: number
   let espNotationId: number
-  let qualGatedNotationId: number
 
   async function cleanup() {
     let userIds = [extUserId, surveyorId, managerId]
@@ -205,20 +204,18 @@ describe('Class Notation Lifecycle, Catalog Admin, Integration & Governance (Pha
     let groupRow = await adminPool.query<{ id: number }>(`select id from core.notation_group order by display_order desc limit 1`)
     let groupId = groupRow.rows[0]!.id
 
-    // Create a qualification-gated notation via Admin UI
+    // Create a custom notation via Admin UI
     let createRes = await postForm(manager, routes.admin.classNotations.notationUpsert.href(), {
       group_id: String(groupId),
-      notation_code: 'TEST_QUAL_X',
-      notation_symbol: 'TEST_QUAL_X',
-      notation_name: 'Qualification Gated Test Notation',
-      required_qualification_code: 'survey.report.release',
+      notation_code: 'TEST_CUSTOM_X',
+      notation_symbol: 'TEST_CUSTOM_X',
+      notation_name: 'Custom Test Notation',
       is_active: 'true',
       display_order: '99',
     }, { Accept: 'application/json' })
     assert.ok(createRes.status === 200 || createRes.status === 201, `Expected 200/201, got ${createRes.status}`)
     let createdBody = (await createRes.json()) as { id: number }
-    qualGatedNotationId = createdBody.id
-    assert.ok(qualGatedNotationId > 0)
+    assert.ok(createdBody.id > 0)
 
     // Create a temporary unreferenced notation and delete it cleanly
     let tempRes = await postForm(manager, routes.admin.classNotations.notationUpsert.href(), {
@@ -512,7 +509,7 @@ describe('Class Notation Lifecycle, Catalog Admin, Integration & Governance (Pha
     assert.equal(deactivatedSa.rows[0]?.is_active, false)
   })
 
-  it('supports Phase 5 Transfer of Class bulk request and qualification-gated assignment check', async () => {
+  it('supports Phase 5 Transfer of Class bulk request', async () => {
     // Bulk transfer 100A1, LMC, ESP atomically
     let bulkRes = await postForm(
       surveyor,
@@ -526,23 +523,5 @@ describe('Class Notation Lifecycle, Catalog Admin, Integration & Governance (Pha
     assert.equal(bulkRes.status, 201)
     let bulkJson = (await bulkRes.json()) as { createdIds: string[]; count: number }
     assert.equal(bulkJson.count, 3)
-
-    // Qualification gate: request TEST_QUAL_X (requires CLS_HULL_SPECIAL), manager lacks qualification -> 403
-    let reqQual = await postForm(
-      surveyor,
-      routes.ships.notationRequest.href({ id: shipBulkId }),
-      { notation_id: String(qualGatedNotationId) },
-      { Accept: 'application/json' },
-    )
-    assert.equal(reqQual.status, 201)
-    let qualShipNotId = ((await reqQual.json()) as { id: string }).id
-
-    let assignQual = await postForm(
-      manager,
-      routes.ships.notationAssign.href({ id: shipBulkId, notationId: qualShipNotId }),
-      { expected_row_version: '1', approval_reference: 'QUAL-CHECK' },
-      { Accept: 'application/json' },
-    )
-    assert.equal(assignQual.status, 403)
   })
 })

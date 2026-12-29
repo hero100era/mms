@@ -1140,7 +1140,6 @@ create table core.class_notation (
   rule_edition date,
   requires_design_review boolean not null default false,
   requires_assignment_survey boolean not null default true,
-  required_qualification_code varchar(60),
   effective_from date,
   superseded_date date,
   superseded_by integer references core.class_notation (id),

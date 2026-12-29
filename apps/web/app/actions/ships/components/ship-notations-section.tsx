@@ -400,11 +400,6 @@ export function ShipNotationsSection(handle: Handle<ShipNotationsSectionProps>) 
                             Params: {Object.entries(n.parameter_values).map(([k, v]) => `${k}=${v}`).join(', ')}
                           </span>
                         ) : null}
-                        {n.required_qualification_code ? (
-                          <span mix={subMetaStyle}>
-                            Qual gate: <span mix={monoTextStyle}>{n.required_qualification_code}</span>
-                          </span>
-                        ) : null}
                       </td>
                       <td mix={tableTdStyle}>
                         {n.group_name}

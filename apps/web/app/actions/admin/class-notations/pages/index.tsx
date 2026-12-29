@@ -7,7 +7,6 @@ import type {
   NotationCompatibilityRow,
   NotationGroupRenderingRow,
   NotationGroupRow,
-  QualificationRow,
   SurveyAuditCatalogRow,
   VesselTypeRow,
 } from '@mms/pgrst-client'
@@ -52,7 +51,6 @@ export interface ClassNotationsAdminPageProps {
   compatibilities: NotationCompatibilityRow[]
   vesselTypesMms: VesselTypeRow[]
   surveyCatalog: SurveyAuditCatalogRow[]
-  qualifications: QualificationRow[]
   editNotationId?: number
   message?: string
   error?: string
@@ -149,7 +147,6 @@ export function ClassNotationsAdminPage(handle: Handle<ClassNotationsAdminPagePr
       compatibilities,
       vesselTypesMms,
       surveyCatalog,
-      qualifications,
       editNotationId,
       message,
       error,
@@ -334,22 +331,6 @@ export function ClassNotationsAdminPage(handle: Handle<ClassNotationsAdminPagePr
                         placeholder="e.g. DP({class_level})"
                         mix={inputStyle}
                       />
-                    </div>
-
-                    <div mix={fieldStyle}>
-                      <label htmlFor="cn-qual" mix={labelStyle}>Required Surveyor Qualification</label>
-                      <select id="cn-qual" name="required_qualification_code" mix={inputStyle}>
-                        <option value="">None (standard authority)</option>
-                        {qualifications.map((q) => (
-                          <option
-                            key={q.code}
-                            value={q.code}
-                            selected={editingNotation?.required_qualification_code === q.code}
-                          >
-                            {q.code} — {q.name}
-                          </option>
-                        ))}
-                      </select>
                     </div>
 
                     <div mix={fieldStyle}>
@@ -623,8 +604,7 @@ export function ClassNotationsAdminPage(handle: Handle<ClassNotationsAdminPagePr
                             <td mix={tableTdStyle}>
                               {n.is_parameterized ? <span mix={chipStyle}>{n.parameter_count} param(s)</span> : null}{' '}
                               {n.survey_requirement_count > 0 ? <span mix={chipStyle}>{n.survey_requirement_count} survey(s)</span> : null}{' '}
-                              {n.ship_type_codes?.length > 0 ? <span mix={chipStyle}>{n.ship_type_codes.join(',')}</span> : null}{' '}
-                              {n.required_qualification_code ? <span mix={chipStyle}>Qual: {n.required_qualification_code}</span> : null}
+                              {n.ship_type_codes?.length > 0 ? <span mix={chipStyle}>{n.ship_type_codes.join(',')}</span> : null}
                             </td>
                             <td mix={tableTdStyle}>{n.is_active ? 'Active' : 'Inactive'}</td>
                             <td mix={tableTdStyle}>

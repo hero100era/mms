@@ -28,7 +28,6 @@ async function loadAdminCatalogData(context: Parameters<typeof getPgrst>[0]) {
     compatibilities,
     vesselTypesMms,
     surveyCatalog,
-    qualifications,
   ] = await Promise.all([
     softLoadValue(context, 'notation_groups', () => client.select('notation_groups', { order: 'display_order.asc,id.asc' }), [], degradedLabels),
     softLoadValue(context, 'notation_group_renderings', () => client.select('notation_group_renderings', { order: 'display_order.asc,id.asc' }), [], degradedLabels),
@@ -38,7 +37,6 @@ async function loadAdminCatalogData(context: Parameters<typeof getPgrst>[0]) {
     softLoadValue(context, 'notation_compatibilities', () => client.select('notation_compatibilities', { order: 'notation_code.asc' }), [], degradedLabels),
     softLoadValue(context, 'vessel_types_mms', () => client.select('vessel_types_mms', { order: 'code.asc' }), [], degradedLabels),
     softLoadValue(context, 'survey_audit_catalog', () => client.select('survey_audit_catalog', { order: 'code.asc' }), [], degradedLabels),
-    softLoadValue(context, 'qualifications', () => client.select('qualifications', { order: 'code.asc' }), [], degradedLabels),
   ])
   return {
     groups: groups || [],
@@ -49,7 +47,6 @@ async function loadAdminCatalogData(context: Parameters<typeof getPgrst>[0]) {
     compatibilities: compatibilities || [],
     vesselTypesMms: vesselTypesMms || [],
     surveyCatalog: surveyCatalog || [],
-    qualifications: qualifications || [],
   }
 }
 
@@ -107,7 +104,6 @@ export default createController(routes.admin.classNotations, {
           p_rule_reference: optionalText(form, 'rule_reference'),
           p_requires_design_review: form.get('requires_design_review') === 'true',
           p_requires_assignment_survey: form.get('requires_assignment_survey') === 'true',
-          p_required_qualification_code: optionalText(form, 'required_qualification_code'),
           p_is_active: form.get('is_active') === 'true',
           p_display_order: parseIntOrNull(form.get('display_order')) ?? 0,
           p_ship_type_codes: shipTypeCodes,

@@ -513,7 +513,6 @@ export interface ApiRpcs {
       p_rule_edition?: string | null
       p_requires_design_review?: boolean
       p_requires_assignment_survey?: boolean
-      p_required_qualification_code?: string | null
       p_effective_from?: string | null
       p_superseded_date?: string | null
       p_superseded_by?: number | null

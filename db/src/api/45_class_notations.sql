@@ -63,7 +63,6 @@ select
   cn.rule_edition,
   cn.requires_design_review,
   cn.requires_assignment_survey,
-  cn.required_qualification_code,
   cn.effective_from,
   cn.superseded_date,
   cn.superseded_by,
@@ -480,9 +479,6 @@ begin
   if v_row.created_by = v_uid then
     raise exception 'four_eyes_violation' using errcode = '42501';
   end if;
-
-  -- Phase 5: Surveyor qualification gate when notation specifies required_qualification_code
-  perform private.assert_notation_qualification(v_uid, v_row.notation_id);
 
   if p_job_id is not null and not exists (
     select 1 from survey.job j where j.id = p_job_id and j.ship_id = v_row.ship_id
@@ -1518,7 +1514,6 @@ create function api.class_notation_upsert(
   p_rule_edition date default null,
   p_requires_design_review boolean default false,
   p_requires_assignment_survey boolean default true,
-  p_required_qualification_code text default null,
   p_effective_from date default null,
   p_superseded_date date default null,
   p_superseded_by integer default null,
@@ -1535,7 +1530,6 @@ declare
   v_id integer;
   v_code text := btrim(coalesce(p_notation_code, ''));
   v_name text := btrim(coalesce(p_notation_name, ''));
-  v_qual text := nullif(btrim(coalesce(p_required_qualification_code, '')), '');
   v_existing record;
   v_vt text;
 begin
@@ -1551,16 +1545,13 @@ begin
   if p_group_id is null or not exists (select 1 from core.notation_group where id = p_group_id) then
     raise exception 'notation_group_not_found' using errcode = 'P0002';
   end if;
-  if v_qual is not null and not exists (select 1 from qual.qualification where code = v_qual) then
-    raise exception 'qualification_not_found' using errcode = 'P0002';
-  end if;
 
   if p_id is null then
     insert into core.class_notation (
       group_id, notation_code, notation_symbol, notation_name,
       description, is_parameterized, parameter_template, applicable_rules,
       rule_reference, rule_edition, requires_design_review, requires_assignment_survey,
-      required_qualification_code, effective_from, superseded_date, superseded_by,
+      effective_from, superseded_date, superseded_by,
       is_active, display_order
     ) values (
       p_group_id, v_code, nullif(btrim(coalesce(p_notation_symbol, '')), ''), v_name,
@@ -1569,7 +1560,7 @@ begin
       nullif(btrim(coalesce(p_applicable_rules, '')), ''),
       nullif(btrim(coalesce(p_rule_reference, '')), ''), p_rule_edition,
       coalesce(p_requires_design_review, false), coalesce(p_requires_assignment_survey, true),
-      v_qual, p_effective_from, p_superseded_date, p_superseded_by,
+      p_effective_from, p_superseded_date, p_superseded_by,
       coalesce(p_is_active, true), coalesce(p_display_order, 0)
     )
     returning id into v_id;
@@ -1598,7 +1589,6 @@ begin
            rule_edition = p_rule_edition,
            requires_design_review = coalesce(p_requires_design_review, false),
            requires_assignment_survey = coalesce(p_requires_assignment_survey, true),
-           required_qualification_code = v_qual,
            effective_from = p_effective_from,
            superseded_date = p_superseded_date,
            superseded_by = p_superseded_by,
@@ -1999,9 +1989,9 @@ grant execute on function api.ship_notation_bulk_transfer(uuid, jsonb, uuid, tex
   int_surveyor, int_coordinator, int_manager;
 revoke execute on function api.ship_notation_bulk_transfer(uuid, jsonb, uuid, text) from public;
 
-grant execute on function api.class_notation_upsert(integer, integer, integer, text, text, text, text, boolean, text, text, text, date, boolean, boolean, text, date, date, integer, boolean, integer, text[]) to
+grant execute on function api.class_notation_upsert(integer, integer, integer, text, text, text, text, boolean, text, text, text, date, boolean, boolean, date, date, integer, boolean, integer, text[]) to
   int_manager, int_compliance, int_sysadmin;
-revoke execute on function api.class_notation_upsert(integer, integer, integer, text, text, text, text, boolean, text, text, text, date, boolean, boolean, text, date, date, integer, boolean, integer, text[]) from public;
+revoke execute on function api.class_notation_upsert(integer, integer, integer, text, text, text, text, boolean, text, text, text, date, boolean, boolean, date, date, integer, boolean, integer, text[]) from public;
 
 grant execute on function api.class_notation_delete(integer) to
   int_manager, int_compliance, int_sysadmin;

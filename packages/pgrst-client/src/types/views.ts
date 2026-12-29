@@ -248,7 +248,6 @@ export interface ShipClassNotationRow {
   group_display_order: number
   is_parameterized: boolean
   parameter_template: string | null
-  required_qualification_code: string | null
   status: 'requested' | 'active' | 'suspended' | 'withdrawn' | 'cancelled'
   effective_status: 'requested' | 'active' | 'suspended' | 'suspended_by_class' | 'withdrawn' | 'cancelled'
   display_order: number
@@ -318,7 +317,6 @@ export interface ClassNotationCatalogRow {
   rule_edition: string | null
   requires_design_review: boolean
   requires_assignment_survey: boolean
-  required_qualification_code: string | null
   effective_from: string | null
   superseded_date: string | null
   superseded_by: number | null

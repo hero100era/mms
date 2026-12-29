@@ -120,7 +120,6 @@ select
   ng.display_order as group_display_order,
   cn.is_parameterized,
   cn.parameter_template,
-  cn.required_qualification_code,
   scn.status,
   case
     when scn.status = 'active' and coalesce(cs.suspends_notations, false) then 'suspended_by_class'
