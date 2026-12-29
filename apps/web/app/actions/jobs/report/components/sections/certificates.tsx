@@ -1,4 +1,5 @@
 import { CertificateIssueForm } from '../../../../components/certificate-issue-form.tsx'
+import { css } from 'remix/component'
 import type { Handle } from 'remix/component'
 import type {
   CertificateTemplateRow,
@@ -37,6 +38,34 @@ import type { JobReportContent } from '../../types.ts'
 import { formGridStyle, stackedFormStyle, inlineFormStyle, labelStyle, inputStyle, metaTextStyle, addSectionFormStyle, subHeadingStyle, findingMetaRowStyle, findingFullRowFieldStyle, findingEditorCardStyle, findingEditorHeaderStyle } from './shared.ts'
 import { addMonthsClampedIso, buildCertificateTypeOptionGroups, certificateActionMeta, certificateValidityLabel, certificateInternalCategoryLabel, vesselCertificateExpiryMeta, formatEndorsementSlotLabel, addThreeMonthsIso, computeAvailableEndorsementSlots, getCertificateDraftWarnings, endorsementProgressSummary, resolveAutoEndorsementSlot, hasAmendExpiryAdvanceSurvey } from './certificate-helpers.ts'
 import { CertificateTemplateFieldsSection } from './certificate-template-fields.tsx'
+
+const certSectionStyle = css({
+  minWidth: 0,
+})
+
+const certThWrapStyle = css({
+  whiteSpace: 'normal',
+})
+
+const certTdWrapStyle = css({
+  overflowWrap: 'anywhere',
+})
+
+const certWrappingBadgeStyle = css({
+  whiteSpace: 'normal',
+  borderRadius: '8px',
+  lineHeight: 1.35,
+  textAlign: 'left',
+  overflowWrap: 'anywhere',
+  maxWidth: '24rem',
+})
+
+const certActionsStackStyle = css({
+  display: 'flex',
+  flexWrap: 'wrap',
+  gap: '0.35rem',
+  alignItems: 'center',
+})
 
 export interface CertificatesPanelProps {
   csrf: string
@@ -188,7 +217,7 @@ export function CertificatesPanel(handle: Handle<CertificatesPanelProps>) {
     return (
       <>
         {mandatoryAdmissionCerts.length > 0 ? (
-          <section mix={[panelCardStyle]}>
+          <section mix={[panelCardStyle, certSectionStyle]}>
             <div mix={[sectionHeaderRowStyle]}>
               <h2 mix={[sectionTitleStyle]}>Mandatory TOCA / Change-of-Flag Certificates</h2>
               <span mix={[badgeToneStyles[missingMandatoryCount === 0 ? 'success' : 'warn']]}>
@@ -314,7 +343,7 @@ export function CertificatesPanel(handle: Handle<CertificatesPanelProps>) {
           </section>
         ) : null}
 
-        <section mix={[panelCardStyle]}>
+        <section mix={[panelCardStyle, certSectionStyle]}>
           <div mix={[sectionHeaderRowStyle]}>
             <h2 mix={[sectionTitleStyle]}>{heading}</h2>
             <span mix={[countPillStyle]}>{content.certificateLines.length}</span>
@@ -329,13 +358,13 @@ export function CertificatesPanel(handle: Handle<CertificatesPanelProps>) {
               <table mix={[dataTableStyle]}>
                 <thead mix={[tableHeadStyle]}>
                   <tr>
-                    <th mix={[tableThStyle]}>No.</th>
-                    <th mix={[tableThStyle]}>Action</th>
-                    <th mix={[tableThStyle]}>Certificate</th>
-                    <th mix={[tableThStyle]}>Validity / Category</th>
-                    <th mix={[tableThStyle]}>Expiry / Extended</th>
-                    <th mix={[tableThStyle]}>Stage</th>
-                    {showActionsCol ? <th mix={[tableThStyle]}>Actions</th> : null}
+                    <th mix={[tableThStyle, certThWrapStyle]}>No.</th>
+                    <th mix={[tableThStyle, certThWrapStyle]}>Action</th>
+                    <th mix={[tableThStyle, certThWrapStyle]}>Certificate</th>
+                    <th mix={[tableThStyle, certThWrapStyle]}>Validity / Category</th>
+                    <th mix={[tableThStyle, certThWrapStyle]}>Expiry / Extended</th>
+                    <th mix={[tableThStyle, certThWrapStyle]}>Stage</th>
+                    {showActionsCol ? <th mix={[tableThStyle, certThWrapStyle]}>Actions</th> : null}
                   </tr>
                 </thead>
                 <tbody>
@@ -374,7 +403,7 @@ export function CertificatesPanel(handle: Handle<CertificatesPanelProps>) {
                             </div>
                           ) : null}
                         </td>
-                        <td mix={[tableTdStyle]}>
+                        <td mix={[tableTdStyle, certTdWrapStyle]}>
                           <strong>{cl.certCode}</strong>
                           {certTypeName ? <span> — {certTypeName}</span> : null}
                           {cl.actionCode === 'REG' && cl.issuingSocietyCode ? (
@@ -395,7 +424,7 @@ export function CertificatesPanel(handle: Handle<CertificatesPanelProps>) {
                           ) : null}
                           {draftWarnings.map((w) => (
                             <div key={w.code} mix={[findingMetaRowStyle]}>
-                              <span mix={[badgeToneStyles.warn]}>{w.message}</span>
+                              <span mix={[badgeToneStyles.warn, certWrappingBadgeStyle]}>{w.message}</span>
                             </div>
                           ))}
                         </td>
@@ -450,7 +479,7 @@ export function CertificatesPanel(handle: Handle<CertificatesPanelProps>) {
                         {showActionsCol ? (
                           <td mix={[tableTdStyle]}>
                             {!isLocked && !isSuperseded && !isPosted && canAddCert ? (
-                              <div mix={[inlineFormStyle]}>
+                              <div mix={[certActionsStackStyle]}>
                                 {editCertificateHref ? (
                                   <a href={editCertificateHref(cl.id)} mix={[compactSecondaryButtonStyle]}>
                                     Edit
