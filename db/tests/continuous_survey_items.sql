@@ -27,7 +27,7 @@ declare
   v_esp_id integer;
 begin
   select id into v_sha from core.org_unit where code = 'SHA' limit 1;
-  select id into v_cat_id from core.survey_audit_catalog where code = 'CL-CMS' limit 1;
+  select id into v_cat_id from core.survey_audit_catalog where code = 'CL-R' limit 1;
   select id into v_esp_id from core.class_notation where upper(notation_code) = 'ESP' limit 1;
 
   insert into iam.app_user (id, kind, status, display_name, email, entra_tenant_id, entra_object_id) values

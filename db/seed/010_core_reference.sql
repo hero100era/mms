@@ -649,23 +649,6 @@ insert into core.survey_audit_catalog (
   ('CL-O', 'Classification - Other Class Survey', 'Other non-routine classification survey or attendance', 'survey', 'CL', 'O', null, null, null, false, false, false),
   ('CL-EXT-A', 'Classification - Renewal Extension Survey (Annual Scope, IACS PR1C)', 'IACS PR1C / UR Z7 general examination to the scope of an annual survey required prior to 3-month postponement of special/renewal survey under exceptional circumstances', 'survey', 'CL', null, null, null, null, false, false, false),
 
-  -- Specialized Periodical & Machinery Class Component Surveys (linked to CL certificate)
-  ('CL-CMS', 'Continuous Machinery Survey (CMS)', 'IACS UR Z16 5-year cycle continuous examination of main and auxiliary machinery items', 'survey', 'CL', null, interval '5 years', null, null, false, false, true),
-  ('CL-CHS', 'Continuous Hull Survey (CHS)', 'IACS UR Z7 continuous examination of hull structure, tanks, and holds over 5-year class cycle', 'survey', 'CL', null, interval '5 years', null, null, false, false, true),
-  ('CL-CBM', 'Condition Based Maintenance (CBM) Survey', 'Annual class machinery verification under approved Condition Based Maintenance scheme', 'survey', 'CL', null, interval '1 year', interval '3 months', interval '3 months', false, false, true),
-  ('CL-DS', 'Class Docking Survey (Drydock)', 'Bottom, sea valves, rudder, and appendage examination in drydock (max 36 months between dockings)', 'survey', 'CL', null, interval '3 years', interval '3 months', interval '0 days', false, true, true),
-  ('CL-UWILD', 'In-Water Survey (UWILD)', 'IACS UR Z10/Z7 approved diver/ROV underwater inspection in lieu of intermediate drydocking', 'survey', 'CL', null, interval '5 years', interval '6 months', interval '6 months', false, false, true),
-  ('CL-TS', 'Tailshaft / Screwshaft Survey', 'IACS UR Z21 propeller shaft, stern tube bearing, and sealing arrangement survey', 'survey', 'CL', null, interval '5 years', interval '3 months', interval '0 days', false, true, true),
-  ('CL-BO', 'Main & Auxiliary Boiler Survey', 'IACS UR Z7 internal and external pressure examination of main and auxiliary boilers', 'survey', 'CL', null, interval '30 months', interval '3 months', interval '3 months', false, true, true),
-  ('CL-ESP', 'Enhanced Survey Programme (ESP) Survey', 'IACS UR Z10 close-up and thickness measurement survey for bulk carriers and oil tankers', 'survey', 'CL', null, interval '5 years', interval '3 months', interval '0 days', false, false, true),
-  ('CL-THK', 'Hull Thickness Measurement (TM) Survey', 'Approved service supplier ultrasonic thickness gauging verification by class surveyor', 'survey', 'CL', null, interval '5 years', interval '3 months', interval '0 days', false, false, true),
-  ('CL-AUT', 'UMS / Automation Notation Survey', 'Periodic examination of unattended machinery space automation, alarms, and safety controls', 'survey', 'CL', null, interval '1 year', interval '3 months', interval '3 months', false, false, true),
-  ('CL-IG', 'Inert Gas System (IGS) Class Survey', 'Annual/renewal class survey of tanker inert gas plant, scrubbers, deck seal, and alarms', 'survey', 'CL', null, interval '1 year', interval '3 months', interval '3 months', false, false, true),
-  ('CL-COW', 'Crude Oil Washing (COW) System Survey', 'Tanker crude oil washing piping, machines, stripping, and manual compliance survey', 'survey', 'CL', null, interval '1 year', interval '3 months', interval '3 months', false, false, true),
-  ('CL-DP', 'Dynamic Positioning (DP) Class Survey', 'Annual and 5-year FMEA proving trials for DP1/DP2/DP3 class notations', 'survey', 'CL', null, interval '1 year', interval '3 months', interval '3 months', false, false, true),
-  ('CL-ICE', 'Ice Class Hull & Machinery Survey', 'Annual/special verification of Ice Class strengthening and low-temperature systems', 'survey', 'CL', null, interval '1 year', interval '3 months', interval '3 months', false, false, true),
-  ('CL-REC', 'Reclassification / Reactivation Survey', 'Class survey for re-entry into class or reactivation after extended lay-up', 'survey', 'CL', null, null, null, null, false, false, false),
-  ('CL-LAY', 'Class Lay-up Initial & Annual Survey', 'Verification of preservation, moorings, and lay-up arrangements for laid-up vessels', 'survey', 'CL', null, interval '1 year', interval '1 month', interval '1 month', false, false, true),
 
   -- Additional Class Notation / Appliance Surveys (linked to REFCS & ILO152)
   ('REFCS-I', 'Refrigerated Cargo Installation - Initial Survey', 'Class REFCS initial installation, insulation, and cooling test survey', 'survey', 'REFCS', 'I', null, null, null, false, false, false),
@@ -705,13 +688,38 @@ on conflict (code) do update set
   is_mandatory = excluded.is_mandatory,
   is_periodical = excluded.is_periodical;
 
--- Remove duplicate legacy CL-TOC catalog entry (canonical code is OCC-TOCA) when unreferenced
+-- Re-point seeded breakdown template survey items from removed CL-CMS to canonical CL-R before cleanup
+update core.breakdown_template_node_survey_item b
+   set survey_catalog_id = (select id from core.survey_audit_catalog where code = 'CL-R' limit 1)
+ where b.survey_catalog_id in (select id from core.survey_audit_catalog where code = 'CL-CMS')
+   and exists (select 1 from core.survey_audit_catalog where code = 'CL-R')
+   and not exists (
+     select 1 from core.breakdown_template_node_survey_item b2
+      where b2.template_node_id = b.template_node_id
+        and b2.survey_catalog_id = (select id from core.survey_audit_catalog where code = 'CL-R' limit 1)
+   );
+
+delete from core.class_notation_survey_requirement r
+ where r.survey_catalog_id in (
+   select id from core.survey_audit_catalog
+    where code in ('CL-CMS', 'CL-CHS', 'CL-CBM', 'CL-DS', 'CL-UWILD', 'CL-TS', 'CL-BO', 'CL-ESP', 'CL-THK', 'CL-AUT', 'CL-IG', 'CL-COW', 'CL-DP', 'CL-ICE', 'CL-REC', 'CL-LAY')
+ );
+
+-- Remove duplicate/deprecated legacy CL-* catalog entries when unreferenced
 delete from core.survey_audit_catalog c
- where c.code = 'CL-TOC'
+ where c.code in ('CL-TOC', 'CL-CMS', 'CL-CHS', 'CL-CBM', 'CL-DS', 'CL-UWILD', 'CL-TS', 'CL-BO', 'CL-ESP', 'CL-THK', 'CL-AUT', 'CL-IG', 'CL-COW', 'CL-DP', 'CL-ICE', 'CL-REC', 'CL-LAY')
    and not exists (select 1 from fleet.survey_audit sa where sa.survey_catalog_id = c.id)
+   and not exists (select 1 from fleet.ship_breakdown_survey_item sbi where sbi.survey_catalog_id = c.id)
+   and not exists (select 1 from fleet.flag_case_authorization fca where fca.survey_catalog_id = c.id)
+   and not exists (select 1 from fleet.flag_authorization_evaluation fae where fae.survey_catalog_id = c.id)
    and not exists (select 1 from survey.survey_request_item sri where sri.survey_catalog_id = c.id)
    and not exists (select 1 from survey.survey_line sl where sl.survey_catalog_id = c.id)
-   and not exists (select 1 from core.checklist_template ct where ct.survey_catalog_id = c.id);
+   and not exists (select 1 from survey.job_report_prior_survey jrps where jrps.survey_catalog_id = c.id)
+   and not exists (select 1 from core.checklist_template ct where ct.survey_catalog_id = c.id)
+   and not exists (select 1 from core.breakdown_template_node_survey_item btn where btn.survey_catalog_id = c.id)
+   and not exists (select 1 from core.class_notation_survey_requirement cnsr where cnsr.survey_catalog_id = c.id)
+   and not exists (select 1 from core.flag_survey_matrix fsm where fsm.survey_catalog_id = c.id)
+   and not exists (select 1 from core.retroactive_requirement rr where rr.due_survey_catalog_id = c.id);
 
 insert into core.checklist_result (
   code, description, outcome, requires_remark, requires_finding, credits_breakdown_item, sort_order
@@ -790,10 +798,10 @@ insert into qual.matrix_row (
   ('MIL',   'class', 'MIL',   'Naval / military vessels', 90, '{}', '{}', null, '{}', 36, true),
 
   -- Grid 2: Class Specific Modules (5 modules)
-  ('BOILER', 'class_module', 'Boiler', 'Main and auxiliary boiler surveys', 10, '{}', '{}', null, array['CL-BO', 'Bo', 'Bo1', 'Bo2', 'Bo3', 'Bo4', 'Bo5', 'Bo6'], null, true),
-  ('SHAFT',  'class_module', 'Shaft',  'Tailshaft / screwshaft surveys', 20, '{}', '{}', null, array['CL-TS', 'T', 'T1', 'T2', 'T3', 'T4', 'T5', 'T6'], null, true),
-  ('DD',     'class_module', 'DD',     'Dry Docking / outside of ship bottom survey', 30, '{}', '{}', null, array['CL-DS', 'B', 'BOT'], null, true),
-  ('IWS',    'class_module', 'IWS',    'In-Water Survey (UWILD)', 40, '{}', '{}', null, array['CL-UWILD', 'W'], null, true),
+  ('BOILER', 'class_module', 'Boiler', 'Main and auxiliary boiler surveys', 10, '{}', '{}', null, array['Bo', 'Bo1', 'Bo2', 'Bo3', 'Bo4', 'Bo5', 'Bo6'], null, true),
+  ('SHAFT',  'class_module', 'Shaft',  'Tailshaft / screwshaft surveys', 20, '{}', '{}', null, array['T', 'T1', 'T2', 'T3', 'T4', 'T5', 'T6'], null, true),
+  ('DD',     'class_module', 'DD',     'Dry Docking / outside of ship bottom survey', 30, '{}', '{}', null, array['B', 'BOT'], null, true),
+  ('IWS',    'class_module', 'IWS',    'In-Water Survey (UWILD)', 40, '{}', '{}', null, array['W'], null, true),
   ('REFCS',  'class_module', 'Refrigerated Cargo System', 'Refrigerated cargo installation surveys', 50, '{}', '{}', 'REFCS', array['REFCS-I', 'REFCS-A', 'REFCS-R'], null, true),
 
   -- Grid 3: Statutory (18 conventions/codes)
@@ -982,7 +990,7 @@ declare
   v_ct integer;
   v_cms_cat integer;
 begin
-  select id into v_cms_cat from core.survey_audit_catalog where code = 'CL-CMS' limit 1;
+  select id into v_cms_cat from core.survey_audit_catalog where code = 'CL-R' limit 1;
 
   -- 1) Bulk Carrier Template (BC-STD v1.0)
   select id into v_bc_id from core.breakdown_template where code = 'BC-STD' and version = '1.0';
@@ -1345,9 +1353,9 @@ update core.survey_audit_catalog
        obligation_kind = coalesce(
          obligation_kind,
          case
-           when code = 'CL-TS' or survey_audit_type_code in ('T', 'T1', 'T2', 'T3', 'T4', 'T5', 'T6') then 'tailshaft'
-           when code = 'CL-BO' or survey_audit_type_code in ('Bo', 'Bo1', 'Bo2', 'Bo3', 'Bo4', 'Bo5', 'Bo6') then 'boiler'
-           when code in ('CL-DS', 'CL-UWILD') or survey_audit_type_code in ('B', 'W', 'BOT') then 'bottom'
+           when survey_audit_type_code in ('T', 'T1', 'T2', 'T3', 'T4', 'T5', 'T6') then 'tailshaft'
+           when survey_audit_type_code in ('Bo', 'Bo1', 'Bo2', 'Bo3', 'Bo4', 'Bo5', 'Bo6') then 'boiler'
+           when survey_audit_type_code in ('B', 'W', 'BOT') then 'bottom'
            when item_kind = 'audit' and survey_audit_type_code = 'I' then 'audit_initial'
            when item_kind = 'audit' and survey_audit_type_code in ('In', 'P') then 'audit_intermediate'
            when item_kind = 'audit' and survey_audit_type_code = 'R' then 'audit_renewal'
@@ -1361,9 +1369,9 @@ update core.survey_audit_catalog
        window_rule = coalesce(
          window_rule,
          case
-           when code = 'CL-TS' or survey_audit_type_code in ('T', 'T1', 'T2', 'T3', 'T4', 'T5', 'T6') then 'interval_from_last'
-           when code = 'CL-BO' or survey_audit_type_code in ('Bo', 'Bo1', 'Bo2', 'Bo3', 'Bo4', 'Bo5', 'Bo6') then 'interval_from_last'
-           when code in ('CL-DS', 'CL-UWILD') or survey_audit_type_code in ('B', 'W', 'BOT') then 'bottom_36m'
+           when survey_audit_type_code in ('T', 'T1', 'T2', 'T3', 'T4', 'T5', 'T6') then 'interval_from_last'
+           when survey_audit_type_code in ('Bo', 'Bo1', 'Bo2', 'Bo3', 'Bo4', 'Bo5', 'Bo6') then 'interval_from_last'
+           when survey_audit_type_code in ('B', 'W', 'BOT') then 'bottom_36m'
            when item_kind = 'audit' and survey_audit_type_code in ('In', 'P') then 'audit_2nd_3rd'
            when item_kind = 'audit' and survey_audit_type_code = 'R' then 'renewal_3m'
            when survey_audit_type_code = 'A' then 'each_anniversary'

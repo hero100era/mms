@@ -85,6 +85,7 @@ describe('Class Notation Lifecycle, Catalog Admin, Integration & Governance (Pha
     await adminPool.query(`delete from survey.job where ship_id in ($1, $2)`, [shipId, shipBulkId])
     await adminPool.query(`delete from fleet.ship_party where ship_id in ($1, $2)`, [shipId, shipBulkId])
     await adminPool.query(`delete from fleet.ship where id in ($1, $2)`, [shipId, shipBulkId])
+    await adminPool.query(`delete from core.class_notation_survey_requirement where remarks = 'TEST_AUT_UMS_REQ'`)
     await adminPool.query(`delete from core.class_notation where notation_code in ('TEST_ICE_X', 'TEST_QUAL_X', 'TEST_CUSTOM_X', 'TEMP_DELETE_ME')`)
     await adminPool.query(`delete from iam.session where user_id = any($1::uuid[])`, [userIds])
     await adminPool.query(`delete from iam.role_assignment where user_id = any($1::uuid[]) or granted_by = any($1::uuid[])`, [userIds])
@@ -175,6 +176,16 @@ describe('Class Notation Lifecycle, Catalog Admin, Integration & Governance (Pha
     iceNotationId = byCode.get('COMF_NOISE')!
     espNotationId = byCode.get('ESP')!
     assert.ok(hullNotationId && lmcNotationId && umsNotationId && iceNotationId && espNotationId, 'Seeded RINA 2026 notations must exist')
+    await adminPool.query(
+      `insert into core.class_notation_survey_requirement (
+         notation_id, survey_catalog_id, is_prerequisite_for_assignment, period_months, remarks, is_active
+       )
+       select $1, id, true, 12, 'TEST_AUT_UMS_REQ', true
+         from core.survey_audit_catalog where code = 'CL-A' limit 1
+       on conflict (notation_id, survey_catalog_id) do update
+         set is_prerequisite_for_assignment = true, period_months = 12, remarks = 'TEST_AUT_UMS_REQ', is_active = true`,
+      [umsNotationId],
+    )
   })
 
   after(async () => {
@@ -311,7 +322,7 @@ describe('Class Notation Lifecycle, Catalog Admin, Integration & Governance (Pha
     )
     assert.ok(selfAssign.status === 403 || selfAssign.status === 409, `Expected 403/409 for 4-eyes, got ${selfAssign.status}`)
 
-    // Seed an assignment survey job (with CL-AUT completed for UMS prerequisite) per N-06
+    // Seed an assignment survey job (with CL-A completed for AUT_UMS test prerequisite) per N-06
     let asgJobRes = await adminPool.query<{ id: string }>(
       `insert into survey.job (job_type, ship_id, office_unit_id, job_status, description)
        values ('survey', $1, (select id from core.org_unit where code = 'SHA'), 'draft', 'Notation Assignment Survey')
@@ -322,7 +333,7 @@ describe('Class Notation Lifecycle, Catalog Admin, Integration & Governance (Pha
     await adminPool.query(
       `insert into survey.survey_line (job_id, survey_catalog_id, description, execution_status)
        select $1, id, 'UMS Assignment Survey', 'completed'
-         from core.survey_audit_catalog where code = 'CL-AUT' limit 1`,
+         from core.survey_audit_catalog where code = 'CL-A' limit 1`,
       [asgJobId],
     )
 
@@ -350,7 +361,7 @@ describe('Class Notation Lifecycle, Catalog Admin, Integration & Governance (Pha
     )
     assert.equal(certCheck.rows[0]?.notation_reissue_required, true)
 
-    // 5. Request & assign AUT_UMS (supports construction mark ✠, requires C, seeded CL-AUT) and COMF_NOISE (grade=B)
+    // 5. Request & assign AUT_UMS (supports construction mark ✠, requires C, test CL-A prerequisite) and COMF_NOISE (grade=B)
     let reqUms = await postForm(
       surveyor,
       routes.ships.notationRequest.href({ id: shipId }),

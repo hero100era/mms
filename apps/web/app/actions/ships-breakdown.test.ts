@@ -572,15 +572,15 @@ describe('Ship Breakdown Lifecycle, Templates, CMS/CHS & ESP Advisories (Phases 
     let meId = meRow.rows[0]!.id
     let wbtId = wbtRow.rows[0]!.id
 
-    // Phase 4: Verify CL-CMS item exists on ME and test crediting via private.credit_ship_breakdown_items_for_job
+    // Phase 4: Verify CL-R (CMS scheme) item exists on ME and test crediting via private.credit_ship_breakdown_items_for_job
     let cmsBefore = await adminPool.query<{ id: string; last_credited_date: string | null; interval_months: number }>(
       `select si.id, si.last_credited_date, si.interval_months
          from fleet.ship_breakdown_survey_item si
          join core.survey_audit_catalog c on c.id = si.survey_catalog_id
-        where si.ship_breakdown_node_id = $1 and c.code = 'CL-CMS'`,
+        where si.ship_breakdown_node_id = $1 and c.code = 'CL-R'`,
       [meId],
     )
-    assert.equal(cmsBefore.rows.length, 1, 'ME should have seeded CL-CMS survey item')
+    assert.equal(cmsBefore.rows.length, 1, 'ME should have seeded CL-R survey item')
     assert.equal(cmsBefore.rows[0]!.last_credited_date, null)
 
     let jobRes = await adminPool.query<{ id: string }>(`
@@ -597,7 +597,7 @@ describe('Ship Breakdown Lifecycle, Templates, CMS/CHS & ESP Advisories (Phases 
       insert into survey.survey_line (
         job_id, survey_catalog_id, description, created_by, updated_by
       ) values (
-        '${jobId}', (select id from core.survey_audit_catalog where code = 'CL-CMS'), 'CL-CMS Line', '${surveyorId}', '${surveyorId}'
+        '${jobId}', (select id from core.survey_audit_catalog where code = 'CL-R'), 'CL-R Line', '${surveyorId}', '${surveyorId}'
       ) returning id
     `)
     let lineId = lineRes.rows[0]!.id
@@ -617,7 +617,7 @@ describe('Ship Breakdown Lifecycle, Templates, CMS/CHS & ESP Advisories (Phases 
       `select private.credit_ship_breakdown_items_for_job($1) as credited`,
       [jobId],
     )
-    assert.equal(creditedRes.rows[0]!.credited, 1, 'Satisfactory checklist entry on ME must credit its CL-CMS item')
+    assert.equal(creditedRes.rows[0]!.credited, 1, 'Satisfactory checklist entry on ME must credit its CL-R item')
 
     let cmsAfter = await adminPool.query<{ last_credited_date: string | null; next_due_date: string | null; last_credited_job_id: string | null }>(
       `select last_credited_date::text, next_due_date::text, last_credited_job_id from fleet.ship_breakdown_survey_item where id = $1`,
