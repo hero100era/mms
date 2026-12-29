@@ -261,4 +261,78 @@ describe('getCertificateDraftWarnings', () => {
     })
     assert.ok(!okRenewal.some((w) => w.code === 'certificate_expiry_after_window_due'))
   })
+
+  it('blocks unlinked I/RI cert when matching cert_code survey in current job is incomplete, even if prior cycle was completed', () => {
+    const llAudit = {
+      id: 'sa-ll',
+      certificate_type_code: 'LL',
+      completed_for_cycle: true,
+      last_completed_job_id: 'prev-job-1',
+      obligation_kind: 'annual',
+      window_to: '2027-05-01',
+      due_date: '2027-02-01',
+    } as unknown as ShipSurveyAuditRow
+    const stagedIncomplete = [{
+      id: 'sl-1',
+      surveyAuditId: 'sa-ll',
+      surveyCatalogId: null,
+      executionStatus: 'in_progress',
+    }] as unknown as Parameters<typeof getCertificateDraftWarnings>[0]['surveyLines']
+
+    const blocked = getCertificateDraftWarnings({
+      line: { ...baseLine, certCode: 'LL', actionCode: 'I', surveyAuditId: null },
+      surveyLines: stagedIncomplete,
+      shipSurveyAudits: [llAudit],
+      referenceDate: '2026-12-27',
+    })
+    assert.ok(blocked.some((w) => w.code === 'linked_survey_not_completed'))
+
+    const stagedCompleted = [{
+      id: 'sl-1',
+      surveyAuditId: 'sa-ll',
+      surveyCatalogId: null,
+      executionStatus: 'completed',
+    }] as unknown as Parameters<typeof getCertificateDraftWarnings>[0]['surveyLines']
+
+    const okCurrent = getCertificateDraftWarnings({
+      line: { ...baseLine, certCode: 'LL', actionCode: 'I', surveyAuditId: null },
+      surveyLines: stagedCompleted,
+      shipSurveyAudits: [llAudit],
+      referenceDate: '2026-12-27',
+    })
+    assert.ok(!okCurrent.some((w) => w.code === 'linked_survey_not_completed'))
+  })
+
+  it('allows follow-up job I/RI cert with no staged survey when prior job completed it, and blocks TOCA with no prior completion', () => {
+    const llCatalog = [{ id: 10, code: 'LL-R', certificate_type_code: 'LL' }] as unknown as SurveyAuditCatalogRow[]
+    const neverCompleted = {
+      id: 'sa-ll-new',
+      certificate_type_code: 'LL',
+      completed_for_cycle: false,
+      last_completed_job_id: null,
+      obligation_kind: 'renewal',
+    } as unknown as ShipSurveyAuditRow
+    const completedInPrevJob = {
+      ...neverCompleted,
+      last_completed_job_id: 'job-prev-1',
+    } as unknown as ShipSurveyAuditRow
+
+    const blockedToca = getCertificateDraftWarnings({
+      line: { ...baseLine, certCode: 'LL', actionCode: 'I', surveyAuditId: null },
+      surveyLines: [],
+      shipSurveyAudits: [neverCompleted],
+      surveyCatalog: llCatalog,
+      referenceDate: '2026-12-27',
+    })
+    assert.ok(blockedToca.some((w) => w.code === 'linked_survey_not_completed'))
+
+    const okFollowUp = getCertificateDraftWarnings({
+      line: { ...baseLine, certCode: 'LL', actionCode: 'RI', surveyAuditId: null },
+      surveyLines: [],
+      shipSurveyAudits: [completedInPrevJob],
+      surveyCatalog: llCatalog,
+      referenceDate: '2026-12-27',
+    })
+    assert.ok(!okFollowUp.some((w) => w.code === 'linked_survey_not_completed'))
+  })
 })

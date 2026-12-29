@@ -136,10 +136,11 @@ export function getCertificateDraftWarnings(params: {
   line: JobReportContent['certificateLines'][number]
   surveyLines: JobReportContent['surveyLines']
   shipSurveyAudits: ShipSurveyAuditRow[]
+  surveyCatalog?: SurveyAuditCatalogRow[]
   jobCompletedDate?: string | null
   referenceDate?: string | null
 }): CertificateDraftWarning[] {
-  let { line, surveyLines, shipSurveyAudits, jobCompletedDate } = params
+  let { line, surveyLines, shipSurveyAudits, surveyCatalog = [], jobCompletedDate } = params
   if (line.lineStatus && line.lineStatus !== 'active') return []
 
   let warnings: CertificateDraftWarning[] = []
@@ -148,21 +149,61 @@ export function getCertificateDraftWarnings(params: {
   let completedDate = jobCompletedDate?.slice(0, 10) ?? null
   let anchor = issueDate ?? completedDate ?? today
 
-  let linkedSa = line.surveyAuditId
-    ? shipSurveyAudits.find((a) => a.id === line.surveyAuditId)
-    : undefined
+  let saById = new Map(shipSurveyAudits.map((a) => [a.id, a]))
+  let catById = new Map(surveyCatalog.map((c) => [c.id, c]))
+  let linkedSa = line.surveyAuditId ? saById.get(line.surveyAuditId) : undefined
 
-  // (a) Only for issue/reissue actions (I/RI) with a linked survey.
-  if ((line.actionCode === 'I' || line.actionCode === 'RI') && line.surveyAuditId) {
-    let stagedCompleted = surveyLines.some(
-      (sl) => sl.surveyAuditId === line.surveyAuditId && sl.executionStatus === 'completed',
-    )
-    let alreadyCompleted = linkedSa?.completed_for_cycle === true
-    if (!stagedCompleted && !alreadyCompleted) {
-      warnings.push({
-        code: 'linked_survey_not_completed',
-        message: 'Linked survey must be completed before onboard approval / issuing.',
-      })
+  let certCodeForSurveyLine = (sl: JobReportContent['surveyLines'][number]): string | null => {
+    let sa = sl.surveyAuditId ? saById.get(sl.surveyAuditId) : undefined
+    let catId = sl.surveyCatalogId ?? sa?.survey_catalog_id ?? null
+    let cat = catId != null ? catById.get(catId) : undefined
+    return sa?.certificate_type_code ?? cat?.certificate_type_code ?? null
+  }
+  let certCodeForAudit = (sa: ShipSurveyAuditRow): string | null => {
+    let cat = sa.survey_catalog_id != null ? catById.get(sa.survey_catalog_id) : undefined
+    return sa.certificate_type_code ?? cat?.certificate_type_code ?? null
+  }
+  let isPriorCompleted = (sa: ShipSurveyAuditRow | undefined): boolean =>
+    Boolean(sa && (sa.last_completed_job_id || sa.completed_for_cycle === true))
+
+  // (a) Only for issue/reissue actions (I/RI):
+  //   1. If a matching survey is staged in this job, it must be completed in this job.
+  //   2. Otherwise, if this cert_code has a survey requirement, require a matching ship survey completed in a prior job.
+  if (line.actionCode === 'I' || line.actionCode === 'RI') {
+    if (line.surveyAuditId) {
+      let stagedForLinked = surveyLines.filter((sl) => sl.surveyAuditId === line.surveyAuditId)
+      if (stagedForLinked.length > 0) {
+        if (!stagedForLinked.some((sl) => sl.executionStatus === 'completed')) {
+          warnings.push({
+            code: 'linked_survey_not_completed',
+            message: 'Linked survey must be completed before onboard approval / issuing.',
+          })
+        }
+      } else if (!isPriorCompleted(linkedSa)) {
+        warnings.push({
+          code: 'linked_survey_not_completed',
+          message: 'Linked survey must be completed before onboard approval / issuing.',
+        })
+      }
+    } else {
+      let matchingStaged = surveyLines.filter((sl) => certCodeForSurveyLine(sl) === line.certCode)
+      if (matchingStaged.length > 0) {
+        if (!matchingStaged.some((sl) => sl.executionStatus === 'completed')) {
+          warnings.push({
+            code: 'linked_survey_not_completed',
+            message: `Related ${line.certCode} survey in this job must be completed before onboard approval / issuing.`,
+          })
+        }
+      } else {
+        let matchingAudits = shipSurveyAudits.filter((sa) => certCodeForAudit(sa) === line.certCode)
+        let hasCatalogRequirement = surveyCatalog.some((c) => c.certificate_type_code === line.certCode)
+        if ((hasCatalogRequirement || matchingAudits.length > 0) && !matchingAudits.some(isPriorCompleted)) {
+          warnings.push({
+            code: 'linked_survey_not_completed',
+            message: `A related ${line.certCode} survey must be completed before onboard approval / issuing.`,
+          })
+        }
+      }
     }
   }
 

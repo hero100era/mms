@@ -35,5 +35,6 @@
   "20261226T110748Z_admission-ls-due-date-overdue-cocs": "e0ee9a98968e7fb72656a50ac229eba1cb3c1b5b2500fa5397c5ba06548b4b58",
   "20261227T034559Z_two-stage-checklist-workflow": "c997c82b08dbfff8f3a3816879c5d3b44c0c37e5524d55195bb979cfc6d6a9d6",
   "20261227T100913Z_certificate-issuance-validation": "34d6abd350962bb74c51f9ff5f3de7168a63181f356d6997e6ce29de1ece251e",
-  "20261227T114450Z_cert-line-document-outcome-code": "fb12faf79ff039e6f6a31f5723ad87110e9b850393afbdd16a1479a6bf29b6fd"
+  "20261227T114450Z_cert-line-document-outcome-code": "fb12faf79ff039e6f6a31f5723ad87110e9b850393afbdd16a1479a6bf29b6fd",
+  "20261227T141235Z_certificate-survey-completion-gate": "e92eb52c9ac6a45407d7c6600e1e8a64e2b3e5c382751e49465682139e0e580d"
 }

@@ -1180,24 +1180,97 @@ begin
     select * into v_ref_cert from fleet.certificate where id = v_cl.ref_certificate_id;
   end if;
 
-  -- (a) Only when issuing/reissuing a certificate, the linked survey must be completed (staged or already completed).
-  if v_cl.action_code in ('I', 'RI') and v_cl.survey_audit_id is not null then
-    if not (
-      coalesce(v_sa.completed_for_cycle, false) is true
-      or exists (
+  -- (a) Only when issuing/reissuing a certificate (I/RI), verify the related survey is completed:
+  --   1. If a matching survey is staged in the current job (explicit survey_audit_id or matching cert_code),
+  --      it MUST be staged as execution_status = 'completed' in the current job (prior cycle state never overrides).
+  --   2. If no matching survey is staged in the current job, require a matching ship survey_audit completed in a
+  --      prior job (last_completed_job_id is not null or completed_for_cycle is true) whenever the cert_code has a
+  --      survey requirement in the catalog or ship schedule.
+  if v_cl.action_code in ('I', 'RI') then
+    if v_cl.survey_audit_id is not null then
+      if exists (
         select 1
           from survey.survey_line sl
          where sl.job_id = v_cl.job_id
            and sl.survey_audit_id = v_cl.survey_audit_id
-           and sl.execution_status = 'completed'
-      )
-    ) then
-      v_issues := v_issues || jsonb_build_array(jsonb_build_object(
-        'code', 'linked_survey_not_completed',
-        'certificateLineId', v_cl.id,
-        'field', 'survey_audit_id',
-        'message', format('Certificate %s cannot be issued until the linked survey is completed.', v_cl.cert_code)
-      ));
+      ) then
+        if not exists (
+          select 1
+            from survey.survey_line sl
+           where sl.job_id = v_cl.job_id
+             and sl.survey_audit_id = v_cl.survey_audit_id
+             and sl.execution_status = 'completed'
+        ) then
+          v_issues := v_issues || jsonb_build_array(jsonb_build_object(
+            'code', 'linked_survey_not_completed',
+            'certificateLineId', v_cl.id,
+            'field', 'survey_audit_id',
+            'message', format('Certificate %s cannot be issued until the linked survey is completed.', v_cl.cert_code)
+          ));
+        end if;
+      elsif not (v_sa.last_completed_job_id is not null or coalesce(v_sa.completed_for_cycle, false) is true) then
+        v_issues := v_issues || jsonb_build_array(jsonb_build_object(
+          'code', 'linked_survey_not_completed',
+          'certificateLineId', v_cl.id,
+          'field', 'survey_audit_id',
+          'message', format('Certificate %s cannot be issued until the linked survey is completed.', v_cl.cert_code)
+        ));
+      end if;
+    else
+      if exists (
+        select 1
+          from survey.survey_line sl
+          left join fleet.survey_audit sa_m on sa_m.id = sl.survey_audit_id
+          left join core.survey_audit_catalog cat_m on cat_m.id = coalesce(sl.survey_catalog_id, sa_m.survey_catalog_id)
+         where sl.job_id = v_cl.job_id
+           and coalesce(sa_m.certificate_type_code, cat_m.certificate_type_code) = v_cl.cert_code
+      ) then
+        if not exists (
+          select 1
+            from survey.survey_line sl
+            left join fleet.survey_audit sa_m on sa_m.id = sl.survey_audit_id
+            left join core.survey_audit_catalog cat_m on cat_m.id = coalesce(sl.survey_catalog_id, sa_m.survey_catalog_id)
+           where sl.job_id = v_cl.job_id
+             and coalesce(sa_m.certificate_type_code, cat_m.certificate_type_code) = v_cl.cert_code
+             and sl.execution_status = 'completed'
+        ) then
+          v_issues := v_issues || jsonb_build_array(jsonb_build_object(
+            'code', 'linked_survey_not_completed',
+            'certificateLineId', v_cl.id,
+            'field', 'survey_audit_id',
+            'message', format('Certificate %s cannot be issued until the related %s survey in this job is completed.', v_cl.cert_code, v_cl.cert_code)
+          ));
+        end if;
+      elsif v_job.ship_id is not null and (
+        exists (
+          select 1
+            from core.survey_audit_catalog cat_req
+           where cat_req.certificate_type_code = v_cl.cert_code
+        )
+        or exists (
+          select 1
+            from fleet.survey_audit sa_req
+            left join core.survey_audit_catalog cat_req on cat_req.id = sa_req.survey_catalog_id
+           where sa_req.ship_id = v_job.ship_id
+             and coalesce(sa_req.certificate_type_code, cat_req.certificate_type_code) = v_cl.cert_code
+        )
+      ) then
+        if not exists (
+          select 1
+            from fleet.survey_audit sa_done
+            left join core.survey_audit_catalog cat_done on cat_done.id = sa_done.survey_catalog_id
+           where sa_done.ship_id = v_job.ship_id
+             and coalesce(sa_done.certificate_type_code, cat_done.certificate_type_code) = v_cl.cert_code
+             and (sa_done.last_completed_job_id is not null or coalesce(sa_done.completed_for_cycle, false) is true)
+        ) then
+          v_issues := v_issues || jsonb_build_array(jsonb_build_object(
+            'code', 'linked_survey_not_completed',
+            'certificateLineId', v_cl.id,
+            'field', 'survey_audit_id',
+            'message', format('Certificate %s cannot be issued until a related %s survey has been completed.', v_cl.cert_code, v_cl.cert_code)
+          ));
+        end if;
+      end if;
     end if;
   end if;
 

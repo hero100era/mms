@@ -219,6 +219,7 @@ export function CertificatesPanel(handle: Handle<CertificatesPanelProps>) {
                           line: cl,
                           surveyLines: content.surveyLines,
                           shipSurveyAudits,
+                          surveyCatalog,
                         })
 
                     return (
