@@ -53,6 +53,80 @@ const metaRowStyle = css({
   fontSize: '12px',
 })
 
+const inputsCardStyle = css({
+  marginBottom: '14px',
+  padding: '0.85rem 1rem',
+  borderRadius: '8px',
+  border: '1px solid var(--line)',
+  backgroundColor: 'var(--panel-subtle)',
+})
+
+const inputsHeaderStyle = css({
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'space-between',
+  flexWrap: 'wrap',
+  gap: '0.5rem',
+  marginBottom: '0.65rem',
+})
+
+const inputsHeadingStyle = css({
+  margin: 0,
+  fontSize: '0.8rem',
+  fontWeight: 700,
+  textTransform: 'uppercase',
+  letterSpacing: '0.04em',
+  color: 'var(--muted)',
+})
+
+const inputsGridStyle = css({
+  margin: 0,
+  display: 'grid',
+  gridTemplateColumns: 'repeat(auto-fit, minmax(11rem, 1fr))',
+  gap: '0.65rem 1rem',
+})
+
+const inputItemStyle = css({
+  display: 'flex',
+  flexDirection: 'column',
+  gap: '0.15rem',
+  minWidth: 0,
+})
+
+const inputTermStyle = css({
+  margin: 0,
+  fontSize: '0.75rem',
+  fontWeight: 600,
+  color: 'var(--muted)',
+})
+
+const inputValStyle = css({
+  margin: 0,
+  fontSize: '0.86rem',
+  fontWeight: 600,
+  color: 'var(--ink)',
+  wordBreak: 'break-word',
+})
+
+function formatSnapshotValue(val: unknown): string | null {
+  if (val === null || val === undefined || val === '') return null
+  if (typeof val === 'boolean') return val ? 'Yes' : 'No'
+  return String(val)
+}
+
+function formatStatusSourceLabel(source: string | null | undefined): string {
+  if (source === 'losing_society') return 'Losing Society (Form L)'
+  if (source === 'owner') return 'Owner Only'
+  return source ?? '—'
+}
+
+function formatClassStatusLabel(status: string | null | undefined): string {
+  if (status === 'active') return 'Active'
+  if (status === 'suspended') return 'Suspended'
+  if (status === 'withdrawn') return 'Withdrawn'
+  return status ?? '—'
+}
+
 export interface TocaProgressStripProps {
   shipId: string
   latestApp: ShipApplicabilityAssessmentRow | null
@@ -220,6 +294,89 @@ export function TocaProgressStrip(handle: Handle<TocaProgressStripProps>) {
             </span>
           ) : null}
         </div>
+
+        {(() => {
+          let snap = latestAdm.input_snapshot ?? {}
+          let lsDueDate = formatSnapshotValue(snap.ls_due_date)
+          let overdueCocs = formatSnapshotValue(snap.has_overdue_cocs ?? snap.has_overdue_surveys_or_cocs)
+          let withdrawnDate = formatSnapshotValue(snap.previous_class_withdrawn_date)
+          let altered = formatSnapshotValue(snap.altered_since_withdrawal)
+          let procedures = (latestAdm.procedure_manifest ?? [])
+            .map((p) => `${p.procedure} ${p.revision}`)
+            .join(' · ')
+
+          return (
+            <div mix={inputsCardStyle} aria-label="Assessment Inputs">
+              <div mix={inputsHeaderStyle}>
+                <h3 mix={inputsHeadingStyle}>Assessment Inputs (Rev {latestAdm.assessment_revision})</h3>
+                {procedures ? <span mix={monoTextStyle}>{procedures}</span> : null}
+              </div>
+              <dl mix={inputsGridStyle}>
+                <div mix={inputItemStyle}>
+                  <dt mix={inputTermStyle}>Losing Society</dt>
+                  <dd mix={inputValStyle}>
+                    {latestAdm.previous_society ?? 'None / Unclassed'}
+                    {latestAdm.previous_society_qscs === true ? ' (QSCS)' : latestAdm.previous_society_qscs === false ? ' (Non-QSCS)' : ''}
+                  </dd>
+                </div>
+                <div mix={inputItemStyle}>
+                  <dt mix={inputTermStyle}>Status Source</dt>
+                  <dd mix={inputValStyle}>{formatStatusSourceLabel(latestAdm.status_source)}</dd>
+                </div>
+                <div mix={inputItemStyle}>
+                  <dt mix={inputTermStyle}>Previous Class Status</dt>
+                  <dd mix={inputValStyle}>{formatClassStatusLabel(latestAdm.previous_class_status)}</dd>
+                </div>
+                <div mix={inputItemStyle}>
+                  <dt mix={inputTermStyle}>Flag (Previous → Proposed)</dt>
+                  <dd mix={inputValStyle}>
+                    {latestAdm.previous_flag_code ?? '—'} → {latestAdm.proposed_flag_code ?? '—'}
+                  </dd>
+                </div>
+                <div mix={inputItemStyle}>
+                  <dt mix={inputTermStyle}>Request Received</dt>
+                  <dd mix={inputValStyle}>{latestAdm.request_received_date || '—'}</dd>
+                </div>
+                {latestAdm.delivery_date ? (
+                  <div mix={inputItemStyle}>
+                    <dt mix={inputTermStyle}>Delivery Date</dt>
+                    <dd mix={inputValStyle}>{latestAdm.delivery_date}</dd>
+                  </div>
+                ) : null}
+                {latestAdm.vessel_age_years !== null ? (
+                  <div mix={inputItemStyle}>
+                    <dt mix={inputTermStyle}>Vessel Age</dt>
+                    <dd mix={inputValStyle}>{latestAdm.vessel_age_years} years</dd>
+                  </div>
+                ) : null}
+                {lsDueDate ? (
+                  <div mix={inputItemStyle}>
+                    <dt mix={inputTermStyle}>LS Due Date (PR1A)</dt>
+                    <dd mix={inputValStyle}>{lsDueDate}</dd>
+                  </div>
+                ) : null}
+                {overdueCocs ? (
+                  <div mix={inputItemStyle}>
+                    <dt mix={inputTermStyle}>Overdue CoC(s)</dt>
+                    <dd mix={inputValStyle}>{overdueCocs}</dd>
+                  </div>
+                ) : null}
+                {withdrawnDate ? (
+                  <div mix={inputItemStyle}>
+                    <dt mix={inputTermStyle}>Class Withdrawn Date</dt>
+                    <dd mix={inputValStyle}>{withdrawnDate}</dd>
+                  </div>
+                ) : null}
+                {altered ? (
+                  <div mix={inputItemStyle}>
+                    <dt mix={inputTermStyle}>Altered Since Withdrawal</dt>
+                    <dd mix={inputValStyle}>{altered}</dd>
+                  </div>
+                ) : null}
+              </dl>
+            </div>
+          )
+        })()}
       </div>
     )
   }
