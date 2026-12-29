@@ -2,6 +2,7 @@ import { formatDate as formatDateShort } from '../../../lib/format/date.ts'
 import type { Handle } from 'remix/component'
 import { css } from 'remix/component'
 import type {
+  QualCourseEnrollmentRow,
   QualRemedialCaseRow,
   StaffQualificationRow,
   TrainingCourseRow,
@@ -24,6 +25,7 @@ import {
   pageShellStyle,
   panelCardStyle,
   primaryLinkButtonStyle,
+  secondaryLinkButtonStyle,
   sectionHeaderRowStyle,
   sectionTitleStyle,
   successBannerStyle,
@@ -113,6 +115,7 @@ export interface ComplianceWorkflowPageProps {
   staffQualifications: StaffQualificationRow[]
   staffDirectory: UserDirectoryRow[]
   courses: TrainingCourseRow[]
+  courseEnrollments?: QualCourseEnrollmentRow[]
   message?: string
   error?: string
 }
@@ -134,7 +137,7 @@ function qualStatusBadge(status: string) {
 
 export function ComplianceWorkflowPage(handle: Handle<ComplianceWorkflowPageProps>) {
   return () => {
-    let { csrf, role, userId, remedialCases, staffQualifications, staffDirectory, courses, message, error } =
+    let { csrf, role, userId, remedialCases, staffQualifications, staffDirectory, courses, courseEnrollments = [], message, error } =
       handle.props
     let canManageRemedial = ['int_training', 'int_compliance', 'int_manager', 'int_hr'].includes(role)
     let canDirectSuspend = role === 'int_hr' || role === 'int_compliance'
@@ -394,6 +397,70 @@ export function ComplianceWorkflowPage(handle: Handle<ComplianceWorkflowPageProp
               </div>
             )}
           </section>
+
+          {(['int_hr', 'int_training', 'int_compliance'].includes(role)) ? (
+            <section mix={panelCardStyle}>
+              <div mix={sectionHeaderRowStyle}>
+                <h2 mix={sectionTitleStyle}>Mandatory Refresher Enrollment &amp; Compliance Sweep</h2>
+                <span mix={countPillStyle}>{courseEnrollments.length} enrollments</span>
+              </div>
+              <p mix={mutedNoteStyle}>
+                Assign mandatory refresher or regulatory update courses (with 3-month grace period), or run the automated compliance sweep to suspend overdue qualifications.
+              </p>
+              {(role === 'int_training' || role === 'int_compliance') ? (
+                <div style="margin-bottom: 1rem;">
+                  <form method="post" action={routes.admin.qualifications.complianceSweep.href()}>
+                    <input type="hidden" name="_csrf" value={csrf} />
+                    <input type="hidden" name="return_to" value="compliance" />
+                    <button type="submit" mix={primaryLinkButtonStyle}>
+                      Run Automated Compliance Sweep (2-Yr Monitoring / 3-Mo Grace)
+                    </button>
+                  </form>
+                </div>
+              ) : null}
+              <form method="post" action={routes.admin.qualifications.batchEnroll.href()}>
+                <input type="hidden" name="_csrf" value={csrf} />
+                <input type="hidden" name="return_to" value="compliance" />
+                <div mix={formGridStyle}>
+                  <div>
+                    <label for="be-course" mix={labelStyle}>Mandatory Course *</label>
+                    <select id="be-course" name="course_code" required mix={inputStyle}>
+                      <option value="">Select course…</option>
+                      {courses.map((c) => (
+                        <option key={c.code} value={c.code}>{c.code} — {c.title}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label for="be-reason" mix={labelStyle}>Enrollment Reason *</label>
+                    <select id="be-reason" name="enrollment_reason" mix={inputStyle}>
+                      <option value="refresher">Mandatory Refresher</option>
+                      <option value="regulatory_update">Regulatory Update (IMO/IACS)</option>
+                      <option value="remedial">Remedial Requirement</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label for="be-rows" mix={labelStyle}>Affected Matrix Row Codes (comma-separated)</label>
+                    <input id="be-rows" name="affected_row_codes" type="text" placeholder="e.g. IOPP, SC, SE" mix={inputStyle} />
+                  </div>
+                  <div>
+                    <label for="be-due" mix={labelStyle}>Due Date *</label>
+                    <input id="be-due" name="due_date" type="date" required mix={inputStyle} />
+                  </div>
+                  <div>
+                    <label for="be-user" mix={labelStyle}>Specific Surveyor (blank = all active holders)</label>
+                    <select id="be-user" name="user_id" mix={inputStyle}>
+                      <option value="">All active holders of affected rows</option>
+                      {staffDirectory.map((u) => (
+                        <option key={u.id} value={u.id}>{u.display_name}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                <button type="submit" mix={secondaryLinkButtonStyle}>Assign Mandatory Course Enrollment</button>
+              </form>
+            </section>
+          ) : null}
         </div>
       </Document>
     )

@@ -192,7 +192,16 @@ describe('RO Code Qualifications Administration (/admin/qualifications) & Theore
     assert.equal(indexRes.status, 200)
     let html = await indexRes.text()
     assert.ok(html.includes('Staff Qualifications &amp; Authorizations'))
-    assert.ok(html.includes('scope.solas_statutory'))
+    assert.ok(html.includes('Qualification Matrix'))
+
+    let authTabRes = await router.fetch(
+      new Request(`http://localhost:3000${routes.admin.qualifications.index.href()}?tab=authorizations`, {
+        headers: { Cookie: hrSession.cookie },
+      }),
+    )
+    assert.equal(authTabRes.status, 200)
+    let authTabHtml = await authTabRes.text()
+    assert.ok(authTabHtml.includes('survey.report.release'))
 
     // Grant qualification with vessel & flag scope
     let grantRes = await router.fetch(
@@ -460,17 +469,6 @@ describe('RO Code Qualifications Administration (/admin/qualifications) & Theore
     )
     assert.equal(monRes.status, 302)
 
-    // Phase 4: Prerequisite readiness check on /admin/qualifications
-    let readyRes = await router.fetch(
-      new Request(
-        `http://localhost:3000${routes.admin.qualifications.index.href()}?check_user_id=${survId}&check_qual=scope.solas_statutory`,
-        { headers: { Cookie: hrSession.cookie } },
-      ),
-    )
-    assert.equal(readyRes.status, 200)
-    let readyHtml = await readyRes.text()
-    assert.ok(readyHtml.includes('PREREQUISITES INCOMPLETE') || readyHtml.includes('READY FOR AUTHORIZATION'))
-
     // Phase 4: Flag administration authorization grant -> revoke
     let flagValidUntil = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10)
     let flagGrantRes = await router.fetch(
@@ -608,16 +606,16 @@ describe('RO Code Qualifications Administration (/admin/qualifications) & Theore
     let approverSession = await createSession(approverId, 'internal', 'int_compliance')
 
     try {
-      // 1. int_training accesses /admin/qualifications & saves RO Code surveyor profile (24m monitoring / 3m grace)
+      // 1. int_training accesses /admin/qualifications?tab=profiles & saves RO Code surveyor profile (24m monitoring / 3m grace)
       let adminRes = await router.fetch(
-        new Request(`http://localhost:3000${routes.admin.qualifications.index.href()}`, {
+        new Request(`http://localhost:3000${routes.admin.qualifications.index.href()}?tab=profiles&profile_user_id=${encodeURIComponent(survId)}`, {
           headers: { Cookie: trnSession.cookie },
         }),
       )
       assert.equal(adminRes.status, 200)
       let adminHtml = await adminRes.text()
       assert.ok(adminHtml.includes('Surveyor RO Code Profile'))
-      assert.ok(adminHtml.includes('Operational Suspensions, Remedial Cases'))
+      assert.ok(adminHtml.includes('Suspensions &amp; Reinstatement'))
       assert.ok(!adminHtml.includes('Training Operations Workflows'))
 
       let profRes = await router.fetch(

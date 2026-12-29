@@ -402,6 +402,7 @@ export default createController(routes.training, {
           staffQualifications={data.staffQualifications}
           staffDirectory={data.staffDirectory}
           courses={data.courses}
+          courseEnrollments={data.courseEnrollments}
           message={message}
         />,
       )

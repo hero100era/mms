@@ -10,10 +10,15 @@ import { forbiddenResponse, getPgrst, render, requireRole } from '../../context.
 import { actionStatusFor, mutationProtocolResponse, safeActionError } from '../../errors.ts'
 import { parseUuidOrNull } from '../../utils.ts'
 import { ensureText, optionalText, validateReason, validateUuid, ValidationError } from '../../validation.ts'
-import { AdminQualificationsPage } from './pages/index.tsx'
+import { AdminQualificationsPage, type QualificationsAdminTab } from './pages/index.tsx'
 
 const QUAL_ADMIN_ROLES = ['int_hr', 'int_training', 'int_compliance'] as const
 const REMEDIAL_ROLES = ['int_training', 'int_compliance'] as const
+
+function parseQualificationsTab(raw: string | null): QualificationsAdminTab {
+  if (raw === 'authorizations' || raw === 'profiles') return raw
+  return 'matrix'
+}
 
 function parseOptionalIsoDate(raw: string | null, field: string): string | null {
   if (!raw) return null
@@ -31,26 +36,17 @@ async function loadQualificationsData(context: Parameters<typeof getPgrst>[0], d
     flagAuthorizations,
     catalog,
     staffDirectory,
-    remedialCases,
-    courseEnrollments,
-    trainingCourses,
   ] = await Promise.all([
     client.select('staff_qualifications', { order: 'created_at.desc', limit: '200' }),
     softLoadValue(context, 'flag_authorizations', () => client.select('flag_authorizations', { order: 'flag_code.asc,created_at.desc', limit: '200' }), [], degradedLabels),
     client.select('qualifications', { active: 'eq.true', order: 'category.asc,code.asc' }),
     client.select('user_directory', { order: 'display_name.asc' }),
-    softLoadValue(context, 'qual_remedial_cases', () => client.select('qual_remedial_cases', { order: 'created_at.desc', limit: '100' }), [], degradedLabels),
-    softLoadValue(context, 'qual_course_enrollments', () => client.select('qual_course_enrollments', { order: 'created_at.desc', limit: '100' }), [], degradedLabels),
-    softLoadValue(context, 'training_courses', () => client.select('training_courses', { active: 'eq.true', order: 'training_kind.asc,code.asc' }), [], degradedLabels),
   ])
   return {
     staffQualifications: staffQualifications || [],
     flagAuthorizations: flagAuthorizations || [],
     catalog: catalog || [],
     staffDirectory: staffDirectory || [],
-    remedialCases: remedialCases || [],
-    courseEnrollments: courseEnrollments || [],
-    trainingCourses: trainingCourses || [],
   }
 }
 
@@ -59,30 +55,39 @@ export default createController(routes.admin.qualifications, {
     async index(context) {
       let auth = requireRole(context, QUAL_ADMIN_ROLES)
       let url = context.url ?? new URL(context.request.url)
+      let activeTab = parseQualificationsTab(url.searchParams.get('tab'))
       let message = url.searchParams.get('message') ?? undefined
-      let checkUserId = parseUuidOrNull(url.searchParams.get('check_user_id'))
-      let checkQual = url.searchParams.get('check_qual')?.trim() || null
       let requestedMatrixUserId = parseUuidOrNull(url.searchParams.get('matrix_user_id'))
+      let requestedProfileUserId = parseUuidOrNull(url.searchParams.get('profile_user_id'))
       let client = getPgrst(context)
       let degradedLabels: string[] = []
-      let [data, readiness] = await Promise.all([
-        loadQualificationsData(context, degradedLabels),
-        checkUserId && checkQual
-          ? softLoadValue(context, 'staff_qualification_readiness', () => client.rpc('staff_qualification_readiness', {
-              p_user_id: checkUserId,
-              p_qualification_code: checkQual,
-            }), null, degradedLabels)
-          : Promise.resolve(null),
-      ])
+      let data = await loadQualificationsData(context, degradedLabels)
 
       let defaultMatrixUser =
         data.staffDirectory.find((u) => u.id === requestedMatrixUserId) ??
         data.staffDirectory.find((u) => u.id !== auth.userId) ??
         data.staffDirectory[0] ??
         null
-      let staffMatrix = defaultMatrixUser
-        ? await client.rpc('staff_matrix_get', { p_user_id: defaultMatrixUser.id })
-        : null
+      let staffMatrix =
+        activeTab === 'matrix' && defaultMatrixUser
+          ? await client.rpc('staff_matrix_get', { p_user_id: defaultMatrixUser.id })
+          : null
+
+      let selectedProfileUser =
+        data.staffDirectory.find((u) => u.id === requestedProfileUserId) ??
+        data.staffDirectory.find((u) => u.id !== auth.userId) ??
+        data.staffDirectory[0] ??
+        undefined
+      let selectedProfileDossier =
+        activeTab === 'profiles' && selectedProfileUser
+          ? await softLoadValue(
+              context,
+              'staff_competency_dossier',
+              () => client.rpc('staff_competency_dossier', { p_user_id: selectedProfileUser!.id }),
+              null,
+              degradedLabels,
+            )
+          : null
 
       return render(
         context,
@@ -90,15 +95,14 @@ export default createController(routes.admin.qualifications, {
           csrf={getCsrfToken(context)}
           role={auth.activeRole}
           userId={auth.userId}
+          activeTab={activeTab}
           staffQualifications={data.staffQualifications}
           flagAuthorizations={data.flagAuthorizations}
           catalog={data.catalog}
           staffDirectory={data.staffDirectory}
-          readiness={readiness ?? undefined}
           staffMatrix={staffMatrix ?? undefined}
-          remedialCases={data.remedialCases}
-          courseEnrollments={data.courseEnrollments}
-          trainingCourses={data.trainingCourses}
+          selectedProfileUser={selectedProfileUser}
+          selectedProfile={selectedProfileDossier?.profile ?? null}
           message={message}
         />,
       )
@@ -132,7 +136,7 @@ export default createController(routes.admin.qualifications, {
           p_override_reason: overrideReason,
         })
 
-        return redirect(`${routes.admin.qualifications.index.href()}?message=${encodeURIComponent('Qualification granted.')}`)
+        return redirect(`${routes.admin.qualifications.index.href()}?tab=authorizations&message=${encodeURIComponent('Qualification granted.')}`)
       } catch (error: unknown) {
         let protocolResponse = mutationProtocolResponse(context, error, {
           privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
@@ -145,6 +149,7 @@ export default createController(routes.admin.qualifications, {
             csrf={getCsrfToken(context)}
             role={auth.activeRole}
             userId={auth.userId}
+            activeTab="authorizations"
             staffQualifications={data.staffQualifications}
             flagAuthorizations={data.flagAuthorizations}
             catalog={data.catalog}
@@ -165,7 +170,7 @@ export default createController(routes.admin.qualifications, {
         let id = validateUuid(optionalText(form, 'id') ?? '', 'id')
         let reason = validateReason(optionalText(form, 'reason') ?? '')
         await client.rpc('staff_qualification_suspend', { p_id: id, p_reason: reason })
-        return redirect(`${routes.admin.qualifications.index.href()}?message=${encodeURIComponent('Qualification suspended.')}`)
+        return redirect(`${routes.admin.qualifications.index.href()}?tab=authorizations&message=${encodeURIComponent('Qualification suspended.')}`)
       } catch (error: unknown) {
         let protocolResponse = mutationProtocolResponse(context, error, {
           privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
@@ -178,6 +183,7 @@ export default createController(routes.admin.qualifications, {
             csrf={getCsrfToken(context)}
             role={auth.activeRole}
             userId={auth.userId}
+            activeTab="authorizations"
             staffQualifications={data.staffQualifications}
             flagAuthorizations={data.flagAuthorizations}
             catalog={data.catalog}
@@ -198,7 +204,7 @@ export default createController(routes.admin.qualifications, {
         let id = validateUuid(optionalText(form, 'id') ?? '', 'id')
         let reason = validateReason(optionalText(form, 'reason') ?? '')
         await client.rpc('staff_qualification_reinstate', { p_id: id, p_reason: reason })
-        return redirect(`${routes.admin.qualifications.index.href()}?message=${encodeURIComponent('Qualification reinstated.')}`)
+        return redirect(`${routes.admin.qualifications.index.href()}?tab=authorizations&message=${encodeURIComponent('Qualification reinstated.')}`)
       } catch (error: unknown) {
         let protocolResponse = mutationProtocolResponse(context, error, {
           privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
@@ -211,6 +217,7 @@ export default createController(routes.admin.qualifications, {
             csrf={getCsrfToken(context)}
             role={auth.activeRole}
             userId={auth.userId}
+            activeTab="authorizations"
             staffQualifications={data.staffQualifications}
             flagAuthorizations={data.flagAuthorizations}
             catalog={data.catalog}
@@ -231,7 +238,7 @@ export default createController(routes.admin.qualifications, {
         let id = validateUuid(optionalText(form, 'id') ?? '', 'id')
         let reason = validateReason(optionalText(form, 'reason') ?? '')
         await client.rpc('staff_qualification_revoke', { p_id: id, p_reason: reason })
-        return redirect(`${routes.admin.qualifications.index.href()}?message=${encodeURIComponent('Qualification revoked.')}`)
+        return redirect(`${routes.admin.qualifications.index.href()}?tab=authorizations&message=${encodeURIComponent('Qualification revoked.')}`)
       } catch (error: unknown) {
         let protocolResponse = mutationProtocolResponse(context, error, {
           privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
@@ -244,6 +251,7 @@ export default createController(routes.admin.qualifications, {
             csrf={getCsrfToken(context)}
             role={auth.activeRole}
             userId={auth.userId}
+            activeTab="authorizations"
             staffQualifications={data.staffQualifications}
             flagAuthorizations={data.flagAuthorizations}
             catalog={data.catalog}
@@ -275,7 +283,7 @@ export default createController(routes.admin.qualifications, {
           p_valid_until: validUntil,
           p_reason: reason,
         })
-        return redirect(`${routes.admin.qualifications.index.href()}?message=${encodeURIComponent(`Flag authorization ${flagCode} granted.`)}`)
+        return redirect(`${routes.admin.qualifications.index.href()}?tab=authorizations&message=${encodeURIComponent(`Flag authorization ${flagCode} granted.`)}`)
       } catch (error: unknown) {
         let protocolResponse = mutationProtocolResponse(context, error, {
           privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
@@ -288,6 +296,7 @@ export default createController(routes.admin.qualifications, {
             csrf={getCsrfToken(context)}
             role={auth.activeRole}
             userId={auth.userId}
+            activeTab="authorizations"
             staffQualifications={data.staffQualifications}
             flagAuthorizations={data.flagAuthorizations}
             catalog={data.catalog}
@@ -308,7 +317,7 @@ export default createController(routes.admin.qualifications, {
         let id = validateUuid(optionalText(form, 'id') ?? '', 'id')
         let reason = validateReason(optionalText(form, 'reason') ?? '')
         await client.rpc('flag_authorization_revoke', { p_id: id, p_reason: reason })
-        return redirect(`${routes.admin.qualifications.index.href()}?message=${encodeURIComponent('Flag authorization revoked.')}`)
+        return redirect(`${routes.admin.qualifications.index.href()}?tab=authorizations&message=${encodeURIComponent('Flag authorization revoked.')}`)
       } catch (error: unknown) {
         let protocolResponse = mutationProtocolResponse(context, error, {
           privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
@@ -321,6 +330,7 @@ export default createController(routes.admin.qualifications, {
             csrf={getCsrfToken(context)}
             role={auth.activeRole}
             userId={auth.userId}
+            activeTab="authorizations"
             staffQualifications={data.staffQualifications}
             flagAuthorizations={data.flagAuthorizations}
             catalog={data.catalog}
@@ -357,6 +367,7 @@ export default createController(routes.admin.qualifications, {
             csrf={getCsrfToken(context)}
             role={auth.activeRole}
             userId={auth.userId}
+            activeTab="authorizations"
             staffQualifications={data.staffQualifications}
             flagAuthorizations={data.flagAuthorizations}
             catalog={data.catalog}
@@ -401,7 +412,7 @@ export default createController(routes.admin.qualifications, {
 
         if (changes.length === 0) {
           return redirect(
-            `${routes.admin.qualifications.index.href()}?matrix_user_id=${encodeURIComponent(targetUserId)}&message=${encodeURIComponent('No qualification matrix changes to save.')}`,
+            `${routes.admin.qualifications.index.href()}?tab=matrix&matrix_user_id=${encodeURIComponent(targetUserId)}&message=${encodeURIComponent('No qualification matrix changes to save.')}`,
           )
         }
 
@@ -415,7 +426,7 @@ export default createController(routes.admin.qualifications, {
 
         let msg = `Qualification matrix saved (${res.updated_count} updated, ${res.revoked_count} cleared).`
         return redirect(
-          `${routes.admin.qualifications.index.href()}?matrix_user_id=${encodeURIComponent(targetUserId)}&message=${encodeURIComponent(msg)}`,
+          `${routes.admin.qualifications.index.href()}?tab=matrix&matrix_user_id=${encodeURIComponent(targetUserId)}&message=${encodeURIComponent(msg)}`,
         )
       } catch (error: unknown) {
         let protocolResponse = mutationProtocolResponse(context, error, {
@@ -433,6 +444,7 @@ export default createController(routes.admin.qualifications, {
             csrf={getCsrfToken(context)}
             role={auth.activeRole}
             userId={auth.userId}
+            activeTab="matrix"
             staffQualifications={data.staffQualifications}
             flagAuthorizations={data.flagAuthorizations}
             catalog={data.catalog}
@@ -468,7 +480,7 @@ export default createController(routes.admin.qualifications, {
         })
 
         return redirect(
-          `${routes.admin.qualifications.index.href()}?message=${encodeURIComponent(`Matrix row ${code} saved.`)}`,
+          `${routes.admin.qualifications.index.href()}?tab=matrix&message=${encodeURIComponent(`Matrix row ${code} saved.`)}`,
         )
       } catch (error: unknown) {
         let protocolResponse = mutationProtocolResponse(context, error, {
@@ -482,13 +494,11 @@ export default createController(routes.admin.qualifications, {
             csrf={getCsrfToken(context)}
             role={auth.activeRole}
             userId={auth.userId}
+            activeTab="matrix"
             staffQualifications={data.staffQualifications}
             flagAuthorizations={data.flagAuthorizations}
             catalog={data.catalog}
             staffDirectory={data.staffDirectory}
-            remedialCases={data.remedialCases}
-            courseEnrollments={data.courseEnrollments}
-            trainingCourses={data.trainingCourses}
             error={safeActionError(error, 'Failed to save matrix row')}
           />,
           { status: actionStatusFor(error) },
@@ -536,7 +546,7 @@ export default createController(routes.admin.qualifications, {
         })
 
         return redirect(
-          `${routes.admin.qualifications.index.href()}?matrix_user_id=${encodeURIComponent(targetUserId)}&message=${encodeURIComponent('Surveyor RO Code competency profile saved.')}`,
+          `${routes.admin.qualifications.index.href()}?tab=profiles&profile_user_id=${encodeURIComponent(targetUserId)}&message=${encodeURIComponent('Surveyor RO Code competency profile saved.')}`,
         )
       } catch (error: unknown) {
         let protocolResponse = mutationProtocolResponse(context, error, {
@@ -550,13 +560,11 @@ export default createController(routes.admin.qualifications, {
             csrf={getCsrfToken(context)}
             role={auth.activeRole}
             userId={auth.userId}
+            activeTab="profiles"
             staffQualifications={data.staffQualifications}
             flagAuthorizations={data.flagAuthorizations}
             catalog={data.catalog}
             staffDirectory={data.staffDirectory}
-            remedialCases={data.remedialCases}
-            courseEnrollments={data.courseEnrollments}
-            trainingCourses={data.trainingCourses}
             error={safeActionError(error, 'Failed to save competency profile')}
           />,
           { status: actionStatusFor(error) },
@@ -587,8 +595,9 @@ export default createController(routes.admin.qualifications, {
           p_user_ids: userIdSingle ? [userIdSingle] : null,
         })
 
+        let dest = optionalText(form, 'return_to') === 'compliance' ? routes.training.complianceIndex.href() : routes.admin.qualifications.index.href()
         return redirect(
-          `${routes.admin.qualifications.index.href()}?message=${encodeURIComponent(`Enrolled ${count} surveyor(s) in mandatory ${courseCode} (3-month grace period applied).`)}`,
+          `${dest}?message=${encodeURIComponent(`Enrolled ${count} surveyor(s) in mandatory ${courseCode} (3-month grace period applied).`)}`,
         )
       } catch (error: unknown) {
         let protocolResponse = mutationProtocolResponse(context, error, {
@@ -602,13 +611,11 @@ export default createController(routes.admin.qualifications, {
             csrf={getCsrfToken(context)}
             role={auth.activeRole}
             userId={auth.userId}
+            activeTab="authorizations"
             staffQualifications={data.staffQualifications}
             flagAuthorizations={data.flagAuthorizations}
             catalog={data.catalog}
             staffDirectory={data.staffDirectory}
-            remedialCases={data.remedialCases}
-            courseEnrollments={data.courseEnrollments}
-            trainingCourses={data.trainingCourses}
             error={safeActionError(error, 'Failed to enroll mandatory refresher course')}
           />,
           { status: actionStatusFor(error) },
@@ -618,12 +625,14 @@ export default createController(routes.admin.qualifications, {
 
     async complianceSweep(context) {
       let auth = requireRole(context, REMEDIAL_ROLES)
+      let form = (await context.get(FormData)) as FormData
       let client = getPgrst(context)
 
       try {
         let res = await client.rpc<QualComplianceSweepResult>('qual_compliance_sweep', {})
         let msg = `Compliance sweep complete: ${res.total_suspended_cells} cell(s) suspended (${res.monitoring_suspended_cells} monitoring overdue, ${res.refresher_suspended_cells} refresher overdue; ${res.overdue_enrollments_marked} enrollment(s) marked overdue).`
-        return redirect(`${routes.admin.qualifications.index.href()}?message=${encodeURIComponent(msg)}`)
+        let dest = optionalText(form, 'return_to') === 'compliance' ? routes.training.complianceIndex.href() : routes.admin.qualifications.index.href()
+        return redirect(`${dest}?message=${encodeURIComponent(msg)}`)
       } catch (error: unknown) {
         let protocolResponse = mutationProtocolResponse(context, error, {
           privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
@@ -636,13 +645,11 @@ export default createController(routes.admin.qualifications, {
             csrf={getCsrfToken(context)}
             role={auth.activeRole}
             userId={auth.userId}
+            activeTab="authorizations"
             staffQualifications={data.staffQualifications}
             flagAuthorizations={data.flagAuthorizations}
             catalog={data.catalog}
             staffDirectory={data.staffDirectory}
-            remedialCases={data.remedialCases}
-            courseEnrollments={data.courseEnrollments}
-            trainingCourses={data.trainingCourses}
             error={safeActionError(error, 'Failed to run compliance sweep')}
           />,
           { status: actionStatusFor(error) },
@@ -699,13 +706,11 @@ export default createController(routes.admin.qualifications, {
             csrf={getCsrfToken(context)}
             role={auth.activeRole}
             userId={auth.userId}
+            activeTab="authorizations"
             staffQualifications={data.staffQualifications}
             flagAuthorizations={data.flagAuthorizations}
             catalog={data.catalog}
             staffDirectory={data.staffDirectory}
-            remedialCases={data.remedialCases}
-            courseEnrollments={data.courseEnrollments}
-            trainingCourses={data.trainingCourses}
             error={safeActionError(error, 'Failed to open remedial case')}
           />,
           { status: actionStatusFor(error) },
@@ -741,13 +746,11 @@ export default createController(routes.admin.qualifications, {
             csrf={getCsrfToken(context)}
             role={auth.activeRole}
             userId={auth.userId}
+            activeTab="authorizations"
             staffQualifications={data.staffQualifications}
             flagAuthorizations={data.flagAuthorizations}
             catalog={data.catalog}
             staffDirectory={data.staffDirectory}
-            remedialCases={data.remedialCases}
-            courseEnrollments={data.courseEnrollments}
-            trainingCourses={data.trainingCourses}
             error={safeActionError(error, 'Failed to complete remedial requirement')}
           />,
           { status: actionStatusFor(error) },
@@ -783,13 +786,11 @@ export default createController(routes.admin.qualifications, {
             csrf={getCsrfToken(context)}
             role={auth.activeRole}
             userId={auth.userId}
+            activeTab="authorizations"
             staffQualifications={data.staffQualifications}
             flagAuthorizations={data.flagAuthorizations}
             catalog={data.catalog}
             staffDirectory={data.staffDirectory}
-            remedialCases={data.remedialCases}
-            courseEnrollments={data.courseEnrollments}
-            trainingCourses={data.trainingCourses}
             error={safeActionError(error, 'Failed to reinstate remedial case')}
           />,
           { status: actionStatusFor(error) },

@@ -40,17 +40,19 @@ export function parseCodeList(raw: string | null): string[] {
 export async function loadComplianceData(context: Parameters<typeof getPgrst>[0]) {
   let client = getPgrst(context)
   let degradedLabels: string[] = []
-  let [remedialCases, staffQualifications, staffDirectory, courses] = await Promise.all([
+  let [remedialCases, staffQualifications, staffDirectory, courses, courseEnrollments] = await Promise.all([
     softLoadValue(context, 'qual_remedial_cases', () => client.select('qual_remedial_cases', { order: 'created_at.desc', limit: '100' }), [], degradedLabels),
     softLoadValue(context, 'staff_qualifications', () => client.select('staff_qualifications', { order: 'created_at.desc', limit: '200' }), [], degradedLabels),
     softLoadValue(context, 'user_directory', () => client.select('user_directory', { order: 'display_name.asc' }), [], degradedLabels),
     softLoadValue(context, 'training_courses', () => client.select('training_courses', { active: 'eq.true', order: 'code.asc' }), [], degradedLabels),
+    softLoadValue(context, 'qual_course_enrollments', () => client.select('qual_course_enrollments', { order: 'created_at.desc', limit: '100' }), [], degradedLabels),
   ])
   return {
     remedialCases: remedialCases || [],
     staffQualifications: staffQualifications || [],
     staffDirectory: staffDirectory || [],
     courses: courses || [],
+    courseEnrollments: courseEnrollments || [],
   }
 }
 
