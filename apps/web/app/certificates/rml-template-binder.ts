@@ -529,7 +529,7 @@ export function buildSampleRenderContext(
       mouldedDepth: '18.50',
       mouldedDraft: '12.80',
       vesselTypeIacs: 'BC',
-      classNotations: '+ 100A1 Bulk Carrier, CSR, BC-A, ESP, + LMC, UMS',
+      classNotations: 'C ✠; bulk carrier ESP CSR-BC-A; unrestricted navigation; ✠AUT-UMS',
     },
     flag: {
       code: 'PA',

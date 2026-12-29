@@ -173,7 +173,7 @@ export function ClassNotationsAdminPage(handle: Handle<ClassNotationsAdminPagePr
         let ov = activeRenderingByGroup.get(g.id)
         let sampleTokens = notations
           .filter((n) => n.group_id === g.id && n.is_active)
-          .slice(0, 2)
+          .slice(0, g.max_notations ?? 2)
           .map((n) => n.notation_symbol || n.notation_code)
         return {
           group: g,

@@ -283,7 +283,7 @@ describe('Class Notation Lifecycle, Catalog Admin, Integration & Governance (Pha
     )
     assert.ok(badParamRes.status === 400 || badParamRes.status === 422, `Expected 400/422, got ${badParamRes.status}`)
 
-    // 2. Request 100A1 and LMC first (UMS requires LMC)
+    // 2. Request C and CMARK_BOTH_MALTESE first (AUT_UMS requires C)
     let reqHull = await postForm(
       surveyor,
       routes.ships.notationRequest.href({ id: shipId }),
@@ -326,7 +326,7 @@ describe('Class Notation Lifecycle, Catalog Admin, Integration & Governance (Pha
       [asgJobId],
     )
 
-    // 4. Manager (second user) assigns 100A1 and LMC
+    // 4. Manager (second user) assigns C and CMARK_BOTH_MALTESE
     let assignHull = await postForm(
       manager,
       routes.ships.notationAssign.href({ id: shipId, notationId: hullShipNotId }),
@@ -510,7 +510,7 @@ describe('Class Notation Lifecycle, Catalog Admin, Integration & Governance (Pha
   })
 
   it('supports Phase 5 Transfer of Class bulk request', async () => {
-    // Bulk transfer 100A1, LMC, ESP atomically
+    // Bulk transfer C, CMARK_BOTH_MALTESE, ESP atomically
     let bulkRes = await postForm(
       surveyor,
       routes.ships.notationBulkTransfer.href({ id: shipBulkId }),

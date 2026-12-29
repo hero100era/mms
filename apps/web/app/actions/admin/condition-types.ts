@@ -44,7 +44,7 @@ export const SHIP_CONDITION_TYPE_OPTIONS: ReadonlyArray<ShipConditionTypeOption>
 
   // Class & Breakdown
   { value: 'certificate_code', label: 'Active certificate code', example: 'CL, IOPP, SAFCON', group: 'Class & Breakdown' },
-  { value: 'notation_code', label: 'Class notation code', example: 'HSC, ESP, UMS', group: 'Class & Breakdown' },
+  { value: 'notation_code', label: 'Class notation code', example: 'HSC, ESP, AUT_UMS', group: 'Class & Breakdown' },
   { value: 'space_type', label: 'Ship breakdown space type', example: 'CARGO_HOLD, BALLAST_TANK', group: 'Class & Breakdown' },
   { value: 'equipment_type', label: 'Ship breakdown equipment type', example: 'BWMS, EGCS, OWS', group: 'Class & Breakdown' },
 
