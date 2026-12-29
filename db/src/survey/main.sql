@@ -371,7 +371,7 @@ create table survey.checklist_entry (
   item_content text,
   reg_reference text,
   is_mandatory boolean not null default true,
-  completion_stage varchar(20) not null default 'before_approval',
+  completion_stage varchar(20) not null default 'after_approval',
   sort_order integer not null default 0,
   is_applicable boolean not null default true,
   applicable_reason text,

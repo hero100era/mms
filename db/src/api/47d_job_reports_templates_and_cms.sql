@@ -666,7 +666,7 @@ create function api.checklist_section_upsert(
   p_template_version_id uuid default null,
   p_sort_order integer default 0,
   p_expected_row_version integer default null,
-  p_default_completion_stage text default 'before_approval'
+  p_default_completion_stage text default 'after_approval'
 )
 returns integer
 language plpgsql
@@ -715,7 +715,7 @@ begin
       template_version_id, code, section_number, title, description, default_completion_stage, sort_order
     ) values (
       v_ver_id, btrim(p_code), btrim(p_section_number), btrim(p_title), p_description,
-      coalesce(nullif(btrim(p_default_completion_stage), ''), 'before_approval'),
+      coalesce(nullif(btrim(p_default_completion_stage), ''), 'after_approval'),
       coalesce(p_sort_order, 0)
     ) returning id into v_id;
   else
@@ -806,7 +806,7 @@ begin
       p_section_id, nullif(btrim(p_code), ''), p_item_number, left(p_content, 1000), p_description,
       nullif(btrim(p_target_space_type), ''), nullif(btrim(p_target_equipment_type), ''),
       p_required_notation_id, p_reg_reference, coalesce(p_is_mandatory, true),
-      coalesce(nullif(btrim(p_completion_stage), ''), v_sec_default_stage, 'before_approval'),
+      coalesce(nullif(btrim(p_completion_stage), ''), v_sec_default_stage, 'after_approval'),
       coalesce(p_sort_order, 0)
     ) returning id into v_id;
   else

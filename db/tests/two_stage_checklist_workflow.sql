@@ -10,7 +10,7 @@
 begin;
 set search_path = extensions, public;
 
-select plan(17);
+select plan(18);
 
 create temp table _ctx (
   org_id uuid,
@@ -132,7 +132,8 @@ begin
   select id into v_ver_id from core.checklist_template_version where checklist_template_code = 'TS-TEST-01' limit 1;
 
   v_sec1 := api.checklist_section_upsert('TS-TEST-01', 'ONBOARD', '1', 'Onboard Inspection', null, null, v_ver_id, 10, null, 'before_approval');
-  v_sec2 := api.checklist_section_upsert('TS-TEST-01', 'OFFICE', '2', 'Post-Onboard Verification', null, null, v_ver_id, 20, null, 'after_approval');
+  -- Section 2 omits p_default_completion_stage to verify default is after_approval (post-onboard)
+  v_sec2 := api.checklist_section_upsert('TS-TEST-01', 'OFFICE', '2', 'Post-Onboard Verification', null, null, v_ver_id, 20, null);
 
   -- Item 1 in sec1 inherits before_approval
   v_it1 := api.checklist_item_upsert(v_sec1, 1, 'Verify hull integrity onboard', 'TS-01', null, null, null, true, 10, null, null);
@@ -145,6 +146,12 @@ begin
 
   update _ctx set ver1_id = v_ver_id, sec1_id = v_sec1, sec2_id = v_sec2;
 end $$;
+
+select is(
+  (select cs.default_completion_stage from core.checklist_section cs where cs.id = (select sec2_id from _ctx)),
+  'after_approval',
+  '1b. New checklist section defaults to after_approval (post-onboard) when stage is omitted'
+);
 
 select is(
   (select ci.completion_stage from core.checklist_item ci where ci.code = 'TS-02'),

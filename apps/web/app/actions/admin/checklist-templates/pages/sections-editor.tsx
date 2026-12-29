@@ -143,8 +143,8 @@ export function ChecklistSectionsEditor(handle: Handle<ChecklistSectionsEditorPr
                                 <span mix={[countPillStyle]}>
                                   {sec.items.length} {sec.items.length === 1 ? 'item' : 'items'}
                                 </span>
-                                {sec.defaultCompletionStage === 'after_approval' ? (
-                                  <span mix={[badgeToneStyles.warn]}>Default: Post-Onboard</span>
+                                {sec.defaultCompletionStage === 'before_approval' ? (
+                                  <span mix={[badgeToneStyles.warn]}>Default: Before Onboard</span>
                                 ) : null}
                               </h3>
                               {sec.description ? <p mix={[sectionDescTextStyle]}>{sec.description}</p> : null}
@@ -169,7 +169,7 @@ export function ChecklistSectionsEditor(handle: Handle<ChecklistSectionsEditorPr
                                 <select
                                   id={`sec-${sec.id}-default-stage`}
                                   name="default_completion_stage"
-                                  defaultValue={sec.defaultCompletionStage ?? 'before_approval'}
+                                  defaultValue={sec.defaultCompletionStage ?? 'after_approval'}
                                   mix={[compactInputStyle]}
                                 >
                                   {COMPLETION_STAGE_OPTIONS.map((opt) => (
@@ -523,7 +523,7 @@ export function ChecklistSectionsEditor(handle: Handle<ChecklistSectionsEditorPr
                                                       <select
                                                         id={`item-${it.id}-stage`}
                                                         name="completion_stage"
-                                                        defaultValue={it.completionStage ?? 'before_approval'}
+                                                        defaultValue={it.completionStage ?? 'after_approval'}
                                                         mix={[compactInputStyle]}
                                                       >
                                                         {COMPLETION_STAGE_OPTIONS.map((opt) => (
@@ -580,9 +580,11 @@ export function ChecklistSectionsEditor(handle: Handle<ChecklistSectionsEditorPr
                                             <span mix={[it.isMandatory ? badgeToneStyles.info : badgeToneStyles.neutral]}>
                                               {it.isMandatory ? 'Mandatory' : 'Optional'}
                                             </span>
-                                            {it.completionStage === 'after_approval' ? (
-                                              <span mix={[badgeToneStyles.warn]}>Post-Onboard</span>
-                                            ) : null}
+                                            {it.completionStage === 'before_approval' ? (
+                                              <span mix={[badgeToneStyles.warn]}>Before Onboard</span>
+                                            ) : (
+                                              <span mix={[badgeToneStyles.neutral]}>Post-Onboard</span>
+                                            )}
                                           </div>
                                         </td>
                                         {isDraftEditable ? (
@@ -708,7 +710,7 @@ export function ChecklistSectionsEditor(handle: Handle<ChecklistSectionsEditorPr
                                       <select
                                         id={`sec-${sec.id}-add-stage`}
                                         name="completion_stage"
-                                        defaultValue={sec.defaultCompletionStage ?? 'before_approval'}
+                                        defaultValue={sec.defaultCompletionStage ?? 'after_approval'}
                                         mix={[inputStyle]}
                                       >
                                         {COMPLETION_STAGE_OPTIONS.map((opt) => (
@@ -774,7 +776,7 @@ export function ChecklistSectionsEditor(handle: Handle<ChecklistSectionsEditorPr
                         </div>
                         <div>
                           <label htmlFor="sec-default-stage" mix={[labelStyle]}>Default Completion Stage</label>
-                          <select id="sec-default-stage" name="default_completion_stage" defaultValue="before_approval" mix={[inputStyle]}>
+                          <select id="sec-default-stage" name="default_completion_stage" defaultValue="after_approval" mix={[inputStyle]}>
                             {COMPLETION_STAGE_OPTIONS.map((opt) => (
                               <option key={opt.value} value={opt.value}>{opt.label}</option>
                             ))}

@@ -919,7 +919,7 @@ begin
   ) values (
     p_job_id, p_survey_line_id, p_job_checklist_id, p_survey_audit_id, p_item_id, p_ship_breakdown_node_id,
     false, p_sec_code, p_sec_number, p_sec_title, p_item_code, p_item_content,
-    p_reg_reference, p_is_mandatory, coalesce(p_completion_stage, 'before_approval'), p_sort_order,
+    p_reg_reference, p_is_mandatory, coalesce(p_completion_stage, 'after_approval'), p_sort_order,
     coalesce(p_is_applicable, true), p_applicable_reason,
     v_result, v_outcome,
     v_prior_remark,

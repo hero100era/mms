@@ -82,6 +82,55 @@ export interface ChecklistsPanelProps {
 
 const RESULT_REQUIRES_REMARK = new Set(['R', 'D', 'PI', 'NA', 'OS'])
 
+const priorityBannerStyle = css({
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'space-between',
+  flexWrap: 'wrap',
+  gap: '0.6rem',
+  marginBottom: '0.85rem',
+  padding: '0.65rem 0.9rem',
+  borderRadius: '8px',
+  backgroundColor: 'var(--warn-bg)',
+  border: '1px solid var(--warn-line)',
+  borderLeft: '4px solid var(--warn-ink)',
+  color: 'var(--warn-ink)',
+  fontSize: '0.88rem',
+})
+
+const beforeOnboardPendingRowStyle = css({
+  backgroundColor: 'color-mix(in srgb, var(--warn-bg) 42%, var(--panel))',
+  '& > td:first-child': {
+    borderLeft: '4px solid var(--warn-ink)',
+  },
+})
+
+const beforeOnboardDoneRowStyle = css({
+  backgroundColor: 'color-mix(in srgb, var(--success-bg) 25%, var(--panel))',
+  '& > td:first-child': {
+    borderLeft: '4px solid var(--success-ink)',
+  },
+})
+
+const beforeOnboardLockedRowStyle = css({
+  '& > td:first-child': {
+    borderLeft: '4px solid var(--line-strong)',
+  },
+})
+
+const postOnboardRowStyle = css({
+  '& > td:first-child': {
+    borderLeft: '4px solid transparent',
+  },
+})
+
+const stageBadgeRowStyle = css({
+  display: 'flex',
+  flexWrap: 'wrap',
+  gap: '0.3rem',
+  marginTop: '0.3rem',
+})
+
 function resultBadgeTone(code: string | null) {
   if (code === 'X' || code === 'R') return badgeToneStyles.success
   if (code === 'D') return badgeToneStyles.danger
@@ -125,18 +174,19 @@ export function ChecklistsPanel(handle: Handle<ChecklistsPanelProps>) {
       ? content.checklistEntries.filter((e) => e.shipBreakdownNodeId === selectedNodeFilter)
       : content.checklistEntries
     let applicableScoped = nodeScopedChecklists.filter((e) => e.isApplicable !== false)
-    let stage1Entries = applicableScoped.filter((e) => (e.completionStage ?? 'before_approval') === 'before_approval')
-    let stage2Entries = applicableScoped.filter((e) => e.completionStage === 'after_approval')
+    let stage1Entries = applicableScoped.filter((e) => e.completionStage === 'before_approval')
+    let stage2Entries = applicableScoped.filter((e) => (e.completionStage ?? 'after_approval') === 'after_approval')
     let isExaminedEntry = (e: (typeof applicableScoped)[number]) =>
       e.result != null && e.result !== 'N' && e.result !== 'PI'
     let stage1Examined = stage1Entries.filter(isExaminedEntry).length
+    let stage1Remaining = stage1Entries.length - stage1Examined
     let stage2Examined = stage2Entries.filter(isExaminedEntry).length
 
     let stageScopedChecklists =
       selectedStageFilter === 'all'
         ? nodeScopedChecklists
         : nodeScopedChecklists.filter(
-            (e) => (e.completionStage ?? 'before_approval') === selectedStageFilter,
+            (e) => (e.completionStage ?? 'after_approval') === selectedStageFilter,
           )
     let notApplicableCount = stageScopedChecklists.filter((e) => e.isApplicable === false).length
     let filteredChecklists = showNotApplicable
@@ -173,14 +223,19 @@ export function ChecklistsPanel(handle: Handle<ChecklistsPanelProps>) {
         <div mix={[sectionHeaderRowStyle]}>
           <h2 mix={[sectionTitleStyle]}>{heading}</h2>
           <div mix={[inlineFormStyle]}>
-            <span mix={[countPillStyle]}>
-              {stage2Entries.length > 0
-                ? `Onboard Gate: ${stage1Examined} / ${stage1Entries.length}`
-                : `${totalExamined} / ${totalApplicable} examined`}
-            </span>
+            {stage1Entries.length > 0 ? (
+              <span mix={[stage1Remaining > 0 ? badgeToneStyles.warn : badgeToneStyles.success]}>
+                Before Onboard: {stage1Examined} / {stage1Entries.length}
+                {stage1Remaining > 0 ? ` (${stage1Remaining} left)` : ' ✓'}
+              </span>
+            ) : null}
             {stage2Entries.length > 0 ? (
-              <span mix={[stage2Examined === stage2Entries.length ? badgeToneStyles.success : badgeToneStyles.warn]}>
+              <span mix={[stage2Examined === stage2Entries.length ? badgeToneStyles.success : countPillStyle]}>
                 Post-Onboard: {stage2Examined} / {stage2Entries.length}
+              </span>
+            ) : stage1Entries.length === 0 ? (
+              <span mix={[countPillStyle]}>
+                {totalExamined} / {totalApplicable} examined
               </span>
             ) : null}
             {totalDeficient > 0 ? <span mix={[badgeToneStyles.danger]}>{totalDeficient} deficient</span> : null}
@@ -192,7 +247,27 @@ export function ChecklistsPanel(handle: Handle<ChecklistsPanelProps>) {
           </div>
         </div>
 
-        {stage2Entries.length > 0 && stageFilterHref ? (
+        {!isOnboardApproved && stage1Remaining > 0 ? (
+          <div mix={[priorityBannerStyle]} role="status">
+            <span>
+              <strong>Priority before Onboard Statement:</strong> {stage1Remaining} of {stage1Entries.length}{' '}
+              Before-Onboard item{stage1Remaining === 1 ? '' : 's'} still pending examination.
+            </span>
+            {stageFilterHref ? (
+              selectedStageFilter !== 'before_approval' ? (
+                <a href={stageFilterHref('before_approval')} mix={[compactSecondaryButtonStyle]}>
+                  Focus Before Onboard ({stage1Entries.length})
+                </a>
+              ) : (
+                <a href={stageFilterHref('all')} mix={[compactSecondaryButtonStyle]}>
+                  Show All Stages ({applicableScoped.length})
+                </a>
+              )
+            ) : null}
+          </div>
+        ) : null}
+
+        {stageFilterHref && (stage1Entries.length > 0 || selectedStageFilter !== 'all') ? (
           <div mix={[filterRowStyle]}>
             <a
               href={stageFilterHref('all')}
@@ -204,7 +279,7 @@ export function ChecklistsPanel(handle: Handle<ChecklistsPanelProps>) {
               href={stageFilterHref('before_approval')}
               mix={[selectedStageFilter === 'before_approval' ? primaryLinkButtonStyle : secondaryLinkButtonStyle]}
             >
-              Before Onboard ({stage1Entries.length})
+              Before Onboard ({stage1Entries.length}{stage1Remaining > 0 ? ` · ${stage1Remaining} left` : ''})
             </a>
             <a
               href={stageFilterHref('after_approval')}
@@ -247,6 +322,8 @@ export function ChecklistsPanel(handle: Handle<ChecklistsPanelProps>) {
             let lineExamined = lineEntries.filter(
               (e) => e.isApplicable !== false && e.result != null && e.result !== 'N' && e.result !== 'PI',
             ).length
+            let lineStage1 = lineEntries.filter((e) => e.isApplicable !== false && e.completionStage === 'before_approval')
+            let lineStage1Examined = lineStage1.filter(isExaminedEntry).length
 
             return (
               <div key={lineId} style={{ marginTop: '1rem', paddingTop: '0.75rem', borderTop: '1px solid var(--border)' }}>
@@ -264,14 +341,21 @@ export function ChecklistsPanel(handle: Handle<ChecklistsPanelProps>) {
                       </span>
                     ) : null}
                   </div>
-                  <span mix={[metaTextStyle]}>
-                    {lineExamined} / {lineApplicable} examined
-                  </span>
+                  <div mix={[inlineFormStyle]}>
+                    {lineStage1.length > 0 ? (
+                      <span mix={[lineStage1Examined === lineStage1.length ? badgeToneStyles.success : badgeToneStyles.warn]}>
+                        Before Onboard: {lineStage1Examined} / {lineStage1.length}
+                      </span>
+                    ) : null}
+                    <span mix={[metaTextStyle]}>
+                      {lineExamined} / {lineApplicable} examined
+                    </span>
+                  </div>
                 </div>
 
-                {isEditable && lineEntries.length > 0 ? (
+                {isEditable && lineStage1.length > 0 ? (
                   <div mix={[batchBarStyle]}>
-                    <span mix={[metaTextStyle]}>Quick-fill remaining unexamined items on this survey line:</span>
+                    <span mix={[metaTextStyle]}>Quick-fill remaining unexamined Before-Onboard items on this survey line:</span>
                     <form method="post" action={routes.jobReports.checklistBatch.href({ reportId })} mix={[inlineFormStyle]}>
                       <input type="hidden" name="_csrf" value={csrf} />
                       <input type="hidden" name="survey_line_id" value={lineId} />
@@ -306,20 +390,43 @@ export function ChecklistsPanel(handle: Handle<ChecklistsPanelProps>) {
                           let hasInheritedEntries = lineEntries.some((entry) => entry.scopeOrigin === 'inherited')
                           return lineEntries.map((ce) => {
                           let applicable = ce.isApplicable !== false
-                          let isPostOnboardItem = ce.completionStage === 'after_approval'
+                          let isBeforeOnboardItem = ce.completionStage === 'before_approval'
+                          let isPostOnboardItem = !isBeforeOnboardItem
+                          let isDone = applicable && isExaminedEntry(ce)
                           let entryEditable = isEditable || (isOnboardApproved && isPostOnboardItem)
+                          let rowStageStyle =
+                            isBeforeOnboardItem && applicable
+                              ? isOnboardApproved
+                                ? beforeOnboardLockedRowStyle
+                                : isDone
+                                  ? beforeOnboardDoneRowStyle
+                                  : beforeOnboardPendingRowStyle
+                              : postOnboardRowStyle
 
                           return (
-                            <tr key={ce.id} mix={[tableTrStyle]} style={applicable ? undefined : { opacity: 0.65 }}>
+                            <tr
+                              key={ce.id}
+                              mix={[tableTrStyle, rowStageStyle]}
+                              style={applicable ? undefined : { opacity: 0.65 }}
+                            >
                               <td mix={[tableTdStyle]}>
                                 <strong>{ce.sectionCode ?? '—'}</strong>
                                 <div mix={[metaTextStyle]}>{ce.sectionTitle ?? ''}</div>
-                                {ce.isAdHoc ? <span mix={[badgeToneStyles.info]}>Ad-Hoc</span> : null}
-                                {isPostOnboardItem ? <span mix={[badgeToneStyles.warn]}>Post-Onboard</span> : null}
-                                {isOnboardApproved && !isPostOnboardItem ? (
-                                  <span mix={[badgeToneStyles.neutral]}>Locked (Onboard)</span>
-                                ) : null}
-                                {!applicable ? <span mix={[badgeToneStyles.neutral]}>Not Applicable</span> : null}
+                                <div mix={[stageBadgeRowStyle]}>
+                                  {isBeforeOnboardItem ? (
+                                    isOnboardApproved ? (
+                                      <span mix={[badgeToneStyles.neutral]}>Before Onboard · Locked</span>
+                                    ) : isDone ? (
+                                      <span mix={[badgeToneStyles.success]}>✓ Before Onboard</span>
+                                    ) : (
+                                      <span mix={[badgeToneStyles.warn]}>★ Before Onboard</span>
+                                    )
+                                  ) : (
+                                    <span mix={[badgeToneStyles.neutral]}>Post-Onboard</span>
+                                  )}
+                                  {ce.isAdHoc ? <span mix={[badgeToneStyles.info]}>Ad-Hoc</span> : null}
+                                  {!applicable ? <span mix={[badgeToneStyles.neutral]}>Not Applicable</span> : null}
+                                </div>
                               </td>
                               <td mix={[tableTdStyle]}>
                                 <div>

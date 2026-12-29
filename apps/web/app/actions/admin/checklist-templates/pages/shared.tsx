@@ -22,8 +22,8 @@ export { SHIP_CONDITION_TYPE_GROUPS }
 export const CONDITION_OPERATORS = SHIP_CONDITION_OPERATORS
 export const PARTICULAR_DATA_TYPES = ['text', 'decimal', 'integer', 'boolean', 'date', 'selection'] as const
 export const COMPLETION_STAGE_OPTIONS = [
+  { value: 'after_approval', label: 'Before Report Release (Post-Onboard — Default)' },
   { value: 'before_approval', label: 'Before Onboard Statement (Stage 1)' },
-  { value: 'after_approval', label: 'Before Report Release (Post-Onboard)' },
 ] as const
 
 export interface ChecklistTemplateVersionSummary {
