@@ -100,8 +100,17 @@ export async function renderUnifiedJobDetail(
   let orgId = detail.job.org_id
 
   // Section-scoped flags: fetch only what the active section (or left-rail counters) needs
+  const ASSIGNABLE_STAFF_ROLES = new Set([
+    'int_coordinator',
+    'int_manager',
+    'int_surveyor',
+    'int_auditor',
+    'int_sysadmin',
+  ])
+  let canLoadAssignableStaff = isInternal && ASSIGNABLE_STAFF_ROLES.has(auth.activeRole)
   let needAssignableStaff =
-    isInternal && (activeSection === 'job_info' || activeSection === 'participants' || activeSection === 'approval')
+    canLoadAssignableStaff &&
+    (activeSection === 'job_info' || activeSection === 'participants' || activeSection === 'approval')
   let needQualificationsCatalog = isInternal && activeSection === 'training_audit'
   let needStaffDirectory = isInternal && (activeSection === 'participants' || activeSection === 'training_audit')
   let needShipDetail = Boolean(shipId && (activeSection === 'ship_info' || activeSection === 'certificates'))

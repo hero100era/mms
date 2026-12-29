@@ -2798,6 +2798,11 @@ export interface ClassAdmissionAssessmentRow {
   created_at: string
   updated_at: string
   row_version: number
+  linked_job_id?: string | null
+  linked_job_status?: string | null
+  linked_report_id?: string | null
+  linked_report_revision_no?: number | null
+  linked_report_status?: string | null
 }
 
 export interface ClassAdmissionRequirementRow {

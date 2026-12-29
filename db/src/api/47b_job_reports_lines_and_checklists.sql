@@ -577,6 +577,26 @@ begin
     end if;
   end if;
 
+  -- Link direct local-office survey lines (e.g. OCC-TOCA, OCC-COF, or required periodical lines)
+  -- to matching unlinked requirements on the ship's active approved class admission assessment.
+  if v_job.ship_id is not null and v_catalog_id is not null and v_job.job_status <> 'cancelled' then
+    update survey.class_admission_requirement car
+       set linked_survey_line_id = v_id,
+           status = case when car.status = 'open' then 'in_progress' else car.status end,
+           updated_by = private.uid()
+     where car.assessment_id = (
+       select a.id
+         from survey.class_admission_assessment a
+        where a.ship_id = v_job.ship_id
+          and a.status in ('scope_approved', 'interim_issued')
+        order by a.assessment_revision desc
+        limit 1
+     )
+       and car.survey_catalog_id = v_catalog_id
+       and car.linked_survey_line_id is null
+       and car.status in ('open', 'in_progress');
+  end if;
+
   return v_id;
 end;
 $$;
@@ -793,6 +813,11 @@ begin
    using survey.checklist_entry ce
    where ev.checklist_entry_id = ce.id
      and ce.survey_line_id = p_survey_line_id;
+  update survey.class_admission_requirement
+     set linked_survey_line_id = null,
+         status = case when status = 'in_progress' then 'open' else status end,
+         updated_by = private.uid()
+   where linked_survey_line_id = p_survey_line_id;
   delete from survey.checklist_entry where survey_line_id = p_survey_line_id;
   delete from survey.job_checklist where survey_line_id = p_survey_line_id;
   delete from survey.survey_line where id = p_survey_line_id;

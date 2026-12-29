@@ -133,6 +133,7 @@ export type ShipDetailProps = {
   admissionSurveyCatalog?: SurveyAuditCatalogRow[]
   shipFlagHistory?: ShipFlagHistoryRow | null
   linkedAdmissionJob?: { id: string; job_no: string | null; job_status: string } | null
+  linkedAdmissionReport?: { id: string; revision_no: number; status: string } | null
   canManageApplicability?: boolean
   canActivateApplicability?: boolean
   canConfigureApplicabilityRules?: boolean

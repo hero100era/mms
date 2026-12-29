@@ -76,6 +76,7 @@ export interface ApplicabilityAndAdmissionPanelsProps {
   admissionSurveyCatalog?: SurveyAuditCatalogRow[]
   shipFlagHistory?: ShipFlagHistoryRow | null
   linkedAdmissionJob?: { id: string; job_no: string | null; job_status: string } | null
+  linkedAdmissionReport?: { id: string; revision_no: number; status: string } | null
   interimExpiryDate?: string | null
   classificationSocieties: ClassificationSocietyRow[]
   surveyRequests: SurveyRequestRow[]
@@ -104,6 +105,7 @@ export function ApplicabilityAndAdmissionPanels(handle: Handle<ApplicabilityAndA
       admissionSurveyCatalog = [],
       shipFlagHistory = null,
       linkedAdmissionJob = null,
+      linkedAdmissionReport = null,
       interimExpiryDate = null,
       classificationSocieties,
       surveyRequests,
@@ -301,12 +303,13 @@ export function ApplicabilityAndAdmissionPanels(handle: Handle<ApplicabilityAndA
                 latestApp={latestApp}
                 latestAdm={latestAdm}
                 linkedJob={linkedAdmissionJob}
+                linkedReport={linkedAdmissionReport}
                 interimExpiryDate={interimExpiryDate}
                 flagHistory={shipFlagHistory}
                 ownSocietyCode={classificationSocieties.find((cs) => cs.is_own_society)?.code ?? 'RINA'}
               />
 
-              {canManageAdmission && (latestAdm.status === 'scope_approved' || latestAdm.status === 'interim_issued') && !latestAdm.survey_request_id ? (
+              {canManageAdmission && (latestAdm.status === 'scope_approved' || latestAdm.status === 'interim_issued') && !latestAdm.survey_request_id && !linkedAdmissionJob ? (
                 <form method="post" action={routes.ships.admissionCreateRequest.href({ id: ship.id, assessmentId: latestAdm.id })}>
                   <input type="hidden" name="_csrf" value={csrf} />
                   <input type="hidden" name="idempotency_key" value={`adm-req-${latestAdm.id}-v${latestAdm.row_version}`} />

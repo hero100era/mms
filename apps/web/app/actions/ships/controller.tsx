@@ -534,9 +534,24 @@ export default createController(routes.ships, {
               .select('survey_audit_catalog', { is_periodical: 'eq.true', order: 'certificate_type_code.asc,code.asc' }), [], degradedLabels)
           : Promise.resolve([]),
       ])
+      let latestAdmRow = classAdmissionAssessments[0] ?? null
       let linkedAdmissionJob = linkedAdmJobs[0]
         ? { id: linkedAdmJobs[0].id, job_no: linkedAdmJobs[0].id.slice(0, 8), job_status: linkedAdmJobs[0].job_status }
-        : null
+        : latestAdmRow?.linked_job_id && latestAdmRow.linked_job_status
+          ? {
+              id: latestAdmRow.linked_job_id,
+              job_no: latestAdmRow.linked_job_id.slice(0, 8),
+              job_status: latestAdmRow.linked_job_status,
+            }
+          : null
+      let linkedAdmissionReport =
+        latestAdmRow?.linked_report_id && latestAdmRow.linked_report_revision_no != null && latestAdmRow.linked_report_status
+          ? {
+              id: latestAdmRow.linked_report_id,
+              revision_no: latestAdmRow.linked_report_revision_no,
+              status: latestAdmRow.linked_report_status,
+            }
+          : null
       let url = context.url ?? new URL(context.request.url)
       let rawView = url.searchParams.get('view') ?? 'status'
       let activeView: ShipDetailView =
@@ -598,6 +613,7 @@ export default createController(routes.ships, {
           admissionSurveyCatalog={admissionSurveyCatalog}
           shipFlagHistory={shipFlagHistoryRows[0] ?? null}
           linkedAdmissionJob={linkedAdmissionJob}
+          linkedAdmissionReport={linkedAdmissionReport}
           canManageApplicability={canManageApplicability}
           canActivateApplicability={canActivateApplicability}
           canConfigureApplicabilityRules={canConfigureApplicabilityRules}

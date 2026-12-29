@@ -118,6 +118,7 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
       admissionSurveyCatalog = [],
       shipFlagHistory = null,
       linkedAdmissionJob = null,
+      linkedAdmissionReport = null,
       canManageApplicability = false,
       canActivateApplicability = false,
       canConfigureApplicabilityRules = false,
@@ -659,6 +660,7 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
               admissionSurveyCatalog={admissionSurveyCatalog}
               shipFlagHistory={shipFlagHistory}
               linkedAdmissionJob={linkedAdmissionJob}
+              linkedAdmissionReport={linkedAdmissionReport}
               interimExpiryDate={certificates.find((c) => c.cert_code === 'CL' && c.validity_type === 'I' && c.is_active)?.expiry_date ?? null}
               classificationSocieties={classificationSocieties ?? []}
               surveyRequests={surveyRequests}

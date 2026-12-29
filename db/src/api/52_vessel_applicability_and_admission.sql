@@ -1272,8 +1272,40 @@ select
   a.final_entry_at,
   a.created_at,
   a.updated_at,
-  a.row_version
-from survey.class_admission_assessment a;
+  a.row_version,
+  lj.id as linked_job_id,
+  lj.job_status as linked_job_status,
+  lr.id as linked_report_id,
+  lr.revision_no as linked_report_revision_no,
+  lr.status as linked_report_status
+from survey.class_admission_assessment a
+left join lateral (
+  select j.id, j.job_status
+    from survey.job j
+   where j.job_status <> 'cancelled'
+     and (
+       (a.survey_request_id is not null and j.survey_request_id = a.survey_request_id)
+       or exists (
+         select 1
+           from survey.class_admission_requirement r
+           join survey.survey_line sl on sl.id = r.linked_survey_line_id
+          where r.assessment_id = a.id
+            and sl.job_id = j.id
+       )
+     )
+   order by
+     case when a.survey_request_id is not null and j.survey_request_id = a.survey_request_id then 0 else 1 end,
+     j.created_at desc
+   limit 1
+) lj on true
+left join lateral (
+  select jr.id, jr.revision_no, jr.status
+    from survey.job_report jr
+   where lj.id is not null
+     and jr.job_id = lj.id
+   order by jr.revision_no desc
+   limit 1
+) lr on true;
 
 grant select on api.class_admission_assessments to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager, int_compliance;

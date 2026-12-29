@@ -122,7 +122,7 @@ export function TocaProgressStrip(handle: Handle<TocaProgressStripProps>) {
 
     let appDone = latestApp?.status === 'activated'
     let scopeDone = ['scope_approved', 'interim_issued', 'final_entered'].includes(latestAdm.status)
-    let reqDone = Boolean(latestAdm.survey_request_id)
+    let reqDone = Boolean(latestAdm.survey_request_id || linkedJob)
     let interimDone = ['interim_issued', 'final_entered'].includes(latestAdm.status)
     let finalDone = latestAdm.status === 'final_entered'
     let interimDays = daysUntil(interimExpiryDate)
@@ -160,6 +160,10 @@ export function TocaProgressStrip(handle: Handle<TocaProgressStripProps>) {
                     </>
                   ) : null}
                 </>
+              ) : linkedJob ? (
+                <a href={routes.jobs.detail.href({ id: linkedJob.id })}>
+                  Direct Job {linkedJob.job_no ?? linkedJob.id.slice(0, 8)} ({linkedJob.job_status})
+                </a>
               ) : (
                 <span mix={mutedNoteStyle}>Awaiting request</span>
               )}
