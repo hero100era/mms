@@ -977,6 +977,7 @@ describe('RO Code Qualifications Administration (/admin/qualifications) & Theore
       assert.ok(dossierHtml.includes('Monitoring: 6m'))
       assert.ok(dossierHtml.includes('Grace: 3m'))
       assert.ok(dossierHtml.includes('Onboarding MARPOL Annex I Plan'))
+      assert.ok(dossierHtml.includes(`href="${routes.training.planDetail.href({ planId })}"`))
       assert.ok(dossierHtml.includes('Corrective Remedial Cases'))
     } finally {
       await pool.query(`delete from iam.role_assignment where user_id = $1`, [approverId]).catch(() => {})
@@ -1402,6 +1403,350 @@ describe('RO Code Qualifications Administration (/admin/qualifications) & Theore
       await pool.query(`delete from qual.training_module where code like 'TM-P6-%'`)
       await pool.query(`delete from qual.training_course where code like 'TRN-P6-%'`)
       await pool.query(`delete from iam.app_user where id = $1`, [compId]).catch(() => {})
+    }
+  })
+
+  it('implements RO Code two-stage progression: T-only plan skips P modules, Q plan auto-grants Stage 1 Trainee (T) then upgrades to Q without downgrading Q->L', async () => {
+    let suffix = `2stg-${Date.now()}-${Math.floor(Math.random() * 10000)}`
+    let hoRes = await pool.query(`select id from core.org_unit where code = 'HO' limit 1`)
+    let shaRes = await pool.query(`select id from core.org_unit where code = 'SHA' limit 1`)
+    let hoId = hoRes.rows[0].id as string
+    let shaId = shaRes.rows[0].id as string
+
+    let uComp = await pool.query(
+      `insert into iam.app_user (kind, display_name, email, status, entra_tenant_id, entra_object_id)
+       values ('internal', 'QT TwoStage Compliance', $1, 'active', '11111111-1111-1111-1111-111111111111', gen_random_uuid())
+       returning id`,
+      [`qt-2stg-comp-${suffix}@mms.test`],
+    )
+    let compId = uComp.rows[0].id as string
+
+    let uTrainee = await pool.query(
+      `insert into iam.app_user (kind, display_name, email, status, entra_tenant_id, entra_object_id)
+       values ('internal', 'QT TwoStage TraineeOnly', $1, 'active', '11111111-1111-1111-1111-111111111111', gen_random_uuid())
+       returning id`,
+      [`qt-2stg-t-${suffix}@mms.test`],
+    )
+    let traineeOnlyId = uTrainee.rows[0].id as string
+
+    let uTwoStage = await pool.query(
+      `insert into iam.app_user (kind, display_name, email, status, entra_tenant_id, entra_object_id)
+       values ('internal', 'QT TwoStage Surveyor', $1, 'active', '11111111-1111-1111-1111-111111111111', gen_random_uuid())
+       returning id`,
+      [`qt-2stg-q-${suffix}@mms.test`],
+    )
+    let twoStageId = uTwoStage.rows[0].id as string
+
+    await pool.query(
+      `insert into iam.staff_position (user_id, user_kind, job_title_code, job_family, unit_id, valid, set_by, reason)
+       values ($1, 'internal', 'hr_directors', 'hr', $2, tstzrange(now() - interval '1 day', null), $4, '2stg test'),
+              ($3, 'internal', 'senior_surveyors', 'survey', $5, tstzrange(now() - interval '1 day', null), $4, '2stg test'),
+              ($6, 'internal', 'senior_surveyors', 'survey', $5, tstzrange(now() - interval '1 day', null), $4, '2stg test')`,
+      [compId, hoId, traineeOnlyId, hrId, shaId, twoStageId],
+    )
+    await pool.query(
+      `insert into iam.role_assignment (user_id, user_kind, db_role, scope_type, source, granted_by, grant_reason)
+       values ($1, 'internal', 'int_compliance', 'global', 'manual', $4, '2stg test'),
+              ($2, 'internal', 'int_surveyor', 'global', 'manual', $4, '2stg test'),
+              ($3, 'internal', 'int_surveyor', 'global', 'manual', $4, '2stg test')`,
+      [compId, traineeOnlyId, twoStageId, hrId],
+    )
+    let compSession = await createSession(compId, 'internal', 'int_compliance')
+
+    try {
+      // --- Case A: T-only plan enrolls only T modules (no P modules) and grants T once T modules pass ---
+      let tPlanCreateRes = await router.fetch(
+        postForm(routes.training.planCreate.href(), trnSession, {
+          user_id: traineeOnlyId,
+          title: `Trainee-Only DD Plan ${suffix}`,
+          plan_kind: 'scope_expansion',
+          row_code: 'DD',
+          col_code: 'MODULE',
+          target_level: 'T',
+        }),
+      )
+      assert.equal(tPlanCreateRes.status, 302)
+
+      let tPlanRow = await pool.query(
+        `select id from qual.training_plan where user_id = $1 and title = $2`,
+        [traineeOnlyId, `Trainee-Only DD Plan ${suffix}`],
+      )
+      let tPlanId = tPlanRow.rows[0].id as string
+
+      let tPlanMods = await pool.query(
+        `select e.id, e.module_code, m.module_type
+           from qual.staff_module_enrollment e
+           join qual.training_module m on m.code = e.module_code
+          where e.plan_id = $1`,
+        [tPlanId],
+      )
+      assert.ok(tPlanMods.rows.length >= 1, 'T-only plan should enroll at least one T module')
+      assert.equal(
+        tPlanMods.rows.filter((r) => r.module_type === 'P').length,
+        0,
+        'T-only plan must not enroll Practical (P) modules',
+      )
+
+      // 4-eyes approve T-only plan
+      let tApproveRes = await router.fetch(
+        postForm(routes.training.planApprove.href(), compSession, {
+          plan_id: tPlanId,
+          notes: 'Approved T-only plan',
+        }),
+      )
+      assert.equal(tApproveRes.status, 302)
+
+      // Complete all T modules via 4-eyes Prior-RO credit
+      for (let mod of tPlanMods.rows) {
+        let reqRes = await router.fetch(
+          postForm(routes.training.moduleCreditRequest.href(), trnSession, {
+            plan_id: tPlanId,
+            enrollment_id: mod.id,
+            exemption_reason: 'Verified prior RO theoretical qualification record',
+          }),
+        )
+        assert.equal(reqRes.status, 302)
+        let appRes = await router.fetch(
+          postForm(routes.training.moduleCreditApprove.href(), compSession, {
+            plan_id: tPlanId,
+            enrollment_id: mod.id,
+            approval_notes: 'Confirmed theoretical credit',
+          }),
+        )
+        assert.equal(appRes.status, 302)
+      }
+
+      let tTargetAfter = await pool.query(
+        `select id, status from qual.training_plan_target where plan_id = $1`,
+        [tPlanId],
+      )
+      assert.equal(tTargetAfter.rows[0].status, 'ready_for_grant')
+
+      let tDetailRes = await router.fetch(
+        new Request(`http://localhost:3000${routes.training.planDetail.href({ planId: tPlanId })}`, {
+          headers: { Cookie: compSession.cookie },
+        }),
+      )
+      assert.equal(tDetailRes.status, 200)
+      assert.ok((await tDetailRes.text()).includes('Not required (T target)'))
+
+      // Recommend -> Grant T
+      let tTargetId = tTargetAfter.rows[0].id as string
+      let tRecRes = await router.fetch(
+        postForm(routes.training.planRecommendTarget.href(), trnSession, {
+          plan_id: tPlanId,
+          target_id: tTargetId,
+          notes: 'Theoretical complete; recommend Trainee (T)',
+        }),
+      )
+      assert.equal(tRecRes.status, 302)
+      let tGrantRes = await router.fetch(
+        postForm(routes.training.planGrantTarget.href(), compSession, {
+          plan_id: tPlanId,
+          target_id: tTargetId,
+          reason: 'Granted Trainee (T) authorization',
+        }),
+      )
+      assert.equal(tGrantRes.status, 302)
+
+      let tMatrix = await pool.query(
+        `select level, status from qual.staff_matrix_entry
+          where user_id = $1 and row_code = 'DD' and col_code = 'MODULE' and revoked_at is null`,
+        [traineeOnlyId],
+      )
+      assert.equal(tMatrix.rows.length, 1)
+      assert.equal(tMatrix.rows[0].level, 'T')
+
+      // --- Case B: Q-target plan auto-grants Stage 1 Trainee (T) when T modules finish, then upgrades T -> Q ---
+      let qPlanCreateRes = await router.fetch(
+        postForm(routes.training.planCreate.href(), trnSession, {
+          user_id: twoStageId,
+          title: `Two-Stage DD Q Plan ${suffix}`,
+          plan_kind: 'scope_expansion',
+          row_code: 'DD',
+          col_code: 'MODULE',
+          target_level: 'Q',
+        }),
+      )
+      assert.equal(qPlanCreateRes.status, 302)
+
+      let qPlanRow = await pool.query(
+        `select id from qual.training_plan where user_id = $1 and title = $2`,
+        [twoStageId, `Two-Stage DD Q Plan ${suffix}`],
+      )
+      let qPlanId = qPlanRow.rows[0].id as string
+
+      let qPlanMods = await pool.query(
+        `select e.id, e.module_code, m.module_type
+           from qual.staff_module_enrollment e
+           join qual.training_module m on m.code = e.module_code
+          where e.plan_id = $1`,
+        [qPlanId],
+      )
+      let qTMods = qPlanMods.rows.filter((r) => r.module_type === 'T')
+      let qPMods = qPlanMods.rows.filter((r) => r.module_type === 'P')
+      assert.ok(qTMods.length >= 1, 'Q plan should enroll T module(s)')
+      assert.ok(qPMods.length >= 1, 'Q plan should enroll P module(s)')
+
+      let qApproveRes = await router.fetch(
+        postForm(routes.training.planApprove.href(), compSession, {
+          plan_id: qPlanId,
+          notes: 'Approved Q plan',
+        }),
+      )
+      assert.equal(qApproveRes.status, 302)
+
+      // Before T modules finish, no matrix entry yet
+      let beforeTMatrix = await pool.query(
+        `select level from qual.staff_matrix_entry
+          where user_id = $1 and row_code = 'DD' and col_code = 'MODULE' and revoked_at is null`,
+        [twoStageId],
+      )
+      assert.equal(beforeTMatrix.rows.length, 0)
+
+      // Complete all T modules (leaving P modules incomplete)
+      for (let mod of qTMods) {
+        let reqRes = await router.fetch(
+          postForm(routes.training.moduleCreditRequest.href(), trnSession, {
+            plan_id: qPlanId,
+            enrollment_id: mod.id,
+            exemption_reason: 'Verified theoretical training completion',
+          }),
+        )
+        assert.equal(reqRes.status, 302)
+        let appRes = await router.fetch(
+          postForm(routes.training.moduleCreditApprove.href(), compSession, {
+            plan_id: qPlanId,
+            enrollment_id: mod.id,
+            approval_notes: 'Theoretical verified for Stage 1',
+          }),
+        )
+        assert.equal(appRes.status, 302)
+      }
+
+      // Stage 1 check: Trainee ('T') is automatically granted on the matrix while target is still in_progress!
+      let stage1Matrix = await pool.query(
+        `select level, status, training_plan_id from qual.staff_matrix_entry
+          where user_id = $1 and row_code = 'DD' and col_code = 'MODULE' and revoked_at is null`,
+        [twoStageId],
+      )
+      assert.equal(stage1Matrix.rows.length, 1, 'Stage 1 Trainee (T) should be auto-granted after T modules complete')
+      assert.equal(stage1Matrix.rows[0].level, 'T')
+      assert.equal(stage1Matrix.rows[0].status, 'active')
+      assert.equal(stage1Matrix.rows[0].training_plan_id, qPlanId)
+
+      let stage1Target = await pool.query(
+        `select id, status from qual.training_plan_target where plan_id = $1`,
+        [qPlanId],
+      )
+      assert.equal(stage1Target.rows[0].status, 'in_progress', 'Q target remains in_progress until P modules finish')
+
+      let stage1DetailRes = await router.fetch(
+        new Request(`http://localhost:3000${routes.training.planDetail.href({ planId: qPlanId })}`, {
+          headers: { Cookie: compSession.cookie },
+        }),
+      )
+      assert.equal(stage1DetailRes.status, 200)
+      assert.ok((await stage1DetailRes.text()).includes('T (Trainee — Stage 1)'))
+
+      // Stage 2: complete P modules -> ready_for_grant -> 4-eyes Recommend -> Grant Q
+      for (let mod of qPMods) {
+        let reqRes = await router.fetch(
+          postForm(routes.training.moduleCreditRequest.href(), trnSession, {
+            plan_id: qPlanId,
+            enrollment_id: mod.id,
+            exemption_reason: 'Verified practical dry-dock attendances under supervision',
+          }),
+        )
+        assert.equal(reqRes.status, 302)
+        let appRes = await router.fetch(
+          postForm(routes.training.moduleCreditApprove.href(), compSession, {
+            plan_id: qPlanId,
+            enrollment_id: mod.id,
+            approval_notes: 'Practical verified for Stage 2',
+          }),
+        )
+        assert.equal(appRes.status, 302)
+      }
+
+      let stage2Target = await pool.query(
+        `select id, status from qual.training_plan_target where plan_id = $1`,
+        [qPlanId],
+      )
+      assert.equal(stage2Target.rows[0].status, 'ready_for_grant')
+      let qTargetId = stage2Target.rows[0].id as string
+
+      let qRecRes = await router.fetch(
+        postForm(routes.training.planRecommendTarget.href(), trnSession, {
+          plan_id: qPlanId,
+          target_id: qTargetId,
+          notes: 'Stage 2 complete; recommend Q',
+        }),
+      )
+      assert.equal(qRecRes.status, 302)
+
+      let qGrantRes = await router.fetch(
+        postForm(routes.training.planGrantTarget.href(), compSession, {
+          plan_id: qPlanId,
+          target_id: qTargetId,
+          reason: 'Upgraded T -> Q upon completing P modules',
+        }),
+      )
+      assert.equal(qGrantRes.status, 302)
+
+      let stage2Matrix = await pool.query(
+        `select level, status from qual.staff_matrix_entry
+          where user_id = $1 and row_code = 'DD' and col_code = 'MODULE' and revoked_at is null`,
+        [twoStageId],
+      )
+      assert.equal(stage2Matrix.rows.length, 1)
+      assert.equal(stage2Matrix.rows[0].level, 'Q')
+
+      // --- Case C: Upgrading Q -> L must NEVER downgrade existing active Q to T ---
+      let lPlanCreateRes = await router.fetch(
+        postForm(routes.training.planCreate.href(), trnSession, {
+          user_id: twoStageId,
+          title: `Upgrade DD L Plan ${suffix}`,
+          plan_kind: 'scope_expansion',
+          row_code: 'DD',
+          col_code: 'MODULE',
+          target_level: 'L',
+        }),
+      )
+      assert.equal(lPlanCreateRes.status, 302)
+      let lPlanRow = await pool.query(
+        `select id from qual.training_plan where user_id = $1 and title = $2`,
+        [twoStageId, `Upgrade DD L Plan ${suffix}`],
+      )
+      let lPlanId = lPlanRow.rows[0].id as string
+
+      let lApproveRes = await router.fetch(
+        postForm(routes.training.planApprove.href(), compSession, {
+          plan_id: lPlanId,
+          notes: 'Approved L upgrade plan',
+        }),
+      )
+      assert.equal(lApproveRes.status, 302)
+
+      let afterLApproveMatrix = await pool.query(
+        `select level from qual.staff_matrix_entry
+          where user_id = $1 and row_code = 'DD' and col_code = 'MODULE' and revoked_at is null`,
+        [twoStageId],
+      )
+      assert.equal(afterLApproveMatrix.rows.length, 1)
+      assert.equal(afterLApproveMatrix.rows[0].level, 'Q', 'Existing active Q must never be downgraded to T')
+    } finally {
+      let ids = [compId, traineeOnlyId, twoStageId]
+      await pool.query(`delete from core.outbox where enqueued_by = any($1)`, [ids]).catch(() => {})
+      await pool.query(`delete from qual.staff_course_enrollment where user_id = any($1)`, [ids]).catch(() => {})
+      await pool.query(`delete from qual.staff_module_enrollment where user_id = any($1)`, [ids]).catch(() => {})
+      await pool.query(`delete from qual.training_plan_target where plan_id in (select id from qual.training_plan where user_id = any($1))`, [ids]).catch(() => {})
+      await pool.query(`delete from qual.training_plan where user_id = any($1)`, [ids]).catch(() => {})
+      await pool.query(`delete from qual.staff_matrix_entry where user_id = any($1)`, [ids]).catch(() => {})
+      await pool.query(`delete from iam.role_assignment where user_id = any($1)`, [ids]).catch(() => {})
+      await pool.query(`delete from iam.staff_position where user_id = any($1)`, [ids]).catch(() => {})
+      await pool.query(`delete from iam.session where user_id = any($1)`, [ids]).catch(() => {})
+      await pool.query(`delete from iam.app_user where id = any($1)`, [ids]).catch(() => {})
     }
   })
 })

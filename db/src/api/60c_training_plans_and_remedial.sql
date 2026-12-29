@@ -466,7 +466,19 @@ begin
         from qual.training_module m
        where m.active
          and (
-           (coalesce(p_plan_kind, 'onboarding') = 'onboarding' and m.is_general)
+           (
+             coalesce(p_plan_kind, 'onboarding') = 'onboarding'
+             and m.is_general
+             and (
+               m.module_type = 'T'
+               or exists (
+                 select 1
+                   from qual.training_plan_target t
+                  where t.plan_id = v_plan_id
+                    and t.target_level in ('Q', 'L')
+               )
+             )
+           )
            or exists (
              select 1
                from qual.training_plan_target t
@@ -475,6 +487,7 @@ begin
                 and mm.col_code in ('*', t.col_code)
               where t.plan_id = v_plan_id
                 and mm.module_code = m.code
+                and (t.target_level in ('Q', 'L') or m.module_type = 'T')
            )
          )
     ),
@@ -486,6 +499,15 @@ begin
         join transitive_mods tm on tm.code = d.module_code
         join qual.training_module pm on pm.code = d.prerequisite_module_code and pm.active
        where d.dependency_kind = 'strict'
+         and (
+           pm.module_type = 'T'
+           or exists (
+             select 1
+               from qual.training_plan_target t
+              where t.plan_id = v_plan_id
+                and t.target_level in ('Q', 'L')
+           )
+         )
     )
     select distinct m.code, m.module_type,
       exists (
@@ -543,6 +565,10 @@ begin
       v_enrolled_courses := v_enrolled_courses + 1;
     end loop;
   end loop;
+
+  if not coalesce(p_require_approval, true) then
+    perform qual.sync_plan_theoretical_modules(v_plan_id, v_uid);
+  end if;
 
   perform private.emit_event(
     'qual.training_plan.created', 'success', 'training_plan', v_plan_id, v_target_unit,
@@ -628,7 +654,32 @@ begin
         'recommendation_notes', t.recommendation_notes,
         'granted_by', t.granted_by,
         'granted_by_name', case when t.granted_by is not null then private.user_display_name(t.granted_by) else null end,
-        'granted_at', t.granted_at
+        'granted_at', t.granted_at,
+        'current_matrix_level', (
+          select sme.level
+            from qual.staff_matrix_entry sme
+           where sme.user_id = v_plan.user_id
+             and sme.row_code = t.row_code
+             and sme.col_code = t.col_code
+             and sme.status = 'active'
+             and sme.revoked_at is null
+             and sme.valid @> now()
+           order by sme.created_at desc
+           limit 1
+        ),
+        'trainee_granted_at', (
+          select sme.created_at
+            from qual.staff_matrix_entry sme
+           where sme.user_id = v_plan.user_id
+             and sme.row_code = t.row_code
+             and sme.col_code = t.col_code
+             and sme.level = 'T'
+             and sme.status = 'active'
+             and sme.revoked_at is null
+             and sme.valid @> now()
+           order by sme.created_at desc
+           limit 1
+        )
       ) order by r.section, r.sort_order, t.col_code)
       from qual.training_plan_target t
       join qual.matrix_row r on r.code = t.row_code
@@ -1093,11 +1144,13 @@ begin
     from qual.staff_module_enrollment e
     join qual.training_module m on m.code = e.module_code
    where e.plan_id = v_plan.id
+     and (v_target.target_level in ('Q', 'L') or m.module_type = 'T')
      and (
-       m.is_general
+       (m.is_general and v_plan.plan_kind = 'onboarding')
        or exists (
          select 1 from qual.matrix_row_module_map mm
           where mm.row_code = v_target.row_code
+            and mm.col_code in ('*', v_target.col_code)
             and mm.module_code = e.module_code
        )
      )

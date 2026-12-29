@@ -2093,6 +2093,8 @@ export interface TrainingPlanDetail {
     granted_by?: string | null
     granted_by_name?: string | null
     granted_at: string | null
+    current_matrix_level?: QualMatrixLevel | null
+    trainee_granted_at?: string | null
   }>
   modules: Array<{
     id: string

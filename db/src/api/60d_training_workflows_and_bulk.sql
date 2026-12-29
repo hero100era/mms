@@ -270,8 +270,9 @@ begin
     from qual.staff_module_enrollment e
     join qual.training_module m on m.code = e.module_code
    where e.plan_id = v_plan.id
+     and (v_target.target_level in ('Q', 'L') or m.module_type = 'T')
      and (
-       m.is_general
+       (m.is_general and v_plan.plan_kind = 'onboarding')
        or exists (
          select 1 from qual.matrix_row_module_map mm
           where mm.row_code = v_target.row_code

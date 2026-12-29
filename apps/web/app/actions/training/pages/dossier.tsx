@@ -375,7 +375,9 @@ export function CompetencyDossierPage(handle: Handle<CompetencyDossierPageProps>
                   <tbody>
                     {dossier.trainingPlans.map((tp) => (
                       <tr key={tp.id} mix={tableTrStyle}>
-                        <td mix={tableTdBoldStyle}>{tp.title}</td>
+                        <td mix={tableTdBoldStyle}>
+                          <a href={routes.training.planDetail.href({ planId: tp.id })}>{tp.title}</a>
+                        </td>
                         <td mix={tableTdStyle}>{tp.plan_kind}</td>
                         <td mix={tableTdStyle}>{tp.assigned_tutor_name ?? '—'}</td>
                         <td mix={tableTdStyle}>{fmtDate(tp.target_completion_date)}</td>

@@ -235,9 +235,11 @@ export function TrainingPlanDetailPage(handle: Handle<TrainingPlanDetailPageProp
     let tModules = modules.filter((m) => m.module_type === 'T')
     let pModules = modules.filter((m) => m.module_type === 'P')
 
+    let hasPModules = pModules.length > 0
     let tDone = tModules.length > 0 && tModules.every((m) => m.status === 'examined_passed' || m.status === 'exempted_prior_ro')
-    let pDone = pModules.length > 0 && pModules.every((m) => m.status === 'tutor_confirmed' || m.status === 'exempted_prior_ro')
+    let pDone = !hasPModules || pModules.every((m) => m.status === 'tutor_confirmed' || m.status === 'exempted_prior_ro')
     let allTargetsGranted = targets.length > 0 && targets.every((t) => t.status === 'granted')
+    let traineeGrantedCount = targets.filter((t) => t.current_matrix_level === 'T').length
 
     let isPendingApproval = plan.status === 'pending_approval' || plan.status === 'draft'
     let isActive = plan.status === 'active' || plan.status === 'completed'
@@ -286,15 +288,18 @@ export function TrainingPlanDetailPage(handle: Handle<TrainingPlanDetailPageProp
               <div>{isPendingApproval ? 'Awaiting 4-Eyes Approval' : plan.status === 'rejected' ? 'Rejected' : 'Approved'}</div>
             </div>
             <div mix={stage2Style}>
-              <div><strong>Stage 2: Theoretical (T)</strong></div>
+              <div><strong>Stage 2: Theoretical (T) &rarr; Trainee (T)</strong></div>
               <div>
                 {tModules.filter((m) => m.status === 'examined_passed' || m.status === 'exempted_prior_ro').length} / {tModules.length} complete
+                {traineeGrantedCount > 0 ? ` · ${traineeGrantedCount} T active` : ''}
               </div>
             </div>
             <div mix={stage3Style}>
               <div><strong>Stage 3: Practical (P)</strong></div>
               <div>
-                {pModules.filter((m) => m.status === 'tutor_confirmed' || m.status === 'exempted_prior_ro').length} / {pModules.length} complete
+                {hasPModules
+                  ? `${pModules.filter((m) => m.status === 'tutor_confirmed' || m.status === 'exempted_prior_ro').length} / ${pModules.length} complete`
+                  : 'Not required (T target)'}
               </div>
             </div>
             <div mix={stage4Style}>
@@ -358,6 +363,9 @@ export function TrainingPlanDetailPage(handle: Handle<TrainingPlanDetailPageProp
                 {completedCourseCount}/{courses.length} course(s) &bull; {tModules.filter((m) => m.status === 'examined_passed' || m.status === 'exempted_prior_ro').length}/{tModules.length} T-module(s)
               </span>
             </div>
+            <p mix={mutedNoteStyle}>
+              Two-stage RO Code progression: once all required Theoretical (T) modules for a Q/L target are completed, Trainee (T) authorization is automatically assigned on the Qualification Matrix so the surveyor may attend surveys under supervision to log Practical (P) experience.
+            </p>
 
             {courses.length > 0 ? (
               <div>
@@ -628,6 +636,12 @@ export function TrainingPlanDetailPage(handle: Handle<TrainingPlanDetailPageProp
               <span mix={countPillStyle}>{pModules.length} P-module(s)</span>
             </div>
 
+            {!hasPModules ? (
+              <p mix={mutedNoteStyle}>
+                No Practical (P) modules required — this plan targets Trainee (T) level only. Complete Theoretical (T) modules in Stage 2, then proceed to Stage 4.
+              </p>
+            ) : null}
+
             <div mix={tableRegionStyle}>
               <table mix={dataTableStyle}>
                 <thead mix={tableHeadStyle}>
@@ -723,8 +737,7 @@ export function TrainingPlanDetailPage(handle: Handle<TrainingPlanDetailPageProp
               <span mix={countPillStyle}>{targets.length} target cell(s)</span>
             </div>
             <p mix={mutedNoteStyle}>
-              Once all T and P modules for a target are complete, Officer 1 recommends the qualification (`ready_for_grant`
-              &rarr; `recommended`), and a different Officer 2 grants the live Qualification Matrix cell (`recommended` &rarr; `granted`).
+              For Q/L targets, completing Theoretical (T) modules assigns Stage 1 Trainee (T) on the Qualification Matrix; once Practical (P) modules are also tutor-confirmed, Officer 1 recommends (`ready_for_grant` &rarr; `recommended`) and a different Officer 2 grants the final Q/L authorization (`recommended` &rarr; `granted`). For T-only targets, only Theoretical (T) modules are required.
             </p>
 
             <div mix={tableRegionStyle}>
@@ -732,7 +745,8 @@ export function TrainingPlanDetailPage(handle: Handle<TrainingPlanDetailPageProp
                 <thead mix={tableHeadStyle}>
                   <tr>
                     <th mix={tableThStyle}>Matrix Cell</th>
-                    <th mix={tableThStyle}>Level</th>
+                    <th mix={tableThStyle}>Target</th>
+                    <th mix={tableThStyle}>Current Matrix</th>
                     <th mix={tableThStyle}>Status</th>
                     <th mix={tableThStyle}>Four-Eyes Sign-Off Trail</th>
                     <th mix={tableThStyle}>Workflow Action</th>
@@ -752,12 +766,26 @@ export function TrainingPlanDetailPage(handle: Handle<TrainingPlanDetailPageProp
                         <td mix={tableTdBoldStyle}>{t.row_code} ({t.row_label}) &bull; Col {t.col_code}</td>
                         <td mix={tableTdStyle}>{t.target_level}</td>
                         <td mix={tableTdStyle}>
+                          {t.current_matrix_level === 'T' ? (
+                            <span mix={badgeToneStyles.info}>T (Trainee — Stage 1)</span>
+                          ) : t.current_matrix_level ? (
+                            <span mix={badgeToneStyles.success}>{t.current_matrix_level}</span>
+                          ) : (
+                            <span mix={badgeToneStyles.neutral}>None</span>
+                          )}
+                        </td>
+                        <td mix={tableTdStyle}>
                           <span mix={targetStatusBadge(t.status)}>{t.status}</span>
                         </td>
                         <td mix={tableTdStyle}>
+                          {t.current_matrix_level === 'T' && t.target_level !== 'T' ? (
+                            <div>Stage 1 Trainee (T) active</div>
+                          ) : null}
                           {t.recommended_by_name ? <div>Recommended by: {t.recommended_by_name}</div> : null}
                           {t.granted_by_name ? <div>Granted by: {t.granted_by_name}</div> : null}
-                          {!t.recommended_by_name && !t.granted_by_name ? 'Pending module completion' : null}
+                          {!t.recommended_by_name && !t.granted_by_name && !(t.current_matrix_level === 'T' && t.target_level !== 'T')
+                            ? 'Pending module completion'
+                            : null}
                         </td>
                         <td mix={tableTdStyle}>
                           {t.status === 'granted' ? (
@@ -789,7 +817,13 @@ export function TrainingPlanDetailPage(handle: Handle<TrainingPlanDetailPageProp
                               </span>
                             )
                           ) : (
-                            <span mix={fourEyesNoteStyle}>Complete required T &amp; P modules first</span>
+                            <span mix={fourEyesNoteStyle}>
+                              {t.target_level === 'T'
+                                ? 'Complete required T modules first'
+                                : t.current_matrix_level === 'T'
+                                  ? 'Stage 1 Trainee (T) active — complete P modules to unlock Q/L grant'
+                                  : 'Complete required T & P modules first'}
+                            </span>
                           )}
                         </td>
                       </tr>

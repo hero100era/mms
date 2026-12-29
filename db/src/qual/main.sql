@@ -1262,11 +1262,23 @@ language plpgsql
 security definer
 set search_path = ''
 as $$
+declare
+  v_plan qual.training_plan;
+  v_actor_id uuid;
+  v_target record;
+  v_entry_id uuid;
 begin
   if p_plan_id is null then
     return;
   end if;
 
+  select * into v_plan from qual.training_plan where id = p_plan_id;
+  if not found then
+    return;
+  end if;
+
+  -- Mark targets ready_for_grant once all required modules for their target_level are complete.
+  -- Targets at level 'T' (Trainee) require only Theoretical (T) modules; 'Q'/'L' require both T and P.
   update qual.training_plan_target t
      set status = 'ready_for_grant'
    where t.plan_id = p_plan_id
@@ -1275,18 +1287,25 @@ begin
        with recursive req_mods(code) as (
          select mm.module_code
            from qual.matrix_row_module_map mm
+           join qual.training_module m on m.code = mm.module_code
           where mm.row_code = t.row_code
             and mm.col_code in ('*', t.col_code)
+            and (t.target_level in ('Q', 'L') or m.module_type = 'T')
          union
          select m.code
            from qual.training_module m
            join qual.training_plan tp on tp.id = t.plan_id
-          where m.active and m.is_general and tp.plan_kind = 'onboarding'
+          where m.active
+            and m.is_general
+            and tp.plan_kind = 'onboarding'
+            and (t.target_level in ('Q', 'L') or m.module_type = 'T')
          union
          select d.prerequisite_module_code
            from qual.training_module_dependency d
            join req_mods rm on rm.code = d.module_code
+           join qual.training_module pm on pm.code = d.prerequisite_module_code
           where d.dependency_kind = 'strict'
+            and (t.target_level in ('Q', 'L') or pm.module_type = 'T')
        )
        select 1
          from qual.staff_module_enrollment e
@@ -1294,6 +1313,122 @@ begin
           and e.module_code in (select code from req_mods)
           and e.status not in ('examined_passed', 'tutor_confirmed', 'exempted_prior_ro')
      );
+
+  -- RO Code / IACS PR 7 two-stage progression (Stage 1: Theoretical T -> Trainee T):
+  -- For active plans targeting Q or L, once all required Theoretical (T) modules for a target
+  -- are complete, automatically assign Trainee ('T') on the qualification matrix if no active
+  -- or suspended matrix entry currently exists for that cell (never downgrades existing Q or L).
+  if v_plan.status <> 'active' then
+    return;
+  end if;
+
+  v_actor_id := coalesce(nullif(private.uid(), v_plan.user_id), v_plan.approved_by, v_plan.prepared_by);
+  if v_actor_id is null or v_actor_id = v_plan.user_id then
+    return;
+  end if;
+
+  for v_target in
+    select t.id, t.row_code, t.col_code, t.target_level
+      from qual.training_plan_target t
+     where t.plan_id = p_plan_id
+       and t.target_level in ('Q', 'L')
+       and t.status in ('in_progress', 'ready_for_grant', 'recommended')
+       and not exists (
+         select 1
+           from qual.staff_matrix_entry sme
+          where sme.user_id = v_plan.user_id
+            and sme.row_code = t.row_code
+            and sme.col_code = t.col_code
+            and sme.revoked_at is null
+            and sme.valid @> now()
+       )
+       and exists (
+         with recursive req_t_mods(code) as (
+           select mm.module_code
+             from qual.matrix_row_module_map mm
+             join qual.training_module m on m.code = mm.module_code
+            where mm.row_code = t.row_code
+              and mm.col_code in ('*', t.col_code)
+              and m.module_type = 'T'
+           union
+           select m.code
+             from qual.training_module m
+            where m.active
+              and m.is_general
+              and v_plan.plan_kind = 'onboarding'
+              and m.module_type = 'T'
+           union
+           select d.prerequisite_module_code
+             from qual.training_module_dependency d
+             join req_t_mods rm on rm.code = d.module_code
+             join qual.training_module pm on pm.code = d.prerequisite_module_code
+            where d.dependency_kind = 'strict'
+              and pm.module_type = 'T'
+         )
+         select 1
+           from qual.staff_module_enrollment e
+          where e.plan_id = p_plan_id
+            and e.module_code in (select code from req_t_mods)
+       )
+       and not exists (
+         with recursive req_t_mods(code) as (
+           select mm.module_code
+             from qual.matrix_row_module_map mm
+             join qual.training_module m on m.code = mm.module_code
+            where mm.row_code = t.row_code
+              and mm.col_code in ('*', t.col_code)
+              and m.module_type = 'T'
+           union
+           select m.code
+             from qual.training_module m
+            where m.active
+              and m.is_general
+              and v_plan.plan_kind = 'onboarding'
+              and m.module_type = 'T'
+           union
+           select d.prerequisite_module_code
+             from qual.training_module_dependency d
+             join req_t_mods rm on rm.code = d.module_code
+             join qual.training_module pm on pm.code = d.prerequisite_module_code
+            where d.dependency_kind = 'strict'
+              and pm.module_type = 'T'
+         )
+         select 1
+           from qual.staff_module_enrollment e
+          where e.plan_id = p_plan_id
+            and e.module_code in (select code from req_t_mods)
+            and e.status not in ('examined_passed', 'exempted_prior_ro')
+       )
+  loop
+    perform private.set_change_context('Stage 1 Trainee (T) granted upon completing Theoretical (T) modules');
+
+    insert into qual.staff_matrix_entry (
+      user_id, row_code, col_code, level, status, valid,
+      basis_type, evidence_note, granted_by, grant_reason, training_plan_id
+    ) values (
+      v_plan.user_id, v_target.row_code, v_target.col_code, 'T', 'active',
+      tstzrange(now(), null, '[)'),
+      'training_and_practical',
+      'Stage 1 Trainee (T): Theoretical (T) modules completed for plan: ' || v_plan.title,
+      v_actor_id,
+      'Stage 1 Trainee (T) authorization granted upon completing required Theoretical (T) modules',
+      p_plan_id
+    )
+    returning id into v_entry_id;
+
+    perform private.emit_event(
+      'qual.matrix.updated', 'success', 'staff_matrix_entry', v_entry_id, null,
+      'Stage 1 Trainee (T) granted upon completing Theoretical (T) modules',
+      jsonb_build_object(
+        'plan_id', p_plan_id,
+        'user_id', v_plan.user_id,
+        'row_code', v_target.row_code,
+        'col_code', v_target.col_code,
+        'level', 'T',
+        'stage', 'stage_1_trainee'
+      )
+    );
+  end loop;
 end;
 $$;
 revoke all on function qual.refresh_training_plan_targets(uuid) from public;
