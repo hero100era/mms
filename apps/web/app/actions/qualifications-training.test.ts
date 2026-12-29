@@ -647,9 +647,10 @@ describe('RO Code Qualifications Administration (/admin/qualifications) & Theore
       )
       assert.equal(planNewRes.status, 200)
       let planNewHtml = await planNewRes.text()
-      assert.ok(planNewHtml.includes('name="bulk_row_codes"'))
-      assert.ok(planNewHtml.includes('New Building: Hull'))
-      assert.ok(planNewHtml.includes('Fleet In Service: Annual'))
+      assert.ok(planNewHtml.includes('Selected Competencies'))
+      assert.ok(planNewHtml.includes('Classification Ship-Type Surveys'))
+      assert.ok(planNewHtml.includes('Classification Specialized Modules'))
+      assert.ok(planNewHtml.includes('Statutory Convention Surveys &amp; Audits'))
       assert.ok(planNewHtml.includes('Intermediate / Periodical'))
 
       // Simulate real browser submitting all ~150+ empty matrix cell selects alongside bulk selections
@@ -1164,7 +1165,7 @@ describe('RO Code Qualifications Administration (/admin/qualifications) & Theore
         }),
       )
       assert.equal(newPlanPageRes.status, 200)
-      assert.ok((await newPlanPageRes.text()).includes('4-Step Training Plan Preparation'))
+      assert.ok((await newPlanPageRes.text()).includes('Training Plan Preparation'))
 
       let p6CreateRes = await router.fetch(
         postForm(routes.training.planCreate.href(), trnSession, {
