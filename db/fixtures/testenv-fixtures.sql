@@ -898,3 +898,119 @@ begin
     updated_by = v_compliance,
     updated_at = now();
 end $$;
+
+-- =============================================================================
+-- 14. Liberia (LR) Flag RO Delegation Agreement (copied from PA as draft)
+-- =============================================================================
+do $$
+declare
+  v_src_id     uuid := '00000000-0000-4000-8500-000000000001';
+  v_dst_id     uuid := '00000000-0000-4000-8500-000000000002';
+  v_compliance uuid := '00000000-0000-4000-8000-000000000110';
+begin
+  insert into core.ro_delegation_instrument (
+    id, flag_code, instrument_type, reference_no, title, signed_date,
+    effective_period, contact_name, contact_email, contact_phone,
+    status, version_no, created_by, updated_by,
+    submitted_by, submitted_at, approved_by, approved_at
+  )
+  select
+    v_dst_id, 'LR', instrument_type, 'RO-LR_AGR_2016', title, signed_date,
+    effective_period, contact_name, contact_email, contact_phone,
+    'draft', 1, v_compliance, v_compliance,
+    null, null, null, null
+  from core.ro_delegation_instrument
+  where id = v_src_id
+  on conflict (id) do update set
+    flag_code       = excluded.flag_code,
+    instrument_type = excluded.instrument_type,
+    reference_no    = excluded.reference_no,
+    title           = excluded.title,
+    signed_date     = excluded.signed_date,
+    contact_name    = excluded.contact_name,
+    contact_email   = excluded.contact_email,
+    contact_phone   = excluded.contact_phone,
+    status          = 'draft',
+    version_no      = 1,
+    created_by      = v_compliance,
+    updated_by      = v_compliance,
+    submitted_by    = null,
+    submitted_at    = null,
+    approved_by     = null,
+    approved_at     = null;
+
+  insert into core.flag_cert_matrix (
+    instrument_id, flag_code, cert_code, convention_code, document_outcome_code,
+    full_term_auth, short_term_auth, conditional_auth,
+    endorse_auth, extend_auth, exemption_auth,
+    template_code, max_validity_months, ship_type_iacs,
+    min_gt, max_gt, notes, created_by, updated_by
+  )
+  select
+    v_dst_id, 'LR', cert_code, convention_code, document_outcome_code,
+    full_term_auth, short_term_auth, conditional_auth,
+    endorse_auth, extend_auth, exemption_auth,
+    template_code, max_validity_months, ship_type_iacs,
+    min_gt, max_gt, notes, v_compliance, v_compliance
+  from core.flag_cert_matrix
+  where instrument_id = v_src_id
+  on conflict (instrument_id, cert_code) do update set
+    convention_code       = excluded.convention_code,
+    document_outcome_code = excluded.document_outcome_code,
+    full_term_auth        = excluded.full_term_auth,
+    short_term_auth       = excluded.short_term_auth,
+    conditional_auth      = excluded.conditional_auth,
+    endorse_auth          = excluded.endorse_auth,
+    extend_auth           = excluded.extend_auth,
+    exemption_auth        = excluded.exemption_auth,
+    template_code         = excluded.template_code,
+    max_validity_months   = excluded.max_validity_months,
+    ship_type_iacs        = excluded.ship_type_iacs,
+    min_gt                = excluded.min_gt,
+    max_gt                = excluded.max_gt,
+    notes                 = excluded.notes,
+    updated_by            = v_compliance,
+    updated_at            = now();
+
+  insert into core.flag_survey_matrix (
+    instrument_id, flag_code, survey_catalog_id, auth_level, notes, created_by, updated_by
+  )
+  select
+    v_dst_id, 'LR', survey_catalog_id, auth_level, notes, v_compliance, v_compliance
+  from core.flag_survey_matrix
+  where instrument_id = v_src_id
+  on conflict (instrument_id, survey_catalog_id) do update set
+    auth_level = excluded.auth_level,
+    notes      = excluded.notes,
+    updated_by = v_compliance,
+    updated_at = now();
+
+  insert into core.flag_plan_matrix (
+    instrument_id, flag_code, plan_type_code, auth_level, notes, created_by, updated_by
+  )
+  select
+    v_dst_id, 'LR', plan_type_code, auth_level, notes, v_compliance, v_compliance
+  from core.flag_plan_matrix
+  where instrument_id = v_src_id
+  on conflict (instrument_id, plan_type_code) do update set
+    auth_level = excluded.auth_level,
+    notes      = excluded.notes,
+    updated_by = v_compliance,
+    updated_at = now();
+end $$;
+
+-- =============================================================================
+-- 15. Keep TOCA-01 checklist template in draft for testenv editing/publishing
+-- =============================================================================
+update core.checklist_template
+   set status = 'draft',
+       updated_at = now()
+ where code = 'TOCA-01';
+
+update core.checklist_template_version
+   set status = 'draft',
+       published_at = null,
+       published_by = null,
+       updated_at = now()
+ where checklist_template_code = 'TOCA-01'
+   and version_number = 1;
