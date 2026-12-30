@@ -52,11 +52,12 @@ const thColStyle = css({
   color: '#334155',
   fontWeight: 600,
   textAlign: 'center',
-  padding: '0.45rem 0.55rem',
+  padding: '0.45rem 0.45rem',
   borderBottom: '1px solid var(--border)',
   borderLeft: '1px solid var(--border)',
-  fontSize: '0.78rem',
-  whiteSpace: 'nowrap',
+  fontSize: '0.76rem',
+  lineHeight: 1.25,
+  whiteSpace: 'normal',
 })
 
 const thRowHeaderStyle = css({
@@ -75,7 +76,8 @@ const tdRowLabelStyle = css({
   fontWeight: 600,
   color: '#0f172a',
   background: '#ffffff',
-  whiteSpace: 'nowrap',
+  lineHeight: 1.3,
+  whiteSpace: 'normal',
 })
 
 const tdRowDescStyle = css({
@@ -181,53 +183,40 @@ export interface QualificationMatrixGridProps {
   showDescriptions?: boolean
 }
 
-const AUDITOR_ROW_CODES = new Set(['ISM', 'ISPS', 'MLC'])
-
 const SECTION_META: Array<{
-  key: string
   section: QualMatrixSection
   title: string
   rowHeader: string
-  rowFilter?: (row: QualMatrixRow) => boolean
 }> = [
   {
-    key: 'class',
     section: 'class',
     title: 'Class',
     rowHeader: 'Vessel Group',
   },
   {
-    key: 'class_module',
     section: 'class_module',
     title: 'Class Specific Modules',
     rowHeader: 'Module',
   },
   {
-    key: 'statutory',
     section: 'statutory',
     title: 'Statutory',
     rowHeader: 'Statutory Code',
   },
   {
-    key: 'auditor',
-    section: 'technical',
+    section: 'auditor',
     title: 'Auditor Qualification',
     rowHeader: 'Audit Code',
-    rowFilter: (row) => AUDITOR_ROW_CODES.has(row.code),
   },
   {
-    key: 'plan_approval',
-    section: 'technical',
+    section: 'plan_approval',
     title: 'Plan Approval Qualification',
     rowHeader: 'App. 2 Module',
-    rowFilter: (row) => row.code.startsWith('PA_'),
   },
   {
-    key: 'technical_other',
     section: 'technical',
     title: 'Other Technical Authorizations',
     rowHeader: 'Scope',
-    rowFilter: (row) => !AUDITOR_ROW_CODES.has(row.code) && !row.code.startsWith('PA_'),
   },
 ]
 
@@ -287,16 +276,14 @@ export function QualificationMatrixGrid(handle: Handle<QualificationMatrixGridPr
         </div>
 
         {SECTION_META.map((sec) => {
-          let rows: QualMatrixRow[] = matrix.rows.filter(
-            (r) => r.section === sec.section && (!sec.rowFilter || sec.rowFilter(r)),
-          )
+          let rows: QualMatrixRow[] = matrix.rows.filter((r) => r.section === sec.section)
           let cols: QualMatrixColumn[] = matrix.columns.filter((c) => c.section === sec.section)
           if (rows.length === 0 || cols.length === 0) return null
           let hasGroups = cols.some((c) => Boolean(c.group_label))
           let groups = hasGroups ? buildGroupSpans(cols) : []
 
           return (
-            <div key={sec.key}>
+            <div key={sec.section}>
               <h3 mix={gridTitleStyle}>{sec.title}</h3>
               <div mix={matrixTableWrapStyle}>
                 <table mix={matrixTableStyle}>

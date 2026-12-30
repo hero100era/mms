@@ -25,53 +25,40 @@ interface SelectedTarget {
   level: QualMatrixLevel
 }
 
-const AUDITOR_ROW_CODES = new Set(['ISM', 'ISPS', 'MLC'])
-
 const SECTION_META: Array<{
-  key: string
   section: QualMatrixSection
   title: string
   rowHeader: string
-  rowFilter?: (row: QualMatrixRow) => boolean
 }> = [
   {
-    key: 'class',
     section: 'class',
     title: 'Classification Ship-Type Surveys',
     rowHeader: 'Vessel Group',
   },
   {
-    key: 'class_module',
     section: 'class_module',
     title: 'Classification Specialized Modules',
     rowHeader: 'Module',
   },
   {
-    key: 'statutory',
     section: 'statutory',
     title: 'Statutory Convention Surveys',
     rowHeader: 'Statutory Code',
   },
   {
-    key: 'auditor',
-    section: 'technical',
+    section: 'auditor',
     title: 'Auditor Qualification',
     rowHeader: 'Audit Code',
-    rowFilter: (row) => AUDITOR_ROW_CODES.has(row.code),
   },
   {
-    key: 'plan_approval',
-    section: 'technical',
+    section: 'plan_approval',
     title: 'Plan Approval Qualification',
     rowHeader: 'App. 2 Module',
-    rowFilter: (row) => row.code.startsWith('PA_'),
   },
   {
-    key: 'technical_other',
     section: 'technical',
     title: 'Other Technical Authorizations',
     rowHeader: 'Scope',
-    rowFilter: (row) => !AUDITOR_ROW_CODES.has(row.code) && !row.code.startsWith('PA_'),
   },
 ]
 
@@ -216,11 +203,12 @@ const thColStyle = css({
   color: '#334155',
   fontWeight: 600,
   textAlign: 'center',
-  padding: '0.42rem 0.45rem',
+  padding: '0.42rem 0.4rem',
   borderBottom: '1px solid var(--line)',
   borderLeft: '1px solid var(--line)',
-  fontSize: '0.75rem',
-  whiteSpace: 'nowrap',
+  fontSize: '0.74rem',
+  lineHeight: 1.25,
+  whiteSpace: 'normal',
 })
 
 const thRowHeaderStyle = css({
@@ -251,10 +239,12 @@ const rowHeaderInnerStyle = css({
 const rowLabelTextStyle = css({
   fontWeight: 600,
   color: '#0f172a',
-  whiteSpace: 'nowrap',
+  lineHeight: 1.3,
+  whiteSpace: 'normal',
 })
 
 const rowToggleBtnStyle = css({
+  flexShrink: 0,
   padding: '0.12rem 0.4rem',
   borderRadius: '4px',
   border: '1px solid #cbd5e1',
@@ -555,11 +545,9 @@ function formatColFullLabel(col: QualMatrixColumn): string {
 }
 
 function badgeForTarget(item: SelectedTarget): string {
-  if (item.section === 'technical') {
-    if (AUDITOR_ROW_CODES.has(item.rowCode)) return 'Auditor'
-    if (item.rowCode.startsWith('PA_')) return 'Plan Approval'
-    return 'Technical'
-  }
+  if (item.section === 'auditor') return 'Auditor'
+  if (item.section === 'plan_approval') return 'Plan Approval'
+  if (item.section === 'technical') return 'Technical'
   if (item.section === 'class') return 'Class'
   if (item.section === 'class_module') return 'Module'
   return 'Statutory'
@@ -694,9 +682,7 @@ export const TargetCompetencyPicker = clientEntry(
             </div>
 
             {SECTION_META.map((sec) => {
-              let rows = matrixRows.filter(
-                (r) => r.section === sec.section && (!sec.rowFilter || sec.rowFilter(r)),
-              )
+              let rows = matrixRows.filter((r) => r.section === sec.section)
               let cols = matrixColumns
                 .filter((c) => c.section === sec.section)
                 .sort((a, b) => a.sort_order - b.sort_order)
@@ -707,7 +693,7 @@ export const TargetCompetencyPicker = clientEntry(
               let sectionSelectedCount = selectedList.filter((item) => rowCodeSet.has(item.rowCode)).length
 
               return (
-                <div key={sec.key} mix={tableCardStyle}>
+                <div key={sec.section} mix={tableCardStyle}>
                   <div mix={tableCardHeaderStyle}>
                     <h4 mix={tableCardTitleStyle}>{sec.title}</h4>
                     {sectionSelectedCount > 0 ? (

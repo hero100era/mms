@@ -1763,8 +1763,8 @@ begin
       select sme.user_id,
              case
                when r.section in ('class', 'class_module', 'statutory') then 'field_survey'
-               when r.code in ('ISM', 'ISPS', 'MLC') then 'audit_witness'
-               when r.code = 'PLAN_APP' or r.code like 'PA_%' then 'plan_approval_review'
+               when r.section = 'auditor' or r.code in ('ISM', 'ISPS', 'MLC') then 'audit_witness'
+               when r.section = 'plan_approval' or r.code = 'PLAN_APP' or r.code like 'PA_%' then 'plan_approval_review'
                else 'office_review'
              end as required_kind,
              min(lower(sme.valid)) as earliest_grant_at,
@@ -1814,8 +1814,8 @@ begin
        and (
          case
            when r.section in ('class', 'class_module', 'statutory') then 'field_survey'
-           when r.code in ('ISM', 'ISPS', 'MLC') then 'audit_witness'
-           when r.code = 'PLAN_APP' or r.code like 'PA_%' then 'plan_approval_review'
+           when r.section = 'auditor' or r.code in ('ISM', 'ISPS', 'MLC') then 'audit_witness'
+           when r.section = 'plan_approval' or r.code = 'PLAN_APP' or r.code like 'PA_%' then 'plan_approval_review'
            else 'office_review'
          end
        ) = v_rec.required_kind;

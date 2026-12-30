@@ -1811,7 +1811,7 @@ export interface ApiRpcs {
   qual_matrix_row_upsert: {
     args: {
       p_code: string
-      p_section: 'class' | 'class_module' | 'statutory'
+      p_section: 'class' | 'class_module' | 'statutory' | 'auditor' | 'plan_approval' | 'technical'
       p_label: string
       p_description?: string | null
       p_sort_order?: number

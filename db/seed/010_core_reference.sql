@@ -776,7 +776,14 @@ insert into qual.matrix_column (section, code, group_label, label, survey_audit_
   ('statutory', 'ANNUAL',       null, 'Annual',                    array['A'],        20),
   ('statutory', 'INTERMEDIATE', null, 'Intermediate / Periodical', array['In', 'P'],  30),
   ('statutory', 'RENEWAL',      null, 'Renewal',                   array['R'],        40),
-  -- Grid 4: Technical (Audit Schemes, Plan Approval, MTS)
+  -- Grid 4: Auditor Qualification (ISM, ISPS, MLC)
+  ('auditor', 'AUTHORIZED',     null, 'Authorized',                array['A', 'In', 'R', 'I', 'O', 'Ad'], 10),
+  -- Grid 5: Plan Approval Qualification (RO Code App. 2 A2.2 Modules x A2.3 Ship-Type Scopes)
+  ('plan_approval', 'CONVENTIONAL', 'Ship-Type Scope', 'Conventional',      array['I', 'A', 'In', 'R', 'O', 'Ad'], 10),
+  ('plan_approval', 'BULK_OIL',     'Ship-Type Scope', 'Bulk & Oil (ESP)',  array['I', 'A', 'In', 'R', 'O', 'Ad'], 20),
+  ('plan_approval', 'CHEM_GAS',     'Ship-Type Scope', 'Chem & Gas',        array['I', 'A', 'In', 'R', 'O', 'Ad'], 30),
+  ('plan_approval', 'PASSENGER',    'Ship-Type Scope', 'Passenger',         array['I', 'A', 'In', 'R', 'O', 'Ad'], 40),
+  -- Grid 6: Technical (legacy/extensible custom technical authorizations)
   ('technical', 'AUTHORIZED',   null, 'Authorized',                array['A', 'In', 'R', 'I', 'O', 'Ad'], 10)
 on conflict (section, code) do update set
   group_label = excluded.group_label,
@@ -789,16 +796,19 @@ insert into qual.matrix_row (
   vessel_type_iacs_codes, vessel_type_mms_codes,
   certificate_type_code, survey_catalog_codes, reverification_months, active
 ) values
-  -- Grid 1: Class (9 vessel groups)
-  ('GEN',   'class', 'GEN',   'General cargo & ro-ro cargo vessels', 10, array['GC'], array['PR'], null, '{}', null, true),
-  ('OTHER', 'class', 'OTHER', 'Other cargo & miscellaneous vessel types', 20, array['ZZ', 'LC'], array['OC'], null, '{}', null, true),
-  ('BULK',  'class', 'BULK',  'Bulk carriers (including ESP)', 30, array['BC'], array['BC'], null, '{}', 36, true),
-  ('OIL',   'class', 'OIL',   'Oil tankers (including ESP)', 40, array['OT'], array['OT'], null, '{}', 36, true),
-  ('CHE',   'class', 'CHE',   'Chemical & gas tankers', 50, array['CT', 'GT'], array['CT', 'GC'], null, '{}', 36, true),
-  ('PAX',   'class', 'PAX',   'Passenger vessels', 60, array['PS'], array['PS'], null, '{}', 36, true),
-  ('MODU',  'class', 'MODU',  'Mobile Offshore Drilling Units', 70, '{}', array['MO'], null, '{}', 36, true),
-  ('HSC',   'class', 'HSC',   'High-Speed Craft (cargo & passenger)', 80, '{}', array['CH', 'PH'], null, '{}', 36, true),
-  ('MIL',   'class', 'MIL',   'Naval / military vessels', 90, '{}', '{}', null, '{}', 36, true),
+  -- Grid 1: Class (8 active vessel groups per RO Code App. 2 A2.3 & IACS PR 7)
+  ('GEN',   'class', 'GEN',   'General cargo, ro-ro, container & other conventional ships', 10, array['GC', 'ZZ'], array['OC', 'PR'], null, '{}', null, true),
+  ('BULK',  'class', 'BULK',  'Bulk carriers (including ESP — RO Code App. 2 A2.3.7)', 20, array['BC'], array['BC'], null, '{}', 36, true),
+  ('OIL',   'class', 'OIL',   'Oil & bulk liquid tankers (including ESP — RO Code App. 2 A2.3.6)', 30, array['OT', 'LC'], array['OT'], null, '{}', 36, true),
+  ('CHEM',  'class', 'CHEM',  'Chemical tankers (IBC Code / ESP — RO Code App. 2 A2.3.9)', 40, array['CT'], array['CT'], null, '{}', 36, true),
+  ('GAS',   'class', 'GAS',   'Liquefied gas carriers (IGC Code — RO Code App. 2 A2.3.8)', 50, array['GT'], array['GC'], null, '{}', 36, true),
+  ('PAX',   'class', 'PAX',   'Passenger & ro-ro passenger ships (RO Code App. 2 A2.3.5)', 60, array['PS'], array['PS'], null, '{}', 36, true),
+  ('HSC',   'class', 'HSC',   'High-Speed Craft (cargo & passenger)', 70, '{}', array['CH', 'PH'], null, '{}', 36, true),
+  ('MODU',  'class', 'MODU',  'Mobile Offshore Drilling Units (MODU Code)', 80, '{}', array['MO'], null, '{}', 36, true),
+  -- Legacy vessel groups deactivated (merged into GEN/OIL or split into CHEM/GAS; MIL outside RO Code)
+  ('OTHER', 'class', 'OTHER', 'Other cargo & miscellaneous vessel types (merged into GEN / OIL)', 91, '{}', '{}', null, '{}', null, false),
+  ('CHE',   'class', 'CHE',   'Chemical & gas tankers (split into CHEM and GAS per RO Code App. 2)', 92, '{}', '{}', null, '{}', 36, false),
+  ('MIL',   'class', 'MIL',   'Naval / military vessels (outside RO Code scope)', 93, '{}', '{}', null, '{}', 36, false),
 
   -- Grid 2: Class Specific Modules (5 modules)
   ('BOILER', 'class_module', 'Boiler', 'Main and auxiliary boiler surveys', 10, '{}', '{}', null, array['Bo', 'Bo1', 'Bo2', 'Bo3', 'Bo4', 'Bo5', 'Bo6'], null, true),
@@ -828,26 +838,28 @@ insert into qual.matrix_row (
   ('IGF',         'statutory', 'IGF',         'Ships Using Gases or Low-Flashpoint Fuels (IGF Code)', 170, '{}', '{}', null, '{}', 36, true),
   ('POLAR',       'statutory', 'POLAR',       'Ships Operating in Polar Waters (Polar Code)', 180, '{}', '{}', 'POLAR', '{}', 36, true),
 
-  -- Grid 4: Technical (Audit Schemes, Plan Approval & MTS — 5 rows)
-  ('ISM',         'technical', 'ISM',           'ISM Code Auditing (DOC/SMC)', 10, '{}', '{}', null, '{}', 36, true),
-  ('ISPS',        'technical', 'ISPS',          'ISPS Code Ship Security Verification', 20, '{}', '{}', null, '{}', 36, true),
-  ('MLC',         'technical', 'MLC',           'MLC 2006 Maritime Labour Inspection', 30, '{}', '{}', null, '{}', 36, true),
-  -- Legacy coarse rows deactivated: replaced by granular RO Code App. 2 PA_2A..PA_2L and Lead Surveyor / Plan Approval authority
+  -- Grid 4: Auditor Qualification (3 rows — ISM, ISPS, MLC)
+  ('ISM',         'auditor', 'ISM',           'ISM Code Auditing (DOC/SMC)', 10, '{}', '{}', null, '{}', 36, true),
+  ('ISPS',        'auditor', 'ISPS',          'ISPS Code Ship Security Verification', 20, '{}', '{}', null, '{}', 36, true),
+  ('MLC',         'auditor', 'MLC',           'MLC 2006 Maritime Labour Inspection', 30, '{}', '{}', null, '{}', 36, true),
+
+  -- Grid 5: Plan Approval Qualification (RO Code App. 2 A2.2 Modules 2A-2L x A2.3 Ship-Type Scopes)
+  ('PA_2A',       'plan_approval', 'PA 2A: Hull Structure',              'Plan Approval Module 2A — Hull structure (RO Code App. 2 A2.2)', 10, '{}', '{}', null, '{}', 36, true),
+  ('PA_2B',       'plan_approval', 'PA 2B: Machinery Systems',           'Plan Approval Module 2B — Machinery systems (RO Code App. 2 A2.2)', 20, '{}', '{}', null, '{}', 36, true),
+  ('PA_2C',       'plan_approval', 'PA 2C: Subdivision & Stability',     'Plan Approval Module 2C — Subdivision and stability (RO Code App. 2 A2.2)', 30, '{}', '{}', null, '{}', 36, true),
+  ('PA_2D',       'plan_approval', 'PA 2D: Load Line',                   'Plan Approval Module 2D — Load line freeboard & conditions of assignment (RO Code App. 2 A2.2)', 40, '{}', '{}', null, '{}', 36, true),
+  ('PA_2E',       'plan_approval', 'PA 2E: Tonnage',                     'Plan Approval Module 2E — Tonnage measurement & computation (RO Code App. 2 A2.2)', 50, '{}', '{}', null, '{}', 36, true),
+  ('PA_2F',       'plan_approval', 'PA 2F: Structural Fire Protection',  'Plan Approval Module 2F — Structural fire protection (RO Code App. 2 A2.2)', 60, '{}', '{}', null, '{}', 36, true),
+  ('PA_2G',       'plan_approval', 'PA 2G: Safety Equipment',            'Plan Approval Module 2G — Safety equipment & COLREG (RO Code App. 2 A2.2)', 70, '{}', '{}', null, '{}', 36, true),
+  ('PA_2H',       'plan_approval', 'PA 2H: Oil Pollution (Annex I)',     'Plan Approval Module 2H — Oil pollution prevention MARPOL Annex I (RO Code App. 2 A2.2)', 80, '{}', '{}', null, '{}', 36, true),
+  ('PA_2I',       'plan_approval', 'PA 2I: NLS Pollution (Annex II)',    'Plan Approval Module 2I — NLS pollution prevention MARPOL Annex II (RO Code App. 2 A2.2)', 90, '{}', '{}', null, '{}', 36, true),
+  ('PA_2J',       'plan_approval', 'PA 2J: Radio Installations',         'Plan Approval Module 2J — Radio installations SOLAS Ch. IV (RO Code App. 2 A2.2)', 100, '{}', '{}', null, '{}', 36, true),
+  ('PA_2K',       'plan_approval', 'PA 2K: Chemical Bulk (IBC)',         'Plan Approval Module 2K — Carriage of dangerous chemicals in bulk IBC Code (RO Code App. 2 A2.2)', 110, '{}', '{}', null, '{}', 36, true),
+  ('PA_2L',       'plan_approval', 'PA 2L: Liquefied Gases (IGC)',       'Plan Approval Module 2L — Carriage of liquefied gases in bulk IGC Code (RO Code App. 2 A2.2)', 120, '{}', '{}', null, '{}', 36, true),
+
+  -- Grid 6: Legacy coarse rows deactivated (replaced by granular RO Code App. 2 PA_2A..PA_2L and Lead Surveyor authority)
   ('PLAN_APP',    'technical', 'Plan Approval', 'Plan Drawing Approval (superseded by PA_2A..PA_2L)', 40, '{}', '{}', null, '{}', 36, false),
-  ('MTS_REV',     'technical', 'MTS Review',    'MTS Technical Review & Condition of Class Approval (legacy)', 50, '{}', '{}', null, '{}', 36, false),
-  -- RO Code Appendix 2 A2.2 Technical Appraisal (Plan Approval TS) Elementary Modules 2A-2L
-  ('PA_2A',       'technical', 'PA 2A: Hull Structure',              'Plan Approval Module 2A — Hull structure (RO Code App. 2 A2.2)', 110, '{}', '{}', null, '{}', 36, true),
-  ('PA_2B',       'technical', 'PA 2B: Machinery Systems',           'Plan Approval Module 2B — Machinery systems (RO Code App. 2 A2.2)', 120, '{}', '{}', null, '{}', 36, true),
-  ('PA_2C',       'technical', 'PA 2C: Subdivision & Stability',     'Plan Approval Module 2C — Subdivision and stability (RO Code App. 2 A2.2)', 130, '{}', '{}', null, '{}', 36, true),
-  ('PA_2D',       'technical', 'PA 2D: Load Line',                   'Plan Approval Module 2D — Load line freeboard & conditions of assignment (RO Code App. 2 A2.2)', 140, '{}', '{}', null, '{}', 36, true),
-  ('PA_2E',       'technical', 'PA 2E: Tonnage',                     'Plan Approval Module 2E — Tonnage measurement & computation (RO Code App. 2 A2.2)', 150, '{}', '{}', null, '{}', 36, true),
-  ('PA_2F',       'technical', 'PA 2F: Structural Fire Protection',  'Plan Approval Module 2F — Structural fire protection (RO Code App. 2 A2.2)', 160, '{}', '{}', null, '{}', 36, true),
-  ('PA_2G',       'technical', 'PA 2G: Safety Equipment',            'Plan Approval Module 2G — Safety equipment & COLREG (RO Code App. 2 A2.2)', 170, '{}', '{}', null, '{}', 36, true),
-  ('PA_2H',       'technical', 'PA 2H: Oil Pollution (Annex I)',     'Plan Approval Module 2H — Oil pollution prevention MARPOL Annex I (RO Code App. 2 A2.2)', 180, '{}', '{}', null, '{}', 36, true),
-  ('PA_2I',       'technical', 'PA 2I: NLS Pollution (Annex II)',    'Plan Approval Module 2I — NLS pollution prevention MARPOL Annex II (RO Code App. 2 A2.2)', 190, '{}', '{}', null, '{}', 36, true),
-  ('PA_2J',       'technical', 'PA 2J: Radio Installations',         'Plan Approval Module 2J — Radio installations SOLAS Ch. IV (RO Code App. 2 A2.2)', 200, '{}', '{}', null, '{}', 36, true),
-  ('PA_2K',       'technical', 'PA 2K: Chemical Bulk (IBC)',         'Plan Approval Module 2K — Carriage of dangerous chemicals in bulk IBC Code (RO Code App. 2 A2.2)', 210, '{}', '{}', null, '{}', 36, true),
-  ('PA_2L',       'technical', 'PA 2L: Liquefied Gases (IGC)',       'Plan Approval Module 2L — Carriage of liquefied gases in bulk IGC Code (RO Code App. 2 A2.2)', 220, '{}', '{}', null, '{}', 36, true)
+  ('MTS_REV',     'technical', 'MTS Review',    'MTS Technical Review & Condition of Class Approval (legacy)', 50, '{}', '{}', null, '{}', 36, false)
 on conflict (code) do update set
   section = excluded.section,
   label = excluded.label,
@@ -860,29 +872,42 @@ on conflict (code) do update set
   reverification_months = excluded.reverification_months,
   active = excluded.active;
 
+-- Remove stale cell rules if a row moved to a new section (e.g. technical -> auditor / plan_approval).
+delete from qual.matrix_cell_rule cr
+ using qual.matrix_row r
+ where r.code = cr.row_code
+   and cr.section <> r.section;
+
 -- Populate all valid cell rules by cross-joining rows x columns within each section,
--- then mark the 11 IMO HSSC N/A cells (diagonal slashes in qualification_matrix.pdf) as not applicable.
+-- marking the 11 IMO HSSC statutory N/A cells and 8 RO Code App. 2 plan approval ship-type N/A cells.
 insert into qual.matrix_cell_rule (row_code, section, col_code, is_applicable, min_practical_count, note)
 select
   r.code,
   r.section,
   c.code,
   not (
-    (r.code = 'TON'  and c.code in ('ANNUAL', 'INTERMEDIATE', 'RENEWAL'))
-    or (r.code = 'LL'   and c.code = 'INTERMEDIATE')
-    or (r.code = 'PSS'  and c.code in ('ANNUAL', 'INTERMEDIATE'))
-    or (r.code = 'SR'   and c.code = 'ANNUAL')
-    or (r.code = 'ISPP' and c.code in ('ANNUAL', 'INTERMEDIATE'))
-    or (r.code = 'AFS'  and c.code in ('ANNUAL', 'INTERMEDIATE'))
+    (r.code = 'TON'   and c.code in ('ANNUAL', 'INTERMEDIATE', 'RENEWAL'))
+    or (r.code = 'LL'    and c.code = 'INTERMEDIATE')
+    or (r.code = 'PSS'   and c.code in ('ANNUAL', 'INTERMEDIATE'))
+    or (r.code = 'SR'    and c.code = 'ANNUAL')
+    or (r.code = 'ISPP'  and c.code in ('ANNUAL', 'INTERMEDIATE'))
+    or (r.code = 'AFS'   and c.code in ('ANNUAL', 'INTERMEDIATE'))
+    or (r.code = 'PA_2I' and c.code in ('CONVENTIONAL', 'PASSENGER'))
+    or (r.code = 'PA_2K' and c.code in ('CONVENTIONAL', 'BULK_OIL', 'PASSENGER'))
+    or (r.code = 'PA_2L' and c.code in ('CONVENTIONAL', 'BULK_OIL', 'PASSENGER'))
   ) as is_applicable,
   0,
   case
     when r.code = 'AFS' and c.code = 'RENEWAL' then 'Covers Additional / Change survey under AFS Annex 4 Reg. 1'
+    when r.code = 'PA_2I' and c.code in ('CONVENTIONAL', 'PASSENGER') then 'MARPOL Annex II NLS in bulk applies to chemical/NLS tankers'
+    when r.code = 'PA_2K' and c.code in ('CONVENTIONAL', 'BULK_OIL', 'PASSENGER') then 'IBC Code applies only to chemical tankers'
+    when r.code = 'PA_2L' and c.code in ('CONVENTIONAL', 'BULK_OIL', 'PASSENGER') then 'IGC Code applies only to liquefied gas carriers'
     else null
   end
 from qual.matrix_row r
 join qual.matrix_column c on c.section = r.section
 on conflict (row_code, col_code) do update set
+  section = excluded.section,
   is_applicable = excluded.is_applicable,
   note = excluded.note;
 

@@ -396,7 +396,7 @@ create table qual.matrix_row (
   row_version int not null default 1,
   constraint matrix_row_pk primary key (code),
   constraint matrix_row_code_ck check (code ~ '^[A-Z0-9][A-Z0-9_-]{0,31}$'),
-  constraint matrix_row_section_ck check (section in ('class', 'class_module', 'statutory', 'technical')),
+  constraint matrix_row_section_ck check (section in ('class', 'class_module', 'statutory', 'auditor', 'plan_approval', 'technical')),
   constraint matrix_row_label_ck check (length(trim(label)) >= 1),
   constraint matrix_row_cert_fk foreign key (certificate_type_code) references core.certificate_type (code),
   constraint matrix_row_reverification_ck check (reverification_months is null or reverification_months > 0),
@@ -415,7 +415,7 @@ create table qual.matrix_column (
   survey_audit_type_codes text[] not null default '{}',
   sort_order integer not null default 100,
   constraint matrix_column_pk primary key (section, code),
-  constraint matrix_column_section_ck check (section in ('class', 'class_module', 'statutory', 'technical')),
+  constraint matrix_column_section_ck check (section in ('class', 'class_module', 'statutory', 'auditor', 'plan_approval', 'technical')),
   constraint matrix_column_code_ck check (code ~ '^[A-Z0-9][A-Z0-9_-]{0,31}$'),
   constraint matrix_column_label_ck check (length(trim(label)) >= 1)
 );

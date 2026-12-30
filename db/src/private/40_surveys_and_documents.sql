@@ -375,15 +375,15 @@ as $$
            and r.section in ('class', 'class_module', 'statutory')
            and sme.level = 'L')
          or (p_action_code = 'audit_trail.report.release'
-           and r.code in ('ISM', 'ISPS', 'MLC')
+           and (r.section = 'auditor' or r.code in ('ISM', 'ISPS', 'MLC'))
            and sme.level in ('Q', 'L'))
          or (p_action_code = 'plan.drawing.approve'
-           and (r.code like 'PA_%' or r.code = 'PLAN_APP')
+           and (r.section = 'plan_approval' or r.code like 'PA_%' or r.code = 'PLAN_APP')
            and sme.level in ('Q', 'L'))
          or (p_action_code in ('mts.report.technical_review', 'mts.condition_of_class.approve')
            and (
              (r.code = 'MTS_REV' and sme.level in ('Q', 'L'))
-             or (r.code like 'PA_%' and sme.level in ('Q', 'L'))
+             or ((r.section = 'plan_approval' or r.code like 'PA_%') and sme.level in ('Q', 'L'))
              or (r.section in ('class', 'class_module', 'statutory') and sme.level = 'L')
            ))
        )

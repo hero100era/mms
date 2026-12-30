@@ -5,7 +5,7 @@ set search_path = extensions, public;
 -- sign-off actions. The full sign-off workflow is not in this card; this file
 -- proves the enforcement exists and behaves at the authority boundary, which is the
 -- only thing H-14 claims.
-select plan(89);
+select plan(91);
 
 \i db/fixtures/org.sql
 
@@ -343,14 +343,26 @@ select is(
 -- 13. Phase 5: Structured Surveyor Qualification Matrix (decoupled from Flag Administration).
 select is(
   (select count(*)::int from qual.matrix_row where active),
-  48,
-  'qualification matrix seeds all 48 active rows (9 class + 5 class modules + 19 statutory + 3 auditor + 12 plan approval)'
+  47,
+  'qualification matrix seeds all 47 active rows (8 class + 5 class modules + 19 statutory + 3 auditor + 12 plan approval)'
 );
 
 select is(
-  (select count(*)::int from qual.matrix_cell_rule where not is_applicable),
+  (select count(*)::int from qual.matrix_cell_rule where not is_applicable and section = 'statutory'),
   11,
-  'qualification matrix seeds exact 11 IMO HSSC N/A cells'
+  'qualification matrix seeds exact 11 IMO HSSC statutory N/A cells'
+);
+
+select is(
+  (select count(*)::int from qual.matrix_cell_rule where not is_applicable and section = 'plan_approval'),
+  8,
+  'qualification matrix seeds exact 8 plan approval ship-type N/A cells (PA_2I, PA_2K, PA_2L)'
+);
+
+select is(
+  (select array_agg(code order by sort_order) from qual.matrix_row where section = 'class' and active),
+  array['GEN', 'BULK', 'OIL', 'CHEM', 'GAS', 'PAX', 'HSC', 'MODU'],
+  'class vessel groups follow RO Code App. 2 A2.3 with separate CHEM and GAS and deactivated OTHER/CHE/MIL'
 );
 
 -- N/A cell trigger blocks granting slashed statutory cells (e.g. TON:ANNUAL, LL:INTERMEDIATE, SR:ANNUAL)
@@ -1076,7 +1088,7 @@ select ok(
     'a6000000-0000-0000-0000-000000000002',
     'Plan Approval PA_2A Plan',
     'scope_expansion',
-    jsonb_build_array(jsonb_build_object('row_code', 'PA_2A', 'col_code', 'AUTHORIZED', 'target_level', 'Q')),
+    jsonb_build_array(jsonb_build_object('row_code', 'PA_2A', 'col_code', 'CONVENTIONAL', 'target_level', 'Q')),
     current_date + 90,
     'a6000000-0000-0000-0000-000000000001',
     'Plan approval structural strength qualification',
@@ -1184,7 +1196,7 @@ select throws_ok(
 -- 78. A1.5.2 / A1.5.4.3.2 / A1.5.5.3 practical training log supports plan_approval without job_id
 reset role;
 insert into qual.staff_matrix_entry (user_id, row_code, col_code, level, status, valid, granted_by, grant_reason)
-values ('a6000000-0000-0000-0000-000000000001', 'PA_2A', 'AUTHORIZED', 'Q', 'active', tstzrange(now() - interval '1 day', null), 'a6000000-0000-0000-0000-000000000005', 'Mentor PA_2A qualification fixture')
+values ('a6000000-0000-0000-0000-000000000001', 'PA_2A', 'CONVENTIONAL', 'Q', 'active', tstzrange(now() - interval '1 day', null), 'a6000000-0000-0000-0000-000000000005', 'Mentor PA_2A qualification fixture')
 on conflict do nothing;
 set role int_surveyor;
 select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000001', 'role', 'int_surveyor')::text, true);

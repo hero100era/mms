@@ -1831,7 +1831,7 @@ export interface SurveyLineRow {
   row_version: number
 }
 
-export type QualMatrixSection = 'class' | 'class_module' | 'statutory' | 'technical'
+export type QualMatrixSection = 'class' | 'class_module' | 'statutory' | 'auditor' | 'plan_approval' | 'technical'
 export type QualMatrixLevel = 'T' | 'Q' | 'L'
 export type QualMatrixBasisType =
   | 'training_and_practical'
@@ -2140,7 +2140,7 @@ export interface QualComplianceSweepResult {
 export interface QualMatrixRowModuleMapRow {
   row_code: string
   row_label: string
-  section: 'class' | 'class_module' | 'statutory'
+  section: QualMatrixSection
   col_code: string
   module_code: string
   module_title: string

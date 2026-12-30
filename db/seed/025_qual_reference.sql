@@ -557,11 +557,6 @@ select v.row_code, v.col_code, v.module_code, 'Q'
     ('GEN',   'NB_HULL',      'TM-NB-HULL'),        ('GEN',   'NB_HULL',      'PM-NB-HULL'),
     ('GEN',   'NB_MACHINERY', 'TM-NB-MACH'),        ('GEN',   'NB_MACHINERY', 'PM-NB-MACH'),
 
-    ('OTHER', '*',            'TM-CLS-HULL'),       ('OTHER', '*',            'PM-CLS-HULL'),
-    ('OTHER', '*',            'TM-CLS-MACH'),       ('OTHER', '*',            'PM-CLS-MACH'),
-    ('OTHER', 'NB_HULL',      'TM-NB-HULL'),        ('OTHER', 'NB_HULL',      'PM-NB-HULL'),
-    ('OTHER', 'NB_MACHINERY', 'TM-NB-MACH'),        ('OTHER', 'NB_MACHINERY', 'PM-NB-MACH'),
-
     ('BULK',  '*',            'TM-CLS-ESP'),        ('BULK',  '*',            'PM-CLS-ESP'),
     ('BULK',  'NB_HULL',      'TM-NB-HULL'),        ('BULK',  'NB_HULL',      'PM-NB-HULL'),
     ('BULK',  'NB_MACHINERY', 'TM-NB-MACH'),        ('BULK',  'NB_MACHINERY', 'PM-NB-MACH'),
@@ -570,17 +565,21 @@ select v.row_code, v.col_code, v.module_code, 'Q'
     ('OIL',   'NB_HULL',      'TM-NB-HULL'),        ('OIL',   'NB_HULL',      'PM-NB-HULL'),
     ('OIL',   'NB_MACHINERY', 'TM-NB-MACH'),        ('OIL',   'NB_MACHINERY', 'PM-NB-MACH'),
 
-    ('CHE',   '*',            'TM-CLS-GAS-CHEM'),   ('CHE',   '*',            'PM-CLS-GAS-CHEM'),
-    ('CHE',   'NB_HULL',      'TM-NB-HULL'),        ('CHE',   'NB_HULL',      'PM-NB-HULL'),
-    ('CHE',   'NB_MACHINERY', 'TM-NB-MACH'),        ('CHE',   'NB_MACHINERY', 'PM-NB-MACH'),
+    ('CHEM',  '*',            'TM-CLS-GAS-CHEM'),   ('CHEM',  '*',            'PM-CLS-GAS-CHEM'),
+    ('CHEM',  '*',            'TM-CLS-ESP'),        ('CHEM',  '*',            'PM-CLS-ESP'),
+    ('CHEM',  'NB_HULL',      'TM-NB-HULL'),        ('CHEM',  'NB_HULL',      'PM-NB-HULL'),
+    ('CHEM',  'NB_MACHINERY', 'TM-NB-MACH'),        ('CHEM',  'NB_MACHINERY', 'PM-NB-MACH'),
+
+    ('GAS',   '*',            'TM-CLS-GAS-CHEM'),   ('GAS',   '*',            'PM-CLS-GAS-CHEM'),
+    ('GAS',   'NB_HULL',      'TM-NB-HULL'),        ('GAS',   'NB_HULL',      'PM-NB-HULL'),
+    ('GAS',   'NB_MACHINERY', 'TM-NB-MACH'),        ('GAS',   'NB_MACHINERY', 'PM-NB-MACH'),
 
     ('PAX',   '*',            'TM-CLS-PAX'),        ('PAX',   '*',            'PM-CLS-PAX'),
     ('PAX',   'NB_HULL',      'TM-NB-HULL'),        ('PAX',   'NB_HULL',      'PM-NB-HULL'),
     ('PAX',   'NB_MACHINERY', 'TM-NB-MACH'),        ('PAX',   'NB_MACHINERY', 'PM-NB-MACH'),
 
-    ('MODU',  '*',            'TM-CLS-MODU-POLAR'), ('MODU',  '*',            'PM-CLS-MODU-POLAR'),
     ('HSC',   '*',            'TM-CLS-PAX'),        ('HSC',   '*',            'PM-CLS-PAX'),
-    ('MIL',   '*',            'TM-CLS-MODU-POLAR'), ('MIL',   '*',            'PM-CLS-MODU-POLAR'),
+    ('MODU',  '*',            'TM-CLS-MODU-POLAR'), ('MODU',  '*',            'PM-CLS-MODU-POLAR'),
 
     -- Grid 2: Class Specific Modules (5 rows)
     ('BOILER', '*',           'TM-MOD-BOILER-SHAFT'), ('BOILER', '*',         'PM-MOD-BOILER-SHAFT'),
@@ -634,8 +633,12 @@ select v.row_code, v.col_code, v.module_code, 'Q'
   join qual.training_module m on m.code = v.module_code
 on conflict (row_code, col_code, module_code) do nothing;
 
+-- Remove stale module mappings for retired vessel groups (CHE, OTHER, MIL)
+delete from qual.matrix_row_module_map
+ where row_code in ('CHE', 'OTHER', 'MIL');
+
 -- IACS PR 7 §10: Set 24-month survey inactivity limit on ESP & high-risk statutory scopes
 update qual.matrix_row
    set inactivity_limit_months = 24
- where code in ('BULK', 'OIL', 'CHE', 'PAX', 'MODU', 'HSC', 'PSS', 'IOPP_TANKER', 'NLS', 'IBC', 'IGC', 'IGF', 'POLAR')
+ where code in ('BULK', 'OIL', 'CHEM', 'GAS', 'PAX', 'MODU', 'HSC', 'PSS', 'IOPP_TANKER', 'NLS', 'IBC', 'IGC', 'IGF', 'POLAR')
    and inactivity_limit_months is null;
