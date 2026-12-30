@@ -21,6 +21,12 @@ insert into qual.training_course (
   ('TRN-PA-HULL-STAB', 'Plan Approval: Hull Structure, Stability, Load Line & Tonnage (2A/2C/2D/2E)', 'theoretical', 'classroom', 32.00, 80.00, 36, 'Technical appraisal of hull scantlings, subdivision/stability booklets, ICLL freeboard/conditions of assignment, and ITC 1969 tonnage computations'),
   ('TRN-PA-MACH-FIRE', 'Plan Approval: Machinery, Structural Fire Protection & Safety Equipment (2B/2F/2G)', 'theoretical', 'classroom', 32.00, 80.00, 36, 'Technical appraisal of propulsion/piping/electrical schematics, SOLAS Ch. II-2 fire protection, and SOLAS Ch. III/V & COLREG safety equipment'),
   ('TRN-PA-ENV-CARGO', 'Plan Approval: MARPOL I/II, Radio, IBC & IGC Design Appraisal (2H/2I/2J/2K/2L)', 'theoretical', 'classroom', 32.00, 80.00, 36, 'Technical appraisal of MARPOL Annex I/II manuals, SOLAS Ch. IV radio plans, and IBC/IGC chemical & gas carrier designs'),
+  ('TRN-YACHT-CODE', 'Yacht Classification, Composite/Aluminium Hulls & Commercial/Passenger Yacht Codes', 'theoretical', 'classroom', 24.00, 80.00, 36, 'Class yacht rules, FRP/aluminium construction, fairing/stability, REG Yacht Code Part A/B, Malta CYC & MI-103'),
+  ('TRN-ME-MATERIALS', 'Materials, Metallurgy, Welding, NDT & Composites (IACS UR W / Z)', 'theoretical', 'classroom', 24.00, 80.00, 36, 'Steel mills, foundries, forgings, WPS/WPQR, NDT witnessing, FRP composites, and PSPC coating approvals'),
+  ('TRN-ME-EQUIPMENT', 'Marine Equipment Testing, Type Approval & Service Suppliers (IACS UR M / E / Z17)', 'theoretical', 'classroom', 24.00, 80.00, 36, 'Factory acceptance testing, machinery/electrical type approval, MED equipment, and UR Z17 service supplier audits'),
+  ('TRN-REMOTE-SURVEY', 'Remote Survey Protocols, ICT Verification & Escalation (IACS UR Z29)', 'theoretical', 'blended', 12.00, 80.00, 36, 'IACS UR Z29 eligibility, live-streaming/timestamp/geolocation authentication, evidence retention, and physical attendance escalation'),
+  ('TRN-CYBER-E26-E27', 'Maritime Cyber Resilience for Ships & On-Board Systems (IACS UR E26 / E27)', 'theoretical', 'classroom', 24.00, 80.00, 36, 'IACS UR E26 whole-ship cyber resilience, UR E27 equipment security capabilities, IEC 62443, CBS inventories, and FAT/HAT/SAT verification'),
+  ('TRN-MED-STAT-EQ', 'EU MED (2014/90/EU), Modules B/D/E/F/G & Statutory Marine Equipment Approval', 'theoretical', 'classroom', 24.00, 80.00, 36, 'EU MED Directive 2014/90/EU, UK MER, ISO 17065 conformity assessment (Modules B, D, E, F, G), LSA, FSS/FTP, MARPOL/BWM, and Nav/Radio equipment testing'),
   ('TRN-ANNUAL-REFRESHER', 'Annual IMO & IACS Regulatory Update Refresher', 'refresher', 'elearning', 8.00, 75.00, 12, 'Annual mandatory update on new IMO resolutions, SOLAS/MARPOL amendments, and IACS URs')
 on conflict (code) do update
   set title = excluded.title,
@@ -149,6 +155,18 @@ insert into qual.training_module (
    'Execute specialized offshore/MODU or Polar Code surveys under tutor supervision',
    'On-board MODU, specialized craft, or Polar Code surveys',
    'Tutor sign-off on >= 1 witnessed specialized survey', false, 0.00, 1, null, null, null),
+  ('TM-CLS-YACHT', 'T', 'Yacht Classification & Commercial / Passenger Yacht Codes Theory',
+   'Yacht structural rules (steel/aluminium/FRP), stability, fire/LSA, REG Yacht Code Part A/B, Malta CYC & MI-103',
+   'Class Yacht Rules / REG YC / CYC / MI-103',
+   'Apply class yacht rules and flag-specific large commercial and passenger yacht code requirements',
+   'Yacht new construction, in-service surveys, FRP/aluminium structures, and statutory yacht code verification',
+   'Written exam >= 80% on class yacht rules & yacht codes', false, 80.00, 0, null, null, null),
+  ('PM-CLS-YACHT', 'P', 'Yacht & Commercial Yacht Code Practical',
+   'Supervised yacht classification or commercial/passenger yacht code surveys witnessed by a Tutor',
+   'Class Yacht Rules / REG YC / CYC / MI-103',
+   'Conduct yacht new-building or in-service surveys and yacht code verifications under tutor supervision',
+   'On-board yacht classification and statutory yacht code surveys',
+   'Tutor sign-off on >= 2 witnessed yacht surveys', false, 0.00, 2, null, null, null),
 
   -- Class Specific Modules (Grid 2)
   ('TM-MOD-BOILER-SHAFT', 'T', 'Boiler & Tailshaft Survey Theory',
@@ -187,6 +205,30 @@ insert into qual.training_module (
    'Perform refrigerated cargo plant surveys and operational tests under tutor supervision',
    'On-board REFCS initial, annual, and renewal surveys',
    'Tutor sign-off on >= 1 witnessed REFCS survey', false, 0.00, 1, null, null, null),
+  ('TM-MOD-REMOTE', 'T', 'Remote Survey Protocols & Verification Theory (IACS UR Z29)',
+   'Remote survey eligibility, live-stream/evidence authentication, anti-spoofing, and escalation to physical attendance',
+   'IACS UR Z29 §5 / PR 7',
+   'Apply IACS UR Z29 remote survey eligibility, ICT verification, evidence retention, and physical escalation criteria',
+   'Remote survey planning, live audio/video authentication, and reporting across eligible class/statutory scopes',
+   'Written exam >= 80% on IACS UR Z29 remote survey procedures', false, 80.00, 0, null, null, null),
+  ('PM-MOD-REMOTE', 'P', 'Remote Survey Supervised Practical (IACS UR Z29)',
+   'Supervised remote surveys conducted under a qualified remote survey Tutor',
+   'IACS UR Z29 §5 / PR 7',
+   'Execute remote surveys, verify live/recorded evidence authenticity, and document outcomes under supervision',
+   'Supervised remote surveys paired with the surveyor''s underlying technical qualification',
+   'Tutor sign-off on >= 2 supervised remote surveys', false, 0.00, 2, null, null, null),
+  ('TM-CYBER-SURVEY', 'T', 'Cyber Resilience Survey & Equipment Testing Theory (IACS UR E26 / E27)',
+   'Shipboard cyber resilience NB/FIS verification (UR E26) and on-board CBS/equipment hardening & FAT witnessing (UR E27)',
+   'IACS UR E26 / UR E27 / IEC 62443',
+   'Verify CBS asset inventories, network segmentation, patch/recovery controls, and UR E27 equipment security tests',
+   'On-board UR E26 commissioning/periodical cyber surveys and factory UR E27 security testing',
+   'Written exam >= 80% on IACS UR E26 & UR E27 verification', false, 80.00, 0, null, null, null),
+  ('PM-CYBER-SURVEY', 'P', 'Cyber Resilience Survey & FAT Practical (IACS UR E26 / E27)',
+   'Supervised shipboard UR E26 cyber resilience verification or UR E27 equipment FAT under a Tutor',
+   'IACS UR E26 / UR E27',
+   'Conduct shipboard cyber resilience verification or witness UR E27 cyber security tests under supervision',
+   'Supervised UR E26 shipboard cyber surveys and UR E27 equipment security tests',
+   'Tutor sign-off on >= 2 witnessed cyber surveys / tests', false, 0.00, 2, null, null, null),
 
   -- Statutory Conventions (Grid 3 — RO Code App. 2 A2.3.1–A2.3.11)
   ('TM-STAT-LL-TON', 'T', 'Load Line (ICLL 66/88) & Tonnage (ITC 1969) Theory',
@@ -419,7 +461,81 @@ insert into qual.training_module (
    'RO Code App. 1 A1.5.4.3.2 / App. 2 Module 2L',
    'Appraise IGC Code gas carrier designs and manuals accurately under tutor verification',
    'Supervised IGC Code plan and manual appraisals',
-   'Tutor verification of >= 2 IGC Code appraisals', false, 0.00, 2, null, null, null)
+   'Tutor verification of >= 2 IGC Code appraisals', false, 0.00, 2, null, null, null),
+  ('TM-PA-CYBER', 'T', 'Plan Approval Cyber: Cyber Resilience Design Appraisal Theory (IACS UR E26 / E27)',
+   'Technical appraisal of CBS inventories, OT/IT network topology, zone-and-conduit segmentation, and cyber test plans',
+   'IACS UR E26 / UR E27 / IEC 62443',
+   'Appraise shipboard cyber architecture, risk assessments, fallback/recovery design, and UR E26/E27 test programs',
+   'Design appraisal of shipboard OT/IT networks, CBS asset registers, and cyber resilience test plans',
+   'Written exam >= 80% on UR E26 / E27 design appraisal', false, 80.00, 0, null, null, null),
+  ('PM-PA-CYBER', 'P', 'Plan Approval Cyber: Cyber Resilience Design Appraisal Practical',
+   'Supervised appraisal of UR E26/E27 cyber resilience design packages verified by a plan-approval tutor',
+   'IACS UR E26 / UR E27 / RO Code A1.5.4.3.2',
+   'Appraise cyber resilience network diagrams, CBS lists, and test plans accurately under tutor verification',
+   'Supervised cyber resilience design appraisals across applicable ship types',
+   'Tutor verification of >= 2 cyber resilience design appraisals', false, 0.00, 2, null, null, null),
+
+  -- Grid 6: Materials, Components & Testing (IACS UR W / M / E / Z17)
+  ('TM-ME-MATERIALS', 'T', 'Materials, Castings, Forgings & Composites Theory (IACS UR W)',
+   'Rolled steel, aluminium alloys, hull/machinery castings & forgings, FRP/GRP laminates, and coating approvals',
+   'IACS UR W7/W8/W11/W25 / PSPC',
+   'Verify mill/foundry quality systems, mechanical/chemical test programs, composite layup specs, and 3.2 certificates',
+   'Steel mills, foundries, forges, composite shops, and coating manufacturer approvals & witness testing',
+   'Written exam >= 80% on IACS UR W metallurgy & material testing', false, 80.00, 0, null, null, null),
+  ('PM-ME-MATERIALS', 'P', 'Materials, Castings, Forgings & Composites Practical',
+   'Supervised mill/foundry approval audits and mechanical/material test witnessing under a Tutor',
+   'IACS UR W / ISO 17020',
+   'Conduct manufacturer approval audits and witness material qualification tests under tutor supervision',
+   'Works inspections at steel mills, foundries, forges, or composite/coating manufacturers',
+   'Tutor sign-off on >= 2 witnessed works inspections / tests', false, 0.00, 2, null, null, null),
+  ('TM-ME-WELD-NDT', 'T', 'Welding Procedures, Consumables & NDT Witnessing Theory (IACS UR W17/W28/Z)',
+   'WPS/WPQR qualification, welding consumables approval, and UT/RT/MT/PT NDT evaluation standards',
+   'IACS UR W17/W28 / ISO 9712',
+   'Evaluate welding procedure/consumable tests and interpret NDT procedures and reports per IACS rules',
+   'Welding shop approvals, consumable testing, and NDT witnessing (ISO 9712 / ASNT alignment)',
+   'Written exam >= 80% on welding & NDT evaluation criteria', false, 80.00, 0, null, null, null),
+  ('PM-ME-WELD-NDT', 'P', 'Welding, Consumables & NDT Witnessing Practical',
+   'Supervised WPQR/consumable test witnessing and NDT evaluation under a qualified Tutor',
+   'IACS UR W17/W28 / ISO 9712',
+   'Witness welding procedure/consumable tests and verify NDT execution and reports under supervision',
+   'Supervised welding qualification and NDT witnessing activities',
+   'Tutor sign-off on >= 2 witnessed welding/NDT inspections', false, 0.00, 2, null, null, null),
+  ('TM-ME-EQUIPMENT', 'T', 'Machinery/Electrical Equipment Testing, Type Approval & UR Z17 Theory',
+   'Factory acceptance tests, propulsion/electrical type approval (TAC/PDA), and IACS UR Z17 service supplier audits',
+   'IACS UR M / UR E / UR Z17',
+   'Execute machinery/electrical FATs, evaluate type-approval test programs, and audit UR Z17 service suppliers',
+   'Engine/equipment works testing, type approval assessment, and UR Z17 service supplier audits',
+   'Written exam >= 80% on UR M, UR E, Type Approval & UR Z17', false, 80.00, 0, null, null, null),
+  ('PM-ME-EQUIPMENT', 'P', 'Equipment Testing, Type Approval & UR Z17 Practical',
+   'Supervised factory acceptance tests, type approval reviews, or UR Z17 supplier audits under a Tutor',
+   'IACS UR M / UR E / UR Z17',
+   'Conduct equipment FATs, type-test witnessing, or UR Z17 supplier audits competently under supervision',
+   'Supervised works inspections, FATs, and UR Z17 service supplier audits',
+   'Tutor sign-off on >= 2 witnessed equipment/supplier inspections', false, 0.00, 2, null, null, null),
+  ('TM-MED-LSA-FFE', 'T', 'MED & Statutory LSA / Fire Protection Equipment Approval Theory (MED/1 & MED/3)',
+   'EU MED Modules B/D/E/F/G, LSA Code prototype/production testing, and FSS/FTP Code fire-test evaluation',
+   'EU MED 2014/90/EU / ISO 17065 / LSA-FSS-FTP',
+   'Evaluate LSA and fire protection type-examination dossiers, FTP fire test reports, and manufacturer QMS audits',
+   'MED/1 life-saving appliances and MED/3 fire protection equipment & FTP materials conformity assessment',
+   'Written exam >= 80% on EU MED Modules B/D/E/F/G, LSA & FTP/FSS Codes', false, 80.00, 0, null, null, null),
+  ('PM-MED-LSA-FFE', 'P', 'MED & Statutory LSA / Fire Protection Equipment Practical',
+   'Supervised MED/statutory LSA or FFE/FTP prototype tests, unit verifications, or Module D/E audits under a Tutor',
+   'EU MED 2014/90/EU / ISO 17065',
+   'Witness LSA/FFE prototype tests, review lab reports, or conduct Module D/E QMS audits under supervision',
+   'Supervised MED/1 and MED/3 equipment assessments and manufacturer audits',
+   'Tutor sign-off on >= 2 supervised MED/statutory LSA or FFE assessments', false, 0.00, 2, null, null, null),
+  ('TM-MED-ENV-NAV', 'T', 'MED & Statutory Environmental / Nav-Radio Equipment Approval Theory (MED/2, 4, 5)',
+   'EU MED Modules B/D/E/F/G for MARPOL/BWM/EGCS pollution prevention and SOLAS Ch. IV/V navigation & radio equipment',
+   'EU MED 2014/90/EU / MARPOL-BWM / SOLAS IV-V',
+   'Evaluate environmental (OWS/ODME/BWMS/EGCS) and navigation/GMDSS type-approval dossiers and QMS audits',
+   'MED/2 pollution prevention equipment and MED/4–5 navigation & radiocommunication equipment conformity assessment',
+   'Written exam >= 80% on EU MED Modules B/D/E/F/G, MARPOL/BWM & Nav/Radio standards', false, 80.00, 0, null, null, null),
+  ('PM-MED-ENV-NAV', 'P', 'MED & Statutory Environmental / Nav-Radio Equipment Practical',
+   'Supervised MED/statutory environmental or nav/radio equipment tests, reviews, or Module D/E audits under a Tutor',
+   'EU MED 2014/90/EU / ISO 17065',
+   'Witness environmental/nav-radio tests or execute Module B/D/E/F/G assessments under tutor supervision',
+   'Supervised MED/2 and MED/4–5 equipment assessments and manufacturer audits',
+   'Tutor sign-off on >= 2 supervised MED/statutory environmental or nav/radio assessments', false, 0.00, 2, null, null, null)
 on conflict (code) do update set
   module_type = excluded.module_type,
   title = excluded.title,
@@ -466,7 +582,16 @@ insert into qual.module_course_map (module_code, course_code, is_mandatory) valu
   ('TM-PA-2I',            'TRN-PA-ENV-CARGO',    true),
   ('TM-PA-2J',            'TRN-PA-ENV-CARGO',    true),
   ('TM-PA-2K',            'TRN-PA-ENV-CARGO',    true),
-  ('TM-PA-2L',            'TRN-PA-ENV-CARGO',    true)
+  ('TM-PA-2L',            'TRN-PA-ENV-CARGO',    true),
+  ('TM-CLS-YACHT',        'TRN-YACHT-CODE',      true),
+  ('TM-ME-MATERIALS',     'TRN-ME-MATERIALS',    true),
+  ('TM-ME-WELD-NDT',      'TRN-ME-MATERIALS',    true),
+  ('TM-ME-EQUIPMENT',     'TRN-ME-EQUIPMENT',    true),
+  ('TM-MOD-REMOTE',       'TRN-REMOTE-SURVEY',   true),
+  ('TM-CYBER-SURVEY',     'TRN-CYBER-E26-E27',   true),
+  ('TM-PA-CYBER',         'TRN-CYBER-E26-E27',   true),
+  ('TM-MED-LSA-FFE',      'TRN-MED-STAT-EQ',     true),
+  ('TM-MED-ENV-NAV',      'TRN-MED-STAT-EQ',     true)
 on conflict (module_code, course_code) do update set
   is_mandatory = excluded.is_mandatory;
 
@@ -505,9 +630,18 @@ insert into qual.training_module_dependency (module_code, prerequisite_module_co
   ('TM-CLS-PAX',          'TM-STAT-SOLAS',       'strict'),
   ('TM-CLS-PAX',          'TM-STAT-LL-TON',      'strict'),
   ('TM-CLS-MODU-POLAR',   'TM-CLS-HULL',         'strict'),
+  ('TM-CLS-YACHT',        'TM-CLS-HULL',         'strict'),
+  ('TM-ME-MATERIALS',     'TM-GEN-RO',           'strict'),
+  ('TM-ME-WELD-NDT',      'TM-ME-MATERIALS',     'strict'),
+  ('TM-ME-EQUIPMENT',     'TM-GEN-RO',           'strict'),
+  ('TM-MED-LSA-FFE',      'TM-GEN-RO',           'strict'),
+  ('TM-MED-ENV-NAV',      'TM-GEN-RO',           'strict'),
   ('TM-MOD-BOILER-SHAFT', 'TM-CLS-MACH',         'strict'),
   ('TM-MOD-DD-IWS',       'TM-CLS-HULL',         'strict'),
   ('TM-MOD-REFCS',        'TM-CLS-MACH',         'strict'),
+  ('TM-MOD-REMOTE',       'TM-GEN-RO',           'strict'),
+  ('TM-CYBER-SURVEY',     'TM-GEN-RO',           'strict'),
+  ('TM-PA-CYBER',         'TM-GEN-RO',           'strict'),
 
   -- Practical P modules strictly require their paired Theoretical T module
   ('PM-CLS-HULL',         'TM-CLS-HULL',         'strict'),
@@ -538,7 +672,16 @@ insert into qual.training_module_dependency (module_code, prerequisite_module_co
   ('PM-PA-2I',            'TM-PA-2I',            'strict'),
   ('PM-PA-2J',            'TM-PA-2J',            'strict'),
   ('PM-PA-2K',            'TM-PA-2K',            'strict'),
-  ('PM-PA-2L',            'TM-PA-2L',            'strict')
+  ('PM-PA-2L',            'TM-PA-2L',            'strict'),
+  ('PM-CLS-YACHT',        'TM-CLS-YACHT',        'strict'),
+  ('PM-ME-MATERIALS',     'TM-ME-MATERIALS',     'strict'),
+  ('PM-ME-WELD-NDT',      'TM-ME-WELD-NDT',      'strict'),
+  ('PM-ME-EQUIPMENT',     'TM-ME-EQUIPMENT',     'strict'),
+  ('PM-MOD-REMOTE',       'TM-MOD-REMOTE',       'strict'),
+  ('PM-CYBER-SURVEY',     'TM-CYBER-SURVEY',     'strict'),
+  ('PM-PA-CYBER',         'TM-PA-CYBER',         'strict'),
+  ('PM-MED-LSA-FFE',      'TM-MED-LSA-FFE',      'strict'),
+  ('PM-MED-ENV-NAV',      'TM-MED-ENV-NAV',      'strict')
 on conflict (module_code, prerequisite_module_code) do update set
   dependency_kind = excluded.dependency_kind;
 
@@ -580,13 +723,18 @@ select v.row_code, v.col_code, v.module_code, 'Q'
 
     ('HSC',   '*',            'TM-CLS-PAX'),        ('HSC',   '*',            'PM-CLS-PAX'),
     ('MODU',  '*',            'TM-CLS-MODU-POLAR'), ('MODU',  '*',            'PM-CLS-MODU-POLAR'),
+    ('YACHT', '*',            'TM-CLS-YACHT'),      ('YACHT', '*',            'PM-CLS-YACHT'),
+    ('YACHT', 'NB_HULL',      'TM-NB-HULL'),        ('YACHT', 'NB_HULL',      'PM-NB-HULL'),
+    ('YACHT', 'NB_MACHINERY', 'TM-NB-MACH'),        ('YACHT', 'NB_MACHINERY', 'PM-NB-MACH'),
 
     -- Grid 2: Class Specific Modules (5 rows)
     ('BOILER', '*',           'TM-MOD-BOILER-SHAFT'), ('BOILER', '*',         'PM-MOD-BOILER-SHAFT'),
     ('SHAFT',  '*',           'TM-MOD-BOILER-SHAFT'), ('SHAFT',  '*',         'PM-MOD-BOILER-SHAFT'),
     ('DD',     '*',           'TM-MOD-DD-IWS'),       ('DD',     '*',         'PM-MOD-DD-IWS'),
     ('IWS',    '*',           'TM-MOD-DD-IWS'),       ('IWS',    '*',         'PM-MOD-DD-IWS'),
-    ('REFCS',  '*',           'TM-MOD-REFCS'),        ('REFCS',  '*',         'PM-MOD-REFCS'),
+    ('REFCS',         '*',    'TM-MOD-REFCS'),        ('REFCS',         '*',  'PM-MOD-REFCS'),
+    ('REMOTE_SURVEY', '*',    'TM-MOD-REMOTE'),       ('REMOTE_SURVEY', '*',  'PM-MOD-REMOTE'),
+    ('CYBER_E26',     '*',    'TM-CYBER-SURVEY'),     ('CYBER_E26',     '*',  'PM-CYBER-SURVEY'),
 
     -- Grid 3: Statutory Conventions (19 rows — including A2.3.9 IBC & A2.3.4 Module 4B Radio)
     ('TON',         '*',      'TM-STAT-LL-TON'),    ('TON',         '*',      'PM-STAT-LL-TON'),
@@ -611,8 +759,11 @@ select v.row_code, v.col_code, v.module_code, 'Q'
     ('IGC',         '*',      'TM-CLS-GAS-CHEM'),   ('IGC',         '*',      'PM-CLS-GAS-CHEM'),
     ('IGF',         '*',      'TM-CLS-GAS-CHEM'),   ('IGF',         '*',      'PM-CLS-GAS-CHEM'),
     ('POLAR',       '*',      'TM-CLS-MODU-POLAR'), ('POLAR',       '*',      'PM-CLS-MODU-POLAR'),
+    ('YACHT_COM',   '*',      'TM-CLS-YACHT'),      ('YACHT_COM',   '*',      'PM-CLS-YACHT'),
+    ('YACHT_PAX',   '*',      'TM-CLS-YACHT'),      ('YACHT_PAX',   '*',      'PM-CLS-YACHT'),
+    ('YACHT_PAX',   '*',      'TM-CLS-PAX'),        ('YACHT_PAX',   '*',      'PM-CLS-PAX'),
 
-    -- Grid 4: Technical (Audit Schemes, MTS Review & Plan Approval TS Modules 2A-2L)
+    -- Grid 4 & 5: Auditor & Plan Approval TS Modules 2A-2L
     ('ISM',         '*',      'TM-ISM-AUDIT'),      ('ISM',         '*',      'PM-ISM-AUDIT'),
     ('ISPS',        '*',      'TM-ISPS-MLC'),       ('ISPS',        '*',      'PM-ISPS-MLC'),
     ('MLC',         '*',      'TM-ISPS-MLC'),       ('MLC',         '*',      'PM-ISPS-MLC'),
@@ -627,7 +778,22 @@ select v.row_code, v.col_code, v.module_code, 'Q'
     ('PA_2I',       '*',      'TM-PA-2I'),          ('PA_2I',       '*',      'PM-PA-2I'),
     ('PA_2J',       '*',      'TM-PA-2J'),          ('PA_2J',       '*',      'PM-PA-2J'),
     ('PA_2K',       '*',      'TM-PA-2K'),          ('PA_2K',       '*',      'PM-PA-2K'),
-    ('PA_2L',       '*',      'TM-PA-2L'),          ('PA_2L',       '*',      'PM-PA-2L')
+    ('PA_2L',       '*',      'TM-PA-2L'),          ('PA_2L',       '*',      'PM-PA-2L'),
+    ('PA_CYBER',    '*',      'TM-PA-CYBER'),       ('PA_CYBER',    '*',      'PM-PA-CYBER'),
+
+    -- Grid 6: Materials, Components & Testing (7 rows)
+    ('MAT_STEEL',      '*',   'TM-ME-MATERIALS'),   ('MAT_STEEL',      '*',   'PM-ME-MATERIALS'),
+    ('MAT_CAST_FORGE', '*',   'TM-ME-MATERIALS'),   ('MAT_CAST_FORGE', '*',   'PM-ME-MATERIALS'),
+    ('MAT_WELD_NDT',   '*',   'TM-ME-WELD-NDT'),    ('MAT_WELD_NDT',   '*',   'PM-ME-WELD-NDT'),
+    ('MAT_COMP_FRP',   '*',   'TM-ME-MATERIALS'),   ('MAT_COMP_FRP',   '*',   'PM-ME-MATERIALS'),
+    ('EQ_MACH_PROP',   '*',   'TM-ME-EQUIPMENT'),   ('EQ_MACH_PROP',   '*',   'PM-ME-EQUIPMENT'),
+    ('EQ_ELEC_AUTO',   '*',   'TM-ME-EQUIPMENT'),   ('EQ_ELEC_AUTO',   '*',   'PM-ME-EQUIPMENT'),
+    ('EQ_CYBER_E27',   '*',   'TM-CYBER-SURVEY'),   ('EQ_CYBER_E27',   '*',   'PM-CYBER-SURVEY'),
+    ('MED_LSA',        '*',   'TM-MED-LSA-FFE'),    ('MED_LSA',        '*',   'PM-MED-LSA-FFE'),
+    ('MED_FFE',        '*',   'TM-MED-LSA-FFE'),    ('MED_FFE',        '*',   'PM-MED-LSA-FFE'),
+    ('MED_ENV',        '*',   'TM-MED-ENV-NAV'),    ('MED_ENV',        '*',   'PM-MED-ENV-NAV'),
+    ('MED_NAV_RAD',    '*',   'TM-MED-ENV-NAV'),    ('MED_NAV_RAD',    '*',   'PM-MED-ENV-NAV'),
+    ('SVC_SUPPLIER',   '*',   'TM-ME-EQUIPMENT'),   ('SVC_SUPPLIER',   '*',   'PM-ME-EQUIPMENT')
   ) as v(row_code, col_code, module_code)
   join qual.matrix_row r on r.code = v.row_code
   join qual.training_module m on m.code = v.module_code
@@ -640,5 +806,5 @@ delete from qual.matrix_row_module_map
 -- IACS PR 7 §10: Set 24-month survey inactivity limit on ESP & high-risk statutory scopes
 update qual.matrix_row
    set inactivity_limit_months = 24
- where code in ('BULK', 'OIL', 'CHEM', 'GAS', 'PAX', 'MODU', 'HSC', 'PSS', 'IOPP_TANKER', 'NLS', 'IBC', 'IGC', 'IGF', 'POLAR')
+ where code in ('BULK', 'OIL', 'CHEM', 'GAS', 'PAX', 'MODU', 'HSC', 'YACHT', 'REMOTE_SURVEY', 'CYBER_E26', 'PSS', 'IOPP_TANKER', 'NLS', 'IBC', 'IGC', 'IGF', 'POLAR', 'YACHT_COM', 'YACHT_PAX', 'PA_CYBER', 'MAT_WELD_NDT', 'EQ_CYBER_E27', 'MED_LSA', 'MED_ENV', 'MED_FFE', 'MED_NAV_RAD')
    and inactivity_limit_months is null;

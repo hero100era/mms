@@ -1724,7 +1724,7 @@ export interface ApiRpcs {
       p_remarks?: string | null
       p_survey_line_id?: string | null
       p_sign_off?: boolean
-      p_activity_kind?: 'field_survey' | 'plan_approval' | 'audit'
+      p_activity_kind?: 'field_survey' | 'plan_approval' | 'audit' | 'works_inspection'
       p_activity_ref?: string | null
       p_module_code?: string | null
       p_plan_id?: string | null
@@ -1743,7 +1743,7 @@ export interface ApiRpcs {
     args: {
       p_monitored_user_id: string
       p_monitoring_date: string
-      p_monitoring_kind: 'field_survey' | 'audit_witness' | 'plan_approval_review' | 'office_review'
+      p_monitoring_kind: 'field_survey' | 'audit_witness' | 'plan_approval_review' | 'works_inspection' | 'office_review'
       p_outcome: 'satisfactory' | 'satisfactory_with_observations' | 'unsatisfactory'
       p_next_monitoring_due: string
       p_findings_summary: string
@@ -1811,7 +1811,7 @@ export interface ApiRpcs {
   qual_matrix_row_upsert: {
     args: {
       p_code: string
-      p_section: 'class' | 'class_module' | 'statutory' | 'auditor' | 'plan_approval' | 'technical'
+      p_section: 'class' | 'class_module' | 'statutory' | 'auditor' | 'plan_approval' | 'materials_testing' | 'technical'
       p_label: string
       p_description?: string | null
       p_sort_order?: number

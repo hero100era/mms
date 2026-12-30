@@ -56,6 +56,11 @@ const SECTION_META: Array<{
     rowHeader: 'App. 2 Module',
   },
   {
+    section: 'materials_testing',
+    title: 'Materials, Components & Testing',
+    rowHeader: 'Discipline',
+  },
+  {
     section: 'technical',
     title: 'Other Technical Authorizations',
     rowHeader: 'Scope',
@@ -547,6 +552,7 @@ function formatColFullLabel(col: QualMatrixColumn): string {
 function badgeForTarget(item: SelectedTarget): string {
   if (item.section === 'auditor') return 'Auditor'
   if (item.section === 'plan_approval') return 'Plan Approval'
+  if (item.section === 'materials_testing') return 'M&E / Testing'
   if (item.section === 'technical') return 'Technical'
   if (item.section === 'class') return 'Class'
   if (item.section === 'class_module') return 'Module'

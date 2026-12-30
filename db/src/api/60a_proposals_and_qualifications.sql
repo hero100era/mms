@@ -761,8 +761,8 @@ declare
 begin
   perform private.assert_capability('qual.practical.record');
 
-  if v_kind not in ('field_survey', 'plan_approval', 'audit') then
-    raise exception 'invalid_activity_kind: must be field_survey, plan_approval, or audit' using errcode = '22023';
+  if v_kind not in ('field_survey', 'plan_approval', 'audit', 'works_inspection') then
+    raise exception 'invalid_activity_kind: must be field_survey, plan_approval, audit, or works_inspection' using errcode = '22023';
   end if;
 
   if p_competency_rating is null or p_competency_rating not in ('satisfactory', 'needs_improvement', 'unsatisfactory') then
@@ -776,8 +776,8 @@ begin
     raise exception 'job_required_for_field_survey' using errcode = '22023';
   end if;
 
-  if v_kind in ('plan_approval', 'audit') and p_job_id is null and length(coalesce(v_ref, '')) < 3 then
-    raise exception 'activity_ref_required: drawing/appraisal or audit reference required when job_id is null' using errcode = '22023';
+  if v_kind in ('plan_approval', 'audit', 'works_inspection') and p_job_id is null and length(coalesce(v_ref, '')) < 3 then
+    raise exception 'activity_ref_required: drawing/appraisal, audit, or works order reference required when job_id is null' using errcode = '22023';
   end if;
 
   if p_job_id is not null then

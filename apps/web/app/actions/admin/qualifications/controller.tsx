@@ -288,7 +288,7 @@ export default createController(routes.admin.qualifications, {
 
       try {
         let code = ensureText(form.get('code'), 'code').toUpperCase()
-        let section = ensureText(form.get('section'), 'section') as 'class' | 'class_module' | 'statutory' | 'auditor' | 'plan_approval' | 'technical'
+        let section = ensureText(form.get('section'), 'section') as 'class' | 'class_module' | 'statutory' | 'auditor' | 'plan_approval' | 'materials_testing' | 'technical'
         let label = ensureText(form.get('label'), 'label')
         let description = optionalText(form, 'description')
         let certCode = optionalText(form, 'certificate_type_code')?.toUpperCase() || null

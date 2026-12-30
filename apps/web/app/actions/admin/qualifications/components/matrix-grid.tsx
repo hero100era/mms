@@ -214,6 +214,11 @@ const SECTION_META: Array<{
     rowHeader: 'App. 2 Module',
   },
   {
+    section: 'materials_testing',
+    title: 'Materials, Components & Testing',
+    rowHeader: 'Discipline',
+  },
+  {
     section: 'technical',
     title: 'Other Technical Authorizations',
     rowHeader: 'Scope',

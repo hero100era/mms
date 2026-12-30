@@ -336,6 +336,7 @@ export function AdminQualificationsPage(handle: Handle<AdminQualificationsPagePr
                         <option value="statutory">Statutory</option>
                         <option value="auditor">Auditor Qualification</option>
                         <option value="plan_approval">Plan Approval Qualification</option>
+                        <option value="materials_testing">Materials, Components &amp; Testing</option>
                         <option value="technical">Other Technical</option>
                       </select>
                     </div>

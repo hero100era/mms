@@ -172,6 +172,7 @@ export const commandsPartB: Pick<ActionMap, 'verify' | 'practicalSignOff' | 'mon
           'field_survey',
           'audit_witness',
           'plan_approval_review',
+          'works_inspection',
           'office_review',
         ] as const)
         // C-2: Explicit outcome is mandatory — never default to 'satisfactory'.

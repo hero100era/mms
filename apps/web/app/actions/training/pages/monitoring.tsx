@@ -173,6 +173,7 @@ export function MonitoringWorkflowPage(handle: Handle<MonitoringWorkflowPageProp
                       <option value="field_survey">Field Survey Witnessing</option>
                       <option value="audit_witness">ISM / ISPS / MLC Audit Witnessing</option>
                       <option value="plan_approval_review">Plan Approval Review</option>
+                      <option value="works_inspection">Materials &amp; Works Inspection</option>
                       <option value="office_review">Office / File Review</option>
                     </select>
                   </div>

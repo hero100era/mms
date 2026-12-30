@@ -393,7 +393,8 @@ insert into core.vessel_type_mms (code, name) values
   ('OT', 'Oil tanker'),
   ('PH', 'Passenger high speed craft'),
   ('PS', 'Passenger ships'),
-  ('PR', 'Ro-ro cargo ships')
+  ('PR', 'Ro-ro cargo ships'),
+  ('YT', 'Yacht / superyacht (>= 24 m)')
 on conflict (code) do update set name = excluded.name;
 
 insert into core.certificate_type (code, description) values
@@ -783,7 +784,12 @@ insert into qual.matrix_column (section, code, group_label, label, survey_audit_
   ('plan_approval', 'BULK_OIL',     'Ship-Type Scope', 'Bulk & Oil (ESP)',  array['I', 'A', 'In', 'R', 'O', 'Ad'], 20),
   ('plan_approval', 'CHEM_GAS',     'Ship-Type Scope', 'Chem & Gas',        array['I', 'A', 'In', 'R', 'O', 'Ad'], 30),
   ('plan_approval', 'PASSENGER',    'Ship-Type Scope', 'Passenger',         array['I', 'A', 'In', 'R', 'O', 'Ad'], 40),
-  -- Grid 6: Technical (legacy/extensible custom technical authorizations)
+  ('plan_approval', 'YACHT',        'Ship-Type Scope', 'Yacht',             array['I', 'A', 'In', 'R', 'O', 'Ad'], 50),
+  -- Grid 6: Materials, Components & Testing (IACS UR W/M/E/Z17 & EU MED Mod. B/D/E/F/G)
+  ('materials_testing', 'WORKS_APPROVAL',  null, 'Works / QMS Audit (Mod. D/E)', array['I', 'A', 'In', 'R', 'O', 'Ad'], 10),
+  ('materials_testing', 'PRODUCT_INSPECT', null, 'Product / Unit Test (Mod. F/G)', array['I', 'A', 'In', 'R', 'O', 'Ad'], 20),
+  ('materials_testing', 'TYPE_APPROVAL',   null, 'Type Approval (Mod. B)',        array['I', 'A', 'In', 'R', 'O', 'Ad'], 30),
+  -- Grid 7: Technical (legacy/extensible custom technical authorizations)
   ('technical', 'AUTHORIZED',   null, 'Authorized',                array['A', 'In', 'R', 'I', 'O', 'Ad'], 10)
 on conflict (section, code) do update set
   group_label = excluded.group_label,
@@ -805,6 +811,7 @@ insert into qual.matrix_row (
   ('PAX',   'class', 'PAX',   'Passenger & ro-ro passenger ships (RO Code App. 2 A2.3.5)', 60, array['PS'], array['PS'], null, '{}', 36, true),
   ('HSC',   'class', 'HSC',   'High-Speed Craft (cargo & passenger)', 70, '{}', array['CH', 'PH'], null, '{}', 36, true),
   ('MODU',  'class', 'MODU',  'Mobile Offshore Drilling Units (MODU Code)', 80, '{}', array['MO'], null, '{}', 36, true),
+  ('YACHT', 'class', 'YACHT', 'Yachts & superyachts (>= 24 m, private & commercial)', 85, '{}', array['YT'], null, '{}', 36, true),
   -- Legacy vessel groups deactivated (merged into GEN/OIL or split into CHEM/GAS; MIL outside RO Code)
   ('OTHER', 'class', 'OTHER', 'Other cargo & miscellaneous vessel types (merged into GEN / OIL)', 91, '{}', '{}', null, '{}', null, false),
   ('CHE',   'class', 'CHE',   'Chemical & gas tankers (split into CHEM and GAS per RO Code App. 2)', 92, '{}', '{}', null, '{}', 36, false),
@@ -814,8 +821,10 @@ insert into qual.matrix_row (
   ('BOILER', 'class_module', 'Boiler', 'Main and auxiliary boiler surveys', 10, '{}', '{}', null, array['Bo', 'Bo1', 'Bo2', 'Bo3', 'Bo4', 'Bo5', 'Bo6'], null, true),
   ('SHAFT',  'class_module', 'Shaft',  'Tailshaft / screwshaft surveys', 20, '{}', '{}', null, array['T', 'T1', 'T2', 'T3', 'T4', 'T5', 'T6'], null, true),
   ('DD',     'class_module', 'DD',     'Dry Docking / outside of ship bottom survey', 30, '{}', '{}', null, array['B', 'BOT'], null, true),
-  ('IWS',    'class_module', 'IWS',    'In-Water Survey (UWILD)', 40, '{}', '{}', null, array['W'], null, true),
-  ('REFCS',  'class_module', 'Refrigerated Cargo System', 'Refrigerated cargo installation surveys', 50, '{}', '{}', 'REFCS', array['REFCS-I', 'REFCS-A', 'REFCS-R'], null, true),
+  ('IWS',           'class_module', 'IWS',                       'In-Water Survey (UWILD)', 40, '{}', '{}', null, array['W'], null, true),
+  ('REFCS',         'class_module', 'Refrigerated Cargo System', 'Refrigerated cargo installation surveys', 50, '{}', '{}', 'REFCS', array['REFCS-I', 'REFCS-A', 'REFCS-R'], null, true),
+  ('REMOTE_SURVEY', 'class_module', 'Remote Survey',             'Remote survey delivery endorsement (IACS UR Z29 — paired with technical scope)', 60, '{}', '{}', null, '{}', 36, true),
+  ('CYBER_E26',     'class_module', 'Cyber Resilience (UR E26)', 'Shipboard cyber resilience NB & in-service verification (IACS UR E26)', 70, '{}', '{}', null, '{}', 36, true),
 
   -- Grid 3: Statutory (18 conventions/codes)
   ('TON',         'statutory', 'TON',         'International Tonnage (ITC 1969)', 10, '{}', '{}', 'TM', '{}', null, true),
@@ -837,6 +846,8 @@ insert into qual.matrix_row (
   ('IMSBC',       'statutory', 'IMSBC',       'International Maritime Solid Bulk Cargoes (IMSBC Code)', 160, '{}', '{}', 'IMSBC', '{}', null, true),
   ('IGF',         'statutory', 'IGF',         'Ships Using Gases or Low-Flashpoint Fuels (IGF Code)', 170, '{}', '{}', null, '{}', 36, true),
   ('POLAR',       'statutory', 'POLAR',       'Ships Operating in Polar Waters (Polar Code)', 180, '{}', '{}', 'POLAR', '{}', 36, true),
+  ('YACHT_COM',   'statutory', 'YACHT-COM',   'Large Commercial Yacht Code (<= 12 pax — REG YC Part A / CYC / MI-103)', 190, '{}', '{}', null, '{}', 36, true),
+  ('YACHT_PAX',   'statutory', 'YACHT-PAX',   'Passenger Yacht Code (13–36 pax — REG YC Part B / PYC)', 200, '{}', '{}', null, '{}', 36, true),
 
   -- Grid 4: Auditor Qualification (3 rows — ISM, ISPS, MLC)
   ('ISM',         'auditor', 'ISM',           'ISM Code Auditing (DOC/SMC)', 10, '{}', '{}', null, '{}', 36, true),
@@ -856,8 +867,23 @@ insert into qual.matrix_row (
   ('PA_2J',       'plan_approval', 'PA 2J: Radio Installations',         'Plan Approval Module 2J — Radio installations SOLAS Ch. IV (RO Code App. 2 A2.2)', 100, '{}', '{}', null, '{}', 36, true),
   ('PA_2K',       'plan_approval', 'PA 2K: Chemical Bulk (IBC)',         'Plan Approval Module 2K — Carriage of dangerous chemicals in bulk IBC Code (RO Code App. 2 A2.2)', 110, '{}', '{}', null, '{}', 36, true),
   ('PA_2L',       'plan_approval', 'PA 2L: Liquefied Gases (IGC)',       'Plan Approval Module 2L — Carriage of liquefied gases in bulk IGC Code (RO Code App. 2 A2.2)', 120, '{}', '{}', null, '{}', 36, true),
+  ('PA_CYBER',    'plan_approval', 'PA Cyber: Cyber Resilience (E26/E27)', 'Plan Approval — Whole-ship & CBS cyber resilience design appraisal (IACS UR E26 / E27)', 130, '{}', '{}', null, '{}', 36, true),
 
-  -- Grid 6: Legacy coarse rows deactivated (replaced by granular RO Code App. 2 PA_2A..PA_2L and Lead Surveyor authority)
+  -- Grid 6: Materials, Components & Testing (7 rows — IACS UR W / M / E / Z17)
+  ('MAT_STEEL',      'materials_testing', 'Rolled Steel & Non-Ferrous',      'Plates, sections, pipes & aluminium alloys (IACS UR W11/W25)', 10, '{}', '{}', null, '{}', 36, true),
+  ('MAT_CAST_FORGE', 'materials_testing', 'Castings & Forgings',             'Hull castings, stern frames, rudder stocks & shafts (IACS UR W7/W8)', 20, '{}', '{}', null, '{}', 36, true),
+  ('MAT_WELD_NDT',   'materials_testing', 'Welding, Consumables & NDT',      'WPS/WPQR, welding consumables & NDT witnessing (IACS UR W17/W28/Z)', 30, '{}', '{}', null, '{}', 36, true),
+  ('MAT_COMP_FRP',   'materials_testing', 'Composites (FRP/GRP) & Coatings', 'FRP/GRP laminates, PSPC coatings & non-metallics (Class / Yacht / HSC)', 40, '{}', '{}', null, '{}', 36, true),
+  ('EQ_MACH_PROP',   'materials_testing', 'Machinery, Propulsion & Boilers', 'Diesel/dual-fuel engines, gearboxes, pressure vessels & valves (IACS UR M)', 50, '{}', '{}', null, '{}', 36, true),
+  ('EQ_ELEC_AUTO',   'materials_testing', 'Electrical & Automation',         'Switchboards, cables, AMS/UMS, batteries & HV systems (IACS UR E)', 60, '{}', '{}', null, '{}', 36, true),
+  ('EQ_CYBER_E27',   'materials_testing', 'Cyber Resilience Eq. (UR E27)',   'On-board CBS/equipment cyber hardening, FAT & Type Approval (IACS UR E27 / IEC 62443)', 65, '{}', '{}', null, '{}', 36, true),
+  ('MED_LSA',        'materials_testing', 'Life-Saving Appliances (MED/1)',  'Lifeboats, liferafts, rescue boats, lifejackets, davits & pyrotechnics (EU MED/1 / LSA Code)', 70, '{}', '{}', null, '{}', 36, true),
+  ('MED_ENV',        'materials_testing', 'Environmental & Pollution Eq. (MED/2)', 'OWS, ODME, sewage plants, incinerators, BWMS & EGCS/scrubbers (EU MED/2 / MARPOL / BWM / AFS)', 80, '{}', '{}', null, '{}', 36, true),
+  ('MED_FFE',        'materials_testing', 'Fire Protection & FTP (MED/3)',   'A/B/H divisions, FTP materials, fixed CO2/foam/mist, extinguishers & SCBA (EU MED/3 / FSS / FTP)', 90, '{}', '{}', null, '{}', 36, true),
+  ('MED_NAV_RAD',    'materials_testing', 'Navigation & Radio Eq. (MED/4–5)', 'ECDIS, radar, gyro, VDR, AIS, GMDSS, EPIRB & SART (EU MED/4–5 / SOLAS IV–V / COLREG)', 100, '{}', '{}', null, '{}', 36, true),
+  ('SVC_SUPPLIER',   'materials_testing', 'Approved Service Suppliers',      'UTM, radio, LSA, FFE, diving/IWS & VDR supplier audits (IACS UR Z17)', 110, '{}', '{}', null, '{}', 36, true),
+
+  -- Grid 7: Legacy coarse rows deactivated (replaced by granular RO Code App. 2 PA_2A..PA_2L and Lead Surveyor authority)
   ('PLAN_APP',    'technical', 'Plan Approval', 'Plan Drawing Approval (superseded by PA_2A..PA_2L)', 40, '{}', '{}', null, '{}', 36, false),
   ('MTS_REV',     'technical', 'MTS Review',    'MTS Technical Review & Condition of Class Approval (legacy)', 50, '{}', '{}', null, '{}', 36, false)
 on conflict (code) do update set
@@ -892,16 +918,20 @@ select
     or (r.code = 'SR'    and c.code = 'ANNUAL')
     or (r.code = 'ISPP'  and c.code in ('ANNUAL', 'INTERMEDIATE'))
     or (r.code = 'AFS'   and c.code in ('ANNUAL', 'INTERMEDIATE'))
-    or (r.code = 'PA_2I' and c.code in ('CONVENTIONAL', 'PASSENGER'))
-    or (r.code = 'PA_2K' and c.code in ('CONVENTIONAL', 'BULK_OIL', 'PASSENGER'))
-    or (r.code = 'PA_2L' and c.code in ('CONVENTIONAL', 'BULK_OIL', 'PASSENGER'))
+    or (r.code = 'YACHT_PAX' and c.code in ('ANNUAL', 'INTERMEDIATE'))
+    or (r.code = 'PA_2I' and c.code in ('CONVENTIONAL', 'PASSENGER', 'YACHT'))
+    or (r.code = 'PA_2K' and c.code in ('CONVENTIONAL', 'BULK_OIL', 'PASSENGER', 'YACHT'))
+    or (r.code = 'PA_2L' and c.code in ('CONVENTIONAL', 'BULK_OIL', 'PASSENGER', 'YACHT'))
+    or (r.code = 'SVC_SUPPLIER' and c.code in ('PRODUCT_INSPECT', 'TYPE_APPROVAL'))
   ) as is_applicable,
   0,
   case
     when r.code = 'AFS' and c.code = 'RENEWAL' then 'Covers Additional / Change survey under AFS Annex 4 Reg. 1'
-    when r.code = 'PA_2I' and c.code in ('CONVENTIONAL', 'PASSENGER') then 'MARPOL Annex II NLS in bulk applies to chemical/NLS tankers'
-    when r.code = 'PA_2K' and c.code in ('CONVENTIONAL', 'BULK_OIL', 'PASSENGER') then 'IBC Code applies only to chemical tankers'
-    when r.code = 'PA_2L' and c.code in ('CONVENTIONAL', 'BULK_OIL', 'PASSENGER') then 'IGC Code applies only to liquefied gas carriers'
+    when r.code = 'YACHT_PAX' and c.code in ('ANNUAL', 'INTERMEDIATE') then 'Passenger Yacht Code follows annual renewal cycle aligned with PSS'
+    when r.code = 'PA_2I' and c.code in ('CONVENTIONAL', 'PASSENGER', 'YACHT') then 'MARPOL Annex II NLS in bulk applies to chemical/NLS tankers'
+    when r.code = 'PA_2K' and c.code in ('CONVENTIONAL', 'BULK_OIL', 'PASSENGER', 'YACHT') then 'IBC Code applies only to chemical tankers'
+    when r.code = 'PA_2L' and c.code in ('CONVENTIONAL', 'BULK_OIL', 'PASSENGER', 'YACHT') then 'IGC Code applies only to liquefied gas carriers'
+    when r.code = 'SVC_SUPPLIER' and c.code in ('PRODUCT_INSPECT', 'TYPE_APPROVAL') then 'IACS UR Z17 covers supplier audits and approval only'
     else null
   end
 from qual.matrix_row r

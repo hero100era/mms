@@ -5,7 +5,7 @@ set search_path = extensions, public;
 -- sign-off actions. The full sign-off workflow is not in this card; this file
 -- proves the enforcement exists and behaves at the authority boundary, which is the
 -- only thing H-14 claims.
-select plan(91);
+select plan(96);
 
 \i db/fixtures/org.sql
 
@@ -343,26 +343,32 @@ select is(
 -- 13. Phase 5: Structured Surveyor Qualification Matrix (decoupled from Flag Administration).
 select is(
   (select count(*)::int from qual.matrix_row where active),
-  47,
-  'qualification matrix seeds all 47 active rows (8 class + 5 class modules + 19 statutory + 3 auditor + 12 plan approval)'
+  65,
+  'qualification matrix seeds all 65 active rows (9 class + 7 class modules + 21 statutory + 3 auditor + 13 plan approval + 12 materials_testing)'
 );
 
 select is(
   (select count(*)::int from qual.matrix_cell_rule where not is_applicable and section = 'statutory'),
-  11,
-  'qualification matrix seeds exact 11 IMO HSSC statutory N/A cells'
+  13,
+  'qualification matrix seeds exact 13 statutory N/A cells (11 IMO HSSC + 2 YACHT_PAX)'
 );
 
 select is(
   (select count(*)::int from qual.matrix_cell_rule where not is_applicable and section = 'plan_approval'),
-  8,
-  'qualification matrix seeds exact 8 plan approval ship-type N/A cells (PA_2I, PA_2K, PA_2L)'
+  11,
+  'qualification matrix seeds exact 11 plan approval ship-type N/A cells (PA_2I, PA_2K, PA_2L across 5 ship-type columns)'
+);
+
+select is(
+  (select count(*)::int from qual.matrix_cell_rule where not is_applicable and section = 'materials_testing'),
+  2,
+  'qualification matrix seeds exact 2 materials_testing N/A cells (SVC_SUPPLIER product/type approval)'
 );
 
 select is(
   (select array_agg(code order by sort_order) from qual.matrix_row where section = 'class' and active),
-  array['GEN', 'BULK', 'OIL', 'CHEM', 'GAS', 'PAX', 'HSC', 'MODU'],
-  'class vessel groups follow RO Code App. 2 A2.3 with separate CHEM and GAS and deactivated OTHER/CHE/MIL'
+  array['GEN', 'BULK', 'OIL', 'CHEM', 'GAS', 'PAX', 'HSC', 'MODU', 'YACHT'],
+  'class vessel groups follow RO Code App. 2 A2.3 with CHEM/GAS split, YACHT, and deactivated OTHER/CHE/MIL'
 );
 
 -- N/A cell trigger blocks granting slashed statutory cells (e.g. TON:ANNUAL, LL:INTERMEDIATE, SR:ANNUAL)
@@ -1216,6 +1222,48 @@ select ok(
     p_module_code => 'PM-PA-2A'
   ) is not null,
   'practical_training_log_record accepts plan_approval activity with activity_ref and null job_id'
+);
+
+reset role;
+insert into qual.staff_matrix_entry (user_id, row_code, col_code, level, status, valid, granted_by, grant_reason)
+values ('a6000000-0000-0000-0000-000000000001', 'MAT_STEEL', 'PRODUCT_INSPECT', 'Q', 'active', tstzrange(now() - interval '1 day', null), 'a6000000-0000-0000-0000-000000000005', 'Mentor MAT_STEEL qualification fixture')
+on conflict do nothing;
+set role int_surveyor;
+select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000001', 'role', 'int_surveyor')::text, true);
+
+select ok(
+  api.practical_training_log_record(
+    p_job_id => null,
+    p_qualification_code => 'MAT_STEEL',
+    p_trainee_user_id => 'a6000000-0000-0000-0000-000000000002',
+    p_mentor_user_id => 'a6000000-0000-0000-0000-000000000001',
+    p_activity_date => current_date,
+    p_role_performed => 'led_under_supervision',
+    p_competency_rating => 'satisfactory',
+    p_remarks => 'Witnessed Grade AH36 hull plate tensile and Charpy impact tests at steel mill',
+    p_activity_kind => 'works_inspection',
+    p_activity_ref => 'WO-2026-0118',
+    p_module_code => 'PM-ME-MATERIALS'
+  ) is not null,
+  'practical_training_log_record accepts works_inspection activity with activity_ref and null job_id'
+);
+
+select is(
+  (select count(*)::int from qual.matrix_column where section = 'plan_approval'),
+  5,
+  'plan_approval section seeds all 5 ship-type scope columns including YACHT'
+);
+
+select is(
+  (select array_agg(code order by code) from qual.matrix_row where code in ('REMOTE_SURVEY', 'CYBER_E26', 'PA_CYBER', 'EQ_CYBER_E27') and active),
+  array['CYBER_E26', 'EQ_CYBER_E27', 'PA_CYBER', 'REMOTE_SURVEY'],
+  'remote survey (UR Z29) and cyber resilience (UR E26/E27) rows are active across field, plan approval, and M&E grids'
+);
+
+select is(
+  (select array_agg(code order by sort_order) from qual.matrix_row where section = 'materials_testing' and code like 'MED_%' and active),
+  array['MED_LSA', 'MED_ENV', 'MED_FFE', 'MED_NAV_RAD'],
+  'EU MED / statutory marine equipment rows (MED/1..MED/5) are seeded in materials_testing grid'
 );
 
 -- 79. field_survey practical log still requires job_id

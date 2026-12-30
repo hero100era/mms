@@ -166,10 +166,10 @@ create table qual.practical_training_log (
   constraint practical_training_log_signed_state_ck check ((signed_off_at is null) = (signed_off_by is null)),
   constraint practical_training_log_role_ck check (role_performed in ('observed', 'assisted', 'led_under_supervision')),
   constraint practical_training_log_rating_ck check (competency_rating in ('satisfactory', 'needs_improvement', 'unsatisfactory')),
-  constraint practical_training_log_activity_kind_ck check (activity_kind in ('field_survey', 'plan_approval', 'audit')),
+  constraint practical_training_log_activity_kind_ck check (activity_kind in ('field_survey', 'plan_approval', 'audit', 'works_inspection')),
   constraint practical_training_log_activity_ref_ck check (
     (activity_kind = 'field_survey' and job_id is not null)
-    or (activity_kind in ('plan_approval', 'audit') and (job_id is not null or length(trim(coalesce(activity_ref, ''))) >= 3))
+    or (activity_kind in ('plan_approval', 'audit', 'works_inspection') and (job_id is not null or length(trim(coalesce(activity_ref, ''))) >= 3))
   )
 );
 create index practical_training_log_trainee_ix on qual.practical_training_log (trainee_user_id, activity_date desc);
@@ -216,7 +216,7 @@ create table qual.activity_monitoring_record (
   constraint activity_monitoring_updated_by_fk foreign key (updated_by) references iam.app_user (id),
   constraint activity_monitoring_four_eyes_ck check (monitor_user_id <> monitored_user_id),
   constraint activity_monitoring_kind_ck check (
-    monitoring_kind in ('field_survey', 'audit_witness', 'plan_approval_review', 'office_review')
+    monitoring_kind in ('field_survey', 'audit_witness', 'plan_approval_review', 'works_inspection', 'office_review')
   ),
   constraint activity_monitoring_outcome_ck check (
     outcome in ('satisfactory', 'satisfactory_with_observations', 'unsatisfactory')
@@ -396,7 +396,7 @@ create table qual.matrix_row (
   row_version int not null default 1,
   constraint matrix_row_pk primary key (code),
   constraint matrix_row_code_ck check (code ~ '^[A-Z0-9][A-Z0-9_-]{0,31}$'),
-  constraint matrix_row_section_ck check (section in ('class', 'class_module', 'statutory', 'auditor', 'plan_approval', 'technical')),
+  constraint matrix_row_section_ck check (section in ('class', 'class_module', 'statutory', 'auditor', 'plan_approval', 'materials_testing', 'technical')),
   constraint matrix_row_label_ck check (length(trim(label)) >= 1),
   constraint matrix_row_cert_fk foreign key (certificate_type_code) references core.certificate_type (code),
   constraint matrix_row_reverification_ck check (reverification_months is null or reverification_months > 0),
@@ -415,7 +415,7 @@ create table qual.matrix_column (
   survey_audit_type_codes text[] not null default '{}',
   sort_order integer not null default 100,
   constraint matrix_column_pk primary key (section, code),
-  constraint matrix_column_section_ck check (section in ('class', 'class_module', 'statutory', 'auditor', 'plan_approval', 'technical')),
+  constraint matrix_column_section_ck check (section in ('class', 'class_module', 'statutory', 'auditor', 'plan_approval', 'materials_testing', 'technical')),
   constraint matrix_column_code_ck check (code ~ '^[A-Z0-9][A-Z0-9_-]{0,31}$'),
   constraint matrix_column_label_ck check (length(trim(label)) >= 1)
 );

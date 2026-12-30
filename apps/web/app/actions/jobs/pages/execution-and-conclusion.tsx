@@ -668,6 +668,7 @@ export function JobExecutionAndConclusionSections(
                             <option value="field_survey">Field Survey</option>
                             <option value="audit_witness">Audit Witness</option>
                             <option value="plan_approval_review">Plan Approval Review</option>
+                            <option value="works_inspection">Materials &amp; Works Inspection</option>
                             <option value="office_review">Office Review</option>
                           </select>
                         </div>

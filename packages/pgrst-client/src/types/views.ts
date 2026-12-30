@@ -1545,7 +1545,7 @@ export interface PracticalTrainingLogRow {
   job_id: string | null
   job_description: string | null
   job_type: string | null
-  activity_kind: 'field_survey' | 'plan_approval' | 'audit'
+  activity_kind: 'field_survey' | 'plan_approval' | 'audit' | 'works_inspection'
   activity_ref: string | null
   module_code: string | null
   plan_id: string | null
@@ -1578,7 +1578,7 @@ export interface ActivityMonitoringRecordRow {
   qualification_code: string | null
   qualification_name: string | null
   monitoring_date: string
-  monitoring_kind: 'field_survey' | 'audit_witness' | 'plan_approval_review' | 'office_review'
+  monitoring_kind: 'field_survey' | 'audit_witness' | 'plan_approval_review' | 'works_inspection' | 'office_review'
   outcome: 'satisfactory' | 'satisfactory_with_observations' | 'unsatisfactory'
   next_monitoring_due: string
   findings_summary: string
@@ -1831,7 +1831,7 @@ export interface SurveyLineRow {
   row_version: number
 }
 
-export type QualMatrixSection = 'class' | 'class_module' | 'statutory' | 'auditor' | 'plan_approval' | 'technical'
+export type QualMatrixSection = 'class' | 'class_module' | 'statutory' | 'auditor' | 'plan_approval' | 'materials_testing' | 'technical'
 export type QualMatrixLevel = 'T' | 'Q' | 'L'
 export type QualMatrixBasisType =
   | 'training_and_practical'
