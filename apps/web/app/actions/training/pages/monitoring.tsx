@@ -1,6 +1,7 @@
 import type { Handle } from 'remix/component'
 import { css } from 'remix/component'
-import type { ActivityMonitoringRecordRow, UserDirectoryRow } from '@mms/pgrst-client'
+import type { ActivityMonitoringRecordRow } from '@mms/pgrst-client'
+import { StaffPicker } from '../../public/staff-picker.tsx'
 
 import { Document } from '../../document.tsx'
 import { TrainingWorkflowNav } from '../../../components/training-workflow-nav.tsx'
@@ -104,7 +105,6 @@ export interface MonitoringWorkflowPageProps {
   role: string
   userId: string
   monitoringRecords: ActivityMonitoringRecordRow[]
-  staffDirectory: UserDirectoryRow[]
   message?: string
   error?: string
 }
@@ -117,7 +117,7 @@ function defaultNextDueDate(): string {
 
 export function MonitoringWorkflowPage(handle: Handle<MonitoringWorkflowPageProps>) {
   return () => {
-    let { csrf, role, userId, monitoringRecords, staffDirectory, message, error } = handle.props
+    let { csrf, role, userId, monitoringRecords, message, error } = handle.props
     let canSubmit = ['int_surveyor', 'int_auditor', 'int_manager', 'int_hr', 'int_training', 'int_compliance'].includes(role)
     let canReviewRole = ['int_training', 'int_compliance', 'int_manager', 'int_hr'].includes(role)
 
@@ -155,12 +155,13 @@ export function MonitoringWorkflowPage(handle: Handle<MonitoringWorkflowPageProp
                 <div mix={formGridStyle}>
                   <div>
                     <label for="mon-user" mix={labelStyle}>Monitored Surveyor / Auditor</label>
-                    <select id="mon-user" name="monitored_user_id" required mix={inputStyle}>
-                      <option value="">Select staff member...</option>
-                      {staffDirectory.map((u) => (
-                        <option key={u.id} value={u.id}>{u.display_name}</option>
-                      ))}
-                    </select>
+                    <StaffPicker
+                      id="mon-user"
+                      name="monitored_user_id"
+                      excludeUserId={userId}
+                      required
+                      placeholder="Search monitored surveyor by name, email, or office…"
+                    />
                   </div>
                   <div>
                     <label for="mon-date" mix={labelStyle}>Monitoring Date</label>

@@ -3,6 +3,7 @@ import { css } from 'remix/component'
 import type { PositionProposalRow } from '@mms/pgrst-client'
 
 import { AdminShell } from '../components/admin-shell.tsx'
+import { StaffPicker } from '../../public/staff-picker.tsx'
 import {
   alertBannerStyle,
   compactDangerButtonStyle,
@@ -46,7 +47,6 @@ export type PositionProposalsProps = {
   proposals: ProposalRow[]
   jobTitles: { code: string; label_en: string }[]
   units: { id: string; code: string; name: string }[]
-  staff?: { id: string; display_name: string }[]
 }
 
 /**
@@ -292,21 +292,25 @@ export function PositionProposalsPage(handle: Handle<PositionProposalsProps>) {
                                     ))}
                                   </select>
                                 </div>
-                                {handle.props.staff && handle.props.staff.length > 0 ? (
-                                  <div mix={compactFieldStyle}>
-                                    <label htmlFor={`prop-mgr-${p.id}`} mix={fieldLabelStyle}>Line manager</label>
-                                    <select id={`prop-mgr-${p.id}`} name="line_manager_id" mix={compactControlStyle}>
-                                      <option value="">— None —</option>
-                                      {handle.props.staff
-                                        .filter((s) => s.id !== p.user_id)
-                                        .map((s) => (
-                                          <option key={s.id} value={s.id} selected={s.id === p.line_manager_id}>
-                                            {s.display_name}
-                                          </option>
-                                        ))}
-                                    </select>
-                                  </div>
-                                ) : null}
+                                <div mix={compactFieldStyle}>
+                                  <label htmlFor={`prop-mgr-${p.id}`} mix={fieldLabelStyle}>Line manager</label>
+                                  <StaffPicker
+                                    id={`prop-mgr-${p.id}`}
+                                    name="line_manager_id"
+                                    initialSelected={
+                                      p.line_manager_id
+                                        ? {
+                                            id: p.line_manager_id,
+                                            displayName: p.line_manager_name ?? p.line_manager_id.slice(0, 8),
+                                          }
+                                        : null
+                                    }
+                                    excludeUserId={p.user_id}
+                                    emptyLabel="— None —"
+                                    compact
+                                    placeholder="Search line manager…"
+                                  />
+                                </div>
                                 <div mix={fieldGroupStyle}>
                                   <label htmlFor={confirmReasonId} mix={fieldLabelStyle}>Reason</label>
                                   <input id={confirmReasonId} name="reason" required mix={compactControlStyle} />

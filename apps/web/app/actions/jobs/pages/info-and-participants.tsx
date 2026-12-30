@@ -28,6 +28,8 @@ import type {
 } from '@mms/pgrst-client'
 
 import { routes } from '../../../routes.ts'
+import { StaffPicker } from '../../public/staff-picker.tsx'
+import { assignableStaffToPickerOption } from '../../staff/lookup.ts'
 import { UtcOffsetInput } from '../../public/utc-offset-input.tsx'
 import { AutoSubmitCheckbox } from '../../public/auto-submit-checkbox.tsx'
 import { InlineSelectDialogEditor } from '../../public/inline-select-dialog-editor.tsx'
@@ -125,7 +127,6 @@ import {
   descriptionLabelStyle,
   descriptionValueWrapStyle,
   editableMetaItemStyle,
-  formatCandidateOption,
   jobStatusTone,
   computeDurationHours,
   isAuditStream,
@@ -179,7 +180,6 @@ export function JobInfoAndParticipantsSections(
       auditEvents,
       assignableStaff,
       qualificationsCatalog = [],
-      staffDirectory = [],
       reportDetail = null,
       amendmentReasons = [],
       surveyCatalog = [],
@@ -651,8 +651,7 @@ export function JobInfoAndParticipantsSections(
                   </thead>
                   <tbody>
                     {participants.map((p) => {
-                      let staffMatch = staffDirectory.find((u) => u.id === p.user_id)
-                      let label = p.display_name ?? staffMatch?.display_name ?? p.user_id.slice(0, 8)
+                      let label = p.display_name ?? p.user_id.slice(0, 8)
                       return (
                         <tr key={p.id} mix={[tableTrStyle]}>
                           <td mix={[tableTdBoldStyle]}>{label}</td>
@@ -681,25 +680,35 @@ export function JobInfoAndParticipantsSections(
                 <div mix={[formRowStyle]}>
                   <div mix={[fieldStyle]}>
                     <label htmlFor="p-assign-lead" mix={[labelStyle]}>Lead Executor *</label>
-                    <select id="p-assign-lead" name="lead_user_id" required mix={[inputStyle]}>
-                      <option value="">— Select Qualified Lead —</option>
-                      {leadCandidates.map((u) => (
-                        <option key={u.id} value={u.id} selected={job.lead_user_id === u.id}>
-                          {formatCandidateOption(u)}
-                        </option>
-                      ))}
-                    </select>
+                    <StaffPicker
+                      id="p-assign-lead"
+                      name="lead_user_id"
+                      options={leadCandidates.map(assignableStaffToPickerOption)}
+                      initialSelected={
+                        (() => {
+                          let found = leadCandidates.find((u) => u.id === job.lead_user_id)
+                          return found ? assignableStaffToPickerOption(found) : null
+                        })()
+                      }
+                      required
+                      placeholder="Search qualified lead by name, office, or tier…"
+                    />
                   </div>
                   <div mix={[fieldStyle]}>
                     <label htmlFor="p-assign-rev" mix={[labelStyle]}>Designated Reviewer *</label>
-                    <select id="p-assign-rev" name="reviewer_user_id" required mix={[inputStyle]}>
-                      <option value="">— Select Qualified Reviewer —</option>
-                      {reviewerCandidates.map((u) => (
-                        <option key={u.id} value={u.id} selected={job.reviewer_user_id === u.id}>
-                          {formatCandidateOption(u)}
-                        </option>
-                      ))}
-                    </select>
+                    <StaffPicker
+                      id="p-assign-rev"
+                      name="reviewer_user_id"
+                      options={reviewerCandidates.map(assignableStaffToPickerOption)}
+                      initialSelected={
+                        (() => {
+                          let found = reviewerCandidates.find((u) => u.id === job.reviewer_user_id)
+                          return found ? assignableStaffToPickerOption(found) : null
+                        })()
+                      }
+                      required
+                      placeholder="Search qualified reviewer by name, office, or tier…"
+                    />
                   </div>
                   <div mix={[fieldStyle]}>
                     <label htmlFor="p-assign-reason" mix={[labelStyle]}>Reason *</label>
@@ -717,7 +726,7 @@ export function JobInfoAndParticipantsSections(
               </form>
             ) : null}
 
-            {canSetParticipants && staffDirectory.length > 0
+            {canSetParticipants
               ? renderParticipantSetForm({
                   idPrefix: 'pp',
                   heading: 'Add Survey Participant / Trainee / Field Monitor',

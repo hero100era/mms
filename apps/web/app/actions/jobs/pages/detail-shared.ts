@@ -25,7 +25,6 @@ import type {
   ShipSurveyAuditRow,
   SurveyAuditCatalogRow,
   SurveyLineRow,
-  UserDirectoryRow,
 } from '@mms/pgrst-client'
 import type { JobStreamConfig, JobWorkspaceSection } from '../../../jobs/streams.ts'
 import type { evaluateSurveyScheduleWindow } from '../../ships/presenters.ts'
@@ -161,7 +160,6 @@ export interface JobDetailPageProps {
   auditEvents: AuditEventRow[]
   assignableStaff: JobAssignableStaffRow[]
   qualificationsCatalog?: QualMatrixRow[]
-  staffDirectory?: UserDirectoryRow[]
   reportDetail?: JobReportDetailPayload | null
   amendmentReasons?: ReportAmendmentReasonRow[]
   surveyCatalog?: SurveyAuditCatalogRow[]

@@ -86,7 +86,6 @@ export const commandsPartA: Pick<ActionMap, 'remedialOpen' | 'remedialRequiremen
             role={auth.activeRole}
             userId={auth.userId}
             remedialCases={data.remedialCases}
-            staffDirectory={data.staffDirectory}
             courses={data.courses}
             error={safeActionError(error, 'Failed to open remedial case')}
           />,
@@ -123,7 +122,6 @@ export const commandsPartA: Pick<ActionMap, 'remedialOpen' | 'remedialRequiremen
             role={auth.activeRole}
             userId={auth.userId}
             remedialCases={data.remedialCases}
-            staffDirectory={data.staffDirectory}
             courses={data.courses}
             error={safeActionError(error, 'Failed to complete remedial requirement')}
           />,
@@ -160,7 +158,6 @@ export const commandsPartA: Pick<ActionMap, 'remedialOpen' | 'remedialRequiremen
             role={auth.activeRole}
             userId={auth.userId}
             remedialCases={data.remedialCases}
-            staffDirectory={data.staffDirectory}
             courses={data.courses}
             error={safeActionError(error, 'Failed to propose reinstatement')}
           />,
@@ -197,7 +194,6 @@ export const commandsPartA: Pick<ActionMap, 'remedialOpen' | 'remedialRequiremen
             role={auth.activeRole}
             userId={auth.userId}
             remedialCases={data.remedialCases}
-            staffDirectory={data.staffDirectory}
             courses={data.courses}
             error={safeActionError(error, 'Failed to reinstate remedial case')}
           />,

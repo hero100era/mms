@@ -7,6 +7,7 @@ import { getPgrst, render, requireRole } from '../context.ts'
 import { ADMIN_HUB_ROLES } from './nav.ts'
 import { AssignmentsPage } from './pages/assignments.tsx'
 import { AdminHubPage } from './pages/hub.tsx'
+import { resolveStaffPickerOption } from '../staff/lookup.ts'
 import { PositionsPage } from './pages/positions.tsx'
 import { safeActionError, actionProblemResponse, actionStatusFor, isJsonOrProblemRequest } from '../errors.ts'
 import {
@@ -23,7 +24,6 @@ import {
 async function loadPositionsData(client: PgrstClient) {
   return Promise.all([
     client.select('staff_positions', { order: 'display_name' }),
-    client.rpc('staff_directory', {}),
     client.select('position_units'),
     client.select('position_job_titles'),
   ])
@@ -32,7 +32,6 @@ async function loadPositionsData(client: PgrstClient) {
 async function loadAssignmentsData(client: PgrstClient) {
   return Promise.all([
     client.rpc('staff_assignments', {}),
-    client.rpc('staff_directory', {}),
     client.rpc('assignable_roles', {}),
     client.select('position_units'),
   ])
@@ -51,14 +50,13 @@ export default createController(routes.admin, {
       let auth = requireRole(context, ['int_hr'])
 
       let client = getPgrst(context)
-      let [positions, users, units, jobTitles] = await loadPositionsData(client)
+      let [positions, units, jobTitles] = await loadPositionsData(client)
       return render(
         context,
         <PositionsPage
           role={auth.activeRole}
           csrf={getCsrfToken(context)}
           positions={positions}
-          users={users}
           units={units}
           jobTitles={jobTitles}
         />,
@@ -90,16 +88,21 @@ export default createController(routes.admin, {
         if (isJsonOrProblemRequest(context.request)) {
           return actionProblemResponse(context, error)
         }
-        let [positions, users, units, jobTitles] = await loadPositionsData(client)
+        let [[positions, units, jobTitles], selectedUser, selectedManager] = await Promise.all([
+          loadPositionsData(client),
+          resolveStaffPickerOption(client, optionalUuid(form, 'user_id')),
+          resolveStaffPickerOption(client, optionalUuid(form, 'line_manager_id')),
+        ])
         return render(
           context,
           <PositionsPage
             role={auth.activeRole}
             csrf={getCsrfToken(context)}
             positions={positions}
-            users={users}
             units={units}
             jobTitles={jobTitles}
+            selectedUser={selectedUser}
+            selectedManager={selectedManager}
             values={{
               user_id: safeFormText(form, 'user_id'),
               job_title_code: safeFormText(form, 'job_title_code'),
@@ -120,14 +123,13 @@ export default createController(routes.admin, {
     async assignments(context) {
       let auth = requireRole(context, ['int_sysadmin'])
       let client = getPgrst(context)
-      let [assignments, users, grantableRoles, units] = await loadAssignmentsData(client)
+      let [assignments, grantableRoles, units] = await loadAssignmentsData(client)
       return render(
         context,
         <AssignmentsPage
           role={auth.activeRole}
           csrf={getCsrfToken(context)}
           assignments={assignments}
-          users={users}
           grantableRoles={grantableRoles}
           units={units}
         />,
@@ -165,16 +167,19 @@ export default createController(routes.admin, {
         if (isJsonOrProblemRequest(context.request)) {
           return actionProblemResponse(context, error)
         }
-        let [assignments, users, grantableRoles, units] = await loadAssignmentsData(client)
+        let [[assignments, grantableRoles, units], selectedUser] = await Promise.all([
+          loadAssignmentsData(client),
+          resolveStaffPickerOption(client, optionalUuid(form, 'user_id')),
+        ])
         return render(
           context,
           <AssignmentsPage
             role={auth.activeRole}
             csrf={getCsrfToken(context)}
             assignments={assignments}
-            users={users}
             grantableRoles={grantableRoles}
             units={units}
+            selectedUser={selectedUser}
             values={{
               user_id: safeFormText(form, 'user_id'),
               db_role: safeFormText(form, 'db_role'),
@@ -206,14 +211,13 @@ export default createController(routes.admin, {
         if (isJsonOrProblemRequest(context.request)) {
           return actionProblemResponse(context, error)
         }
-        let [assignments, users, grantableRoles, units] = await loadAssignmentsData(client)
+        let [assignments, grantableRoles, units] = await loadAssignmentsData(client)
         return render(
           context,
           <AssignmentsPage
             role={auth.activeRole}
             csrf={getCsrfToken(context)}
             assignments={assignments}
-            users={users}
             grantableRoles={grantableRoles}
             units={units}
             error={safeActionError(error, 'Could not revoke assignment')}

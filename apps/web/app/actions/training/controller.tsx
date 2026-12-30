@@ -64,8 +64,7 @@ export default createController(routes.training, {
       let auth = requireRole(context, PLAN_PREPARE_ROLES)
       let client = getPgrst(context)
       let degradedLabels: string[] = []
-      let [staffDirectory, matrixRows, matrixColumns, matrixCellRules] = await Promise.all([
-        softLoadValue(context, 'user_directory', () => client.select('user_directory', { order: 'display_name.asc' }), [], degradedLabels),
+      let [matrixRows, matrixColumns, matrixCellRules] = await Promise.all([
         softLoadValue(context, 'qual_matrix_rows', () => client.select('qual_matrix_rows', { active: 'eq.true', order: 'section.asc,sort_order.asc' }), [], degradedLabels),
         softLoadValue(context, 'qual_matrix_columns', () => client.select('qual_matrix_columns', { order: 'section.asc,sort_order.asc' }), [], degradedLabels),
         softLoadValue(context, 'qual_matrix_cell_rules', () => client.select('qual_matrix_cell_rules', {}), [], degradedLabels),
@@ -75,7 +74,6 @@ export default createController(routes.training, {
         <TrainingPlanNewPage
           csrf={getCsrfToken(context)}
           role={auth.activeRole}
-          staffDirectory={staffDirectory || []}
           matrixRows={matrixRows || []}
           matrixColumns={matrixColumns || []}
           matrixCellRules={matrixCellRules || []}
@@ -323,10 +321,13 @@ export default createController(routes.training, {
       let message = url.searchParams.get('message') ?? undefined
       let client = getPgrst(context)
       let degradedLabels: string[] = []
-      let [monitoringRecords, staffDirectory] = await Promise.all([
-        softLoadValue(context, 'activity_monitoring_records', () => client.select('activity_monitoring_records', { order: 'monitoring_date.desc,created_at.desc', limit: '100' }), [], degradedLabels),
-        softLoadValue(context, 'user_directory', () => client.select('user_directory', { order: 'display_name.asc' }), [], degradedLabels),
-      ])
+      let monitoringRecords = await softLoadValue(
+        context,
+        'activity_monitoring_records',
+        () => client.select('activity_monitoring_records', { order: 'monitoring_date.desc,created_at.desc', limit: '100' }),
+        [],
+        degradedLabels,
+      )
       return render(
         context,
         <MonitoringWorkflowPage
@@ -334,7 +335,6 @@ export default createController(routes.training, {
           role={auth.activeRole}
           userId={auth.userId}
           monitoringRecords={monitoringRecords || []}
-          staffDirectory={staffDirectory || []}
           message={message}
         />,
       )
@@ -368,10 +368,13 @@ export default createController(routes.training, {
         })
         if (protocolResponse) return protocolResponse
         let degradedLabels: string[] = []
-      let [monitoringRecords, staffDirectory] = await Promise.all([
-          softLoadValue(context, 'activity_monitoring_records', () => client.select('activity_monitoring_records', { order: 'monitoring_date.desc,created_at.desc', limit: '100' }), [], degradedLabels),
-          softLoadValue(context, 'user_directory', () => client.select('user_directory', { order: 'display_name.asc' }), [], degradedLabels),
-        ])
+        let monitoringRecords = await softLoadValue(
+          context,
+          'activity_monitoring_records',
+          () => client.select('activity_monitoring_records', { order: 'monitoring_date.desc,created_at.desc', limit: '100' }),
+          [],
+          degradedLabels,
+        )
         return render(
           context,
           <MonitoringWorkflowPage
@@ -379,7 +382,6 @@ export default createController(routes.training, {
             role={auth.activeRole}
             userId={auth.userId}
             monitoringRecords={monitoringRecords || []}
-            staffDirectory={staffDirectory || []}
             error={safeActionError(error, 'Failed to review activity monitoring record')}
           />,
           { status: actionStatusFor(error) },
@@ -399,7 +401,6 @@ export default createController(routes.training, {
           role={auth.activeRole}
           userId={auth.userId}
           remedialCases={data.remedialCases}
-          staffDirectory={data.staffDirectory}
           courses={data.courses}
           courseEnrollments={data.courseEnrollments}
           message={message}

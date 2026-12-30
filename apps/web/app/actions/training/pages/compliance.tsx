@@ -5,8 +5,8 @@ import type {
   QualCourseEnrollmentRow,
   QualRemedialCaseRow,
   TrainingCourseRow,
-  UserDirectoryRow,
 } from '@mms/pgrst-client'
+import { StaffPicker } from '../../public/staff-picker.tsx'
 
 import { Document } from '../../document.tsx'
 import { TrainingWorkflowNav } from '../../../components/training-workflow-nav.tsx'
@@ -111,7 +111,6 @@ export interface ComplianceWorkflowPageProps {
   role: string
   userId: string
   remedialCases: QualRemedialCaseRow[]
-  staffDirectory: UserDirectoryRow[]
   courses: TrainingCourseRow[]
   courseEnrollments?: QualCourseEnrollmentRow[]
   message?: string
@@ -130,7 +129,7 @@ function caseStatusBadge(status: string) {
 
 export function ComplianceWorkflowPage(handle: Handle<ComplianceWorkflowPageProps>) {
   return () => {
-    let { csrf, role, userId, remedialCases, staffDirectory, courses, courseEnrollments = [], message, error } =
+    let { csrf, role, userId, remedialCases, courses, courseEnrollments = [], message, error } =
       handle.props
     let canManageRemedial = ['int_training', 'int_compliance', 'int_manager', 'int_hr'].includes(role)
 
@@ -167,12 +166,12 @@ export function ComplianceWorkflowPage(handle: Handle<ComplianceWorkflowPageProp
                 <div mix={formGridStyle}>
                   <div>
                     <label for="rem-user" mix={labelStyle}>Surveyor / Auditor</label>
-                    <select id="rem-user" name="user_id" required mix={inputStyle}>
-                      <option value="">Select staff member...</option>
-                      {staffDirectory.map((u) => (
-                        <option key={u.id} value={u.id}>{u.display_name}</option>
-                      ))}
-                    </select>
+                    <StaffPicker
+                      id="rem-user"
+                      name="user_id"
+                      required
+                      placeholder="Search surveyor by name, email, or office…"
+                    />
                   </div>
                   <div>
                     <label for="rem-source" mix={labelStyle}>Trigger Source</label>
@@ -364,12 +363,12 @@ export function ComplianceWorkflowPage(handle: Handle<ComplianceWorkflowPageProp
                   </div>
                   <div>
                     <label for="be-user" mix={labelStyle}>Specific Surveyor (blank = all active holders)</label>
-                    <select id="be-user" name="user_id" mix={inputStyle}>
-                      <option value="">All active holders of affected rows</option>
-                      {staffDirectory.map((u) => (
-                        <option key={u.id} value={u.id}>{u.display_name}</option>
-                      ))}
-                    </select>
+                    <StaffPicker
+                      id="be-user"
+                      name="user_id"
+                      emptyLabel="All active holders of affected rows"
+                      placeholder="Blank = all active holders — or search surveyor…"
+                    />
                   </div>
                 </div>
                 <button type="submit" mix={secondaryLinkButtonStyle}>Assign Mandatory Course Enrollment</button>

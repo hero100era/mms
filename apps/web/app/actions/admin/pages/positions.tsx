@@ -2,11 +2,11 @@ import type { Handle } from 'remix/component'
 import type {
   PositionJobTitleRow,
   PositionUnitRow,
-  StaffDirectoryRow,
   StaffPositionRow,
 } from '@mms/pgrst-client'
 
 import { AdminShell } from '../components/admin-shell.tsx'
+import { StaffPicker, type StaffPickerOption } from '../../public/staff-picker.tsx'
 import {
   alertBannerStyle,
   badgeToneStyles,
@@ -33,7 +33,6 @@ import {
 import { routes } from '../../../routes.ts'
 
 export type PositionRow = StaffPositionRow
-export type UserRow = StaffDirectoryRow
 export type UnitOption = PositionUnitRow
 export type JobTitleOption = PositionJobTitleRow
 
@@ -42,7 +41,8 @@ export type PositionsProps = {
   csrf: string
   error?: string
   positions: PositionRow[]
-  users: UserRow[]
+  selectedUser?: StaffPickerOption | null
+  selectedManager?: StaffPickerOption | null
   units?: UnitOption[]
   jobTitles?: JobTitleOption[]
   values?: {
@@ -91,13 +91,14 @@ export function PositionsPage(handle: Handle<PositionsProps>) {
                   <label htmlFor="pos-user" mix={fieldLabelStyle}>
                     User
                   </label>
-                  <select id="pos-user" name="user_id" required mix={inputFieldStyle}>
-                    {handle.props.users.map((u) => (
-                      <option key={u.id} value={u.id} selected={handle.props.values?.user_id === u.id}>
-                        {u.display_name} ({u.status})
-                      </option>
-                    ))}
-                  </select>
+                  <StaffPicker
+                    id="pos-user"
+                    name="user_id"
+                    initialSelected={handle.props.selectedUser ?? null}
+                    includeInactive
+                    required
+                    placeholder="Search internal staff by name, email, or office…"
+                  />
                 </div>
                 <div mix={fieldGroupStyle}>
                   <label htmlFor="pos-title" mix={fieldLabelStyle}>
@@ -149,14 +150,13 @@ export function PositionsPage(handle: Handle<PositionsProps>) {
                   <label htmlFor="pos-manager" mix={fieldLabelStyle}>
                     Line manager (optional)
                   </label>
-                  <select id="pos-manager" name="line_manager_id" mix={inputFieldStyle}>
-                    <option value="">None</option>
-                    {handle.props.users.map((u) => (
-                      <option key={u.id} value={u.id} selected={handle.props.values?.line_manager_id === u.id}>
-                        {u.display_name} ({u.status})
-                      </option>
-                    ))}
-                  </select>
+                  <StaffPicker
+                    id="pos-manager"
+                    name="line_manager_id"
+                    initialSelected={handle.props.selectedManager ?? null}
+                    emptyLabel="None"
+                    placeholder="Optional — search line manager…"
+                  />
                 </div>
                 <div mix={fieldGroupStyle}>
                   <label htmlFor="pos-reason" mix={fieldLabelStyle}>

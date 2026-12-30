@@ -4,8 +4,8 @@ import type {
   QualMatrixCellRule,
   QualMatrixColumn,
   QualMatrixRow,
-  UserDirectoryRow,
 } from '@mms/pgrst-client'
+import { StaffPicker } from '../../public/staff-picker.tsx'
 
 import { Document } from '../../document.tsx'
 import { TrainingWorkflowNav } from '../../../components/training-workflow-nav.tsx'
@@ -83,7 +83,6 @@ const inputStyle = css({
 export interface TrainingPlanNewPageProps {
   csrf: string
   role: string
-  staffDirectory: UserDirectoryRow[]
   matrixRows: QualMatrixRow[]
   matrixColumns: QualMatrixColumn[]
   matrixCellRules: QualMatrixCellRule[]
@@ -92,7 +91,7 @@ export interface TrainingPlanNewPageProps {
 
 export function TrainingPlanNewPage(handle: Handle<TrainingPlanNewPageProps>) {
   return () => {
-    let { csrf, role, staffDirectory, matrixRows, matrixColumns, matrixCellRules, error } = handle.props
+    let { csrf, role, matrixRows, matrixColumns, matrixCellRules, error } = handle.props
 
     return (
       <Document title="Prepare Training Plan | MMS">
@@ -131,14 +130,12 @@ export function TrainingPlanNewPage(handle: Handle<TrainingPlanNewPageProps>) {
               <div mix={formGridStyle}>
                 <div>
                   <label for="plan-user" mix={labelStyle}>Trainee / Surveyor</label>
-                  <select id="plan-user" name="user_id" required mix={inputStyle}>
-                    <option value="">Select staff member...</option>
-                    {staffDirectory.map((u) => (
-                      <option key={u.id} value={u.id}>
-                        {u.display_name} ({u.email ?? u.id.slice(0, 8)})
-                      </option>
-                    ))}
-                  </select>
+                  <StaffPicker
+                    id="plan-user"
+                    name="user_id"
+                    required
+                    placeholder="Search trainee by name, email, or office…"
+                  />
                 </div>
                 <div>
                   <label for="plan-title" mix={labelStyle}>Plan Title</label>
@@ -162,12 +159,12 @@ export function TrainingPlanNewPage(handle: Handle<TrainingPlanNewPageProps>) {
                 </div>
                 <div>
                   <label for="plan-tutor" mix={labelStyle}>Assigned Practical Tutor (optional)</label>
-                  <select id="plan-tutor" name="assigned_tutor_id" mix={inputStyle}>
-                    <option value="">Unassigned (any authorized tutor may confirm)</option>
-                    {staffDirectory.map((u) => (
-                      <option key={u.id} value={u.id}>{u.display_name}</option>
-                    ))}
-                  </select>
+                  <StaffPicker
+                    id="plan-tutor"
+                    name="assigned_tutor_id"
+                    emptyLabel="Unassigned (any authorized tutor may confirm)"
+                    placeholder="Optional — search practical tutor…"
+                  />
                 </div>
                 <div>
                   <label for="plan-target-date" mix={labelStyle}>Target Completion Date</label>

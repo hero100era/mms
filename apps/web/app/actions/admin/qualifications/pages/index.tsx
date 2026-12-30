@@ -5,8 +5,8 @@ import type {
   FlagAuthorizationRow,
   StaffCompetencyProfile,
   StaffMatrixPayload,
-  UserDirectoryRow,
 } from '@mms/pgrst-client'
+import { StaffPicker, type StaffPickerOption } from '../../../public/staff-picker.tsx'
 
 import { AdminShell } from '../../components/admin-shell.tsx'
 import { QualificationMatrixGrid } from '../components/matrix-grid.tsx'
@@ -117,9 +117,9 @@ export interface AdminQualificationsPageProps {
   userId: string
   activeTab: QualificationsAdminTab
   flagAuthorizations: FlagAuthorizationRow[]
-  staffDirectory: UserDirectoryRow[]
+  selectedMatrixUser?: StaffPickerOption | null
   staffMatrix?: StaffMatrixPayload
-  selectedProfileUser?: UserDirectoryRow
+  selectedProfileUser?: StaffPickerOption | null
   selectedProfile?: StaffCompetencyProfile | null
   message?: string
   error?: string
@@ -139,7 +139,7 @@ export function AdminQualificationsPage(handle: Handle<AdminQualificationsPagePr
       userId,
       activeTab,
       flagAuthorizations,
-      staffDirectory,
+      selectedMatrixUser,
       staffMatrix,
       selectedProfileUser,
       selectedProfile,
@@ -240,18 +240,21 @@ export function AdminQualificationsPage(handle: Handle<AdminQualificationsPagePr
             <form method="get" action={baseHref} mix={inlineFormStyle}>
               <input type="hidden" name="tab" value="matrix" />
               <label mix={labelStyle} htmlFor="matrix-user-select">Surveyor</label>
-              <select
+              <StaffPicker
                 id="matrix-user-select"
                 name="matrix_user_id"
-                mix={compactInputStyle}
-                defaultValue={staffMatrix?.staff.id ?? ''}
-              >
-                {staffDirectory.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.display_name}{u.id === userId ? ' (You — SoD read-only)' : ''}
-                  </option>
-                ))}
-              </select>
+                initialSelected={
+                  selectedMatrixUser ??
+                  (staffMatrix
+                    ? { id: staffMatrix.staff.id, displayName: staffMatrix.staff.display_name }
+                    : null)
+                }
+                autoSubmit
+                compact
+                selfUserId={userId}
+                selfNote="You — SoD read-only"
+                placeholder="Search surveyor by name, email, or office…"
+              />
               <button type="submit" mix={secondaryLinkButtonStyle}>Load Matrix</button>
             </form>
 
@@ -375,12 +378,13 @@ export function AdminQualificationsPage(handle: Handle<AdminQualificationsPagePr
                 <div mix={formGridStyle}>
                   <div>
                     <label htmlFor="flag-user" mix={labelStyle}>Staff Member</label>
-                    <select id="flag-user" name="user_id" required mix={inputStyle}>
-                      <option value="">Select staff member…</option>
-                      {staffDirectory.filter((u) => u.id !== userId).map((u) => (
-                        <option key={u.id} value={u.id}>{u.display_name}</option>
-                      ))}
-                    </select>
+                    <StaffPicker
+                      id="flag-user"
+                      name="user_id"
+                      excludeUserId={userId}
+                      required
+                      placeholder="Search staff member by name, email, or office…"
+                    />
                   </div>
                   <div>
                     <label htmlFor="flag-code" mix={labelStyle}>Flag Code (ISO 2-3 Letter)</label>
@@ -472,18 +476,14 @@ export function AdminQualificationsPage(handle: Handle<AdminQualificationsPagePr
             <form method="get" action={baseHref} mix={inlineFormStyle}>
               <input type="hidden" name="tab" value="profiles" />
               <label mix={labelStyle} htmlFor="profile-user-select">Surveyor</label>
-              <select
+              <StaffPicker
                 id="profile-user-select"
                 name="profile_user_id"
-                mix={compactInputStyle}
-                defaultValue={selectedProfileUser?.id ?? ''}
-              >
-                {staffDirectory.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.display_name} ({u.email ?? u.id.slice(0, 8)})
-                  </option>
-                ))}
-              </select>
+                initialSelected={selectedProfileUser ?? null}
+                autoSubmit
+                compact
+                placeholder="Search surveyor by name, email, or office…"
+              />
               <button type="submit" mix={secondaryLinkButtonStyle}>Load Profile</button>
             </form>
 
@@ -580,7 +580,7 @@ export function AdminQualificationsPage(handle: Handle<AdminQualificationsPagePr
                   </label>
                 </div>
                 <button type="submit" mix={primaryLinkButtonStyle}>
-                  Save RO Code Profile for {selectedProfileUser.display_name}
+                  Save RO Code Profile for {selectedProfileUser.displayName}
                 </button>
               </form>
             ) : (

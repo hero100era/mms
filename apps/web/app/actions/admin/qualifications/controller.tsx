@@ -10,6 +10,7 @@ import { forbiddenResponse, getPgrst, render, requireRole } from '../../context.
 import { actionStatusFor, mutationProtocolResponse, safeActionError } from '../../errors.ts'
 import { parseUuidOrNull } from '../../utils.ts'
 import { ensureText, optionalText, validateReason, validateUuid, ValidationError } from '../../validation.ts'
+import { resolveDefaultStaffPickerOption } from '../../staff/lookup.ts'
 import { AdminQualificationsPage, type QualificationsAdminTab } from './pages/index.tsx'
 
 const QUAL_ADMIN_ROLES = ['int_hr', 'int_training', 'int_compliance'] as const
@@ -31,16 +32,15 @@ function parseOptionalIsoDate(raw: string | null, field: string): string | null 
 
 async function loadQualificationsData(context: Parameters<typeof getPgrst>[0], degradedLabels: string[] = []) {
   let client = getPgrst(context)
-  let [
-    flagAuthorizations,
-    staffDirectory,
-  ] = await Promise.all([
-    softLoadValue(context, 'flag_authorizations', () => client.select('flag_authorizations', { order: 'flag_code.asc,created_at.desc', limit: '200' }), [], degradedLabels),
-    client.select('user_directory', { order: 'display_name.asc' }),
-  ])
+  let flagAuthorizations = await softLoadValue(
+    context,
+    'flag_authorizations',
+    () => client.select('flag_authorizations', { order: 'flag_code.asc,created_at.desc', limit: '200' }),
+    [],
+    degradedLabels,
+  )
   return {
     flagAuthorizations: flagAuthorizations || [],
-    staffDirectory: staffDirectory || [],
   }
 }
 
@@ -55,23 +55,21 @@ export default createController(routes.admin.qualifications, {
       let requestedProfileUserId = parseUuidOrNull(url.searchParams.get('profile_user_id'))
       let client = getPgrst(context)
       let degradedLabels: string[] = []
-      let data = await loadQualificationsData(context, degradedLabels)
+      let [data, selectedMatrixUser, selectedProfileUser] = await Promise.all([
+        loadQualificationsData(context, degradedLabels),
+        activeTab === 'matrix'
+          ? resolveDefaultStaffPickerOption(client, requestedMatrixUserId, auth.userId)
+          : Promise.resolve(null),
+        activeTab === 'profiles'
+          ? resolveDefaultStaffPickerOption(client, requestedProfileUserId, auth.userId)
+          : Promise.resolve(null),
+      ])
 
-      let defaultMatrixUser =
-        data.staffDirectory.find((u) => u.id === requestedMatrixUserId) ??
-        data.staffDirectory.find((u) => u.id !== auth.userId) ??
-        data.staffDirectory[0] ??
-        null
       let staffMatrix =
-        activeTab === 'matrix' && defaultMatrixUser
-          ? await client.rpc('staff_matrix_get', { p_user_id: defaultMatrixUser.id })
+        activeTab === 'matrix' && selectedMatrixUser
+          ? await client.rpc('staff_matrix_get', { p_user_id: selectedMatrixUser.id })
           : null
 
-      let selectedProfileUser =
-        data.staffDirectory.find((u) => u.id === requestedProfileUserId) ??
-        data.staffDirectory.find((u) => u.id !== auth.userId) ??
-        data.staffDirectory[0] ??
-        undefined
       let selectedProfileDossier =
         activeTab === 'profiles' && selectedProfileUser
           ? await softLoadValue(
@@ -91,7 +89,7 @@ export default createController(routes.admin.qualifications, {
           userId={auth.userId}
           activeTab={activeTab}
           flagAuthorizations={data.flagAuthorizations}
-          staffDirectory={data.staffDirectory}
+          selectedMatrixUser={selectedMatrixUser}
           staffMatrix={staffMatrix ?? undefined}
           selectedProfileUser={selectedProfileUser}
           selectedProfile={selectedProfileDossier?.profile ?? null}
@@ -136,7 +134,6 @@ export default createController(routes.admin.qualifications, {
             userId={auth.userId}
             activeTab="authorizations"
               flagAuthorizations={data.flagAuthorizations}
-              staffDirectory={data.staffDirectory}
             error={safeActionError(error, 'Failed to grant flag authorization')}
           />,
           { status: actionStatusFor(error) },
@@ -168,7 +165,6 @@ export default createController(routes.admin.qualifications, {
             userId={auth.userId}
             activeTab="authorizations"
               flagAuthorizations={data.flagAuthorizations}
-              staffDirectory={data.staffDirectory}
             error={safeActionError(error, 'Failed to revoke flag authorization')}
           />,
           { status: actionStatusFor(error) },
@@ -203,7 +199,6 @@ export default createController(routes.admin.qualifications, {
             userId={auth.userId}
             activeTab="authorizations"
               flagAuthorizations={data.flagAuthorizations}
-              staffDirectory={data.staffDirectory}
             error={safeActionError(error, 'Failed to enqueue expiry reminders')}
           />,
           { status: actionStatusFor(error) },
@@ -278,7 +273,6 @@ export default createController(routes.admin.qualifications, {
             userId={auth.userId}
             activeTab="matrix"
               flagAuthorizations={data.flagAuthorizations}
-              staffDirectory={data.staffDirectory}
             staffMatrix={staffMatrix ?? undefined}
             error={safeActionError(error, 'Failed to save qualification matrix')}
           />,
@@ -326,7 +320,6 @@ export default createController(routes.admin.qualifications, {
             userId={auth.userId}
             activeTab="matrix"
               flagAuthorizations={data.flagAuthorizations}
-              staffDirectory={data.staffDirectory}
             error={safeActionError(error, 'Failed to save matrix row')}
           />,
           { status: actionStatusFor(error) },
@@ -390,7 +383,6 @@ export default createController(routes.admin.qualifications, {
             userId={auth.userId}
             activeTab="profiles"
               flagAuthorizations={data.flagAuthorizations}
-              staffDirectory={data.staffDirectory}
             error={safeActionError(error, 'Failed to save competency profile')}
           />,
           { status: actionStatusFor(error) },
@@ -439,7 +431,6 @@ export default createController(routes.admin.qualifications, {
             userId={auth.userId}
             activeTab="authorizations"
               flagAuthorizations={data.flagAuthorizations}
-              staffDirectory={data.staffDirectory}
             error={safeActionError(error, 'Failed to enroll mandatory refresher course')}
           />,
           { status: actionStatusFor(error) },
@@ -471,7 +462,6 @@ export default createController(routes.admin.qualifications, {
             userId={auth.userId}
             activeTab="authorizations"
               flagAuthorizations={data.flagAuthorizations}
-              staffDirectory={data.staffDirectory}
             error={safeActionError(error, 'Failed to run compliance sweep')}
           />,
           { status: actionStatusFor(error) },
@@ -530,7 +520,6 @@ export default createController(routes.admin.qualifications, {
             userId={auth.userId}
             activeTab="authorizations"
               flagAuthorizations={data.flagAuthorizations}
-              staffDirectory={data.staffDirectory}
             error={safeActionError(error, 'Failed to open remedial case')}
           />,
           { status: actionStatusFor(error) },
@@ -568,7 +557,6 @@ export default createController(routes.admin.qualifications, {
             userId={auth.userId}
             activeTab="authorizations"
               flagAuthorizations={data.flagAuthorizations}
-              staffDirectory={data.staffDirectory}
             error={safeActionError(error, 'Failed to complete remedial requirement')}
           />,
           { status: actionStatusFor(error) },
@@ -606,7 +594,6 @@ export default createController(routes.admin.qualifications, {
             userId={auth.userId}
             activeTab="authorizations"
               flagAuthorizations={data.flagAuthorizations}
-              staffDirectory={data.staffDirectory}
             error={safeActionError(error, 'Failed to reinstate remedial case')}
           />,
           { status: actionStatusFor(error) },

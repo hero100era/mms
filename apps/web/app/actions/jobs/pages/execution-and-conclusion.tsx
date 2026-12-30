@@ -28,6 +28,7 @@ import type {
 } from '@mms/pgrst-client'
 
 import { routes } from '../../../routes.ts'
+import { StaffPicker } from '../../public/staff-picker.tsx'
 import { UtcOffsetInput } from '../../public/utc-offset-input.tsx'
 import { AutoSubmitCheckbox } from '../../public/auto-submit-checkbox.tsx'
 import { InlineSelectDialogEditor } from '../../public/inline-select-dialog-editor.tsx'
@@ -125,7 +126,6 @@ import {
   descriptionLabelStyle,
   descriptionValueWrapStyle,
   editableMetaItemStyle,
-  formatCandidateOption,
   jobStatusTone,
   computeDurationHours,
   isAuditStream,
@@ -180,7 +180,6 @@ export function JobExecutionAndConclusionSections(
       auditEvents,
       assignableStaff,
       qualificationsCatalog = [],
-      staffDirectory = [],
       reportDetail = null,
       amendmentReasons = [],
       surveyCatalog = [],
@@ -535,7 +534,7 @@ export function JobExecutionAndConclusionSections(
         {/* ── 4. CONCLUSION: TRAINING & AUDIT TRAIL ── */}
         {activeSection === 'training_audit' ? (
           <>
-            {role !== 'ext_user' && staffDirectory.length > 0 ? (
+            {role !== 'ext_user' ? (
               <section mix={[panelCardStyle]}>
                 <div mix={[sectionHeaderRowStyle]}>
                   <h2 mix={[sectionTitleStyle]}>RO Code Practical Training &amp; Witnessed Monitoring</h2>
@@ -546,8 +545,7 @@ export function JobExecutionAndConclusionSections(
                     <strong>Current Job Participants:</strong>{' '}
                     {participants
                       .map((p) => {
-                        let staffMatch = staffDirectory.find((u) => u.id === p.user_id)
-                        let label = staffMatch?.display_name ?? p.user_id.slice(0, 8)
+                        let label = p.display_name ?? p.user_id.slice(0, 8)
                         let tags: string[] = []
                         if (p.is_trainee) tags.push('Trainee')
                         if (p.is_monitor) tags.push('Monitor')
@@ -581,14 +579,13 @@ export function JobExecutionAndConclusionSections(
                       <div mix={[gridStyle]}>
                         <div>
                           <label htmlFor="pt-trainee" mix={[labelStyle]}>Trainee</label>
-                          <select id="pt-trainee" name="trainee_user_id" required mix={[inputStyle]}>
-                            <option value="">Select trainee…</option>
-                            {staffDirectory
-                              .filter((u) => u.id !== userId)
-                              .map((u) => (
-                                <option key={u.id} value={u.id}>{u.display_name}</option>
-                              ))}
-                          </select>
+                          <StaffPicker
+                            id="pt-trainee"
+                            name="trainee_user_id"
+                            excludeUserId={userId}
+                            required
+                            placeholder="Search trainee by name, email, or office…"
+                          />
                         </div>
                         <div>
                           <label htmlFor="pt-qual" mix={[labelStyle]}>Target Qualification</label>
@@ -649,20 +646,21 @@ export function JobExecutionAndConclusionSections(
                       <div mix={[gridStyle]}>
                         <div>
                           <label htmlFor="mon-user" mix={[labelStyle]}>Monitored Staff</label>
-                          <select
+                          <StaffPicker
                             id="mon-user"
                             name="monitored_user_id"
+                            excludeUserId={userId}
+                            initialSelected={
+                              job.lead_user_id && job.lead_user_id !== userId
+                                ? {
+                                    id: job.lead_user_id,
+                                    displayName: job.lead_user_name ?? job.lead_user_id.slice(0, 8),
+                                  }
+                                : null
+                            }
                             required
-                            mix={[inputStyle]}
-                            defaultValue={job.lead_user_id ?? ''}
-                          >
-                            <option value="">Select staff…</option>
-                            {staffDirectory
-                              .filter((u) => u.id !== userId)
-                              .map((u) => (
-                                <option key={u.id} value={u.id}>{u.display_name}</option>
-                              ))}
-                          </select>
+                            placeholder="Search monitored surveyor by name, email, or office…"
+                          />
                         </div>
                         <div>
                           <label htmlFor="mon-kind" mix={[labelStyle]}>Monitoring Kind</label>

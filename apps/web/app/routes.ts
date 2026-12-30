@@ -487,6 +487,9 @@ export const routes = route({
     externalAdminSubmit: post('/flag-operations/external-admin/submit'),
     externalAdminRecord: post('/flag-operations/external-admin/record'),
   },
+  staff: {
+    search: get('/staff/search'),
+  },
   triage: {
     queue: get('/triage'),
     detail: get('/triage/:id'),

@@ -1,4 +1,3 @@
-import { softLoadValue, formatDegradedLabels } from '../../../lib/load.ts'
 import { createController } from 'remix/router'
 import type { PgrstClient, PositionProposalRow } from '@mms/pgrst-client'
 import { routes } from '../../../routes.ts'
@@ -16,12 +15,11 @@ import {
 import { parseUuidOrNull } from '../../utils.ts'
 
 /** Fetches the reads the proposals page needs, in parallel. */
-function loadProposalPageData(context: Parameters<typeof getPgrst>[0], client: PgrstClient, degradedLabels: string[] = []) {
+function loadProposalPageData(client: PgrstClient) {
   return Promise.all([
     client.select('position_proposals', { status: 'eq.pending', order: 'proposed_at' }),
     client.select('position_job_titles'),
     client.select('position_units'),
-    softLoadValue(context, 'user_directory', () => client.select('user_directory', { order: 'display_name.asc', limit: '300' }), [], degradedLabels),
   ])
 }
 
@@ -82,7 +80,7 @@ export default createController(routes.admin.proposals, {
       let filters = readFilters(url)
       let notice = (url.searchParams.get('notice') ?? '').trim() || undefined
 
-      let [proposals, jobTitles, units, staff] = await loadProposalPageData(context, client)
+      let [proposals, jobTitles, units] = await loadProposalPageData(client)
       let filtered = filterProposals(proposals, filters)
       return render(
         context,
@@ -96,7 +94,6 @@ export default createController(routes.admin.proposals, {
           proposals={filtered}
           jobTitles={jobTitles}
           units={units}
-          staff={staff.map((s) => ({ id: s.id, display_name: s.display_name }))}
         />,
       )
     },
@@ -123,7 +120,7 @@ export default createController(routes.admin.proposals, {
         if (isJsonOrProblemRequest(context.request)) {
           return actionProblemResponse(context, error)
         }
-        let [proposals, jobTitles, units, staff] = await loadProposalPageData(context, client)
+        let [proposals, jobTitles, units] = await loadProposalPageData(client)
         return render(
           context,
           <PositionProposalsPage
@@ -133,7 +130,6 @@ export default createController(routes.admin.proposals, {
             totalCount={proposals.length}
             jobTitles={jobTitles}
             units={units}
-            staff={staff.map((s) => ({ id: s.id, display_name: s.display_name }))}
             error={safeActionError(error, 'Could not confirm the proposal')}
           />,
           { status: actionStatusFor(error) },
@@ -169,7 +165,7 @@ export default createController(routes.admin.proposals, {
         if (isJsonOrProblemRequest(context.request)) {
           return actionProblemResponse(context, error)
         }
-        let [proposals, jobTitles, units, staff] = await loadProposalPageData(context, client)
+        let [proposals, jobTitles, units] = await loadProposalPageData(client)
         return render(
           context,
           <PositionProposalsPage
@@ -179,7 +175,6 @@ export default createController(routes.admin.proposals, {
             totalCount={proposals.length}
             jobTitles={jobTitles}
             units={units}
-            staff={staff.map((s) => ({ id: s.id, display_name: s.display_name }))}
             error={safeActionError(error, 'Could not bulk-confirm the selected proposals')}
           />,
           { status: actionStatusFor(error) },
@@ -203,7 +198,7 @@ export default createController(routes.admin.proposals, {
         if (isJsonOrProblemRequest(context.request)) {
           return actionProblemResponse(context, error)
         }
-        let [proposals, jobTitles, units, staff] = await loadProposalPageData(context, client)
+        let [proposals, jobTitles, units] = await loadProposalPageData(client)
         return render(
           context,
           <PositionProposalsPage
@@ -213,7 +208,6 @@ export default createController(routes.admin.proposals, {
             totalCount={proposals.length}
             jobTitles={jobTitles}
             units={units}
-            staff={staff.map((s) => ({ id: s.id, display_name: s.display_name }))}
             error={safeActionError(error, 'Could not reject the proposal')}
           />,
           { status: actionStatusFor(error) },

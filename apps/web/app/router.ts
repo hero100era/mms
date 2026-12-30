@@ -48,6 +48,7 @@ import jobReportsController from './actions/jobs/report/controller.tsx'
 import adminChecklistTemplatesController from './actions/admin/checklist-templates/controller.tsx'
 import adminCertificateTemplatesController from './actions/admin/certificate-templates/controller.tsx'
 import verifyController from './actions/verify/controller.tsx'
+import staffController from './actions/staff/controller.tsx'
 import { assets } from './assets.ts'
 import { assertDevAuthAllowed } from './auth/dev-stub.ts'
 import { sessionCookie, sessionStorage } from './auth/session-cookie.ts'
@@ -234,3 +235,4 @@ router.map(routes.jobReports, jobReportsController)
 router.map(routes.admin.checklistTemplates, adminChecklistTemplatesController)
 router.map(routes.admin.certificateTemplates, adminCertificateTemplatesController)
 router.map(routes.verify, verifyController)
+router.map(routes.staff, staffController)

@@ -112,7 +112,6 @@ export async function renderUnifiedJobDetail(
     canLoadAssignableStaff &&
     (activeSection === 'job_info' || activeSection === 'participants' || activeSection === 'approval')
   let needQualificationsCatalog = isInternal && activeSection === 'training_audit'
-  let needStaffDirectory = isInternal && (activeSection === 'participants' || activeSection === 'training_audit')
   let needShipDetail = Boolean(shipId && (activeSection === 'ship_info' || activeSection === 'certificates'))
   let needShipSurveyAudits = Boolean(
     shipId &&
@@ -137,7 +136,6 @@ export async function renderUnifiedJobDetail(
   let [
     assignableStaffRes,
     qualificationsCatalogRes,
-    staffDirectoryRes,
     sourceRequestDetail,
     reportDetail,
     shipRows,
@@ -160,9 +158,6 @@ export async function renderUnifiedJobDetail(
       : Promise.resolve({ data: [], degraded: false }),
     needQualificationsCatalog
       ? softLoad(context, 'qualifications catalog', () => client.select('qual_matrix_rows', { active: 'eq.true', order: 'section.asc,sort_order.asc' }), [])
-      : Promise.resolve({ data: [], degraded: false }),
-    needStaffDirectory
-      ? softLoad(context, 'staff directory', () => client.select('user_directory', { order: 'display_name.asc' }), [])
       : Promise.resolve({ data: [], degraded: false }),
     detail.job.survey_request_id
       ? softLoadValue(context, 'loadSurveyDetail', () => loadSurveyDetail(client, detail.job.survey_request_id!, {
@@ -278,7 +273,6 @@ export async function renderUnifiedJobDetail(
 
   let assignableStaff = assignableStaffRes.data
   let qualificationsCatalog = qualificationsCatalogRes.data
-  let staffDirectory = staffDirectoryRes.data
 
   // If report fetch failed despite current_report_id, fall back safely to job_info
   if (!reportDetail && REPORT_ONLY_SECTIONS.has(activeSection)) {
@@ -395,7 +389,6 @@ export async function renderUnifiedJobDetail(
       auditEvents={detail.auditEvents || []}
       assignableStaff={Array.isArray(assignableStaff) ? assignableStaff : []}
       qualificationsCatalog={qualificationsCatalog || []}
-      staffDirectory={staffDirectory || []}
       reportDetail={reportDetail}
       amendmentReasons={amendmentReasons || []}
       surveyCatalog={surveyCatalog || []}

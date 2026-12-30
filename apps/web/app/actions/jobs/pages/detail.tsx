@@ -28,6 +28,8 @@ import type {
 } from '@mms/pgrst-client'
 
 import { routes } from '../../../routes.ts'
+import { StaffPicker } from '../../public/staff-picker.tsx'
+import { assignableStaffToPickerOption } from '../../staff/lookup.ts'
 import { UtcOffsetInput } from '../../public/utc-offset-input.tsx'
 import { AutoSubmitCheckbox } from '../../public/auto-submit-checkbox.tsx'
 import { InlineSelectDialogEditor } from '../../public/inline-select-dialog-editor.tsx'
@@ -125,7 +127,6 @@ import {
   descriptionLabelStyle,
   descriptionValueWrapStyle,
   editableMetaItemStyle,
-  formatCandidateOption,
   jobStatusTone,
   computeDurationHours,
   isAuditStream,
@@ -181,7 +182,6 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
       auditEvents,
       assignableStaff,
       qualificationsCatalog = [],
-      staffDirectory = [],
       reportDetail = null,
       amendmentReasons = [],
       surveyCatalog = [],
@@ -447,25 +447,35 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
                 <div mix={[formRowStyle]}>
                   <div mix={[fieldStyle]}>
                     <label htmlFor={`act-lead-${returnSection}`} mix={[labelStyle]}>Lead Executor *</label>
-                    <select id={`act-lead-${returnSection}`} name="lead_user_id" required mix={[inputStyle]}>
-                      <option value="">— Select Qualified Lead —</option>
-                      {leadCandidates.map((u) => (
-                        <option key={u.id} value={u.id} selected={job.lead_user_id === u.id}>
-                          {formatCandidateOption(u)}
-                        </option>
-                      ))}
-                    </select>
+                    <StaffPicker
+                      id={`act-lead-${returnSection}`}
+                      name="lead_user_id"
+                      options={leadCandidates.map(assignableStaffToPickerOption)}
+                      initialSelected={
+                        (() => {
+                          let found = leadCandidates.find((u) => u.id === job.lead_user_id)
+                          return found ? assignableStaffToPickerOption(found) : null
+                        })()
+                      }
+                      required
+                      placeholder="Search qualified lead by name, office, or tier…"
+                    />
                   </div>
                   <div mix={[fieldStyle]}>
                     <label htmlFor={`act-rev-${returnSection}`} mix={[labelStyle]}>Designated Reviewer *</label>
-                    <select id={`act-rev-${returnSection}`} name="reviewer_user_id" required mix={[inputStyle]}>
-                      <option value="">— Select Qualified Reviewer —</option>
-                      {reviewerCandidates.map((u) => (
-                        <option key={u.id} value={u.id} selected={job.reviewer_user_id === u.id}>
-                          {formatCandidateOption(u)}
-                        </option>
-                      ))}
-                    </select>
+                    <StaffPicker
+                      id={`act-rev-${returnSection}`}
+                      name="reviewer_user_id"
+                      options={reviewerCandidates.map(assignableStaffToPickerOption)}
+                      initialSelected={
+                        (() => {
+                          let found = reviewerCandidates.find((u) => u.id === job.reviewer_user_id)
+                          return found ? assignableStaffToPickerOption(found) : null
+                        })()
+                      }
+                      required
+                      placeholder="Search qualified reviewer by name, office, or tier…"
+                    />
                   </div>
                   <div mix={[fieldStyle]}>
                     <label htmlFor={`act-reason-${returnSection}`} mix={[labelStyle]}>Reason *</label>
@@ -628,12 +638,12 @@ export function JobDetailPage(handle: Handle<JobDetailPageProps>) {
         <div mix={[opts.gridStyle ?? formRowStyle]}>
           <div mix={[fieldStyle]}>
             <label htmlFor={`${opts.idPrefix}-user`} mix={[labelStyle]}>Staff Member</label>
-            <select id={`${opts.idPrefix}-user`} name="user_id" required mix={[inputStyle]}>
-              <option value="">Select staff…</option>
-              {staffDirectory.map((u) => (
-                <option key={u.id} value={u.id}>{u.display_name}</option>
-              ))}
-            </select>
+            <StaffPicker
+              id={`${opts.idPrefix}-user`}
+              name="user_id"
+              required
+              placeholder="Search staff member by name, email, or office…"
+            />
           </div>
           <div mix={[fieldStyle]}>
             <label htmlFor={`${opts.idPrefix}-role`} mix={[labelStyle]}>Role on Job</label>

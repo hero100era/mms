@@ -33,6 +33,8 @@ import {
   type WorkflowStep,
 } from '../../components/two-column-workspace.tsx'
 import { routes } from '../../../routes.ts'
+import { StaffPicker } from '../../public/staff-picker.tsx'
+import { assignableStaffToPickerOption } from '../../staff/lookup.ts'
 import { RequestDetailsGrid, RequestDocumentsPanel } from '../components/request-sections.tsx'
 import { StatusBadge } from '../components/status-badge.tsx'
 import type { TriageDetailProps } from '../types.ts'
@@ -418,27 +420,37 @@ export function TriageDetailPage(handle: Handle<TriageDetailProps>) {
                           <label htmlFor={`lead-${job.id}`} mix={[fieldLabelBoldStyle]}>
                             Lead Executor *
                           </label>
-                          <select id={`lead-${job.id}`} name="lead_user_id" required mix={[textInputStyle]}>
-                            <option value="">— Select Qualified Lead —</option>
-                            {leadCandidates.map((u) => (
-                              <option key={u.id} value={u.id} selected={job.lead_user_id === u.id}>
-                                {formatCandidateOption(u)}
-                              </option>
-                            ))}
-                          </select>
+                          <StaffPicker
+                            id={`lead-${job.id}`}
+                            name="lead_user_id"
+                            options={leadCandidates.map(assignableStaffToPickerOption)}
+                            initialSelected={
+                              (() => {
+                                let found = leadCandidates.find((u) => u.id === job.lead_user_id)
+                                return found ? assignableStaffToPickerOption(found) : null
+                              })()
+                            }
+                            required
+                            placeholder="Search qualified lead by name, office, or tier…"
+                          />
                         </div>
                         <div>
                           <label htmlFor={`reviewer-${job.id}`} mix={[fieldLabelBoldStyle]}>
                             Designated Reviewer *
                           </label>
-                          <select id={`reviewer-${job.id}`} name="reviewer_user_id" required mix={[textInputStyle]}>
-                            <option value="">— Select Qualified Reviewer —</option>
-                            {reviewerCandidates.map((u) => (
-                              <option key={u.id} value={u.id} selected={job.reviewer_user_id === u.id}>
-                                {formatCandidateOption(u)}
-                              </option>
-                            ))}
-                          </select>
+                          <StaffPicker
+                            id={`reviewer-${job.id}`}
+                            name="reviewer_user_id"
+                            options={reviewerCandidates.map(assignableStaffToPickerOption)}
+                            initialSelected={
+                              (() => {
+                                let found = reviewerCandidates.find((u) => u.id === job.reviewer_user_id)
+                                return found ? assignableStaffToPickerOption(found) : null
+                              })()
+                            }
+                            required
+                            placeholder="Search qualified reviewer by name, office, or tier…"
+                          />
                         </div>
                         <div>
                           <label htmlFor={`reason-${job.id}`} mix={[fieldLabelBoldStyle]}>

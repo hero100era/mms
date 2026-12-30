@@ -3,6 +3,7 @@ import { css } from 'remix/component'
 import type { StaffAssignmentRow } from '@mms/pgrst-client'
 
 import { AdminShell } from '../components/admin-shell.tsx'
+import { StaffPicker, type StaffPickerOption } from '../../public/staff-picker.tsx'
 import {
   alertBannerStyle,
   badgeToneStyles,
@@ -28,7 +29,7 @@ import {
   tableTrStyle,
 } from '../../theme.ts'
 import { routes } from '../../../routes.ts'
-import type { UnitOption, UserRow } from './positions.tsx'
+import type { UnitOption } from './positions.tsx'
 
 export type AssignmentRow = StaffAssignmentRow
 
@@ -37,7 +38,7 @@ export type AssignmentsProps = {
   csrf: string
   error?: string
   assignments: AssignmentRow[]
-  users: UserRow[]
+  selectedUser?: StaffPickerOption | null
   grantableRoles?: { role_name: string; description: string }[]
   units?: UnitOption[]
   values?: {
@@ -101,13 +102,14 @@ export function AssignmentsPage(handle: Handle<AssignmentsProps>) {
                   <label htmlFor="assign-user" mix={fieldLabelStyle}>
                     User
                   </label>
-                  <select id="assign-user" name="user_id" required mix={inputFieldStyle}>
-                    {handle.props.users.map((u) => (
-                      <option key={u.id} value={u.id} selected={handle.props.values?.user_id === u.id}>
-                        {u.display_name} ({u.status})
-                      </option>
-                    ))}
-                  </select>
+                  <StaffPicker
+                    id="assign-user"
+                    name="user_id"
+                    initialSelected={handle.props.selectedUser ?? null}
+                    includeInactive
+                    required
+                    placeholder="Search internal staff by name, email, or office…"
+                  />
                 </div>
                 <div mix={fieldGroupStyle}>
                   <label htmlFor="assign-role" mix={fieldLabelStyle}>
