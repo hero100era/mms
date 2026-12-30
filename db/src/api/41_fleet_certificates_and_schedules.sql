@@ -1,7 +1,7 @@
 create view api.certificate_types
 with (security_invoker = true)
 as
-select code, description, convention_code, flag_code
+select code, description, convention_code, flag_code, is_statutory
   from core.certificate_type
  order by flag_code nulls first, description, code;
 

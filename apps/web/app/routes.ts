@@ -174,6 +174,8 @@ export const routes = route({
     qualifications: {
       index: get('/admin/qualifications'),
       flagGrant: post('/admin/qualifications/flags/grant'),
+      flagSuspend: post('/admin/qualifications/flags/suspend'),
+      flagReinstate: post('/admin/qualifications/flags/reinstate'),
       flagRevoke: post('/admin/qualifications/flags/revoke'),
       reminders: post('/admin/qualifications/reminders'),
       saveMatrix: post('/admin/qualifications/matrix/save'),

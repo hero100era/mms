@@ -1264,6 +1264,7 @@ export interface CertificateTypeRow {
   description: string
   convention_code: string | null
   flag_code: string | null
+  is_statutory: boolean
 }
 
 export interface ClassificationSocietyRow {
@@ -1616,11 +1617,15 @@ export interface AnnualPerformanceReviewRow {
   created_at: string
 }
 
+export type FlagAuthorityKind = 'flag_state' | 'notified_body' | 'approved_body'
+
 export interface FlagAuthorizationRow {
   id: string
   user_id: string
   user_name: string | null
+  authority_kind: FlagAuthorityKind
   flag_code: string
+  flag_name: string | null
   scope_codes: string[]
   status: 'active' | 'suspended' | 'revoked'
   valid_from: string | null
@@ -1628,6 +1633,9 @@ export interface FlagAuthorizationRow {
   granted_by: string
   granted_by_name: string | null
   grant_reason: string
+  suspended_at: string | null
+  suspended_by: string | null
+  suspend_reason: string | null
   revoked_at: string | null
   revoked_by: string | null
   revoke_reason: string | null
@@ -1686,6 +1694,7 @@ export interface StaffCompetencyDossier {
   }>
   flagAuthorizations: Array<{
     id: string
+    authority_kind: FlagAuthorityKind
     flag_code: string
     scope_codes: string[]
     status: string

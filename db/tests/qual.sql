@@ -5,7 +5,7 @@ set search_path = extensions, public;
 -- sign-off actions. The full sign-off workflow is not in this card; this file
 -- proves the enforcement exists and behaves at the authority boundary, which is the
 -- only thing H-14 claims.
-select plan(96);
+select plan(106);
 
 \i db/fixtures/org.sql
 
@@ -322,16 +322,117 @@ select throws_ok(
 set role int_hr;
 select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000005', 'role', 'int_hr')::text, true);
 
+select throws_ok(
+  $$select api.flag_authorization_grant(
+    'a6000000-0000-0000-0000-000000000001',
+    'flag_state',
+    'ZZ',
+    array['SC'],
+    now(),
+    now() + interval '30 days',
+    'Non-existent flag'
+  )$$,
+  '22023', 'invalid_flag_code',
+  'flag_authorization_grant rejects unknown ISO flag_code not in core.flag'
+);
+
+select throws_ok(
+  $$select api.flag_authorization_grant(
+    'a6000000-0000-0000-0000-000000000001',
+    'flag_state',
+    'PA',
+    array['NOT_A_REAL_SCOPE'],
+    now(),
+    now() + interval '30 days',
+    'Unknown scope'
+  )$$,
+  '22023', 'invalid_scope_code: unknown or inactive qualification scope NOT_A_REAL_SCOPE',
+  'flag_authorization_grant rejects unknown scope_codes not in active qual.matrix_row'
+);
+
 select ok(
   api.flag_authorization_grant(
     'a6000000-0000-0000-0000-000000000001',
+    'flag_state',
     'PA',
-    array['scope.solas_statutory'],
+    array['SC', 'SE', 'YACHT_COM'],
     now(),
     now() + interval '30 days',
     'Panama Maritime Authority delegation'
   ) is not null,
-  'HR grants flag administration authorization'
+  'HR grants scoped flag administration authorization with canonical matrix scopes'
+);
+
+select ok(
+  api.flag_authorization_grant(
+    'a6000000-0000-0000-0000-000000000001',
+    'notified_body',
+    'EU_MED',
+    array['MED_LSA', 'MED_FFE'],
+    now(),
+    now() + interval '365 days',
+    'EU MED Notified Body appointment'
+  ) is not null,
+  'HR grants EU MED Notified Body authorization decoupled from ship flag states'
+);
+
+-- Suspend and reinstate lifecycle on flag authorization
+select lives_ok(
+  $$select api.flag_authorization_suspend(
+    (select id from qual.flag_authorization where user_id = 'a6000000-0000-0000-0000-000000000001' and flag_code = 'PA' limit 1),
+    'Temporary hold pending flag audit'
+  )$$,
+  'HR suspends active flag authorization'
+);
+
+reset role;
+select is(
+  private.user_has_flag_authorization('a6000000-0000-0000-0000-000000000001', 'PA'),
+  false,
+  'suspended flag authorization is not treated as active'
+);
+
+set role int_hr;
+select lives_ok(
+  $$select api.flag_authorization_reinstate(
+    (select id from qual.flag_authorization where user_id = 'a6000000-0000-0000-0000-000000000001' and flag_code = 'PA' limit 1),
+    'Flag audit cleared'
+  )$$,
+  'HR reinstates suspended flag authorization'
+);
+
+reset role;
+select is(
+  private.user_has_flag_authorization('a6000000-0000-0000-0000-000000000001', 'PA'),
+  true,
+  'reinstated flag authorization is active again'
+);
+
+select is(
+  private.user_has_flag_authorization('a6000000-0000-0000-0000-000000000001', 'EU_MED'),
+  false,
+  'notified_body authorization is excluded from ship flag_state authorization checks'
+);
+set role int_hr;
+
+select ok(
+  exists (select 1 from core.certificate_type where code = 'YACHT_COM')
+  and exists (select 1 from core.certificate_type where code = 'YACHT_PAX')
+  and exists (select 1 from qual.matrix_row where code = 'YACHT_COM' and certificate_type_code = 'YACHT_COM')
+  and exists (select 1 from core.plan_approval_type where code = 'CYBER_RESIL_PLAN' and category = 'cyber_resilience'),
+  'core catalogs seed YACHT_COM/YACHT_PAX certificate types (linked from qual.matrix_row) and CYBER_RESIL_PLAN'
+);
+
+select ok(
+  not exists (
+    select 1 from core.certificate_type
+     where code in ('CL', 'REFCS', 'ISO9001', 'ISO14001', 'ISO45001', 'ISO50001')
+       and is_statutory is true
+  )
+  and exists (select 1 from core.certificate_type where code = 'SC' and is_statutory is true)
+  and exists (select 1 from core.certificate_type where code = 'YACHT_COM' and is_statutory is true)
+  and exists (select 1 from core.certificate_type where code = 'YACHT_PAX' and is_statutory is true),
+  'core.certificate_type.is_statutory excludes Class (CL, REFCS) and voluntary ISO certs while keeping statutory certs'
 );
 
 select is(

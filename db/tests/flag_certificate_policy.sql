@@ -5,7 +5,7 @@
 begin;
 set search_path = extensions, public;
 
-select plan(18);
+select plan(23);
 
 create temp table _tp (k text primary key, v text) on commit drop;
 grant all on _tp to public;
@@ -28,12 +28,12 @@ begin
 
   -- Synthetic flags: P1 (SOLAS party), N1 (SOLAS non-party)
   insert into core.flag (code, name, fullname, is_hssc) values
-    ('P1', 'PartyFlag', 'Synthetic Party Flag P1', true),
+    ('QP', 'PartyFlag', 'Synthetic Party Flag P1', true),
     ('N1', 'NonPartyFlag', 'Synthetic Non-Party Flag N1', false)
   on conflict (code) do nothing;
 
   insert into fleet.ship (imo_number, name, gross_tonnage, type_iacs, type_mms, flag_code)
-  values ('9200001', 'MV MATRIX PARTY', 25000, 'BC', 'BC', 'P1')
+  values ('9200001', 'MV MATRIX PARTY', 25000, 'BC', 'BC', 'QP')
   returning id into v_ship_p;
 
   insert into fleet.ship (imo_number, name, gross_tonnage, type_iacs, type_mms, flag_code)
@@ -66,7 +66,7 @@ declare
   v_c1 uuid;
   v_c2 uuid;
 begin
-  v_c1 := api.flag_convention_applicability_create('P1', 'SOLAS', 'party', now() - interval '10 days');
+  v_c1 := api.flag_convention_applicability_create('QP', 'SOLAS', 'party', now() - interval '10 days');
   perform api.flag_convention_applicability_submit(v_c1);
   v_c2 := api.flag_convention_applicability_create('N1', 'SOLAS', 'non_party', now() - interval '10 days');
   perform api.flag_convention_applicability_submit(v_c2);
@@ -80,7 +80,7 @@ declare
   v_in uuid;
 begin
   -- P1 Agreement
-  v_ip := api.ro_delegation_instrument_create('P1', 'ro_agreement', 'RO-P1-2026', 'P1 RO Agreement', now() - interval '5 days');
+  v_ip := api.ro_delegation_instrument_create('QP', 'ro_agreement', 'RO-P1-2026', 'P1 RO Agreement', now() - interval '5 days');
   -- Grid 1: Certificates
   perform api.flag_cert_matrix_upsert(v_ip, 'SC', 'CONVENTION_CERT', 'full', 'full', 'case_by_case', 'full', 'case_by_case', 'admin_only', 'SOLAS', null, 60, null, 500, 100000, 'Standard cargo ships');
   perform api.flag_cert_matrix_upsert(v_ip, 'SE', 'CONVENTION_CERT', 'admin_only', 'full', 'none', 'full', 'none', 'none', 'SOLAS', null, 60);
@@ -211,12 +211,72 @@ select ok(
   'Grid 1: approved vessel case authorization unlocks case_by_case and enforces lower max_validity_months'
 );
 
--- 9. Independent personnel flag authorization check
+-- 9. Independent personnel flag authorization check (including scope_codes & suspension enforcement)
 select ok(
   (api.certificate_issuance_route_preview((select v::uuid from _tp where k = 'ship_p'), 'SC', 'full_term', now(), (select v::uuid from _tp where k = 'surv_id'))->>'decision') = 'NOT_AUTHORIZED'
   and (api.certificate_issuance_route_preview((select v::uuid from _tp where k = 'ship_p'), 'SC', 'full_term', now(), (select v::uuid from _tp where k = 'surv_id'))->>'reason_code') = 'personnel_not_authorized_for_flag',
   'personnel without active qual.flag_authorization for the flag is denied even when RO is delegated'
 );
+
+-- 9b. Grant scoped authorization for YACHT_COM only on flag P1: SC must be denied
+reset role;
+insert into qual.flag_authorization (user_id, authority_kind, flag_code, scope_codes, status, valid, granted_by, grant_reason)
+values (
+  (select v::uuid from _tp where k = 'surv_id'),
+  'flag_state',
+  'QP',
+  array['YACHT_COM'],
+  'active',
+  tstzrange(now() - interval '1 hour', now() + interval '30 days'),
+  (select v::uuid from _tp where k = 'comp_id'),
+  'Scoped yacht-only delegation for P1'
+);
+set local role int_manager;
+
+select ok(
+  (api.certificate_issuance_route_preview((select v::uuid from _tp where k = 'ship_p'), 'SC', 'full_term', now(), (select v::uuid from _tp where k = 'surv_id'))->>'decision') = 'NOT_AUTHORIZED'
+  and (api.certificate_issuance_route_preview((select v::uuid from _tp where k = 'ship_p'), 'SC', 'full_term', now(), (select v::uuid from _tp where k = 'surv_id'))->>'reason_code') = 'personnel_not_authorized_for_flag',
+  'personnel restricted to YACHT_COM scope on flag P1 is denied SC certificate issuance'
+);
+
+-- 9c. Expand scope_codes to include SC and SE: SC cert, SC-A survey, and FIRE_CONTROL_PLAN (SE) are AUTHORIZED
+reset role;
+update qual.flag_authorization
+   set scope_codes = array['SC', 'SE']
+ where user_id = (select v::uuid from _tp where k = 'surv_id')
+   and flag_code = 'QP';
+set local role int_manager;
+
+select is(
+  (api.certificate_issuance_route_preview((select v::uuid from _tp where k = 'ship_p'), 'SC', 'full_term', now(), (select v::uuid from _tp where k = 'surv_id'))->>'decision'),
+  'AUTHORIZED',
+  'personnel with SC in scope_codes is AUTHORIZED for SC certificate issuance on flag P1'
+);
+
+select is(
+  (api.survey_authorization_preview((select v::uuid from _tp where k = 'ship_p'), (select v::integer from _tp where k = 'sc_a_id'), now(), (select v::uuid from _tp where k = 'surv_id'))->>'decision'),
+  'AUTHORIZED',
+  'personnel with SC in scope_codes is AUTHORIZED for SC-A survey on flag P1'
+);
+
+select is(
+  (api.plan_authorization_preview((select v::uuid from _tp where k = 'ship_p'), 'FIRE_CONTROL_PLAN', now(), (select v::uuid from _tp where k = 'surv_id'))->>'decision'),
+  'AUTHORIZED',
+  'personnel with SE in scope_codes is AUTHORIZED for FIRE_CONTROL_PLAN (cert SE) on flag P1'
+);
+
+-- 9d. SOPEP (cert OPP -> matrix row IOPP) is still denied when scope_codes is only SC/SE
+select is(
+  (api.plan_authorization_preview((select v::uuid from _tp where k = 'ship_p'), 'SOPEP', now(), (select v::uuid from _tp where k = 'surv_id'))->>'decision'),
+  'NOT_AUTHORIZED',
+  'personnel with SC/SE scope_codes is denied SOPEP (OPP/IOPP) plan approval on flag P1'
+);
+
+reset role;
+delete from qual.flag_authorization
+ where user_id = (select v::uuid from _tp where k = 'surv_id')
+   and flag_code = 'QP';
+set local role int_manager;
 
 -- 10. Grid 2 (Surveys): full -> AUTHORIZED
 select is(
@@ -274,7 +334,7 @@ declare
   v_ext_id uuid;
 begin
   insert into fleet.external_admin_certificate (ship_id, flag_code, cert_code, status)
-  values ((select v::uuid from _tp where k = 'ship_p'), 'P1', 'SE', 'pending_submission')
+  values ((select v::uuid from _tp where k = 'ship_p'), 'QP', 'SE', 'pending_submission')
   returning id into v_ext_id;
   insert into _tp values ('ext_id', v_ext_id::text);
 end $$;

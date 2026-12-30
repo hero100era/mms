@@ -11,16 +11,16 @@ import type {
 import { addMonthsClampedIso, buildCertificateTypeOptionGroups, getCertificateDraftWarnings, certificateActionMeta } from './certificate-helpers.ts'
 
 const SAMPLE_CERT_TYPES: CertificateTypeRow[] = [
-  { code: 'CL', description: 'Classification', convention_code: null, flag_code: null },
-  { code: 'SC', description: 'Cargo Ships Safety Construction', convention_code: 'SOLAS', flag_code: null },
-  { code: 'SE', description: 'Cargo Ships Safety Equipment', convention_code: 'SOLAS', flag_code: null },
-  { code: 'LL', description: 'International Convention on Load Lines', convention_code: 'LOAD_LINES', flag_code: null },
-  { code: 'PSS', description: 'Passenger Ships Safety', convention_code: 'SOLAS', flag_code: null },
-  { code: 'IGC', description: 'Fitness for the Carriage of Liquefied Gases in Bulk', convention_code: 'SOLAS', flag_code: null },
-  { code: 'SMC', description: 'Safety Management - Vessel', convention_code: 'ISM', flag_code: null },
-  { code: 'ISO9001', description: 'Quality management systems', convention_code: null, flag_code: null },
-  { code: 'PA-NSC', description: 'Panama National Safety Certificate', convention_code: null, flag_code: 'PA' },
-  { code: 'LR-NSC', description: 'Liberia National Safety Certificate', convention_code: null, flag_code: 'LR' },
+  { code: 'CL', description: 'Classification', convention_code: null, flag_code: null, is_statutory: false },
+  { code: 'SC', description: 'Cargo Ships Safety Construction', convention_code: 'SOLAS', flag_code: null, is_statutory: true },
+  { code: 'SE', description: 'Cargo Ships Safety Equipment', convention_code: 'SOLAS', flag_code: null, is_statutory: true },
+  { code: 'LL', description: 'International Convention on Load Lines', convention_code: 'LOAD_LINES', flag_code: null, is_statutory: true },
+  { code: 'PSS', description: 'Passenger Ships Safety', convention_code: 'SOLAS', flag_code: null, is_statutory: true },
+  { code: 'IGC', description: 'Fitness for the Carriage of Liquefied Gases in Bulk', convention_code: 'SOLAS', flag_code: null, is_statutory: true },
+  { code: 'SMC', description: 'Safety Management - Vessel', convention_code: 'ISM', flag_code: null, is_statutory: true },
+  { code: 'ISO9001', description: 'Quality management systems', convention_code: null, flag_code: null, is_statutory: false },
+  { code: 'PA-NSC', description: 'Panama National Safety Certificate', convention_code: null, flag_code: 'PA', is_statutory: true },
+  { code: 'LR-NSC', description: 'Liberia National Safety Certificate', convention_code: null, flag_code: 'LR', is_statutory: true },
 ]
 
 function makeMatrix(overrides: Partial<FlagCertMatrixRow> & { cert_code: string; flag_code: string }): FlagCertMatrixRow {

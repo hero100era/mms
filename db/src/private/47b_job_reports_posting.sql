@@ -776,9 +776,14 @@ begin
     v_eval_id := null;
     v_is_statutory := (
       v_job.ship_id is not null
-      and v_cl.cert_code <> 'CL'
       and coalesce(v_cl.internal_category, 'ST') <> 'CL'
       and v_cl.action_code not in ('W', 'REG')
+      and exists (
+        select 1
+          from core.certificate_type ct
+         where ct.code = v_cl.cert_code
+           and ct.is_statutory is true
+      )
     );
 
     if v_is_statutory then

@@ -203,7 +203,10 @@ export function CompetencyDossierPage(handle: Handle<CompetencyDossierPageProps>
                   <tbody>
                     {flagAuthorizations.map((f) => (
                       <tr key={f.id} mix={tableTrStyle}>
-                        <td mix={tableTdBoldStyle}>{f.flag_code}</td>
+                        <td mix={tableTdBoldStyle}>
+                          {f.flag_code}
+                          {f.authority_kind !== 'flag_state' ? ` (${f.authority_kind === 'notified_body' ? 'EU MED NB' : 'UK MER AB'})` : ''}
+                        </td>
                         <td mix={tableTdStyle}>{f.scope_codes.length > 0 ? f.scope_codes.join(', ') : 'All statutory scopes'}</td>
                         <td mix={tableTdStyle}>
                           <span mix={f.is_currently_active ? badgeToneStyles.success : badgeToneStyles.neutral}>

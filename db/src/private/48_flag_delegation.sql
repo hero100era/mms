@@ -107,11 +107,13 @@ as $$
 $$;
 revoke all on function private.normalize_cert_matrix_operation(text) from public;
 
--- Check individual personnel flag authorization (qual.flag_authorization).
+-- Check individual personnel flag authorization (qual.flag_authorization),
+-- enforcing scope_codes when non-empty (empty scope_codes = all statutory scopes for the flag).
 create function private.check_personnel_flag_authorization(
   p_personnel_user_id uuid,
   p_flag_code text,
-  p_effective_at timestamptz default now()
+  p_effective_at timestamptz,
+  p_scope_code text
 )
 returns boolean
 language sql
@@ -123,13 +125,29 @@ as $$
     select 1
       from qual.flag_authorization fa
      where fa.user_id = p_personnel_user_id
-       and fa.flag_code = p_flag_code
+       and fa.authority_kind = 'flag_state'
+       and fa.flag_code = upper(trim(p_flag_code))
        and fa.status = 'active'
        and fa.revoked_at is null
        and fa.valid @> p_effective_at
+       and (
+         cardinality(fa.scope_codes) = 0
+         or nullif(upper(trim(coalesce(p_scope_code, ''))), '') is null
+         or upper(trim(p_scope_code)) = any(fa.scope_codes)
+         or exists (
+           select 1
+             from qual.matrix_row mr
+            where mr.active
+              and mr.code = any(fa.scope_codes)
+              and (
+                upper(coalesce(mr.certificate_type_code, '')) = upper(trim(p_scope_code))
+                or upper(trim(p_scope_code)) = any(mr.survey_catalog_codes)
+              )
+         )
+       )
   );
 $$;
-revoke all on function private.check_personnel_flag_authorization(uuid, text, timestamptz) from public;
+revoke all on function private.check_personnel_flag_authorization(uuid, text, timestamptz, text) from public;
 
 -- =============================================================================
 -- 1. Certificate Authorization Resolver (Grid 1: core.flag_cert_matrix)
@@ -464,16 +482,16 @@ begin
     end if;
   end if;
 
-  -- Independent individual personnel flag authorization check
+  -- Independent individual personnel flag authorization check (with scope enforcement)
   if p_personnel_user_id is not null then
-    v_personnel_ok := private.check_personnel_flag_authorization(p_personnel_user_id, v_ship.flag_code, v_eff);
+    v_personnel_ok := private.check_personnel_flag_authorization(p_personnel_user_id, v_ship.flag_code, v_eff, p_cert_code);
     if not v_personnel_ok then
       return jsonb_build_object(
         'eval_scope', 'certificate',
         'decision', 'NOT_AUTHORIZED',
         'auth_level', v_auth_level,
         'reason_code', 'personnel_not_authorized_for_flag',
-        'reason_detail', format('Personnel %s does not hold an active individual flag authorization for flag %s.', p_personnel_user_id, v_ship.flag_code),
+        'reason_detail', format('Personnel %s does not hold an active individual flag authorization for flag %s (scope: %s).', p_personnel_user_id, v_ship.flag_code, p_cert_code),
         'ship_id', v_ship.id,
         'flag_code', v_ship.flag_code,
         'cert_code', p_cert_code,
@@ -693,14 +711,16 @@ begin
   end if;
 
   if p_personnel_user_id is not null then
-    v_personnel_ok := private.check_personnel_flag_authorization(p_personnel_user_id, v_ship.flag_code, v_eff);
+    v_personnel_ok := private.check_personnel_flag_authorization(
+      p_personnel_user_id, v_ship.flag_code, v_eff, coalesce(v_cat.certificate_type_code, v_cat.code)
+    );
     if not v_personnel_ok then
       return jsonb_build_object(
         'eval_scope', 'survey',
         'decision', 'NOT_AUTHORIZED',
         'auth_level', v_row.auth_level,
         'reason_code', 'personnel_not_authorized_for_flag',
-        'reason_detail', format('Personnel %s does not hold an active individual flag authorization for flag %s.', p_personnel_user_id, v_ship.flag_code),
+        'reason_detail', format('Personnel %s does not hold an active individual flag authorization for flag %s (scope: %s).', p_personnel_user_id, v_ship.flag_code, coalesce(v_cat.certificate_type_code, v_cat.code)),
         'ship_id', v_ship.id,
         'flag_code', v_ship.flag_code,
         'cert_code', v_cat.certificate_type_code,
@@ -903,14 +923,19 @@ begin
   end if;
 
   if p_personnel_user_id is not null then
-    v_personnel_ok := private.check_personnel_flag_authorization(p_personnel_user_id, v_ship.flag_code, v_eff);
+    v_personnel_ok := private.check_personnel_flag_authorization(
+      p_personnel_user_id,
+      v_ship.flag_code,
+      v_eff,
+      coalesce(case when v_plan.category = 'cyber_resilience' then 'PA_CYBER' end, v_plan.certificate_type_code, v_plan.code)
+    );
     if not v_personnel_ok then
       return jsonb_build_object(
         'eval_scope', 'plan',
         'decision', 'NOT_AUTHORIZED',
         'auth_level', v_row.auth_level,
         'reason_code', 'personnel_not_authorized_for_flag',
-        'reason_detail', format('Personnel %s does not hold an active individual flag authorization for flag %s.', p_personnel_user_id, v_ship.flag_code),
+        'reason_detail', format('Personnel %s does not hold an active individual flag authorization for flag %s (scope: %s).', p_personnel_user_id, v_ship.flag_code, coalesce(case when v_plan.category = 'cyber_resilience' then 'PA_CYBER' end, v_plan.certificate_type_code, v_plan.code)),
         'ship_id', v_ship.id,
         'flag_code', v_ship.flag_code,
         'cert_code', v_plan.certificate_type_code,

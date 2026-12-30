@@ -3,6 +3,8 @@ import type { Handle } from 'remix/component'
 import { css } from 'remix/component'
 import type {
   FlagAuthorizationRow,
+  FlagRow,
+  QualMatrixRow,
   StaffCompetencyProfile,
   StaffMatrixPayload,
 } from '@mms/pgrst-client'
@@ -109,7 +111,68 @@ const compactBtnBase = {
   borderWidth: '1px',
 }
 const dangerBtnStyle = css({ ...compactBtnBase, backgroundColor: 'var(--danger-bg)', color: 'var(--danger-ink)', borderColor: 'var(--danger-line)' })
+const warnBtnStyle = css({ ...compactBtnBase, backgroundColor: 'var(--warn-bg, #fef3c7)', color: 'var(--warn-ink, #92400e)', borderColor: 'var(--warn-line, #fcd34d)' })
+const successBtnStyle = css({ ...compactBtnBase, backgroundColor: 'var(--success-bg, #dcfce7)', color: 'var(--success-ink, #166534)', borderColor: 'var(--success-line, #86efac)' })
 const scopeMetaStyle = css({ fontSize: '0.8rem', color: 'var(--muted)' })
+const scopePickerDetailsStyle = css({
+  border: '1px solid var(--line)',
+  borderRadius: '8px',
+  padding: '0.6rem 0.8rem',
+  marginBottom: '1rem',
+  backgroundColor: 'var(--panel-subtle)',
+})
+const scopePickerSummaryStyle = css({
+  cursor: 'pointer',
+  fontSize: '0.85rem',
+  fontWeight: 600,
+  color: 'var(--ink)',
+})
+const scopeGroupGridStyle = css({
+  display: 'grid',
+  gridTemplateColumns: 'repeat(auto-fit, minmax(15rem, 1fr))',
+  gap: '0.75rem',
+  marginTop: '0.75rem',
+})
+const scopeGroupCardStyle = css({
+  border: '1px solid var(--line)',
+  borderRadius: '7px',
+  padding: '0.55rem 0.7rem',
+  backgroundColor: 'var(--panel)',
+})
+const scopeGroupTitleStyle = css({
+  fontSize: '0.76rem',
+  fontWeight: 700,
+  textTransform: 'uppercase',
+  letterSpacing: '0.03em',
+  color: 'var(--muted)',
+  marginBottom: '0.4rem',
+})
+const scopeCheckboxListStyle = css({
+  display: 'flex',
+  flexWrap: 'wrap',
+  gap: '0.35rem 0.65rem',
+})
+const scopeCheckboxLabelStyle = css({
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: '0.3rem',
+  fontSize: '0.8rem',
+  cursor: 'pointer',
+})
+
+const AUTHORITY_KIND_LABELS: Record<FlagAuthorizationRow['authority_kind'], string> = {
+  flag_state: 'Flag State',
+  notified_body: 'EU MED NB',
+  approved_body: 'UK MER AB',
+}
+
+const SCOPE_SECTION_ORDER: Array<{ key: QualMatrixRow['section']; title: string }> = [
+  { key: 'statutory', title: 'Statutory Conventions & Yacht Codes' },
+  { key: 'auditor', title: 'ISM / ISPS / MLC Auditor' },
+  { key: 'plan_approval', title: 'Plan Approval (2A–2L & Cyber)' },
+  { key: 'materials_testing', title: 'Materials, Testing & EU MED Equipment' },
+  { key: 'class_module', title: 'Delivery Endorsements (Remote Survey)' },
+]
 
 export interface AdminQualificationsPageProps {
   csrf: string
@@ -117,6 +180,8 @@ export interface AdminQualificationsPageProps {
   userId: string
   activeTab: QualificationsAdminTab
   flagAuthorizations: FlagAuthorizationRow[]
+  flags?: FlagRow[]
+  matrixRows?: QualMatrixRow[]
   selectedMatrixUser?: StaffPickerOption | null
   staffMatrix?: StaffMatrixPayload
   selectedProfileUser?: StaffPickerOption | null
@@ -139,6 +204,8 @@ export function AdminQualificationsPage(handle: Handle<AdminQualificationsPagePr
       userId,
       activeTab,
       flagAuthorizations,
+      flags = [],
+      matrixRows = [],
       selectedMatrixUser,
       staffMatrix,
       selectedProfileUser,
@@ -373,9 +440,12 @@ export function AdminQualificationsPage(handle: Handle<AdminQualificationsPagePr
             <section mix={panelCardStyle}>
               <div mix={sectionHeaderRowStyle}>
                 <h2 mix={sectionTitleStyle}>
-                  Flag Administration Authorizations <span mix={countPillStyle}>{flagAuthorizations.length}</span>
+                  Flag Administration &amp; Notified Body Authorizations <span mix={countPillStyle}>{flagAuthorizations.length}</span>
                 </h2>
               </div>
+              <p mix={mutedNoteStyle}>
+                Grant individual Flag State delegations (enforced by certificate, survey, and plan approval resolvers) or EU MED / UK MER Notified/Approved Body appointments. Leave scopes unselected for full statutory delegation under that authority.
+              </p>
               <form method="post" action={routes.admin.qualifications.flagGrant.href()}>
                 <input type="hidden" name="_csrf" value={csrf} />
                 <div mix={formGridStyle}>
@@ -390,23 +460,74 @@ export function AdminQualificationsPage(handle: Handle<AdminQualificationsPagePr
                     />
                   </div>
                   <div>
-                    <label htmlFor="flag-code" mix={labelStyle}>Flag Code (ISO 2-3 Letter)</label>
-                    <input id="flag-code" name="flag_code" type="text" required placeholder="e.g. PA, LR, MH, SG" mix={inputStyle} />
+                    <label htmlFor="authority-kind" mix={labelStyle}>Authority Kind</label>
+                    <select id="authority-kind" name="authority_kind" mix={inputStyle} defaultValue="flag_state">
+                      <option value="flag_state">Flag State (RO Delegation)</option>
+                      <option value="notified_body">EU MED Notified Body</option>
+                      <option value="approved_body">UK MER Approved Body</option>
+                    </select>
                   </div>
                   <div>
-                    <label htmlFor="flag-scopes" mix={labelStyle}>Qualification Scopes (Optional CSV)</label>
-                    <input id="flag-scopes" name="scope_codes" type="text" placeholder="scope.solas_statutory, scope.marpol_statutory" mix={inputStyle} />
+                    <label htmlFor="flag-code" mix={labelStyle}>Flag / Authority Code</label>
+                    <input
+                      id="flag-code"
+                      name="flag_code"
+                      type="text"
+                      list="flag-authority-options"
+                      required
+                      placeholder="e.g. PA, LR, KY, SG, EU_MED, UK_MER"
+                      mix={inputStyle}
+                    />
+                    <datalist id="flag-authority-options">
+                      <option value="EU_MED">EU_MED — EU Marine Equipment Directive (Notified Body)</option>
+                      <option value="UK_MER">UK_MER — UK Marine Equipment Regulations (Approved Body)</option>
+                      {flags.map((fl) => (
+                        <option key={fl.code} value={fl.code}>
+                          {fl.code} — {fl.fullname || fl.name}
+                        </option>
+                      ))}
+                    </datalist>
                   </div>
                   <div>
                     <label htmlFor="flag-valid-until" mix={labelStyle}>Valid Until (Optional)</label>
                     <input id="flag-valid-until" name="valid_until" type="date" mix={inputStyle} />
                   </div>
                   <div>
-                    <label htmlFor="flag-reason" mix={labelStyle}>Delegation Reason</label>
-                    <input id="flag-reason" name="reason" type="text" required placeholder="Flag administration approval ref" mix={inputStyle} />
+                    <label htmlFor="flag-reason" mix={labelStyle}>Delegation Reason / Ref</label>
+                    <input id="flag-reason" name="reason" type="text" required placeholder="Flag administration / NB approval ref" mix={inputStyle} />
                   </div>
                 </div>
-                <button type="submit" mix={primaryLinkButtonStyle}>Grant Flag Authorization</button>
+                {matrixRows.length > 0 ? (
+                  <details mix={scopePickerDetailsStyle}>
+                    <summary mix={scopePickerSummaryStyle}>
+                      Restrict to Specific Qualification Scopes (Optional — leave unchecked for all statutory scopes)
+                    </summary>
+                    <div mix={scopeGroupGridStyle}>
+                      {SCOPE_SECTION_ORDER.map((grp) => {
+                        let rows = matrixRows.filter((r) =>
+                          grp.key === 'class_module'
+                            ? r.section === 'class_module' && r.code === 'REMOTE_SURVEY'
+                            : r.section === grp.key,
+                        )
+                        if (rows.length === 0) return null
+                        return (
+                          <div key={grp.key} mix={scopeGroupCardStyle}>
+                            <div mix={scopeGroupTitleStyle}>{grp.title}</div>
+                            <div mix={scopeCheckboxListStyle}>
+                              {rows.map((r) => (
+                                <label key={r.code} mix={scopeCheckboxLabelStyle} title={r.description ?? r.label}>
+                                  <input type="checkbox" name="scope_code" value={r.code} />
+                                  <span>{r.code}</span>
+                                </label>
+                              ))}
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </details>
+                ) : null}
+                <button type="submit" mix={primaryLinkButtonStyle}>Grant Authorization</button>
               </form>
 
               {flagAuthorizations.length > 0 ? (
@@ -415,7 +536,7 @@ export function AdminQualificationsPage(handle: Handle<AdminQualificationsPagePr
                     <thead mix={tableHeadStyle}>
                       <tr>
                         <th mix={tableThStyle}>Staff</th>
-                        <th mix={tableThStyle}>Flag</th>
+                        <th mix={tableThStyle}>Authority</th>
                         <th mix={tableThStyle}>Scopes</th>
                         <th mix={tableThStyle}>Status</th>
                         <th mix={tableThStyle}>Validity</th>
@@ -426,22 +547,58 @@ export function AdminQualificationsPage(handle: Handle<AdminQualificationsPagePr
                       {flagAuthorizations.map((fa) => (
                         <tr key={fa.id} mix={tableTrStyle}>
                           <td mix={tableTdBoldStyle}>{fa.user_name ?? fa.user_id.slice(0, 8)}</td>
-                          <td mix={tableTdBoldStyle}>{fa.flag_code}</td>
-                          <td mix={tableTdStyle}>{fa.scope_codes.length > 0 ? fa.scope_codes.join(', ') : 'All statutory scopes'}</td>
                           <td mix={tableTdStyle}>
-                            <span mix={fa.is_currently_active ? badgeToneStyles.success : badgeToneStyles.neutral}>
+                            <div>
+                              <strong>{fa.flag_code}</strong>{' '}
+                              <span mix={badgeToneStyles.neutral}>{AUTHORITY_KIND_LABELS[fa.authority_kind] ?? fa.authority_kind}</span>
+                            </div>
+                            {fa.flag_name ? <div mix={scopeMetaStyle}>{fa.flag_name}</div> : null}
+                          </td>
+                          <td mix={tableTdStyle}>
+                            {fa.scope_codes.length > 0 ? fa.scope_codes.join(', ') : 'All statutory scopes'}
+                          </td>
+                          <td mix={tableTdStyle}>
+                            <span
+                              mix={
+                                fa.is_currently_active
+                                  ? badgeToneStyles.success
+                                  : fa.status === 'suspended'
+                                    ? badgeToneStyles.warn
+                                    : badgeToneStyles.neutral
+                              }
+                            >
                               {fa.status}
                             </span>
+                            {fa.status === 'suspended' && fa.suspend_reason ? (
+                              <div mix={scopeMetaStyle}>{fa.suspend_reason}</div>
+                            ) : null}
                           </td>
                           <td mix={tableTdStyle}>{formatDateShort(fa.valid_from)} &rarr; {formatDateShort(fa.valid_until)}</td>
                           <td mix={tableTdStyle}>
                             {fa.user_id !== userId && fa.status !== 'revoked' ? (
-                              <form method="post" action={routes.admin.qualifications.flagRevoke.href()} mix={inlineFormStyle}>
-                                <input type="hidden" name="_csrf" value={csrf} />
-                                <input type="hidden" name="id" value={fa.id} />
-                                <input name="reason" type="text" required placeholder="Revoke reason" mix={compactInputStyle} />
-                                <button type="submit" mix={dangerBtnStyle}>Revoke</button>
-                              </form>
+                              <div>
+                                {fa.status === 'active' ? (
+                                  <form method="post" action={routes.admin.qualifications.flagSuspend.href()} mix={inlineFormStyle}>
+                                    <input type="hidden" name="_csrf" value={csrf} />
+                                    <input type="hidden" name="id" value={fa.id} />
+                                    <input name="reason" type="text" required placeholder="Suspend reason" mix={compactInputStyle} />
+                                    <button type="submit" mix={warnBtnStyle}>Suspend</button>
+                                  </form>
+                                ) : (
+                                  <form method="post" action={routes.admin.qualifications.flagReinstate.href()} mix={inlineFormStyle}>
+                                    <input type="hidden" name="_csrf" value={csrf} />
+                                    <input type="hidden" name="id" value={fa.id} />
+                                    <input name="reason" type="text" required placeholder="Reinstate reason" mix={compactInputStyle} />
+                                    <button type="submit" mix={successBtnStyle}>Reinstate</button>
+                                  </form>
+                                )}
+                                <form method="post" action={routes.admin.qualifications.flagRevoke.href()} mix={inlineFormStyle}>
+                                  <input type="hidden" name="_csrf" value={csrf} />
+                                  <input type="hidden" name="id" value={fa.id} />
+                                  <input name="reason" type="text" required placeholder="Revoke reason" mix={compactInputStyle} />
+                                  <button type="submit" mix={dangerBtnStyle}>Revoke</button>
+                                </form>
+                              </div>
                             ) : (
                               <span mix={scopeMetaStyle}>{fa.status === 'revoked' ? 'Revoked' : 'Self (SoD)'}</span>
                             )}

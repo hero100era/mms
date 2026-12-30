@@ -102,7 +102,7 @@ export function FlagDelegationsAdminPage(handle: Handle<FlagDelegationsAdminPage
 
     // Scope catalogs to international items (flag_code = null) + this flag's national items
     let statutoryCertTypes = certTypes.filter(
-      (c) => c.code !== 'CL' && (!c.flag_code || !activeFlagCode || c.flag_code === activeFlagCode),
+      (c) => c.is_statutory && (!c.flag_code || !activeFlagCode || c.flag_code === activeFlagCode),
     )
     let scopedSurveyCatalog = surveyCatalog.filter(
       (sc) =>

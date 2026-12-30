@@ -73,6 +73,7 @@ export const PLAN_CATEGORIES = [
   { code: 'cargo', label: 'Cargo' },
   { code: 'structural', label: 'Structural' },
   { code: 'energy_efficiency', label: 'Energy Efficiency' },
+  { code: 'cyber_resilience', label: 'Cyber Resilience (UR E26)' },
   { code: 'other', label: 'Other / National' },
 ] as const
 

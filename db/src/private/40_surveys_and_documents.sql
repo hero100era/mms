@@ -429,6 +429,7 @@ as $$
     select 1
       from qual.flag_authorization fa
      where fa.user_id = p_user_id
+       and fa.authority_kind = 'flag_state'
        and fa.flag_code = upper(trim(p_flag_code))
        and fa.status = 'active'
        and fa.revoked_at is null

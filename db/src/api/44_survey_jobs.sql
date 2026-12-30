@@ -419,7 +419,8 @@ begin
       fa.user_id,
       array_agg(distinct fa.flag_code order by fa.flag_code) as flag_codes
     from qual.flag_authorization fa
-    where fa.status = 'active'
+    where fa.authority_kind = 'flag_state'
+      and fa.status = 'active'
       and fa.revoked_at is null
       and fa.valid @> now()
     group by fa.user_id

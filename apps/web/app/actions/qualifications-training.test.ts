@@ -200,7 +200,7 @@ describe('RO Code Qualifications Administration (/admin/qualifications) & Theore
     )
     assert.equal(authTabRes.status, 200)
     let authTabHtml = await authTabRes.text()
-    assert.ok(authTabHtml.includes('Flag Administration Authorizations'))
+    assert.ok(authTabHtml.includes('Flag Administration &amp; Notified Body Authorizations'))
 
     // Grant qualification cell via single-source-of-truth matrix save
     let saveRes = await router.fetch(
@@ -453,13 +453,14 @@ describe('RO Code Qualifications Administration (/admin/qualifications) & Theore
     )
     assert.equal(monRes.status, 302)
 
-    // Phase 4: Flag administration authorization grant -> revoke
+    // Phase 4: Flag administration authorization grant -> suspend -> reinstate -> revoke
     let flagValidUntil = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10)
     let flagGrantRes = await router.fetch(
       postForm(routes.admin.qualifications.flagGrant.href(), hrSession, {
         user_id: survId,
+        authority_kind: 'flag_state',
         flag_code: 'PA',
-        scope_codes: 'scope.solas_statutory',
+        scope_code: ['SC', 'SE', 'YACHT_COM'],
         valid_until: flagValidUntil,
         reason: 'Panama Maritime Authority delegation',
       }),
@@ -467,12 +468,47 @@ describe('RO Code Qualifications Administration (/admin/qualifications) & Theore
     assert.equal(flagGrantRes.status, 302)
 
     let flagRow = await pool.query(
-      `select id, flag_code, status from qual.flag_authorization where user_id = $1 and flag_code = 'PA' limit 1`,
+      `select id, authority_kind, flag_code, scope_codes, status from qual.flag_authorization where user_id = $1 and flag_code = 'PA' limit 1`,
       [survId],
     )
     assert.equal(flagRow.rows.length, 1)
+    assert.equal(flagRow.rows[0].authority_kind, 'flag_state')
     assert.equal(flagRow.rows[0].status, 'active')
+    assert.deepEqual(flagRow.rows[0].scope_codes, ['SC', 'SE', 'YACHT_COM'])
     let flagId = flagRow.rows[0].id as string
+
+    // Grant EU MED Notified Body authorization
+    let medGrantRes = await router.fetch(
+      postForm(routes.admin.qualifications.flagGrant.href(), hrSession, {
+        user_id: survId,
+        authority_kind: 'notified_body',
+        flag_code: 'EU_MED',
+        scope_code: ['MED_LSA', 'MED_FFE'],
+        reason: 'EU MED Notified Body appointment',
+      }),
+    )
+    assert.equal(medGrantRes.status, 302)
+
+    // Suspend & reinstate PA authorization
+    let flagSuspendRes = await router.fetch(
+      postForm(routes.admin.qualifications.flagSuspend.href(), hrSession, {
+        id: flagId,
+        reason: 'Pending annual flag audit review',
+      }),
+    )
+    assert.equal(flagSuspendRes.status, 302)
+    let afterSuspend = await pool.query(`select status from qual.flag_authorization where id = $1`, [flagId])
+    assert.equal(afterSuspend.rows[0].status, 'suspended')
+
+    let flagReinstateRes = await router.fetch(
+      postForm(routes.admin.qualifications.flagReinstate.href(), hrSession, {
+        id: flagId,
+        reason: 'Annual flag audit cleared',
+      }),
+    )
+    assert.equal(flagReinstateRes.status, 302)
+    let afterReinstate = await pool.query(`select status from qual.flag_authorization where id = $1`, [flagId])
+    assert.equal(afterReinstate.rows[0].status, 'active')
 
     // Phase 4: Enqueue 60-day expiry & monitoring reminders
     let remRes = await router.fetch(

@@ -1765,13 +1765,28 @@ export interface ApiRpcs {
   flag_authorization_grant: {
     args: {
       p_user_id: string
+      p_authority_kind: 'flag_state' | 'notified_body' | 'approved_body'
       p_flag_code: string
       p_scope_codes?: string[]
       p_valid_from?: string | null
       p_valid_until?: string | null
-      p_reason?: string | null
+      p_reason: string
     }
     result: string
+  }
+  flag_authorization_suspend: {
+    args: {
+      p_id: string
+      p_reason: string
+    }
+    result: null
+  }
+  flag_authorization_reinstate: {
+    args: {
+      p_id: string
+      p_reason: string
+    }
+    result: null
   }
   flag_authorization_revoke: {
     args: {

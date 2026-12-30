@@ -8,7 +8,14 @@ select
   fa.id,
   fa.user_id,
   private.user_display_name(fa.user_id) as user_name,
+  fa.authority_kind,
   fa.flag_code,
+  case
+    when fa.authority_kind = 'flag_state' then f.fullname
+    when fa.authority_kind = 'notified_body' then 'EU Marine Equipment Directive (Notified Body)'
+    when fa.authority_kind = 'approved_body' then 'UK Marine Equipment Regulations (Approved Body)'
+    else null
+  end as flag_name,
   fa.scope_codes,
   fa.status,
   lower(fa.valid) as valid_from,
@@ -16,12 +23,18 @@ select
   fa.granted_by,
   private.user_display_name(fa.granted_by) as granted_by_name,
   fa.grant_reason,
+  fa.suspended_at,
+  fa.suspended_by,
+  fa.suspend_reason,
   fa.revoked_at,
   fa.revoked_by,
   fa.revoke_reason,
   (fa.status = 'active' and fa.revoked_at is null and fa.valid @> now()) as is_currently_active,
   fa.created_at
-from qual.flag_authorization fa;
+from qual.flag_authorization fa
+left join core.flag f
+  on fa.authority_kind = 'flag_state'
+ and f.code = fa.flag_code;
 
 grant select on api.flag_authorizations to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
@@ -29,6 +42,7 @@ grant select on api.flag_authorizations to
 
 create function api.flag_authorization_grant(
   p_user_id uuid,
+  p_authority_kind text,
   p_flag_code text,
   p_scope_codes text[] default '{}'::text[],
   p_valid_from timestamptz default now(),
@@ -42,7 +56,10 @@ set search_path = ''
 as $$
 declare
   v_role text := private.caller_role();
+  v_authority_kind text := lower(trim(coalesce(p_authority_kind, '')));
   v_flag text := upper(trim(coalesce(p_flag_code, '')));
+  v_scopes text[];
+  v_unknown_scope text;
   v_valid_from timestamptz := coalesce(p_valid_from, now());
   v_target_unit uuid;
   v_id uuid;
@@ -55,8 +72,41 @@ begin
     raise exception 'cannot_grant_self' using errcode = '42501';
   end if;
 
-  if v_flag !~ '^[A-Z]{2,3}$' then
-    raise exception 'invalid_flag_code' using errcode = '22023';
+  if v_authority_kind not in ('flag_state', 'notified_body', 'approved_body') then
+    raise exception 'invalid_authority_kind' using errcode = '22023';
+  end if;
+
+  if v_authority_kind = 'flag_state' then
+    if v_flag !~ '^[A-Z]{2,3}$'
+       or not exists (select 1 from core.flag f where f.code = v_flag and f.is_active is true) then
+      raise exception 'invalid_flag_code' using errcode = '22023';
+    end if;
+  elsif v_authority_kind = 'notified_body' then
+    if v_flag <> 'EU_MED' and v_flag !~ '^EU_MED_[0-9]{4}$' then
+      raise exception 'invalid_flag_code' using errcode = '22023';
+    end if;
+  elsif v_authority_kind = 'approved_body' then
+    if v_flag <> 'UK_MER' and v_flag !~ '^UK_MER_[0-9]{4}$' then
+      raise exception 'invalid_flag_code' using errcode = '22023';
+    end if;
+  end if;
+
+  select coalesce(array_agg(distinct s order by s), '{}'::text[])
+    into v_scopes
+    from unnest(coalesce(p_scope_codes, '{}'::text[])) as raw(val)
+    cross join lateral (select upper(trim(raw.val)) as s) norm
+   where s <> '';
+
+  select s
+    into v_unknown_scope
+    from unnest(v_scopes) as s
+   where not exists (
+     select 1 from qual.matrix_row mr where mr.code = s and mr.active is true
+   )
+   limit 1;
+
+  if v_unknown_scope is not null then
+    raise exception 'invalid_scope_code: unknown or inactive qualification scope %', v_unknown_scope using errcode = '22023';
   end if;
 
   if p_reason is null or length(trim(p_reason)) < 3 then
@@ -80,11 +130,12 @@ begin
   perform private.set_change_context(trim(p_reason));
 
   insert into qual.flag_authorization (
-    user_id, flag_code, scope_codes, status, valid, granted_by, grant_reason
+    user_id, authority_kind, flag_code, scope_codes, status, valid, granted_by, grant_reason
   ) values (
     p_user_id,
+    v_authority_kind,
     v_flag,
-    coalesce(p_scope_codes, '{}'::text[]),
+    v_scopes,
     'active',
     tstzrange(v_valid_from, p_valid_until),
     private.uid(),
@@ -93,15 +144,15 @@ begin
 
   perform private.emit_event(
     'qual.flag.granted', 'success', 'flag_authorization', v_id, v_target_unit, trim(p_reason),
-    jsonb_build_object('user_id', p_user_id, 'flag_code', v_flag, 'scope_codes', coalesce(p_scope_codes, '{}'::text[]))
+    jsonb_build_object('user_id', p_user_id, 'authority_kind', v_authority_kind, 'flag_code', v_flag, 'scope_codes', v_scopes)
   );
 
   return v_id;
 end;
 $$;
 
-revoke all on function api.flag_authorization_grant(uuid, text, text[], timestamptz, timestamptz, text) from public;
-grant execute on function api.flag_authorization_grant(uuid, text, text[], timestamptz, timestamptz, text) to
+revoke all on function api.flag_authorization_grant(uuid, text, text, text[], timestamptz, timestamptz, text) from public;
+grant execute on function api.flag_authorization_grant(uuid, text, text, text[], timestamptz, timestamptz, text) to
   int_hr, int_compliance;
 
 create function api.flag_authorization_revoke(
@@ -163,6 +214,124 @@ $$;
 
 revoke all on function api.flag_authorization_revoke(uuid, text) from public;
 grant execute on function api.flag_authorization_revoke(uuid, text) to
+  int_hr, int_compliance;
+
+create function api.flag_authorization_suspend(
+  p_id uuid,
+  p_reason text
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_row qual.flag_authorization;
+  v_target_unit uuid;
+begin
+  perform private.assert_role_in(array['int_hr', 'int_compliance', 'int_training']);
+  perform private.assert_authority('qual.revoke');
+
+  if p_reason is null or length(trim(p_reason)) < 3 then
+    raise exception 'reason_required' using errcode = '22023';
+  end if;
+
+  select * into v_row from qual.flag_authorization where id = p_id for update;
+  if not found then
+    raise exception 'flag_authorization_not_found' using errcode = 'P0002';
+  end if;
+
+  if v_row.user_id = private.uid() then
+    raise exception 'cannot_revoke_self' using errcode = '42501';
+  end if;
+
+  if v_row.revoked_at is not null or v_row.status <> 'active' then
+    raise exception 'flag_authorization_not_active' using errcode = '22023';
+  end if;
+
+  select sp.unit_id into v_target_unit
+    from iam.staff_position sp
+   where sp.user_id = v_row.user_id and sp.valid @> now()
+   limit 1;
+  perform private.assert_in_scope(v_target_unit);
+
+  perform private.set_change_context(trim(p_reason));
+
+  update qual.flag_authorization
+     set status = 'suspended',
+         suspended_at = now(),
+         suspended_by = private.uid(),
+         suspend_reason = trim(p_reason)
+   where id = p_id;
+
+  perform private.emit_event(
+    'qual.flag.suspended', 'success', 'flag_authorization', p_id, v_target_unit, trim(p_reason),
+    jsonb_build_object('user_id', v_row.user_id, 'authority_kind', v_row.authority_kind, 'flag_code', v_row.flag_code)
+  );
+end;
+$$;
+
+revoke all on function api.flag_authorization_suspend(uuid, text) from public;
+grant execute on function api.flag_authorization_suspend(uuid, text) to
+  int_hr, int_compliance;
+
+create function api.flag_authorization_reinstate(
+  p_id uuid,
+  p_reason text
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_row qual.flag_authorization;
+  v_target_unit uuid;
+begin
+  perform private.assert_role_in(array['int_hr', 'int_compliance', 'int_training']);
+  perform private.assert_authority('qual.grant');
+
+  if p_reason is null or length(trim(p_reason)) < 3 then
+    raise exception 'reason_required' using errcode = '22023';
+  end if;
+
+  select * into v_row from qual.flag_authorization where id = p_id for update;
+  if not found then
+    raise exception 'flag_authorization_not_found' using errcode = 'P0002';
+  end if;
+
+  if v_row.user_id = private.uid() then
+    raise exception 'cannot_grant_self' using errcode = '42501';
+  end if;
+
+  if v_row.revoked_at is not null or v_row.status <> 'suspended' then
+    raise exception 'flag_authorization_not_suspended' using errcode = '22023';
+  end if;
+
+  select sp.unit_id into v_target_unit
+    from iam.staff_position sp
+   where sp.user_id = v_row.user_id and sp.valid @> now()
+   limit 1;
+  perform private.assert_in_scope(v_target_unit);
+
+  perform private.set_change_context(trim(p_reason));
+
+  update qual.flag_authorization
+     set status = 'active',
+         suspended_at = null,
+         suspended_by = null,
+         suspend_reason = null
+   where id = p_id;
+
+  perform private.emit_event(
+    'qual.flag.reinstated', 'success', 'flag_authorization', p_id, v_target_unit, trim(p_reason),
+    jsonb_build_object('user_id', v_row.user_id, 'authority_kind', v_row.authority_kind, 'flag_code', v_row.flag_code)
+  );
+end;
+$$;
+
+revoke all on function api.flag_authorization_reinstate(uuid, text) from public;
+grant execute on function api.flag_authorization_reinstate(uuid, text) to
   int_hr, int_compliance;
 
 create function api.staff_competency_dossier(p_user_id uuid)
@@ -239,6 +408,7 @@ begin
 
   select coalesce(jsonb_agg(jsonb_build_object(
     'id', fa.id,
+    'authority_kind', fa.authority_kind,
     'flag_code', fa.flag_code,
     'scope_codes', fa.scope_codes,
     'status', fa.status,

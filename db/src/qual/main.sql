@@ -248,16 +248,20 @@ create index activity_monitoring_monitored_ix on qual.activity_monitoring_record
 create index activity_monitoring_job_ix on qual.activity_monitoring_record (job_id);
 create index activity_monitoring_due_ix on qual.activity_monitoring_record (next_monitoring_due);
 
--- Phase 4: Flag administration authorizations (ADR-0030)
+-- Phase 4: Flag administration & Notified/Approved Body authorizations (ADR-0030)
 create table qual.flag_authorization (
   id uuid not null default uuidv7(),
   user_id uuid not null,
+  authority_kind text not null default 'flag_state',
   flag_code text not null,
   scope_codes text[] not null default '{}'::text[],
   status text not null default 'active',
   valid tstzrange not null default tstzrange(now(), null),
   granted_by uuid not null,
   grant_reason text not null,
+  suspended_at timestamptz,
+  suspended_by uuid,
+  suspend_reason text,
   revoked_at timestamptz,
   revoked_by uuid,
   revoke_reason text,
@@ -269,13 +273,24 @@ create table qual.flag_authorization (
   constraint flag_authorization_pk primary key (id),
   constraint flag_authorization_user_fk foreign key (user_id) references iam.app_user (id),
   constraint flag_authorization_granted_by_fk foreign key (granted_by) references iam.app_user (id),
+  constraint flag_authorization_suspended_by_fk foreign key (suspended_by) references iam.app_user (id),
   constraint flag_authorization_revoked_by_fk foreign key (revoked_by) references iam.app_user (id),
   constraint flag_authorization_created_by_fk foreign key (created_by) references iam.app_user (id),
   constraint flag_authorization_updated_by_fk foreign key (updated_by) references iam.app_user (id),
-  constraint flag_authorization_flag_ck check (flag_code ~ '^[A-Z]{2,3}$'),
+  constraint flag_authorization_authority_kind_ck check (authority_kind in ('flag_state', 'notified_body', 'approved_body')),
+  constraint flag_authorization_flag_ck check (
+    (authority_kind = 'flag_state' and flag_code ~ '^[A-Z]{2,3}$')
+    or (authority_kind in ('notified_body', 'approved_body') and flag_code ~ '^[A-Z][A-Z0-9_]{1,15}$')
+  ),
   constraint flag_authorization_status_ck check (status in ('active', 'suspended', 'revoked')),
   constraint flag_authorization_granted_by_ck check (granted_by <> user_id),
   constraint flag_authorization_grant_reason_ck check (length(trim(grant_reason)) >= 3),
+  constraint flag_authorization_suspended_by_ck check (suspended_by is null or suspended_by <> user_id),
+  constraint flag_authorization_suspend_reason_ck check (suspend_reason is null or length(trim(suspend_reason)) >= 3),
+  constraint flag_authorization_suspension_ck check (
+    (suspended_at is null) = (suspended_by is null)
+    and (suspended_at is null) = (suspend_reason is null)
+  ),
   constraint flag_authorization_revoked_by_ck check (revoked_by is null or revoked_by <> user_id),
   constraint flag_authorization_revoke_reason_ck check (revoke_reason is null or length(trim(revoke_reason)) >= 3),
   constraint flag_authorization_revocation_ck check (

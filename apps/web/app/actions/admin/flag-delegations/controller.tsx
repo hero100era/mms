@@ -109,7 +109,7 @@ export default createController(routes.admin.flagDelegations, {
       ] = await Promise.all([
         softLoadValue(context, 'flags', () => client.select('flags', { order: 'code.asc' }), [], degradedLabels),
         softLoadValue(context, 'maritime_conventions', () => client.select('maritime_conventions', { order: 'code.asc' }), [], degradedLabels),
-        softLoadValue(context, 'certificate_types', () => client.select('certificate_types', { order: 'code.asc' }), [], degradedLabels),
+        softLoadValue(context, 'certificate_types', () => client.select('certificate_types', { is_statutory: 'eq.true', order: 'code.asc' }), [], degradedLabels),
         softLoadValue(context, 'certificate_document_outcomes', () => client.select('certificate_document_outcomes', { order: 'code.asc' }), [], degradedLabels),
         softLoadValue(context, 'survey_audit_catalog', () => client
           .select('survey_audit_catalog', { is_statutory: 'eq.true', order: 'certificate_type_code.asc,code.asc' }), [], degradedLabels),

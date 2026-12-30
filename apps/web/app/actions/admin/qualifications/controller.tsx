@@ -32,15 +32,33 @@ function parseOptionalIsoDate(raw: string | null, field: string): string | null 
 
 async function loadQualificationsData(context: Parameters<typeof getPgrst>[0], degradedLabels: string[] = []) {
   let client = getPgrst(context)
-  let flagAuthorizations = await softLoadValue(
-    context,
-    'flag_authorizations',
-    () => client.select('flag_authorizations', { order: 'flag_code.asc,created_at.desc', limit: '200' }),
-    [],
-    degradedLabels,
-  )
+  let [flagAuthorizations, flags, matrixRows] = await Promise.all([
+    softLoadValue(
+      context,
+      'flag_authorizations',
+      () => client.select('flag_authorizations', { order: 'authority_kind.asc,flag_code.asc,created_at.desc', limit: '200' }),
+      [],
+      degradedLabels,
+    ),
+    softLoadValue(
+      context,
+      'flags',
+      () => client.select('flags', { order: 'fullname.asc,code.asc', limit: '300' }),
+      [],
+      degradedLabels,
+    ),
+    softLoadValue(
+      context,
+      'qual_matrix_rows',
+      () => client.select('qual_matrix_rows', { active: 'eq.true', order: 'section.asc,sort_order.asc,code.asc', limit: '200' }),
+      [],
+      degradedLabels,
+    ),
+  ])
   return {
     flagAuthorizations: flagAuthorizations || [],
+    flags: flags || [],
+    matrixRows: matrixRows || [],
   }
 }
 
@@ -89,6 +107,8 @@ export default createController(routes.admin.qualifications, {
           userId={auth.userId}
           activeTab={activeTab}
           flagAuthorizations={data.flagAuthorizations}
+          flags={data.flags}
+          matrixRows={data.matrixRows}
           selectedMatrixUser={selectedMatrixUser}
           staffMatrix={staffMatrix ?? undefined}
           selectedProfileUser={selectedProfileUser}
@@ -106,20 +126,38 @@ export default createController(routes.admin.qualifications, {
 
       try {
         let targetUserId = validateUuid(optionalText(form, 'user_id') ?? '', 'user_id')
+        let rawAuthorityKind = ensureText(form.get('authority_kind'), 'authority_kind').toLowerCase()
+        if (
+          rawAuthorityKind !== 'flag_state' &&
+          rawAuthorityKind !== 'notified_body' &&
+          rawAuthorityKind !== 'approved_body'
+        ) {
+          throw new ValidationError({ authority_kind: 'Invalid authority kind' })
+        }
+        let authorityKind: 'flag_state' | 'notified_body' | 'approved_body' = rawAuthorityKind
         let flagCode = ensureText(form.get('flag_code'), 'flag_code').toUpperCase()
-        let scopeCodes = parseCodeList(optionalText(form, 'scope_codes')).map((s) => s.toLowerCase())
+        let scopeCodes = Array.from(
+          new Set(
+            form
+              .getAll('scope_code')
+              .filter((v): v is string => typeof v === 'string')
+              .map((s) => s.trim().toUpperCase())
+              .filter(Boolean),
+          ),
+        )
         let validUntil = parseOptionalIsoDate(optionalText(form, 'valid_until'), 'valid_until')
         let reason = validateReason(optionalText(form, 'reason') ?? '')
 
         await client.rpc('flag_authorization_grant', {
           p_user_id: targetUserId,
+          p_authority_kind: authorityKind,
           p_flag_code: flagCode,
           p_scope_codes: scopeCodes,
           p_valid_from: new Date().toISOString(),
           p_valid_until: validUntil,
           p_reason: reason,
         })
-        return redirect(`${routes.admin.qualifications.index.href()}?tab=authorizations&message=${encodeURIComponent(`Flag authorization ${flagCode} granted.`)}`)
+        return redirect(`${routes.admin.qualifications.index.href()}?tab=authorizations&message=${encodeURIComponent(`Authorization ${flagCode} granted.`)}`)
       } catch (error: unknown) {
         let protocolResponse = mutationProtocolResponse(context, error, {
           privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
@@ -133,8 +171,76 @@ export default createController(routes.admin.qualifications, {
             role={auth.activeRole}
             userId={auth.userId}
             activeTab="authorizations"
-              flagAuthorizations={data.flagAuthorizations}
+            flagAuthorizations={data.flagAuthorizations}
+            flags={data.flags}
+            matrixRows={data.matrixRows}
             error={safeActionError(error, 'Failed to grant flag authorization')}
+          />,
+          { status: actionStatusFor(error) },
+        )
+      }
+    },
+
+    async flagSuspend(context) {
+      let auth = requireRole(context, QUAL_ADMIN_ROLES)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let id = validateUuid(optionalText(form, 'id') ?? '', 'id')
+        let reason = validateReason(optionalText(form, 'reason') ?? '')
+        await client.rpc('flag_authorization_suspend', { p_id: id, p_reason: reason })
+        return redirect(`${routes.admin.qualifications.index.href()}?tab=authorizations&message=${encodeURIComponent('Authorization suspended.')}`)
+      } catch (error: unknown) {
+        let protocolResponse = mutationProtocolResponse(context, error, {
+          privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
+        })
+        if (protocolResponse) return protocolResponse
+        let data = await loadQualificationsData(context)
+        return render(
+          context,
+          <AdminQualificationsPage
+            csrf={getCsrfToken(context)}
+            role={auth.activeRole}
+            userId={auth.userId}
+            activeTab="authorizations"
+            flagAuthorizations={data.flagAuthorizations}
+            flags={data.flags}
+            matrixRows={data.matrixRows}
+            error={safeActionError(error, 'Failed to suspend flag authorization')}
+          />,
+          { status: actionStatusFor(error) },
+        )
+      }
+    },
+
+    async flagReinstate(context) {
+      let auth = requireRole(context, QUAL_ADMIN_ROLES)
+      let form = (await context.get(FormData)) as FormData
+      let client = getPgrst(context)
+
+      try {
+        let id = validateUuid(optionalText(form, 'id') ?? '', 'id')
+        let reason = validateReason(optionalText(form, 'reason') ?? '')
+        await client.rpc('flag_authorization_reinstate', { p_id: id, p_reason: reason })
+        return redirect(`${routes.admin.qualifications.index.href()}?tab=authorizations&message=${encodeURIComponent('Authorization reinstated.')}`)
+      } catch (error: unknown) {
+        let protocolResponse = mutationProtocolResponse(context, error, {
+          privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
+        })
+        if (protocolResponse) return protocolResponse
+        let data = await loadQualificationsData(context)
+        return render(
+          context,
+          <AdminQualificationsPage
+            csrf={getCsrfToken(context)}
+            role={auth.activeRole}
+            userId={auth.userId}
+            activeTab="authorizations"
+            flagAuthorizations={data.flagAuthorizations}
+            flags={data.flags}
+            matrixRows={data.matrixRows}
+            error={safeActionError(error, 'Failed to reinstate flag authorization')}
           />,
           { status: actionStatusFor(error) },
         )
@@ -164,7 +270,9 @@ export default createController(routes.admin.qualifications, {
             role={auth.activeRole}
             userId={auth.userId}
             activeTab="authorizations"
-              flagAuthorizations={data.flagAuthorizations}
+            flagAuthorizations={data.flagAuthorizations}
+            flags={data.flags}
+            matrixRows={data.matrixRows}
             error={safeActionError(error, 'Failed to revoke flag authorization')}
           />,
           { status: actionStatusFor(error) },

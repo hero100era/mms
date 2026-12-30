@@ -178,6 +178,8 @@ insert into audit_trail.event_type (code, description, regulated, reason_require
   ('qual.practical.signed_off', 'Supervised practical training signed off by mentor', true, true, 'RC-1'),
   ('qual.monitoring.recorded', 'Witnessed activity monitoring record submitted', true, true, 'RC-1'),
   ('qual.flag.granted', 'Flag administration authorization granted', true, true, 'RC-1'),
+  ('qual.flag.suspended', 'Flag administration authorization suspended', true, true, 'RC-1'),
+  ('qual.flag.reinstated', 'Flag administration authorization reinstated', true, true, 'RC-1'),
   ('qual.flag.revoked', 'Flag administration authorization revoked', true, true, 'RC-1'),
   ('qual.expiry_reminder.enqueued', 'Qualification and monitoring expiry reminder enqueued', true, false, 'RC-1'),
   ('qual.matrix_row.upserted', 'Qualification matrix row created or updated', true, true, 'RC-6'),
@@ -440,12 +442,14 @@ insert into core.certificate_type (code, description) values
   ('SPS', 'Special Purpose Ships Safety'),
   ('TM', 'Tonnage'),
   ('REFCS', 'Refrigerated Cargo System'),
-  ('IP', 'Industrial Personnel Safety (SOLAS Ch. XV / IP Code)')
+  ('IP', 'Industrial Personnel Safety (SOLAS Ch. XV / IP Code)'),
+  ('YACHT_COM', 'Large Commercial Yacht Code (<= 12 pax — REG YC Part A / CYC / MI-103)'),
+  ('YACHT_PAX', 'Passenger Yacht Code (13-36 pax — REG YC Part B / PYC)')
 on conflict (code) do update set description = excluded.description;
 
 -- ADR-0041: Declarative HSSC/Class endorsement profiles for Full-Term (5-year) certificates
 update core.certificate_type set endorsement_profile = 'annual_3_intermediate_1'
- where code in ('CL', 'SC', 'OPP', 'OPP-T', 'NLS', 'APP', 'BWM', 'IBC', 'IGC', 'INF', 'MODU', 'POLAR', 'SPS');
+ where code in ('CL', 'SC', 'OPP', 'OPP-T', 'NLS', 'APP', 'BWM', 'IBC', 'IGC', 'INF', 'MODU', 'POLAR', 'SPS', 'YACHT_COM');
 update core.certificate_type set endorsement_profile = 'annual_3_periodical_1'
  where code in ('SE', 'CSS');
 update core.certificate_type set endorsement_profile = 'annual_4'
@@ -456,9 +460,15 @@ update core.certificate_type set endorsement_profile = 'intermediate_1'
  where code in ('SMC', 'ISPS', 'MLC');
 update core.certificate_type set endorsement_profile = 'none'
  where code not in (
-   'CL', 'SC', 'OPP', 'OPP-T', 'NLS', 'APP', 'BWM', 'IBC', 'IGC', 'INF', 'MODU', 'POLAR', 'SPS',
+   'CL', 'SC', 'OPP', 'OPP-T', 'NLS', 'APP', 'BWM', 'IBC', 'IGC', 'INF', 'MODU', 'POLAR', 'SPS', 'YACHT_COM',
    'SE', 'CSS', 'LL', 'DOC', 'SR', 'HSC', 'SMC', 'ISPS', 'MLC'
  );
+
+-- Class certificates (CL, REFCS) and voluntary ISO management certificates are not Flag State statutory delegations
+update core.certificate_type set is_statutory = false
+ where code in ('CL', 'REFCS', 'ISO9001', 'ISO14001', 'ISO45001', 'ISO50001');
+update core.certificate_type set is_statutory = true
+ where code not in ('CL', 'REFCS', 'ISO9001', 'ISO14001', 'ISO45001', 'ISO50001');
 
 insert into core.survey_audit_type (code, name, is_scheduled) values
   ('A', 'Annual', true),
@@ -846,8 +856,8 @@ insert into qual.matrix_row (
   ('IMSBC',       'statutory', 'IMSBC',       'International Maritime Solid Bulk Cargoes (IMSBC Code)', 160, '{}', '{}', 'IMSBC', '{}', null, true),
   ('IGF',         'statutory', 'IGF',         'Ships Using Gases or Low-Flashpoint Fuels (IGF Code)', 170, '{}', '{}', null, '{}', 36, true),
   ('POLAR',       'statutory', 'POLAR',       'Ships Operating in Polar Waters (Polar Code)', 180, '{}', '{}', 'POLAR', '{}', 36, true),
-  ('YACHT_COM',   'statutory', 'YACHT-COM',   'Large Commercial Yacht Code (<= 12 pax — REG YC Part A / CYC / MI-103)', 190, '{}', '{}', null, '{}', 36, true),
-  ('YACHT_PAX',   'statutory', 'YACHT-PAX',   'Passenger Yacht Code (13–36 pax — REG YC Part B / PYC)', 200, '{}', '{}', null, '{}', 36, true),
+  ('YACHT_COM',   'statutory', 'YACHT-COM',   'Large Commercial Yacht Code (<= 12 pax — REG YC Part A / CYC / MI-103)', 190, '{}', '{}', 'YACHT_COM', '{}', 36, true),
+  ('YACHT_PAX',   'statutory', 'YACHT-PAX',   'Passenger Yacht Code (13–36 pax — REG YC Part B / PYC)', 200, '{}', '{}', 'YACHT_PAX', '{}', 36, true),
 
   -- Grid 4: Auditor Qualification (3 rows — ISM, ISPS, MLC)
   ('ISM',         'auditor', 'ISM',           'ISM Code Auditing (DOC/SMC)', 10, '{}', '{}', null, '{}', 36, true),
@@ -1580,7 +1590,10 @@ values
   ('CSM', 'Cargo Securing Manual (CSM)', 'cargo', 'SC', 'SOLAS', 'SOLAS Ch. VI/VII Cargo Securing Manual for non-bulk cargoes.'),
   ('GRAIN_MANUAL', 'Grain Loading Stability Manual', 'cargo', 'SC', 'SOLAS', 'SOLAS Ch. VI International Grain Code loading manual.'),
   ('DG_ARRANGEMENT', 'Dangerous Goods Arrangement & Equipment Plan', 'cargo', 'DG', 'SOLAS', 'SOLAS Reg. II-2/19 dangerous goods spaces and equipment compliance drawings.'),
-  ('IHM_PART_I', 'Inventory of Hazardous Materials (IHM Part I)', 'pollution', 'RECYCL_HKC', 'HONG_KONG', 'Hong Kong Convention / EU SRR Inventory of Hazardous Materials Part I verification.')
+  ('IHM_PART_I', 'Inventory of Hazardous Materials (IHM Part I)', 'pollution', 'RECYCL_HKC', 'HONG_KONG', 'Hong Kong Convention / EU SRR Inventory of Hazardous Materials Part I verification.'),
+  ('CYBER_RESIL_PLAN', 'Cyber Resilience Design & CBS Inventory Appraisal (IACS UR E26)', 'cyber_resilience', 'CL', null, 'IACS UR E26 whole-ship cyber resilience architecture, network segmentation, and CBS asset inventory plan appraisal.'),
+  ('YACHT_COM_PLANS', 'Large Commercial Yacht Code Design & Stability Appraisal', 'stability', 'YACHT_COM', null, 'Commercial yacht structural, stability, fire protection, and LSA plan appraisal under REG YC Part A / CYC / MI-103.'),
+  ('YACHT_PAX_PLANS', 'Passenger Yacht Code Design & Stability Appraisal', 'stability', 'YACHT_PAX', null, 'Passenger yacht subdivision, damage stability, SRtP, fire, and LSA plan appraisal under REG YC Part B / PYC.')
 on conflict (code) do update
   set name = excluded.name,
       category = excluded.category,

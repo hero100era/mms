@@ -545,6 +545,7 @@ create table core.certificate_type (
   description varchar(100) not null,
   convention_code text references core.maritime_convention (code) on delete restrict,
   flag_code varchar(3) references core.flag (code) on delete restrict,
+  is_statutory boolean not null default true,
   endorsement_profile text not null default 'none',
   constraint certificate_type_endorsement_profile_ck check (
     endorsement_profile in (
@@ -1747,7 +1748,7 @@ create table core.certificate_document_outcome (
 create table core.plan_approval_type (
   code text primary key,
   name text not null,
-  category text not null check (category in ('stability', 'fire_safety', 'lsa', 'pollution', 'security', 'cargo', 'structural', 'energy_efficiency', 'other')),
+  category text not null check (category in ('stability', 'fire_safety', 'lsa', 'pollution', 'security', 'cargo', 'structural', 'energy_efficiency', 'cyber_resilience', 'other')),
   certificate_type_code varchar(10) references core.certificate_type (code) on delete restrict,
   convention_code text references core.maritime_convention (code) on delete restrict,
   flag_code varchar(3) references core.flag (code) on delete restrict,
