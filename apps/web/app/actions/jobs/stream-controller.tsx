@@ -159,7 +159,7 @@ export async function renderUnifiedJobDetail(
       ? softLoad(context, 'assignable staff', () => client.rpc('job_assignable_staff', { p_job_id: id }), [])
       : Promise.resolve({ data: [], degraded: false }),
     needQualificationsCatalog
-      ? softLoad(context, 'qualifications catalog', () => client.select('qualifications', { active: 'eq.true', order: 'category.asc,code.asc' }), [])
+      ? softLoad(context, 'qualifications catalog', () => client.select('qual_matrix_rows', { active: 'eq.true', order: 'section.asc,sort_order.asc' }), [])
       : Promise.resolve({ data: [], degraded: false }),
     needStaffDirectory
       ? softLoad(context, 'staff directory', () => client.select('user_directory', { order: 'display_name.asc' }), [])

@@ -69,15 +69,12 @@ begin
     (v_mgr,   'int_manager',     'unit', v_office, tstzrange(now() - interval '1 day', null), 'manual', v_surv, 'test-toca'),
     (v_surv,  'int_surveyor',    'unit', v_office, tstzrange(now() - interval '1 day', null), 'manual', v_mgr, 'test-toca');
 
-  insert into qual.staff_qualification (user_id, qualification_code, valid, granted_by, grant_reason) values
-    (v_surv, 'scope.hull_machinery', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_mgr, 'test-toca'),
-    (v_surv, 'survey.report.release', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_mgr, 'test-toca'),
-    (v_coord, 'scope.hull_machinery', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_mgr, 'test-toca'),
-    (v_coord, 'mts.report.technical_review', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_mgr, 'test-toca'),
-    (v_coord, 'survey.report.release', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_mgr, 'test-toca'),
-    (v_coord, 'survey.report.countersign', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_mgr, 'test-toca'),
-    (v_mgr,  'mts.report.technical_review', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_surv, 'test-toca'),
-    (v_mgr,  'survey.report.release', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_surv, 'test-toca');
+  insert into qual.staff_matrix_entry (user_id, row_code, col_code, level, status, valid, granted_by, grant_reason) values
+    (v_surv,  'GEN',     'FIS_ANNUAL', 'Q', 'active', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_mgr,  'test-toca'),
+    (v_coord, 'GEN',     'FIS_ANNUAL', 'L', 'active', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_mgr,  'test-toca'),
+    (v_coord, 'MTS_REV', 'AUTHORIZED', 'L', 'active', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_mgr,  'test-toca'),
+    (v_mgr,   'GEN',     'FIS_ANNUAL', 'L', 'active', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_surv, 'test-toca'),
+    (v_mgr,   'MTS_REV', 'AUTHORIZED', 'L', 'active', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_surv, 'test-toca');
 
   insert into _ctx (org_id, ship_id, office_id, coord_id, mgr_id, surv_id)
   values (v_org, v_ship, v_office, v_coord, v_mgr, v_surv);

@@ -397,53 +397,36 @@ begin
   on conflict do nothing;
 end $$;
 
--- 8. Qualifications
-insert into qual.qualification (code, name, job_family, description)
-values
-  ('TEST_GENERAL_SURVEY', 'Test General Survey Qualification', 'survey', 'Qualification for standard hull/machinery survey release'),
-  ('TEST_SPECIAL_SURVEY', 'Test Special Survey Qualification', 'survey', 'Qualification for advanced statutory/special survey release')
-on conflict (code) do update set
-  name = excluded.name,
-  job_family = excluded.job_family;
+-- 8. Qualifications (Single Source of Truth: qual.staff_matrix_entry)
+-- surveyor.shanghai (0103): active GEN · FIS_ANNUAL (L)
+insert into qual.staff_matrix_entry (user_id, row_code, col_code, level, status, valid, basis_type, evidence_note, granted_by, grant_reason)
+select '00000000-0000-4000-8000-000000000103', 'GEN', 'FIS_ANNUAL', 'L', 'active',
+       tstzrange(now() - interval '1 year', null), 'grandfathered', 'Onboarding matrix qualification',
+       '00000000-0000-4000-8000-000000000001', 'Onboarding qualification'
+where not exists (
+  select 1 from qual.staff_matrix_entry
+   where user_id = '00000000-0000-4000-8000-000000000103' and row_code = 'GEN' and col_code = 'FIS_ANNUAL' and revoked_at is null
+);
 
-insert into qual.qualification_action (qualification_code, action_code) values
-  ('TEST_GENERAL_SURVEY', 'survey.report.release'),
-  ('TEST_SPECIAL_SURVEY', 'survey.report.release')
-on conflict do nothing;
+-- surveyor.singapore (0106): active GEN · FIS_SPECIAL (L)
+insert into qual.staff_matrix_entry (user_id, row_code, col_code, level, status, valid, basis_type, evidence_note, granted_by, grant_reason)
+select '00000000-0000-4000-8000-000000000106', 'GEN', 'FIS_SPECIAL', 'L', 'active',
+       tstzrange(now() - interval '1 year', null), 'grandfathered', 'Onboarding matrix qualification',
+       '00000000-0000-4000-8000-000000000001', 'Onboarding qualification'
+where not exists (
+  select 1 from qual.staff_matrix_entry
+   where user_id = '00000000-0000-4000-8000-000000000106' and row_code = 'GEN' and col_code = 'FIS_SPECIAL' and revoked_at is null
+);
 
--- Staff qualifications:
--- surveyor.shanghai: active TEST_GENERAL_SURVEY
-insert into qual.staff_qualification (user_id, qualification_code, valid, granted_by, grant_reason)
-values (
-  '00000000-0000-4000-8000-000000000103',
-  'TEST_GENERAL_SURVEY',
-  tstzrange(now() - interval '1 year', null),
-  '00000000-0000-4000-8000-000000000001',
-  'Onboarding qualification'
-)
-on conflict do nothing;
-
--- surveyor.singapore: active TEST_SPECIAL_SURVEY
-insert into qual.staff_qualification (user_id, qualification_code, valid, granted_by, grant_reason)
-values (
-  '00000000-0000-4000-8000-000000000106',
-  'TEST_SPECIAL_SURVEY',
-  tstzrange(now() - interval '1 year', null),
-  '00000000-0000-4000-8000-000000000001',
-  'Onboarding qualification'
-)
-on conflict do nothing;
-
--- surveyor.expired: EXPIRED TEST_GENERAL_SURVEY
-insert into qual.staff_qualification (user_id, qualification_code, valid, granted_by, grant_reason)
-values (
-  '00000000-0000-4000-8000-000000000114',
-  'TEST_GENERAL_SURVEY',
-  tstzrange(now() - interval '1 year', now() - interval '1 month'),
-  '00000000-0000-4000-8000-000000000001',
-  'Expired qualification'
-)
-on conflict do nothing;
+-- surveyor.expired (0114): EXPIRED GEN · FIS_ANNUAL (Q)
+insert into qual.staff_matrix_entry (user_id, row_code, col_code, level, status, valid, basis_type, evidence_note, granted_by, grant_reason)
+select '00000000-0000-4000-8000-000000000114', 'GEN', 'FIS_ANNUAL', 'Q', 'active',
+       tstzrange(now() - interval '1 year', now() - interval '1 month'), 'grandfathered', 'Expired matrix qualification',
+       '00000000-0000-4000-8000-000000000001', 'Expired qualification'
+where not exists (
+  select 1 from qual.staff_matrix_entry
+   where user_id = '00000000-0000-4000-8000-000000000114' and row_code = 'GEN' and col_code = 'FIS_ANNUAL' and revoked_at is null
+);
 
 -- 9. Break Glass Account
 insert into iam.break_glass_account (user_id, label, enabled, last_drill_at)

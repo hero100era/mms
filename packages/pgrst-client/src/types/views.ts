@@ -1204,52 +1204,6 @@ export type QualificationCategory =
   | 'plan_approval'
   | 'flag_authorization'
 
-export interface QualificationRow {
-  code: string
-  name: string
-  action_codes: string[]
-  job_family: string | null
-  category: QualificationCategory
-  validity_months: number | null
-  monitoring_interval_months: number | null
-  min_practical_count: number
-  is_statutory: boolean
-  active: boolean
-  description: string | null
-  created_at: string
-  updated_at: string
-}
-
-export interface StaffQualificationRow {
-  id: string
-  user_id: string
-  user_name: string | null
-  qualification_code: string
-  qualification_name: string
-  category: QualificationCategory
-  job_family: string | null
-  is_statutory: boolean
-  status: 'active' | 'suspended' | 'revoked'
-  valid_from: string | null
-  valid_until: string | null
-  is_currently_valid: boolean
-  vessel_type_codes: string[]
-  flag_codes: string[]
-  granted_by: string
-  granted_by_name: string | null
-  grant_reason: string
-  suspended_at: string | null
-  suspended_by: string | null
-  suspended_by_name: string | null
-  suspend_reason: string | null
-  revoked_at: string | null
-  revoked_by: string | null
-  revoked_by_name: string | null
-  revoke_reason: string | null
-  created_at: string
-  updated_at: string
-}
-
 export type TrainingKind = 'theoretical' | 'refresher' | 'flag_briefing' | 'regulatory_update'
 export type TrainingDeliveryMode = 'classroom' | 'elearning' | 'external' | 'blended'
 
@@ -1549,8 +1503,6 @@ export interface ApiViews {
   audit_events: AuditEventRow
   audit_changes: AuditChangeRow
   my_activity: MyActivityRow
-  qualifications: QualificationRow
-  staff_qualifications: StaffQualificationRow
   training_courses: TrainingCourseRow
   staff_training_records: StaffTrainingRecordRow
   practical_training_logs: PracticalTrainingLogRow
@@ -1850,7 +1802,7 @@ export interface SurveyLineRow {
   row_version: number
 }
 
-export type QualMatrixSection = 'class' | 'class_module' | 'statutory'
+export type QualMatrixSection = 'class' | 'class_module' | 'statutory' | 'technical'
 export type QualMatrixLevel = 'T' | 'Q' | 'L'
 export type QualMatrixBasisType =
   | 'training_and_practical'

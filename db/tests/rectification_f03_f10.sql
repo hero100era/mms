@@ -76,12 +76,11 @@ begin
     (v_surv, 'int_surveyor', 'unit', v_sha, tstzrange(now() - interval '1 day', null), 'manual', v_mgr, 'seed'),
     (v_rev, 'int_surveyor', 'unit', v_sha, tstzrange(now() - interval '1 day', null), 'manual', v_mgr, 'seed');
 
-  -- Reviewer initially has countersign ONLY (no survey.report.release) to test F-09
-  insert into qual.staff_qualification (user_id, qualification_code, valid, granted_by, grant_reason) values
-    (v_surv, 'survey.report.release', tstzrange(now() - interval '1 day', null), v_mgr, 'seed'),
-    (v_rev, 'survey.report.countersign', tstzrange(now() - interval '1 day', null), v_mgr, 'seed'),
-    (v_mgr, 'survey.report.countersign', tstzrange(now() - interval '1 day', null), v_rev, 'seed'),
-    (v_mgr, 'survey.report.release', tstzrange(now() - interval '1 day', null), v_rev, 'seed');
+  -- Reviewer initially has Trainee (T) only (no survey.report.release) to test F-09
+  insert into qual.staff_matrix_entry (user_id, row_code, col_code, level, status, valid, granted_by, grant_reason) values
+    (v_surv, 'GEN', 'FIS_ANNUAL', 'Q', 'active', tstzrange(now() - interval '1 day', null), v_mgr, 'seed'),
+    (v_rev, 'GEN', 'FIS_ANNUAL', 'T', 'active', tstzrange(now() - interval '1 day', null), v_mgr, 'seed'),
+    (v_mgr, 'GEN', 'FIS_ANNUAL', 'L', 'active', tstzrange(now() - interval '1 day', null), v_rev, 'seed');
 
   -- Jobs
   insert into survey.job (id, job_type, ship_id, org_id, office_unit_id, job_status, lead_user_id, reviewer_user_id, created_by, updated_by) values

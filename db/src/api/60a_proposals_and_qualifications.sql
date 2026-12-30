@@ -196,38 +196,6 @@ revoke all on api.position_units from public;
 grant select on api.position_units to int_hr, int_sysadmin;
 
 -- Card H-14: qual integration (competence and qualification APIs)
-create view api.qualifications
-with (security_invoker = true)
-as
-select
-  q.code,
-  q.name,
-  coalesce(
-    array_agg(qa.action_code order by qa.action_code) filter (where qa.action_code is not null),
-    '{}'::text[]
-  ) as action_codes,
-  q.job_family,
-  q.category,
-  q.validity_months,
-  q.monitoring_interval_months,
-  q.min_practical_count,
-  q.is_statutory,
-  q.active,
-  q.description,
-  q.created_at,
-  q.updated_at
-from qual.qualification q
-left join qual.qualification_action qa on qa.qualification_code = q.code
-group by
-  q.code, q.name, q.job_family, q.category, q.validity_months,
-  q.monitoring_interval_months, q.min_practical_count, q.is_statutory,
-  q.active, q.description, q.created_at, q.updated_at;
-
-revoke all on api.qualifications from public;
-grant select on api.qualifications to
-  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
-
 create function api.my_qualifications()
 returns table(
   qualification_code text,
@@ -241,214 +209,32 @@ stable
 security definer
 set search_path = ''
 as $$
-  select q.code,
-         q.name,
-         coalesce(
-           array_agg(qa.action_code order by qa.action_code) filter (where qa.action_code is not null),
-           '{}'::text[]
-         ),
-         lower(sq.valid),
-         upper(sq.valid)
-    from qual.staff_qualification sq
-    join qual.qualification q on q.code = sq.qualification_code
-    left join qual.qualification_action qa on qa.qualification_code = q.code
-   where sq.user_id = private.uid()
-     and sq.valid @> now()
-     and sq.revoked_at is null
-     and sq.status = 'active'
-   group by q.code, q.name, sq.valid
-   order by q.code;
+  select sme.row_code || ':' || sme.col_code || ' (' || sme.level || ')',
+         r.label || ' — ' || coalesce(c.group_label || ' ', '') || c.label,
+         case
+           when r.section in ('class', 'class_module', 'statutory') and sme.level = 'L' then array['survey.report.release', 'survey.report.countersign']
+           when r.section in ('class', 'class_module', 'statutory') and sme.level = 'Q' then array['survey.report.release']
+           when r.code in ('ISM', 'ISPS', 'MLC') and sme.level in ('Q', 'L') then array['audit_trail.report.release']
+           when r.code = 'PLAN_APP' and sme.level in ('Q', 'L') then array['plan.drawing.approve']
+           when r.code = 'MTS_REV' and sme.level in ('Q', 'L') then array['mts.report.technical_review', 'mts.condition_of_class.approve']
+           else '{}'::text[]
+         end,
+         lower(sme.valid),
+         upper(sme.valid)
+    from qual.staff_matrix_entry sme
+    join qual.matrix_row r on r.code = sme.row_code
+    left join qual.matrix_column c on c.section = r.section and c.code = sme.col_code
+   where sme.user_id = private.uid()
+     and sme.valid @> now()
+     and sme.revoked_at is null
+     and sme.status = 'active'
+   order by r.section, r.sort_order, sme.col_code;
 $$;
 
 revoke all on function api.my_qualifications() from public;
 grant execute on function api.my_qualifications() to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_training, int_finance, int_sysadmin;
-
-create function api.staff_qualification_grant(
-  p_user_id uuid,
-  p_qualification_code text,
-  p_valid_from timestamptz default now(),
-  p_valid_until timestamptz default null,
-  p_reason text default null,
-  p_vessel_type_codes text[] default '{}'::text[],
-  p_flag_codes text[] default '{}'::text[],
-  p_enforce_prerequisites boolean default false,
-  p_override_reason text default null
-)
-returns uuid
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  v_id uuid;
-  v_valid_from timestamptz := coalesce(p_valid_from, now());
-  v_valid tstzrange;
-  v_role text := private.caller_role();
-  v_target_unit uuid;
-  v_readiness jsonb;
-  v_override_used boolean := false;
-begin
-  perform private.assert_role_in(array['int_hr', 'int_compliance', 'int_training']);
-
-  perform private.assert_authority('qual.grant');
-
-  if p_user_id = private.uid() then
-    raise exception 'cannot_grant_self' using errcode = '42501';
-  end if;
-
-  if not exists (select 1 from iam.app_user where id = p_user_id and kind = 'internal' and status <> 'deactivated') then
-    raise exception 'user_not_found' using errcode = 'P0002';
-  end if;
-
-  select sp.unit_id into v_target_unit
-    from iam.staff_position sp
-   where sp.user_id = p_user_id
-     and sp.valid @> now()
-   limit 1;
-  perform private.assert_in_scope(v_target_unit);
-
-  if not exists (select 1 from qual.qualification where code = p_qualification_code) then
-    raise exception 'qualification_not_found' using errcode = 'P0002';
-  end if;
-
-  if p_reason is null or length(trim(p_reason)) < 3 then
-    raise exception 'reason_required' using errcode = '22023';
-  end if;
-
-  if p_valid_until is not null and p_valid_until <= v_valid_from then
-    raise exception 'invalid_valid_range' using errcode = '22023';
-  end if;
-
-  if coalesce(p_enforce_prerequisites, false) then
-    v_readiness := api.staff_qualification_readiness(p_user_id, p_qualification_code);
-    if not coalesce((v_readiness->>'ready')::boolean, false) then
-      if p_override_reason is not null and length(trim(p_override_reason)) >= 5 then
-        if v_role <> 'int_compliance' then
-          raise exception 'override_requires_compliance' using errcode = '42501';
-        end if;
-        v_override_used := true;
-      else
-        raise exception 'prerequisites_not_met' using errcode = '42501';
-      end if;
-    end if;
-  end if;
-
-  perform private.set_change_context(trim(p_reason));
-
-  v_valid := tstzrange(v_valid_from, p_valid_until);
-
-  insert into qual.staff_qualification (
-    user_id, qualification_code, status, valid, vessel_type_codes, flag_codes, granted_by, grant_reason
-  ) values (
-    p_user_id,
-    p_qualification_code,
-    'active',
-    v_valid,
-    coalesce(p_vessel_type_codes, '{}'::text[]),
-    coalesce(p_flag_codes, '{}'::text[]),
-    private.uid(),
-    trim(p_reason)
-  ) returning id into v_id;
-
-  perform private.emit_event(
-    'qual.qualification.granted', 'success', 'staff_qualification', v_id, v_target_unit, trim(p_reason),
-    jsonb_build_object(
-      'user_id', p_user_id,
-      'qualification_code', p_qualification_code,
-      'valid_from', v_valid_from,
-      'valid_until', p_valid_until,
-      'prerequisite_override', v_override_used,
-      'override_reason', case when v_override_used then trim(p_override_reason) else null end
-    )
-  );
-
-  return v_id;
-end;
-$$;
-
-revoke all on function api.staff_qualification_grant(uuid, text, timestamptz, timestamptz, text, text[], text[], boolean, text) from public;
-grant execute on function api.staff_qualification_grant(uuid, text, timestamptz, timestamptz, text, text[], text[], boolean, text) to
-  int_hr, int_compliance;
-
-create function api.staff_qualification_revoke(
-  p_id uuid,
-  p_reason text
-)
-returns void
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  v_sq record;
-  v_role text := private.caller_role();
-  v_target_unit uuid;
-begin
-  perform private.assert_role_in(array['int_hr', 'int_compliance', 'int_training']);
-
-  perform private.assert_authority('qual.revoke');
-
-  select * into v_sq
-    from qual.staff_qualification
-   where id = p_id
-     for update;
-
-  if not found then
-    raise exception 'qualification_not_found' using errcode = 'P0002';
-  end if;
-
-  if v_sq.revoked_at is not null then
-    raise exception 'already_revoked' using errcode = '22023';
-  end if;
-
-  if v_sq.user_id = private.uid() then
-    raise exception 'cannot_revoke_self' using errcode = '42501';
-  end if;
-
-  select sp.unit_id into v_target_unit
-    from iam.staff_position sp
-   where sp.user_id = v_sq.user_id
-     and sp.valid @> now()
-   limit 1;
-  if v_target_unit is not null then
-    perform private.assert_in_scope(v_target_unit);
-  elsif not coalesce((select s.is_global from private.my_scope() s), false) then
-    raise exception 'out_of_scope' using errcode = '42501';
-  end if;
-
-  if p_reason is null or length(trim(p_reason)) < 3 then
-    raise exception 'reason_required' using errcode = '22023';
-  end if;
-
-  perform private.set_change_context(trim(p_reason));
-
-  update qual.staff_qualification
-     set status = 'revoked',
-         revoked_at = now(),
-         revoked_by = private.uid(),
-         revoke_reason = trim(p_reason),
-         valid = case
-           when isempty(valid) or lower(valid) >= now() then 'empty'::tstzrange
-           else tstzrange(lower(valid), now(), '[)')
-         end
-   where id = p_id;
-
-  perform private.emit_event(
-    'qual.qualification.revoked', 'success', 'staff_qualification', p_id, v_target_unit, trim(p_reason),
-    jsonb_build_object(
-      'user_id', v_sq.user_id,
-      'qualification_code', v_sq.qualification_code,
-      'revoked_at', now()
-    )
-  );
-end;
-$$;
-
-revoke all on function api.staff_qualification_revoke(uuid, text) from public;
-grant execute on function api.staff_qualification_revoke(uuid, text) to
-  int_hr, int_compliance;
 
 -- R6.2: Authority decision explanation for diagnostic and support tooling
 create function api.explain_authority(
@@ -484,202 +270,6 @@ revoke all on function api.explain_authority(text, numeric, uuid, uuid) from pub
 grant execute on function api.explain_authority(text, numeric, uuid, uuid) to
   int_compliance, int_manager, int_sysadmin, int_hr, int_coordinator, int_surveyor, int_auditor, int_finance;
 
-
-
--- Phase 1 & 2 (RO Code / ADR-0030): Scoped staff qualifications view, suspend/reinstate RPCs,
--- and theoretical/refresher training catalog & verified training record APIs.
-
-create view api.staff_qualifications
-with (security_invoker = true)
-as
-select
-  sq.id,
-  sq.user_id,
-  private.user_display_name(sq.user_id) as user_name,
-  sq.qualification_code,
-  q.name as qualification_name,
-  q.category,
-  q.job_family,
-  q.is_statutory,
-  sq.status,
-  lower(sq.valid) as valid_from,
-  upper(sq.valid) as valid_until,
-  (sq.status = 'active' and sq.revoked_at is null and sq.valid @> now()) as is_currently_valid,
-  sq.vessel_type_codes,
-  sq.flag_codes,
-  sq.granted_by,
-  private.user_display_name(sq.granted_by) as granted_by_name,
-  sq.grant_reason,
-  sq.suspended_at,
-  sq.suspended_by,
-  private.user_display_name(sq.suspended_by) as suspended_by_name,
-  sq.suspend_reason,
-  sq.revoked_at,
-  sq.revoked_by,
-  private.user_display_name(sq.revoked_by) as revoked_by_name,
-  sq.revoke_reason,
-  sq.created_at,
-  sq.updated_at
-from qual.staff_qualification sq
-join qual.qualification q on q.code = sq.qualification_code;
-
-revoke all on api.staff_qualifications from public;
-grant select on api.staff_qualifications to
-  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
-
-create function api.staff_qualification_suspend(
-  p_id uuid,
-  p_reason text
-)
-returns void
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  v_sq record;
-  v_role text := private.caller_role();
-  v_target_unit uuid;
-begin
-  perform private.assert_role_in(array['int_hr', 'int_compliance', 'int_training']);
-
-  perform private.assert_authority('qual.revoke');
-
-  select * into v_sq
-    from qual.staff_qualification
-   where id = p_id
-     for update;
-
-  if not found then
-    raise exception 'qualification_not_found' using errcode = 'P0002';
-  end if;
-
-  if v_sq.revoked_at is not null or v_sq.status = 'revoked' then
-    raise exception 'already_revoked' using errcode = '22023';
-  end if;
-
-  if v_sq.status = 'suspended' then
-    raise exception 'already_suspended' using errcode = '22023';
-  end if;
-
-  if v_sq.user_id = private.uid() then
-    raise exception 'cannot_suspend_self' using errcode = '42501';
-  end if;
-
-  select sp.unit_id into v_target_unit
-    from iam.staff_position sp
-   where sp.user_id = v_sq.user_id
-     and sp.valid @> now()
-   limit 1;
-  if v_target_unit is not null then
-    perform private.assert_in_scope(v_target_unit);
-  elsif not coalesce((select s.is_global from private.my_scope() s), false) then
-    raise exception 'out_of_scope' using errcode = '42501';
-  end if;
-
-  if p_reason is null or length(trim(p_reason)) < 3 then
-    raise exception 'reason_required' using errcode = '22023';
-  end if;
-
-  perform private.set_change_context(trim(p_reason));
-
-  update qual.staff_qualification
-     set status = 'suspended',
-         suspended_at = now(),
-         suspended_by = private.uid(),
-         suspend_reason = trim(p_reason)
-   where id = p_id;
-
-  perform private.emit_event(
-    'qual.qualification.suspended', 'success', 'staff_qualification', p_id, v_target_unit, trim(p_reason),
-    jsonb_build_object(
-      'user_id', v_sq.user_id,
-      'qualification_code', v_sq.qualification_code,
-      'suspended_at', now()
-    )
-  );
-end;
-$$;
-
-revoke all on function api.staff_qualification_suspend(uuid, text) from public;
-grant execute on function api.staff_qualification_suspend(uuid, text) to
-  int_hr, int_compliance;
-
-create function api.staff_qualification_reinstate(
-  p_id uuid,
-  p_reason text
-)
-returns void
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  v_sq record;
-  v_role text := private.caller_role();
-  v_target_unit uuid;
-begin
-  perform private.assert_role_in(array['int_hr', 'int_compliance', 'int_training']);
-
-  perform private.assert_authority('qual.grant');
-
-  select * into v_sq
-    from qual.staff_qualification
-   where id = p_id
-     for update;
-
-  if not found then
-    raise exception 'qualification_not_found' using errcode = 'P0002';
-  end if;
-
-  if v_sq.status <> 'suspended' or v_sq.revoked_at is not null then
-    raise exception 'qualification_not_suspended' using errcode = '22023';
-  end if;
-
-  if v_sq.user_id = private.uid() then
-    raise exception 'cannot_reinstate_self' using errcode = '42501';
-  end if;
-
-  select sp.unit_id into v_target_unit
-    from iam.staff_position sp
-   where sp.user_id = v_sq.user_id
-     and sp.valid @> now()
-   limit 1;
-  if v_target_unit is not null then
-    perform private.assert_in_scope(v_target_unit);
-  elsif not coalesce((select s.is_global from private.my_scope() s), false) then
-    raise exception 'out_of_scope' using errcode = '42501';
-  end if;
-
-  if p_reason is null or length(trim(p_reason)) < 3 then
-    raise exception 'reason_required' using errcode = '22023';
-  end if;
-
-  perform private.set_change_context(trim(p_reason));
-
-  update qual.staff_qualification
-     set status = 'active',
-         suspended_at = null,
-         suspended_by = null,
-         suspend_reason = null
-   where id = p_id;
-
-  perform private.emit_event(
-    'qual.qualification.reinstated', 'success', 'staff_qualification', p_id, v_target_unit, trim(p_reason),
-    jsonb_build_object(
-      'user_id', v_sq.user_id,
-      'qualification_code', v_sq.qualification_code,
-      'reinstated_at', now()
-    )
-  );
-end;
-$$;
-
-revoke all on function api.staff_qualification_reinstate(uuid, text) from public;
-grant execute on function api.staff_qualification_reinstate(uuid, text) to
-  int_hr, int_compliance;
-
 create view api.training_courses
 with (security_invoker = true)
 as
@@ -695,7 +285,10 @@ select
   c.description,
   c.active,
   coalesce(
-    array_agg(qp.qualification_code order by qp.qualification_code) filter (where qp.qualification_code is not null),
+    (select array_agg(distinct mm.row_code order by mm.row_code)
+       from qual.module_course_map mcm
+       join qual.matrix_row_module_map mm on mm.module_code = mcm.module_code
+      where mcm.course_code = c.code),
     '{}'::text[]
   ) as prerequisite_for,
   coalesce(
@@ -706,12 +299,7 @@ select
   ) as module_codes,
   c.created_at,
   c.updated_at
-from qual.training_course c
-left join qual.qualification_prerequisite qp on qp.course_id = c.id
-group by
-  c.id, c.code, c.title, c.training_kind, c.delivery_mode,
-  c.duration_hours, c.passing_score, c.validity_months,
-  c.description, c.active, c.created_at, c.updated_at;
+from qual.training_course c;
 
 revoke all on api.training_courses from public;
 grant select on api.training_courses to
@@ -1111,8 +699,8 @@ select
   j.description as job_description,
   j.job_type,
   ptl.survey_line_id,
-  ptl.qualification_code,
-  q.name as qualification_name,
+  coalesce(ptl.matrix_row_code, ptl.qualification_code) as qualification_code,
+  coalesce(mr.label, ptl.matrix_row_code, ptl.qualification_code) as qualification_name,
   ptl.trainee_user_id,
   private.user_display_name(ptl.trainee_user_id) as trainee_name,
   ptl.mentor_user_id,
@@ -1127,7 +715,7 @@ select
   case when ptl.signed_off_by is not null then private.user_display_name(ptl.signed_off_by) else null end as signed_off_by_name,
   ptl.created_at
 from qual.practical_training_log ptl
-join qual.qualification q on q.code = ptl.qualification_code
+left join qual.matrix_row mr on mr.code = coalesce(ptl.matrix_row_code, ptl.qualification_code)
 join survey.job j on j.id = ptl.job_id;
 
 grant select on api.practical_training_logs to
@@ -1180,7 +768,7 @@ begin
       detail = jsonb_build_object('event', 'authz.denied.out_of_scope', 'subject_kind', 'survey_job', 'subject_id', p_job_id, 'role', v_role)::text;
   end if;
 
-  if not exists (select 1 from qual.qualification where code = p_qualification_code) then
+  if not exists (select 1 from qual.matrix_row where code = p_qualification_code) then
     raise exception 'qualification_not_found' using errcode = 'P0002';
   end if;
 
@@ -1209,17 +797,18 @@ begin
     raise exception 'mentor_not_job_participant: mentor must be assigned or have recorded attendance on the job' using errcode = '22023';
   end if;
 
-  -- S-2: Require mentor to hold an active qualification for the qualification code being trained
+  -- S-2: Require mentor to hold an active Q/L matrix authorization for the matrix row being trained
   if not exists (
     select 1
-      from qual.staff_qualification sq
-     where sq.user_id = p_mentor_user_id
-       and sq.qualification_code = p_qualification_code
-       and sq.status = 'active'
-       and sq.revoked_at is null
-       and sq.valid @> now()
+      from qual.staff_matrix_entry sme
+     where sme.user_id = p_mentor_user_id
+       and sme.row_code = p_qualification_code
+       and sme.level in ('Q', 'L')
+       and sme.status = 'active'
+       and sme.revoked_at is null
+       and sme.valid @> now()
   ) then
-    raise exception 'mentor_not_qualified: mentor must hold an active qualification for %', p_qualification_code using errcode = '42501';
+    raise exception 'mentor_not_qualified: mentor must hold an active Q/L matrix qualification for %', p_qualification_code using errcode = '42501';
   end if;
 
   if v_sign then
@@ -1240,12 +829,13 @@ begin
   perform private.set_change_context('Practical training activity logged');
 
   insert into qual.practical_training_log (
-    job_id, survey_line_id, qualification_code, trainee_user_id, mentor_user_id,
+    job_id, survey_line_id, qualification_code, matrix_row_code, trainee_user_id, mentor_user_id,
     activity_date, vessel_type_code, role_performed, competency_rating, remarks,
     signed_off_at, signed_off_by
   ) values (
     p_job_id,
     p_survey_line_id,
+    p_qualification_code,
     p_qualification_code,
     p_trainee_user_id,
     p_mentor_user_id,
@@ -1365,7 +955,7 @@ select
   mr.job_id,
   j.description as job_description,
   mr.qualification_code,
-  q.name as qualification_name,
+  coalesce(mr_row.label, mr.qualification_code) as qualification_name,
   mr.monitoring_date,
   mr.monitoring_kind,
   mr.outcome,
@@ -1381,7 +971,7 @@ select
   mr.created_at
 from qual.activity_monitoring_record mr
 left join survey.job j on j.id = mr.job_id
-left join qual.qualification q on q.code = mr.qualification_code;
+left join qual.matrix_row mr_row on mr_row.code = mr.qualification_code;
 
 grant select on api.activity_monitoring_records to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,

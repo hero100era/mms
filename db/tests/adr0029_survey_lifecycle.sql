@@ -30,6 +30,7 @@ declare
   v_jr_surv uuid := 'f2900000-0000-0000-0000-000000000033';
   v_sr_surv uuid := 'f2900000-0000-0000-0000-000000000034';
   v_surv2 uuid := 'f2900000-0000-0000-0000-000000000035';
+  v_unqual uuid := 'f2900000-0000-0000-0000-000000000036';
 begin
   insert into party.organization (id, name, org_type, status, responsible_office_unit_id)
   values (v_org, 'ADR0029 Test Shipping', 'company', 'active', v_sha)
@@ -49,7 +50,8 @@ begin
     (v_mgr, 'internal', 'active', 'ADR29 Manager', 'adr29-mgr@mms.test', 'f2900000-0000-0000-0000-0000000000ff'::uuid, 'f2900000-0000-0000-0000-000000000132'::uuid),
     (v_jr_surv, 'internal', 'active', 'ADR29 Junior Surveyor', 'adr29-jrsurv@mms.test', 'f2900000-0000-0000-0000-0000000000ff'::uuid, 'f2900000-0000-0000-0000-000000000133'::uuid),
     (v_sr_surv, 'internal', 'active', 'ADR29 Senior Surveyor', 'adr29-srsurv@mms.test', 'f2900000-0000-0000-0000-0000000000ff'::uuid, 'f2900000-0000-0000-0000-000000000134'::uuid),
-    (v_surv2, 'internal', 'active', 'ADR29 Surveyor 2', 'adr29-surv2@mms.test', 'f2900000-0000-0000-0000-0000000000ff'::uuid, 'f2900000-0000-0000-0000-000000000135'::uuid)
+    (v_surv2, 'internal', 'active', 'ADR29 Surveyor 2', 'adr29-surv2@mms.test', 'f2900000-0000-0000-0000-0000000000ff'::uuid, 'f2900000-0000-0000-0000-000000000135'::uuid),
+    (v_unqual, 'internal', 'active', 'ADR29 Unqual Surveyor', 'adr29-unqual@mms.test', 'f2900000-0000-0000-0000-0000000000ff'::uuid, 'f2900000-0000-0000-0000-000000000136'::uuid)
   on conflict (id) do nothing;
 
   insert into iam.org_membership (user_id, org_id, member_role, valid, granted_by)
@@ -61,23 +63,21 @@ begin
     (v_mgr, v_sha, 'managers', 'management', tstzrange(now() - interval '1 day', null), 'test seed', v_coord),
     (v_jr_surv, v_sha, 'junior_surveyors', 'survey', tstzrange(now() - interval '1 day', null), 'test seed', v_mgr),
     (v_sr_surv, v_sha, 'senior_surveyors', 'survey', tstzrange(now() - interval '1 day', null), 'test seed', v_mgr),
-    (v_surv2, v_sha, 'surveyors', 'survey', tstzrange(now() - interval '1 day', null), 'test seed', v_mgr);
+    (v_surv2, v_sha, 'surveyors', 'survey', tstzrange(now() - interval '1 day', null), 'test seed', v_mgr),
+    (v_unqual, v_sha, 'surveyors', 'survey', tstzrange(now() - interval '1 day', null), 'test seed', v_mgr);
 
   insert into iam.role_assignment (user_id, db_role, scope_type, scope_unit_id, valid, source, granted_by, grant_reason) values
     (v_coord, 'int_coordinator', 'unit', v_sha, tstzrange(now() - interval '1 day', null), 'manual', v_mgr, 'test seed'),
     (v_mgr, 'int_manager', 'unit', v_sha, tstzrange(now() - interval '1 day', null), 'manual', v_coord, 'test seed'),
     (v_jr_surv, 'int_surveyor', 'unit', v_sha, tstzrange(now() - interval '1 day', null), 'manual', v_mgr, 'test seed'),
     (v_sr_surv, 'int_surveyor', 'unit', v_sha, tstzrange(now() - interval '1 day', null), 'manual', v_mgr, 'test seed'),
-    (v_surv2, 'int_surveyor', 'unit', v_sha, tstzrange(now() - interval '1 day', null), 'manual', v_mgr, 'test seed');
-
-  insert into qual.staff_qualification (user_id, qualification_code, valid, granted_by, grant_reason) values
-    (v_sr_surv, 'survey.report.release', tstzrange(now() - interval '1 day', null), v_mgr, 'test seed'),
-    (v_sr_surv, 'survey.report.countersign', tstzrange(now() - interval '1 day', null), v_mgr, 'test seed'),
-    (v_surv2, 'survey.report.release', tstzrange(now() - interval '1 day', null), v_mgr, 'test seed');
+    (v_surv2, 'int_surveyor', 'unit', v_sha, tstzrange(now() - interval '1 day', null), 'manual', v_mgr, 'test seed'),
+    (v_unqual, 'int_surveyor', 'unit', v_sha, tstzrange(now() - interval '1 day', null), 'manual', v_mgr, 'test seed');
 
   insert into qual.staff_matrix_entry (user_id, row_code, col_code, level, status, valid, granted_by, grant_reason) values
     (v_jr_surv, 'SC', 'ANNUAL', 'Q', 'active', tstzrange(now() - interval '1 day', null), v_mgr, 'test seed'),
-    (v_sr_surv, 'SC', 'ANNUAL', 'Q', 'active', tstzrange(now() - interval '1 day', null), v_mgr, 'test seed');
+    (v_sr_surv, 'SC', 'ANNUAL', 'L', 'active', tstzrange(now() - interval '1 day', null), v_mgr, 'test seed'),
+    (v_surv2, 'SC', 'ANNUAL', 'Q', 'active', tstzrange(now() - interval '1 day', null), v_mgr, 'test seed');
 
   if v_pac is not null then
     insert into iam.role_assignment (user_id, db_role, scope_type, scope_unit_id, valid, source, granted_by, grant_reason)
@@ -274,7 +274,7 @@ select throws_ok(
 -- Unqualified junior surveyor cannot be assigned as reviewer (unqualified_reviewer)
 select throws_ok(
   format(
-    $$select api.job_assign(%L::uuid, 1, 'f2900000-0000-0000-0000-000000000035'::uuid, 'f2900000-0000-0000-0000-000000000033'::uuid, '{}'::uuid[], 'Test')$$,
+    $$select api.job_assign(%L::uuid, 1, 'f2900000-0000-0000-0000-000000000035'::uuid, 'f2900000-0000-0000-0000-000000000036'::uuid, '{}'::uuid[], 'Test')$$,
     (select v from _vars where k = 'survey_job')
   ),
   '42501',

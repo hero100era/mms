@@ -2,96 +2,6 @@
 -- Card H-14: assert_authority enforces requires_qualification per §7.2 / §7.6.
 -- ADR-0030 & RO Code Part 2 §3 / Appendix 1: scope-aware qualifications & theoretical training records.
 
-create table qual.qualification (
-  code text not null,
-  name text not null,
-  job_family text,
-  category text not null default 'role_signoff',
-  validity_months integer,
-  monitoring_interval_months integer,
-  min_practical_count integer not null default 0,
-  is_statutory boolean not null default false,
-  active boolean not null default true,
-  description text,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-  created_by uuid,
-  updated_by uuid,
-  row_version int not null default 1,
-  constraint qualification_created_by_fk foreign key (created_by) references iam.app_user (id),
-  constraint qualification_updated_by_fk foreign key (updated_by) references iam.app_user (id),
-  constraint qualification_pk primary key (code),
-  constraint qualification_job_family_fk foreign key (job_family) references iam.job_family (code),
-  constraint qualification_category_ck check (
-    category in ('role_signoff', 'survey_scope', 'vessel_type', 'audit_scheme', 'plan_approval', 'flag_authorization')
-  ),
-  constraint qualification_validity_months_ck check (validity_months is null or validity_months > 0),
-  constraint qualification_monitoring_months_ck check (monitoring_interval_months is null or monitoring_interval_months > 0),
-  constraint qualification_min_practical_ck check (min_practical_count >= 0)
-);
-create index qualification_family_ix on qual.qualification (job_family);
-create index qualification_category_ix on qual.qualification (category);
-
-create table qual.qualification_action (
-  qualification_code text not null,
-  action_code text not null,
-  constraint qualification_action_pk primary key (qualification_code, action_code),
-  constraint qualification_action_code_fk foreign key (qualification_code) references qual.qualification (code) on delete cascade
-);
-create index qualification_action_action_ix on qual.qualification_action (action_code);
-
-create table qual.staff_qualification (
-  id uuid not null default uuidv7(),
-  user_id uuid not null,
-  qualification_code text not null,
-  status text not null default 'active',
-  valid tstzrange not null default tstzrange(now(), null),
-  vessel_type_codes text[] not null default '{}'::text[],
-  flag_codes text[] not null default '{}'::text[],
-  granted_by uuid not null,
-  grant_reason text not null,
-  suspended_at timestamptz,
-  suspended_by uuid,
-  suspend_reason text,
-  revoked_at timestamptz,
-  revoked_by uuid,
-  revoke_reason text,
-  created_at timestamptz not null default now(),
-  created_by uuid,
-  updated_at timestamptz not null default now(),
-  updated_by uuid,
-  row_version int not null default 1,
-  constraint staff_qualification_pk primary key (id),
-  constraint staff_qualification_user_fk foreign key (user_id) references iam.app_user (id),
-  constraint staff_qualification_code_fk foreign key (qualification_code) references qual.qualification (code),
-  constraint staff_qualification_granted_by_fk foreign key (granted_by) references iam.app_user (id),
-  constraint staff_qualification_suspended_by_fk foreign key (suspended_by) references iam.app_user (id),
-  constraint staff_qualification_revoked_by_fk foreign key (revoked_by) references iam.app_user (id),
-  constraint staff_qualification_status_ck check (status in ('active', 'suspended', 'revoked')),
-  constraint staff_qualification_granted_by_ck check (granted_by <> user_id),
-  constraint staff_qualification_grant_reason_ck check (length(trim(grant_reason)) >= 3),
-  constraint staff_qualification_suspended_by_ck check (suspended_by is null or suspended_by <> user_id),
-  constraint staff_qualification_suspend_reason_ck check (suspend_reason is null or length(trim(suspend_reason)) >= 3),
-  constraint staff_qualification_suspension_ck check (
-    (suspended_at is null) = (suspended_by is null)
-    and (suspended_at is null) = (suspend_reason is null)
-  ),
-  constraint staff_qualification_revoked_by_ck check (revoked_by is null or revoked_by <> user_id),
-  constraint staff_qualification_revoke_reason_ck check (revoke_reason is null or length(trim(revoke_reason)) >= 3),
-  constraint staff_qualification_revocation_ck check (
-    (revoked_at is null) = (revoked_by is null)
-    and (revoked_at is null) = (revoke_reason is null)
-  ),
-  constraint staff_qualification_valid_bounds_ck check (
-    isempty(valid) or (lower_inc(valid) and not upper_inc(valid))
-  ),
-  constraint staff_qualification_ex exclude using gist (user_id with =, qualification_code with =, valid with &&)
-    where (revoked_at is null)
-);
-create index staff_qualification_user_ix on qual.staff_qualification (user_id);
-create index staff_qualification_code_ix on qual.staff_qualification (qualification_code);
-create index staff_qualification_status_ix on qual.staff_qualification (status);
-
 create table qual.training_course (
   id uuid not null default uuidv7(),
   code text not null,
@@ -125,16 +35,6 @@ create table qual.training_course (
   constraint training_course_validity_months_ck check (validity_months is null or validity_months > 0)
 );
 create index training_course_kind_ix on qual.training_course (training_kind);
-
-create table qual.qualification_prerequisite (
-  qualification_code text not null,
-  course_id uuid not null,
-  is_refresher boolean not null default false,
-  constraint qualification_prerequisite_pk primary key (qualification_code, course_id),
-  constraint qualification_prerequisite_qual_fk foreign key (qualification_code) references qual.qualification (code) on delete cascade,
-  constraint qualification_prerequisite_course_fk foreign key (course_id) references qual.training_course (id) on delete cascade
-);
-create index qualification_prerequisite_course_ix on qual.qualification_prerequisite (course_id);
 
 create table qual.staff_training_record (
   id uuid not null default uuidv7(),
@@ -182,36 +82,12 @@ create index staff_training_record_user_ix on qual.staff_training_record (user_i
 create index staff_training_record_course_ix on qual.staff_training_record (course_id);
 create index staff_training_record_status_ix on qual.staff_training_record (status);
 
-create trigger qualification_stamp
-  before insert or update on qual.qualification
-  for each row execute function private.stamp();
-
-create trigger qualification_audit_capture
-  after insert or update or delete on qual.qualification
-  for each row execute function private.audit_capture();
-
-create trigger qualification_action_audit_capture
-  after insert or update or delete on qual.qualification_action
-  for each row execute function private.audit_capture();
-
-create trigger staff_qualification_stamp
-  before insert or update on qual.staff_qualification
-  for each row execute function private.stamp();
-
-create trigger staff_qualification_audit_capture
-  after insert or update or delete on qual.staff_qualification
-  for each row execute function private.audit_capture();
-
 create trigger training_course_stamp
   before insert or update on qual.training_course
   for each row execute function private.stamp();
 
 create trigger training_course_audit_capture
   after insert or update or delete on qual.training_course
-  for each row execute function private.audit_capture();
-
-create trigger qualification_prerequisite_audit_capture
-  after insert or update or delete on qual.qualification_prerequisite
   for each row execute function private.audit_capture();
 
 create trigger staff_training_record_stamp
@@ -222,42 +98,10 @@ create trigger staff_training_record_audit_capture
   after insert or update or delete on qual.staff_training_record
   for each row execute function private.audit_capture();
 
-alter table qual.qualification enable row level security;
-alter table qual.qualification_action enable row level security;
-alter table qual.staff_qualification enable row level security;
 alter table qual.training_course enable row level security;
-alter table qual.qualification_prerequisite enable row level security;
 alter table qual.staff_training_record enable row level security;
 
-create policy qualification_read on qual.qualification
-  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-                int_compliance, int_hr, int_training, int_finance, int_sysadmin
-  using (true);
-
-create policy qualification_action_read on qual.qualification_action
-  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-                int_compliance, int_hr, int_training, int_finance, int_sysadmin
-  using (true);
-
-create policy staff_qualification_self_read on qual.staff_qualification
-  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-                int_compliance, int_hr, int_training, int_finance, int_sysadmin
-  using (user_id = private.uid());
-
-create policy staff_qualification_report_read on qual.staff_qualification
-  for select to int_manager
-  using (user_id in (select private.my_reports()));
-
-create policy staff_qualification_admin_read on qual.staff_qualification
-  for select to int_hr, int_training, int_compliance, int_sysadmin
-  using (true);
-
 create policy training_course_read on qual.training_course
-  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-                int_compliance, int_hr, int_training, int_finance, int_sysadmin
-  using (true);
-
-create policy qualification_prerequisite_read on qual.qualification_prerequisite
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
                 int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
@@ -275,23 +119,7 @@ create policy staff_training_record_admin_read on qual.staff_training_record
   for select to int_hr, int_training, int_compliance, int_sysadmin
   using (true);
 
-grant select on qual.qualification to
-  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
-
-grant select on qual.qualification_action to
-  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
-
-grant select on qual.staff_qualification to
-  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
-
 grant select on qual.training_course to
-  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
-
-grant select on qual.qualification_prerequisite to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
@@ -304,7 +132,7 @@ create table qual.practical_training_log (
   id uuid not null default uuidv7(),
   job_id uuid not null,
   survey_line_id uuid,
-  qualification_code text not null,
+  qualification_code text,
   matrix_row_code text,
   matrix_col_code text,
   module_code text,
@@ -326,7 +154,6 @@ create table qual.practical_training_log (
   constraint practical_training_log_pk primary key (id),
   constraint practical_training_log_job_fk foreign key (job_id) references survey.job (id) on delete cascade,
   constraint practical_training_log_survey_line_fk foreign key (survey_line_id) references survey.survey_line (id) on delete set null,
-  constraint practical_training_log_qual_fk foreign key (qualification_code) references qual.qualification (code),
   constraint practical_training_log_trainee_fk foreign key (trainee_user_id) references iam.app_user (id),
   constraint practical_training_log_mentor_fk foreign key (mentor_user_id) references iam.app_user (id),
   constraint practical_training_log_signed_by_fk foreign key (signed_off_by) references iam.app_user (id),
@@ -369,7 +196,6 @@ create table qual.activity_monitoring_record (
   constraint activity_monitoring_monitored_fk foreign key (monitored_user_id) references iam.app_user (id),
   constraint activity_monitoring_monitor_fk foreign key (monitor_user_id) references iam.app_user (id),
   constraint activity_monitoring_job_fk foreign key (job_id) references survey.job (id) on delete set null,
-  constraint activity_monitoring_qual_fk foreign key (qualification_code) references qual.qualification (code),
   constraint activity_monitoring_doc_fk foreign key (report_document_id) references core.document (id) on delete set null,
   constraint activity_monitoring_created_by_fk foreign key (created_by) references iam.app_user (id),
   constraint activity_monitoring_updated_by_fk foreign key (updated_by) references iam.app_user (id),
@@ -540,7 +366,7 @@ create table qual.matrix_row (
   row_version int not null default 1,
   constraint matrix_row_pk primary key (code),
   constraint matrix_row_code_ck check (code ~ '^[A-Z0-9][A-Z0-9_-]{0,31}$'),
-  constraint matrix_row_section_ck check (section in ('class', 'class_module', 'statutory')),
+  constraint matrix_row_section_ck check (section in ('class', 'class_module', 'statutory', 'technical')),
   constraint matrix_row_label_ck check (length(trim(label)) >= 1),
   constraint matrix_row_cert_fk foreign key (certificate_type_code) references core.certificate_type (code),
   constraint matrix_row_reverification_ck check (reverification_months is null or reverification_months > 0),
@@ -559,7 +385,7 @@ create table qual.matrix_column (
   survey_audit_type_codes text[] not null default '{}',
   sort_order integer not null default 100,
   constraint matrix_column_pk primary key (section, code),
-  constraint matrix_column_section_ck check (section in ('class', 'class_module', 'statutory')),
+  constraint matrix_column_section_ck check (section in ('class', 'class_module', 'statutory', 'technical')),
   constraint matrix_column_code_ck check (code ~ '^[A-Z0-9][A-Z0-9_-]{0,31}$'),
   constraint matrix_column_label_ck check (length(trim(label)) >= 1)
 );

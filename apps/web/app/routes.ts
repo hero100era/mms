@@ -173,10 +173,6 @@ export const routes = route({
     },
     qualifications: {
       index: get('/admin/qualifications'),
-      grant: post('/admin/qualifications/grant'),
-      suspend: post('/admin/qualifications/suspend'),
-      reinstate: post('/admin/qualifications/reinstate'),
-      revoke: post('/admin/qualifications/revoke'),
       flagGrant: post('/admin/qualifications/flags/grant'),
       flagRevoke: post('/admin/qualifications/flags/revoke'),
       reminders: post('/admin/qualifications/reminders'),
@@ -290,8 +286,6 @@ export const routes = route({
     remedialRequirementComplete: post('/training/compliance/remedial/requirement-complete'),
     remedialProposeReinstatement: post('/training/compliance/propose-reinstatement'),
     remedialReinstate: post('/training/compliance/remedial/reinstate'),
-    qualificationSuspend: post('/training/compliance/qualifications/suspend'),
-    qualificationReinstate: post('/training/compliance/qualifications/reinstate'),
     dossier: get('/training/dossier/:userId'),
   },
 

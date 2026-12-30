@@ -44,6 +44,12 @@ const SECTION_META: Array<{ section: QualMatrixSection; title: string; badge: st
     badge: 'Statutory',
     rowHeader: 'Statutory Code',
   },
+  {
+    section: 'technical',
+    title: 'Technical & Governance Authorizations',
+    badge: 'Technical',
+    rowHeader: 'Scope',
+  },
 ]
 
 const layoutGridStyle = css({
@@ -529,6 +535,7 @@ const SECTION_BADGE_MAP: Record<QualMatrixSection, string> = {
   class: 'Class',
   class_module: 'Module',
   statutory: 'Statutory',
+  technical: 'Technical',
 }
 
 export const TargetCompetencyPicker = clientEntry(

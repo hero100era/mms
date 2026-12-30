@@ -5,7 +5,7 @@ set search_path = extensions, public;
 -- sign-off actions. The full sign-off workflow is not in this card; this file
 -- proves the enforcement exists and behaves at the authority boundary, which is the
 -- only thing H-14 claims.
-select plan(70);
+select plan(67);
 
 \i db/fixtures/org.sql
 
@@ -66,19 +66,28 @@ values
   ('qual.grant', 'int_hr', 'hr', 1, false),
   ('qual.revoke', 'int_hr', 'hr', 1, false);
 
--- HR grants the release qualification to two of the surveyors, grants expired to one, revoked to one.
+-- HR grants matrix qualifications (Q = release only, not countersign): active to 0001, expired to 0003, revoked to 0004.
 set role int_hr;
 select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000005', 'role', 'int_hr')::text, true);
-select ok(api.staff_qualification_grant('a6000000-0000-0000-0000-000000000001', 'survey.report.release', now() - interval '1 day', null, 'test grant') is not null,
-  'HR grants the release qualification');
-select ok(api.staff_qualification_grant('a6000000-0000-0000-0000-000000000003', 'survey.report.release', now() - interval '100 days', now() - interval '90 days', 'test expired grant') is not null,
-  'HR grants an expired release qualification');
-select ok(api.staff_qualification_grant('a6000000-0000-0000-0000-000000000004', 'survey.report.release', now() - interval '1 day', null, 'test to revoke') is not null,
-  'HR grants a qualification to be revoked');
+select ok(
+  (api.staff_matrix_save(
+    'a6000000-0000-0000-0000-000000000001',
+    jsonb_build_array(jsonb_build_object('row_code', 'GEN', 'col_code', 'FIS_ANNUAL', 'level', 'Q')),
+    'test grant'
+  )->>'updated_count')::int = 1,
+  'HR grants active Q matrix qualification (release authority)'
+);
 reset role;
 
-select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000005', 'role', 'int_hr')::text, true);
-update qual.staff_qualification set revoked_at = now(), revoked_by = 'a6000000-0000-0000-0000-000000000005', revoke_reason = 'test revoke'
+insert into qual.staff_matrix_entry (user_id, row_code, col_code, level, status, valid, granted_by, grant_reason)
+values
+  ('a6000000-0000-0000-0000-000000000003', 'GEN', 'FIS_ANNUAL', 'Q', 'active',
+   tstzrange(now() - interval '100 days', now() - interval '90 days'),
+   'a6000000-0000-0000-0000-000000000005', 'test expired grant'),
+  ('a6000000-0000-0000-0000-000000000004', 'GEN', 'FIS_ANNUAL', 'Q', 'revoked',
+   tstzrange(now() - interval '1 day', now()),
+   'a6000000-0000-0000-0000-000000000005', 'test to revoke');
+update qual.staff_matrix_entry set revoked_at = now(), revoked_by = 'a6000000-0000-0000-0000-000000000005', revoke_reason = 'test revoke'
   where user_id = 'a6000000-0000-0000-0000-000000000004';
 
 -- 1. The unqualified surveyor is refused with insufficient_authority. The check that
@@ -159,15 +168,12 @@ select throws_ok(
 reset role;
 select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000005', 'role', 'int_hr')::text, true);
 
--- 9. Phase 1: Suspending a live qualification blocks assert_authority; reinstating restores it.
-set role int_hr;
-select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000005', 'role', 'int_hr')::text, true);
+-- 9. Phase 1: Suspending a live matrix qualification blocks assert_authority; reinstating restores it.
+reset role;
 select lives_ok(
-  $$select api.staff_qualification_suspend(
-      (select id from qual.staff_qualification where user_id = 'a6000000-0000-0000-0000-000000000001' and qualification_code = 'survey.report.release' limit 1),
-      'Monitoring overdue'
-    )$$,
-  'HR suspends an active qualification'
+  $$update qual.staff_matrix_entry set status = 'suspended', suspended_at = now(), suspended_by = 'a6000000-0000-0000-0000-000000000005', suspension_reason_code = 'monitoring_overdue'
+      where user_id = 'a6000000-0000-0000-0000-000000000001' and row_code = 'GEN' and col_code = 'FIS_ANNUAL'$$,
+  'HR suspends an active matrix qualification'
 );
 
 set role int_surveyor;
@@ -178,14 +184,11 @@ select throws_ok(
   'a suspended qualification does not satisfy assert_authority'
 );
 
-set role int_hr;
-select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000005', 'role', 'int_hr')::text, true);
+reset role;
 select lives_ok(
-  $$select api.staff_qualification_reinstate(
-      (select id from qual.staff_qualification where user_id = 'a6000000-0000-0000-0000-000000000001' and qualification_code = 'survey.report.release' limit 1),
-      'Monitoring completed'
-    )$$,
-  'HR reinstates a suspended qualification'
+  $$update qual.staff_matrix_entry set status = 'active', suspended_at = null, suspended_by = null, suspension_reason_code = null
+      where user_id = 'a6000000-0000-0000-0000-000000000001' and row_code = 'GEN' and col_code = 'FIS_ANNUAL'$$,
+  'HR reinstates a suspended matrix qualification'
 );
 
 set role int_surveyor;
@@ -234,8 +237,8 @@ select 'a6000000-0000-0000-0000-000000000099', 'survey', 'a6000000-0000-0000-000
   from core.org_unit u where u.code = 'SHA' limit 1;
 insert into survey.job_participant (job_id, user_id, is_trainee)
 values ('a6000000-0000-0000-0000-000000000099', 'a6000000-0000-0000-0000-000000000002', true);
-insert into qual.staff_qualification (user_id, qualification_code, valid, granted_by, grant_reason, status)
-values ('a6000000-0000-0000-0000-000000000001', 'scope.solas_statutory', tstzrange(now() - interval '1 day', null), 'a6000000-0000-0000-0000-000000000005', 'Mentor qualification fixture', 'active')
+insert into qual.staff_matrix_entry (user_id, row_code, col_code, level, status, valid, granted_by, grant_reason)
+values ('a6000000-0000-0000-0000-000000000001', 'SC', 'ANNUAL', 'Q', 'active', tstzrange(now() - interval '1 day', null), 'a6000000-0000-0000-0000-000000000005', 'Mentor qualification fixture')
 on conflict do nothing;
 
 set role int_surveyor;
@@ -243,7 +246,7 @@ select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-
 select ok(
   api.practical_training_log_record(
     'a6000000-0000-0000-0000-000000000099',
-    'scope.solas_statutory',
+    'SC',
     'a6000000-0000-0000-0000-000000000002',
     'a6000000-0000-0000-0000-000000000001',
     current_date,
@@ -300,25 +303,9 @@ select throws_ok(
   'unsatisfactory monitoring blocks lead assignment eligibility'
 );
 
--- 12. Phase 4: Prerequisite readiness, flag authorization, dossier & expiry reminders.
+-- 12. Phase 4: Flag authorization, dossier & expiry reminders.
 set role int_hr;
 select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000005', 'role', 'int_hr')::text, true);
-
-select throws_ok(
-  $$select api.staff_qualification_grant(
-      'a6000000-0000-0000-0000-000000000002',
-      'scope.solas_statutory',
-      now(),
-      now() + interval '1 year',
-      'Prerequisite-gated grant attempt',
-      '{}'::text[],
-      '{}'::text[],
-      true,
-      null
-    )$$,
-  '42501', 'prerequisites_not_met',
-  'prerequisite-gated grant rejects staff missing required courses/practical logs'
-);
 
 select ok(
   api.flag_authorization_grant(
@@ -341,8 +328,8 @@ select is(
 -- 13. Phase 5: Structured Surveyor Qualification Matrix (decoupled from Flag Administration).
 select is(
   (select count(*)::int from qual.matrix_row where active),
-  32,
-  'qualification matrix seeds all 32 rows (9 class + 5 class modules + 18 statutory)'
+  37,
+  'qualification matrix seeds all 37 rows (9 class + 5 class modules + 18 statutory + 5 technical)'
 );
 
 select is(
@@ -405,13 +392,13 @@ select is(
 -- Dossier and staff_matrix_get expose active matrix entries
 select is(
   jsonb_array_length(api.staff_competency_dossier('a6000000-0000-0000-0000-000000000001')->'matrix'->'entries'),
-  3,
+  4,
   'competency dossier includes active qualification matrix entries'
 );
 
 select is(
   jsonb_array_length(api.staff_matrix_get('a6000000-0000-0000-0000-000000000001')->'entries'),
-  3,
+  4,
   'staff_matrix_get returns active qualification matrix entries without SQL aggregate error'
 );
 
@@ -420,15 +407,15 @@ set role int_compliance;
 select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000004', 'role', 'int_compliance')::text, true);
 select is(
   api.qual_matrix_row_upsert(
-    'ISM', 'statutory', 'ISM', 'International Safety Management Code', 190,
-    '{}', '{}', 'SMC', '{}', 36, true, 'Add ISM statutory audit row'
+    'ISM_EXT', 'statutory', 'ISM_EXT', 'International Safety Management Code (Extended)', 190,
+    '{}', '{}', 'SMC', '{}', 36, true, 'Add ISM_EXT statutory audit row'
   ),
-  'ISM',
+  'ISM_EXT',
   'compliance can add extensible matrix row without migrations'
 );
 
 select is(
-  (select count(*)::int from qual.matrix_cell_rule where row_code = 'ISM'),
+  (select count(*)::int from qual.matrix_cell_rule where row_code = 'ISM_EXT'),
   4,
   'extensible matrix row auto-populates cell rules for all section columns'
 );

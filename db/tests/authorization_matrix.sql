@@ -185,42 +185,45 @@ select throws_ok(
 reset role;
 
 -- -------------------------------------------------------------
--- R6.3: Qualification Approver Cannot Self-Approve
+-- R6.3: Qualification Approver Cannot Self-Approve or Self-Revoke
 -- -------------------------------------------------------------
 select set_config('request.jwt.claims', json_build_object('sub','b0000000-0000-0000-0000-000000000001','role','int_hr')::text, true);
 
 set local role int_hr;
 select throws_ok(
-  $$select api.staff_qualification_grant('b0000000-0000-0000-0000-000000000001', 'hull_basic', now(), null, 'self grant')$$,
-  '42501', 'cannot_grant_self', 'R6.3: Qualification approver cannot self-approve qualification'
+  $$select api.staff_matrix_save('b0000000-0000-0000-0000-000000000001', '[{"row_code":"GEN","col_code":"FIS_ANNUAL","level":"Q"}]'::jsonb, 'self grant')$$,
+  '42501', 'four_eyes_violation: cannot modify own qualification matrix', 'R6.3: Qualification approver cannot self-approve qualification'
 );
 
--- HR grants qualification to surveyor for revocation tests
-create temp table test_qual as
-select api.staff_qualification_grant('b0000000-0000-0000-0000-000000000002', 'survey.report.countersign', now(), null, 'grant for test') as qual_id;
+-- HR grants matrix qualification to surveyor
+select api.staff_matrix_save('b0000000-0000-0000-0000-000000000002', '[{"row_code":"GEN","col_code":"FIS_ANNUAL","level":"T"}]'::jsonb, 'grant for test');
 reset role;
 
-create temp table test_hr_qual as
-with inserted as (
-  insert into qual.staff_qualification (user_id, qualification_code, valid, granted_by, grant_reason)
-  values (
-    'b0000000-0000-0000-0000-000000000001',
-    'survey.report.countersign',
-    tstzrange(now(), null),
-    'b0000000-0000-0000-0000-000000000002',
-    'qualification test fixture'
-  )
-  returning id
-)
-select id as qual_id from inserted;
-grant select on test_hr_qual to int_hr;
+create temp table test_qual as
+select id as qual_id from qual.staff_matrix_entry
+ where user_id = 'b0000000-0000-0000-0000-000000000002'
+   and row_code = 'GEN' and col_code = 'FIS_ANNUAL' and revoked_at is null
+ limit 1;
+grant select on test_qual to int_hr;
+
+insert into qual.staff_matrix_entry (user_id, row_code, col_code, level, status, valid, granted_by, grant_reason)
+values (
+  'b0000000-0000-0000-0000-000000000001',
+  'GEN',
+  'FIS_ANNUAL',
+  'L',
+  'active',
+  tstzrange(now(), null),
+  'b0000000-0000-0000-0000-000000000002',
+  'qualification test fixture'
+);
 
 -- Holder cannot self-revoke qualification
 select set_config('request.jwt.claims', json_build_object('sub','b0000000-0000-0000-0000-000000000001','role','int_hr')::text, true);
 set local role int_hr;
 select throws_ok(
-  format('select api.staff_qualification_revoke(%L, %L)', (select qual_id from test_hr_qual), 'self revoke'),
-  '42501', 'cannot_revoke_self', 'R6.3: Qualification holder cannot self-revoke qualification'
+  $$select api.staff_matrix_save('b0000000-0000-0000-0000-000000000001', '[{"row_code":"GEN","col_code":"FIS_ANNUAL","level":null}]'::jsonb, 'self revoke')$$,
+  '42501', 'four_eyes_violation: cannot modify own qualification matrix', 'R6.3: Qualification holder cannot self-revoke qualification'
 );
 reset role;
 
@@ -228,8 +231,8 @@ reset role;
 select set_config('request.jwt.claims', json_build_object('sub','b0000000-0000-0000-0000-000000000009','role','int_sysadmin')::text, true);
 set local role int_sysadmin;
 select throws_ok(
-  $$select api.staff_qualification_grant('b0000000-0000-0000-0000-000000000002', 'hull_basic', now(), null, 'sysadmin grant')$$,
-  '42501', 'permission denied for function staff_qualification_grant', 'R6.3: Sysadmin cannot grant qualifications'
+  $$select api.staff_matrix_save('b0000000-0000-0000-0000-000000000002', '[{"row_code":"GEN","col_code":"FIS_ANNUAL","level":"Q"}]'::jsonb, 'sysadmin grant')$$,
+  '42501', null, 'R6.3: Sysadmin cannot grant qualifications'
 );
 reset role;
 

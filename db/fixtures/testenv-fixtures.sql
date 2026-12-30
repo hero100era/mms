@@ -311,53 +311,36 @@ begin
   on conflict do nothing;
 end $$;
 
--- 8. Qualifications
-insert into qual.qualification (code, name, job_family, description)
-values
-  ('TEST_GENERAL_SURVEY', 'Test General Survey Qualification', 'survey', 'Qualification for standard hull/machinery survey release'),
-  ('TEST_SPECIAL_SURVEY', 'Test Special Survey Qualification', 'survey', 'Qualification for advanced statutory/special survey release')
-on conflict (code) do update set
-  name = excluded.name,
-  job_family = excluded.job_family;
+-- 8. Qualifications (Single Source of Truth: qual.staff_matrix_entry)
+-- surveyor.shanghai (0103): active GEN · FIS_ANNUAL (L)
+insert into qual.staff_matrix_entry (user_id, row_code, col_code, level, status, valid, basis_type, evidence_note, granted_by, grant_reason)
+select '00000000-0000-4000-8000-000000000103', 'GEN', 'FIS_ANNUAL', 'L', 'active',
+       tstzrange(now() - interval '1 year', null), 'grandfathered', 'Onboarding matrix qualification',
+       '00000000-0000-4000-8000-000000000001', 'Onboarding qualification'
+where not exists (
+  select 1 from qual.staff_matrix_entry
+   where user_id = '00000000-0000-4000-8000-000000000103' and row_code = 'GEN' and col_code = 'FIS_ANNUAL' and revoked_at is null
+);
 
-insert into qual.qualification_action (qualification_code, action_code) values
-  ('TEST_GENERAL_SURVEY', 'survey.report.release'),
-  ('TEST_SPECIAL_SURVEY', 'survey.report.release')
-on conflict do nothing;
+-- surveyor.singapore (0106): active GEN · FIS_SPECIAL (L)
+insert into qual.staff_matrix_entry (user_id, row_code, col_code, level, status, valid, basis_type, evidence_note, granted_by, grant_reason)
+select '00000000-0000-4000-8000-000000000106', 'GEN', 'FIS_SPECIAL', 'L', 'active',
+       tstzrange(now() - interval '1 year', null), 'grandfathered', 'Onboarding matrix qualification',
+       '00000000-0000-4000-8000-000000000001', 'Onboarding qualification'
+where not exists (
+  select 1 from qual.staff_matrix_entry
+   where user_id = '00000000-0000-4000-8000-000000000106' and row_code = 'GEN' and col_code = 'FIS_SPECIAL' and revoked_at is null
+);
 
--- Staff qualifications:
--- surveyor.shanghai: active TEST_GENERAL_SURVEY
-insert into qual.staff_qualification (user_id, qualification_code, valid, granted_by, grant_reason)
-values (
-  '00000000-0000-4000-8000-000000000103',
-  'TEST_GENERAL_SURVEY',
-  tstzrange(now() - interval '1 year', null),
-  '00000000-0000-4000-8000-000000000001',
-  'Onboarding qualification'
-)
-on conflict do nothing;
-
--- surveyor.singapore: active TEST_SPECIAL_SURVEY
-insert into qual.staff_qualification (user_id, qualification_code, valid, granted_by, grant_reason)
-values (
-  '00000000-0000-4000-8000-000000000106',
-  'TEST_SPECIAL_SURVEY',
-  tstzrange(now() - interval '1 year', null),
-  '00000000-0000-4000-8000-000000000001',
-  'Onboarding qualification'
-)
-on conflict do nothing;
-
--- surveyor.expired: EXPIRED TEST_GENERAL_SURVEY
-insert into qual.staff_qualification (user_id, qualification_code, valid, granted_by, grant_reason)
-values (
-  '00000000-0000-4000-8000-000000000114',
-  'TEST_GENERAL_SURVEY',
-  tstzrange(now() - interval '1 year', now() - interval '1 month'),
-  '00000000-0000-4000-8000-000000000001',
-  'Expired qualification'
-)
-on conflict do nothing;
+-- surveyor.expired (0114): EXPIRED GEN · FIS_ANNUAL (Q)
+insert into qual.staff_matrix_entry (user_id, row_code, col_code, level, status, valid, basis_type, evidence_note, granted_by, grant_reason)
+select '00000000-0000-4000-8000-000000000114', 'GEN', 'FIS_ANNUAL', 'Q', 'active',
+       tstzrange(now() - interval '1 year', now() - interval '1 month'), 'grandfathered', 'Expired matrix qualification',
+       '00000000-0000-4000-8000-000000000001', 'Expired qualification'
+where not exists (
+  select 1 from qual.staff_matrix_entry
+   where user_id = '00000000-0000-4000-8000-000000000114' and row_code = 'GEN' and col_code = 'FIS_ANNUAL' and revoked_at is null
+);
 
 -- 9. Break Glass Account
 insert into iam.break_glass_account (user_id, label, enabled, last_drill_at)
@@ -530,33 +513,12 @@ declare
   v_qcode text;
   v_flag  text;
 begin
-  -- Core survey & release qualifications for SIN surveyor, SHA surveyor, and Asia MTS
+  -- Core survey & release matrix qualifications for SIN surveyor, SHA surveyor, and Asia MTS
   foreach v_uid in array array[
     '00000000-0000-4000-8000-000000000106'::uuid,
     '00000000-0000-4000-8000-000000000103'::uuid,
     '00000000-0000-4000-8000-000000000108'::uuid
   ] loop
-    foreach v_qcode in array array[
-      'survey.report.release',
-      'survey.report.countersign',
-      'scope.hull_machinery',
-      'scope.solas_statutory',
-      'scope.load_line',
-      'scope.marpol_statutory',
-      'vessel.bulk_carrier_esp'
-    ] loop
-      if not exists (
-        select 1 from qual.staff_qualification sq
-         where sq.user_id = v_uid
-           and sq.qualification_code = v_qcode
-           and sq.revoked_at is null
-           and sq.valid @> now()
-      ) then
-        insert into qual.staff_qualification (user_id, qualification_code, valid, granted_by, grant_reason)
-        values (v_uid, v_qcode, tstzrange(now() - interval '1 year', null), v_admin, 'Acceptance test fixture qualification');
-      end if;
-    end loop;
-
     -- Competency matrix entries at Lead ('L') level for all valid Bulk Carrier & Statutory cells
     insert into qual.staff_matrix_entry (
       user_id, row_code, col_code, level, status, valid, basis_type,
@@ -601,31 +563,62 @@ begin
     end loop;
   end loop;
 
-  -- MTS technical review & CoC approval qualifications for Asia MTS (0108)
-  foreach v_qcode in array array['mts.report.technical_review', 'mts.condition_of_class.approve'] loop
-    if not exists (
-      select 1 from qual.staff_qualification sq
-       where sq.user_id = '00000000-0000-4000-8000-000000000108'::uuid
-         and sq.qualification_code = v_qcode
-         and sq.revoked_at is null
-         and sq.valid @> now()
-    ) then
-      insert into qual.staff_qualification (user_id, qualification_code, valid, granted_by, grant_reason)
-      values ('00000000-0000-4000-8000-000000000108'::uuid, v_qcode, tstzrange(now() - interval '1 year', null), v_admin, 'Acceptance test fixture qualification');
-    end if;
-  end loop;
+  -- MTS technical review & CoC approval matrix qualification for Asia MTS (0108)
+  if not exists (
+    select 1 from qual.staff_matrix_entry sme
+     where sme.user_id = '00000000-0000-4000-8000-000000000108'::uuid
+       and sme.row_code = 'MTS_REV'
+       and sme.col_code = 'AUTHORIZED'
+       and sme.revoked_at is null
+       and sme.valid @> now()
+  ) then
+    insert into qual.staff_matrix_entry (
+      user_id, row_code, col_code, level, status, valid, basis_type,
+      evidence_note, granted_by, grant_reason
+    ) values (
+      '00000000-0000-4000-8000-000000000108'::uuid, 'MTS_REV', 'AUTHORIZED', 'L', 'active',
+      tstzrange(now() - interval '1 year', null), 'grandfathered',
+      'Acceptance test fixture MTS review & CoC approval', v_admin, 'Acceptance test fixture'
+    );
+  end if;
 
-  -- Audit qualifications for Shanghai Auditor (0104)
-  foreach v_qcode in array array['audit_trail.report.release', 'scope.ism_lead_auditor', 'scope.isps_auditor', 'scope.mlc_inspector'] loop
+  -- Plan Approval matrix qualification for Plan Approval Central Engineer (0109)
+  if not exists (
+    select 1 from qual.staff_matrix_entry sme
+     where sme.user_id = '00000000-0000-4000-8000-000000000109'::uuid
+       and sme.row_code = 'PLAN_APP'
+       and sme.col_code = 'AUTHORIZED'
+       and sme.revoked_at is null
+       and sme.valid @> now()
+  ) then
+    insert into qual.staff_matrix_entry (
+      user_id, row_code, col_code, level, status, valid, basis_type,
+      evidence_note, granted_by, grant_reason
+    ) values (
+      '00000000-0000-4000-8000-000000000109'::uuid, 'PLAN_APP', 'AUTHORIZED', 'L', 'active',
+      tstzrange(now() - interval '1 year', null), 'grandfathered',
+      'Acceptance test fixture plan approval authorization', v_admin, 'Acceptance test fixture'
+    );
+  end if;
+
+  -- Audit matrix qualifications for Shanghai Auditor (0104)
+  foreach v_qcode in array array['ISM', 'ISPS', 'MLC'] loop
     if not exists (
-      select 1 from qual.staff_qualification sq
-       where sq.user_id = '00000000-0000-4000-8000-000000000104'::uuid
-         and sq.qualification_code = v_qcode
-         and sq.revoked_at is null
-         and sq.valid @> now()
+      select 1 from qual.staff_matrix_entry sme
+       where sme.user_id = '00000000-0000-4000-8000-000000000104'::uuid
+         and sme.row_code = v_qcode
+         and sme.col_code = 'AUTHORIZED'
+         and sme.revoked_at is null
+         and sme.valid @> now()
     ) then
-      insert into qual.staff_qualification (user_id, qualification_code, valid, granted_by, grant_reason)
-      values ('00000000-0000-4000-8000-000000000104'::uuid, v_qcode, tstzrange(now() - interval '1 year', null), v_admin, 'Acceptance test fixture qualification');
+      insert into qual.staff_matrix_entry (
+        user_id, row_code, col_code, level, status, valid, basis_type,
+        evidence_note, granted_by, grant_reason
+      ) values (
+        '00000000-0000-4000-8000-000000000104'::uuid, v_qcode, 'AUTHORIZED', 'L', 'active',
+        tstzrange(now() - interval '1 year', null), 'grandfathered',
+        'Acceptance test fixture audit scheme qualification', v_admin, 'Acceptance test fixture'
+      );
     end if;
   end loop;
 end $$;

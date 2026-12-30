@@ -83,10 +83,9 @@ begin
     (v_lead, 'int_surveyor', 'unit', v_sha, tstzrange(now() - interval '1 day', null), 'manual', v_mgr, 'test-ts'),
     (v_rev, 'int_surveyor', 'unit', v_sha, tstzrange(now() - interval '1 day', null), 'manual', v_mgr, 'test-ts');
 
-  insert into qual.staff_qualification (user_id, qualification_code, valid, granted_by, grant_reason) values
-    (v_lead, 'survey.report.release', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_mgr, 'test-ts'),
-    (v_rev, 'survey.report.release', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_mgr, 'test-ts'),
-    (v_rev, 'survey.report.countersign', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_mgr, 'test-ts');
+  insert into qual.staff_matrix_entry (user_id, row_code, col_code, level, status, valid, granted_by, grant_reason) values
+    (v_lead, 'GEN', 'FIS_ANNUAL', 'Q', 'active', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_mgr, 'test-ts'),
+    (v_rev, 'GEN', 'FIS_ANNUAL', 'L', 'active', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_mgr, 'test-ts');
 
   insert into fleet.survey_audit (ship_id, survey_catalog_id, description, last_held_date, place_held, due_date, window_from, window_to, schedule_status)
   values (v_ship, v_cat_id, 'Annual Class Survey', current_date - 365, 'Shanghai', current_date + 10, current_date - 60, current_date + 60, 'D')

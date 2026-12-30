@@ -32,20 +32,14 @@ function parseOptionalIsoDate(raw: string | null, field: string): string | null 
 async function loadQualificationsData(context: Parameters<typeof getPgrst>[0], degradedLabels: string[] = []) {
   let client = getPgrst(context)
   let [
-    staffQualifications,
     flagAuthorizations,
-    catalog,
     staffDirectory,
   ] = await Promise.all([
-    client.select('staff_qualifications', { order: 'created_at.desc', limit: '200' }),
     softLoadValue(context, 'flag_authorizations', () => client.select('flag_authorizations', { order: 'flag_code.asc,created_at.desc', limit: '200' }), [], degradedLabels),
-    client.select('qualifications', { active: 'eq.true', order: 'category.asc,code.asc' }),
     client.select('user_directory', { order: 'display_name.asc' }),
   ])
   return {
-    staffQualifications: staffQualifications || [],
     flagAuthorizations: flagAuthorizations || [],
-    catalog: catalog || [],
     staffDirectory: staffDirectory || [],
   }
 }
@@ -96,9 +90,7 @@ export default createController(routes.admin.qualifications, {
           role={auth.activeRole}
           userId={auth.userId}
           activeTab={activeTab}
-          staffQualifications={data.staffQualifications}
           flagAuthorizations={data.flagAuthorizations}
-          catalog={data.catalog}
           staffDirectory={data.staffDirectory}
           staffMatrix={staffMatrix ?? undefined}
           selectedProfileUser={selectedProfileUser}
@@ -108,160 +100,6 @@ export default createController(routes.admin.qualifications, {
       )
     },
 
-    async grant(context) {
-      let auth = requireRole(context, QUAL_ADMIN_ROLES)
-      let form = (await context.get(FormData)) as FormData
-      let client = getPgrst(context)
-
-      try {
-        let targetUserId = validateUuid(optionalText(form, 'user_id') ?? '', 'user_id')
-        let qualCode = ensureText(form.get('qualification_code'), 'qualification_code')
-        let validFrom = parseOptionalIsoDate(optionalText(form, 'valid_from'), 'valid_from')
-        let validUntil = parseOptionalIsoDate(optionalText(form, 'valid_until'), 'valid_until')
-        let vesselTypes = parseCodeList(optionalText(form, 'vessel_type_codes'))
-        let flagCodes = parseCodeList(optionalText(form, 'flag_codes'))
-        let reason = validateReason(optionalText(form, 'reason') ?? '')
-        let enforcePrerequisites = optionalText(form, 'enforce_prerequisites') === 'true'
-        let overrideReason = optionalText(form, 'override_reason')
-
-        await client.rpc('staff_qualification_grant', {
-          p_user_id: targetUserId,
-          p_qualification_code: qualCode,
-          p_valid_from: validFrom ?? new Date().toISOString(),
-          p_valid_until: validUntil,
-          p_reason: reason,
-          p_vessel_type_codes: vesselTypes,
-          p_flag_codes: flagCodes,
-          p_enforce_prerequisites: enforcePrerequisites,
-          p_override_reason: overrideReason,
-        })
-
-        return redirect(`${routes.admin.qualifications.index.href()}?tab=authorizations&message=${encodeURIComponent('Qualification granted.')}`)
-      } catch (error: unknown) {
-        let protocolResponse = mutationProtocolResponse(context, error, {
-          privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
-        })
-        if (protocolResponse) return protocolResponse
-        let data = await loadQualificationsData(context)
-        return render(
-          context,
-          <AdminQualificationsPage
-            csrf={getCsrfToken(context)}
-            role={auth.activeRole}
-            userId={auth.userId}
-            activeTab="authorizations"
-            staffQualifications={data.staffQualifications}
-            flagAuthorizations={data.flagAuthorizations}
-            catalog={data.catalog}
-            staffDirectory={data.staffDirectory}
-            error={safeActionError(error, 'Failed to grant qualification')}
-          />,
-          { status: actionStatusFor(error) },
-        )
-      }
-    },
-
-    async suspend(context) {
-      let auth = requireRole(context, QUAL_ADMIN_ROLES)
-      let form = (await context.get(FormData)) as FormData
-      let client = getPgrst(context)
-
-      try {
-        let id = validateUuid(optionalText(form, 'id') ?? '', 'id')
-        let reason = validateReason(optionalText(form, 'reason') ?? '')
-        await client.rpc('staff_qualification_suspend', { p_id: id, p_reason: reason })
-        return redirect(`${routes.admin.qualifications.index.href()}?tab=authorizations&message=${encodeURIComponent('Qualification suspended.')}`)
-      } catch (error: unknown) {
-        let protocolResponse = mutationProtocolResponse(context, error, {
-          privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
-        })
-        if (protocolResponse) return protocolResponse
-        let data = await loadQualificationsData(context)
-        return render(
-          context,
-          <AdminQualificationsPage
-            csrf={getCsrfToken(context)}
-            role={auth.activeRole}
-            userId={auth.userId}
-            activeTab="authorizations"
-            staffQualifications={data.staffQualifications}
-            flagAuthorizations={data.flagAuthorizations}
-            catalog={data.catalog}
-            staffDirectory={data.staffDirectory}
-            error={safeActionError(error, 'Failed to suspend qualification')}
-          />,
-          { status: actionStatusFor(error) },
-        )
-      }
-    },
-
-    async reinstate(context) {
-      let auth = requireRole(context, QUAL_ADMIN_ROLES)
-      let form = (await context.get(FormData)) as FormData
-      let client = getPgrst(context)
-
-      try {
-        let id = validateUuid(optionalText(form, 'id') ?? '', 'id')
-        let reason = validateReason(optionalText(form, 'reason') ?? '')
-        await client.rpc('staff_qualification_reinstate', { p_id: id, p_reason: reason })
-        return redirect(`${routes.admin.qualifications.index.href()}?tab=authorizations&message=${encodeURIComponent('Qualification reinstated.')}`)
-      } catch (error: unknown) {
-        let protocolResponse = mutationProtocolResponse(context, error, {
-          privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
-        })
-        if (protocolResponse) return protocolResponse
-        let data = await loadQualificationsData(context)
-        return render(
-          context,
-          <AdminQualificationsPage
-            csrf={getCsrfToken(context)}
-            role={auth.activeRole}
-            userId={auth.userId}
-            activeTab="authorizations"
-            staffQualifications={data.staffQualifications}
-            flagAuthorizations={data.flagAuthorizations}
-            catalog={data.catalog}
-            staffDirectory={data.staffDirectory}
-            error={safeActionError(error, 'Failed to reinstate qualification')}
-          />,
-          { status: actionStatusFor(error) },
-        )
-      }
-    },
-
-    async revoke(context) {
-      let auth = requireRole(context, QUAL_ADMIN_ROLES)
-      let form = (await context.get(FormData)) as FormData
-      let client = getPgrst(context)
-
-      try {
-        let id = validateUuid(optionalText(form, 'id') ?? '', 'id')
-        let reason = validateReason(optionalText(form, 'reason') ?? '')
-        await client.rpc('staff_qualification_revoke', { p_id: id, p_reason: reason })
-        return redirect(`${routes.admin.qualifications.index.href()}?tab=authorizations&message=${encodeURIComponent('Qualification revoked.')}`)
-      } catch (error: unknown) {
-        let protocolResponse = mutationProtocolResponse(context, error, {
-          privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
-        })
-        if (protocolResponse) return protocolResponse
-        let data = await loadQualificationsData(context)
-        return render(
-          context,
-          <AdminQualificationsPage
-            csrf={getCsrfToken(context)}
-            role={auth.activeRole}
-            userId={auth.userId}
-            activeTab="authorizations"
-            staffQualifications={data.staffQualifications}
-            flagAuthorizations={data.flagAuthorizations}
-            catalog={data.catalog}
-            staffDirectory={data.staffDirectory}
-            error={safeActionError(error, 'Failed to revoke qualification')}
-          />,
-          { status: actionStatusFor(error) },
-        )
-      }
-    },
 
     async flagGrant(context) {
       let auth = requireRole(context, QUAL_ADMIN_ROLES)
@@ -297,10 +135,8 @@ export default createController(routes.admin.qualifications, {
             role={auth.activeRole}
             userId={auth.userId}
             activeTab="authorizations"
-            staffQualifications={data.staffQualifications}
-            flagAuthorizations={data.flagAuthorizations}
-            catalog={data.catalog}
-            staffDirectory={data.staffDirectory}
+              flagAuthorizations={data.flagAuthorizations}
+              staffDirectory={data.staffDirectory}
             error={safeActionError(error, 'Failed to grant flag authorization')}
           />,
           { status: actionStatusFor(error) },
@@ -331,10 +167,8 @@ export default createController(routes.admin.qualifications, {
             role={auth.activeRole}
             userId={auth.userId}
             activeTab="authorizations"
-            staffQualifications={data.staffQualifications}
-            flagAuthorizations={data.flagAuthorizations}
-            catalog={data.catalog}
-            staffDirectory={data.staffDirectory}
+              flagAuthorizations={data.flagAuthorizations}
+              staffDirectory={data.staffDirectory}
             error={safeActionError(error, 'Failed to revoke flag authorization')}
           />,
           { status: actionStatusFor(error) },
@@ -368,10 +202,8 @@ export default createController(routes.admin.qualifications, {
             role={auth.activeRole}
             userId={auth.userId}
             activeTab="authorizations"
-            staffQualifications={data.staffQualifications}
-            flagAuthorizations={data.flagAuthorizations}
-            catalog={data.catalog}
-            staffDirectory={data.staffDirectory}
+              flagAuthorizations={data.flagAuthorizations}
+              staffDirectory={data.staffDirectory}
             error={safeActionError(error, 'Failed to enqueue expiry reminders')}
           />,
           { status: actionStatusFor(error) },
@@ -445,10 +277,8 @@ export default createController(routes.admin.qualifications, {
             role={auth.activeRole}
             userId={auth.userId}
             activeTab="matrix"
-            staffQualifications={data.staffQualifications}
-            flagAuthorizations={data.flagAuthorizations}
-            catalog={data.catalog}
-            staffDirectory={data.staffDirectory}
+              flagAuthorizations={data.flagAuthorizations}
+              staffDirectory={data.staffDirectory}
             staffMatrix={staffMatrix ?? undefined}
             error={safeActionError(error, 'Failed to save qualification matrix')}
           />,
@@ -495,10 +325,8 @@ export default createController(routes.admin.qualifications, {
             role={auth.activeRole}
             userId={auth.userId}
             activeTab="matrix"
-            staffQualifications={data.staffQualifications}
-            flagAuthorizations={data.flagAuthorizations}
-            catalog={data.catalog}
-            staffDirectory={data.staffDirectory}
+              flagAuthorizations={data.flagAuthorizations}
+              staffDirectory={data.staffDirectory}
             error={safeActionError(error, 'Failed to save matrix row')}
           />,
           { status: actionStatusFor(error) },
@@ -561,10 +389,8 @@ export default createController(routes.admin.qualifications, {
             role={auth.activeRole}
             userId={auth.userId}
             activeTab="profiles"
-            staffQualifications={data.staffQualifications}
-            flagAuthorizations={data.flagAuthorizations}
-            catalog={data.catalog}
-            staffDirectory={data.staffDirectory}
+              flagAuthorizations={data.flagAuthorizations}
+              staffDirectory={data.staffDirectory}
             error={safeActionError(error, 'Failed to save competency profile')}
           />,
           { status: actionStatusFor(error) },
@@ -612,10 +438,8 @@ export default createController(routes.admin.qualifications, {
             role={auth.activeRole}
             userId={auth.userId}
             activeTab="authorizations"
-            staffQualifications={data.staffQualifications}
-            flagAuthorizations={data.flagAuthorizations}
-            catalog={data.catalog}
-            staffDirectory={data.staffDirectory}
+              flagAuthorizations={data.flagAuthorizations}
+              staffDirectory={data.staffDirectory}
             error={safeActionError(error, 'Failed to enroll mandatory refresher course')}
           />,
           { status: actionStatusFor(error) },
@@ -646,10 +470,8 @@ export default createController(routes.admin.qualifications, {
             role={auth.activeRole}
             userId={auth.userId}
             activeTab="authorizations"
-            staffQualifications={data.staffQualifications}
-            flagAuthorizations={data.flagAuthorizations}
-            catalog={data.catalog}
-            staffDirectory={data.staffDirectory}
+              flagAuthorizations={data.flagAuthorizations}
+              staffDirectory={data.staffDirectory}
             error={safeActionError(error, 'Failed to run compliance sweep')}
           />,
           { status: actionStatusFor(error) },
@@ -707,10 +529,8 @@ export default createController(routes.admin.qualifications, {
             role={auth.activeRole}
             userId={auth.userId}
             activeTab="authorizations"
-            staffQualifications={data.staffQualifications}
-            flagAuthorizations={data.flagAuthorizations}
-            catalog={data.catalog}
-            staffDirectory={data.staffDirectory}
+              flagAuthorizations={data.flagAuthorizations}
+              staffDirectory={data.staffDirectory}
             error={safeActionError(error, 'Failed to open remedial case')}
           />,
           { status: actionStatusFor(error) },
@@ -747,10 +567,8 @@ export default createController(routes.admin.qualifications, {
             role={auth.activeRole}
             userId={auth.userId}
             activeTab="authorizations"
-            staffQualifications={data.staffQualifications}
-            flagAuthorizations={data.flagAuthorizations}
-            catalog={data.catalog}
-            staffDirectory={data.staffDirectory}
+              flagAuthorizations={data.flagAuthorizations}
+              staffDirectory={data.staffDirectory}
             error={safeActionError(error, 'Failed to complete remedial requirement')}
           />,
           { status: actionStatusFor(error) },
@@ -787,10 +605,8 @@ export default createController(routes.admin.qualifications, {
             role={auth.activeRole}
             userId={auth.userId}
             activeTab="authorizations"
-            staffQualifications={data.staffQualifications}
-            flagAuthorizations={data.flagAuthorizations}
-            catalog={data.catalog}
-            staffDirectory={data.staffDirectory}
+              flagAuthorizations={data.flagAuthorizations}
+              staffDirectory={data.staffDirectory}
             error={safeActionError(error, 'Failed to reinstate remedial case')}
           />,
           { status: actionStatusFor(error) },

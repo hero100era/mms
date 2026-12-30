@@ -197,6 +197,11 @@ const SECTION_META: Array<{ section: QualMatrixSection; title: string; subtitle:
     title: 'Statutory',
     subtitle: 'IMO convention and code surveys (diagonal hatching marks IMO HSSC N/A intervals)',
   },
+  {
+    section: 'technical',
+    title: 'Technical & Governance (Audit, Plan Approval & MTS)',
+    subtitle: 'ISM/ISPS/MLC audit release, plan approval, and MTS technical review authorizations',
+  },
 ]
 
 function buildGroupSpans(cols: QualMatrixColumn[]): Array<{ label: string; span: number }> {

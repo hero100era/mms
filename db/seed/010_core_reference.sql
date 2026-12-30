@@ -46,9 +46,7 @@ insert into audit_trail.table_retention_policy (schema_name, table_name, retenti
   ('audit_trail', 'malware_scan_run', 'RC-1', 'Malware scanning execution run records and threat detection ledger'),
   ('core', 'org_unit', 'RC-6', 'Organizational structure and units'),
   ('party', 'organization', 'RC-6', 'Customer and partner organizations'),
-  ('qual', 'staff_qualification', 'RC-1', 'Staff qualification authorizations and history'),
   ('qual', 'qualification', 'RC-6', 'Qualification catalog'),
-  ('qual', 'qualification_action', 'RC-6', 'Qualification action mappings'),
   ('qual', 'matrix_row', 'RC-6', 'Surveyor qualification matrix row catalog'),
   ('qual', 'matrix_column', 'RC-6', 'Surveyor qualification matrix column catalog'),
   ('qual', 'matrix_cell_rule', 'RC-6', 'Surveyor qualification matrix cell applicability rules'),
@@ -774,7 +772,9 @@ insert into qual.matrix_column (section, code, group_label, label, survey_audit_
   ('statutory', 'INITIAL',      null, 'Initial',                   array['I'],        10),
   ('statutory', 'ANNUAL',       null, 'Annual',                    array['A'],        20),
   ('statutory', 'INTERMEDIATE', null, 'Intermediate / Periodical', array['In', 'P'],  30),
-  ('statutory', 'RENEWAL',      null, 'Renewal',                   array['R'],        40)
+  ('statutory', 'RENEWAL',      null, 'Renewal',                   array['R'],        40),
+  -- Grid 4: Technical (Audit Schemes, Plan Approval, MTS)
+  ('technical', 'AUTHORIZED',   null, 'Authorized',                array['A', 'In', 'R', 'I', 'O', 'Ad'], 10)
 on conflict (section, code) do update set
   group_label = excluded.group_label,
   label = excluded.label,
@@ -822,7 +822,14 @@ insert into qual.matrix_row (
   ('DG',          'statutory', 'DG',          'Carriage of Dangerous Goods (SOLAS II-2 Reg. 19)', 150, '{}', '{}', 'DG', '{}', null, true),
   ('IMSBC',       'statutory', 'IMSBC',       'International Maritime Solid Bulk Cargoes (IMSBC Code)', 160, '{}', '{}', 'IMSBC', '{}', null, true),
   ('IGF',         'statutory', 'IGF',         'Ships Using Gases or Low-Flashpoint Fuels (IGF Code)', 170, '{}', '{}', null, '{}', 36, true),
-  ('POLAR',       'statutory', 'POLAR',       'Ships Operating in Polar Waters (Polar Code)', 180, '{}', '{}', 'POLAR', '{}', 36, true)
+  ('POLAR',       'statutory', 'POLAR',       'Ships Operating in Polar Waters (Polar Code)', 180, '{}', '{}', 'POLAR', '{}', 36, true),
+
+  -- Grid 4: Technical (Audit Schemes, Plan Approval & MTS — 5 rows)
+  ('ISM',         'technical', 'ISM',           'ISM Code Auditing (DOC/SMC)', 10, '{}', '{}', null, '{}', 36, true),
+  ('ISPS',        'technical', 'ISPS',          'ISPS Code Ship Security Verification', 20, '{}', '{}', null, '{}', 36, true),
+  ('MLC',         'technical', 'MLC',           'MLC 2006 Maritime Labour Inspection', 30, '{}', '{}', null, '{}', 36, true),
+  ('PLAN_APP',    'technical', 'Plan Approval', 'Plan Drawing Approval', 40, '{}', '{}', null, '{}', 36, true),
+  ('MTS_REV',     'technical', 'MTS Review',    'MTS Technical Review & Condition of Class Approval', 50, '{}', '{}', null, '{}', 36, true)
 on conflict (code) do update set
   section = excluded.section,
   label = excluded.label,

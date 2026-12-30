@@ -83,12 +83,11 @@ begin
     (v_rev, 'int_surveyor', 'unit', v_sin, tstzrange(now() - interval '1 day', null), 'manual', v_mgr, 'test39'),
     (v_other_rev, 'int_surveyor', 'unit', v_sha, tstzrange(now() - interval '1 day', null), 'manual', v_mgr, 'test39');
 
-  -- Qualifications: v_csign has countersign; v_rev & v_other_rev have release; v_lead has neither (triggers countersign!)
-  insert into qual.staff_qualification (user_id, qualification_code, valid, granted_by, grant_reason) values
-    (v_csign, 'survey.report.countersign', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_mgr, 'test39'),
-    (v_rev, 'survey.report.release', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_mgr, 'test39'),
-    (v_rev, 'survey.report.countersign', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_mgr, 'test39'),
-    (v_other_rev, 'survey.report.release', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_mgr, 'test39');
+  -- Qualifications: v_csign & v_rev have Lead (L: release + countersign); v_other_rev has Qualified (Q: release); v_lead has none (triggers countersign!)
+  insert into qual.staff_matrix_entry (user_id, row_code, col_code, level, status, valid, granted_by, grant_reason) values
+    (v_csign, 'GEN', 'FIS_ANNUAL', 'L', 'active', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_mgr, 'test39'),
+    (v_rev, 'GEN', 'FIS_ANNUAL', 'L', 'active', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_mgr, 'test39'),
+    (v_other_rev, 'GEN', 'FIS_ANNUAL', 'Q', 'active', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_mgr, 'test39');
 
   -- Instantiate a ship breakdown with 2 HOLD nodes for smart checklist multiplication
   select id into v_bd_tpl_id from core.breakdown_template where status = 'published' order by id limit 1;

@@ -77,14 +77,11 @@ begin
     (v_mgr,   'int_manager',     'unit', v_office, tstzrange(now() - interval '1 day', null), 'manual', v_surv, 'test-tcm'),
     (v_surv,  'int_surveyor',    'unit', v_office, tstzrange(now() - interval '1 day', null), 'manual', v_mgr, 'test-tcm');
 
-  insert into qual.staff_qualification (user_id, qualification_code, valid, granted_by, grant_reason) values
-    (v_surv,  'scope.hull_machinery', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_mgr, 'test-tcm'),
-    (v_surv,  'survey.report.release', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_mgr, 'test-tcm'),
-    (v_coord, 'scope.hull_machinery', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_mgr, 'test-tcm'),
-    (v_coord, 'survey.report.release', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_mgr, 'test-tcm'),
-    (v_coord, 'survey.report.countersign', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_mgr, 'test-tcm'),
-    (v_mgr,   'mts.report.technical_review', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_surv, 'test-tcm'),
-    (v_mgr,   'survey.report.release', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_surv, 'test-tcm');
+  insert into qual.staff_matrix_entry (user_id, row_code, col_code, level, status, valid, granted_by, grant_reason) values
+    (v_surv,  'GEN',     'FIS_ANNUAL', 'Q', 'active', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_mgr,  'test-tcm'),
+    (v_coord, 'GEN',     'FIS_ANNUAL', 'L', 'active', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_mgr,  'test-tcm'),
+    (v_mgr,   'GEN',     'FIS_ANNUAL', 'L', 'active', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_surv, 'test-tcm'),
+    (v_mgr,   'MTS_REV', 'AUTHORIZED', 'L', 'active', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_surv, 'test-tcm');
 
   -- Ensure LR delegation instrument is active with full authorization for LL and TM
   update core.ro_delegation_instrument set status = 'active', approved_by = v_mgr, approved_at = now() where flag_code = 'LR';

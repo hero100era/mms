@@ -65,14 +65,11 @@ begin
     (v_surv, 'int_surveyor', 'unit', v_sha, tstzrange(now() - interval '1 day', null), 'manual', v_mgr1, 'seed'),
     (v_rev, 'int_surveyor', 'unit', v_sha, tstzrange(now() - interval '1 day', null), 'manual', v_mgr1, 'seed');
 
-  insert into qual.staff_qualification (user_id, qualification_code, valid, granted_by, grant_reason) values
-    (v_surv, 'survey.report.release', tstzrange(now() - interval '1 day', null), v_mgr1, 'seed'),
-    (v_rev, 'survey.report.release', tstzrange(now() - interval '1 day', null), v_mgr1, 'seed'),
-    (v_rev, 'survey.report.countersign', tstzrange(now() - interval '1 day', null), v_mgr1, 'seed');
-
-  -- Give reviewer SC:ANNUAL competence, but intentionally omit it for v_surv to test J-01 hard block + bypass
-  insert into qual.staff_matrix_entry (user_id, row_code, col_code, level, status, valid, granted_by, grant_reason)
-  values (v_rev, 'SC', 'ANNUAL', 'Q', 'active', tstzrange(now() - interval '1 day', null), v_mgr1, 'seed');
+  -- Give v_surv GEN:FIS_ANNUAL (Q) for general release authority, but omit SC:ANNUAL to test J-01 hard block + bypass;
+  -- give reviewer SC:ANNUAL (L) for both SC competence and countersign/release authority
+  insert into qual.staff_matrix_entry (user_id, row_code, col_code, level, status, valid, granted_by, grant_reason) values
+    (v_surv, 'GEN', 'FIS_ANNUAL', 'Q', 'active', tstzrange(now() - interval '1 day', null), v_mgr1, 'seed'),
+    (v_rev, 'SC', 'ANNUAL', 'L', 'active', tstzrange(now() - interval '1 day', null), v_mgr1, 'seed');
 
   insert into survey.job (id, job_type, ship_id, org_id, office_unit_id, job_status, created_by, updated_by)
   values (v_job, 'survey', v_ship, v_org, v_sha, 'draft', v_coord, v_coord);

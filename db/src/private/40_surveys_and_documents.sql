@@ -361,13 +361,32 @@ set search_path = ''
 as $$
   select exists (
     select 1
-      from qual.staff_qualification sq
-      join qual.qualification_action qa on qa.qualification_code = sq.qualification_code
-     where sq.user_id = p_user_id
-       and qa.action_code = p_action_code
-       and sq.revoked_at is null
-       and sq.status = 'active'
-       and sq.valid @> now()
+      from qual.staff_matrix_entry sme
+      join qual.matrix_row r on r.code = sme.row_code
+     where sme.user_id = p_user_id
+       and sme.revoked_at is null
+       and sme.status = 'active'
+       and sme.valid @> now()
+       and (
+         (p_action_code = 'survey.report.release'
+           and r.section in ('class', 'class_module', 'statutory')
+           and sme.level in ('Q', 'L'))
+         or (p_action_code = 'survey.report.countersign'
+           and r.section in ('class', 'class_module', 'statutory')
+           and sme.level = 'L')
+         or (p_action_code = 'audit_trail.report.release'
+           and r.code in ('ISM', 'ISPS', 'MLC')
+           and sme.level in ('Q', 'L'))
+         or (p_action_code = 'plan.drawing.approve'
+           and r.code = 'PLAN_APP'
+           and sme.level in ('Q', 'L'))
+         or (p_action_code = 'mts.report.technical_review'
+           and r.code = 'MTS_REV'
+           and sme.level in ('Q', 'L'))
+         or (p_action_code = 'mts.condition_of_class.approve'
+           and r.code = 'MTS_REV'
+           and sme.level in ('Q', 'L'))
+       )
   );
 $$;
 
@@ -414,14 +433,6 @@ as $$
        and fa.status = 'active'
        and fa.revoked_at is null
        and fa.valid @> now()
-  ) or exists (
-    select 1
-      from qual.staff_qualification sq
-     where sq.user_id = p_user_id
-       and sq.status = 'active'
-       and sq.revoked_at is null
-       and sq.valid @> now()
-       and upper(trim(p_flag_code)) = any (sq.flag_codes)
   );
 $$;
 

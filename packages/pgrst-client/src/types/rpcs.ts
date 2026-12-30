@@ -1135,41 +1135,6 @@ export interface ApiRpcs {
     args?: Record<string, never>
     result: MyQualificationRow[]
   }
-  staff_qualification_grant: {
-    args: {
-      p_user_id: string
-      p_qualification_code: string
-      p_valid_from?: string | null
-      p_valid_until?: string | null
-      p_reason?: string | null
-      p_vessel_type_codes?: string[]
-      p_flag_codes?: string[]
-      p_enforce_prerequisites?: boolean
-      p_override_reason?: string | null
-    }
-    result: string
-  }
-  staff_qualification_suspend: {
-    args: {
-      p_id: string
-      p_reason: string
-    }
-    result: void
-  }
-  staff_qualification_reinstate: {
-    args: {
-      p_id: string
-      p_reason: string
-    }
-    result: void
-  }
-  staff_qualification_revoke: {
-    args: {
-      p_id: string
-      p_reason: string
-    }
-    result: void
-  }
   training_course_upsert: {
     args: {
       p_code: string
@@ -1802,13 +1767,6 @@ export interface ApiRpcs {
       p_reason: string
     }
     result: null
-  }
-  staff_qualification_readiness: {
-    args: {
-      p_user_id: string
-      p_qualification_code: string
-    }
-    result: StaffQualificationReadiness
   }
   staff_competency_dossier: {
     args: {

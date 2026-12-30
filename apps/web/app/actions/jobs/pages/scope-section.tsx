@@ -12,7 +12,7 @@ import type {
   JobParticipantRow,
   JobReviewRow,
   JobRow,
-  QualificationRow,
+  QualMatrixRow,
   ReportAmendmentReasonRow,
   ChecklistTemplateRow,
   ShipBreakdownNodeRow,

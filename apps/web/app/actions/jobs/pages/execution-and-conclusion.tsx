@@ -12,7 +12,7 @@ import type {
   JobParticipantRow,
   JobReviewRow,
   JobRow,
-  QualificationRow,
+  QualMatrixRow,
   ReportAmendmentReasonRow,
   ChecklistTemplateRow,
   ShipBreakdownNodeRow,
@@ -596,7 +596,7 @@ export function JobExecutionAndConclusionSections(
                             <option value="">Select qualification…</option>
                             {qualificationsCatalog.map((q) => (
                               <option key={q.code} value={q.code}>
-                                {q.code} — {q.name}
+                                {q.code} — {q.label}
                               </option>
                             ))}
                           </select>

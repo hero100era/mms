@@ -34,7 +34,7 @@ import {
 type ControllerType = ReturnType<typeof createController<typeof routes.training>>
 type ActionMap = Parameters<typeof createController<typeof routes.training>>[1]['actions']
 
-export const commandsPartA: Pick<ActionMap, 'remedialOpen' | 'remedialRequirementComplete' | 'remedialProposeReinstatement' | 'remedialReinstate' | 'qualificationSuspend' | 'qualificationReinstate' | 'submit'> = {
+export const commandsPartA: Pick<ActionMap, 'remedialOpen' | 'remedialRequirementComplete' | 'remedialProposeReinstatement' | 'remedialReinstate' | 'submit'> = {
     async remedialOpen(context) {
       let auth = requireRole(context, REMEDIAL_ROLES)
       let form = (await context.get(FormData)) as FormData
@@ -86,7 +86,6 @@ export const commandsPartA: Pick<ActionMap, 'remedialOpen' | 'remedialRequiremen
             role={auth.activeRole}
             userId={auth.userId}
             remedialCases={data.remedialCases}
-            staffQualifications={data.staffQualifications}
             staffDirectory={data.staffDirectory}
             courses={data.courses}
             error={safeActionError(error, 'Failed to open remedial case')}
@@ -124,7 +123,6 @@ export const commandsPartA: Pick<ActionMap, 'remedialOpen' | 'remedialRequiremen
             role={auth.activeRole}
             userId={auth.userId}
             remedialCases={data.remedialCases}
-            staffQualifications={data.staffQualifications}
             staffDirectory={data.staffDirectory}
             courses={data.courses}
             error={safeActionError(error, 'Failed to complete remedial requirement')}
@@ -162,7 +160,6 @@ export const commandsPartA: Pick<ActionMap, 'remedialOpen' | 'remedialRequiremen
             role={auth.activeRole}
             userId={auth.userId}
             remedialCases={data.remedialCases}
-            staffQualifications={data.staffQualifications}
             staffDirectory={data.staffDirectory}
             courses={data.courses}
             error={safeActionError(error, 'Failed to propose reinstatement')}
@@ -200,7 +197,6 @@ export const commandsPartA: Pick<ActionMap, 'remedialOpen' | 'remedialRequiremen
             role={auth.activeRole}
             userId={auth.userId}
             remedialCases={data.remedialCases}
-            staffQualifications={data.staffQualifications}
             staffDirectory={data.staffDirectory}
             courses={data.courses}
             error={safeActionError(error, 'Failed to reinstate remedial case')}
@@ -210,71 +206,6 @@ export const commandsPartA: Pick<ActionMap, 'remedialOpen' | 'remedialRequiremen
       }
     },
 
-    async qualificationSuspend(context) {
-      let auth = requireRole(context, QUAL_SUSPEND_ROLES)
-      let form = (await context.get(FormData)) as FormData
-      let client = getPgrst(context)
-
-      try {
-        let id = validateUuid(optionalText(form, 'id') ?? '', 'id')
-        let reason = validateReason(optionalText(form, 'reason') ?? '')
-        await client.rpc('staff_qualification_suspend', { p_id: id, p_reason: reason })
-        return redirect(`${routes.training.complianceIndex.href()}?message=${encodeURIComponent('Qualification suspended.')}`)
-      } catch (error: unknown) {
-        let protocolResponse = mutationProtocolResponse(context, error, {
-          privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
-        })
-        if (protocolResponse) return protocolResponse
-        let data = await loadComplianceData(context)
-        return render(
-          context,
-          <ComplianceWorkflowPage
-            csrf={getCsrfToken(context)}
-            role={auth.activeRole}
-            userId={auth.userId}
-            remedialCases={data.remedialCases}
-            staffQualifications={data.staffQualifications}
-            staffDirectory={data.staffDirectory}
-            courses={data.courses}
-            error={safeActionError(error, 'Failed to suspend qualification')}
-          />,
-          { status: actionStatusFor(error) },
-        )
-      }
-    },
-
-    async qualificationReinstate(context) {
-      let auth = requireRole(context, QUAL_SUSPEND_ROLES)
-      let form = (await context.get(FormData)) as FormData
-      let client = getPgrst(context)
-
-      try {
-        let id = validateUuid(optionalText(form, 'id') ?? '', 'id')
-        let reason = validateReason(optionalText(form, 'reason') ?? '')
-        await client.rpc('staff_qualification_reinstate', { p_id: id, p_reason: reason })
-        return redirect(`${routes.training.complianceIndex.href()}?message=${encodeURIComponent('Qualification reinstated.')}`)
-      } catch (error: unknown) {
-        let protocolResponse = mutationProtocolResponse(context, error, {
-          privilegeResponse: () => forbiddenResponse(context, 'Forbidden'),
-        })
-        if (protocolResponse) return protocolResponse
-        let data = await loadComplianceData(context)
-        return render(
-          context,
-          <ComplianceWorkflowPage
-            csrf={getCsrfToken(context)}
-            role={auth.activeRole}
-            userId={auth.userId}
-            remedialCases={data.remedialCases}
-            staffQualifications={data.staffQualifications}
-            staffDirectory={data.staffDirectory}
-            courses={data.courses}
-            error={safeActionError(error, 'Failed to reinstate qualification')}
-          />,
-          { status: actionStatusFor(error) },
-        )
-      }
-    },
 
     async submit(context) {
       let auth = requireRole(context, INTERNAL_STAFF_ROLES)

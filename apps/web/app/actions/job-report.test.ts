@@ -122,7 +122,7 @@ describe('ADR-0039 Survey Job Reporting Workflow, Workbench, Admin & Client Port
     await run(`delete from fleet.ship_party where ship_id = $1`, [shipId])
     await run(`delete from fleet.ship where id = $1`, [shipId])
     await run(`delete from iam.session where user_id = any($1::uuid[])`, [allUsers])
-    await run(`delete from qual.staff_qualification where user_id = any($1::uuid[]) or granted_by = any($1::uuid[])`, [allUsers])
+    await run(`delete from qual.staff_matrix_entry where user_id = any($1::uuid[]) or granted_by = any($1::uuid[])`, [allUsers])
     await run(`delete from iam.role_assignment where user_id = any($1::uuid[]) or granted_by = any($1::uuid[])`, [allUsers])
     await run(`delete from iam.staff_position where user_id = any($1::uuid[]) or set_by = any($1::uuid[])`, [allUsers])
     await run(`delete from iam.org_membership where user_id = any($1::uuid[]) or org_id = $2`, [allUsers, orgId])
@@ -191,13 +191,11 @@ describe('ADR-0039 Survey Job Reporting Workflow, Workbench, Admin & Client Port
       [mgrId, jrLeadId, countersignerId, reviewerId, otherRelId, shaUnitId],
     )
     for (let uid of [countersignerId, reviewerId, otherRelId]) {
-      for (let qcode of ['survey.report.release', 'survey.report.countersign']) {
-        await adminPool.query(
-          `insert into qual.staff_qualification (user_id, qualification_code, status, valid, granted_by, grant_reason)
-           values ($1, $2, 'active', tstzrange(now() - interval '1 day', null), $3, 'ADR-0039 web test')`,
-          [uid, qcode, mgrId],
-        )
-      }
+      await adminPool.query(
+        `insert into qual.staff_matrix_entry (user_id, row_code, col_code, level, status, valid, granted_by, grant_reason)
+         values ($1, 'GEN', 'FIS_ANNUAL', 'L', 'active', tstzrange(now() - interval '1 day', null), $2, 'ADR-0039 web test')`,
+        [uid, mgrId],
+      )
     }
 
     extSession = await createSession(extUserId, 'external', 'ext_user')

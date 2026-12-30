@@ -12,7 +12,7 @@ import type {
   JobParticipantRow,
   JobReviewRow,
   JobRow,
-  QualificationRow,
+  QualMatrixRow,
   ReportAmendmentReasonRow,
   ChecklistTemplateRow,
   ShipApplicabilityDecisionRow,
@@ -160,7 +160,7 @@ export interface JobDetailPageProps {
   versions: DocumentVersionRow[]
   auditEvents: AuditEventRow[]
   assignableStaff: JobAssignableStaffRow[]
-  qualificationsCatalog?: QualificationRow[]
+  qualificationsCatalog?: QualMatrixRow[]
   staffDirectory?: UserDirectoryRow[]
   reportDetail?: JobReportDetailPayload | null
   amendmentReasons?: ReportAmendmentReasonRow[]

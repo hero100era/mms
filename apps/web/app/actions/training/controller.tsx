@@ -399,7 +399,6 @@ export default createController(routes.training, {
           role={auth.activeRole}
           userId={auth.userId}
           remedialCases={data.remedialCases}
-          staffQualifications={data.staffQualifications}
           staffDirectory={data.staffDirectory}
           courses={data.courses}
           courseEnrollments={data.courseEnrollments}

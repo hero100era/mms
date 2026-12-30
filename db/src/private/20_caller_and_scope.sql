@@ -821,19 +821,7 @@ begin
   end if;
 
   if v_rule.requires_qualification then
-    if not exists (
-      select 1
-        from qual.staff_qualification sq
-        left join qual.qualification_action qa on qa.qualification_code = sq.qualification_code
-       where sq.user_id = private.uid()
-         and sq.valid @> now()
-         and sq.revoked_at is null
-         and sq.status = 'active'
-         and (
-           sq.qualification_code = p_action_code
-           or qa.action_code = p_action_code
-         )
-    ) then
+    if not private.user_has_active_qualification(private.uid(), p_action_code) then
       raise exception 'insufficient_authority' using
         errcode = '42501',
         detail = jsonb_build_object('event', 'authz.denied.insufficient_authority', 'subject_kind', 'authority_rule', 'subject_id', v_rule.id, 'org_unit_id', v_position.unit_id, 'action', p_action_code, 'role', private.active_role(), 'reason', 'qualification_required')::text;
@@ -945,7 +933,7 @@ begin
           jsonb_build_object('user_id', p_record_id);
         return;
       end if;
-      select user_id into v_qual_user from qual.staff_qualification where id = p_record_id;
+      select user_id into v_qual_user from qual.staff_matrix_entry where id = p_record_id;
       if found and v_qual_user = v_uid then
         return query select false, 'cannot_revoke_self'::text, p_action_code, null::uuid,
           jsonb_build_object('qualification_id', p_record_id, 'user_id', v_qual_user);
@@ -1000,19 +988,7 @@ begin
 
   -- 7. Qualification check
   if v_rule.requires_qualification then
-    if not exists (
-      select 1
-        from qual.staff_qualification sq
-        left join qual.qualification_action qa on qa.qualification_code = sq.qualification_code
-       where sq.user_id = v_uid
-         and sq.valid @> now()
-         and sq.revoked_at is null
-         and sq.status = 'active'
-         and (
-           sq.qualification_code = p_action_code
-           or qa.action_code = p_action_code
-         )
-    ) then
+    if not private.user_has_active_qualification(v_uid, p_action_code) then
       return query select false, 'qualification_required'::text, p_action_code, v_rule.id,
         jsonb_build_object('action', p_action_code);
       return;

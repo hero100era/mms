@@ -4,7 +4,6 @@ import { css } from 'remix/component'
 import type {
   QualCourseEnrollmentRow,
   QualRemedialCaseRow,
-  StaffQualificationRow,
   TrainingCourseRow,
   UserDirectoryRow,
 } from '@mms/pgrst-client'
@@ -112,7 +111,6 @@ export interface ComplianceWorkflowPageProps {
   role: string
   userId: string
   remedialCases: QualRemedialCaseRow[]
-  staffQualifications: StaffQualificationRow[]
   staffDirectory: UserDirectoryRow[]
   courses: TrainingCourseRow[]
   courseEnrollments?: QualCourseEnrollmentRow[]
@@ -127,21 +125,14 @@ function caseStatusBadge(status: string) {
   return badgeToneStyles.danger
 }
 
-function qualStatusBadge(status: string) {
-  if (status === 'active') return badgeToneStyles.success
-  if (status === 'suspended') return badgeToneStyles.warn
-  return badgeToneStyles.danger
-}
 
 
 
 export function ComplianceWorkflowPage(handle: Handle<ComplianceWorkflowPageProps>) {
   return () => {
-    let { csrf, role, userId, remedialCases, staffQualifications, staffDirectory, courses, courseEnrollments = [], message, error } =
+    let { csrf, role, userId, remedialCases, staffDirectory, courses, courseEnrollments = [], message, error } =
       handle.props
     let canManageRemedial = ['int_training', 'int_compliance', 'int_manager', 'int_hr'].includes(role)
-    let canDirectSuspend = role === 'int_hr' || role === 'int_compliance'
-    let actionableQualifications = staffQualifications.filter((q) => q.status === 'active' || q.status === 'suspended')
 
     return (
       <Document title="Qualification Suspensions, Remedial & Four-Eyes Reinstatement">
@@ -321,82 +312,6 @@ export function ComplianceWorkflowPage(handle: Handle<ComplianceWorkflowPageProp
             </div>
           </section>
 
-          <section mix={panelCardStyle}>
-            <div mix={sectionHeaderRowStyle}>
-              <h2 mix={sectionTitleStyle}>Direct Qualification Suspensions &amp; Reinstatements</h2>
-              <span mix={countPillStyle}>{actionableQualifications.length} active / suspended</span>
-            </div>
-            <p mix={mutedNoteStyle}>
-              Suspend or reinstate individual staff scope qualifications operationally with a mandatory audit reason.
-              Permanent revocation and initial qualification registry setup remain under Administration.
-            </p>
-            {actionableQualifications.length === 0 ? (
-              <p mix={mutedNoteStyle}>No active or suspended staff qualifications recorded.</p>
-            ) : (
-              <div mix={tableRegionStyle}>
-                <table mix={dataTableStyle}>
-                  <thead mix={tableHeadStyle}>
-                    <tr>
-                      <th mix={tableThStyle}>Staff</th>
-                      <th mix={tableThStyle}>Qualification</th>
-                      <th mix={tableThStyle}>Status</th>
-                      <th mix={tableThStyle}>Validity</th>
-                      <th mix={tableThStyle}>Operational Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {actionableQualifications.map((sq) => {
-                      let canAct = canDirectSuspend && sq.user_id !== userId
-                      return (
-                        <tr key={sq.id} mix={tableTrStyle}>
-                          <td mix={tableTdBoldStyle}>{sq.user_name ?? sq.user_id.slice(0, 8)}</td>
-                          <td mix={tableTdStyle}>
-                            <strong>{sq.qualification_name}</strong>
-                            <div mix={mutedNoteStyle}>
-                              <code>{sq.qualification_code}</code>
-                              {sq.flag_codes.length > 0 ? ` · Flags: ${sq.flag_codes.join(', ')}` : ''}
-                            </div>
-                          </td>
-                          <td mix={tableTdStyle}>
-                            <span mix={qualStatusBadge(sq.status)}>{sq.status}</span>
-                            {sq.suspend_reason ? (
-                              <div mix={mutedNoteStyle}>Suspended: {sq.suspend_reason}</div>
-                            ) : null}
-                          </td>
-                          <td mix={tableTdStyle}>
-                            {formatDateShort(sq.valid_from)} &rarr; {formatDateShort(sq.valid_until)}
-                          </td>
-                          <td mix={tableTdStyle}>
-                            {canAct ? (
-                              sq.status === 'active' ? (
-                                <form method="post" action={routes.training.qualificationSuspend.href()} mix={inlineFormStyle}>
-                                  <input type="hidden" name="_csrf" value={csrf} />
-                                  <input type="hidden" name="id" value={sq.id} />
-                                  <input name="reason" type="text" required placeholder="Suspend reason" mix={compactInputStyle} />
-                                  <button type="submit" mix={proposeBtnStyle}>Suspend</button>
-                                </form>
-                              ) : (
-                                <form method="post" action={routes.training.qualificationReinstate.href()} mix={inlineFormStyle}>
-                                  <input type="hidden" name="_csrf" value={csrf} />
-                                  <input type="hidden" name="id" value={sq.id} />
-                                  <input name="reason" type="text" required placeholder="Reinstate reason" mix={compactInputStyle} />
-                                  <button type="submit" mix={approveBtnStyle}>Reinstate</button>
-                                </form>
-                              )
-                            ) : (
-                              <span mix={fourEyesNoteStyle}>
-                                {sq.user_id === userId ? 'Self (SoD)' : 'Compliance / HR authority required'}
-                              </span>
-                            )}
-                          </td>
-                        </tr>
-                      )
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
 
           {(['int_hr', 'int_training', 'int_compliance'].includes(role)) ? (
             <section mix={panelCardStyle}>

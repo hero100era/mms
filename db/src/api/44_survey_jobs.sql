@@ -401,33 +401,28 @@ begin
   ),
   active_quals as (
     select
-      sq.user_id,
-      array_agg(distinct sq.qualification_code order by sq.qualification_code) as qual_codes,
-      coalesce(bool_or(qa.action_code = 'survey.report.release'), false) as has_survey_release,
-      coalesce(bool_or(qa.action_code = 'survey.report.countersign'), false) as has_survey_countersign,
-      coalesce(bool_or(qa.action_code = 'audit_trail.report.release'), false) as has_audit_release,
-      coalesce(bool_or(qa.action_code = 'plan.drawing.approve'), false) as has_plan_approve
-    from qual.staff_qualification sq
-    left join qual.qualification_action qa on qa.qualification_code = sq.qualification_code
-    where sq.revoked_at is null
-      and sq.status = 'active'
-      and sq.valid @> now()
-    group by sq.user_id
+      sme.user_id,
+      array_agg(distinct sme.row_code || ':' || sme.col_code || ':' || sme.level order by sme.row_code || ':' || sme.col_code || ':' || sme.level) as qual_codes,
+      coalesce(bool_or(r.section in ('class', 'class_module', 'statutory') and sme.level in ('Q', 'L')), false) as has_survey_release,
+      coalesce(bool_or(r.section in ('class', 'class_module', 'statutory') and sme.level = 'L'), false) as has_survey_countersign,
+      coalesce(bool_or(r.code in ('ISM', 'ISPS', 'MLC') and sme.level in ('Q', 'L')), false) as has_audit_release,
+      coalesce(bool_or(r.code = 'PLAN_APP' and sme.level in ('Q', 'L')), false) as has_plan_approve
+    from qual.staff_matrix_entry sme
+    join qual.matrix_row r on r.code = sme.row_code
+    where sme.revoked_at is null
+      and sme.status = 'active'
+      and sme.valid @> now()
+    group by sme.user_id
   ),
   active_flags as (
     select
-      u_flags.user_id,
-      array_agg(distinct u_flags.flag_code order by u_flags.flag_code) as flag_codes
-    from (
-      select fa.user_id, fa.flag_code
-        from qual.flag_authorization fa
-       where fa.status = 'active' and fa.revoked_at is null and fa.valid @> now()
-      union all
-      select sq.user_id, unnest(sq.flag_codes) as flag_code
-        from qual.staff_qualification sq
-       where sq.status = 'active' and sq.revoked_at is null and sq.valid @> now()
-    ) u_flags
-    group by u_flags.user_id
+      fa.user_id,
+      array_agg(distinct fa.flag_code order by fa.flag_code) as flag_codes
+    from qual.flag_authorization fa
+    where fa.status = 'active'
+      and fa.revoked_at is null
+      and fa.valid @> now()
+    group by fa.user_id
   ),
   latest_monitoring as (
     select distinct on (mr.monitored_user_id)

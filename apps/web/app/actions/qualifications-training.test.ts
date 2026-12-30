@@ -152,7 +152,6 @@ describe('RO Code Qualifications Administration (/admin/qualifications) & Theore
       if (testOrgId) await pool.query(`delete from party.organization where id = $1`, [testOrgId]).catch(() => {})
       await pool.query(`delete from qual.staff_training_record where user_id in ($1, $2)`, [hrId, survId]).catch(() => {})
       await pool.query(`delete from qual.training_course where code = $1`, [createdCourseCode]).catch(() => {})
-      await pool.query(`delete from qual.staff_qualification where user_id in ($1, $2)`, [hrId, survId]).catch(() => {})
       await pool.query(`delete from qual.remedial_requirement where case_id in (select id from qual.remedial_case where user_id in ($1, $2, $3))`, [hrId, survId, trnId]).catch(() => {})
       await pool.query(`delete from qual.remedial_case where user_id in ($1, $2, $3)`, [hrId, survId, trnId]).catch(() => {})
       await pool.query(`delete from qual.staff_course_enrollment where user_id in ($1, $2, $3)`, [hrId, survId, trnId]).catch(() => {})
@@ -201,63 +200,40 @@ describe('RO Code Qualifications Administration (/admin/qualifications) & Theore
     )
     assert.equal(authTabRes.status, 200)
     let authTabHtml = await authTabRes.text()
-    assert.ok(authTabHtml.includes('survey.report.release'))
+    assert.ok(authTabHtml.includes('Flag Administration Authorizations'))
 
-    // Grant qualification with vessel & flag scope
-    let grantRes = await router.fetch(
-      postForm(routes.admin.qualifications.grant.href(), hrSession, {
+    // Grant qualification cell via single-source-of-truth matrix save
+    let saveRes = await router.fetch(
+      postForm(routes.admin.qualifications.saveMatrix.href(), hrSession, {
         user_id: survId,
-        qualification_code: 'scope.solas_statutory',
-        vessel_type_codes: 'OIL_TANKER, BULK_CARRIER',
-        flag_codes: 'PA, LR',
+        cell__SC__ANNUAL: 'Q',
+        basis_type: 'training_and_practical',
         reason: 'Passed RO Code SOLAS board assessment',
       }),
     )
-    assert.equal(grantRes.status, 302)
+    assert.equal(saveRes.status, 302)
 
-    let sqRow = await pool.query(
-      `select id, status, vessel_type_codes, flag_codes from qual.staff_qualification
-        where user_id = $1 and qualification_code = 'scope.solas_statutory'
+    let smeRow = await pool.query(
+      `select id, status, level from qual.staff_matrix_entry
+        where user_id = $1 and row_code = 'SC' and col_code = 'ANNUAL' and revoked_at is null
         order by created_at desc limit 1`,
       [survId],
     )
-    assert.equal(sqRow.rows.length, 1)
-    assert.equal(sqRow.rows[0].status, 'active')
-    assert.deepEqual(sqRow.rows[0].vessel_type_codes, ['OIL_TANKER', 'BULK_CARRIER'])
-    assert.deepEqual(sqRow.rows[0].flag_codes, ['PA', 'LR'])
-    let sqId = sqRow.rows[0].id as string
+    assert.equal(smeRow.rows.length, 1)
+    assert.equal(smeRow.rows[0].status, 'active')
+    assert.equal(smeRow.rows[0].level, 'Q')
 
-    // Suspend
-    let suspendRes = await router.fetch(
-      postForm(routes.admin.qualifications.suspend.href(), hrSession, {
-        id: sqId,
-        reason: 'Field monitoring overdue',
-      }),
-    )
-    assert.equal(suspendRes.status, 302)
-    let afterSuspend = await pool.query(`select status from qual.staff_qualification where id = $1`, [sqId])
-    assert.equal(afterSuspend.rows[0].status, 'suspended')
-
-    // Reinstate
-    let reinstateRes = await router.fetch(
-      postForm(routes.admin.qualifications.reinstate.href(), hrSession, {
-        id: sqId,
-        reason: 'Monitoring completed satisfactorily',
-      }),
-    )
-    assert.equal(reinstateRes.status, 302)
-    let afterReinstate = await pool.query(`select status from qual.staff_qualification where id = $1`, [sqId])
-    assert.equal(afterReinstate.rows[0].status, 'active')
-
-    // Revoke
+    // Revoke via matrix save with level=null
     let revokeRes = await router.fetch(
-      postForm(routes.admin.qualifications.revoke.href(), hrSession, {
-        id: sqId,
+      postForm(routes.admin.qualifications.saveMatrix.href(), hrSession, {
+        user_id: survId,
+        cell__SC__ANNUAL: '',
+        basis_type: 'training_and_practical',
         reason: 'Scope reassigned to another division',
       }),
     )
     assert.equal(revokeRes.status, 302)
-    let afterRevoke = await pool.query(`select status, revoked_at from qual.staff_qualification where id = $1`, [sqId])
+    let afterRevoke = await pool.query(`select status, revoked_at from qual.staff_matrix_entry where id = $1`, [smeRow.rows[0].id])
     assert.equal(afterRevoke.rows[0].status, 'revoked')
     assert.ok(afterRevoke.rows[0].revoked_at !== null)
   })
@@ -396,8 +372,8 @@ describe('RO Code Qualifications Administration (/admin/qualifications) & Theore
       [testJobId, survId, mentorId],
     )
     await pool.query(
-      `insert into qual.staff_qualification (user_id, qualification_code, status, granted_by, grant_reason)
-       values ($1, 'scope.solas_statutory', 'active', $2, 'Mentor qualification for QT Phase3 test')`,
+      `insert into qual.staff_matrix_entry (user_id, row_code, col_code, level, status, granted_by, grant_reason)
+       values ($1, 'SC', 'ANNUAL', 'Q', 'active', $2, 'Mentor qualification for QT Phase3 test')`,
       [mentorId, hrId],
     )
     let mentorSession = await createSession(mentorId, 'internal', 'int_surveyor')
@@ -407,7 +383,7 @@ describe('RO Code Qualifications Administration (/admin/qualifications) & Theore
       postForm(routes.jobs.practicalLog.href({ id: testJobId }), hrSession, {
         trainee_user_id: survId,
         mentor_user_id: mentorId,
-        qualification_code: 'scope.solas_statutory',
+        qualification_code: 'SC',
         role_performed: 'assisted',
         competency_rating: 'satisfactory',
         remarks: 'Assisted annual SOLAS safety equipment inspection',

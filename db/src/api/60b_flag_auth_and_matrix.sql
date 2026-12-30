@@ -165,119 +165,6 @@ revoke all on function api.flag_authorization_revoke(uuid, text) from public;
 grant execute on function api.flag_authorization_revoke(uuid, text) to
   int_hr, int_compliance;
 
-create function api.staff_qualification_readiness(
-  p_user_id uuid,
-  p_qualification_code text
-)
-returns jsonb
-language plpgsql
-stable
-security definer
-set search_path = ''
-as $$
-declare
-  v_role text := private.caller_role();
-  v_uid uuid := private.uid();
-  v_qual qual.qualification;
-  v_courses jsonb;
-  v_missing_courses int := 0;
-  v_signed_practical int := 0;
-  v_mon_status text := 'none';
-  v_mon_due date := null;
-  v_practical_ok boolean := true;
-  v_mon_ok boolean := true;
-begin
-  if v_role not in ('int_hr', 'int_training', 'int_compliance', 'int_manager', 'int_sysadmin') and v_uid <> p_user_id then
-    raise exception 'insufficient_authority' using errcode = '42501';
-  end if;
-
-  select * into v_qual from qual.qualification where code = p_qualification_code;
-  if not found then
-    raise exception 'qualification_not_found' using errcode = 'P0002';
-  end if;
-
-  with req as (
-    select
-      qp.course_id,
-      tc.code,
-      tc.title,
-      qp.is_refresher,
-      (
-        select jsonb_build_object('completed_on', tr.completed_on, 'valid_until', tr.valid_until)
-          from qual.staff_training_record tr
-         where tr.user_id = p_user_id
-           and tr.course_id = qp.course_id
-           and tr.status = 'verified'
-           and tr.passed = true
-           and (tr.valid_until is null or tr.valid_until >= current_date)
-         order by tr.completed_on desc
-         limit 1
-      ) as matched
-    from qual.qualification_prerequisite qp
-    join qual.training_course tc on tc.id = qp.course_id
-    where qp.qualification_code = p_qualification_code
-  )
-  select
-    coalesce(jsonb_agg(jsonb_build_object(
-      'course_id', r.course_id,
-      'code', r.code,
-      'title', r.title,
-      'is_refresher', r.is_refresher,
-      'satisfied', (r.matched is not null),
-      'completed_on', r.matched->>'completed_on',
-      'valid_until', r.matched->>'valid_until'
-    ) order by r.code), '[]'::jsonb),
-    coalesce(count(*) filter (where r.matched is null), 0)::int
-  into v_courses, v_missing_courses
-  from req r;
-
-  select count(*)::int
-    into v_signed_practical
-    from qual.practical_training_log ptl
-   where ptl.trainee_user_id = p_user_id
-     and ptl.qualification_code = p_qualification_code
-     and ptl.signed_off_at is not null
-     and ptl.competency_rating = 'satisfactory';
-
-  select
-    case
-      when mr.outcome = 'unsatisfactory' then 'unsatisfactory'
-      when mr.next_monitoring_due < current_date then 'overdue'
-      when mr.next_monitoring_due <= current_date + 60 then 'due_soon'
-      else 'current'
-    end,
-    mr.next_monitoring_due
-  into v_mon_status, v_mon_due
-  from qual.activity_monitoring_record mr
-  where mr.monitored_user_id = p_user_id
-  order by mr.monitoring_date desc, mr.created_at desc
-  limit 1;
-
-  v_mon_status := coalesce(v_mon_status, 'none');
-  v_practical_ok := (v_signed_practical >= coalesce(v_qual.min_practical_count, 0));
-  v_mon_ok := (v_mon_status not in ('overdue', 'unsatisfactory'));
-
-  return jsonb_build_object(
-    'user_id', p_user_id,
-    'qualification_code', v_qual.code,
-    'qualification_name', v_qual.name,
-    'ready', (v_missing_courses = 0 and v_practical_ok and v_mon_ok),
-    'required_courses', v_courses,
-    'missing_courses_count', v_missing_courses,
-    'min_practical_count', coalesce(v_qual.min_practical_count, 0),
-    'signed_practical_count', v_signed_practical,
-    'practical_satisfied', v_practical_ok,
-    'monitoring_status', v_mon_status,
-    'next_monitoring_due', v_mon_due
-  );
-end;
-$$;
-
-revoke all on function api.staff_qualification_readiness(uuid, text) from public;
-grant execute on function api.staff_qualification_readiness(uuid, text) to
-  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
-
 create function api.staff_competency_dossier(p_user_id uuid)
 returns jsonb
 language plpgsql
@@ -331,23 +218,24 @@ begin
   end if;
 
   select coalesce(jsonb_agg(jsonb_build_object(
-    'id', sq.id,
-    'qualification_code', sq.qualification_code,
-    'qualification_name', q.name,
-    'category', q.category,
-    'status', sq.status,
-    'valid_from', lower(sq.valid),
-    'valid_until', upper(sq.valid),
-    'vessel_type_codes', sq.vessel_type_codes,
-    'flag_codes', sq.flag_codes,
-    'granted_by_name', private.user_display_name(sq.granted_by),
-    'grant_reason', sq.grant_reason,
-    'is_currently_active', (sq.status = 'active' and sq.revoked_at is null and sq.valid @> now())
-  ) order by sq.created_at desc), '[]'::jsonb)
+    'id', sme.id,
+    'qualification_code', sme.row_code || ':' || sme.col_code || ' (' || sme.level || ')',
+    'qualification_name', r.label || ' — ' || coalesce(c.group_label || ' ', '') || coalesce(c.label, sme.col_code),
+    'category', r.section,
+    'status', sme.status,
+    'valid_from', lower(sme.valid),
+    'valid_until', upper(sme.valid),
+    'vessel_type_codes', r.vessel_type_iacs_codes,
+    'flag_codes', '{}'::text[],
+    'granted_by_name', private.user_display_name(sme.granted_by),
+    'grant_reason', sme.grant_reason,
+    'is_currently_active', (sme.status = 'active' and sme.revoked_at is null and sme.valid @> now())
+  ) order by sme.created_at desc), '[]'::jsonb)
   into v_quals
-  from qual.staff_qualification sq
-  join qual.qualification q on q.code = sq.qualification_code
-  where sq.user_id = p_user_id;
+  from qual.staff_matrix_entry sme
+  join qual.matrix_row r on r.code = sme.row_code
+  left join qual.matrix_column c on c.section = r.section and c.code = sme.col_code
+  where sme.user_id = p_user_id;
 
   select coalesce(jsonb_agg(jsonb_build_object(
     'id', fa.id,
@@ -387,8 +275,8 @@ begin
   select coalesce(jsonb_agg(jsonb_build_object(
     'id', ptl.id,
     'job_description', j.description,
-    'qualification_code', ptl.qualification_code,
-    'qualification_name', q.name,
+    'qualification_code', coalesce(ptl.matrix_row_code, ptl.qualification_code),
+    'qualification_name', coalesce(mr.label, ptl.matrix_row_code, ptl.qualification_code),
     'activity_date', ptl.activity_date,
     'vessel_type_code', ptl.vessel_type_code,
     'role_performed', ptl.role_performed,
@@ -400,7 +288,7 @@ begin
   ) order by ptl.activity_date desc), '[]'::jsonb)
   into v_practical
   from qual.practical_training_log ptl
-  join qual.qualification q on q.code = ptl.qualification_code
+  left join qual.matrix_row mr on mr.code = coalesce(ptl.matrix_row_code, ptl.qualification_code)
   join survey.job j on j.id = ptl.job_id
   where ptl.trainee_user_id = p_user_id;
 
@@ -583,18 +471,7 @@ declare
 begin
   perform private.assert_role_in(array['int_hr', 'int_compliance', 'int_training']);
 
-  select coalesce(jsonb_agg(jsonb_build_object(
-    'user_id', sq.user_id,
-    'user_name', private.user_display_name(sq.user_id),
-    'qualification_code', sq.qualification_code,
-    'valid_until', upper(sq.valid)
-  ) order by upper(sq.valid)), '[]'::jsonb)
-  into v_expiring_quals
-  from qual.staff_qualification sq
-  where sq.status = 'active'
-    and sq.revoked_at is null
-    and upper(sq.valid) is not null
-    and upper(sq.valid) <= now() + make_interval(days => v_days);
+  v_expiring_quals := '[]'::jsonb;
 
   select coalesce(jsonb_agg(jsonb_build_object(
     'user_id', fa.user_id,
