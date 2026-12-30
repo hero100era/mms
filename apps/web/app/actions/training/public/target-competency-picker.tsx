@@ -25,30 +25,53 @@ interface SelectedTarget {
   level: QualMatrixLevel
 }
 
-const SECTION_META: Array<{ section: QualMatrixSection; title: string; badge: string; rowHeader: string }> = [
+const AUDITOR_ROW_CODES = new Set(['ISM', 'ISPS', 'MLC'])
+
+const SECTION_META: Array<{
+  key: string
+  section: QualMatrixSection
+  title: string
+  rowHeader: string
+  rowFilter?: (row: QualMatrixRow) => boolean
+}> = [
   {
+    key: 'class',
     section: 'class',
     title: 'Classification Ship-Type Surveys',
-    badge: 'Class',
     rowHeader: 'Vessel Group',
   },
   {
+    key: 'class_module',
     section: 'class_module',
     title: 'Classification Specialized Modules',
-    badge: 'Module',
     rowHeader: 'Module',
   },
   {
+    key: 'statutory',
     section: 'statutory',
-    title: 'Statutory Convention Surveys & Audits',
-    badge: 'Statutory',
+    title: 'Statutory Convention Surveys',
     rowHeader: 'Statutory Code',
   },
   {
+    key: 'auditor',
     section: 'technical',
-    title: 'Technical & Governance Authorizations',
-    badge: 'Technical',
+    title: 'Auditor Qualification',
+    rowHeader: 'Audit Code',
+    rowFilter: (row) => AUDITOR_ROW_CODES.has(row.code),
+  },
+  {
+    key: 'plan_approval',
+    section: 'technical',
+    title: 'Plan Approval Qualification',
+    rowHeader: 'App. 2 Module',
+    rowFilter: (row) => row.code.startsWith('PA_'),
+  },
+  {
+    key: 'technical_other',
+    section: 'technical',
+    title: 'Other Technical Authorizations',
     rowHeader: 'Scope',
+    rowFilter: (row) => !AUDITOR_ROW_CODES.has(row.code) && !row.code.startsWith('PA_'),
   },
 ]
 
@@ -531,11 +554,15 @@ function formatColFullLabel(col: QualMatrixColumn): string {
   return col.group_label ? `${col.group_label}: ${col.label}` : col.label
 }
 
-const SECTION_BADGE_MAP: Record<QualMatrixSection, string> = {
-  class: 'Class',
-  class_module: 'Module',
-  statutory: 'Statutory',
-  technical: 'Technical',
+function badgeForTarget(item: SelectedTarget): string {
+  if (item.section === 'technical') {
+    if (AUDITOR_ROW_CODES.has(item.rowCode)) return 'Auditor'
+    if (item.rowCode.startsWith('PA_')) return 'Plan Approval'
+    return 'Technical'
+  }
+  if (item.section === 'class') return 'Class'
+  if (item.section === 'class_module') return 'Module'
+  return 'Statutory'
 }
 
 export const TargetCompetencyPicker = clientEntry(
@@ -667,17 +694,20 @@ export const TargetCompetencyPicker = clientEntry(
             </div>
 
             {SECTION_META.map((sec) => {
-              let rows = matrixRows.filter((r) => r.section === sec.section)
+              let rows = matrixRows.filter(
+                (r) => r.section === sec.section && (!sec.rowFilter || sec.rowFilter(r)),
+              )
               let cols = matrixColumns
                 .filter((c) => c.section === sec.section)
                 .sort((a, b) => a.sort_order - b.sort_order)
               if (rows.length === 0 || cols.length === 0) return null
               let hasGroups = cols.some((c) => Boolean(c.group_label))
               let groups = hasGroups ? buildGroupSpans(cols) : []
-              let sectionSelectedCount = selectedList.filter((item) => item.section === sec.section).length
+              let rowCodeSet = new Set(rows.map((r) => r.code))
+              let sectionSelectedCount = selectedList.filter((item) => rowCodeSet.has(item.rowCode)).length
 
               return (
-                <div key={sec.section} mix={tableCardStyle}>
+                <div key={sec.key} mix={tableCardStyle}>
                   <div mix={tableCardHeaderStyle}>
                     <h4 mix={tableCardTitleStyle}>{sec.title}</h4>
                     {sectionSelectedCount > 0 ? (
@@ -822,7 +852,7 @@ export const TargetCompetencyPicker = clientEntry(
                     <input type="hidden" name={`cell__${item.rowCode}__${item.colCode}`} value={item.level} />
                     <div mix={stackCardInfoStyle}>
                       <div mix={stackCardTopStyle}>
-                        <span mix={sectionTagStyle}>{SECTION_BADGE_MAP[item.section]}</span>
+                        <span mix={sectionTagStyle}>{badgeForTarget(item)}</span>
                         <span>{item.rowLabel}</span>
                       </div>
                       <div mix={stackCardColStyle}>{item.colLabel}</div>

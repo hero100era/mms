@@ -356,7 +356,7 @@ export function TrainingPage(handle: Handle<TrainingPageProps>) {
                           <td mix={tableTdBoldStyle}>{pl.trainee_name ?? 'Staff'}</td>
                           <td mix={tableTdStyle}>{pl.qualification_code} — {pl.qualification_name}</td>
                           <td mix={tableTdStyle}>
-                            <a href={routes.jobs.detail.href({ id: pl.job_id })}>{pl.job_description ?? 'Job'}</a>
+                            {pl.job_id ? <a href={routes.jobs.detail.href({ id: pl.job_id })}>{pl.job_description ?? 'Job'}</a> : <span>{pl.activity_ref ?? pl.activity_kind}</span>}
                             {' · '}
                             {pl.role_performed}
                           </td>

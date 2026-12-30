@@ -432,6 +432,14 @@ describe('RO Code Qualifications Administration (/admin/qualifications) & Theore
     let afterSign = await pool.query(`select signed_off_by from qual.practical_training_log where id = $1`, [ptId])
     assert.equal(afterSign.rows[0].signed_off_by, mentorId)
 
+    // Designate hrId as authorized monitor per RO Code Appendix 1 A1.9.2.1
+    await pool.query(
+      `insert into qual.staff_competency_profile (user_id, is_authorized_monitor)
+       values ($1, true)
+       on conflict (user_id) do update set is_authorized_monitor = true`,
+      [hrId],
+    )
+
     // Witnessed activity monitoring report on the job
     let nextDue = new Date(Date.now() + 20 * 86_400_000).toISOString().slice(0, 10)
     let monRes = await router.fetch(
@@ -601,6 +609,7 @@ describe('RO Code Qualifications Administration (/admin/qualifications) & Theore
           academic_qualification: 'B.Eng Marine Engineering',
           prior_maritime_years: '6',
           verify_entry: 'true',
+          english_proficiency_verified: 'true',
           monitoring_interval_months: '24',
           grace_period_months: '3',
           reason: 'Onboarding RO Code entry verification',
@@ -626,7 +635,10 @@ describe('RO Code Qualifications Administration (/admin/qualifications) & Theore
       assert.ok(planNewHtml.includes('Selected Competencies'))
       assert.ok(planNewHtml.includes('Classification Ship-Type Surveys'))
       assert.ok(planNewHtml.includes('Classification Specialized Modules'))
-      assert.ok(planNewHtml.includes('Statutory Convention Surveys &amp; Audits'))
+      assert.ok(planNewHtml.includes('Statutory Convention Surveys'))
+      assert.ok(planNewHtml.includes('Auditor Qualification'))
+      assert.ok(planNewHtml.includes('Plan Approval Qualification'))
+      assert.ok(!planNewHtml.includes('MTS Review'))
       assert.ok(planNewHtml.includes('Intermediate / Periodical'))
 
       // Simulate real browser submitting all ~150+ empty matrix cell selects alongside bulk selections
@@ -1426,6 +1438,12 @@ describe('RO Code Qualifications Administration (/admin/qualifications) & Theore
               ($2, 'internal', 'int_surveyor', 'global', 'manual', $4, '2stg test'),
               ($3, 'internal', 'int_surveyor', 'global', 'manual', $4, '2stg test')`,
       [compId, traineeOnlyId, twoStageId, hrId],
+    )
+    await pool.query(
+      `insert into qual.staff_competency_profile (user_id, is_exclusive, entry_verified_at, english_proficiency_verified)
+       values ($1, true, now(), true)
+       on conflict (user_id) do update set entry_verified_at = now(), english_proficiency_verified = true`,
+      [twoStageId],
     )
     let compSession = await createSession(compId, 'internal', 'int_compliance')
 

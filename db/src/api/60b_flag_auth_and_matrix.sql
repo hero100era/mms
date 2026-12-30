@@ -274,6 +274,8 @@ begin
 
   select coalesce(jsonb_agg(jsonb_build_object(
     'id', ptl.id,
+    'activity_kind', ptl.activity_kind,
+    'activity_ref', ptl.activity_ref,
     'job_description', j.description,
     'qualification_code', coalesce(ptl.matrix_row_code, ptl.qualification_code),
     'qualification_name', coalesce(mr.label, ptl.matrix_row_code, ptl.qualification_code),
@@ -289,7 +291,7 @@ begin
   into v_practical
   from qual.practical_training_log ptl
   left join qual.matrix_row mr on mr.code = coalesce(ptl.matrix_row_code, ptl.qualification_code)
-  join survey.job j on j.id = ptl.job_id
+  left join survey.job j on j.id = ptl.job_id
   where ptl.trainee_user_id = p_user_id;
 
   select coalesce(jsonb_agg(jsonb_build_object(
@@ -302,7 +304,15 @@ begin
     'next_monitoring_due', mr.next_monitoring_due,
     'monitor_name', private.user_display_name(mr.monitor_user_id),
     'findings_summary', mr.findings_summary,
-    'corrective_action', mr.corrective_action
+    'corrective_action', mr.corrective_action,
+    'eval_safety_awareness', mr.eval_safety_awareness,
+    'eval_requirements_application', mr.eval_requirements_application,
+    'eval_technical_capability', mr.eval_technical_capability,
+    'eval_related_requirements', mr.eval_related_requirements,
+    'eval_reporting_communication', mr.eval_reporting_communication,
+    'conclusion_capability', mr.conclusion_capability,
+    'conclusion_improvements', mr.conclusion_improvements,
+    'conclusion_recommended_training', mr.conclusion_recommended_training
   ) order by mr.monitoring_date desc), '[]'::jsonb)
   into v_monitoring
   from qual.activity_monitoring_record mr
@@ -372,6 +382,9 @@ begin
     'profile', coalesce((
       select jsonb_build_object(
         'is_exclusive', cp.is_exclusive,
+        'staff_category', cp.staff_category,
+        'education_pathway', cp.education_pathway,
+        'radio_4b_verified', cp.radio_4b_verified,
         'academic_qualification', cp.academic_qualification,
         'prior_maritime_years', cp.prior_maritime_years,
         'prior_ro_name', cp.prior_ro_name,
@@ -388,6 +401,9 @@ begin
       where cp.user_id = p_user_id
     ), jsonb_build_object(
       'is_exclusive', true,
+      'staff_category', 'surveyor',
+      'education_pathway', null,
+      'radio_4b_verified', false,
       'english_proficiency_verified', false,
       'monitoring_interval_months', 24,
       'grace_period_months', 3,
@@ -442,6 +458,62 @@ begin
       ) order by rc.created_at desc)
       from qual.remedial_case rc
       where rc.user_id = p_user_id
+    ), '[]'::jsonb),
+    'moduleEnrollments', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', sme.id,
+        'plan_id', sme.plan_id,
+        'module_code', sme.module_code,
+        'module_type', m.module_type,
+        'title', m.title,
+        'status', sme.status,
+        'exam_date', sme.exam_date,
+        'exam_score', sme.exam_score,
+        'exam_method', sme.exam_method,
+        'attempt_count', sme.attempt_count,
+        'retraining_required', sme.retraining_required,
+        'is_plan_addition', sme.is_plan_addition,
+        'addition_reason', sme.addition_reason,
+        'examined_by_name', case when sme.examined_by is not null then private.user_display_name(sme.examined_by) else null end,
+        'examined_at', sme.examined_at,
+        'tutor_confirmed_by_name', case when sme.tutor_confirmed_by is not null then private.user_display_name(sme.tutor_confirmed_by) else null end,
+        'tutor_confirmed_at', sme.tutor_confirmed_at,
+        'exemption_reason', sme.exemption_reason
+      ) order by coalesce(sme.examined_at, sme.tutor_confirmed_at, sme.created_at) desc)
+      from qual.staff_module_enrollment sme
+      join qual.training_module m on m.code = sme.module_code
+      where sme.user_id = p_user_id
+    ), '[]'::jsonb),
+    'positionHistory', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'job_title', jt.label_en,
+        'job_family', sp.job_family,
+        'grade', jt.grade,
+        'unit_code', ou.code,
+        'unit_name', ou.name,
+        'valid_from', lower(sp.valid),
+        'valid_until', upper(sp.valid),
+        'is_current', (sp.valid @> now())
+      ) order by lower(sp.valid) desc)
+      from iam.staff_position sp
+      left join iam.job_title jt on jt.code = sp.job_title_code
+      left join core.org_unit ou on ou.id = sp.unit_id
+      where sp.user_id = p_user_id
+    ), '[]'::jsonb),
+    'annualReviews', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', apr.id,
+        'review_year', apr.review_year,
+        'review_date', apr.review_date,
+        'reviewer_name', private.user_display_name(apr.reviewer_id),
+        'qualifications_maintained', apr.qualifications_maintained,
+        'monitoring_evaluated', apr.monitoring_evaluated,
+        'training_needs_notes', apr.training_needs_notes,
+        'outcome', apr.outcome,
+        'remarks', apr.remarks
+      ) order by apr.review_year desc)
+      from qual.annual_performance_review apr
+      where apr.user_id = p_user_id
     ), '[]'::jsonb)
   );
 end;
@@ -781,6 +853,9 @@ declare
   v_updated integer := 0;
   v_revoked integer := 0;
   v_changed_keys text[] := '{}'::text[];
+  v_is_exclusive boolean := true;
+  v_radio_4b_verified boolean := false;
+  v_row_section text;
 begin
   -- S-1: Remove int_sysadmin from qualification matrix authority
   perform private.assert_capability('qual.matrix.save');
@@ -820,6 +895,14 @@ begin
     raise exception 'user_not_found' using errcode = 'P0002';
   end if;
 
+  select coalesce(cp.is_exclusive, true), coalesce(cp.radio_4b_verified, false)
+    into v_is_exclusive, v_radio_4b_verified
+    from qual.staff_competency_profile cp
+   where cp.user_id = p_user_id;
+
+  v_is_exclusive := coalesce(v_is_exclusive, true);
+  v_radio_4b_verified := coalesce(v_radio_4b_verified, false);
+
   for v_item in select value from jsonb_array_elements(p_changes) loop
     v_row_code := upper(trim(coalesce(v_item ->> 'row_code', '')));
     v_col_code := upper(trim(coalesce(v_item ->> 'col_code', '')));
@@ -836,6 +919,15 @@ begin
 
     if v_level is not null and v_level not in ('T', 'Q', 'L') then
       raise exception 'invalid_matrix_level: %', v_level using errcode = '22023';
+    end if;
+
+    -- RO Code Part 2 §4.2.4 & App. 2 Module 4B: statutory authorizations require exclusive surveyors,
+    -- with the sole exception of Safety Radio (SR) when Module 4B qualification is verified.
+    if v_level is not null and not v_is_exclusive then
+      select r.section into v_row_section from qual.matrix_row r where r.code = v_row_code;
+      if v_row_section = 'statutory' and not (v_row_code = 'SR' and v_radio_4b_verified) then
+        raise exception 'exclusive_surveyor_required_for_statutory: non-exclusive staff may only hold SR with verified Module 4B' using errcode = '22023';
+      end if;
     end if;
 
     -- Block reactivating a cell that is locked under an open corrective remedial case

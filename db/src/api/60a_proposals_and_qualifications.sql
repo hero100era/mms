@@ -215,7 +215,7 @@ as $$
            when r.section in ('class', 'class_module', 'statutory') and sme.level = 'L' then array['survey.report.release', 'survey.report.countersign']
            when r.section in ('class', 'class_module', 'statutory') and sme.level = 'Q' then array['survey.report.release']
            when r.code in ('ISM', 'ISPS', 'MLC') and sme.level in ('Q', 'L') then array['audit_trail.report.release']
-           when r.code = 'PLAN_APP' and sme.level in ('Q', 'L') then array['plan.drawing.approve']
+           when (r.code like 'PA_%' or r.code = 'PLAN_APP') and sme.level in ('Q', 'L') then array['plan.drawing.approve']
            when r.code = 'MTS_REV' and sme.level in ('Q', 'L') then array['mts.report.technical_review', 'mts.condition_of_class.approve']
            else '{}'::text[]
          end,
@@ -376,7 +376,7 @@ begin
     raise exception 'invalid_training_kind' using errcode = '22023';
   end if;
 
-  if p_delivery_mode not in ('classroom', 'elearning', 'external', 'blended') then
+  if p_delivery_mode not in ('classroom', 'elearning', 'external', 'blended', 'self_study', 'seminar', 'individual') then
     raise exception 'invalid_delivery_mode' using errcode = '22023';
   end if;
 
@@ -696,6 +696,10 @@ with (security_invoker = true) as
 select
   ptl.id,
   ptl.job_id,
+  ptl.activity_kind,
+  ptl.activity_ref,
+  ptl.module_code,
+  ptl.plan_id,
   j.description as job_description,
   j.job_type,
   ptl.survey_line_id,
@@ -716,7 +720,7 @@ select
   ptl.created_at
 from qual.practical_training_log ptl
 left join qual.matrix_row mr on mr.code = coalesce(ptl.matrix_row_code, ptl.qualification_code)
-join survey.job j on j.id = ptl.job_id;
+left join survey.job j on j.id = ptl.job_id;
 
 grant select on api.practical_training_logs to
   int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
@@ -732,7 +736,11 @@ create function api.practical_training_log_record(
   p_competency_rating text default null,
   p_remarks text default null,
   p_survey_line_id uuid default null,
-  p_sign_off boolean default false
+  p_sign_off boolean default false,
+  p_activity_kind text default 'field_survey',
+  p_activity_ref text default null,
+  p_module_code text default null,
+  p_plan_id uuid default null
 )
 returns uuid
 language plpgsql
@@ -743,11 +751,19 @@ declare
   v_role text := private.caller_role();
   v_uid uuid := private.uid();
   v_job survey.job;
+  v_has_job boolean := false;
   v_vessel_type text;
   v_id uuid;
   v_sign boolean := coalesce(p_sign_off, false);
+  v_kind text := coalesce(nullif(trim(coalesce(p_activity_kind, '')), ''), 'field_survey');
+  v_ref text := nullif(trim(coalesce(p_activity_ref, '')), '');
+  v_unit uuid;
 begin
   perform private.assert_capability('qual.practical.record');
+
+  if v_kind not in ('field_survey', 'plan_approval', 'audit') then
+    raise exception 'invalid_activity_kind: must be field_survey, plan_approval, or audit' using errcode = '22023';
+  end if;
 
   if p_competency_rating is null or p_competency_rating not in ('satisfactory', 'needs_improvement', 'unsatisfactory') then
     raise exception 'competency_rating_required: must be satisfactory, needs_improvement, or unsatisfactory' using errcode = '22023';
@@ -756,16 +772,27 @@ begin
     raise exception 'role_performed_required: must be observed, assisted, or led_under_supervision' using errcode = '22023';
   end if;
 
-  select * into v_job from survey.job where id = p_job_id;
-  if not found then
-    raise exception 'job_not_found' using errcode = 'P0002';
+  if v_kind = 'field_survey' and p_job_id is null then
+    raise exception 'job_required_for_field_survey' using errcode = '22023';
   end if;
 
-  -- S-2: Enforce job scope check
-  if not private.can_read_job(p_job_id) then
-    raise exception 'out_of_scope' using
-      errcode = '42501',
-      detail = jsonb_build_object('event', 'authz.denied.out_of_scope', 'subject_kind', 'survey_job', 'subject_id', p_job_id, 'role', v_role)::text;
+  if v_kind in ('plan_approval', 'audit') and p_job_id is null and length(coalesce(v_ref, '')) < 3 then
+    raise exception 'activity_ref_required: drawing/appraisal or audit reference required when job_id is null' using errcode = '22023';
+  end if;
+
+  if p_job_id is not null then
+    select * into v_job from survey.job where id = p_job_id;
+    if not found then
+      raise exception 'job_not_found' using errcode = 'P0002';
+    end if;
+    v_has_job := true;
+
+    -- S-2: Enforce job scope check
+    if not private.can_read_job(p_job_id) then
+      raise exception 'out_of_scope' using
+        errcode = '42501',
+        detail = jsonb_build_object('event', 'authz.denied.out_of_scope', 'subject_kind', 'survey_job', 'subject_id', p_job_id, 'role', v_role)::text;
+    end if;
   end if;
 
   if not exists (select 1 from qual.matrix_row where code = p_qualification_code) then
@@ -784,17 +811,19 @@ begin
     raise exception 'mentor_not_found' using errcode = 'P0002';
   end if;
 
-  -- S-2: Require trainee and mentor to be actual participants or attendees on the job
-  if p_trainee_user_id <> coalesce(v_job.lead_user_id, '00000000-0000-0000-0000-000000000000'::uuid)
-     and not exists (select 1 from survey.job_participant jp where jp.job_id = p_job_id and jp.user_id = p_trainee_user_id)
-     and not exists (select 1 from survey.attendance_record ar where ar.job_id = p_job_id and ar.user_id = p_trainee_user_id) then
-    raise exception 'trainee_not_job_participant: trainee must be assigned or have recorded attendance on the job' using errcode = '22023';
-  end if;
+  -- S-2: When tied to a survey job, require trainee and mentor to be actual participants or attendees
+  if v_has_job then
+    if p_trainee_user_id <> coalesce(v_job.lead_user_id, '00000000-0000-0000-0000-000000000000'::uuid)
+       and not exists (select 1 from survey.job_participant jp where jp.job_id = p_job_id and jp.user_id = p_trainee_user_id)
+       and not exists (select 1 from survey.attendance_record ar where ar.job_id = p_job_id and ar.user_id = p_trainee_user_id) then
+      raise exception 'trainee_not_job_participant: trainee must be assigned or have recorded attendance on the job' using errcode = '22023';
+    end if;
 
-  if p_mentor_user_id <> coalesce(v_job.lead_user_id, '00000000-0000-0000-0000-000000000000'::uuid)
-     and not exists (select 1 from survey.job_participant jp where jp.job_id = p_job_id and jp.user_id = p_mentor_user_id)
-     and not exists (select 1 from survey.attendance_record ar where ar.job_id = p_job_id and ar.user_id = p_mentor_user_id) then
-    raise exception 'mentor_not_job_participant: mentor must be assigned or have recorded attendance on the job' using errcode = '22023';
+    if p_mentor_user_id <> coalesce(v_job.lead_user_id, '00000000-0000-0000-0000-000000000000'::uuid)
+       and not exists (select 1 from survey.job_participant jp where jp.job_id = p_job_id and jp.user_id = p_mentor_user_id)
+       and not exists (select 1 from survey.attendance_record ar where ar.job_id = p_job_id and ar.user_id = p_mentor_user_id) then
+      raise exception 'mentor_not_job_participant: mentor must be assigned or have recorded attendance on the job' using errcode = '22023';
+    end if;
   end if;
 
   -- S-2: Require mentor to hold an active Q/L matrix authorization for the matrix row being trained
@@ -822,21 +851,35 @@ begin
     end if;
   end if;
 
-  if v_job.ship_id is not null then
+  if v_has_job and v_job.ship_id is not null then
     select s.type_iacs into v_vessel_type from fleet.ship s where s.id = v_job.ship_id;
+  end if;
+
+  if v_has_job then
+    v_unit := coalesce(v_job.handling_unit_id, v_job.office_unit_id);
+  else
+    select sp.unit_id into v_unit
+      from iam.staff_position sp
+     where sp.user_id = p_trainee_user_id and sp.valid @> now()
+     limit 1;
   end if;
 
   perform private.set_change_context('Practical training activity logged');
 
   insert into qual.practical_training_log (
-    job_id, survey_line_id, qualification_code, matrix_row_code, trainee_user_id, mentor_user_id,
+    job_id, activity_kind, activity_ref, survey_line_id, qualification_code, matrix_row_code,
+    module_code, plan_id, trainee_user_id, mentor_user_id,
     activity_date, vessel_type_code, role_performed, competency_rating, remarks,
     signed_off_at, signed_off_by
   ) values (
     p_job_id,
+    v_kind,
+    v_ref,
     p_survey_line_id,
     p_qualification_code,
     p_qualification_code,
+    nullif(upper(trim(coalesce(p_module_code, ''))), ''),
+    p_plan_id,
     p_trainee_user_id,
     p_mentor_user_id,
     coalesce(p_activity_date, current_date),
@@ -853,10 +896,12 @@ begin
     'success',
     'practical_training_log',
     v_id,
-    coalesce(v_job.handling_unit_id, v_job.office_unit_id),
+    v_unit,
     coalesce(nullif(trim(coalesce(p_remarks, '')), ''), 'Practical training logged'),
     jsonb_build_object(
       'job_id', p_job_id,
+      'activity_kind', v_kind,
+      'activity_ref', v_ref,
       'trainee_user_id', p_trainee_user_id,
       'mentor_user_id', p_mentor_user_id,
       'qualification_code', p_qualification_code,
@@ -868,8 +913,8 @@ begin
 end;
 $$;
 
-revoke all on function api.practical_training_log_record(uuid, text, uuid, uuid, date, text, text, text, uuid, boolean) from public;
-grant execute on function api.practical_training_log_record(uuid, text, uuid, uuid, date, text, text, text, uuid, boolean) to
+revoke all on function api.practical_training_log_record(uuid, text, uuid, uuid, date, text, text, text, uuid, boolean, text, text, text, uuid) from public;
+grant execute on function api.practical_training_log_record(uuid, text, uuid, uuid, date, text, text, text, uuid, boolean, text, text, text, uuid) to
   int_surveyor, int_auditor, int_coordinator, int_manager, int_hr, int_training, int_compliance;
 
 create function api.practical_training_log_sign_off(
@@ -899,7 +944,7 @@ begin
     raise exception 'practical_training_log_not_found' using errcode = 'P0002';
   end if;
 
-  if not private.can_read_job(v_row.job_id) then
+  if v_row.job_id is not null and not private.can_read_job(v_row.job_id) then
     raise exception 'out_of_scope' using
       errcode = '42501',
       detail = jsonb_build_object('event', 'authz.denied.out_of_scope', 'subject_kind', 'survey_job', 'subject_id', v_row.job_id, 'role', v_role)::text;
@@ -917,7 +962,9 @@ begin
     raise exception 'only_mentor_or_manager_can_sign_off' using errcode = '42501';
   end if;
 
-  select coalesce(j.handling_unit_id, j.office_unit_id) into v_unit from survey.job j where j.id = v_row.job_id;
+  if v_row.job_id is not null then
+    select coalesce(j.handling_unit_id, j.office_unit_id) into v_unit from survey.job j where j.id = v_row.job_id;
+  end if;
 
   perform private.set_change_context(coalesce(nullif(trim(coalesce(p_remarks, '')), ''), 'Practical training signed off'));
 
@@ -962,6 +1009,14 @@ select
   mr.next_monitoring_due,
   mr.findings_summary,
   mr.corrective_action,
+  mr.eval_safety_awareness,
+  mr.eval_requirements_application,
+  mr.eval_technical_capability,
+  mr.eval_related_requirements,
+  mr.eval_reporting_communication,
+  mr.conclusion_capability,
+  mr.conclusion_improvements,
+  mr.conclusion_recommended_training,
   mr.report_document_id,
   mr.review_status,
   mr.reviewed_by,
@@ -987,7 +1042,15 @@ create function api.activity_monitoring_record_create(
   p_job_id uuid default null,
   p_qualification_code text default null,
   p_corrective_action text default null,
-  p_report_document_id uuid default null
+  p_report_document_id uuid default null,
+  p_eval_safety_awareness text default null,
+  p_eval_requirements_application text default null,
+  p_eval_technical_capability text default null,
+  p_eval_related_requirements text default null,
+  p_eval_reporting_communication text default null,
+  p_conclusion_capability text default null,
+  p_conclusion_improvements text default null,
+  p_conclusion_recommended_training text default null
 )
 returns uuid
 language plpgsql
@@ -997,6 +1060,8 @@ as $$
 declare
   v_role text := private.caller_role();
   v_uid uuid := private.uid();
+  v_is_monitor boolean := false;
+  v_qual_code text := nullif(trim(coalesce(p_qualification_code, '')), '');
   v_id uuid;
   v_unit uuid;
 begin
@@ -1004,6 +1069,32 @@ begin
 
   if v_uid = p_monitored_user_id then
     raise exception 'cannot_monitor_self' using errcode = '42501';
+  end if;
+
+  -- RO Code Appendix 1 A1.9.2.1 & A1.9.3.1: monitor must be authorized to undertake activity monitoring
+  select coalesce(cp.is_authorized_monitor, false) into v_is_monitor
+    from qual.staff_competency_profile cp
+   where cp.user_id = v_uid;
+
+  if v_role not in ('int_compliance', 'int_training', 'int_manager') and not coalesce(v_is_monitor, false) then
+    raise exception 'monitor_authority_required: caller must be designated as an authorized monitor' using errcode = '42501';
+  end if;
+
+  -- RO Code Appendix 1 A1.9.2.1: field/audit monitor must be qualified in the specific matrix scope being monitored
+  if v_role in ('int_surveyor', 'int_auditor')
+     and v_qual_code is not null
+     and exists (select 1 from qual.matrix_row r where r.code = v_qual_code)
+     and not exists (
+       select 1
+         from qual.staff_matrix_entry sme
+        where sme.user_id = v_uid
+          and sme.row_code = v_qual_code
+          and sme.level in ('Q', 'L')
+          and sme.status = 'active'
+          and sme.revoked_at is null
+          and sme.valid @> now()
+     ) then
+    raise exception 'monitor_not_qualified_for_scope: %', v_qual_code using errcode = '42501';
   end if;
 
   if not exists (select 1 from iam.app_user where id = p_monitored_user_id and kind = 'internal' and status <> 'deactivated') then
@@ -1028,18 +1119,30 @@ begin
   insert into qual.activity_monitoring_record (
     monitored_user_id, monitor_user_id, job_id, qualification_code,
     monitoring_date, monitoring_kind, outcome, next_monitoring_due,
-    findings_summary, corrective_action, report_document_id
+    findings_summary, corrective_action,
+    eval_safety_awareness, eval_requirements_application, eval_technical_capability,
+    eval_related_requirements, eval_reporting_communication,
+    conclusion_capability, conclusion_improvements, conclusion_recommended_training,
+    report_document_id
   ) values (
     p_monitored_user_id,
     v_uid,
     p_job_id,
-    nullif(trim(coalesce(p_qualification_code, '')), ''),
+    v_qual_code,
     p_monitoring_date,
     coalesce(p_monitoring_kind, 'field_survey'),
     p_outcome,
     p_next_monitoring_due,
     trim(p_findings_summary),
     nullif(trim(coalesce(p_corrective_action, '')), ''),
+    nullif(trim(coalesce(p_eval_safety_awareness, '')), ''),
+    nullif(trim(coalesce(p_eval_requirements_application, '')), ''),
+    nullif(trim(coalesce(p_eval_technical_capability, '')), ''),
+    nullif(trim(coalesce(p_eval_related_requirements, '')), ''),
+    nullif(trim(coalesce(p_eval_reporting_communication, '')), ''),
+    nullif(trim(coalesce(p_conclusion_capability, '')), ''),
+    nullif(trim(coalesce(p_conclusion_improvements, '')), ''),
+    nullif(trim(coalesce(p_conclusion_recommended_training, '')), ''),
     p_report_document_id
   ) returning id into v_id;
 
@@ -1048,6 +1151,7 @@ begin
     trim(p_findings_summary),
     jsonb_build_object(
       'monitored_user_id', p_monitored_user_id,
+      'monitoring_kind', coalesce(p_monitoring_kind, 'field_survey'),
       'outcome', p_outcome,
       'next_monitoring_due', p_next_monitoring_due,
       'job_id', p_job_id
@@ -1058,6 +1162,6 @@ begin
 end;
 $$;
 
-revoke all on function api.activity_monitoring_record_create(uuid, date, text, text, date, text, uuid, text, text, uuid) from public;
-grant execute on function api.activity_monitoring_record_create(uuid, date, text, text, date, text, uuid, text, text, uuid) to
+revoke all on function api.activity_monitoring_record_create(uuid, date, text, text, date, text, uuid, text, text, uuid, text, text, text, text, text, text, text, text) from public;
+grant execute on function api.activity_monitoring_record_create(uuid, date, text, text, date, text, uuid, text, text, uuid, text, text, text, text, text, text, text, text) to
   int_surveyor, int_auditor, int_manager, int_hr, int_training, int_compliance;

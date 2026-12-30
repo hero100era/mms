@@ -378,14 +378,14 @@ as $$
            and r.code in ('ISM', 'ISPS', 'MLC')
            and sme.level in ('Q', 'L'))
          or (p_action_code = 'plan.drawing.approve'
-           and r.code = 'PLAN_APP'
+           and (r.code like 'PA_%' or r.code = 'PLAN_APP')
            and sme.level in ('Q', 'L'))
-         or (p_action_code = 'mts.report.technical_review'
-           and r.code = 'MTS_REV'
-           and sme.level in ('Q', 'L'))
-         or (p_action_code = 'mts.condition_of_class.approve'
-           and r.code = 'MTS_REV'
-           and sme.level in ('Q', 'L'))
+         or (p_action_code in ('mts.report.technical_review', 'mts.condition_of_class.approve')
+           and (
+             (r.code = 'MTS_REV' and sme.level in ('Q', 'L'))
+             or (r.code like 'PA_%' and sme.level in ('Q', 'L'))
+             or (r.section in ('class', 'class_module', 'statutory') and sme.level = 'L')
+           ))
        )
   );
 $$;

@@ -1507,6 +1507,7 @@ export interface ApiViews {
   staff_training_records: StaffTrainingRecordRow
   practical_training_logs: PracticalTrainingLogRow
   activity_monitoring_records: ActivityMonitoringRecordRow
+  annual_performance_reviews: AnnualPerformanceReviewRow
   flag_authorizations: FlagAuthorizationRow
   certificate_document_outcomes: CertificateDocumentOutcomeRow
   maritime_conventions: MaritimeConventionRow
@@ -1541,9 +1542,13 @@ export interface ApiViews {
 
 export interface PracticalTrainingLogRow {
   id: string
-  job_id: string
+  job_id: string | null
   job_description: string | null
-  job_type: string
+  job_type: string | null
+  activity_kind: 'field_survey' | 'plan_approval' | 'audit'
+  activity_ref: string | null
+  module_code: string | null
+  plan_id: string | null
   survey_line_id: string | null
   qualification_code: string
   qualification_name: string
@@ -1583,7 +1588,31 @@ export interface ActivityMonitoringRecordRow {
   reviewed_by?: string | null
   reviewed_by_name?: string | null
   reviewed_at?: string | null
+  eval_safety_awareness?: string | null
+  eval_requirements_application?: string | null
+  eval_technical_capability?: string | null
+  eval_related_requirements?: string | null
+  eval_reporting_communication?: string | null
+  conclusion_capability?: string | null
+  conclusion_improvements?: string | null
+  conclusion_recommended_training?: string | null
   review_notes?: string | null
+  created_at: string
+}
+
+export interface AnnualPerformanceReviewRow {
+  id: string
+  user_id: string
+  staff_name: string | null
+  reviewer_id: string
+  reviewer_name: string | null
+  review_year: number
+  review_date: string
+  qualifications_maintained: boolean
+  monitoring_evaluated: boolean
+  outcome: 'continued' | 'training_recommended' | 'scope_adjusted' | 'remedial_required'
+  training_needs_notes: string | null
+  remarks: string | null
   created_at: string
 }
 
@@ -1910,10 +1939,15 @@ export interface QualTrainingModuleRow {
   title: string
   description: string | null
   ro_code_ref: string | null
+  learning_objectives?: string | null
+  training_scope?: string | null
   evaluation_criteria?: string | null
   is_general: boolean
   min_exam_score: number
   min_practical_count: number
+  max_delivery_months?: number | null
+  min_classroom_pct?: number | null
+  max_exam_attempts?: number | null
   active: boolean
   course_codes: string[]
   matrix_row_codes: string[]

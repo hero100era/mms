@@ -1714,7 +1714,7 @@ export interface ApiRpcs {
   }
   practical_training_log_record: {
     args: {
-      p_job_id: string
+      p_job_id: string | null
       p_qualification_code: string
       p_trainee_user_id: string
       p_mentor_user_id: string
@@ -1724,6 +1724,10 @@ export interface ApiRpcs {
       p_remarks?: string | null
       p_survey_line_id?: string | null
       p_sign_off?: boolean
+      p_activity_kind?: 'field_survey' | 'plan_approval' | 'audit'
+      p_activity_ref?: string | null
+      p_module_code?: string | null
+      p_plan_id?: string | null
     }
     result: string
   }
@@ -1747,6 +1751,14 @@ export interface ApiRpcs {
       p_qualification_code?: string | null
       p_corrective_action?: string | null
       p_report_document_id?: string | null
+      p_eval_safety_awareness?: string | null
+      p_eval_requirements_application?: string | null
+      p_eval_technical_capability?: string | null
+      p_eval_related_requirements?: string | null
+      p_eval_reporting_communication?: string | null
+      p_conclusion_capability?: string | null
+      p_conclusion_improvements?: string | null
+      p_conclusion_recommended_training?: string | null
     }
     result: string
   }
@@ -1830,6 +1842,9 @@ export interface ApiRpcs {
       p_reason?: string
       p_english_proficiency_verified?: boolean | null
       p_english_proficiency_note?: string | null
+      p_staff_category?: 'surveyor' | 'plan_approval' | 'auditor' | 'support' | null
+      p_education_pathway?: 'tertiary_engineering' | 'marine_nautical_officer' | 'radio_technical_4b' | 'support_equivalent' | null
+      p_radio_4b_verified?: boolean | null
     }
     result: string
   }
@@ -1847,6 +1862,32 @@ export interface ApiRpcs {
       p_matrix_row_codes?: string[]
       p_reason?: string
       p_evaluation_criteria?: string | null
+      p_learning_objectives?: string | null
+      p_training_scope?: string | null
+      p_max_delivery_months?: number | null
+      p_min_classroom_pct?: number | null
+      p_max_exam_attempts?: number | null
+    }
+    result: string
+  }
+  training_plan_add_module: {
+    args: {
+      p_plan_id: string
+      p_module_code: string
+      p_addition_reason: string
+    }
+    result: string
+  }
+  annual_performance_review_record: {
+    args: {
+      p_user_id: string
+      p_review_year: number
+      p_review_date: string
+      p_qualifications_maintained: boolean
+      p_monitoring_evaluated?: boolean
+      p_outcome?: 'continued' | 'training_recommended' | 'scope_adjusted' | 'remedial_required'
+      p_training_needs_notes?: string | null
+      p_remarks?: string | null
     }
     result: string
   }

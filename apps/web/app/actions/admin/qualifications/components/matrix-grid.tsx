@@ -181,26 +181,53 @@ export interface QualificationMatrixGridProps {
   showDescriptions?: boolean
 }
 
-const SECTION_META: Array<{ section: QualMatrixSection; title: string; subtitle: string }> = [
+const AUDITOR_ROW_CODES = new Set(['ISM', 'ISPS', 'MLC'])
+
+const SECTION_META: Array<{
+  key: string
+  section: QualMatrixSection
+  title: string
+  rowHeader: string
+  rowFilter?: (row: QualMatrixRow) => boolean
+}> = [
   {
+    key: 'class',
     section: 'class',
     title: 'Class',
-    subtitle: 'Vessel groups across New Building and Fleet In Service surveys',
+    rowHeader: 'Vessel Group',
   },
   {
+    key: 'class_module',
     section: 'class_module',
     title: 'Class Specific Modules',
-    subtitle: 'Specialized machinery, bottom, and refrigerated cargo survey endorsements',
+    rowHeader: 'Module',
   },
   {
+    key: 'statutory',
     section: 'statutory',
     title: 'Statutory',
-    subtitle: 'IMO convention and code surveys (diagonal hatching marks IMO HSSC N/A intervals)',
+    rowHeader: 'Statutory Code',
   },
   {
+    key: 'auditor',
     section: 'technical',
-    title: 'Technical & Governance (Audit, Plan Approval & MTS)',
-    subtitle: 'ISM/ISPS/MLC audit release, plan approval, and MTS technical review authorizations',
+    title: 'Auditor Qualification',
+    rowHeader: 'Audit Code',
+    rowFilter: (row) => AUDITOR_ROW_CODES.has(row.code),
+  },
+  {
+    key: 'plan_approval',
+    section: 'technical',
+    title: 'Plan Approval Qualification',
+    rowHeader: 'App. 2 Module',
+    rowFilter: (row) => row.code.startsWith('PA_'),
+  },
+  {
+    key: 'technical_other',
+    section: 'technical',
+    title: 'Other Technical Authorizations',
+    rowHeader: 'Scope',
+    rowFilter: (row) => !AUDITOR_ROW_CODES.has(row.code) && !row.code.startsWith('PA_'),
   },
 ]
 
@@ -260,13 +287,16 @@ export function QualificationMatrixGrid(handle: Handle<QualificationMatrixGridPr
         </div>
 
         {SECTION_META.map((sec) => {
-          let rows: QualMatrixRow[] = matrix.rows.filter((r) => r.section === sec.section)
+          let rows: QualMatrixRow[] = matrix.rows.filter(
+            (r) => r.section === sec.section && (!sec.rowFilter || sec.rowFilter(r)),
+          )
           let cols: QualMatrixColumn[] = matrix.columns.filter((c) => c.section === sec.section)
+          if (rows.length === 0 || cols.length === 0) return null
           let hasGroups = cols.some((c) => Boolean(c.group_label))
           let groups = hasGroups ? buildGroupSpans(cols) : []
 
           return (
-            <div key={sec.section}>
+            <div key={sec.key}>
               <h3 mix={gridTitleStyle}>{sec.title}</h3>
               <div mix={matrixTableWrapStyle}>
                 <table mix={matrixTableStyle}>
@@ -274,7 +304,7 @@ export function QualificationMatrixGrid(handle: Handle<QualificationMatrixGridPr
                     {hasGroups ? (
                       <tr>
                         <th mix={thRowHeaderStyle} rowSpan={2}>
-                          {sec.section === 'class' ? 'Vessel Group' : 'Scope'}
+                          {sec.rowHeader}
                         </th>
                         {groups.map((g, idx) => (
                           <th key={`${g.label}-${idx}`} mix={thGroupStyle} colSpan={g.span}>
@@ -285,9 +315,7 @@ export function QualificationMatrixGrid(handle: Handle<QualificationMatrixGridPr
                     ) : null}
                     <tr>
                       {!hasGroups ? (
-                        <th mix={thRowHeaderStyle}>
-                          {sec.section === 'class_module' ? 'Module' : 'Statutory Code'}
-                        </th>
+                        <th mix={thRowHeaderStyle}>{sec.rowHeader}</th>
                       ) : null}
                       {cols.map((col) => (
                         <th key={col.code} mix={thColStyle}>

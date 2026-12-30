@@ -11,10 +11,15 @@ select
   m.title,
   m.description,
   m.ro_code_ref,
+  m.learning_objectives,
+  m.training_scope,
   m.evaluation_criteria,
   m.is_general,
   m.min_exam_score,
   m.min_practical_count,
+  m.max_delivery_months,
+  m.min_classroom_pct,
+  m.max_exam_attempts,
   m.active,
   coalesce((
     select array_agg(mc.course_code order by mc.course_code)
@@ -186,7 +191,10 @@ create function api.staff_competency_profile_upsert(
   p_notes text default null,
   p_reason text default 'Competency profile updated',
   p_english_proficiency_verified boolean default false,
-  p_english_proficiency_note text default null
+  p_english_proficiency_note text default null,
+  p_staff_category text default 'surveyor',
+  p_education_pathway text default null,
+  p_radio_4b_verified boolean default false
 )
 returns uuid
 language plpgsql
@@ -206,7 +214,8 @@ begin
   perform private.set_change_context(coalesce(nullif(trim(p_reason), ''), 'Competency profile updated'));
 
   insert into qual.staff_competency_profile (
-    user_id, is_exclusive, academic_qualification, prior_maritime_years, prior_ro_name,
+    user_id, is_exclusive, staff_category, education_pathway, radio_4b_verified,
+    academic_qualification, prior_maritime_years, prior_ro_name,
     english_proficiency_verified, english_proficiency_note,
     entry_verified_at, entry_verified_by,
     is_authorized_trainer, is_authorized_tutor, is_authorized_monitor,
@@ -214,6 +223,9 @@ begin
   ) values (
     p_user_id,
     coalesce(p_is_exclusive, true),
+    coalesce(nullif(trim(coalesce(p_staff_category, '')), ''), 'surveyor'),
+    nullif(trim(coalesce(p_education_pathway, '')), ''),
+    coalesce(p_radio_4b_verified, false),
     nullif(trim(coalesce(p_academic_qualification, '')), ''),
     p_prior_maritime_years,
     nullif(trim(coalesce(p_prior_ro_name, '')), ''),
@@ -230,6 +242,9 @@ begin
   )
   on conflict (user_id) do update set
     is_exclusive = excluded.is_exclusive,
+    staff_category = excluded.staff_category,
+    education_pathway = coalesce(excluded.education_pathway, qual.staff_competency_profile.education_pathway),
+    radio_4b_verified = excluded.radio_4b_verified,
     academic_qualification = excluded.academic_qualification,
     prior_maritime_years = excluded.prior_maritime_years,
     prior_ro_name = excluded.prior_ro_name,
@@ -261,8 +276,8 @@ begin
 end;
 $$;
 
-revoke all on function api.staff_competency_profile_upsert(uuid, boolean, text, numeric, text, boolean, boolean, boolean, boolean, int, int, text, text, boolean, text) from public;
-grant execute on function api.staff_competency_profile_upsert(uuid, boolean, text, numeric, text, boolean, boolean, boolean, boolean, int, int, text, text, boolean, text) to
+revoke all on function api.staff_competency_profile_upsert(uuid, boolean, text, numeric, text, boolean, boolean, boolean, boolean, int, int, text, text, boolean, text, text, text, boolean) from public;
+grant execute on function api.staff_competency_profile_upsert(uuid, boolean, text, numeric, text, boolean, boolean, boolean, boolean, int, int, text, text, boolean, text, text, text, boolean) to
   int_training, int_compliance, int_hr;
 
 -- 2. Upsert RO Code T/P Training Module + course & matrix row mappings
@@ -279,7 +294,12 @@ create function api.training_module_upsert(
   p_matrix_row_codes text[] default null,
   p_reason text default 'Training module updated',
   p_evaluation_criteria text default null,
-  p_prerequisite_module_codes text[] default '{}'
+  p_prerequisite_module_codes text[] default '{}',
+  p_learning_objectives text default null,
+  p_training_scope text default null,
+  p_max_delivery_months int default null,
+  p_min_classroom_pct numeric default null,
+  p_max_exam_attempts int default null
 )
 returns text
 language plpgsql
@@ -302,24 +322,37 @@ begin
   perform private.set_change_context(coalesce(nullif(trim(p_reason), ''), 'Training module updated'));
 
   insert into qual.training_module (
-    code, module_type, title, description, ro_code_ref, evaluation_criteria, is_general, min_exam_score, min_practical_count
+    code, module_type, title, description, ro_code_ref,
+    learning_objectives, training_scope, evaluation_criteria,
+    is_general, min_exam_score, min_practical_count,
+    max_delivery_months, min_classroom_pct, max_exam_attempts
   ) values (
     v_code, p_module_type, trim(p_title), nullif(trim(coalesce(p_description, '')), ''),
     nullif(trim(coalesce(p_ro_code_ref, '')), ''),
+    nullif(trim(coalesce(p_learning_objectives, '')), ''),
+    nullif(trim(coalesce(p_training_scope, '')), ''),
     nullif(trim(coalesce(p_evaluation_criteria, '')), ''),
     coalesce(p_is_general, false),
     coalesce(p_min_exam_score, 80.00),
-    coalesce(p_min_practical_count, 0)
+    coalesce(p_min_practical_count, 0),
+    p_max_delivery_months,
+    p_min_classroom_pct,
+    p_max_exam_attempts
   )
   on conflict (code) do update set
     module_type = excluded.module_type,
     title = excluded.title,
     description = excluded.description,
     ro_code_ref = excluded.ro_code_ref,
+    learning_objectives = coalesce(excluded.learning_objectives, qual.training_module.learning_objectives),
+    training_scope = coalesce(excluded.training_scope, qual.training_module.training_scope),
     evaluation_criteria = coalesce(excluded.evaluation_criteria, qual.training_module.evaluation_criteria),
     is_general = excluded.is_general,
     min_exam_score = excluded.min_exam_score,
     min_practical_count = excluded.min_practical_count,
+    max_delivery_months = coalesce(excluded.max_delivery_months, qual.training_module.max_delivery_months),
+    min_classroom_pct = coalesce(excluded.min_classroom_pct, qual.training_module.min_classroom_pct),
+    max_exam_attempts = coalesce(excluded.max_exam_attempts, qual.training_module.max_exam_attempts),
     active = true;
 
   if p_course_codes is not null then
@@ -365,8 +398,8 @@ begin
 end;
 $$;
 
-revoke all on function api.training_module_upsert(text, text, text, text, text, boolean, numeric, int, text[], text[], text, text, text[]) from public;
-grant execute on function api.training_module_upsert(text, text, text, text, text, boolean, numeric, int, text[], text[], text, text, text[]) to
+revoke all on function api.training_module_upsert(text, text, text, text, text, boolean, numeric, int, text[], text[], text, text, text[], text, text, int, numeric, int) from public;
+grant execute on function api.training_module_upsert(text, text, text, text, text, boolean, numeric, int, text[], text[], text, text, text[], text, text, int, numeric, int) to
   int_training, int_compliance;
 
 -- 3. Create Onboarding / Expansion Training Plan & Auto-Enroll Modules + Courses
@@ -708,6 +741,10 @@ begin
         'examined_by_name', case when e.examined_by is not null then private.user_display_name(e.examined_by) else null end,
         'examined_at', e.examined_at,
         'exam_remarks', e.exam_remarks,
+        'attempt_count', e.attempt_count,
+        'retraining_required', e.retraining_required,
+        'is_plan_addition', e.is_plan_addition,
+        'addition_reason', e.addition_reason,
         'tutor_confirmed_by_name', case when e.tutor_confirmed_by is not null then private.user_display_name(e.tutor_confirmed_by) else null end,
         'tutor_confirmed_at', e.tutor_confirmed_at,
         'tutor_remarks', e.tutor_remarks,
@@ -783,6 +820,13 @@ declare
   v_incomplete_courses int := 0;
   v_missing_prereqs text;
   v_new_status text;
+  v_attempt_count int := 0;
+  v_retraining_required boolean := false;
+  v_has_retraining boolean := false;
+  v_earliest_course_date date;
+  v_latest_course_date date;
+  v_total_hours numeric := 0;
+  v_classroom_hours numeric := 0;
 begin
   select * into v_enr from qual.staff_module_enrollment where id = p_enrollment_id for update;
   if not found then
@@ -814,6 +858,31 @@ begin
 
   if p_passed is null then
     raise exception 'exam_passed_flag_required' using errcode = '22023';
+  end if;
+
+  -- RO Code Appendix 1 A1.5.5.2.2: single resit rule — after failing allowed attempts, candidate must
+  -- complete fresh verified theoretical training before another examination attempt.
+  v_attempt_count := coalesce(v_enr.attempt_count, 0);
+  v_retraining_required := coalesce(v_enr.retraining_required, false);
+  if v_retraining_required then
+    select exists (
+      select 1
+        from qual.module_course_map mc
+        join qual.training_course tc on tc.code = mc.course_code
+        join qual.staff_training_record str on str.course_id = tc.id
+       where mc.module_code = v_enr.module_code
+         and str.user_id = v_enr.user_id
+         and str.status = 'verified'
+         and str.passed is true
+         and str.completed_on > coalesce(v_enr.exam_date, date '1900-01-01')
+    ) into v_has_retraining;
+
+    if not v_has_retraining then
+      raise exception 'retraining_required_after_failed_resit: candidate must repeat theoretical training before re-examination' using errcode = '22023';
+    end if;
+
+    v_attempt_count := 0;
+    v_retraining_required := false;
   end if;
 
   if p_passed is true then
@@ -853,8 +922,59 @@ begin
     if p_exam_score < v_mod.min_exam_score then
       raise exception 'exam_score_below_pass_threshold' using errcode = '22023';
     end if;
+
+    -- RO Code Appendix 1 A1.5.5.1.2: enforce maximum theoretical delivery window (e.g. 12 months for ISM auditors)
+    if v_mod.max_delivery_months is not null then
+      select min(str.completed_on), max(str.completed_on)
+        into v_earliest_course_date, v_latest_course_date
+        from qual.staff_course_enrollment sce
+        join qual.staff_training_record str on str.id = sce.completed_record_id
+       where sce.plan_id = v_enr.plan_id
+         and sce.user_id = v_enr.user_id
+         and sce.module_code = v_enr.module_code
+         and str.status = 'verified';
+
+      if v_earliest_course_date is not null
+         and coalesce(p_exam_date, current_date) > (v_earliest_course_date + make_interval(months => v_mod.max_delivery_months))::date
+      then
+        raise exception 'max_delivery_period_exceeded: theoretical training exceeded % months', v_mod.max_delivery_months using errcode = '22023';
+      end if;
+    end if;
+
+    -- RO Code Appendix 1 A1.5.5.1.3: enforce minimum classroom-based theoretical training ratio (e.g. >= 50%)
+    if v_mod.min_classroom_pct is not null then
+      select
+        coalesce(sum(greatest(coalesce(str.duration_hours, tc.duration_hours), 0)), 0),
+        coalesce(sum(
+          case tc.delivery_mode
+            when 'classroom' then greatest(coalesce(str.duration_hours, tc.duration_hours), 0)
+            when 'seminar'   then greatest(coalesce(str.duration_hours, tc.duration_hours), 0)
+            when 'blended'   then greatest(coalesce(str.duration_hours, tc.duration_hours), 0) * 0.5
+            else 0
+          end
+        ), 0)
+        into v_total_hours, v_classroom_hours
+        from qual.staff_course_enrollment sce
+        join qual.training_course tc on tc.code = sce.course_code
+        left join qual.staff_training_record str on str.id = sce.completed_record_id
+       where sce.plan_id = v_enr.plan_id
+         and sce.user_id = v_enr.user_id
+         and sce.module_code = v_enr.module_code
+         and sce.status = 'completed';
+
+      if v_total_hours > 0 and ((v_classroom_hours / v_total_hours) * 100.0) < v_mod.min_classroom_pct then
+        raise exception 'min_classroom_ratio_not_met: classroom hours below required % percent', v_mod.min_classroom_pct using errcode = '22023';
+      end if;
+    end if;
+
+    v_attempt_count := v_attempt_count + 1;
+    v_retraining_required := false;
     v_new_status := 'examined_passed';
   else
+    v_attempt_count := v_attempt_count + 1;
+    if v_mod.max_exam_attempts is not null and v_attempt_count >= v_mod.max_exam_attempts then
+      v_retraining_required := true;
+    end if;
     v_new_status := 'failed';
   end if;
 
@@ -868,6 +988,8 @@ begin
          examined_by = v_uid,
          examined_at = now(),
          exam_remarks = nullif(trim(coalesce(p_remarks, '')), ''),
+         attempt_count = v_attempt_count,
+         retraining_required = v_retraining_required,
          short_term_eval_notes = coalesce(nullif(trim(coalesce(p_short_term_eval_notes, '')), ''), short_term_eval_notes)
    where id = p_enrollment_id;
 
@@ -1106,6 +1228,10 @@ declare
   v_row qual.matrix_row;
   v_incomplete int := 0;
   v_is_exclusive boolean := true;
+  v_radio_4b_verified boolean := false;
+  v_staff_category text := 'surveyor';
+  v_entry_verified_at timestamptz;
+  v_english_verified boolean := false;
   v_valid_until timestamptz;
   v_entry_id uuid;
 begin
@@ -1132,12 +1258,27 @@ begin
 
   select * into v_row from qual.matrix_row where code = v_target.row_code;
 
-  select coalesce(cp.is_exclusive, true) into v_is_exclusive
+  select coalesce(cp.is_exclusive, true),
+         coalesce(cp.radio_4b_verified, false),
+         coalesce(cp.staff_category, 'surveyor'),
+         cp.entry_verified_at,
+         coalesce(cp.english_proficiency_verified, false)
+    into v_is_exclusive, v_radio_4b_verified, v_staff_category, v_entry_verified_at, v_english_verified
     from qual.staff_competency_profile cp
    where cp.user_id = v_plan.user_id;
 
-  if v_row.section = 'statutory' and not coalesce(v_is_exclusive, true) and v_role <> 'int_compliance' then
+  -- RO Code Part 2 §4.2.4 & App. 2 Module 4B: statutory scopes require exclusive surveyors;
+  -- non-exclusive exception applies strictly to Safety Radio (SR) with verified Module 4B.
+  if v_row.section = 'statutory' and not coalesce(v_is_exclusive, true)
+     and not (v_row.code = 'SR' and coalesce(v_radio_4b_verified, false)) then
     raise exception 'exclusive_surveyor_required_for_statutory' using errcode = '22023';
+  end if;
+
+  -- RO Code Part 2 §4.2.5 & App. 1 A1.2: verify formal entry education & English proficiency before independent Q/L grant
+  if v_target.target_level in ('Q', 'L')
+     and coalesce(v_staff_category, 'surveyor') <> 'support'
+     and (v_entry_verified_at is null or not coalesce(v_english_verified, false)) then
+    raise exception 'entry_qualification_unverified: formal education and English proficiency must be verified before Q/L grant' using errcode = '22023';
   end if;
 
   select count(*)::int into v_incomplete
@@ -1615,30 +1756,42 @@ begin
 
   perform private.set_change_context('Automated RO Code monitoring & refresher compliance sweep');
 
+  -- Step 1 (RO Code App. 1 A1.9.2.2): Track 2-year monitoring independently per discipline
+  -- (field_survey, audit_witness, plan_approval_review) so dual-role staff must be monitored in each.
   for v_rec in
-    with latest_mon as (
-      select distinct on (mr.monitored_user_id)
-             mr.monitored_user_id as user_id,
-             mr.next_monitoring_due
-        from qual.activity_monitoring_record mr
-       where mr.outcome in ('satisfactory', 'satisfactory_with_observations')
-       order by mr.monitored_user_id, mr.monitoring_date desc, mr.created_at desc
-    ),
-    active_staff as (
+    with active_disciplines as (
       select sme.user_id,
+             case
+               when r.section in ('class', 'class_module', 'statutory') then 'field_survey'
+               when r.code in ('ISM', 'ISPS', 'MLC') then 'audit_witness'
+               when r.code = 'PLAN_APP' or r.code like 'PA_%' then 'plan_approval_review'
+               else 'office_review'
+             end as required_kind,
              min(lower(sme.valid)) as earliest_grant_at,
              coalesce(cp.monitoring_interval_months, 24) as mon_months,
              coalesce(cp.grace_period_months, 3) as grace_months
         from qual.staff_matrix_entry sme
+        join qual.matrix_row r on r.code = sme.row_code
         left join qual.staff_competency_profile cp on cp.user_id = sme.user_id
        where sme.status = 'active'
          and sme.revoked_at is null
          and sme.valid @> now()
-       group by sme.user_id, cp.monitoring_interval_months, cp.grace_period_months
+       group by sme.user_id, 2, cp.monitoring_interval_months, cp.grace_period_months
+    ),
+    latest_mon as (
+      select distinct on (mr.monitored_user_id, mr.monitoring_kind)
+             mr.monitored_user_id as user_id,
+             mr.monitoring_kind,
+             mr.next_monitoring_due
+        from qual.activity_monitoring_record mr
+       where mr.outcome in ('satisfactory', 'satisfactory_with_observations')
+       order by mr.monitored_user_id, mr.monitoring_kind, mr.monitoring_date desc, mr.created_at desc
     )
-    select a.user_id
-      from active_staff a
-      left join latest_mon lm on lm.user_id = a.user_id
+    select a.user_id, a.required_kind
+      from active_disciplines a
+      left join latest_mon lm
+        on lm.user_id = a.user_id
+       and lm.monitoring_kind = a.required_kind
      where (
        lm.next_monitoring_due is not null
        and (lm.next_monitoring_due + make_interval(months => a.grace_months))::date < current_date
@@ -1652,18 +1805,32 @@ begin
        set status = 'suspended',
            suspension_reason_code = 'monitoring_overdue',
            suspended_at = now()
-     where sme.user_id = v_rec.user_id
+      from qual.matrix_row r
+     where r.code = sme.row_code
+       and sme.user_id = v_rec.user_id
        and sme.status = 'active'
        and sme.revoked_at is null
-       and sme.valid @> now();
+       and sme.valid @> now()
+       and (
+         case
+           when r.section in ('class', 'class_module', 'statutory') then 'field_survey'
+           when r.code in ('ISM', 'ISPS', 'MLC') then 'audit_witness'
+           when r.code = 'PLAN_APP' or r.code like 'PA_%' then 'plan_approval_review'
+           else 'office_review'
+         end
+       ) = v_rec.required_kind;
     get diagnostics v_cnt = row_count;
     v_mon_suspended := v_mon_suspended + v_cnt;
 
     if v_cnt > 0 then
       perform private.emit_event(
         'qual.compliance.auto_suspended', 'success', 'app_user', v_rec.user_id, null,
-        'Monitoring overdue beyond 3-month grace period',
-        jsonb_build_object('reason_code', 'monitoring_overdue', 'suspended_cells', v_cnt)
+        'Monitoring overdue beyond grace period for ' || v_rec.required_kind,
+        jsonb_build_object(
+          'reason_code', 'monitoring_overdue',
+          'monitoring_kind', v_rec.required_kind,
+          'suspended_cells', v_cnt
+        )
       );
     end if;
   end loop;
@@ -1779,3 +1946,225 @@ $$;
 revoke all on function api.qual_compliance_sweep() from public;
 grant execute on function api.qual_compliance_sweep() to
   worker, int_training, int_compliance;
+
+-- 13. RO Code Appendix 1 A1.4.5: Documented addition of extra training module to an individual plan
+create function api.training_plan_add_module(
+  p_plan_id uuid,
+  p_module_code text,
+  p_addition_reason text
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_role text := private.caller_role();
+  v_uid uuid := private.uid();
+  v_plan qual.training_plan;
+  v_mod_code text := upper(trim(coalesce(p_module_code, '')));
+  v_enr_id uuid;
+  v_course record;
+  v_existing_rec_id uuid;
+  v_grace_months int := 3;
+begin
+  perform private.assert_role_in(array['int_training', 'int_compliance', 'int_manager']);
+
+  if p_addition_reason is null or length(trim(p_addition_reason)) < 5 then
+    raise exception 'addition_reason_required' using errcode = '22023';
+  end if;
+
+  select * into v_plan from qual.training_plan where id = p_plan_id for update;
+  if not found then
+    raise exception 'training_plan_not_found' using errcode = 'P0002';
+  end if;
+
+  if v_plan.status in ('completed', 'cancelled', 'rejected') then
+    raise exception 'training_plan_closed' using errcode = '22023';
+  end if;
+
+  if v_uid = v_plan.user_id then
+    raise exception 'four_eyes_violation' using errcode = '42501';
+  end if;
+
+  if not exists (select 1 from qual.training_module where code = v_mod_code and active) then
+    raise exception 'training_module_not_found: %', v_mod_code using errcode = 'P0002';
+  end if;
+
+  select coalesce(cp.grace_period_months, 3) into v_grace_months
+    from qual.staff_competency_profile cp
+   where cp.user_id = v_plan.user_id;
+
+  perform private.set_change_context('RO Code A1.4.5 plan module addition: ' || trim(p_addition_reason));
+
+  insert into qual.staff_module_enrollment (
+    plan_id, user_id, module_code, status, is_plan_addition, addition_reason
+  ) values (
+    p_plan_id, v_plan.user_id, v_mod_code, 'enrolled', true, trim(p_addition_reason)
+  )
+  on conflict (plan_id, user_id, module_code) where plan_id is not null do update set
+    is_plan_addition = true,
+    addition_reason = excluded.addition_reason
+  returning id into v_enr_id;
+
+  for v_course in
+    select mc.course_code, tc.id as course_id
+      from qual.module_course_map mc
+      join qual.training_course tc on tc.code = mc.course_code and tc.active is true
+     where mc.module_code = v_mod_code
+  loop
+    if not exists (
+      select 1 from qual.staff_course_enrollment sce
+       where sce.plan_id = p_plan_id
+         and sce.user_id = v_plan.user_id
+         and sce.module_code = v_mod_code
+         and sce.course_code = v_course.course_code
+    ) then
+      select str.id into v_existing_rec_id
+        from qual.staff_training_record str
+       where str.user_id = v_plan.user_id
+         and str.course_id = v_course.course_id
+         and str.status = 'verified'
+         and (str.valid_until is null or str.valid_until >= current_date)
+       order by str.completed_on desc
+       limit 1;
+
+      insert into qual.staff_course_enrollment (
+        user_id, course_code, plan_id, module_code, enrollment_reason,
+        due_date, grace_until, status, completed_record_id, completed_at, enrolled_by
+      ) values (
+        v_plan.user_id, v_course.course_code, p_plan_id, v_mod_code, 'training_plan',
+        v_plan.target_completion_date,
+        case when v_plan.target_completion_date is not null then (v_plan.target_completion_date + make_interval(months => coalesce(v_grace_months, 3)))::date else null end,
+        case when v_existing_rec_id is not null then 'completed' else 'enrolled' end,
+        v_existing_rec_id,
+        case when v_existing_rec_id is not null then now() else null end,
+        v_uid
+      );
+    end if;
+  end loop;
+
+  perform private.emit_event(
+    'qual.plan.module_added', 'success', 'staff_module_enrollment', v_enr_id, null,
+    trim(p_addition_reason),
+    jsonb_build_object('plan_id', p_plan_id, 'user_id', v_plan.user_id, 'module_code', v_mod_code)
+  );
+
+  return v_enr_id;
+end;
+$$;
+
+revoke all on function api.training_plan_add_module(uuid, text, text) from public;
+grant execute on function api.training_plan_add_module(uuid, text, text) to
+  int_training, int_compliance, int_manager;
+
+-- 14. RO Code Appendix 1 A1.8.3 & A1.9.5: Annual Performance Review Verification
+create view api.annual_performance_reviews
+with (security_invoker = true) as
+select
+  apr.id,
+  apr.user_id,
+  private.user_display_name(apr.user_id) as staff_name,
+  apr.review_year,
+  apr.review_date,
+  apr.reviewer_id,
+  private.user_display_name(apr.reviewer_id) as reviewer_name,
+  apr.qualifications_maintained,
+  apr.monitoring_evaluated,
+  apr.training_needs_notes,
+  apr.outcome,
+  apr.remarks,
+  apr.created_at
+from qual.annual_performance_review apr
+order by apr.review_year desc, apr.review_date desc;
+
+grant select on api.annual_performance_reviews to
+  int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
+
+create function api.annual_performance_review_record(
+  p_user_id uuid,
+  p_review_year int,
+  p_review_date date,
+  p_qualifications_maintained boolean,
+  p_monitoring_evaluated boolean default true,
+  p_outcome text default 'continued',
+  p_training_needs_notes text default null,
+  p_remarks text default null
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_role text := private.caller_role();
+  v_uid uuid := private.uid();
+  v_target_unit uuid;
+  v_id uuid;
+begin
+  perform private.assert_role_in(array['int_manager', 'int_training', 'int_compliance', 'int_hr']);
+
+  if v_uid = p_user_id then
+    raise exception 'four_eyes_violation' using errcode = '42501';
+  end if;
+
+  if not exists (select 1 from iam.app_user where id = p_user_id and kind = 'internal' and status <> 'deactivated') then
+    raise exception 'user_not_found' using errcode = 'P0002';
+  end if;
+
+  if p_outcome not in ('continued', 'continued_with_training', 'remedial_required', 'scope_reduced') then
+    raise exception 'invalid_review_outcome' using errcode = '22023';
+  end if;
+
+  select sp.unit_id into v_target_unit
+    from iam.staff_position sp
+   where sp.user_id = p_user_id and sp.valid @> now()
+   limit 1;
+
+  if v_role = 'int_manager' and v_target_unit is not null then
+    perform private.assert_in_scope(v_target_unit);
+  end if;
+
+  perform private.set_change_context('Annual performance review recorded for year ' || p_review_year::text);
+
+  insert into qual.annual_performance_review (
+    user_id, review_year, review_date, reviewer_id,
+    qualifications_maintained, monitoring_evaluated,
+    training_needs_notes, outcome, remarks
+  ) values (
+    p_user_id, p_review_year, coalesce(p_review_date, current_date), v_uid,
+    coalesce(p_qualifications_maintained, false), coalesce(p_monitoring_evaluated, true),
+    nullif(trim(coalesce(p_training_needs_notes, '')), ''),
+    p_outcome,
+    nullif(trim(coalesce(p_remarks, '')), '')
+  )
+  on conflict (user_id, review_year) do update set
+    review_date = excluded.review_date,
+    reviewer_id = excluded.reviewer_id,
+    qualifications_maintained = excluded.qualifications_maintained,
+    monitoring_evaluated = excluded.monitoring_evaluated,
+    training_needs_notes = excluded.training_needs_notes,
+    outcome = excluded.outcome,
+    remarks = excluded.remarks
+  returning id into v_id;
+
+  perform private.emit_event(
+    'qual.annual_review.recorded', 'success', 'annual_performance_review', v_id, v_target_unit,
+    coalesce(nullif(trim(coalesce(p_remarks, '')), ''), 'Annual performance review recorded'),
+    jsonb_build_object(
+      'user_id', p_user_id,
+      'review_year', p_review_year,
+      'qualifications_maintained', coalesce(p_qualifications_maintained, false),
+      'monitoring_evaluated', coalesce(p_monitoring_evaluated, true),
+      'outcome', p_outcome
+    )
+  );
+
+  return v_id;
+end;
+$$;
+
+revoke all on function api.annual_performance_review_record(uuid, int, date, boolean, boolean, text, text, text) from public;
+grant execute on function api.annual_performance_review_record(uuid, int, date, boolean, boolean, text, text, text) to
+  int_manager, int_training, int_compliance, int_hr;

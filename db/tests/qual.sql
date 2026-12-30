@@ -5,7 +5,7 @@ set search_path = extensions, public;
 -- sign-off actions. The full sign-off workflow is not in this card; this file
 -- proves the enforcement exists and behaves at the authority boundary, which is the
 -- only thing H-14 claims.
-select plan(67);
+select plan(89);
 
 \i db/fixtures/org.sql
 
@@ -280,6 +280,21 @@ select lives_ok(
   'mentor signs off practical training log'
 );
 
+-- Designate ...0001 as authorized monitor and verify entry qualifications for ...0001 & ...0002 (RO Code A1.2 / A1.9.2.1)
+reset role;
+insert into qual.staff_competency_profile (
+  user_id, is_exclusive, staff_category, education_pathway,
+  entry_verified_at, english_proficiency_verified, is_authorized_monitor
+) values
+  ('a6000000-0000-0000-0000-000000000001', true, 'surveyor', 'tertiary_engineering', now(), true, true),
+  ('a6000000-0000-0000-0000-000000000002', true, 'surveyor', 'tertiary_engineering', now(), true, false)
+on conflict (user_id) do update
+  set entry_verified_at = excluded.entry_verified_at,
+      english_proficiency_verified = excluded.english_proficiency_verified,
+      is_authorized_monitor = excluded.is_authorized_monitor;
+set role int_surveyor;
+select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000001', 'role', 'int_surveyor')::text, true);
+
 -- Unsatisfactory activity monitoring blocks lead dispatch eligibility
 select ok(
   api.activity_monitoring_record_create(
@@ -328,8 +343,8 @@ select is(
 -- 13. Phase 5: Structured Surveyor Qualification Matrix (decoupled from Flag Administration).
 select is(
   (select count(*)::int from qual.matrix_row where active),
-  37,
-  'qualification matrix seeds all 37 rows (9 class + 5 class modules + 18 statutory + 5 technical)'
+  48,
+  'qualification matrix seeds all 48 active rows (9 class + 5 class modules + 19 statutory + 3 auditor + 12 plan approval)'
 );
 
 select is(
@@ -954,6 +969,378 @@ select is(
   api.training_module_row_map_upsert('GEN', 'NB_HULL', 'TM-NB-HULL', 'Test mapping'),
   'GEN:NB_HULL -> TM-NB-HULL',
   'training_module_row_map_upsert creates column-aware matrix mapping'
+);
+
+reset role;
+
+
+-- =============================================================================
+-- Phase 7 pgTAP tests: RO Code Part 2 §4.2, Appendix 1 (A1.1-A1.11) & Appendix 2 (FS + TS)
+-- =============================================================================
+
+-- 68. Appendix 2 seeding: IBC chemical tanker row + all 12 Plan Approval TS elementary modules (PA_2A..PA_2L)
+select is(
+  (select count(*)::int from qual.matrix_row where active and code in ('IBC','PA_2A','PA_2B','PA_2C','PA_2D','PA_2E','PA_2F','PA_2G','PA_2H','PA_2I','PA_2J','PA_2K','PA_2L')),
+  13,
+  'Appendix 2 seeds IBC statutory row and all 12 Plan Approval TS modules PA_2A..PA_2L'
+);
+
+-- 69. Appendix 2 Module 4B: SR maps to TM/PM-STAT-RADIO and NOT TM/PM-STAT-SOLAS
+select ok(
+  exists (select 1 from qual.matrix_row_module_map where row_code = 'SR' and module_code = 'TM-STAT-RADIO')
+  and exists (select 1 from qual.matrix_row_module_map where row_code = 'SR' and module_code = 'PM-STAT-RADIO')
+  and not exists (select 1 from qual.matrix_row_module_map where row_code = 'SR' and module_code = 'TM-STAT-SOLAS'),
+  'SR statutory radio maps to dedicated Module 4B (TM/PM-STAT-RADIO) rather than general SOLAS'
+);
+
+-- 70. Appendix 1 A1.5.5: TM-ISM-AUDIT has 12-month delivery cap, 50% classroom minimum, and max 2 exam attempts
+select ok(
+  exists (
+    select 1 from qual.training_module
+     where code = 'TM-ISM-AUDIT'
+       and max_delivery_months = 12
+       and min_classroom_pct = 50.00
+       and max_exam_attempts = 2
+  ),
+  'TM-ISM-AUDIT enforces A1.5.5 12-month cap, 50% classroom minimum, and single-resit (max 2 attempts)'
+);
+
+-- 71. Part 2 §4.2.4 exclusivity: non-exclusive staff blocked from general statutory rows (SC)
+insert into qual.staff_competency_profile (
+  user_id, is_exclusive, staff_category, education_pathway,
+  entry_verified_at, english_proficiency_verified, radio_4b_verified
+) values (
+  'a6000000-0000-0000-0000-000000000003', false, 'surveyor', 'radio_technical_4b',
+  now(), true, false
+)
+on conflict (user_id) do update
+  set is_exclusive = false,
+      education_pathway = 'radio_technical_4b',
+      entry_verified_at = now(),
+      english_proficiency_verified = true,
+      radio_4b_verified = false;
+
+set role int_hr;
+select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000005', 'role', 'int_hr')::text, true);
+
+select throws_ok(
+  $$select api.staff_matrix_save(
+      'a6000000-0000-0000-0000-000000000003',
+      '[{"row_code":"SC","col_code":"ANNUAL","level":"Q"}]'::jsonb,
+      'Non-exclusive SC attempt'
+    )$$,
+  '22023', null,
+  'Part 2 §4.2.4 blocks non-exclusive staff from statutory SC authorization'
+);
+
+-- 72. Part 2 §4.2.4 + App 2 Module 4B: non-exclusive staff blocked from SR until radio_4b_verified = true
+select throws_ok(
+  $$select api.staff_matrix_save(
+      'a6000000-0000-0000-0000-000000000003',
+      '[{"row_code":"SR","col_code":"INITIAL","level":"Q"}]'::jsonb,
+      'Non-exclusive SR without Module 4B verification'
+    )$$,
+  '22023', null,
+  'non-exclusive staff blocked from SR when radio_4b_verified is false'
+);
+
+-- 73. Once radio_4b_verified = true, non-exclusive radio surveyor IS permitted on SR
+reset role;
+update qual.staff_competency_profile
+   set radio_4b_verified = true
+ where user_id = 'a6000000-0000-0000-0000-000000000003';
+set role int_hr;
+select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000005', 'role', 'int_hr')::text, true);
+
+select is(
+  (api.staff_matrix_save(
+    'a6000000-0000-0000-0000-000000000003',
+    '[{"row_code":"SR","col_code":"INITIAL","level":"Q"}]'::jsonb,
+    'Authorized non-exclusive radio surveyor (Module 4B verified)'
+  )->>'updated_count')::int,
+  1,
+  'non-exclusive staff with radio_4b_verified=true can be granted SR statutory authorization'
+);
+
+-- 74. Part 2 §4.2.5 / A1.2: training_plan_grant_target blocks Q grant if entry qualification is unverified
+reset role;
+update qual.staff_competency_profile
+   set entry_verified_at = null
+ where user_id = 'a6000000-0000-0000-0000-000000000002';
+
+set role int_training;
+select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000006', 'role', 'int_training')::text, true);
+
+select ok(
+  (api.training_plan_create(
+    'a6000000-0000-0000-0000-000000000002',
+    'Plan Approval PA_2A Plan',
+    'scope_expansion',
+    jsonb_build_array(jsonb_build_object('row_code', 'PA_2A', 'col_code', 'AUTHORIZED', 'target_level', 'Q')),
+    current_date + 90,
+    'a6000000-0000-0000-0000-000000000001',
+    'Plan approval structural strength qualification',
+    false
+  )->>'plan_id') is not null,
+  'training_plan_create auto-enrolls PA_2A plan approval T and P modules'
+);
+
+-- Complete all modules on PA_2A plan and recommend target
+reset role;
+update qual.staff_module_enrollment
+   set status = case when module_code like 'PM-%' then 'tutor_confirmed' else 'examined_passed' end
+ where plan_id = (select id from qual.training_plan where title = 'Plan Approval PA_2A Plan' limit 1);
+select qual.refresh_training_plan_targets((select id from qual.training_plan where title = 'Plan Approval PA_2A Plan' limit 1));
+
+set role int_training;
+select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000006', 'role', 'int_training')::text, true);
+select api.training_plan_recommend_target(
+  (select t.id from qual.training_plan_target t join qual.training_plan tp on tp.id = t.plan_id where tp.title = 'Plan Approval PA_2A Plan' and t.row_code = 'PA_2A' limit 1),
+  'PA_2A T and P modules complete'
+);
+
+set role int_compliance;
+select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000004', 'role', 'int_compliance')::text, true);
+select throws_ok(
+  $$select api.training_plan_grant_target(
+      (select t.id from qual.training_plan_target t join qual.training_plan tp on tp.id = t.plan_id where tp.title = 'Plan Approval PA_2A Plan' and t.row_code = 'PA_2A' limit 1),
+      'Should fail without entry verification'
+    )$$,
+  '22023', null,
+  'A1.2 gate blocks training_plan_grant_target when entry_verified_at is null'
+);
+
+-- 75. Restore entry verification and grant PA_2A:TECHNICAL successfully
+reset role;
+update qual.staff_competency_profile
+   set entry_verified_at = now(), english_proficiency_verified = true
+ where user_id = 'a6000000-0000-0000-0000-000000000002';
+
+set role int_compliance;
+select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000004', 'role', 'int_compliance')::text, true);
+select ok(
+  api.training_plan_grant_target(
+    (select t.id from qual.training_plan_target t join qual.training_plan tp on tp.id = t.plan_id where tp.title = 'Plan Approval PA_2A Plan' and t.row_code = 'PA_2A' limit 1),
+    'Entry verified; granting PA_2A:TECHNICAL'
+  ) is not null,
+  'training_plan_grant_target succeeds once entry qualification and English proficiency are verified'
+);
+
+-- 76. A1.4.5 documented module addition on an active training plan
+set role int_training;
+select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000006', 'role', 'int_training')::text, true);
+
+select ok(
+  (api.training_plan_create(
+    'a6000000-0000-0000-0000-000000000002',
+    'ISM Audit & Addition Plan',
+    'scope_expansion',
+    jsonb_build_array(jsonb_build_object('row_code', 'ISM', 'col_code', 'AUTHORIZED', 'target_level', 'Q')),
+    current_date + 120,
+    'a6000000-0000-0000-0000-000000000001',
+    'ISM auditor onboarding',
+    false
+  )->>'plan_id') is not null,
+  'training_plan_create creates ISM auditor training plan with TM-ISM-AUDIT'
+);
+
+select ok(
+  api.training_plan_add_module(
+    (select id from qual.training_plan where title = 'ISM Audit & Addition Plan' limit 1),
+    'TM-ISPS-MLC',
+    'A1.4.5 documented addition for combined ISM/ISPS/MLC auditor scope'
+  ) is not null,
+  'training_plan_add_module adds documented module with is_plan_addition=true (A1.4.5)'
+);
+
+-- 77. A1.5.5.2.2 single-resit examination gate on TM-ISM-AUDIT (max_exam_attempts = 2)
+select is(
+  api.training_module_examine(
+    (select e.id from qual.staff_module_enrollment e join qual.training_plan tp on tp.id = e.plan_id where tp.title = 'ISM Audit & Addition Plan' and e.module_code = 'TM-ISM-AUDIT' limit 1),
+    current_date, 55, 'written', false, 'First attempt failed'
+  ),
+  'failed',
+  'TM-ISM-AUDIT 1st failed exam records attempt 1 (resit still allowed)'
+);
+
+select is(
+  api.training_module_examine(
+    (select e.id from qual.staff_module_enrollment e join qual.training_plan tp on tp.id = e.plan_id where tp.title = 'ISM Audit & Addition Plan' and e.module_code = 'TM-ISM-AUDIT' limit 1),
+    current_date, 58, 'written', false, 'Second attempt (resit) failed'
+  ),
+  'failed',
+  'TM-ISM-AUDIT 2nd failed exam exhausts single resit and flags retraining_required'
+);
+
+select throws_ok(
+  $$select api.training_module_examine(
+      (select e.id from qual.staff_module_enrollment e join qual.training_plan tp on tp.id = e.plan_id where tp.title = 'ISM Audit & Addition Plan' and e.module_code = 'TM-ISM-AUDIT' limit 1),
+      current_date, 85, 'written', true, 'Third attempt without retraining'
+    )$$,
+  '22023', null,
+  'A1.5.5.2.2 blocks 3rd exam attempt once single resit is exhausted and retraining is required'
+);
+
+-- 78. A1.5.2 / A1.5.4.3.2 / A1.5.5.3 practical training log supports plan_approval without job_id
+reset role;
+insert into qual.staff_matrix_entry (user_id, row_code, col_code, level, status, valid, granted_by, grant_reason)
+values ('a6000000-0000-0000-0000-000000000001', 'PA_2A', 'AUTHORIZED', 'Q', 'active', tstzrange(now() - interval '1 day', null), 'a6000000-0000-0000-0000-000000000005', 'Mentor PA_2A qualification fixture')
+on conflict do nothing;
+set role int_surveyor;
+select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000001', 'role', 'int_surveyor')::text, true);
+
+select ok(
+  api.practical_training_log_record(
+    p_job_id => null,
+    p_qualification_code => 'PA_2A',
+    p_trainee_user_id => 'a6000000-0000-0000-0000-000000000002',
+    p_mentor_user_id => 'a6000000-0000-0000-0000-000000000001',
+    p_activity_date => current_date,
+    p_role_performed => 'led_under_supervision',
+    p_competency_rating => 'satisfactory',
+    p_remarks => 'Reviewed midship section scantling drawings under tutor supervision',
+    p_activity_kind => 'plan_approval',
+    p_activity_ref => 'PA-2026-0042',
+    p_module_code => 'PM-PA-2A'
+  ) is not null,
+  'practical_training_log_record accepts plan_approval activity with activity_ref and null job_id'
+);
+
+-- 79. field_survey practical log still requires job_id
+select throws_ok(
+  $$select api.practical_training_log_record(
+      p_job_id => null,
+      p_qualification_code => 'SC',
+      p_trainee_user_id => 'a6000000-0000-0000-0000-000000000002',
+      p_mentor_user_id => 'a6000000-0000-0000-0000-000000000001',
+      p_activity_date => current_date,
+      p_role_performed => 'assisted',
+      p_remarks => 'Missing job_id on field_survey',
+      p_activity_kind => 'field_survey',
+      p_activity_ref => 'REF-123'
+    )$$,
+  '22023', null,
+  'practical_training_log_record rejects field_survey without job_id'
+);
+
+-- 80. A1.9.2.1 monitor authorization gate: non-authorized surveyor cannot create monitoring record
+select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000002', 'role', 'int_surveyor')::text, true);
+select throws_ok(
+  $$select api.activity_monitoring_record_create(
+      'a6000000-0000-0000-0000-000000000001',
+      current_date,
+      'field_survey',
+      'satisfactory',
+      current_date + 730,
+      'Unauthorized monitor attempt'
+    )$$,
+  '42501', null,
+  'A1.9.2.1 blocks surveyor without is_authorized_monitor from creating monitoring records'
+);
+
+-- 81. A1.9.3.5 + A1.9.4 structured monitoring evaluation and conclusions
+select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000001', 'role', 'int_surveyor')::text, true);
+select ok(
+  api.activity_monitoring_record_create(
+    'a6000000-0000-0000-0000-000000000002',
+    current_date,
+    'field_survey',
+    'satisfactory',
+    current_date + 730,
+    'Structured RO Code A1.9.3.5 witnessed survey',
+    'a6000000-0000-0000-0000-000000000099',
+    'SC',
+    null,
+    null,
+    'satisfactory',
+    'satisfactory',
+    'satisfactory',
+    'satisfactory',
+    'satisfactory',
+    'Demonstrated full solo survey capability',
+    'Continue documenting thickness gauging sketches',
+    'None required'
+  ) is not null,
+  'activity_monitoring_record_create persists all 5 A1.9.3.5 evaluations and 3 A1.9.4 conclusions'
+);
+
+-- 82. A1.9.2.2 per-discipline monitoring sweep: overdue plan_approval_review suspends only technical PA_2A, not field_survey BULK
+reset role;
+insert into qual.staff_matrix_entry (
+  user_id, row_code, col_code, level, status, valid, basis_type, granted_by, grant_reason
+) values (
+  'a6000000-0000-0000-0000-000000000002',
+  'BULK', 'FIS_ANNUAL', 'Q', 'active',
+  tstzrange(now() - interval '6 months', null),
+  'training_and_practical',
+  'a6000000-0000-0000-0000-000000000004',
+  'Field survey cell for dual-role A1.9.2.2 test'
+);
+insert into qual.activity_monitoring_record (
+  monitored_user_id, monitor_user_id, monitoring_kind, monitoring_date, outcome, next_monitoring_due, findings_summary
+) values (
+  'a6000000-0000-0000-0000-000000000002',
+  'a6000000-0000-0000-0000-000000000004',
+  'plan_approval_review',
+  current_date - 800,
+  'satisfactory',
+  current_date - 120,
+  'Overdue plan approval monitoring (>24 months + 3m grace)'
+);
+
+set role int_compliance;
+select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000004', 'role', 'int_compliance')::text, true);
+select api.qual_compliance_sweep();
+
+reset role;
+select is(
+  (select string_agg(row_code || ':' || status || ':' || coalesce(suspension_reason_code, 'none'), ',' order by row_code)
+     from qual.staff_matrix_entry
+    where user_id = 'a6000000-0000-0000-0000-000000000002'
+      and row_code in ('BULK', 'PA_2A')
+      and valid @> now()),
+  'BULK:active:none,PA_2A:suspended:monitoring_overdue',
+  'A1.9.2.2 per-discipline sweep suspends overdue plan_approval PA_2A while keeping monitored field_survey BULK active'
+);
+set role int_compliance;
+select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000004', 'role', 'int_compliance')::text, true);
+
+-- 83. A1.8.3 / A1.9.5 annual performance review recording
+select ok(
+  api.annual_performance_review_record(
+    p_user_id => 'a6000000-0000-0000-0000-000000000001',
+    p_review_year => extract(year from current_date)::int,
+    p_review_date => current_date,
+    p_qualifications_maintained => true,
+    p_monitoring_evaluated => true,
+    p_outcome => 'continued',
+    p_training_needs_notes => 'Recommended refresher on IGF code updates',
+    p_remarks => 'Verified full statutory and class survey activity during review year'
+  ) is not null,
+  'annual_performance_review_record persists A1.8.3/A1.9.5 annual review'
+);
+
+-- 84. A1.11.5 / A1.11.6 staff_competency_dossier exposes moduleEnrollments, positionHistory, and annualReviews
+select ok(
+  jsonb_array_length(api.staff_competency_dossier('a6000000-0000-0000-0000-000000000001')->'moduleEnrollments') >= 1
+  and jsonb_array_length(api.staff_competency_dossier('a6000000-0000-0000-0000-000000000001')->'positionHistory') >= 1
+  and jsonb_array_length(api.staff_competency_dossier('a6000000-0000-0000-0000-000000000001')->'annualReviews') >= 1,
+  'staff_competency_dossier exposes A1.11.5 moduleEnrollments, A1.11.6 positionHistory, and A1.8.3 annualReviews'
+);
+
+-- 85. A1.4.9 delivery_mode accepts seminar/self_study/individual in training_course_upsert
+set role int_training;
+select set_config('request.jwt.claims', json_build_object('sub', 'a6000000-0000-0000-0000-000000000006', 'role', 'int_training')::text, true);
+select ok(
+  api.training_course_upsert(
+    p_code => 'TRN-RO-SEMINAR-TEST',
+    p_title => 'RO Code Technical Seminar',
+    p_training_kind => 'refresher',
+    p_delivery_mode => 'seminar',
+    p_duration_hours => 8,
+    p_description => 'A1.4.9 seminar delivery mode'
+  ) is not null,
+  'training_course_upsert accepts A1.4.9 seminar delivery mode'
 );
 
 reset role;

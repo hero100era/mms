@@ -26,7 +26,7 @@ create table qual.training_course (
     training_kind in ('theoretical', 'refresher', 'flag_briefing', 'regulatory_update')
   ),
   constraint training_course_delivery_ck check (
-    delivery_mode in ('classroom', 'elearning', 'external', 'blended')
+    delivery_mode in ('classroom', 'elearning', 'external', 'blended', 'self_study', 'seminar', 'individual')
   ),
   constraint training_course_hours_ck check (duration_hours >= 0),
   constraint training_course_passing_score_ck check (
@@ -130,7 +130,9 @@ grant select on qual.staff_training_record to
 -- Phase 3: Supervised practical training logbook linked to survey.job (RO Code App. 1 / IACS PR 7)
 create table qual.practical_training_log (
   id uuid not null default uuidv7(),
-  job_id uuid not null,
+  job_id uuid,
+  activity_kind text not null default 'field_survey',
+  activity_ref text,
   survey_line_id uuid,
   qualification_code text,
   matrix_row_code text,
@@ -163,7 +165,12 @@ create table qual.practical_training_log (
   constraint practical_training_log_signed_four_eyes_ck check (signed_off_by is null or signed_off_by <> trainee_user_id),
   constraint practical_training_log_signed_state_ck check ((signed_off_at is null) = (signed_off_by is null)),
   constraint practical_training_log_role_ck check (role_performed in ('observed', 'assisted', 'led_under_supervision')),
-  constraint practical_training_log_rating_ck check (competency_rating in ('satisfactory', 'needs_improvement', 'unsatisfactory'))
+  constraint practical_training_log_rating_ck check (competency_rating in ('satisfactory', 'needs_improvement', 'unsatisfactory')),
+  constraint practical_training_log_activity_kind_ck check (activity_kind in ('field_survey', 'plan_approval', 'audit')),
+  constraint practical_training_log_activity_ref_ck check (
+    (activity_kind = 'field_survey' and job_id is not null)
+    or (activity_kind in ('plan_approval', 'audit') and (job_id is not null or length(trim(coalesce(activity_ref, ''))) >= 3))
+  )
 );
 create index practical_training_log_trainee_ix on qual.practical_training_log (trainee_user_id, activity_date desc);
 create index practical_training_log_job_ix on qual.practical_training_log (job_id);
@@ -182,6 +189,14 @@ create table qual.activity_monitoring_record (
   next_monitoring_due date not null,
   findings_summary text not null,
   corrective_action text,
+  eval_safety_awareness text,
+  eval_requirements_application text,
+  eval_technical_capability text,
+  eval_related_requirements text,
+  eval_reporting_communication text,
+  conclusion_capability text,
+  conclusion_improvements text,
+  conclusion_recommended_training text,
   report_document_id uuid,
   review_status text not null default 'submitted',
   reviewed_by uuid,
@@ -212,6 +227,21 @@ create table qual.activity_monitoring_record (
   constraint activity_monitoring_review_status_ck check (review_status in ('submitted', 'verified', 'remedial_opened')),
   constraint activity_monitoring_review_four_eyes_ck check (
     reviewed_by is null or (reviewed_by <> monitor_user_id and reviewed_by <> monitored_user_id)
+  ),
+  constraint activity_monitoring_eval_safety_ck check (
+    eval_safety_awareness is null or eval_safety_awareness in ('satisfactory', 'needs_improvement', 'unsatisfactory', 'not_applicable')
+  ),
+  constraint activity_monitoring_eval_req_ck check (
+    eval_requirements_application is null or eval_requirements_application in ('satisfactory', 'needs_improvement', 'unsatisfactory', 'not_applicable')
+  ),
+  constraint activity_monitoring_eval_tech_ck check (
+    eval_technical_capability is null or eval_technical_capability in ('satisfactory', 'needs_improvement', 'unsatisfactory', 'not_applicable')
+  ),
+  constraint activity_monitoring_eval_rel_ck check (
+    eval_related_requirements is null or eval_related_requirements in ('satisfactory', 'needs_improvement', 'unsatisfactory', 'not_applicable')
+  ),
+  constraint activity_monitoring_eval_rep_ck check (
+    eval_reporting_communication is null or eval_reporting_communication in ('satisfactory', 'needs_improvement', 'unsatisfactory', 'not_applicable')
   )
 );
 create index activity_monitoring_monitored_ix on qual.activity_monitoring_record (monitored_user_id, monitoring_date desc);
@@ -586,6 +616,9 @@ grant select on qual.staff_matrix_entry to
 create table qual.staff_competency_profile (
   user_id uuid not null,
   is_exclusive boolean not null default true,
+  staff_category text not null default 'surveyor',
+  education_pathway text,
+  radio_4b_verified boolean not null default false,
   academic_qualification text,
   prior_maritime_years numeric(4,1),
   prior_ro_name text,
@@ -611,7 +644,11 @@ create table qual.staff_competency_profile (
   constraint staff_competency_profile_updated_by_fk foreign key (updated_by) references iam.app_user (id),
   constraint staff_competency_profile_four_eyes_ck check (entry_verified_by is null or entry_verified_by <> user_id),
   constraint staff_competency_profile_mon_interval_ck check (monitoring_interval_months between 1 and 60),
-  constraint staff_competency_profile_grace_ck check (grace_period_months between 0 and 12)
+  constraint staff_competency_profile_grace_ck check (grace_period_months between 0 and 12),
+  constraint staff_competency_profile_category_ck check (staff_category in ('surveyor', 'plan_approval', 'auditor', 'support')),
+  constraint staff_competency_profile_edu_pathway_ck check (
+    education_pathway is null or education_pathway in ('tertiary_engineering', 'marine_nautical_officer', 'radio_technical_4b', 'support_equivalent')
+  )
 );
 
 -- RO Code Appendix 2 Theoretical (T) and Practical (P) training modules
@@ -621,10 +658,15 @@ create table qual.training_module (
   title text not null,
   description text,
   ro_code_ref text,
+  learning_objectives text,
+  training_scope text,
   evaluation_criteria text,
   is_general boolean not null default false,
   min_exam_score numeric(5,2) not null default 70.00,
   min_practical_count int not null default 0,
+  max_delivery_months int,
+  min_classroom_pct numeric(5,2),
+  max_exam_attempts int,
   active boolean not null default true,
   created_at timestamptz not null default now(),
   created_by uuid,
@@ -635,6 +677,9 @@ create table qual.training_module (
   constraint training_module_type_ck check (module_type in ('T', 'P')),
   constraint training_module_score_ck check (min_exam_score >= 0 and min_exam_score <= 100),
   constraint training_module_practical_ck check (min_practical_count >= 0),
+  constraint training_module_max_delivery_ck check (max_delivery_months is null or max_delivery_months > 0),
+  constraint training_module_min_classroom_ck check (min_classroom_pct is null or (min_classroom_pct >= 0 and min_classroom_pct <= 100)),
+  constraint training_module_max_attempts_ck check (max_exam_attempts is null or max_exam_attempts >= 1),
   constraint training_module_created_by_fk foreign key (created_by) references iam.app_user (id),
   constraint training_module_updated_by_fk foreign key (updated_by) references iam.app_user (id)
 );
@@ -793,6 +838,10 @@ create table qual.staff_module_enrollment (
   examined_by uuid,
   examined_at timestamptz,
   exam_remarks text,
+  attempt_count int not null default 0,
+  retraining_required boolean not null default false,
+  is_plan_addition boolean not null default false,
+  addition_reason text,
   tutor_confirmed_by uuid,
   tutor_confirmed_at timestamptz,
   tutor_remarks text,
@@ -828,7 +877,9 @@ create table qual.staff_module_enrollment (
     exam_method is null or exam_method in ('written', 'oral', 'case_study', 'practical_demo')
   ),
   constraint staff_module_enrollment_exam_four_eyes_ck check (examined_by is null or examined_by <> user_id),
-  constraint staff_module_enrollment_tutor_four_eyes_ck check (tutor_confirmed_by is null or tutor_confirmed_by <> user_id)
+  constraint staff_module_enrollment_tutor_four_eyes_ck check (tutor_confirmed_by is null or tutor_confirmed_by <> user_id),
+  constraint staff_module_enrollment_attempt_ck check (attempt_count >= 0),
+  constraint staff_module_enrollment_addition_reason_ck check (addition_reason is null or length(trim(addition_reason)) >= 5)
 );
 create unique index staff_module_enrollment_plan_uq
   on qual.staff_module_enrollment (plan_id, user_id, module_code)
@@ -952,6 +1003,37 @@ create table qual.staff_course_enrollment (
 create index staff_course_enrollment_user_ix on qual.staff_course_enrollment (user_id, status);
 create index staff_course_enrollment_due_ix on qual.staff_course_enrollment (grace_until) where status in ('enrolled', 'overdue');
 
+-- RO Code Appendix 1 A1.8.3 & A1.9.5: Annual performance review verifying qualification maintenance & activity monitoring
+create table qual.annual_performance_review (
+  id uuid not null default uuidv7(),
+  user_id uuid not null,
+  review_year int not null,
+  review_date date not null,
+  reviewer_id uuid not null,
+  qualifications_maintained boolean not null,
+  monitoring_evaluated boolean not null default true,
+  training_needs_notes text,
+  outcome text not null default 'continued',
+  remarks text,
+  created_at timestamptz not null default now(),
+  created_by uuid,
+  updated_at timestamptz not null default now(),
+  updated_by uuid,
+  row_version int not null default 1,
+  constraint annual_performance_review_pk primary key (id),
+  constraint annual_performance_review_user_fk foreign key (user_id) references iam.app_user (id),
+  constraint annual_performance_review_reviewer_fk foreign key (reviewer_id) references iam.app_user (id),
+  constraint annual_performance_review_created_by_fk foreign key (created_by) references iam.app_user (id),
+  constraint annual_performance_review_updated_by_fk foreign key (updated_by) references iam.app_user (id),
+  constraint annual_performance_review_year_ck check (review_year between 2000 and 2100),
+  constraint annual_performance_review_four_eyes_ck check (reviewer_id <> user_id),
+  constraint annual_performance_review_outcome_ck check (
+    outcome in ('continued', 'continued_with_training', 'remedial_required', 'scope_reduced')
+  ),
+  constraint annual_performance_review_user_year_uq unique (user_id, review_year)
+);
+create index annual_performance_review_user_ix on qual.annual_performance_review (user_id, review_year desc);
+
 -- Deferred FKs from existing tables to new Phase 5 tables
 alter table qual.practical_training_log
   add constraint practical_training_log_module_fk foreign key (module_code) references qual.training_module (code) on delete set null,
@@ -986,6 +1068,9 @@ create trigger remedial_case_audit_capture after insert or update or delete on q
 create trigger remedial_requirement_stamp before insert or update on qual.remedial_requirement for each row execute function private.stamp();
 create trigger remedial_requirement_audit_capture after insert or update or delete on qual.remedial_requirement for each row execute function private.audit_capture();
 
+create trigger annual_performance_review_stamp before insert or update on qual.annual_performance_review for each row execute function private.stamp();
+create trigger annual_performance_review_audit_capture after insert or update or delete on qual.annual_performance_review for each row execute function private.audit_capture();
+
 -- RLS & Grants for Phase 5 tables
 alter table qual.staff_competency_profile enable row level security;
 alter table qual.training_module enable row level security;
@@ -998,6 +1083,7 @@ alter table qual.staff_module_enrollment enable row level security;
 alter table qual.staff_course_enrollment enable row level security;
 alter table qual.remedial_case enable row level security;
 alter table qual.remedial_requirement enable row level security;
+alter table qual.annual_performance_review enable row level security;
 
 create policy training_module_read on qual.training_module
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
@@ -1067,6 +1153,15 @@ create policy remedial_requirement_read on qual.remedial_requirement
                 int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (exists (select 1 from qual.remedial_case rc where rc.id = case_id));
 
+create policy annual_performance_review_self_read on qual.annual_performance_review
+  for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+                int_compliance, int_hr, int_training, int_finance, int_sysadmin
+  using (user_id = private.uid());
+create policy annual_performance_review_report_read on qual.annual_performance_review
+  for select to int_manager using (user_id in (select private.my_reports()));
+create policy annual_performance_review_admin_read on qual.annual_performance_review
+  for select to int_hr, int_training, int_compliance, int_sysadmin using (true);
+
 grant select on
   qual.staff_competency_profile,
   qual.training_module,
@@ -1078,7 +1173,8 @@ grant select on
   qual.staff_module_enrollment,
   qual.staff_course_enrollment,
   qual.remedial_case,
-  qual.remedial_requirement
+  qual.remedial_requirement,
+  qual.annual_performance_review
 to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
    int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 

@@ -406,7 +406,7 @@ begin
       coalesce(bool_or(r.section in ('class', 'class_module', 'statutory') and sme.level in ('Q', 'L')), false) as has_survey_release,
       coalesce(bool_or(r.section in ('class', 'class_module', 'statutory') and sme.level = 'L'), false) as has_survey_countersign,
       coalesce(bool_or(r.code in ('ISM', 'ISPS', 'MLC') and sme.level in ('Q', 'L')), false) as has_audit_release,
-      coalesce(bool_or(r.code = 'PLAN_APP' and sme.level in ('Q', 'L')), false) as has_plan_approve
+      coalesce(bool_or((r.code like 'PA_%' or r.code = 'PLAN_APP') and sme.level in ('Q', 'L')), false) as has_plan_approve
     from qual.staff_matrix_entry sme
     join qual.matrix_row r on r.code = sme.row_code
     where sme.revoked_at is null

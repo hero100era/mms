@@ -715,7 +715,7 @@ export function TrainingPlanDetailPage(handle: Handle<TrainingPlanDetailPageProp
                         <tr key={log.id} mix={tableTrStyle}>
                           <td mix={tableTdStyle}>{log.activity_date}</td>
                           <td mix={tableTdStyle}>
-                            <a href={routes.jobs.detail.href({ id: log.job_id })}>{log.job_description ?? log.job_type}</a>
+                            {log.job_id ? <a href={routes.jobs.detail.href({ id: log.job_id })}>{log.job_description ?? log.job_type}</a> : <span>{log.activity_ref ?? log.activity_kind}</span>}
                           </td>
                           <td mix={tableTdBoldStyle}>{log.qualification_code}</td>
                           <td mix={tableTdStyle}>{log.role_performed}</td>
