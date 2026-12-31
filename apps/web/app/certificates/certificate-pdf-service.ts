@@ -11,10 +11,23 @@ import {
 } from 'pdf-signer'
 
 import { isProductionEnv } from '../env.ts'
+import { log } from '../logger.ts'
 import {
   bindCertificateRml,
   type CertificateRenderContext,
 } from './rml-template-binder.ts'
+
+/**
+ * Routes pdf-signer's default console logger through the app logger so
+ * certificate tests honour MMS_LOG_LEVEL=silent and production gets
+ * structured output instead of raw console lines.
+ */
+const pdfSignerLogger = {
+  info: (message: unknown, ...args: unknown[]) => log('info', 'pdf_signer', { message: String(message), args }),
+  warn: (message: unknown, ...args: unknown[]) => log('warn', 'pdf_signer', { message: String(message), args }),
+  error: (message: unknown, ...args: unknown[]) => log('error', 'pdf_signer', { message: String(message), args }),
+  trace: (message: unknown, ...args: unknown[]) => log('debug', 'pdf_signer', { message: String(message), args }),
+}
 
 export interface CertificateSigningConfig {
   provider: SigningProvider
@@ -104,7 +117,7 @@ async function createDevSelfSignedConfig(): Promise<CertificateSigningConfig> {
       let certPem = forge.pki.certificateToPem(leafCert)
       let chainPem = forge.pki.certificateToPem(caCert)
       let keyPem = forge.pki.privateKeyToPem(leafKeys.privateKey)
-      let provider = new PemProvider({ certPem, chainPem, keyPem, trustedRoots: [chainPem] })
+      let provider = new PemProvider({ certPem, chainPem, keyPem, trustedRoots: [chainPem], logger: pdfSignerLogger })
       await provider.initialize()
       return {
         provider,
@@ -138,6 +151,7 @@ export async function resolveSigningConfig(
     let provider = new P12Provider({
       p12Path,
       password: env.MMS_CERT_SIGN_P12_PASSWORD ?? '',
+      logger: pdfSignerLogger,
     })
     await provider.initialize()
     return {
@@ -159,6 +173,7 @@ export async function resolveSigningConfig(
       certPath,
       keyPath,
       keyPassphrase: env.MMS_CERT_SIGN_KEY_PASSPHRASE,
+      logger: pdfSignerLogger,
     })
     await provider.initialize()
     return {
@@ -215,6 +230,7 @@ export async function renderAndSignCertificatePdf(
     if (signing) {
       let signer = new PdfSigner({
         eidasLevel: EIDAS_LEVELS.BASELINE,
+        logger: pdfSignerLogger,
       })
       finalPdf = await signer.sign(unsignedPdf, signing.provider, {
         name: signing.signerSubject,
@@ -248,6 +264,7 @@ export async function verifySignedCertificatePdf(
   let signer = new PdfSigner({
     verifyChain: options?.verifyChain ?? false,
     trustedCerts: options?.trustedCerts,
+    logger: pdfSignerLogger,
   })
   return signer.verify(pdfBuffer)
 }

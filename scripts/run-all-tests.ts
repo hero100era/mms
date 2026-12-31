@@ -18,6 +18,8 @@ interface SuiteResult {
 const rootDir = path.resolve(import.meta.dirname, '..')
 const npmBin = process.platform === 'win32' ? 'npm.cmd' : 'npm'
 const verbose = process.env.MMS_TEST_VERBOSE === '1'
+// Hide npm's `notice run ...` banner lines so test output starts with the suite header.
+const childEnv = { ...process.env, npm_config_loglevel: process.env.npm_config_loglevel ?? 'error' }
 
 const suites: SuiteSpec[] = [
   { name: '@mms/web', command: npmBin, args: ['run', 'test', '--workspace', '@mms/web'], streamLive: true },
@@ -36,7 +38,7 @@ function runSuite(suite: SuiteSpec): Promise<SuiteResult> {
     let chunks: Buffer[] = []
     let child = spawn(suite.command, suite.args, {
       cwd: rootDir,
-      env: process.env,
+      env: childEnv,
       stdio: suite.streamLive ? 'inherit' : ['ignore', 'pipe', 'pipe'],
     })
 
