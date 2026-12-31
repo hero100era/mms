@@ -78,6 +78,7 @@ describe('Card S-03: Uploads short-lived write-only SAS to quarantine -> finaliz
     await adminPool.query(`delete from iam.staff_position where user_id = any($1::uuid[])`, [userIds])
     await adminPool.query(`delete from iam.org_membership where user_id = any($1::uuid[])`, [userIds])
     await adminPool.query(`delete from iam.app_user where id = any($1::uuid[])`, [userIds])
+    await adminPool.query(`delete from survey.survey_request where ship_id = $1`, [shipAId])
     await adminPool.query(`delete from fleet.ship_party where ship_id = $1`, [shipAId])
     await adminPool.query(`delete from fleet.ship where id = $1`, [shipAId])
     await adminPool.query(`delete from party.organization where id in ($1, $2)`, [orgAId, orgBId])

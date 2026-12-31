@@ -98,10 +98,83 @@ export function run(
   return output
 }
 
+const ROLE_ENV_VARS: Record<string, string[]> = {
+  migrator: ['MIGRATOR_DATABASE_URL'],
+  authenticator: ['PGRST_DB_URI'],
+  auth_gateway: ['AUTH_GATEWAY_DATABASE_URL', 'MMS_GATEWAY_DATABASE_URL'],
+  worker: ['WORKER_DATABASE_URL', 'MMS_WORKER_DATABASE_URL'],
+  audit_sealer: ['AUDIT_SEALER_DATABASE_URL', 'MMS_SEALER_DATABASE_URL'],
+}
+
+/**
+ * Resolves the password for a libpq connection whose URL has no password
+ * encoded. Local .env files commonly hold credentialless URLs
+ * (`postgresql://postgres@127.0.0.1:5432/mms_acceptance`) and rely on the
+ * password carried by the canonical DATABASE_URL or role-specific URLs. Without
+ * this fallback, psql/pg_dump would prompt interactively for a password.
+ */
+function resolvePasswordForRole(
+  host: string,
+  port: number,
+  user: string,
+  database: string,
+): string | undefined {
+  if (process.env.PGPASSWORD) return process.env.PGPASSWORD
+  let candidates: string[] = []
+  let base = process.env.DATABASE_URL
+  if (base) {
+    try {
+      let parsed = new URL(base)
+      if (parsed.password) {
+        if (parsed.username === user) {
+          return decodeURIComponent(parsed.password)
+        }
+        candidates.push(decodeURIComponent(parsed.password))
+      }
+    } catch {}
+  }
+  for (let envVar of ROLE_ENV_VARS[user] ?? []) {
+    let roleUrl = process.env[envVar]
+    if (!roleUrl) continue
+    try {
+      let parsed = new URL(roleUrl)
+      if (parsed.password) return decodeURIComponent(parsed.password)
+    } catch {}
+  }
+  if (process.env.MMS_DEV_ROLE_PASSWORD) return process.env.MMS_DEV_ROLE_PASSWORD
+  if (process.env.LOCAL_AUTHENTICATOR_PASSWORD && user === 'authenticator') {
+    return process.env.LOCAL_AUTHENTICATOR_PASSWORD
+  }
+  let pgpass = path.join(os.homedir(), '.pgpass')
+  if (fs.existsSync(pgpass)) {
+    try {
+      for (let line of fs.readFileSync(pgpass, 'utf8').split('\n')) {
+        line = line.trim()
+        if (!line || line.startsWith('#')) continue
+        let fields = line.split(':')
+        if (fields.length < 5) continue
+        let [ph, pp, pd, pu] = fields
+        let pass = fields.slice(4).join(':')
+        let hostMatch = ph === '*' || ph === host || (ph === 'localhost' && host === '127.0.0.1') || (ph === '127.0.0.1' && host === 'localhost')
+        let portMatch = pp === '*' || Number(pp) === port
+        let dbMatch = pd === '*' || pd === database
+        if (hostMatch && portMatch && dbMatch && (pu === user || pu === '*')) {
+          return pass
+        }
+      }
+    } catch {}
+  }
+  return candidates[0]
+}
+
 export function pgEnvFromUrl(url: string): Record<string, string> {
   let parts = parseDatabaseUrl(url)
   let parsed = new URL(url)
-  let password = parts.password || (process.env.NODE_ENV === 'test' && parts.user !== 'postgres' ? 'devpassword' : '')
+  let password =
+    parts.password ||
+    parsed.searchParams.get('password') ||
+    resolvePasswordForRole(parts.host, parts.port, parts.user, parts.database) ||
+    (process.env.NODE_ENV === 'test' && parts.user !== 'postgres' ? 'devpassword' : '')
   let pgEnv: Record<string, string> = {
     PGHOST: parts.host,
     PGPORT: String(parts.port),
@@ -110,6 +183,12 @@ export function pgEnvFromUrl(url: string): Record<string, string> {
   }
   if (password) {
     pgEnv.PGPASSWORD = password
+  } else if (parts.user === 'postgres') {
+    // Never let psql/pg_dump prompt interactively for a password. Fail fast
+    // with an actionable message instead.
+    throw new Error(
+      `No password found for PostgreSQL user "postgres" connecting to ${parts.host}:${parts.port}/${parts.database}. Set DATABASE_URL with a password or configure PGPASSWORD/~/.pgpass.`,
+    )
   }
   let sslmode = parsed.searchParams.get('sslmode')
   if (sslmode) pgEnv.PGSSLMODE = sslmode

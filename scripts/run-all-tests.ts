@@ -23,7 +23,11 @@ const suites: SuiteSpec[] = [
   { name: '@mms/web', command: npmBin, args: ['run', 'test', '--workspace', '@mms/web'], streamLive: true },
   { name: '@mms/pgrst-client', command: npmBin, args: ['run', 'test', '--workspace', '@mms/pgrst-client'] },
   { name: '@mms/totp', command: npmBin, args: ['run', 'test', '--workspace', '@mms/totp'] },
-  { name: 'test:scripts', command: npmBin, args: ['run', 'test:scripts'] },
+  {
+    name: 'test:scripts',
+    command: process.execPath,
+    args: ['--env-file-if-exists=.env', '--test', 'db/tests/*.test.ts', 'scripts/*.test.ts'],
+  },
 ]
 
 function runSuite(suite: SuiteSpec): Promise<SuiteResult> {
