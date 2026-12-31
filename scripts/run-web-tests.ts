@@ -44,6 +44,7 @@ const UNIT_FILES = [
   'app/auth/capabilities.test.ts',
   'app/lib/command.test.ts',
   'app/lib/load.test.ts',
+  'app/lib/pagination.test.ts',
   'app/lib/format/format.test.ts',
   'app/lib/parse/parse.test.ts',
   'app/actions/context.test.ts',

@@ -27,11 +27,14 @@ import {
   tableTrStyle,
 } from '../../theme.ts'
 import { routes } from '../../../routes.ts'
+import type { PaginationState } from '../../../lib/pagination.ts'
+import { PaginationBar } from '../../components/pagination-bar.tsx'
 import { ResponsibleOfficeEditor } from '../../public/responsible-office-editor.tsx'
 
 export type OrganizationsProps = {
   role?: string
   organizations: OrganizationRow[]
+  pagination?: PaginationState
   officeUnits: OrgUnitRow[]
   csrf: string
   message?: string
@@ -40,7 +43,8 @@ export type OrganizationsProps = {
 
 export function OrganizationsPage(handle: Handle<OrganizationsProps>) {
   return () => {
-    let { organizations, officeUnits, csrf, message, error } = handle.props
+    let { organizations, pagination, officeUnits, csrf, message, error } = handle.props
+    let totalOrgs = pagination?.total ?? organizations.length
 
     return (
       <AdminShell
@@ -78,7 +82,7 @@ export function OrganizationsPage(handle: Handle<OrganizationsProps>) {
           <section mix={panelCardStyle}>
             <div mix={sectionHeaderRowStyle}>
               <h2 mix={sectionTitleStyle}>
-                Client &amp; DOC Companies <span mix={countPillStyle}>{organizations.length}</span>
+                Client &amp; DOC Companies <span mix={countPillStyle}>{totalOrgs}</span>
               </h2>
             </div>
             <p mix={mutedNoteStyle}>
@@ -157,6 +161,13 @@ export function OrganizationsPage(handle: Handle<OrganizationsProps>) {
                 </tbody>
               </table>
             </div>
+            {pagination ? (
+              <PaginationBar
+                pagination={pagination}
+                basePath={routes.admin.organizations.index.href()}
+                itemLabel="companies"
+              />
+            ) : null}
           </section>
         </AdminShell>
     )

@@ -37,6 +37,8 @@ import {
   tableTrStyle,
 } from '../../theme.ts'
 import { routes } from '../../../routes.ts'
+import { DEFAULT_PAGE_SIZE } from '../../../lib/pagination.ts'
+import { PaginationBar } from '../../components/pagination-bar.tsx'
 import { formatDate, formatNumber, formatText, SHIP_STATUS_LABELS } from '../presenters.ts'
 import type { ShipsListProps } from '../types.ts'
 
@@ -79,7 +81,8 @@ const vesselLinkStyle = css({
 
 export function ShipsListPage(handle: Handle<ShipsListProps>) {
   return () => {
-    let { role, ships, filters, availableTypes, suspensionCandidates, error } = handle.props
+    let { role, ships, filters, pagination, availableTypes, suspensionCandidates, error } = handle.props
+    let totalVessels = pagination?.total ?? ships.length
     let isInternal = role.startsWith('int_')
     let canRegisterShip = FLEET_MANAGER_ROLE_SET.has(role)
     let canCreateSurvey = SURVEY_REQUEST_ROLE_SET.has(role)
@@ -141,8 +144,8 @@ export function ShipsListPage(handle: Handle<ShipsListProps>) {
 
           <section aria-label="Fleet summary" mix={kpiGridStyle}>
             <div mix={kpiCardStyle}>
-              <p mix={kpiLabelStyle}>Vessels Shown</p>
-              <p mix={kpiValueStyle}>{ships.length}</p>
+              <p mix={kpiLabelStyle}>Total Vessels</p>
+              <p mix={kpiValueStyle}>{totalVessels}</p>
             </div>
             <div mix={kpiCardStyle}>
               <p mix={kpiLabelStyle}>In Service</p>
@@ -221,6 +224,9 @@ export function ShipsListPage(handle: Handle<ShipsListProps>) {
 
           <section aria-label="Filter vessels" mix={panelCardStyle}>
             <form method="get" action={routes.ships.index.href()} mix={filterFormStyle}>
+              {pagination && pagination.pageSize !== DEFAULT_PAGE_SIZE ? (
+                <input type="hidden" name="page_size" value={String(pagination.pageSize)} />
+              ) : null}
               <div mix={filterFieldStyle}>
                 <label htmlFor="ship-search-q" mix={labelStyle}>
                   Search Vessels
@@ -293,7 +299,7 @@ export function ShipsListPage(handle: Handle<ShipsListProps>) {
           <section mix={panelCardStyle}>
             <div mix={sectionHeaderRowStyle}>
               <h2 id="fleet-register-heading" mix={sectionTitleStyle}>
-                Vessel Register <span mix={countPillStyle}>{ships.length}</span>
+                Vessel Register <span mix={countPillStyle}>{totalVessels}</span>
               </h2>
             </div>
 
@@ -376,6 +382,19 @@ export function ShipsListPage(handle: Handle<ShipsListProps>) {
                 </table>
               </div>
             )}
+            {pagination ? (
+              <PaginationBar
+                pagination={pagination}
+                basePath={routes.ships.index.href()}
+                query={{
+                  q: filters.q || undefined,
+                  notation: filters.notation || undefined,
+                  status: filters.status !== 'all' ? filters.status : undefined,
+                  type_iacs: filters.typeIacs !== 'all' ? filters.typeIacs : undefined,
+                }}
+                itemLabel="vessels"
+              />
+            ) : null}
           </section>
         </main>
       </Document>

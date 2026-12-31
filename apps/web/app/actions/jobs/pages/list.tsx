@@ -31,6 +31,8 @@ import {
   tableTrStyle,
 } from '../../theme.ts'
 import { routes } from '../../../routes.ts'
+import { buildPageHref, type PaginationState } from '../../../lib/pagination.ts'
+import { PaginationBar } from '../../components/pagination-bar.tsx'
 import {
   ALL_JOB_STREAMS,
   getStreamConfig,
@@ -49,13 +51,16 @@ export interface JobsListProps {
   jobs: JobRow[]
   currentType: string
   stream?: JobStreamConfig
+  pagination?: PaginationState
   message?: string
   error?: string
 }
 
 export function JobsListPage(handle: Handle<JobsListProps>) {
   return () => {
-    let { role, jobs, currentType, stream, message, error } = handle.props
+    let { role, jobs, currentType, stream, pagination, message, error } = handle.props
+    let totalJobs = pagination?.total ?? jobs.length
+    let basePath = stream ? streamIndexHref(stream.jobType) : routes.jobs.index.href()
     let canCreate =
       role === 'int_coordinator' ||
       role === 'int_manager' ||
@@ -118,7 +123,7 @@ export function JobsListPage(handle: Handle<JobsListProps>) {
 
           <nav aria-label="Job Streams" mix={[filterRowStyle]}>
             <a
-              href={routes.jobs.index.href()}
+              href={buildPageHref(routes.jobs.index.href(), undefined, 1, pagination?.pageSize)}
               mix={[!stream && currentType === 'all' ? primaryLinkButtonStyle : secondaryLinkButtonStyle]}
             >
               All Streams
@@ -126,7 +131,7 @@ export function JobsListPage(handle: Handle<JobsListProps>) {
             {ALL_JOB_STREAMS.map((s) => (
               <a
                 key={s.jobType}
-                href={streamIndexHref(s.jobType)}
+                href={buildPageHref(streamIndexHref(s.jobType), undefined, 1, pagination?.pageSize)}
                 mix={[currentType === s.jobType ? primaryLinkButtonStyle : secondaryLinkButtonStyle]}
               >
                 {s.label}
@@ -137,7 +142,7 @@ export function JobsListPage(handle: Handle<JobsListProps>) {
           <section mix={[panelCardStyle]}>
             <div mix={[sectionHeaderRowStyle]}>
               <h2 mix={[sectionTitleStyle]}>{stream ? `${stream.label} Queue` : 'Jobs Queue'}</h2>
-              <span mix={[countPillStyle]}>{jobs.length}</span>
+              <span mix={[countPillStyle]}>{totalJobs}</span>
             </div>
 
             {jobs.length === 0 ? (
@@ -225,6 +230,14 @@ export function JobsListPage(handle: Handle<JobsListProps>) {
                 </table>
               </div>
             )}
+            {pagination ? (
+              <PaginationBar
+                pagination={pagination}
+                basePath={basePath}
+                query={!stream && currentType !== 'all' ? { job_type: currentType } : undefined}
+                itemLabel="jobs"
+              />
+            ) : null}
           </section>
         </main>
       </Document>

@@ -4,6 +4,7 @@ import { getCsrfToken } from 'remix/middleware/csrf'
 import { redirect } from 'remix/response/redirect'
 
 import { routes } from '../../../routes.ts'
+import { buildPaginationState, DEFAULT_PAGE_SIZE, parsePaginationParams, type PaginationParams } from '../../../lib/pagination.ts'
 import type { AppContext } from '../../../router.ts'
 import { forbiddenResponse, getPgrst, render, requireRole } from '../../context.ts'
 import { ORG_OFFICE_ROLES } from '../../roles.ts'
@@ -65,13 +66,22 @@ async function loadOfficeUnits(client: PgrstClient) {
   return officeUnits ?? []
 }
 
-async function loadOrganizationsData(client: PgrstClient) {
-  let [organizations, officeUnits] = await Promise.all([
-    client.select('organizations', { status: 'eq.active', order: 'name.asc' }),
+async function loadOrganizationsData(
+  client: PgrstClient,
+  paging: PaginationParams = { page: 1, pageSize: DEFAULT_PAGE_SIZE, limit: DEFAULT_PAGE_SIZE, offset: 0 },
+) {
+  let [orgsResult, officeUnits] = await Promise.all([
+    client.selectWithCount('organizations', {
+      status: 'eq.active',
+      order: 'name.asc,id.asc',
+      limit: String(paging.limit),
+      offset: String(paging.offset),
+    }),
     loadOfficeUnits(client),
   ])
   return {
-    organizations: organizations ?? [],
+    organizations: orgsResult.items,
+    pagination: buildPaginationState(orgsResult.total, paging.page, paging.pageSize),
     officeUnits,
   }
 }
@@ -178,8 +188,9 @@ export default createController(routes.admin.organizations, {
     async index(context) {
       let auth = requireRole(context, [...ORG_OFFICE_ROLES])
       let client = getPgrst(context)
-      let { organizations, officeUnits } = await loadOrganizationsData(client)
       let url = context.url ?? new URL(context.request.url)
+      let paging = parsePaginationParams(url.searchParams)
+      let { organizations, pagination, officeUnits } = await loadOrganizationsData(client, paging)
       let notice = url.searchParams.get('notice')
       let message =
         notice && Object.hasOwn(ORG_NOTICE_MESSAGES, notice) ? ORG_NOTICE_MESSAGES[notice] : undefined
@@ -189,6 +200,7 @@ export default createController(routes.admin.organizations, {
           role={auth.activeRole}
           csrf={getCsrfToken(context)}
           organizations={organizations}
+          pagination={pagination}
           officeUnits={officeUnits}
           message={message}
         />,

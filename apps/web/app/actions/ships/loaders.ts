@@ -58,6 +58,7 @@ export async function loadShipsList(
   activeRole?: string,
 ): Promise<{
   ships: ShipRow[]
+  total: number
   availableTypes: Array<{ code: string; name: string }>
   suspensionCandidates: NotationSuspensionCandidateRow[]
 }> {
@@ -82,15 +83,15 @@ export async function loadShipsList(
   }
 
   let isInternal = Boolean(activeRole?.startsWith('int_'))
-  let [ships, typeRows, suspensionCandidates] = await Promise.all([
-    client.select('ships', params),
+  let [shipsResult, typeRows, suspensionCandidates] = await Promise.all([
+    client.selectWithCount('ships', params),
     getCachedCatalog('vessel_types_iacs', () => client.select('vessel_types_iacs', { order: 'code.asc' })),
     isInternal
       ? client.select('notation_suspension_candidates', { order: 'overdue_days.desc', limit: '25' }).catch(() => [] as NotationSuspensionCandidateRow[])
       : Promise.resolve([] as NotationSuspensionCandidateRow[]),
   ])
   let availableTypes = typeRows.map((t) => ({ code: t.code, name: t.name }))
-  return { ships, availableTypes, suspensionCandidates }
+  return { ships: shipsResult.items, total: shipsResult.total, availableTypes, suspensionCandidates }
 }
 
 export async function loadShipDetail(

@@ -260,7 +260,7 @@ describe('R5.3: Replace raw UUID administration with authorized controls', () =>
       assert.equal(grantRes.status, 302)
 
       // 2. Fetch assignments page and verify human-readable unit name and code are rendered
-      let pageRes = await router.fetch(new URL(routes.admin.assignments.href(), 'http://localhost'), {
+      let pageRes = await router.fetch(new URL(`${routes.admin.assignments.href()}?page_size=100`, 'http://localhost'), {
         headers: { cookie: sysadminCookie },
       })
       let pageHtml = await pageRes.text()

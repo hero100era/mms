@@ -27,12 +27,15 @@ import {
   tableTrStyle,
 } from '../../theme.ts'
 import { routes } from '../../../routes.ts'
+import type { PaginationState } from '../../../lib/pagination.ts'
+import { PaginationBar } from '../../components/pagination-bar.tsx'
 
 export type { ExternalUserRow }
 
 type ExternalUsersProps = {
   role?: string
   users: ExternalUserRow[]
+  pagination?: PaginationState
   memberships?: ExternalUserMembershipRow[]
   csrf: string
   error?: string
@@ -69,7 +72,8 @@ function statusBadgeTone(status: string): keyof typeof badgeToneStyles {
 
 export function ExternalUsersPage(handle: Handle<ExternalUsersProps>) {
   return () => {
-    let { users, memberships = [], csrf, error, values } = handle.props
+    let { users, pagination, memberships = [], csrf, error, values } = handle.props
+    let totalUsers = pagination?.total ?? users.length
     return (
       <AdminShell
         title="External Users | MMS"
@@ -149,7 +153,7 @@ export function ExternalUsersPage(handle: Handle<ExternalUsersProps>) {
             <div mix={sectionHeaderRowStyle}>
               <h2 mix={sectionTitleStyle}>
                 Existing External Users
-                <span mix={countPillStyle}>{users.length}</span>
+                <span mix={countPillStyle}>{totalUsers}</span>
               </h2>
             </div>
             <div mix={tableRegionStyle}>
@@ -224,6 +228,13 @@ export function ExternalUsersPage(handle: Handle<ExternalUsersProps>) {
                 </tbody>
               </table>
             </div>
+            {pagination ? (
+              <PaginationBar
+                pagination={pagination}
+                basePath={routes.admin.externalUsers.index.href()}
+                itemLabel="external users"
+              />
+            ) : null}
           </section>
         </AdminShell>
     )

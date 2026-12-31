@@ -29,6 +29,8 @@ import {
   tableTrStyle,
 } from '../../theme.ts'
 import { routes } from '../../../routes.ts'
+import { DEFAULT_PAGE_SIZE, type PaginationState } from '../../../lib/pagination.ts'
+import { PaginationBar } from '../../components/pagination-bar.tsx'
 
 export type ProposalRow = PositionProposalRow
 
@@ -44,6 +46,8 @@ export type PositionProposalsProps = {
     readyOnly: boolean
   }
   totalCount?: number
+  filteredCount?: number
+  pagination?: PaginationState
   proposals: ProposalRow[]
   jobTitles: { code: string; label_en: string }[]
   units: { id: string; code: string; name: string }[]
@@ -121,6 +125,7 @@ export function PositionProposalsPage(handle: Handle<PositionProposalsProps>) {
     let canDecide = handle.props.canDecide ?? true
     let filters = handle.props.filters ?? { kind: 'all', q: '', readyOnly: false }
     let totalCount = handle.props.totalCount ?? handle.props.proposals.length
+    let filteredCount = handle.props.filteredCount ?? handle.props.pagination?.total ?? handle.props.proposals.length
     let hasActiveFilters = filters.kind !== 'all' || filters.q.length > 0 || filters.readyOnly
     let readyCount = handle.props.proposals.filter((p) => Boolean(p.job_title_code && p.unit_id)).length
 
@@ -149,12 +154,15 @@ export function PositionProposalsPage(handle: Handle<PositionProposalsProps>) {
             <h2 mix={sectionTitleStyle}>
               Pending proposals
               <span mix={countPillStyle}>
-                {hasActiveFilters ? `${handle.props.proposals.length} / ${totalCount}` : totalCount}
+                {hasActiveFilters ? `${filteredCount} / ${totalCount}` : totalCount}
               </span>
             </h2>
           </div>
 
           <form method="get" action={routes.admin.proposals.index.href()} mix={toolbarRowStyle}>
+            {handle.props.pagination && handle.props.pagination.pageSize !== DEFAULT_PAGE_SIZE ? (
+              <input type="hidden" name="page_size" value={String(handle.props.pagination.pageSize)} />
+            ) : null}
             <div mix={toolbarFieldStyle}>
               <label htmlFor="prop-filter-kind" mix={fieldLabelStyle}>Kind</label>
               <select id="prop-filter-kind" name="kind" mix={compactControlStyle}>
@@ -336,6 +344,18 @@ export function PositionProposalsPage(handle: Handle<PositionProposalsProps>) {
               </table>
             </div>
           )}
+          {handle.props.pagination ? (
+            <PaginationBar
+              pagination={handle.props.pagination}
+              basePath={routes.admin.proposals.index.href()}
+              query={{
+                kind: filters.kind !== 'all' ? filters.kind : undefined,
+                q: filters.q || undefined,
+                ready_only: filters.readyOnly ? '1' : undefined,
+              }}
+              itemLabel="proposals"
+            />
+          ) : null}
         </section>
       </AdminShell>
     )

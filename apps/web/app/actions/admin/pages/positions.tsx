@@ -31,6 +31,8 @@ import {
   tableTrStyle,
 } from '../../theme.ts'
 import { routes } from '../../../routes.ts'
+import type { PaginationState } from '../../../lib/pagination.ts'
+import { PaginationBar } from '../../components/pagination-bar.tsx'
 
 export type PositionRow = StaffPositionRow
 export type UnitOption = PositionUnitRow
@@ -41,6 +43,7 @@ export type PositionsProps = {
   csrf: string
   error?: string
   positions: PositionRow[]
+  pagination?: PaginationState
   selectedUser?: StaffPickerOption | null
   selectedManager?: StaffPickerOption | null
   units?: UnitOption[]
@@ -181,7 +184,7 @@ export function PositionsPage(handle: Handle<PositionsProps>) {
             <div mix={sectionHeaderRowStyle}>
               <h2 mix={sectionTitleStyle}>
                 Current positions
-                <span mix={countPillStyle}>{handle.props.positions.length}</span>
+                <span mix={countPillStyle}>{handle.props.pagination?.total ?? handle.props.positions.length}</span>
               </h2>
             </div>
             <div mix={tableRegionStyle}>
@@ -213,6 +216,13 @@ export function PositionsPage(handle: Handle<PositionsProps>) {
                 </tbody>
               </table>
             </div>
+            {handle.props.pagination ? (
+              <PaginationBar
+                pagination={handle.props.pagination}
+                basePath={routes.admin.positions.href()}
+                itemLabel="positions"
+              />
+            ) : null}
           </section>
         </AdminShell>
     )

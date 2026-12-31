@@ -42,11 +42,14 @@ export interface OrgContactPrefill {
   notifySurveyUpdates: boolean
 }
 
+import type { PaginationState } from '../../lib/pagination.ts'
+
 export type SurveyListProps = {
   csrf: string
   role: string
   requests: SurveyRequestItem[]
   ships: ShipItem[]
+  pagination?: PaginationState
   message?: string
   error?: string
 }
@@ -125,6 +128,7 @@ export type TriageQueueProps = {
   role: string
   requests: SurveyRequestItem[]
   currentFilter: string
+  pagination?: PaginationState
   message?: string
   error?: string
 }

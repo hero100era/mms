@@ -3,6 +3,7 @@ import { createController } from 'remix/router'
 import { getCsrfToken } from 'remix/middleware/csrf'
 import { redirect } from 'remix/response/redirect'
 import { routes } from '../../../routes.ts'
+import { parsePaginationParams, sliceForPage } from '../../../lib/pagination.ts'
 import { buildCertificatePdfResponse } from '../../../certificates/certificate-pdf-http.ts'
 import { forbiddenResponse, getPgrst, notFoundResponse, render, requireRole } from '../../context.ts'
 import { actionStatusFor, isJsonOrProblemRequest, mutationProtocolResponse, safeActionError } from '../../errors.ts'
@@ -37,10 +38,17 @@ export default createController(routes.jobReports, {
       let rawScope = url.searchParams.get('scope') ?? 'all'
       let scope = VALID_SCOPES.has(rawScope) ? rawScope : 'all'
 
+      let { page, pageSize } = parsePaginationParams(url.searchParams)
       let rows = await client.rpc('job_report_worklist', { p_scope: scope })
+      let paged = sliceForPage(rows || [], page, pageSize)
       return render(
         context,
-        <ReportWorklistPage scope={scope} rows={rows || []} role={auth.activeRole} />,
+        <ReportWorklistPage
+          scope={scope}
+          rows={paged.items}
+          pagination={paged.pagination}
+          role={auth.activeRole}
+        />,
       )
     },
 

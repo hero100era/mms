@@ -233,21 +233,47 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
     assert.equal(payload.ships[0]?.id, shipAId)
   })
 
-  it('GET /ships honours limit and offset instead of returning the whole fleet', async () => {
+  it('GET /ships honours page and page_size pagination and renders pagination controls', async () => {
     let base = routes.ships.index.href()
-    let first = await router.fetch(new URL(`${base}?limit=1&offset=0`, 'http://localhost'), {
+    let first = await router.fetch(new URL(`${base}?page=1&page_size=50`, 'http://localhost'), {
       headers: { cookie: userA.cookie, Accept: 'application/json' },
     })
     assert.equal(first.status, 200)
-    let one = (await first.json()) as { ships: Array<{ id: string }> }
+    let one = (await first.json()) as {
+      ships: Array<{ id: string }>
+      pagination: { page: number; pageSize: number; total: number; totalPages: number; hasPrev: boolean; hasNext: boolean }
+    }
     assert.equal(one.ships.length, 1)
+    assert.equal(one.pagination.page, 1)
+    assert.equal(one.pagination.pageSize, 50)
+    assert.equal(one.pagination.total, 1)
+    assert.equal(one.pagination.totalPages, 1)
+    assert.equal(one.pagination.hasPrev, false)
+    assert.equal(one.pagination.hasNext, false)
 
-    let second = await router.fetch(new URL(`${base}?limit=1&offset=1`, 'http://localhost'), {
+    let second = await router.fetch(new URL(`${base}?page=2&page_size=20`, 'http://localhost'), {
       headers: { cookie: userA.cookie, Accept: 'application/json' },
     })
     assert.equal(second.status, 200)
-    let next = (await second.json()) as { ships: Array<{ id: string }> }
+    let next = (await second.json()) as {
+      ships: Array<{ id: string }>
+      pagination: { page: number; pageSize: number; total: number; hasPrev: boolean; hasNext: boolean }
+    }
     assert.equal(next.ships.length, 0, 'the external user only has one affiliated vessel')
+    assert.equal(next.pagination.total, 1)
+    assert.equal(next.pagination.hasPrev, true)
+    assert.equal(next.pagination.hasNext, false)
+
+    let htmlRes = await router.fetch(new URL(`${base}?page_size=50`, 'http://localhost'), {
+      headers: { cookie: userA.cookie },
+    })
+    assert.equal(htmlRes.status, 200)
+    let html = await htmlRes.text()
+    assert.ok(html.includes('aria-label="Pagination"'), 'HTML should render pagination navigation bar')
+    assert.ok(html.includes('Showing 1–1 of 1 vessels'), 'HTML should show exact range and total')
+    assert.ok(html.includes('Per page:'), 'HTML should include page-size selector')
+    assert.ok(html.includes('page_size=100'), 'HTML should offer 100 per page option')
+    assert.ok(html.includes('name="page_size" value="50"'), 'Filter form should preserve active page_size')
   })
 
   it('GET /ships/:id displays vessel particulars, breakdown particulars, and public findings while hiding private findings', async () => {

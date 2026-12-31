@@ -17,6 +17,10 @@ describe('R-05 & R-07 ship loaders', () => {
         if (table === 'vessel_types_iacs') return [{ code: 'BC', name: 'Bulk Carrier' }]
         return []
       },
+      selectWithCount: async (table: string, params: Record<string, string>) => {
+        calls.push({ table, params })
+        return { items: [], total: 0 }
+      },
     }
 
     await loadShipsList(mockClient, {

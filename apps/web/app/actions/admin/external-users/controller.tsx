@@ -1,5 +1,6 @@
 import { createController } from 'remix/router'
 import { routes } from '../../../routes.ts'
+import { parsePaginationParams, sliceForPage } from '../../../lib/pagination.ts'
 import { getCsrfToken } from 'remix/middleware/csrf'
 import { redirect } from 'remix/response/redirect'
 import { getPgrst, render, requireRole } from '../../context.ts'
@@ -18,13 +19,22 @@ export default createController(routes.admin.externalUsers, {
     async index(context) {
       let auth = requireRole(context, ['int_coordinator', 'int_sysadmin'])
       let client = getPgrst(context)
+      let url = context.url ?? new URL(context.request.url)
+      let { page, pageSize } = parsePaginationParams(url.searchParams)
       let [users, memberships] = await Promise.all([
         client.rpc('external_users', {}),
         client.rpc('external_user_memberships', {}),
       ])
+      let paged = sliceForPage(users ?? [], page, pageSize)
       return render(
         context,
-        <ExternalUsersPage role={auth.activeRole} csrf={getCsrfToken(context)} users={users} memberships={memberships ?? []} />,
+        <ExternalUsersPage
+          role={auth.activeRole}
+          csrf={getCsrfToken(context)}
+          users={paged.items}
+          pagination={paged.pagination}
+          memberships={memberships ?? []}
+        />,
       )
     },
     async create(context) {

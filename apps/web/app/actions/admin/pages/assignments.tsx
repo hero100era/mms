@@ -29,6 +29,8 @@ import {
   tableTrStyle,
 } from '../../theme.ts'
 import { routes } from '../../../routes.ts'
+import type { PaginationState } from '../../../lib/pagination.ts'
+import { PaginationBar } from '../../components/pagination-bar.tsx'
 import type { UnitOption } from './positions.tsx'
 
 export type AssignmentRow = StaffAssignmentRow
@@ -38,6 +40,7 @@ export type AssignmentsProps = {
   csrf: string
   error?: string
   assignments: AssignmentRow[]
+  pagination?: PaginationState
   selectedUser?: StaffPickerOption | null
   grantableRoles?: { role_name: string; description: string }[]
   units?: UnitOption[]
@@ -172,7 +175,7 @@ export function AssignmentsPage(handle: Handle<AssignmentsProps>) {
             <div mix={sectionHeaderRowStyle}>
               <h2 mix={sectionTitleStyle}>
                 Assignments
-                <span mix={countPillStyle}>{handle.props.assignments.length}</span>
+                <span mix={countPillStyle}>{handle.props.pagination?.total ?? handle.props.assignments.length}</span>
               </h2>
             </div>
             <div mix={tableRegionStyle}>
@@ -232,6 +235,13 @@ export function AssignmentsPage(handle: Handle<AssignmentsProps>) {
                 </tbody>
               </table>
             </div>
+            {handle.props.pagination ? (
+              <PaginationBar
+                pagination={handle.props.pagination}
+                basePath={routes.admin.assignments.href()}
+                itemLabel="assignments"
+              />
+            ) : null}
           </section>
         </AdminShell>
     )

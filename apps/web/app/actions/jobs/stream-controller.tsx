@@ -6,6 +6,7 @@ import type { JobType } from '@mms/pgrst-client'
 
 import type { AppContext } from '../../router.ts'
 import { routes } from '../../routes.ts'
+import { buildPaginationState, parsePaginationParams } from '../../lib/pagination.ts'
 import { getPgrst, notFoundResponse, render, requireAuth, requireRole } from '../context.ts'
 import { parseUuidOrNull } from '../utils.ts'
 import { loadSurveyDetail } from '../requests/loaders.ts'
@@ -423,18 +424,23 @@ export function createStreamController(routeGroup: StreamRouteMap, jobType: JobT
       async index(context) {
         let auth = requireRole(context, INTERNAL_JOB_ROLES)
         let client = getPgrst(context)
-        let jobs = await client.select('jobs', {
+        let url = context.url ?? new URL(context.request.url)
+        let { page, pageSize, limit, offset } = parsePaginationParams(url.searchParams)
+        let { items: jobs, total } = await client.selectWithCount('jobs', {
           job_type: `eq.${jobType}`,
-          order: 'created_at.desc',
-          limit: '100',
+          order: 'created_at.desc,id.desc',
+          limit: String(limit),
+          offset: String(offset),
         })
+        let pagination = buildPaginationState(total, page, pageSize)
         return render(
           context,
           <JobsListPage
             role={auth.activeRole}
-            jobs={jobs || []}
+            jobs={jobs}
             currentType={jobType}
             stream={stream}
+            pagination={pagination}
           />,
         )
       },

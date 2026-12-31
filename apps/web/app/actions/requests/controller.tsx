@@ -1,5 +1,6 @@
 import { createController } from 'remix/router'
 import { routes } from '../../routes.ts'
+import { buildPaginationState, parsePaginationParams } from '../../lib/pagination.ts'
 import { getCsrfToken } from 'remix/middleware/csrf'
 import { redirect } from 'remix/response/redirect'
 import { getPgrst, render, requireAuth, requireRole, forbiddenResponse, notFoundResponse } from '../context.ts'
@@ -14,7 +15,6 @@ import {
   validateEmailList,
   validateOptionalString,
   validateReason,
-  validatePagination,
   requireRowVersion,
   parseUtcDateTime,
   validateUuid,
@@ -38,22 +38,25 @@ export default createController(routes.requests, {
 
       let client = getPgrst(context)
       let url = context.url ?? new URL(context.request.url)
-      let { limit, offset } = validatePagination(
-        url.searchParams.get('limit'),
-        url.searchParams.get('offset'),
-      )
-      let [requests, ships] = await Promise.all([
-        client.select('survey_requests', { order: 'created_at.desc', limit: String(limit), offset: String(offset) }),
+      let { page, pageSize, limit, offset } = parsePaginationParams(url.searchParams)
+      let [requestsResult, ships] = await Promise.all([
+        client.selectWithCount('survey_requests', {
+          order: 'created_at.desc,id.desc',
+          limit: String(limit),
+          offset: String(offset),
+        }),
         client.select('ships', { order: 'name.asc' }),
       ])
+      let pagination = buildPaginationState(requestsResult.total, page, pageSize)
 
       return render(
         context,
         <SurveyListPage
           csrf={getCsrfToken(context)}
           role={auth.activeRole}
-          requests={requests || []}
+          requests={requestsResult.items}
           ships={ships || []}
+          pagination={pagination}
         />,
       )
     },

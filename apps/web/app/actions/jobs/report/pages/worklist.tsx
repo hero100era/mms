@@ -3,6 +3,8 @@ import type { JobReportWorklistRow } from '@mms/pgrst-client'
 
 import { Document } from '../../../document.tsx'
 import { routes } from '../../../../routes.ts'
+import { buildPageHref, type PaginationState } from '../../../../lib/pagination.ts'
+import { PaginationBar } from '../../../components/pagination-bar.tsx'
 import {
   actionGroupStyle,
   badgeToneStyles,
@@ -24,6 +26,7 @@ import {
 export interface ReportWorklistPageProps {
   scope: string
   rows: JobReportWorklistRow[]
+  pagination?: PaginationState
   role: string
 }
 
@@ -38,7 +41,8 @@ const SCOPES = [
 
 export function ReportWorklistPage(handle: Handle<ReportWorklistPageProps>) {
   return () => {
-    let { scope, rows } = handle.props
+    let { scope, rows, pagination } = handle.props
+    let totalRows = pagination?.total ?? rows.length
     return (
     <Document title="Survey Report Worklist · MMS">
       <div mix={[pageShellStyle]}>
@@ -67,7 +71,7 @@ export function ReportWorklistPage(handle: Handle<ReportWorklistPageProps>) {
             {SCOPES.map((s) => (
               <a
                 key={s.key}
-                href={`${routes.jobReports.worklist.href()}?scope=${s.key}`}
+                href={buildPageHref(routes.jobReports.worklist.href(), s.key === 'all' ? undefined : { scope: s.key }, 1, pagination?.pageSize)}
                 mix={[scope === s.key ? primaryLinkButtonStyle : secondaryLinkButtonStyle]}
               >
                 {s.label}
@@ -79,7 +83,7 @@ export function ReportWorklistPage(handle: Handle<ReportWorklistPageProps>) {
         <section mix={[panelCardStyle]}>
           <div mix={[sectionHeaderRowStyle]}>
             <h2 mix={[sectionTitleStyle]}>Open Revisions</h2>
-            <span mix={[countPillStyle]}>{rows.length}</span>
+            <span mix={[countPillStyle]}>{totalRows}</span>
           </div>
 
           {rows.length === 0 ? (
@@ -141,6 +145,14 @@ export function ReportWorklistPage(handle: Handle<ReportWorklistPageProps>) {
               </tbody>
             </table>
           )}
+          {pagination ? (
+            <PaginationBar
+              pagination={pagination}
+              basePath={routes.jobReports.worklist.href()}
+              query={scope !== 'all' ? { scope } : undefined}
+              itemLabel="revisions"
+            />
+          ) : null}
         </section>
       </div>
     </Document>

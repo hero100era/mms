@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { ForbiddenError, PgrstClient, PgrstError, UnauthorizedError } from '../src/index.ts'
+import { ForbiddenError, parseContentRangeTotal, PgrstClient, PgrstError, UnauthorizedError } from '../src/index.ts'
 
 describe('PgrstClient', () => {
   it('sends auth and trace headers and encodes the query', async () => {
@@ -237,5 +237,57 @@ describe('PgrstClient', () => {
       () => client.selectPage('ships', {}, { cursorColumn: 'id;drop' }),
       /Invalid cursor column identifier/,
     )
+  })
+
+  it('parseContentRangeTotal extracts exact totals and falls back cleanly', () => {
+    assert.equal(parseContentRangeTotal('0-19/142', 20), 142)
+    assert.equal(parseContentRangeTotal('*/0', 0), 0)
+    assert.equal(parseContentRangeTotal('*/55', 0), 55)
+    assert.equal(parseContentRangeTotal('0-19/*', 20), 20)
+    assert.equal(parseContentRangeTotal(null, 7), 7)
+  })
+
+  it('selectWithCount sends Prefer: count=exact and parses Content-Range total', async () => {
+    let seenHeaders: Record<string, string> = {}
+    let seenUrl = ''
+    let client = new PgrstClient({
+      baseUrl: 'http://api.test',
+      token: 't',
+      fetch: (async (url: unknown, init?: RequestInit) => {
+        seenUrl = String(url)
+        seenHeaders = (init?.headers ?? {}) as Record<string, string>
+        return new Response(JSON.stringify([{ id: '1' }, { id: '2' }]), {
+          status: 200,
+          headers: { 'Content-Range': '0-1/42' },
+        })
+      }) as typeof fetch,
+    })
+
+    let res = await client.selectWithCount<{ id: string }>('ships', {
+      order: 'name.asc',
+      limit: '2',
+      offset: '0',
+    })
+    assert.equal(seenUrl, 'http://api.test/ships?order=name.asc&limit=2&offset=0')
+    assert.equal(seenHeaders['Prefer'], 'count=exact')
+    assert.deepEqual(res, { items: [{ id: '1' }, { id: '2' }], total: 42 })
+  })
+
+  it('selectWithCount handles 416 Range Not Satisfiable with empty items and exact total', async () => {
+    let client = new PgrstClient({
+      baseUrl: 'http://api.test',
+      token: 't',
+      fetch: (async () =>
+        new Response('', {
+          status: 416,
+          headers: { 'Content-Range': '*/15' },
+        })) as typeof fetch,
+    })
+
+    let res = await client.selectWithCount<{ id: string }>('ships', {
+      limit: '20',
+      offset: '100',
+    })
+    assert.deepEqual(res, { items: [], total: 15 })
   })
 })

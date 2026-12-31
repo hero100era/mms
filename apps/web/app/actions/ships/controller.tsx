@@ -5,6 +5,7 @@ import { createController } from 'remix/router'
 import { getCsrfToken } from 'remix/middleware/csrf'
 import { redirect } from 'remix/response/redirect'
 import { routes } from '../../routes.ts'
+import { buildPaginationState, parsePaginationParams } from '../../lib/pagination.ts'
 import { buildCertificatePdfResponse, issueCertificatePdfResponse } from '../../certificates/certificate-pdf-http.ts'
 import { type AnyRequestContext,
   forbiddenResponse,
@@ -22,7 +23,6 @@ import {
   requireText,
   validateIsoDate,
   validateOptionalIsoDate,
-  validatePagination,
   ValidationError,
 } from '../validation.ts'
 import { loadShipDetail, loadShipDetailViewData, loadShipRegistrationLookups, loadShipsList } from './loaders.ts'
@@ -105,16 +105,14 @@ export default createController(routes.ships, {
       let rawType = (url.searchParams.get('type_iacs') ?? 'all').trim()
       let typeIacs = /^[a-z0-9_]{1,20}$/i.test(rawType) ? rawType : 'all'
 
-      let { limit, offset } = validatePagination(
-        url.searchParams.get('limit'),
-        url.searchParams.get('offset'),
-      )
+      let { page, pageSize, limit, offset } = parsePaginationParams(url.searchParams)
       let filters = { q, notation, status, typeIacs, limit, offset }
-      let { ships, availableTypes, suspensionCandidates } = await loadShipsList(client, filters, auth.activeRole)
+      let { ships, total, availableTypes, suspensionCandidates } = await loadShipsList(client, filters, auth.activeRole)
+      let pagination = buildPaginationState(total, page, pageSize)
 
       if (wantsJsonPayload(context.request)) {
         return Response.json(
-          { ships, filters, availableTypes, suspensionCandidates },
+          { ships, filters, pagination, availableTypes, suspensionCandidates },
           { headers: { 'Cache-Control': 'no-store' } },
         )
       }
@@ -125,6 +123,7 @@ export default createController(routes.ships, {
           role={auth.activeRole}
           ships={ships}
           filters={filters}
+          pagination={pagination}
           availableTypes={availableTypes}
           suspensionCandidates={suspensionCandidates}
         />,

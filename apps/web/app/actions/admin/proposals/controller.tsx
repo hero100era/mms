@@ -1,6 +1,7 @@
 import { createController } from 'remix/router'
 import type { PgrstClient, PositionProposalRow } from '@mms/pgrst-client'
 import { routes } from '../../../routes.ts'
+import { parsePaginationParams, sliceForPage } from '../../../lib/pagination.ts'
 import { getCsrfToken } from 'remix/middleware/csrf'
 import { redirect } from 'remix/response/redirect'
 import { getPgrst, render, requireRole } from '../../context.ts'
@@ -82,6 +83,8 @@ export default createController(routes.admin.proposals, {
 
       let [proposals, jobTitles, units] = await loadProposalPageData(client)
       let filtered = filterProposals(proposals, filters)
+      let { page, pageSize } = parsePaginationParams(url.searchParams)
+      let paged = sliceForPage(filtered, page, pageSize)
       return render(
         context,
         <PositionProposalsPage
@@ -91,7 +94,9 @@ export default createController(routes.admin.proposals, {
           message={notice}
           filters={filters}
           totalCount={proposals.length}
-          proposals={filtered}
+          filteredCount={filtered.length}
+          pagination={paged.pagination}
+          proposals={paged.items}
           jobTitles={jobTitles}
           units={units}
         />,

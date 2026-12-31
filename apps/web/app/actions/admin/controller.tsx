@@ -1,6 +1,7 @@
 import { createController } from 'remix/router'
 import type { PgrstClient } from '@mms/pgrst-client'
 import { routes } from '../../routes.ts'
+import { buildPaginationState, DEFAULT_PAGE_SIZE, parsePaginationParams, sliceForPage, type PaginationParams } from '../../lib/pagination.ts'
 import { getCsrfToken } from 'remix/middleware/csrf'
 import { redirect } from 'remix/response/redirect'
 import { getPgrst, render, requireRole } from '../context.ts'
@@ -21,12 +22,25 @@ import {
   ValidationError,
 } from '../validation.ts'
 
-async function loadPositionsData(client: PgrstClient) {
-  return Promise.all([
-    client.select('staff_positions', { order: 'display_name' }),
+async function loadPositionsData(
+  client: PgrstClient,
+  paging: PaginationParams = { page: 1, pageSize: DEFAULT_PAGE_SIZE, limit: DEFAULT_PAGE_SIZE, offset: 0 },
+) {
+  let [positionsResult, units, jobTitles] = await Promise.all([
+    client.selectWithCount('staff_positions', {
+      order: 'display_name.asc,id.asc',
+      limit: String(paging.limit),
+      offset: String(paging.offset),
+    }),
     client.select('position_units'),
     client.select('position_job_titles'),
   ])
+  return [
+    positionsResult.items,
+    units,
+    jobTitles,
+    buildPaginationState(positionsResult.total, paging.page, paging.pageSize),
+  ] as const
 }
 
 async function loadAssignmentsData(client: PgrstClient) {
@@ -50,13 +64,16 @@ export default createController(routes.admin, {
       let auth = requireRole(context, ['int_hr'])
 
       let client = getPgrst(context)
-      let [positions, units, jobTitles] = await loadPositionsData(client)
+      let url = context.url ?? new URL(context.request.url)
+      let paging = parsePaginationParams(url.searchParams)
+      let [positions, units, jobTitles, pagination] = await loadPositionsData(client, paging)
       return render(
         context,
         <PositionsPage
           role={auth.activeRole}
           csrf={getCsrfToken(context)}
           positions={positions}
+          pagination={pagination}
           units={units}
           jobTitles={jobTitles}
         />,
@@ -123,13 +140,17 @@ export default createController(routes.admin, {
     async assignments(context) {
       let auth = requireRole(context, ['int_sysadmin'])
       let client = getPgrst(context)
+      let url = context.url ?? new URL(context.request.url)
+      let { page, pageSize } = parsePaginationParams(url.searchParams)
       let [assignments, grantableRoles, units] = await loadAssignmentsData(client)
+      let paged = sliceForPage(assignments ?? [], page, pageSize)
       return render(
         context,
         <AssignmentsPage
           role={auth.activeRole}
           csrf={getCsrfToken(context)}
-          assignments={assignments}
+          assignments={paged.items}
+          pagination={paged.pagination}
           grantableRoles={grantableRoles}
           units={units}
         />,

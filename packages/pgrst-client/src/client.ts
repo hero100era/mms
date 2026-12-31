@@ -46,6 +46,24 @@ export type PgrstPageResult<T> = {
   hasMore: boolean
 }
 
+export type PgrstCountedResult<T> = {
+  items: T[]
+  total: number
+}
+
+/**
+ * Extracts the exact row total from a PostgREST `Content-Range` response header
+ * (e.g. `0-19/142`, `*\/0`, `*\/142`), returning `fallback` when the header is
+ * missing or uses a wildcard total (`0-19/*`).
+ */
+export function parseContentRangeTotal(header: string | null, fallback: number): number {
+  if (!header) return fallback
+  let match = /\/(\d+)$/.exec(header.trim())
+  if (!match) return fallback
+  let parsed = Number.parseInt(match[1], 10)
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback
+}
+
 export class PgrstClient {
   readonly baseUrl: string
   readonly token: string | undefined
@@ -94,86 +112,10 @@ export class PgrstClient {
     return headers
   }
 
-  async request<T = unknown>(path: string, options: PgrstRequestOptions = {}): Promise<T> {
-    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(path) || path.startsWith('//')) {
-      throw new Error(`PgrstClient.request rejects absolute URLs: ${path}`)
+  private buildSelectPath(view: string, params?: PgrstSelectParams): string {
+    if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(view)) {
+      throw new Error(`Invalid PostgREST view identifier: ${view}`)
     }
-    let url = `${this.baseUrl}${path.startsWith('/') ? '' : '/'}${path}`
-    let baseParsed = new URL(this.baseUrl)
-    let resolved = new URL(url)
-    let basePath = baseParsed.pathname.replace(/\/+$/, '')
-    if (
-      resolved.origin !== baseParsed.origin ||
-      (basePath !== '' &&
-        resolved.pathname !== basePath &&
-        !resolved.pathname.startsWith(`${basePath}/`))
-    ) {
-      throw new Error(`PgrstClient.request rejects URL outside baseUrl: ${path}`)
-    }
-    let headers = this.headers(options.headers)
-
-    if (options.idempotencyKey) {
-      headers['Idempotency-Key'] = options.idempotencyKey
-    }
-
-    let timeoutSignal = AbortSignal.timeout(this.timeoutMs)
-    let init: RequestInit = {
-      method: options.method ?? (options.body !== undefined ? 'POST' : 'GET'),
-      headers,
-      signal: options.signal ? AbortSignal.any([options.signal, timeoutSignal]) : timeoutSignal,
-    }
-
-    if (options.body !== undefined) {
-      headers['Content-Type'] = 'application/json'
-      init.body = JSON.stringify(options.body)
-    }
-
-    let res = await this.fetch(url, init)
-
-    if (!res.ok) {
-      let body: PgrstErrorBody = {}
-      try {
-        let text = await res.text()
-        try {
-          body = JSON.parse(text) as PgrstErrorBody
-        } catch {
-          body = { message: text || res.statusText }
-        }
-      } catch {
-        body = { message: res.statusText }
-      }
-      if (res.status === 401) throw new UnauthorizedError(body)
-      if (res.status === 403) throw new ForbiddenError(body)
-      throw new PgrstError(res.status, body)
-    }
-
-    if (res.status === 204) return undefined as T
-    let text = await res.text()
-    if (!text || text.trim() === '') return undefined as T
-    try {
-      return JSON.parse(text) as T
-    } catch {
-      throw new PgrstError(res.status, {
-        message: 'PostgREST returned a non-JSON response body',
-      })
-    }
-  }
-
-  select<V extends keyof ApiViews>(
-    view: V,
-    params?: PgrstSelectParams,
-    options?: PgrstRequestOptions,
-  ): Promise<ApiViews[V][]>
-  select<T = unknown>(
-    view: string,
-    params?: PgrstSelectParams,
-    options?: PgrstRequestOptions,
-  ): Promise<T[]>
-  select<T = unknown>(
-    view: string,
-    params?: PgrstSelectParams,
-    options: PgrstRequestOptions = {},
-  ): Promise<T[]> {
     let qs = ''
     if (params) {
       let sp = new URLSearchParams()
@@ -193,10 +135,143 @@ export class PgrstClient {
       let encoded = sp.toString()
       if (encoded) qs = `?${encoded}`
     }
-    if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(view)) {
-      throw new Error(`Invalid PostgREST view identifier: ${view}`)
+    return `/${view}${qs}`
+  }
+
+  private async fetchRaw(
+    path: string,
+    options: PgrstRequestOptions = {},
+    trustedHeaders?: Record<string, string>,
+  ): Promise<Response> {
+    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(path) || path.startsWith('//')) {
+      throw new Error(`PgrstClient.request rejects absolute URLs: ${path}`)
     }
-    return this.request<T[]>(`/${view}${qs}`, { ...options, method: 'GET' })
+    let url = `${this.baseUrl}${path.startsWith('/') ? '' : '/'}${path}`
+    let baseParsed = new URL(this.baseUrl)
+    let resolved = new URL(url)
+    let basePath = baseParsed.pathname.replace(/\/+$/, '')
+    if (
+      resolved.origin !== baseParsed.origin ||
+      (basePath !== '' &&
+        resolved.pathname !== basePath &&
+        !resolved.pathname.startsWith(`${basePath}/`))
+    ) {
+      throw new Error(`PgrstClient.request rejects URL outside baseUrl: ${path}`)
+    }
+    let headers = this.headers(options.headers)
+    if (trustedHeaders) {
+      for (let [k, v] of Object.entries(trustedHeaders)) {
+        headers[k] = v
+      }
+    }
+
+    if (options.idempotencyKey) {
+      headers['Idempotency-Key'] = options.idempotencyKey
+    }
+
+    let timeoutSignal = AbortSignal.timeout(this.timeoutMs)
+    let init: RequestInit = {
+      method: options.method ?? (options.body !== undefined ? 'POST' : 'GET'),
+      headers,
+      signal: options.signal ? AbortSignal.any([options.signal, timeoutSignal]) : timeoutSignal,
+    }
+
+    if (options.body !== undefined) {
+      headers['Content-Type'] = 'application/json'
+      init.body = JSON.stringify(options.body)
+    }
+
+    return this.fetch(url, init)
+  }
+
+  private async throwForErrorResponse(res: Response): Promise<never> {
+    let body: PgrstErrorBody = {}
+    try {
+      let text = await res.text()
+      try {
+        body = JSON.parse(text) as PgrstErrorBody
+      } catch {
+        body = { message: text || res.statusText }
+      }
+    } catch {
+      body = { message: res.statusText }
+    }
+    if (res.status === 401) throw new UnauthorizedError(body)
+    if (res.status === 403) throw new ForbiddenError(body)
+    throw new PgrstError(res.status, body)
+  }
+
+  private async parseJsonResponse<T>(res: Response): Promise<T> {
+    if (res.status === 204) return undefined as T
+    let text = await res.text()
+    if (!text || text.trim() === '') return undefined as T
+    try {
+      return JSON.parse(text) as T
+    } catch {
+      throw new PgrstError(res.status, {
+        message: 'PostgREST returned a non-JSON response body',
+      })
+    }
+  }
+
+  async request<T = unknown>(path: string, options: PgrstRequestOptions = {}): Promise<T> {
+    let res = await this.fetchRaw(path, options)
+    if (!res.ok) {
+      await this.throwForErrorResponse(res)
+    }
+    return this.parseJsonResponse<T>(res)
+  }
+
+  select<V extends keyof ApiViews>(
+    view: V,
+    params?: PgrstSelectParams,
+    options?: PgrstRequestOptions,
+  ): Promise<ApiViews[V][]>
+  select<T = unknown>(
+    view: string,
+    params?: PgrstSelectParams,
+    options?: PgrstRequestOptions,
+  ): Promise<T[]>
+  select<T = unknown>(
+    view: string,
+    params?: PgrstSelectParams,
+    options: PgrstRequestOptions = {},
+  ): Promise<T[]> {
+    let path = this.buildSelectPath(view, params)
+    return this.request<T[]>(path, { ...options, method: 'GET' })
+  }
+
+  selectWithCount<V extends keyof ApiViews>(
+    view: V,
+    params?: PgrstSelectParams,
+    options?: PgrstRequestOptions,
+  ): Promise<PgrstCountedResult<ApiViews[V]>>
+  selectWithCount<T = unknown>(
+    view: string,
+    params?: PgrstSelectParams,
+    options?: PgrstRequestOptions,
+  ): Promise<PgrstCountedResult<T>>
+  async selectWithCount<T = unknown>(
+    view: string,
+    params?: PgrstSelectParams,
+    options: PgrstRequestOptions = {},
+  ): Promise<PgrstCountedResult<T>> {
+    let path = this.buildSelectPath(view, params)
+    let res = await this.fetchRaw(
+      path,
+      { ...options, method: 'GET' },
+      { Prefer: 'count=exact' },
+    )
+    if (res.status === 416) {
+      let total = parseContentRangeTotal(res.headers.get('content-range'), 0)
+      return { items: [], total }
+    }
+    if (!res.ok) {
+      await this.throwForErrorResponse(res)
+    }
+    let items = (await this.parseJsonResponse<T[]>(res)) ?? []
+    let total = parseContentRangeTotal(res.headers.get('content-range'), items.length)
+    return { items, total }
   }
 
   selectPage<V extends keyof ApiViews>(

@@ -31,6 +31,8 @@ import {
   tableTrStyle,
 } from '../../theme.ts'
 import { routes } from '../../../routes.ts'
+import { buildPageHref } from '../../../lib/pagination.ts'
+import { PaginationBar } from '../../components/pagination-bar.tsx'
 import { StatusBadge } from '../components/status-badge.tsx'
 import type { TriageQueueProps } from '../types.ts'
 
@@ -75,7 +77,8 @@ const pendingRowStyle = css({
 
 export function TriageQueuePage(handle: Handle<TriageQueueProps>) {
   return () => {
-    let { role, requests, currentFilter, message, error } = handle.props
+    let { role, requests, currentFilter, pagination, message, error } = handle.props
+    let totalRequests = pagination?.total ?? requests.length
     let isPrivileged = (TRIAGE_ROLES as readonly string[]).includes(role)
 
     return (
@@ -129,10 +132,12 @@ export function TriageQueuePage(handle: Handle<TriageQueueProps>) {
               { id: 'rejected', label: 'Rejected' },
             ].map((tab) => {
               let active = currentFilter === tab.id
-              let href =
-                tab.id === 'all'
-                  ? routes.triage.queue.href()
-                  : `${routes.triage.queue.href()}?status=${tab.id}`
+              let href = buildPageHref(
+                routes.triage.queue.href(),
+                tab.id === 'all' ? undefined : { status: tab.id },
+                1,
+                pagination?.pageSize,
+              )
               return (
                 <a
                   key={tab.id}
@@ -149,7 +154,7 @@ export function TriageQueuePage(handle: Handle<TriageQueueProps>) {
           <section mix={panelCardStyle}>
             <div mix={sectionHeaderRowStyle}>
               <h2 id="triage-queue-heading" mix={sectionTitleStyle}>
-                Triage Worklist <span mix={countPillStyle}>{requests.length}</span>
+                Triage Worklist <span mix={countPillStyle}>{totalRequests}</span>
               </h2>
             </div>
 
@@ -228,6 +233,14 @@ export function TriageQueuePage(handle: Handle<TriageQueueProps>) {
                 </table>
               </div>
             )}
+            {pagination ? (
+              <PaginationBar
+                pagination={pagination}
+                basePath={routes.triage.queue.href()}
+                query={currentFilter !== 'all' ? { status: currentFilter } : undefined}
+                itemLabel="requests"
+              />
+            ) : null}
           </section>
         </main>
       </Document>

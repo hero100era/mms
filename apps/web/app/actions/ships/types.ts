@@ -78,10 +78,13 @@ export type ShipsFilterState = {
   offset: number
 }
 
+import type { PaginationState } from '../../lib/pagination.ts'
+
 export type ShipsListProps = {
   role: string
   ships: ShipRow[]
   filters: ShipsFilterState
+  pagination?: PaginationState
   availableTypes: ShipTypeOption[]
   suspensionCandidates?: NotationSuspensionCandidateRow[]
   error?: string

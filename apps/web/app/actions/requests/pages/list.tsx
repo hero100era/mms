@@ -33,6 +33,7 @@ import {
   tableTrStyle,
 } from '../../theme.ts'
 import { routes } from '../../../routes.ts'
+import { PaginationBar } from '../../components/pagination-bar.tsx'
 import { StatusBadge } from '../components/status-badge.tsx'
 import type { SurveyListProps } from '../types.ts'
 
@@ -59,7 +60,8 @@ const vesselSubDetailsStyle = css({
 
 export function SurveyListPage(handle: Handle<SurveyListProps>) {
   return () => {
-    let { role, requests, ships, message, error } = handle.props
+    let { role, requests, ships, pagination, message, error } = handle.props
+    let totalRequests = pagination?.total ?? requests.length
     let isInternal = role.startsWith('int_')
     let canCreateSurvey = SURVEY_REQUEST_ROLE_SET.has(role)
 
@@ -115,7 +117,7 @@ export function SurveyListPage(handle: Handle<SurveyListProps>) {
           <section mix={panelCardStyle}>
             <div mix={sectionHeaderRowStyle}>
               <h2 id="survey-requests-heading" mix={sectionTitleStyle}>
-                Your Requests <span mix={countPillStyle}>{requests.length}</span>
+                Your Requests <span mix={countPillStyle}>{totalRequests}</span>
               </h2>
             </div>
 
@@ -195,6 +197,13 @@ export function SurveyListPage(handle: Handle<SurveyListProps>) {
                 </table>
               </div>
             )}
+            {pagination ? (
+              <PaginationBar
+                pagination={pagination}
+                basePath={routes.requests.index.href()}
+                itemLabel="requests"
+              />
+            ) : null}
           </section>
 
           <section mix={panelCardStyle}>

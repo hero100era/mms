@@ -3,6 +3,7 @@ import { createController } from 'remix/router'
 import type { JobAssignableStaffRow, PgrstClient } from '@mms/pgrst-client'
 import type { AppContext } from '../../router.ts'
 import { routes } from '../../routes.ts'
+import { buildPaginationState, parsePaginationParams } from '../../lib/pagination.ts'
 import { getCsrfToken } from 'remix/middleware/csrf'
 import { redirect } from 'remix/response/redirect'
 import { getPgrst, render, requireAuth, requireRole, forbiddenResponse, notFoundResponse } from '../context.ts'
@@ -14,7 +15,6 @@ import {
   optionalText,
   requireBoundedReason,
   requireUuid,
-  validatePagination,
 } from '../validation.ts'
 import { loadSurveyDetail } from '../requests/loaders.ts'
 import { TRIAGE_ROLES } from '../roles.ts'
@@ -100,12 +100,9 @@ export default createController(routes.triage, {
         statusFilter = 'all'
       }
 
-      let { limit, offset } = validatePagination(
-        url.searchParams.get('limit'),
-        url.searchParams.get('offset'),
-      )
+      let { page, pageSize, limit, offset } = parsePaginationParams(url.searchParams)
       let queryOpts: Record<string, string> = {
-        order: 'created_at.desc',
+        order: 'created_at.desc,id.desc',
         limit: String(limit),
         offset: String(offset),
       }
@@ -113,15 +110,17 @@ export default createController(routes.triage, {
         queryOpts.status = `eq.${statusFilter}`
       }
 
-      let requests = await client.select('survey_requests', queryOpts)
+      let { items: requests, total } = await client.selectWithCount('survey_requests', queryOpts)
+      let pagination = buildPaginationState(total, page, pageSize)
 
       return render(
         context,
         <TriageQueuePage
           csrf={getCsrfToken(context)}
           role={auth.activeRole}
-          requests={requests || []}
+          requests={requests}
           currentFilter={statusFilter}
+          pagination={pagination}
         />,
       )
     },

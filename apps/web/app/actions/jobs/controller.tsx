@@ -4,6 +4,7 @@ import { redirect } from 'remix/response/redirect'
 import type { JobType } from '@mms/pgrst-client'
 
 import { routes } from '../../routes.ts'
+import { buildPaginationState, parsePaginationParams } from '../../lib/pagination.ts'
 import { forbiddenResponse, getPgrst, notFoundResponse, render, requireRole } from '../context.ts'
 import { actionStatusFor, flashErrorResponse, mutationProtocolResponse, safeActionError } from '../errors.ts'
 import { parseUuidOrNull, safeReturnTo } from '../utils.ts'
@@ -33,15 +34,26 @@ export default createController(routes.jobs, {
       let rawType = url.searchParams.get('job_type') ?? 'all'
       let currentType = VALID_JOB_TYPES.has(rawType as JobType) ? rawType : 'all'
 
-      let params: Record<string, string> = { order: 'created_at.desc', limit: '100' }
+      let { page, pageSize, limit, offset } = parsePaginationParams(url.searchParams)
+      let params: Record<string, string> = {
+        order: 'created_at.desc,id.desc',
+        limit: String(limit),
+        offset: String(offset),
+      }
       if (currentType !== 'all') {
         params.job_type = `eq.${currentType}`
       }
-      let jobs = await client.select('jobs', params)
+      let { items: jobs, total } = await client.selectWithCount('jobs', params)
+      let pagination = buildPaginationState(total, page, pageSize)
 
       return render(
         context,
-        <JobsListPage role={auth.activeRole} jobs={jobs || []} currentType={currentType} />,
+        <JobsListPage
+          role={auth.activeRole}
+          jobs={jobs}
+          currentType={currentType}
+          pagination={pagination}
+        />,
       )
     },
 
