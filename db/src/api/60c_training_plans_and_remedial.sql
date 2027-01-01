@@ -205,7 +205,7 @@ declare
   v_role text := private.caller_role();
   v_uid uuid := private.uid();
 begin
-  perform private.assert_role_in(array['int_training', 'int_compliance', 'int_hr']);
+  perform private.assert_authority('qual.catalog.manage');
 
   if p_verify_entry and v_uid = p_user_id then
     raise exception 'four_eyes_violation' using errcode = '42501';
@@ -313,7 +313,7 @@ declare
   v_rc text;
   v_pre text;
 begin
-  perform private.assert_role_in(array['int_training', 'int_compliance']);
+  perform private.assert_authority('qual.curriculum.manage');
 
   if v_code = '' or p_title is null or length(trim(p_title)) < 2 then
     raise exception 'invalid_training_module' using errcode = '22023';
@@ -435,7 +435,7 @@ declare
   v_enrolled_courses int := 0;
   v_grace_months int := 3;
 begin
-  perform private.assert_role_in(array['int_training', 'int_compliance', 'int_manager']);
+  perform private.assert_authority('qual.training.plan.manage');
 
   if p_user_id = v_uid then
     raise exception 'four_eyes_violation' using errcode = '42501';
@@ -1157,7 +1157,7 @@ declare
   v_uid uuid := private.uid();
   v_enr qual.staff_module_enrollment;
 begin
-  perform private.assert_role_in(array['int_training', 'int_compliance']);
+  perform private.assert_authority('qual.training.grant');
 
   if p_exemption_reason is null or length(trim(p_exemption_reason)) < 5 then
     raise exception 'exemption_reason_required' using errcode = '22023';
@@ -1235,7 +1235,7 @@ declare
   v_valid_until timestamptz;
   v_entry_id uuid;
 begin
-  perform private.assert_role_in(array['int_training', 'int_compliance']);
+  perform private.assert_authority('qual.training.grant');
 
   select * into v_target from qual.training_plan_target where id = p_target_id for update;
   if not found then
@@ -1391,7 +1391,7 @@ declare
   v_count int := 0;
   v_u record;
 begin
-  perform private.assert_role_in(array['int_training', 'int_compliance']);
+  perform private.assert_authority('qual.curriculum.manage');
 
   if not exists (select 1 from qual.training_course where code = v_course_code) then
     raise exception 'course_not_found: %', v_course_code using errcode = 'P0002';
@@ -1482,7 +1482,7 @@ declare
   v_desc text;
   v_req_count int := 0;
 begin
-  perform private.assert_role_in(array['int_training', 'int_compliance']);
+  perform private.assert_authority('qual.remedial.manage');
 
   if v_uid = p_user_id then
     raise exception 'four_eyes_violation' using errcode = '42501';
@@ -1593,7 +1593,7 @@ declare
   v_case qual.remedial_case;
   v_case_status text;
 begin
-  perform private.assert_role_in(array['int_training', 'int_compliance']);
+  perform private.assert_authority('qual.remedial.manage');
 
   select * into v_req from qual.remedial_requirement where id = p_requirement_id for update;
   if not found then
@@ -1660,7 +1660,7 @@ declare
   v_pending int := 0;
   v_reinstated int := 0;
 begin
-  perform private.assert_role_in(array['int_training', 'int_compliance']);
+  perform private.assert_authority('qual.remedial.manage');
 
   if p_closure_notes is null or length(trim(p_closure_notes)) < 5 then
     raise exception 'reason_required' using errcode = '22023';
@@ -1752,7 +1752,9 @@ declare
   v_rec record;
   v_cnt int;
 begin
-  perform private.assert_role_in(array['worker', 'int_training', 'int_compliance']);
+  if not private.is_worker() then
+    perform private.assert_authority('qual.curriculum.manage');
+  end if;
 
   perform private.set_change_context('Automated RO Code monitoring & refresher compliance sweep');
 
@@ -1970,7 +1972,7 @@ declare
   v_existing_rec_id uuid;
   v_grace_months int := 3;
 begin
-  perform private.assert_role_in(array['int_training', 'int_compliance', 'int_manager']);
+  perform private.assert_authority('qual.training.plan.manage');
 
   if p_addition_reason is null or length(trim(p_addition_reason)) < 5 then
     raise exception 'addition_reason_required' using errcode = '22023';

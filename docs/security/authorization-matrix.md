@@ -15,7 +15,7 @@ Every authorization decision in MMS is evaluated across ten explicit dimensions.
 | **3. Scope Type** (`scope_type`) | Granularity of organizational authority: `global` (worldwide), `unit` (specific unit only), `descendants` (unit and all child offices), `assigned` (explicit resource assignment). | `iam.role_assignment.scope_type`, `private.assert_in_scope()` |
 | **4. Unit Relationship** | Topological relationship between caller's unit, the target organizational unit, and resource geographic coverage. | `core.org_unit`, `core.org_unit_closure`, `core.org_unit_coverage`, `private.my_offices()`, `private.my_units()` |
 | **5. Staff Position Validity** | Formal HR appointment: job title, family, grade, reporting line, and active temporal range. An expired or suspended position revokes authority immediately. | `iam.staff_position.valid`, `iam.staff_position.revoked_at`, `private.my_position()` |
-| **6. Qualification Validity** | Regulated maritime technical qualifications, competencies, and delegated authorities. | `qual.staff_qualification`, `iam.authority_rule.requires_qualification`, `qual.qualification_action` |
+| **6. Qualification Validity** | Regulated maritime technical qualifications, competencies, and delegated authorities. | `qual.staff_matrix_entry`, `qual.flag_authorization`, `qual.staff_competency_profile`, `iam.authority_rule.requires_qualification` |
 | **7. Workflow State** | Operational lifecycle state of the target entity (e.g., `draft` -> `submitted` -> `accepted` / `rejected`). Transitions require row locks and exact-state predicates. | Atomic updates with `WHERE id = p_id AND status = <expected>`, `ROW_COUNT = 1` |
 | **8. Record Ownership / Assignment** | Direct relationship to the controlled record: client organization ownership, creator identity, or designated attending surveyor. | `created_by`, `org_id`, `fleet.ship_party`, `survey.survey_job.attending_surveyor_id` |
 | **9. Step-Up Requirement** | Mandatory re-authentication (MFA verification or password check within the last 10 minutes) for sensitive administrative or credential mutations. | `iam.session.step_up_at`, `isStepUpValid()`, `safeReturnTo()` |
@@ -98,7 +98,7 @@ Every authorization decision in MMS is evaluated across ten explicit dimensions.
 
 3. **No Self-Approval of Positions or Qualifications:**
    - HR administrators cannot set or close their own position (`api.staff_position_set`: `cannot_set_own_position`).
-   - Qualification approvers cannot grant qualifications to themselves (`qual.staff_qualification_granted_by_ck`: `granted_by <> user_id`; `api.staff_qualification_grant`: `cannot_grant_self`).
+   - Qualification approvers cannot grant qualifications to themselves (`qual.staff_matrix_entry` / `api.staff_matrix_save`, `api.training_plan_grant_target`, and `api.flag_authorization_grant`: `cannot_grant_self`).
 
 4. **Break-Glass Operational Prohibitions:**
    - Emergency break-glass sessions exist solely to recover platform access and repair broken configurations.

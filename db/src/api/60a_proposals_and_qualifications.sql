@@ -364,7 +364,7 @@ declare
   v_mc text;
   v_id uuid;
 begin
-  perform private.assert_role_in(array['int_hr', 'int_compliance', 'int_training']);
+  perform private.assert_authority('qual.catalog.manage');
 
   if length(v_code) < 2 or length(v_title) < 3 then
     raise exception 'invalid_training_course' using errcode = '22023';
@@ -436,7 +436,7 @@ declare
   v_course qual.training_course;
   v_in_use boolean := false;
 begin
-  perform private.assert_role_in(array['int_hr', 'int_compliance', 'int_training']);
+  perform private.assert_authority('qual.catalog.manage');
 
   select * into v_course from qual.training_course where code = v_code for update;
   if not found then

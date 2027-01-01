@@ -17,7 +17,7 @@ declare
   v_uid uuid := private.uid();
   v_plan qual.training_plan;
 begin
-  perform private.assert_role_in(array['int_training', 'int_compliance', 'int_manager']);
+  perform private.assert_authority('qual.training.plan.manage');
 
   select * into v_plan from qual.training_plan where id = p_plan_id for update;
   if not found then
@@ -72,7 +72,7 @@ declare
   v_uid uuid := private.uid();
   v_plan qual.training_plan;
 begin
-  perform private.assert_role_in(array['int_training', 'int_compliance', 'int_manager']);
+  perform private.assert_authority('qual.training.plan.manage');
 
   if p_reason is null or length(trim(p_reason)) < 5 then
     raise exception 'reason_required' using errcode = '22023';
@@ -179,7 +179,7 @@ declare
   v_uid uuid := private.uid();
   v_enr qual.staff_module_enrollment;
 begin
-  perform private.assert_role_in(array['int_training', 'int_compliance']);
+  perform private.assert_authority('qual.training.grant');
 
   select * into v_enr from qual.staff_module_enrollment where id = p_enrollment_id for update;
   if not found then
@@ -325,7 +325,7 @@ declare
   v_uid uuid := private.uid();
   v_rec qual.activity_monitoring_record;
 begin
-  perform private.assert_role_in(array['int_training', 'int_compliance', 'int_manager']);
+  perform private.assert_authority('qual.training.plan.manage');
 
   if p_review_status not in ('verified', 'remedial_opened') then
     raise exception 'invalid_review_status' using errcode = '22023';
@@ -383,7 +383,7 @@ declare
   v_case qual.remedial_case;
   v_pending int := 0;
 begin
-  perform private.assert_role_in(array['int_training', 'int_compliance']);
+  perform private.assert_authority('qual.remedial.manage');
 
   if p_proposal_notes is null or length(trim(p_proposal_notes)) < 5 then
     raise exception 'reason_required' using errcode = '22023';
@@ -450,7 +450,9 @@ declare
   v_mod text := upper(trim(coalesce(p_module_code, '')));
   v_pre text := upper(trim(coalesce(p_prerequisite_module_code, '')));
 begin
-  perform private.assert_role_in(array['int_training', 'int_compliance', 'int_hr', 'int_sysadmin']);
+  if v_role <> 'int_sysadmin' then
+    perform private.assert_authority('qual.catalog.manage');
+  end if;
 
   if v_mod = '' or v_pre = '' or v_mod = v_pre then
     raise exception 'invalid_module_dependency' using errcode = '22023';
@@ -493,7 +495,9 @@ declare
   v_pre text := upper(trim(coalesce(p_prerequisite_module_code, '')));
   v_cnt int := 0;
 begin
-  perform private.assert_role_in(array['int_training', 'int_compliance', 'int_hr', 'int_sysadmin']);
+  if v_role <> 'int_sysadmin' then
+    perform private.assert_authority('qual.catalog.manage');
+  end if;
 
   perform private.set_change_context(coalesce(nullif(trim(p_reason), ''), 'Removed module dependency'));
 
@@ -534,7 +538,9 @@ declare
   v_col text := coalesce(nullif(upper(trim(coalesce(p_col_code, ''))), ''), '*');
   v_mod text := upper(trim(coalesce(p_module_code, '')));
 begin
-  perform private.assert_role_in(array['int_training', 'int_compliance', 'int_hr', 'int_sysadmin']);
+  if v_role <> 'int_sysadmin' then
+    perform private.assert_authority('qual.catalog.manage');
+  end if;
 
   if v_row = '' or v_mod = '' then
     raise exception 'invalid_module_mapping' using errcode = '22023';
@@ -578,7 +584,9 @@ declare
   v_mod text := upper(trim(coalesce(p_module_code, '')));
   v_cnt int := 0;
 begin
-  perform private.assert_role_in(array['int_training', 'int_compliance', 'int_hr', 'int_sysadmin']);
+  if v_role <> 'int_sysadmin' then
+    perform private.assert_authority('qual.catalog.manage');
+  end if;
 
   perform private.set_change_context(coalesce(nullif(trim(p_reason), ''), 'Removed matrix row module mapping'));
 
@@ -703,10 +711,7 @@ declare
   v_confirmed int := 0;
   v_skipped jsonb := '[]'::jsonb;
 begin
-  if private.caller_role() <> 'int_hr' then
-    raise exception 'insufficient_authority' using errcode = '42501';
-  end if;
-  perform private.assert_not_break_glass('hr.position.set');
+  perform private.assert_authority('hr.position.set');
   if p_reason is null or btrim(p_reason) = '' then
     raise exception 'reason_required' using errcode = '22023';
   end if;

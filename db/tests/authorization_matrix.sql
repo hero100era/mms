@@ -1,6 +1,6 @@
 begin;
 set search_path = extensions, public;
-select plan(43);
+select plan(49);
 \i db/fixtures/org.sql
 
 insert into iam.app_user (id, kind, display_name, email, entra_tenant_id, entra_object_id, status) values
@@ -349,6 +349,56 @@ select is(
   'R6.2: explain_authority diagnoses break_glass_forbidden under break-glass'
 );
 reset role;
+
+
+-- -------------------------------------------------------------
+-- Unified iam.authority_rule coverage (qual.* & org.unit.alias.manage)
+-- -------------------------------------------------------------
+-- 1. qual.matrix.save records iam.authority_rule.id in audit_trail.event for authorized int_hr
+select set_config('request.jwt.claims', json_build_object('sub','b0000000-0000-0000-0000-000000000001','role','int_hr')::text, true);
+set local role int_hr;
+select lives_ok(
+  $$select api.staff_matrix_save('b0000000-0000-0000-0000-000000000002', '[{"row_code":"GEN","col_code":"FIS_ANNUAL","level":"Q"}]'::jsonb, 'unified authority test')$$,
+  'Unified rule: int_hr can save staff matrix via qual.matrix.save'
+);
+reset role;
+select ok(
+  exists (
+    select 1
+      from audit_trail.event e
+      join iam.authority_rule r on r.id = e.authority_rule_id
+     where e.actor_id = 'b0000000-0000-0000-0000-000000000001'
+       and r.action_code = 'qual.matrix.save'
+  ),
+  'Unified rule: qual.matrix.save records authority_rule_id in audit_trail.event'
+);
+-- 2. int_hr cannot call qual.training.grant (restricted to int_training / int_compliance)
+select throws_ok(
+  $$select private.assert_authority('qual.training.grant')$$,
+  '42501', 'insufficient_authority',
+  'Unified rule: int_hr is rejected for qual.training.grant'
+);
+
+-- 3. Station manager has qual.training.plan.manage and org.unit.alias.manage
+select set_config('request.jwt.claims', json_build_object('sub','b0000000-0000-0000-0000-000000000003','role','int_manager')::text, true);
+select lives_ok(
+  $$select private.assert_authority('qual.training.plan.manage')$$,
+  'Unified rule: int_manager has qual.training.plan.manage authority'
+);
+select lives_ok(
+  $$select private.assert_authority('org.unit.alias.manage')$$,
+  'Unified rule: int_manager has org.unit.alias.manage authority'
+);
+
+-- 4. Break-glass cannot bypass qual.matrix.save or qual.remedial.manage
+select set_config('request.jwt.claims', json_build_object(
+  'sub','b0000000-0000-0000-0000-000000000001','role','int_hr','src','break_glass','bg',extract(epoch from now()+interval '1 hour')::bigint
+)::text, true);
+select throws_ok(
+  $$select private.assert_authority('qual.matrix.save')$$,
+  '42501', 'break_glass_forbidden_operation',
+  'Unified rule: break-glass cannot execute qual.matrix.save'
+);
 
 select * from finish();
 rollback;

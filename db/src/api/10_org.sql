@@ -415,8 +415,8 @@ declare
   v_id uuid;
   v_key text := btrim(coalesce(p_external_key, ''));
 begin
-  if private.caller_role() not in ('int_sysadmin', 'int_manager', 'int_coordinator') then
-    raise exception 'insufficient_privilege' using errcode = '42501';
+  if private.caller_role() <> 'int_sysadmin' then
+    perform private.assert_authority('org.unit.alias.manage');
   end if;
   if p_reason is null or btrim(p_reason) = '' then
     raise exception 'reason_required' using errcode = '22023';
@@ -461,8 +461,8 @@ as $$
 declare
   v_unit_id uuid;
 begin
-  if private.caller_role() not in ('int_sysadmin', 'int_manager', 'int_coordinator') then
-    raise exception 'insufficient_privilege' using errcode = '42501';
+  if private.caller_role() <> 'int_sysadmin' then
+    perform private.assert_authority('org.unit.alias.manage');
   end if;
   if p_reason is null or btrim(p_reason) = '' then
     raise exception 'reason_required' using errcode = '22023';

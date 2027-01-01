@@ -711,7 +711,7 @@ declare
   v_outbox_id uuid := null;
   v_recipients text[];
 begin
-  perform private.assert_role_in(array['int_hr', 'int_compliance', 'int_training']);
+  perform private.assert_authority('qual.catalog.manage');
 
   v_expiring_quals := '[]'::jsonb;
 
@@ -1028,7 +1028,7 @@ declare
   v_row_section text;
 begin
   -- S-1: Remove int_sysadmin from qualification matrix authority
-  perform private.assert_capability('qual.matrix.save');
+  perform private.assert_authority('qual.matrix.save');
 
   if v_uid = p_user_id then
     raise exception 'four_eyes_violation: cannot modify own qualification matrix' using errcode = '42501';
@@ -1195,7 +1195,9 @@ declare
   v_role text := private.caller_role();
   v_code text := upper(trim(coalesce(p_code, '')));
 begin
-  perform private.assert_role_in(array['int_training', 'int_compliance', 'int_sysadmin']);
+  if v_role <> 'int_sysadmin' then
+    perform private.assert_authority('qual.curriculum.manage');
+  end if;
 
   if v_code = '' or p_label is null or length(trim(p_label)) < 1 then
     raise exception 'invalid_matrix_row' using errcode = '22023';

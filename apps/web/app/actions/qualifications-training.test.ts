@@ -1463,7 +1463,7 @@ describe('RO Code Qualifications Administration (/admin/qualifications) & Theore
 
     await pool.query(
       `insert into iam.staff_position (user_id, user_kind, job_title_code, job_family, unit_id, valid, set_by, reason)
-       values ($1, 'internal', 'hr_directors', 'hr', $2, tstzrange(now() - interval '1 day', null), $4, '2stg test'),
+       values ($1, 'internal', 'hr_directors', 'compliance', $2, tstzrange(now() - interval '1 day', null), $4, '2stg test'),
               ($3, 'internal', 'senior_surveyors', 'survey', $5, tstzrange(now() - interval '1 day', null), $4, '2stg test'),
               ($6, 'internal', 'senior_surveyors', 'survey', $5, tstzrange(now() - interval '1 day', null), $4, '2stg test')`,
       [compId, hoId, traineeOnlyId, hrId, shaId, twoStageId],
