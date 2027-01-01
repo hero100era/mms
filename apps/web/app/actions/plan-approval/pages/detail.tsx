@@ -18,6 +18,7 @@ import type {
 } from '@mms/pgrst-client'
 
 import { Document } from '../../document.tsx'
+import { StaffPicker } from '../../public/staff-picker.tsx'
 import { routes } from '../../../routes.ts'
 import {
   alertBannerStyle,
@@ -41,18 +42,6 @@ import {
 
 export type PlanApprovalTab = 'overview' | 'disciplines' | 'documents' | 'review' | 'letters' | 'handover'
 
-export interface AssignablePaStaff {
-  user_id: string
-  display_name: string
-  email: string | null
-  unit_code: string
-  job_title_code: string
-  job_family: string
-  can_lead: boolean
-  can_review: boolean
-  monitoring_status: string
-}
-
 export interface PlanApprovalDetailProps {
   role: string
   csrfToken: string
@@ -62,7 +51,6 @@ export interface PlanApprovalDetailProps {
   contracts: PaConstructionContractsRow[]
   vessels: PaProjectVesselsRow[]
   projectDisciplines: PaProjectDisciplinesRow[]
-  assignableStaffByDiscipline: Record<string, AssignablePaStaff[]>
   documents: PaDocumentsRow[]
   submissions: PaSubmissionsRow[]
   revisions: PaDocumentRevisionsRow[]
@@ -190,7 +178,6 @@ export function PlanApprovalDetailPage(handle: Handle<PlanApprovalDetailProps>) 
       contracts,
       vessels,
       projectDisciplines,
-      assignableStaffByDiscipline,
       documents,
       submissions,
       revisions,
@@ -440,9 +427,6 @@ export function PlanApprovalDetailPage(handle: Handle<PlanApprovalDetailProps>) 
                     <tbody>
                       {projectDisciplines.map((d) => {
                         let discId = d.id ?? ''
-                        let staff = assignableStaffByDiscipline[d.discipline_row_code ?? ''] ?? []
-                        let leads = staff.filter((u) => u.can_lead)
-                        let reviewers = staff.filter((u) => u.can_review)
                         return (
                           <tr key={discId} mix={tableTrStyle}>
                             <td mix={tableTdBoldStyle}>
@@ -463,22 +447,46 @@ export function PlanApprovalDetailPage(handle: Handle<PlanApprovalDetailProps>) 
                                     >
                                       <input type="hidden" name="_csrf" value={csrfToken} />
                                       <input type="hidden" name="row_version" value={String(d.row_version ?? 1)} />
-                                      <select name="lead_user_id" required mix={inputStyle}>
-                                        <option value="">Lead...</option>
-                                        {leads.map((u) => (
-                                          <option key={u.user_id} value={u.user_id} selected={u.user_id === d.lead_user_id}>
-                                            {u.display_name} ({u.unit_code})
-                                          </option>
-                                        ))}
-                                      </select>
-                                      <select name="reviewer_user_id" required mix={inputStyle}>
-                                        <option value="">Reviewer...</option>
-                                        {reviewers.map((u) => (
-                                          <option key={u.user_id} value={u.user_id} selected={u.user_id === d.reviewer_user_id}>
-                                            {u.display_name} ({u.unit_code})
-                                          </option>
-                                        ))}
-                                      </select>
+                                      <StaffPicker
+                                        id={`pa-disc-lead-${discId}`}
+                                        name="lead_user_id"
+                                        searchUrl={routes.planApproval.disciplineAssignableStaff.href({
+                                          id: projectId,
+                                          disciplineId: discId,
+                                          slot: 'lead',
+                                        })}
+                                        initialSelected={
+                                          d.lead_user_id
+                                            ? {
+                                                id: d.lead_user_id,
+                                                displayName: d.lead_user_name ?? d.lead_user_id.slice(0, 8),
+                                              }
+                                            : null
+                                        }
+                                        required
+                                        compact
+                                        placeholder="Search qualified lead…"
+                                      />
+                                      <StaffPicker
+                                        id={`pa-disc-rev-${discId}`}
+                                        name="reviewer_user_id"
+                                        searchUrl={routes.planApproval.disciplineAssignableStaff.href({
+                                          id: projectId,
+                                          disciplineId: discId,
+                                          slot: 'reviewer',
+                                        })}
+                                        initialSelected={
+                                          d.reviewer_user_id
+                                            ? {
+                                                id: d.reviewer_user_id,
+                                                displayName: d.reviewer_user_name ?? d.reviewer_user_id.slice(0, 8),
+                                              }
+                                            : null
+                                        }
+                                        required
+                                        compact
+                                        placeholder="Search qualified reviewer…"
+                                      />
                                       <button type="submit" mix={btnStyle}>
                                         Assign Team
                                       </button>

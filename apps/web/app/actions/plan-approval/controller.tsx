@@ -15,11 +15,8 @@ import { actionStatusFor, safeActionError } from '../errors.ts'
 import { parseUuidOrNull } from '../utils.ts'
 import { PlanApprovalListPage } from './pages/list.tsx'
 import { PlanApprovalNewPage } from './pages/new.tsx'
-import {
-  PlanApprovalDetailPage,
-  type AssignablePaStaff,
-  type PlanApprovalTab,
-} from './pages/detail.tsx'
+import type { StaffPickerOption, StaffPickerUnitOption } from '../public/staff-picker.tsx'
+import { PlanApprovalDetailPage, type PlanApprovalTab } from './pages/detail.tsx'
 
 const ALLOWED_TABS = new Set<PlanApprovalTab>([
   'overview',
@@ -168,8 +165,6 @@ export default createController(routes.planApproval, {
       }
       let project = projects[0]
       let isExternal = auth.activeRole === 'ext_user'
-      let canManage = auth.activeRole === 'int_coordinator' || auth.activeRole === 'int_manager'
-
       let [
         parties,
         contracts,
@@ -211,33 +206,6 @@ export default createController(routes.planApproval, {
             ),
       ])
 
-      let assignableStaffByDiscipline: Record<string, AssignablePaStaff[]> = {}
-      if (tab === 'disciplines' && canManage && projectDisciplines.length > 0) {
-        let uniqueCodes = Array.from(
-          new Set(
-            projectDisciplines
-              .filter((d) => d.status === 'open' && d.discipline_row_code)
-              .map((d) => d.discipline_row_code as string),
-          ),
-        )
-        let staffResults = await Promise.all(
-          uniqueCodes.map(async (code) => {
-            try {
-              let rows = await client.rpc('pa_assignable_staff', {
-                p_project_id: id,
-                p_discipline_row_code: code,
-              })
-              return [code, rows] as const
-            } catch {
-              return [code, [] as AssignablePaStaff[]] as const
-            }
-          }),
-        )
-        for (let [code, rows] of staffResults) {
-          assignableStaffByDiscipline[code] = rows
-        }
-      }
-
       return render(
         context,
         <PlanApprovalDetailPage
@@ -249,7 +217,6 @@ export default createController(routes.planApproval, {
           contracts={contracts}
           vessels={vessels}
           projectDisciplines={projectDisciplines}
-          assignableStaffByDiscipline={assignableStaffByDiscipline}
           documents={documents}
           submissions={submissions}
           revisions={revisions}
@@ -375,6 +342,96 @@ export default createController(routes.planApproval, {
         let message = safeActionError(err, 'Unable to close discipline')
         return redirect(`${routes.planApproval.detail.href({ id })}?tab=disciplines&error=${encodeURIComponent(message)}`)
       }
+    },
+
+    async disciplineAssignableStaff(context) {
+      let auth = requireRole(context, ['int_coordinator', 'int_manager'])
+      if (auth instanceof Response) return auth
+      let id = parseUuidOrNull(context.params.id)
+      let disciplineId = parseUuidOrNull(context.params.disciplineId)
+      let slot = context.params.slot === 'reviewer' ? 'reviewer' : context.params.slot === 'lead' ? 'lead' : null
+      if (!id || !disciplineId || !slot) {
+        return Response.json({ items: [], hasMore: false }, { status: 400 })
+      }
+
+      let client = getPgrst(context)
+      let url = new URL(context.request.url)
+      let q = (url.searchParams.get('q') ?? '').trim().slice(0, 100).toLowerCase()
+      let tokens = q ? q.split(/\s+/).filter(Boolean) : []
+      let unitId = parseUuidOrNull(url.searchParams.get('unit_id'))
+      let excludeId = parseUuidOrNull(url.searchParams.get('exclude'))
+      let rawLimit = Number(url.searchParams.get('limit'))
+      let limit = Number.isFinite(rawLimit) && rawLimit >= 1 ? Math.min(50, Math.floor(rawLimit)) : 20
+      let includeUnits = url.searchParams.get('include_units') === '1'
+
+      let discs = await client.select('pa_project_disciplines', {
+        id: `eq.${disciplineId}`,
+        project_id: `eq.${id}`,
+        limit: '1',
+      })
+      let disc = discs[0]
+      if (!disc?.discipline_row_code) {
+        return Response.json({ items: [], hasMore: false }, { status: 404 })
+      }
+
+      let needUnits = includeUnits || Boolean(unitId)
+      let [staffRows, orgUnitRows] = await Promise.all([
+        client.rpc('pa_assignable_staff', {
+          p_project_id: id,
+          p_discipline_row_code: disc.discipline_row_code,
+        }),
+        needUnits
+          ? client
+              .select('org_units', {
+                select: 'id,code,name,unit_type',
+                active: 'eq.true',
+                order: 'code.asc',
+                limit: '500',
+              })
+              .catch(() => [])
+          : Promise.resolve([]),
+      ])
+
+      let unitCodeFilter = unitId
+        ? (orgUnitRows.find((u) => u.id === unitId)?.code ?? null)
+        : null
+
+      let matched = staffRows.filter((r) => {
+        if (slot === 'reviewer' ? !r.can_review : !r.can_lead) return false
+        if (excludeId && r.user_id === excludeId) return false
+        if (unitCodeFilter && r.unit_code !== unitCodeFilter) return false
+        if (tokens.length === 0) return true
+        let hay = [r.display_name, r.email, r.unit_code, r.job_title_code, r.job_family]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase()
+        return tokens.every((t) => hay.includes(t))
+      })
+
+      let items: StaffPickerOption[] = matched.slice(0, limit).map((r) => ({
+        id: r.user_id,
+        displayName: r.display_name,
+        email: r.email,
+        jobTitle: r.job_title_code,
+        unitCode: r.unit_code,
+        badge: r.monitoring_status === 'overdue' ? 'Monitoring Overdue' : 'Qualified',
+        badgeTone: r.monitoring_status === 'overdue' ? 'warn' : 'success',
+        detail: [r.unit_code, r.job_title_code, r.job_family].filter(Boolean).join(' · ') || null,
+      }))
+
+      let units: StaffPickerUnitOption[] | undefined = includeUnits
+        ? orgUnitRows.map((u) => ({
+            id: u.id,
+            code: u.code,
+            name: u.name,
+            unitType: u.unit_type,
+          }))
+        : undefined
+
+      return Response.json(
+        { items, hasMore: matched.length > limit, ...(units ? { units } : {}) },
+        { headers: { 'Cache-Control': 'no-store' } },
+      )
     },
 
     async documentRegister(context) {

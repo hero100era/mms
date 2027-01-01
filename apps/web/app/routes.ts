@@ -333,6 +333,7 @@ export const routes = route({
     disciplineCreate: post('/plan-approval/:id/disciplines'),
     disciplineAssign: post('/plan-approval/:id/disciplines/:disciplineId/assign'),
     disciplineClose: post('/plan-approval/:id/disciplines/:disciplineId/close'),
+    disciplineAssignableStaff: get('/plan-approval/:id/disciplines/:disciplineId/assignable-staff/:slot'),
     documentRegister: post('/plan-approval/:id/documents'),
     submissionCreate: post('/plan-approval/:id/submissions'),
     submissionSubmit: post('/plan-approval/:id/submissions/:subId/submit'),
