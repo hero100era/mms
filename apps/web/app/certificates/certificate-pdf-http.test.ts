@@ -38,7 +38,7 @@ describe('e-Certificate HTTP issuance & read-only GET (EC-1, EC-3, EC-4, EC-5, E
             mode: 'certificate',
             existingSnapshot: null,
             template: { code: 'TPL-SC', name: 'SC', version: '1.0', rmlContent: SAMPLE_RML, rmlSha256: null, fieldSchema: [] },
-            ship: { name: 'MV TEST', imoNumber: '9123456' },
+            ship: { name: 'MV TEST', imoNumber: '9123453' },
             cert: { certificateNo: '1001', certCode: 'SC', isDraft: false, pdfSha256: null, utn: null },
             form: {},
             endorsements: [],
@@ -72,7 +72,7 @@ describe('e-Certificate HTTP issuance & read-only GET (EC-1, EC-3, EC-4, EC-5, E
             mode: 'certificate',
             existingSnapshot: storedRecord ? storedRecord.p_data_snapshot : null,
             template: { code: 'TPL-SC', name: 'SC', version: '1.0', rmlContent: SAMPLE_RML, rmlSha256: null, fieldSchema: [] },
-            ship: { name: 'MV TEST', imoNumber: '9123456' },
+            ship: { name: 'MV TEST', imoNumber: '9123453' },
             cert: {
               certificateNo: '1001',
               certCode: 'SC',
@@ -424,7 +424,7 @@ describe('e-Certificate HTTP issuance & read-only GET (EC-1, EC-3, EC-4, EC-5, E
             mode: 'certificate',
             existingSnapshot: {
               mode: 'certificate',
-              ship: { name: 'MV TAMPER', imo: '9000001' },
+              ship: { name: 'MV TAMPER', imo: '9000003' },
               flag: {},
               party: {},
               cert: { utn: 'MMS-2026-TAMPER-01', certificateNo: '3001', certCode: 'SC', status: 'V', isDraft: false },

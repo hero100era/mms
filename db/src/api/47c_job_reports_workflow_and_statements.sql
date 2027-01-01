@@ -846,7 +846,7 @@ begin
       raise exception 'release_qualification_required' using errcode = '42501';
     end if;
   else
-    v_auth_code := case when v_job.job_type = 'pac' then 'pac.job.review' else 'survey.job.review' end;
+    v_auth_code := 'survey.job.review';
     perform private.assert_not_break_glass(v_auth_code);
     perform private.assert_authority(v_auth_code);
   end if;
@@ -1092,7 +1092,7 @@ begin
 
   select * into v_wf from core.report_workflow_type where code = v_report.workflow_type_code;
 
-  v_auth_code := case when v_job.job_type = 'pac' then 'pac.job.review' else 'survey.job.review' end;
+  v_auth_code := 'survey.job.review';
   perform private.assert_not_break_glass(v_auth_code);
   perform private.assert_authority(v_auth_code);
   perform private.assert_not_break_glass(v_wf.release_action_code);

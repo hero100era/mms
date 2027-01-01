@@ -492,25 +492,6 @@ on conflict (notation_code) do update
       is_active = true,
       display_order = excluded.display_order;
 
--- 4. Cleanly remove unreferenced legacy LR/placeholder notations and superseded groups
-delete from core.class_notation cn
- where cn.notation_code in (
-   'MALTESE_CROSS', '100A1', 'BULK_CARRIER', 'CONTAINER', 'GEN_CARGO',
-   'UNRESTRICTED', 'COASTAL', 'LMC', 'UMS', 'DP', 'IWS', 'CMS'
- )
-   and not exists (
-     select 1 from fleet.ship_class_notation scn where scn.notation_id = cn.id
-   );
-
-delete from core.notation_group ng
- where ng.group_code in (
-   'SYM', 'TYPE', 'AREA', 'STR', 'EFF', 'NAV', 'CARGO', 'EQU', 'CLIMA', 'SURV',
-   'SVC_FEAT', 'STAR', 'AVM', 'AUT', 'SYS', 'MON', 'COMF', 'ENV', 'REF', 'ICE', 'PMS'
- )
-   and not exists (
-     select 1 from core.class_notation cn where cn.group_id = ng.id
-   );
-
 -- 5. Parameter Definitions
 insert into core.class_notation_parameter (
   notation_id, param_key, label, data_type, unit, allowed_values,

@@ -109,11 +109,11 @@ describe('Class Notation Lifecycle, Catalog Admin, Integration & Governance (Pha
         classed_by, class_status, responsible_office_unit_id
       ) values
         (
-          '${shipId}', '9888001', 'MV Notation Alpha', 'BC', 'BC', 'PA', 52000, 2022, 'in_service',
+          '${shipId}', '9888003', 'MV Notation Alpha', 'BC', 'BC', 'PA', 52000, 2022, 'in_service',
           'RINA', 'V', (select id from core.org_unit where code = 'SHA')
         ),
         (
-          '${shipBulkId}', '9888002', 'MV Notation Transfer', 'BC', 'BC', 'SG', 48000, 2021, 'in_service',
+          '${shipBulkId}', '9888015', 'MV Notation Transfer', 'BC', 'BC', 'SG', 48000, 2021, 'in_service',
           'RINA', 'V', (select id from core.org_unit where code = 'SHA')
         );
 

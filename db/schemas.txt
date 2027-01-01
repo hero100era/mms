@@ -8,4 +8,5 @@ auth
 fleet
 survey
 qual
+pa
 api

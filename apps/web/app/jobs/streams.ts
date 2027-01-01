@@ -305,7 +305,7 @@ export const JOB_STREAM_CONFIGS: Record<JobType, JobStreamConfig> = {
     singularLabel: 'Plan Approval Job',
     shortCode: 'PAC',
     description: 'Drawing appraisal, rule compliance verification, appraisal comments, and approval letters.',
-    hasReportWorkflow: true,
+    hasReportWorkflow: false,
     isFieldStream: false,
     supportsOnboardStatement: false,
     menuGroups: [

@@ -959,6 +959,7 @@ create policy job_staff_read on survey.job
   using (
     office_unit_id = any (private.my_handling_offices())
     or (handling_unit_id is not null and handling_unit_id = any (private.my_handling_offices()))
+    or (job_type = 'pac' and handling_unit_id is not null and handling_unit_id = any (private.my_units()))
   );
 
 create policy job_ext_read on survey.job

@@ -377,13 +377,9 @@ as $$
          or (p_action_code = 'audit_trail.report.release'
            and (r.section = 'auditor' or r.code in ('ISM', 'ISPS', 'MLC'))
            and sme.level in ('Q', 'L'))
-         or (p_action_code = 'plan.drawing.approve'
-           and (r.section = 'plan_approval' or r.code like 'PA_%' or r.code = 'PLAN_APP')
-           and sme.level in ('Q', 'L'))
          or (p_action_code in ('mts.report.technical_review', 'mts.condition_of_class.approve')
            and (
-             (r.code = 'MTS_REV' and sme.level in ('Q', 'L'))
-             or ((r.section = 'plan_approval' or r.code like 'PA_%') and sme.level in ('Q', 'L'))
+             ((r.section = 'plan_approval' or r.code like 'PA_%') and sme.level in ('Q', 'L'))
              or (r.section in ('class', 'class_module', 'statutory') and sme.level = 'L')
            ))
        )
@@ -445,7 +441,8 @@ create function private.assert_job_assignee_eligible(
   p_job_type text,
   p_user_id uuid,
   p_role_slot text,
-  p_lead_grade integer default null
+  p_lead_grade integer default null,
+  p_job_id uuid default null
 )
 returns void
 language plpgsql
@@ -549,12 +546,36 @@ begin
     if coalesce(v_family, '') not in ('plan', 'mts', 'survey') and not v_has_surveyor_role then
       raise exception 'ineligible_job_family' using errcode = '42501';
     end if;
-    if (p_role_slot = 'reviewer' or coalesce(v_grade, 2) >= 2)
-       and not private.user_has_active_qualification(p_user_id, 'plan.drawing.approve') then
-      if p_role_slot = 'lead' then
-        raise exception 'unqualified_lead' using errcode = '42501';
-      else
-        raise exception 'unqualified_reviewer' using errcode = '42501';
+    if p_job_id is not null then
+      if not exists (
+        select 1
+          from pa.project_job pj
+         where pj.job_id = p_job_id
+           and private.pa_user_qualified_for_project_discipline(p_user_id, pj.project_id, pj.discipline_row_code)
+      ) then
+        if p_role_slot = 'lead' then
+          raise exception 'unqualified_lead' using errcode = '42501';
+        else
+          raise exception 'unqualified_reviewer' using errcode = '42501';
+        end if;
+      end if;
+    else
+      if not exists (
+        select 1
+          from qual.staff_matrix_entry sme
+          join qual.matrix_row r on r.section = 'plan_approval' and r.code = sme.row_code
+         where sme.user_id = p_user_id
+           and sme.status = 'active'
+           and sme.revoked_at is null
+           and sme.valid @> now()
+           and sme.level in ('Q', 'L')
+           and r.active is true
+      ) then
+        if p_role_slot = 'lead' then
+          raise exception 'unqualified_lead' using errcode = '42501';
+        else
+          raise exception 'unqualified_reviewer' using errcode = '42501';
+        end if;
       end if;
     end if;
 
@@ -573,7 +594,7 @@ begin
 end;
 $$;
 
-revoke all on function private.assert_job_assignee_eligible(text, uuid, text, integer) from public;
+revoke all on function private.assert_job_assignee_eligible(text, uuid, text, integer, uuid) from public;
 
 create function private.user_display_name(p_user_id uuid)
 returns text
@@ -645,6 +666,10 @@ as $$
                     )
                 )
             end
+          when d.entity_type = 'pa_document' then
+            private.pa_can_read_pa_document(d.entity_id)
+          when d.entity_type = 'pa_letter' then
+            private.pa_can_read_pa_letter(d.entity_id)
           else false
         end
       )
@@ -981,6 +1006,9 @@ begin
       raise exception 'document_org_mismatch' using errcode = '22023';
     end if;
   else
+    raise exception 'document_entity_mismatch' using errcode = '22023';
+  end if;
+  if v_doc.entity_type like 'pa_%' then
     raise exception 'document_entity_mismatch' using errcode = '22023';
   end if;
 end;

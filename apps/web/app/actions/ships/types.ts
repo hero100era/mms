@@ -9,6 +9,8 @@ import type {
   NotationSuspensionCandidateRow,
   OrgUnitRow,
   OrganizationRow,
+  PaShipApprovedDocumentsRow,
+  PaSurveyAttentionRow,
   ShipBreakdownSurveyItemRow,
   ShipCertificateRow,
   ShipClassNotationEventRow,
@@ -97,6 +99,7 @@ export type ShipDetailView =
   | 'admission'
   | 'retroactive'
   | 'requests'
+  | 'approved_plans'
 
 export type ShipDetailProps = {
   activeView: ShipDetailView
@@ -125,6 +128,8 @@ export type ShipDetailProps = {
   findings: ShipFindingCommentRow[]
   cmsItems: ShipBreakdownSurveyItemRow[]
   retroactiveRequirements?: ShipRetroactiveRequirementRow[]
+  approvedPlans?: PaShipApprovedDocumentsRow[]
+  surveyAttentionItems?: PaSurveyAttentionRow[]
   canManageRetroactiveRequirements?: boolean
   applicabilityAssessments?: ShipApplicabilityAssessmentRow[]
   applicabilityDecisions?: ShipApplicabilityDecisionRow[]

@@ -69,12 +69,6 @@ export default createController(routes.admin.flagDelegations, {
       let auth = requireRole(context, FLAG_DELEGATION_ADMIN_ROLES)
       let url = context.url ?? new URL(context.request.url)
       let rawTab = url.searchParams.get('tab')
-      if (rawTab === 'case-auth' || rawTab === 'external-certs') {
-        let qs = new URLSearchParams({ tab: rawTab })
-        let flagParam = (url.searchParams.get('flag') || '').trim().toUpperCase()
-        if (flagParam) qs.set('flag', flagParam)
-        return redirect(`${routes.flagOperations.index.href()}?${qs.toString()}`, 302)
-      }
       let activeTab = parseEnumParam(rawTab, FLAG_DELEGATION_TABS, 'matrix')
       let activeGrid = parseGrid(url.searchParams.get('grid'))
       let message = url.searchParams.get('message') ?? undefined

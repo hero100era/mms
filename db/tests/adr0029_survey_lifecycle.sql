@@ -37,7 +37,7 @@ begin
   on conflict (id) do nothing;
 
   insert into fleet.ship (id, imo_number, name, type_iacs, type_mms, flag_code, gross_tonnage, build_year, status, responsible_office_unit_id)
-  values (v_ship, '9890029', 'MV ADR0029 Test', 'BC', 'BC', 'PA', 35000, 2022, 'in_service', v_sha)
+  values (v_ship, '9890020', 'MV ADR0029 Test', 'BC', 'BC', 'PA', 35000, 2022, 'in_service', v_sha)
   on conflict (id) do nothing;
 
   insert into fleet.ship_party (ship_id, org_id, party_role, valid)

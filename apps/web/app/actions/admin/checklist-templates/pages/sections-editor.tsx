@@ -299,8 +299,7 @@ export function ChecklistSectionsEditor(handle: Handle<ChecklistSectionsEditorPr
                                   {sec.items.map((it) => {
                                     let st = it.targetSpaceType ? spaceTypeByCode.get(it.targetSpaceType) : undefined
                                     let et = it.targetEquipmentType ? equipmentTypeByCode.get(it.targetEquipmentType) : undefined
-                                    let reqNot = it.requiredNotationId ? notationById.get(it.requiredNotationId) : undefined
-                                    let hasTargets = Boolean(it.targetSpaceType || it.targetEquipmentType || reqNot)
+                                    let hasTargets = Boolean(it.targetSpaceType || it.targetEquipmentType)
                                     let particulars = it.particulars ?? []
                                     let conditions = it.conditions ?? []
 
@@ -327,11 +326,6 @@ export function ChecklistSectionsEditor(handle: Handle<ChecklistSectionsEditorPr
                                               {it.targetEquipmentType ? (
                                                 <span mix={[badgeToneStyles.info]}>
                                                   Equipment: {et ? `${et.code} (${et.label})` : it.targetEquipmentType}
-                                                </span>
-                                              ) : null}
-                                              {reqNot ? (
-                                                <span mix={[badgeToneStyles.neutral]}>
-                                                  Notation: {reqNot.notation_code}
                                                 </span>
                                               ) : null}
                                             </div>
@@ -514,7 +508,6 @@ export function ChecklistSectionsEditor(handle: Handle<ChecklistSectionsEditorPr
                                                     <input type="hidden" name="code" value={it.code ?? ''} />
                                                     <input type="hidden" name="content" value={it.content} />
                                                     <input type="hidden" name="description" value={it.description ?? ''} />
-                                                    <input type="hidden" name="required_notation_id" value={it.requiredNotationId ? String(it.requiredNotationId) : ''} />
                                                     <input type="hidden" name="reg_reference" value={it.regReference ?? ''} />
                                                     <input type="hidden" name="is_mandatory" value={it.isMandatory ? 'true' : 'false'} />
                                                     <input type="hidden" name="sort_order" value={String(it.sortOrder)} />
@@ -667,15 +660,6 @@ export function ChecklistSectionsEditor(handle: Handle<ChecklistSectionsEditorPr
                                         placeholder="Inspect hatch covers and coamings"
                                         mix={[inputStyle]}
                                       />
-                                    </div>
-                                    <div>
-                                      <label htmlFor={`sec-${sec.id}-add-notation`} mix={[labelStyle]}>Required Notation</label>
-                                      <select id={`sec-${sec.id}-add-notation`} name="required_notation_id" mix={[inputStyle]}>
-                                        <option value="">— Any Vessel —</option>
-                                        {notations.map((n) => (
-                                          <option key={n.id} value={String(n.id)}>{n.notation_code}</option>
-                                        ))}
-                                      </select>
                                     </div>
                                     <div>
                                       <label htmlFor={`sec-${sec.id}-add-space`} mix={[labelStyle]}>Target Space Type</label>

@@ -1764,7 +1764,7 @@ begin
              case
                when r.section in ('class', 'class_module', 'statutory') then 'field_survey'
                when r.section = 'auditor' or r.code in ('ISM', 'ISPS', 'MLC') then 'audit_witness'
-               when r.section = 'plan_approval' or r.code = 'PLAN_APP' or r.code like 'PA_%' then 'plan_approval_review'
+               when r.section = 'plan_approval' or r.code like 'PA_%' then 'plan_approval_review'
                when r.section = 'materials_testing' then 'works_inspection'
                else 'office_review'
              end as required_kind,
@@ -1816,7 +1816,7 @@ begin
          case
            when r.section in ('class', 'class_module', 'statutory') then 'field_survey'
            when r.section = 'auditor' or r.code in ('ISM', 'ISPS', 'MLC') then 'audit_witness'
-           when r.section = 'plan_approval' or r.code = 'PLAN_APP' or r.code like 'PA_%' then 'plan_approval_review'
+           when r.section = 'plan_approval' or r.code like 'PA_%' then 'plan_approval_review'
            when r.section = 'materials_testing' then 'works_inspection'
            else 'office_review'
          end

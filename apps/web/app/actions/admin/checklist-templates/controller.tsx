@@ -38,12 +38,6 @@ function adminRedirect(params: { template?: string | null; version?: string | nu
 
 export default createController(routes.admin.checklistTemplates, {
   actions: {
-    legacyRedirect(context) {
-      let url = context.url ?? new URL(context.request.url)
-      let search = url.search || ''
-      return redirect(`${routes.admin.checklistTemplates.index.href()}${search}`, 302)
-    },
-
     async index(context) {
       let auth = requireRole(context, CHECKLIST_TEMPLATE_ADMIN_ROLES)
       let client = getPgrst(context)
@@ -477,7 +471,6 @@ export default createController(routes.admin.checklistTemplates, {
           p_content: content,
           p_code: optionalText(form, 'code'),
           p_description: optionalText(form, 'description'),
-          p_required_notation_id: parseIntOrNull(form.get('required_notation_id')),
           p_reg_reference: optionalText(form, 'reg_reference'),
           p_is_mandatory: optionalText(form, 'is_mandatory') !== 'false',
           p_sort_order: parseIntOrNull(form.get('sort_order')) ?? itemNumber * 10,

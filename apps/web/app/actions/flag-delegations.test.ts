@@ -326,15 +326,14 @@ describe('ADR-0041 3-Grid Flag Authorization Matrix (/admin/flag-delegations)', 
     assert.ok(planHtml.includes('AUTHORIZED'))
     assert.ok(planHtml.includes('full_approval'))
 
-    // 6. Legacy admin case-auth tab redirects cleanly to /flag-operations, and Case-by-Case workflow works there
-    let legacyRedirect = await router.fetch(
+    // 6. Case-by-Case workflow is served directly on /flag-operations (no legacy redirect from admin)
+    let adminDirect = await router.fetch(
       new Request(
         `http://localhost:3000${routes.admin.flagDelegations.index.href()}?tab=case-auth&flag=W1`,
         { headers: { cookie: complianceSession.cookie } },
       ),
     )
-    assert.equal(legacyRedirect.status, 302)
-    assert.equal(legacyRedirect.headers.get('location'), '/flag-operations?tab=case-auth&flag=W1')
+    assert.equal(adminDirect.status, 200)
 
     let flagOpsRes = await router.fetch(
       new Request(`http://localhost:3000${routes.flagOperations.index.href()}?tab=case-auth&flag=W1`, {

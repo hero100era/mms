@@ -187,9 +187,9 @@ function renderOptionalField(field: FieldConfig, values?: ShipRegisterFormValues
 export function ShipRegisterPage(handle: Handle<ShipRegisterProps>) {
   return () => {
     let { csrf, lookups, error, values } = handle.props
-    let selectedFlag = values?.flag_code ?? 'PA'
-    let selectedIacs = values?.type_iacs ?? 'BC'
-    let selectedMms = values?.type_mms ?? 'OC'
+    let selectedFlag = values?.flag_code ?? ''
+    let selectedIacs = values?.type_iacs ?? ''
+    let selectedMms = values?.type_mms ?? ''
     let selectedStatus = values?.status ?? 'in_service'
     let selectedAdminType = values?.administration_type ?? 'C'
 
@@ -248,13 +248,12 @@ export function ShipRegisterPage(handle: Handle<ShipRegisterProps>) {
                   </div>
                   <div>
                     <label htmlFor="ship-imo" mix={fieldLabelStyle}>
-                      IMO Number (7 digits) *
+                      IMO Number (7 digits, optional for newbuilding/exempt)
                     </label>
                     <input
                       id="ship-imo"
                       type="text"
                       name="imo_number"
-                      required
                       pattern="[0-9]{7}"
                       maxLength={7}
                       inputMode="numeric"
@@ -291,9 +290,10 @@ export function ShipRegisterPage(handle: Handle<ShipRegisterProps>) {
                 <div mix={grid2Style}>
                   <div>
                     <label htmlFor="ship-flag" mix={fieldLabelStyle}>
-                      Flag State *
+                      Flag State (optional for newbuilding)
                     </label>
-                    <select id="ship-flag" name="flag_code" required mix={inputFieldStyle}>
+                    <select id="ship-flag" name="flag_code" mix={inputFieldStyle}>
+                      <option value="">-- Not yet declared --</option>
                       {lookups.flags.map((flag) => (
                         <option key={flag.code} value={flag.code} selected={selectedFlag === flag.code}>
                           {flag.fullname} ({flag.code})

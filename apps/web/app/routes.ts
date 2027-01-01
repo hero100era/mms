@@ -240,7 +240,6 @@ export const routes = route({
       preview: get('/admin/certificate-templates/:code/preview'),
     },
     checklistTemplates: {
-      legacyRedirect: get('/admin/report-templates'),
       index: get('/admin/checklist-templates'),
       templateUpsert: post('/admin/checklist-templates/upsert'),
       templateStatus: post('/admin/checklist-templates/status'),
@@ -321,6 +320,26 @@ export const routes = route({
     promote: post('/api/uploads/promote/:versionId'),
     scan: post('/api/uploads/scan/:versionId'),
     documentDownload: get('/documents/:documentId/versions/:versionId/download'),
+  },
+
+  // Plan Approval Management (ADR-0046).
+  planApproval: {
+    index: get('/plan-approval'),
+    new: get('/plan-approval/new'),
+    create: post('/plan-approval/new'),
+    detail: get('/plan-approval/:id'),
+    contractCreate: post('/plan-approval/:id/contracts'),
+    vesselAdd: post('/plan-approval/:id/vessels'),
+    jobCreate: post('/plan-approval/:id/jobs'),
+    documentRegister: post('/plan-approval/:id/documents'),
+    submissionCreate: post('/plan-approval/:id/submissions'),
+    submissionSubmit: post('/plan-approval/:id/submissions/:subId/submit'),
+    submissionAcknowledge: post('/plan-approval/:id/submissions/:subId/acknowledge'),
+    commentCreate: post('/plan-approval/:id/comments'),
+    commentRespond: post('/plan-approval/:id/comments/:commentId/respond'),
+    letterCreate: post('/plan-approval/:id/letters'),
+    letterIssue: post('/plan-approval/:id/letters/:letterId/issue'),
+    surveyAttentionVerify: post('/plan-approval/:id/survey-attention/:savId/verify'),
   },
 
   // Fleet / vessel register and particulars.

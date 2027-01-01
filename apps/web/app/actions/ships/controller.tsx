@@ -208,9 +208,9 @@ export default createController(routes.ships, {
           name: rawText('name'),
           imo_number: rawText('imo_number'),
           previous_names: rawText('previous_names'),
-          flag_code: rawText('flag_code', 'PA') || 'PA',
-          type_iacs: rawText('type_iacs', 'BC') || 'BC',
-          type_mms: rawText('type_mms', 'OC') || 'OC',
+          flag_code: rawText('flag_code'),
+          type_iacs: rawText('type_iacs'),
+          type_mms: rawText('type_mms'),
           type_other: rawText('type_other'),
           status: rawText('status', 'in_service') || 'in_service',
           administration_type: rawText('administration_type', 'C') || 'C',
@@ -258,8 +258,8 @@ export default createController(routes.ships, {
         }
 
         let name = requireText(formData, 'name', { maxLength: 200 })
-        let imoNumber = requireText(formData, 'imo_number', { maxLength: 20 })
-        if (!/^[0-9]{7}$/.test(imoNumber)) {
+        let imoNumber = optionalText(formData, 'imo_number', 20)
+        if (imoNumber && !/^[0-9]{7}$/.test(imoNumber)) {
           throw new ValidationError({ imo_number: 'IMO number must be exactly 7 digits.' })
         }
 
@@ -328,9 +328,9 @@ export default createController(routes.ships, {
           imoNumber,
           name,
           previousNames,
-          flagCode: values.flag_code!,
-          typeIacs: values.type_iacs!,
-          typeMms: values.type_mms!,
+          flagCode: values.flag_code || null,
+          typeIacs: values.type_iacs ?? '',
+          typeMms: values.type_mms ?? '',
           typeOther,
           status: values.status!,
           administrationType: values.administration_type!,
@@ -458,7 +458,7 @@ export default createController(routes.ships, {
       let canRequestSurvey = SURVEY_REQUEST_ROLES.has(auth.activeRole)
       let canManageRetroactiveRequirements = ['int_compliance', 'int_manager', 'int_surveyor', 'int_coordinator', 'int_sysadmin'].includes(auth.activeRole)
       let degradedLabels: string[] = []
-      let [retroactiveRequirements, cmsItems] = await Promise.all([
+      let [retroactiveRequirements, cmsItems, approvedPlans, surveyAttentionItems] = await Promise.all([
         softLoadValue(context, 'ship_retroactive_requirements', () => client
           .select('ship_retroactive_requirements', {
             ship_id: `eq.${id}`,
@@ -469,6 +469,16 @@ export default createController(routes.ships, {
             ship_id: `eq.${id}`,
             status: 'eq.active',
             order: 'effective_due_date.asc.nullslast,node_code.asc',
+          }), [], degradedLabels),
+        softLoadValue(context, 'pa_ship_approved_documents', () => client
+          .select('pa_ship_approved_documents', {
+            ship_id: `eq.${id}`,
+            order: 'issued_at.desc.nullslast,document_no.asc',
+          }), [], degradedLabels),
+        softLoadValue(context, 'pa_survey_attention', () => client
+          .select('pa_survey_attention', {
+            ship_id: `eq.${id}`,
+            order: 'created_at.desc',
           }), [], degradedLabels),
       ])
       let canManageApplicability = ['int_surveyor', 'int_coordinator', 'int_manager', 'int_compliance'].includes(auth.activeRole)
@@ -558,7 +568,8 @@ export default createController(routes.ships, {
         rawView === 'applicability' ||
         rawView === 'admission' ||
         rawView === 'retroactive' ||
-        rawView === 'requests'
+        rawView === 'requests' ||
+        rawView === 'approved_plans'
           ? rawView
           : 'status'
       let notice = url.searchParams.get('notice')
@@ -601,6 +612,8 @@ export default createController(routes.ships, {
           findings={detail.findings}
           cmsItems={cmsItems}
           retroactiveRequirements={retroactiveRequirements}
+          approvedPlans={approvedPlans}
+          surveyAttentionItems={surveyAttentionItems}
           canManageRetroactiveRequirements={canManageRetroactiveRequirements}
           applicabilityAssessments={applicabilityAssessments}
           applicabilityDecisions={applicabilityDecisions}

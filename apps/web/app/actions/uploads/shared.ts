@@ -129,6 +129,43 @@ export async function assertUploadEntityAccess(
     return null
   }
 
+  if (entityType === 'pa_document' || entityType === 'pa_letter') {
+    if (!SURVEY_UPLOAD_ROLES.has(auth.activeRole)) {
+      return actionProblemResponse(context, new Error('insufficient_privilege'), {
+        status: 403,
+        detail: `Insufficient privileges to ${actionName} upload`,
+        extra: { error: 'insufficient_privilege' },
+      })
+    }
+    if (entityType === 'pa_letter' && auth.activeRole === 'ext_user') {
+      return actionProblemResponse(context, new Error('insufficient_privilege'), {
+        status: 403,
+        detail: `External users cannot upload plan approval letters`,
+        extra: { error: 'insufficient_privilege' },
+      })
+    }
+    let client = getPgrst(context)
+    try {
+      let rows = entityType === 'pa_document'
+        ? await client.select('pa_documents', { id: `eq.${entityId}` })
+        : await client.select('pa_letters', { id: `eq.${entityId}` })
+      if (!rows || rows.length === 0) {
+        return actionProblemResponse(context, new Error('not_found'), {
+          status: 404,
+          detail: `${entityType} not found`,
+          extra: { error: `${entityType}_not_found` },
+        })
+      }
+    } catch {
+      return actionProblemResponse(context, new Error('unauthorized'), {
+        status: 403,
+        detail: 'Unauthorized',
+        extra: { error: 'unauthorized' },
+      })
+    }
+    return null
+  }
+
   return actionProblemResponse(context, new Error('unsupported_entity_type'), {
     status: 400,
     detail: `unsupported_entity_type: ${entityType}`,

@@ -12,6 +12,7 @@ create schema if not exists auth authorization mms_owner;
 create schema if not exists fleet authorization mms_owner;
 create schema if not exists survey authorization mms_owner;
 create schema if not exists qual authorization mms_owner;
+create schema if not exists pa authorization mms_owner;
 create schema if not exists api authorization mms_owner;
 
 create extension if not exists btree_gist with schema extensions;

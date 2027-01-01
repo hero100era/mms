@@ -44,7 +44,7 @@ begin
     (v_surv, 'int_surveyor', 'unit', v_sha, tstzrange(now() - interval '1 day', null), 'manual', v_mgr, 'test42');
 
   insert into fleet.ship (id, imo_number, name, type_iacs, type_mms, flag_code, status, responsible_office_unit_id)
-  values (v_ship, '9842001', 'MV Continuous Test', 'BC', 'BC', 'PA', 'in_service', v_sha);
+  values (v_ship, '9842009', 'MV Continuous Test', 'BC', 'BC', 'PA', 'in_service', v_sha);
 
   insert into fleet.ship_breakdown (id, ship_id)
   values (v_bd, v_ship);

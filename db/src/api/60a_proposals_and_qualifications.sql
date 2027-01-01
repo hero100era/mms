@@ -215,8 +215,6 @@ as $$
            when r.section in ('class', 'class_module', 'statutory') and sme.level = 'L' then array['survey.report.release', 'survey.report.countersign']
            when r.section in ('class', 'class_module', 'statutory') and sme.level = 'Q' then array['survey.report.release']
            when (r.section = 'auditor' or r.code in ('ISM', 'ISPS', 'MLC')) and sme.level in ('Q', 'L') then array['audit_trail.report.release']
-           when (r.section = 'plan_approval' or r.code like 'PA_%' or r.code = 'PLAN_APP') and sme.level in ('Q', 'L') then array['plan.drawing.approve']
-           when r.code = 'MTS_REV' and sme.level in ('Q', 'L') then array['mts.report.technical_review', 'mts.condition_of_class.approve']
            else '{}'::text[]
          end,
          lower(sme.valid),

@@ -85,7 +85,6 @@ export function NewJobPage(handle: Handle<NewJobPageProps>) {
                     <option value="audit" selected={defaultJobType === 'audit'}>Audit (SMC / ISPS / MLC / DOC)</option>
                     <option value="mc_testing" selected={defaultJobType === 'mc_testing'}>MC Testing (Materials &amp; Components)</option>
                     <option value="newbuilding" selected={defaultJobType === 'newbuilding'}>Newbuilding Construction</option>
-                    <option value="pac" selected={defaultJobType === 'pac'}>Plan Approval Centre (PAC)</option>
                     <option value="manual_support" selected={defaultJobType === 'manual_support'}>Manual Support (MS)</option>
                   </select>
                 </div>

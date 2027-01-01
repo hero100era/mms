@@ -53,7 +53,7 @@ begin
     id, imo_number, name, flag_code, type_mms, status, responsible_office_unit_id,
     gross_tonnage, build_date, keel_laid_date, classed_by
   ) values (
-    v_ship, '9899456', 'MV TOCA COF TEST', 'PA', 'BC', 'in_service', v_office,
+    v_ship, '9899454', 'MV TOCA COF TEST', 'PA', 'BC', 'in_service', v_office,
     32000, date '2019-06-01', date '2018-01-15', 'LR'
   ) on conflict (id) do nothing;
 
@@ -80,8 +80,7 @@ begin
   insert into qual.staff_matrix_entry (user_id, row_code, col_code, level, status, valid, granted_by, grant_reason) values
     (v_surv,  'GEN',     'FIS_ANNUAL', 'Q', 'active', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_mgr,  'test-tcm'),
     (v_coord, 'GEN',     'FIS_ANNUAL', 'L', 'active', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_mgr,  'test-tcm'),
-    (v_mgr,   'GEN',     'FIS_ANNUAL', 'L', 'active', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_surv, 'test-tcm'),
-    (v_mgr,   'MTS_REV', 'AUTHORIZED', 'L', 'active', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_surv, 'test-tcm');
+    (v_mgr,   'GEN',     'FIS_ANNUAL', 'L', 'active', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_surv, 'test-tcm');
 
   -- Ensure LR delegation instrument is active with full authorization for LL and TM
   update core.ro_delegation_instrument set status = 'active', approved_by = v_mgr, approved_at = now() where flag_code = 'LR';

@@ -33,11 +33,11 @@ begin
   on conflict (code) do nothing;
 
   insert into fleet.ship (imo_number, name, gross_tonnage, type_iacs, type_mms, flag_code)
-  values ('9200001', 'MV MATRIX PARTY', 25000, 'BC', 'BC', 'QP')
+  values ('9200005', 'MV MATRIX PARTY', 25000, 'BC', 'BC', 'QP')
   returning id into v_ship_p;
 
   insert into fleet.ship (imo_number, name, gross_tonnage, type_iacs, type_mms, flag_code)
-  values ('9200002', 'MV MATRIX NONPARTY', 15000, 'BC', 'BC', 'N1')
+  values ('9200017', 'MV MATRIX NONPARTY', 15000, 'BC', 'BC', 'N1')
   returning id into v_ship_np;
 
   insert into _tp values

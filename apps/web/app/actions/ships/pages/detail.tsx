@@ -107,6 +107,8 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
       findings,
       cmsItems,
       retroactiveRequirements = [],
+      approvedPlans = [],
+      surveyAttentionItems = [],
       canManageRetroactiveRequirements = false,
       applicabilityAssessments = [],
       applicabilityDecisions = [],
@@ -178,6 +180,7 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
       admission: 'Class Admission',
       retroactive: 'Retroactive Requirements',
       requests: 'Survey Requests',
+      approved_plans: 'Approved Plans',
     }
     let currentViewLabel = activeView === 'status' ? null : viewBreadcrumbLabels[activeView]
     let particularsAction = routes.ships.updateParticulars.href({ id: ship.id })
@@ -227,6 +230,13 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
             href: viewHref('notations'),
             active: activeView === 'notations',
             badge: String(notations.length),
+            badgeTone: 'count',
+          },
+          {
+            label: 'Approved Plans',
+            href: viewHref('approved_plans'),
+            active: activeView === 'approved_plans',
+            badge: String(approvedPlans.length),
             badgeTone: 'count',
           },
           {
@@ -748,6 +758,68 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
                 </div>
               )}
             </section>
+          ) : null}
+
+          {activeView === 'approved_plans' ? (
+            <>
+              <DataTableSection
+                headingId="ship-approved-plans-heading"
+                title="Approved Plans &amp; Drawings"
+                count={approvedPlans.length}
+                caption="Approved technical drawings and plan appraisal letters for this vessel"
+                columns={['Project', 'Document No', 'Title', 'Discipline', 'Revision', 'Determination', 'Approval Letter']}
+                emptyMessage="No approved plans or drawings recorded for this vessel."
+                defaultOpen={true}
+              >
+                {approvedPlans.map((ap) => (
+                  <tr key={ap.letter_item_id ?? `${ap.document_id}-${ap.revision_id}`} mix={tableTrStyle}>
+                    <td mix={tableTdBoldStyle}>
+                      {ap.project_id ? (
+                        <a href={routes.planApproval.detail.href({ id: ap.project_id })} mix={monoTextStyle}>
+                          {ap.project_no}
+                        </a>
+                      ) : (
+                        ap.project_no ?? '—'
+                      )}
+                    </td>
+                    <td mix={tableTdBoldStyle}>
+                      <span mix={monoTextStyle}>{ap.document_no}</span>
+                    </td>
+                    <td mix={tableTdStyle}>{ap.document_title}</td>
+                    <td mix={tableTdStyle}>{ap.discipline_label ?? ap.discipline_row_code ?? '—'}</td>
+                    <td mix={tableTdStyle}>{ap.revision_label ?? '—'}</td>
+                    <td mix={tableTdStyle}>{ap.determination ?? '—'}</td>
+                    <td mix={tableTdStyle}>
+                      <span mix={monoTextStyle}>{ap.letter_no ?? '—'}</span>
+                    </td>
+                  </tr>
+                ))}
+              </DataTableSection>
+
+              <DataTableSection
+                headingId="ship-survey-attention-heading"
+                title="Survey Attention Handover Items"
+                count={surveyAttentionItems.length}
+                caption="Plan approval conditions requiring field surveyor verification"
+                columns={['Letter', 'Document', 'Verification Scope', 'Status', 'Verified By']}
+                emptyMessage="No survey attention handover items for this vessel."
+                defaultOpen={true}
+              >
+                {surveyAttentionItems.map((sa) => (
+                  <tr key={sa.id ?? ''} mix={tableTrStyle}>
+                    <td mix={tableTdBoldStyle}>
+                      <span mix={monoTextStyle}>{sa.letter_no ?? '—'}</span>
+                    </td>
+                    <td mix={tableTdStyle}>
+                      {sa.document_no} Rev {sa.revision_label}
+                    </td>
+                    <td mix={tableTdStyle}>{sa.verification_scope ?? sa.conditions_text ?? '—'}</td>
+                    <td mix={tableTdStyle}>{sa.status ?? '—'}</td>
+                    <td mix={tableTdStyle}>{sa.verified_by_name ?? '—'}</td>
+                  </tr>
+                ))}
+              </DataTableSection>
+            </>
           ) : null}
 
           {activeView === 'requests' ? (

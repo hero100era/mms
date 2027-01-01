@@ -57,7 +57,7 @@ begin
   on conflict (id) do nothing;
 
   insert into fleet.ship (id, imo_number, name, flag_code, type_mms, status, responsible_office_unit_id)
-  values (v_ship, '9490001', 'MV Two Stage', 'PA', 'BC', 'in_service', v_sha)
+  values (v_ship, '9490002', 'MV Two Stage', 'PA', 'BC', 'in_service', v_sha)
   on conflict (id) do nothing;
 
   insert into fleet.ship_party (ship_id, org_id, party_role, valid)
@@ -135,11 +135,11 @@ begin
   v_sec2 := api.checklist_section_upsert('TS-TEST-01', 'OFFICE', '2', 'Post-Onboard Verification', null, null, v_ver_id, 20, null);
 
   -- Item 1 in sec1 inherits before_approval
-  v_it1 := api.checklist_item_upsert(v_sec1, 1, 'Verify hull integrity onboard', 'TS-01', null, null, null, true, 10, null, null);
+  v_it1 := api.checklist_item_upsert(v_sec1, 1, 'Verify hull integrity onboard', 'TS-01', null, null, true, 10, null, null);
   -- Item 2 in sec2 with NULL p_completion_stage inherits after_approval from section default
-  v_it2 := api.checklist_item_upsert(v_sec2, 1, 'Verify office UTM calibration report', 'TS-02', null, null, null, true, 10, null, null);
+  v_it2 := api.checklist_item_upsert(v_sec2, 1, 'Verify office UTM calibration report', 'TS-02', null, null, true, 10, null, null);
   -- Item 3 in sec2 explicitly overrides to before_approval
-  v_it3 := api.checklist_item_upsert(v_sec2, 2, 'Check onboard certificates copy', 'TS-03', null, null, null, true, 20, null, 'before_approval');
+  v_it3 := api.checklist_item_upsert(v_sec2, 2, 'Check onboard certificates copy', 'TS-03', null, null, true, 20, null, 'before_approval');
 
   perform api.checklist_item_particular_upsert(v_it2, 'utm_firm', 'UTM Company Name', 'text', null, null, null, null, null, true, 10, null);
 

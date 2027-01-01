@@ -744,6 +744,16 @@ begin
     raise exception 'survey_requirement_requires_report: survey requirements can only be satisfied by releasing a completed job report'
       using errcode = '22023';
   end if;
+  -- ADR-0046 (PA-9): TOCA plan_appraisal gate when a linked PA project exists
+  if p_status = 'satisfied' and v_req.requirement_code = 'plan_appraisal' then
+    if exists (
+      select 1 from pa.project p
+       where p.class_admission_requirement_id = v_req.id
+         and not private.pa_project_appraisal_complete(p.id)
+    ) then
+      raise exception 'pa_project_appraisal_incomplete' using errcode = '40001';
+    end if;
+  end if;
   select * into v_a from survey.class_admission_assessment where id = v_req.assessment_id;
   select * into v_ship from fleet.ship where id = v_a.ship_id;
 

@@ -49,5 +49,15 @@
   "20261230T043540Z_ro-code-auditor-plan-approval-split": "dbd6420a2cea4318d315839f10ddc10469a31cc2868a5cf10449b4fe0b676c26",
   "20261230T053747Z_ro-code-sections-and-vessel-groups": "da71d23970a697b9c179dd291cf42f9aa90319a481b47393022608e81b9760fb",
   "20261230T061613Z_materials-testing-and-yacht-qualifications": "1d4bde4107de9dc802ac1e4147e68c7cc4f5639f7b115a5504f2061f5113d12a",
-  "20261230T074613Z_flag-auth-scope-enforcement-and-catalogs": "86632f7ef73288f0f423c5476dcbcc98ee026c3eca647a369b0991a3a8ced0cd"
+  "20261230T074613Z_flag-auth-scope-enforcement-and-catalogs": "86632f7ef73288f0f423c5476dcbcc98ee026c3eca647a369b0991a3a8ced0cd",
+  "20261231T134811Z_pa1-remove-compat": "03eff55a00149e84bf8e4486ecea9ebfdfe48f1efaef0cb1f4cd6950aeb2d3a8",
+  "20261231T135526Z_pa2-vessel-identity": "e50bef984294484b25456b9808ee3971b2b3a9309ad5138b4dd3bae48c5d9b77",
+  "20261231T140823Z_pa3-plan-approval-projects": "3cca0def17383965e935dd3bb8428a416df0badb116565db9c390f5777b3c5ae",
+  "20261231T142117Z_pa4-pa5-jobs-documents": "cf0eb72f636c7fc9355fdb197ac458f6262db2d09484e55f5c8c4d28c08887c1",
+  "20261231T143321Z_pa6-pa7-review-letters": "d0af4243c60e26cbeda8a7cad8a5cf4afe388070f317b27511d65249d9ecf8fe",
+  "20261231T143711Z_pa8-pa9-handover-toca": "1a64576acb148d564645e8083c2450e5562e641646a396e8640ad6ffa329d1a7",
+  "20261231T143931Z_pa8-pa9-fix-party-lookup": "a1b2a05aef96db64b00ac1c9aaa590a2b838d568fcf70cd4ddcff7a4f7e999b6",
+  "20261231T144052Z_pa8-discipline-label-helper": "85e4501266fcf2a40a1cbd632418b8ac6c8291ecba2d8a972fe23ccfd1ae6928",
+  "20261231T144216Z_pa8-sav-rls-split": "6852562f375aac46fd6ad3dd68471dfdffc16c86c665edc7ca9abd10035e36cc",
+  "20261231T144404Z_pa7-worker-render-private": "ab7a84c4d4c82f4bb9995ec21f789c62cce31ab99ba2b84fcfc27ae317ac48f2"
 }

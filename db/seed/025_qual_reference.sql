@@ -685,11 +685,6 @@ insert into qual.training_module_dependency (module_code, prerequisite_module_co
 on conflict (module_code, prerequisite_module_code) do update set
   dependency_kind = excluded.dependency_kind;
 
--- Remove stale generic SOLAS mapping on SR so SR maps strictly to Module 4B Radio (TM-STAT-RADIO / PM-STAT-RADIO)
-delete from qual.matrix_row_module_map
- where (row_code = 'SR' and module_code in ('TM-STAT-SOLAS', 'PM-STAT-SOLAS'))
-    or row_code in ('PLAN_APP', 'MTS_REV');
-
 -- Complete Mapping of all Qualification Matrix Rows across Grids 1-4 (Class, Class Modules, Statutory, Technical/Plan Approval)
 insert into qual.matrix_row_module_map (row_code, col_code, module_code, min_target_level)
 select v.row_code, v.col_code, v.module_code, 'Q'
@@ -798,10 +793,6 @@ select v.row_code, v.col_code, v.module_code, 'Q'
   join qual.matrix_row r on r.code = v.row_code
   join qual.training_module m on m.code = v.module_code
 on conflict (row_code, col_code, module_code) do nothing;
-
--- Remove stale module mappings for retired vessel groups (CHE, OTHER, MIL)
-delete from qual.matrix_row_module_map
- where row_code in ('CHE', 'OTHER', 'MIL');
 
 -- IACS PR 7 §10: Set 24-month survey inactivity limit on ESP & high-risk statutory scopes
 update qual.matrix_row

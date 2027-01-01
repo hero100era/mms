@@ -157,6 +157,14 @@ begin
     if v_job.job_status in ('completed', 'cancelled', 'rejected') then
       raise exception 'invalid_state: cannot attach document to % job', v_job.job_status using errcode = '22023';
     end if;
+  elsif p_entity_type = 'pa_document' then
+    if not private.is_worker() then
+      perform private.pa_assert_document_writable(p_entity_id);
+    end if;
+  elsif p_entity_type = 'pa_letter' then
+    if not private.is_worker() then
+      raise exception 'insufficient_privilege: pa_letter documents are worker-only' using errcode = '42501';
+    end if;
   else
     raise exception 'unsupported_entity_type: %', p_entity_type using errcode = '22023';
   end if;
@@ -212,6 +220,12 @@ begin
   on conflict (entity_type, entity_id, doc_type) do update
      set title = excluded.title
   returning id into v_doc_id;
+
+  if p_entity_type = 'pa_document' then
+    update pa.document
+       set core_document_id = coalesce(core_document_id, v_doc_id)
+     where id = p_entity_id;
+  end if;
 
   -- R2.2: serialise revision allocation for this document. The lock is held
   -- until commit, so concurrent callers cannot both read the same max(revision_no).
@@ -327,6 +341,14 @@ begin
         perform private.assert_in_scope(coalesce(v_job.handling_unit_id, v_job.office_unit_id));
       end if;
     end if;
+  elsif v_doc.entity_type in ('pa_document', 'pa_letter') then
+    if not private.is_worker() and v_role <> 'int_sysadmin' then
+      if v_doc.entity_type = 'pa_document' then
+        perform private.pa_assert_document_writable(v_doc.entity_id);
+      else
+        raise exception 'insufficient_privilege' using errcode = '42501';
+      end if;
+    end if;
   else
     raise exception 'unsupported_entity_type: %', v_doc.entity_type using errcode = '22023';
   end if;
@@ -364,7 +386,7 @@ begin
     'success',
     'document_version',
     p_version_id,
-    case when v_doc.entity_type = 'survey_request' then v_req.office_unit_id when v_doc.entity_type = 'survey_job' then coalesce(v_job.handling_unit_id, v_job.office_unit_id) else null end,
+    case when v_doc.entity_type = 'survey_request' then v_req.office_unit_id when v_doc.entity_type = 'survey_job' then coalesce(v_job.handling_unit_id, v_job.office_unit_id) when v_doc.entity_type in ('pa_document', 'pa_letter') then private.pa_entity_scope_unit(v_doc.entity_type, v_doc.entity_id) else null end,
     null,
     jsonb_build_object(
       'document_id', v_version.document_id,
@@ -403,7 +425,7 @@ grant execute on function api.survey_request_transfer(uuid, uuid, text) to
 -- constrained by private.assert_in_scope instead.
 grant execute on function api.document_create_version(text, uuid, text, text, text, text, bigint, bytea, text, uuid) to
   ext_user, int_surveyor, int_auditor, int_coordinator, int_manager,
-  int_hr, int_finance, int_sysadmin;
+  int_hr, int_finance, int_sysadmin, worker;
 -- R1.2 / SEC-05: align SQL EXECUTE grants with the web promotion allowlist;
 -- roles rejected inside the function body must not hold EXECUTE at all.
 grant execute on function api.document_version_promote(uuid, text) to
@@ -623,6 +645,10 @@ begin
       ) then
         perform private.assert_in_scope(coalesce(v_job.handling_unit_id, v_job.office_unit_id));
       end if;
+    end if;
+  elsif v_doc.entity_type = 'pa_document' then
+    if not private.is_worker() and v_role <> 'int_sysadmin' then
+      perform private.pa_assert_document_writable(v_doc.entity_id);
     end if;
   else
     raise exception 'unsupported_entity_type: %', v_doc.entity_type using errcode = '22023';

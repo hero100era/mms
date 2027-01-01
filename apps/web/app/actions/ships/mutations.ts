@@ -4,10 +4,10 @@ import type { ShipPartyAffiliationInput } from './types.ts'
 export async function createShip(
   client: PgrstClient,
   input: {
-    imoNumber: string
+    imoNumber: string | null
     name: string
     previousNames: string
-    flagCode: string
+    flagCode: string | null
     typeIacs: string
     typeMms: string
     typeOther: string
@@ -45,13 +45,17 @@ export async function createShip(
     mmsiNumber: string
     parties: ShipPartyAffiliationInput[]
     responsibleOfficeUnitId: string | null
+    builderOrgId?: string | null
+    yardHullNo?: string | null
+    imoExemptionCode?: string | null
+    imoExemptionNote?: string | null
   },
 ): Promise<string> {
   return client.rpc('ship_create', {
-    p_imo_number: input.imoNumber,
+    p_imo_number: input.imoNumber || null,
     p_name: input.name,
     p_previous_names: input.previousNames || null,
-    p_flag_code: input.flagCode,
+    p_flag_code: input.flagCode || null,
     p_type_iacs: input.typeIacs,
     p_type_mms: input.typeMms,
     p_type_other: input.typeOther || null,
@@ -89,6 +93,10 @@ export async function createShip(
     p_mmsi_number: input.mmsiNumber || null,
     p_parties: input.parties,
     p_responsible_office_unit_id: input.responsibleOfficeUnitId,
+    p_builder_org_id: input.builderOrgId || null,
+    p_yard_hull_no: input.yardHullNo || null,
+    p_imo_exemption_code: input.imoExemptionCode || null,
+    p_imo_exemption_note: input.imoExemptionNote || null,
   })
 }
 

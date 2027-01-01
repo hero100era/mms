@@ -23,7 +23,7 @@ insert into iam.org_membership (user_id, user_kind, org_id, member_role, granted
 
 insert into fleet.ship (id, imo_number, name, type_iacs, type_mms, flag_code, status) values
   ('f1000000-0000-0000-0000-000000000101', '9800001', 'MV Alpha', 'BC', 'BC', 'PA', 'in_service'),
-  ('f1000000-0000-0000-0000-000000000102', '9800002', 'MV Beta', 'BC', 'BC', 'PA', 'in_service');
+  ('f1000000-0000-0000-0000-000000000102', '9800013', 'MV Beta', 'BC', 'BC', 'PA', 'in_service');
 
 insert into fleet.ship_party (ship_id, org_id, party_role, valid) values
   ('f1000000-0000-0000-0000-000000000101', 'f1000000-0000-0000-0000-000000000001', 'registered_owner', tstzrange(now() - interval '1 day', null)),

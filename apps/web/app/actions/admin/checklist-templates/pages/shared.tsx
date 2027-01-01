@@ -72,7 +72,6 @@ export interface ChecklistTemplateSectionItem {
     description: string | null
     targetSpaceType?: string | null
     targetEquipmentType?: string | null
-    requiredNotationId: number | null
     regReference: string | null
     isMandatory: boolean
     completionStage?: 'before_approval' | 'after_approval'

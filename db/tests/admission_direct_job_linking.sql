@@ -45,7 +45,7 @@ begin
     id, imo_number, name, flag_code, type_mms, status, responsible_office_unit_id,
     gross_tonnage, build_date, keel_laid_date, classed_by
   ) values (
-    v_ship, '9899123', 'MV DIRECT TOCA TEST', 'PA', 'BC', 'in_service', v_office,
+    v_ship, '9899129', 'MV DIRECT TOCA TEST', 'PA', 'BC', 'in_service', v_office,
     25000, date '2018-06-01', date '2017-01-15', 'LR'
   ) on conflict (id) do nothing;
 
@@ -72,9 +72,7 @@ begin
   insert into qual.staff_matrix_entry (user_id, row_code, col_code, level, status, valid, granted_by, grant_reason) values
     (v_surv,  'GEN',     'FIS_ANNUAL', 'Q', 'active', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_mgr,  'test-toca'),
     (v_coord, 'GEN',     'FIS_ANNUAL', 'L', 'active', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_mgr,  'test-toca'),
-    (v_coord, 'MTS_REV', 'AUTHORIZED', 'L', 'active', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_mgr,  'test-toca'),
-    (v_mgr,   'GEN',     'FIS_ANNUAL', 'L', 'active', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_surv, 'test-toca'),
-    (v_mgr,   'MTS_REV', 'AUTHORIZED', 'L', 'active', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_surv, 'test-toca');
+    (v_mgr,   'GEN',     'FIS_ANNUAL', 'L', 'active', tstzrange(now() - interval '1 day', now() + interval '1 year'), v_surv, 'test-toca');
 
   insert into _ctx (org_id, ship_id, office_id, coord_id, mgr_id, surv_id)
   values (v_org, v_ship, v_office, v_coord, v_mgr, v_surv);

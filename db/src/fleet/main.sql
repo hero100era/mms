@@ -11,7 +11,7 @@ revoke all on sequence fleet.class_number_seq from public;
 create table fleet.ship (
   id uuid not null default uuidv7(),
   class_number integer not null default nextval('fleet.class_number_seq'),
-  imo_number text not null,
+  imo_number text,
   name text not null,
   previous_names varchar(500),
   gross_tonnage decimal(9, 2),
@@ -30,13 +30,17 @@ create table fleet.ship (
   registry_number varchar(20),
   call_sign varchar(10),
   official_number varchar(10),
-  type_iacs varchar(2) not null default 'BC' references core.vessel_type_iacs (code),
+  type_iacs varchar(2) not null references core.vessel_type_iacs (code),
   type_other varchar(50),
-  type_mms varchar(2) not null default 'OC' references core.vessel_type_mms (code),
+  type_mms varchar(2) not null references core.vessel_type_mms (code),
   class_status varchar(2) references core.class_status (code),
   national_tons decimal(9, 2),
   deadweight integer,
-  flag_code varchar(3) not null default 'PA' references core.flag (code),
+  flag_code varchar(3) references core.flag (code),
+  builder_org_id uuid references party.organization (id),
+  yard_hull_no text,
+  imo_exemption_code text,
+  imo_exemption_note text,
   mmsi_number varchar(10),
   net_tons decimal(9, 2),
   light_ship decimal(9, 2),
@@ -70,7 +74,24 @@ create table fleet.ship (
   constraint ship_pk primary key (id),
   constraint ship_class_number_uk unique (class_number),
   constraint ship_imo_number_uk unique (imo_number),
-  constraint ship_imo_number_ck check (imo_number ~ '^[0-9]{7}$'),
+  constraint ship_imo_number_ck check (imo_number is null or private.is_valid_imo_number(imo_number)),
+  constraint ship_flag_required_ck check (flag_code is not null or status = 'under_construction'),
+  constraint ship_imo_or_exemption_ck check (imo_number is not null or status = 'under_construction' or imo_exemption_code is not null),
+  constraint ship_imo_exemption_excl_ck check (imo_number is null or imo_exemption_code is null),
+  constraint ship_imo_exemption_code_ck check (
+    imo_exemption_code is null or imo_exemption_code in (
+      'below_scheme_tonnage', 'no_mechanical_propulsion', 'pleasure_yacht_not_trading', 'other'
+    )
+  ),
+  constraint ship_imo_exemption_note_ck check (
+    imo_exemption_code is distinct from 'other' or length(btrim(coalesce(imo_exemption_note, ''))) >= 3
+  ),
+  constraint ship_yard_identity_ck check ((builder_org_id is null) = (yard_hull_no is null)),
+  constraint ship_yard_hull_no_ck check (yard_hull_no is null or length(btrim(yard_hull_no)) between 1 and 30),
+  constraint ship_identity_ck check (
+    imo_number is not null or yard_hull_no is not null or official_number is not null or registry_number is not null
+  ),
+  constraint ship_yard_identity_uk unique (builder_org_id, yard_hull_no),
   constraint ship_gross_tonnage_ck check (gross_tonnage is null or gross_tonnage > 0),
   constraint ship_build_year_ck check (build_year is null or (build_year between 1900 and 2100)),
   constraint ship_status_fk foreign key (status) references core.ship_status (code),
@@ -86,6 +107,39 @@ create index ship_search_fts_ix on fleet.ship
       coalesce(port_of_registry, '')
     )
   );
+create index ship_yard_hull_no_ix on fleet.ship (yard_hull_no) where yard_hull_no is not null;
+
+create function fleet.ship_identity_guard()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if new.imo_number is distinct from old.imo_number then
+    if old.imo_number is not null then
+      raise exception 'imo_already_assigned' using errcode = '22023';
+    end if;
+    if coalesce(current_setting('mms.allow_imo_assign', true), '') <> 'on' then
+      raise exception 'imo_assignment_requires_rpc' using errcode = '42501';
+    end if;
+    new.imo_exemption_code := null;
+    new.imo_exemption_note := null;
+  end if;
+
+  if old.status <> 'under_construction'
+     and (new.builder_org_id is distinct from old.builder_org_id
+          or new.yard_hull_no is distinct from old.yard_hull_no) then
+    raise exception 'yard_identity_immutable' using errcode = '22023';
+  end if;
+
+  return new;
+end;
+$$;
+revoke all on function fleet.ship_identity_guard() from public;
+
+create trigger ship_identity_guard_tg
+  before update on fleet.ship
+  for each row execute function fleet.ship_identity_guard();
 
 create table fleet.ship_party (
   id uuid not null default uuidv7(),

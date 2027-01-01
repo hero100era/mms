@@ -138,7 +138,7 @@ describe('ADR-0029 Phases 1–5: Unified Survey Request, Multi-Stream Jobs, Manu
     )
     await adminPool.query(
       `insert into fleet.ship (id, imo_number, name, type_iacs, type_mms, flag_code, gross_tonnage, build_year, status, responsible_office_unit_id)
-       values ($1, '9890030', 'MV ADR0029 Web', 'BC', 'BC', 'PA', 41000, 2021, 'in_service', $2)`,
+       values ($1, '9890032', 'MV ADR0029 Web', 'BC', 'BC', 'PA', 41000, 2021, 'in_service', $2)`,
       [shipId, shaUnitId],
     )
     await adminPool.query(

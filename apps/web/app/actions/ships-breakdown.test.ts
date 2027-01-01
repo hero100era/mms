@@ -141,7 +141,7 @@ describe('Ship Breakdown Lifecycle, Templates, CMS/CHS & ESP Advisories (Phases 
         classed_by, class_status, responsible_office_unit_id
       ) values
         (
-          '${shipAlphaId}', '9899001', 'MV Breakdown Alpha', 'BC', 'BC', 'PA', 58000, 2023, 'in_service',
+          '${shipAlphaId}', '9899014', 'MV Breakdown Alpha', 'BC', 'BC', 'PA', 58000, 2023, 'in_service',
           'RINA', 'V', (select id from core.org_unit where code = 'SHA')
         ),
         (

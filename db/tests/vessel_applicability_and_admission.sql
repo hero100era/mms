@@ -56,7 +56,7 @@ begin
     imo_number, name, flag_code, type_iacs, type_mms, gross_tonnage, length,
     is_international_voyage, is_commercial, responsible_office_unit_id
   ) values (
-    '9900001', 'MV TEST UNDETERMINED', 'PA', 'BC', 'BC', null, null,
+    '9900007', 'MV TEST UNDETERMINED', 'PA', 'BC', 'BC', null, null,
     true, true, v_sha_unit
   ) returning id into v_ship_und_id;
 
@@ -66,7 +66,7 @@ begin
     delivery_date, is_international_voyage, is_commercial, has_ballast_water_tanks,
     classed_by, responsible_office_unit_id
   ) values (
-    '9900002', 'MV TEST PR1A AGE14', 'PA', 'BC', 'BC', 32000, 185.0,
+    '9900019', 'MV TEST PR1A AGE14', 'PA', 'BC', 'BC', 32000, 185.0,
     (current_date - interval '14 years')::date, true, true, true,
     'LR', v_sha_unit
   ) returning id into v_ship_14_id;
@@ -77,7 +77,7 @@ begin
     delivery_date, is_international_voyage, is_commercial, has_ballast_water_tanks,
     classed_by, responsible_office_unit_id
   ) values (
-    '9900003', 'MT TEST PR1A AGE15', 'PA', 'OT', 'OT', 45000, 210.0,
+    '9900021', 'MT TEST PR1A AGE15', 'PA', 'OT', 'OT', 45000, 210.0,
     (current_date - interval '15 years 2 months')::date, true, true, true,
     'ABS', v_sha_unit
   ) returning id into v_ship_15_id;
@@ -88,7 +88,7 @@ begin
     delivery_date, is_international_voyage, is_commercial, has_ballast_water_tanks,
     classed_by, responsible_office_unit_id
   ) values (
-    '9900004', 'MV TEST PR1D NONQSCS', 'PA', 'GC', 'GC', 8500, 125.0,
+    '9900033', 'MV TEST PR1D NONQSCS', 'PA', 'GC', 'GC', 8500, 125.0,
     (current_date - interval '8 years')::date, true, true, true,
     'RS', v_sha_unit
   ) returning id into v_ship_pr1d_id;
@@ -708,7 +708,7 @@ select pg_temp._set_ctx(pg_temp._get('mgr_id'), 'int_manager');
 set local role int_manager;
 
 select throws_ok(
-  $$ select api.ship_create('9998887', 'MV Direct RINA Bypass', p_classed_by => 'RINA') $$,
+  $$ select api.ship_create('9998884', 'MV Direct RINA Bypass', p_flag_code => 'PA', p_type_iacs => 'BC', p_type_mms => 'OC', p_classed_by => 'RINA') $$,
   '42501', null,
   '29. SEC-05: Even int_manager cannot assign classed_by = RINA directly in api.ship_create'
 );
@@ -741,7 +741,7 @@ begin
     certified_persons_count, has_ballast_water_tanks, propulsion_power_kw,
     classed_by, class_status, responsible_office_unit_id
   ) values (
-    '9876599', 'MV RINA WITHDRAWN', 'PA', 'BC', 'OC', 32000, 180,
+    '9876608', 'MV RINA WITHDRAWN', 'PA', 'BC', 'OC', 32000, 180,
     current_date - interval '10 years', true, true, 0,
     24, true, 8500,
     'RINA', 'W', v_sha_id
@@ -1011,7 +1011,7 @@ begin
     imo_number, name, flag_code, type_iacs, type_mms,
     is_international_voyage, is_commercial, has_ballast_water_tanks,
     responsible_office_unit_id
-  ) values ('9876588', 'MV NULL STATUTORY', 'PA', 'BC', 'OC', null, null, null, v_sha_id)
+  ) values ('9876581', 'MV NULL STATUTORY', 'PA', 'BC', 'OC', null, null, null, v_sha_id)
   returning id into v_ship_null_id;
   insert into _tf values ('ship_null_stat_id', v_ship_null_id::text);
 
@@ -1153,7 +1153,7 @@ begin
     delivery_date, is_international_voyage, is_commercial, has_ballast_water_tanks,
     classed_by, responsible_office_unit_id
   ) values (
-    '9900055', 'MV REQUEST DRIVEN TOCA', 'PA', 'BC', 'BC', 34000, 188.0,
+    '9900057', 'MV REQUEST DRIVEN TOCA', 'PA', 'BC', 'BC', 34000, 188.0,
     (current_date - interval '8 years')::date, true, true, true,
     'LR', v_sha_id
   ) returning id into v_ship_req;
@@ -1723,7 +1723,7 @@ begin
     delivery_date, is_international_voyage, is_commercial, has_ballast_water_tanks,
     classed_by, class_status, responsible_office_unit_id
   ) values (
-    '9900064', 'MV IN SERVICE CERT ANCHOR', 'PA', 'BC', 'BC', 30000, 180.0,
+    '9900071', 'MV IN SERVICE CERT ANCHOR', 'PA', 'BC', 'BC', 30000, 180.0,
     (current_date - interval '5 years')::date, true, true, true,
     'RINA', 'V', v_sha_id
   ) returning id into v_ship_inserv;
@@ -1803,7 +1803,7 @@ begin
     delivery_date, is_international_voyage, is_commercial, has_ballast_water_tanks,
     classed_by, class_status, responsible_office_unit_id
   ) values (
-    '9900065', 'MV COF HARDENING', 'PA', 'BC', 'BC', 28000, 175.0,
+    '9900083', 'MV COF HARDENING', 'PA', 'BC', 'BC', 28000, 175.0,
     (current_date - interval '6 years')::date, true, true, true,
     'LR', 'V', v_sha_id
   ) returning id into v_ship_cof;
@@ -1926,7 +1926,7 @@ begin
     delivery_date, is_international_voyage, is_commercial, has_ballast_water_tanks,
     classed_by, class_status, responsible_office_unit_id
   ) values (
-    '9900068', 'MV G2 SUPERSEDE', 'PA', 'BC', 'BC', 25000, 170.0,
+    '9900095', 'MV G2 SUPERSEDE', 'PA', 'BC', 'BC', 25000, 170.0,
     (current_date - interval '7 years')::date, true, true, true,
     'LR', 'V', v_sha_id
   ) returning id into v_ship_g2;
@@ -2042,7 +2042,7 @@ begin
     delivery_date, is_international_voyage, is_commercial, has_ballast_water_tanks,
     classed_by, class_status, responsible_office_unit_id
   ) values (
-    '9900070', 'MV A3 WS3 HARMONIZED', 'PA', 'BC', 'BC', 25000, 175.0,
+    '9900100', 'MV A3 WS3 HARMONIZED', 'PA', 'BC', 'BC', 25000, 175.0,
     (current_date - interval '8 years')::date, true, true, true,
     'LR', 'V', v_sha_id
   ) returning id into v_ship_a3;
@@ -2209,7 +2209,7 @@ begin
     delivery_date, is_international_voyage, is_commercial, has_ballast_water_tanks,
     classed_by, class_status, responsible_office_unit_id
   ) values (
-    '9900073', 'MV MIDCYCLE PR1A', 'PA', 'BC', 'BC', 30000, 180.0,
+    '9900112', 'MV MIDCYCLE PR1A', 'PA', 'BC', 'BC', 30000, 180.0,
     (current_date - interval '7 years')::date, true, true, true,
     'LR', 'V', v_sha_id
   ) returning id into v_ship_mc;
@@ -2296,7 +2296,7 @@ begin
     flag_code, type_iacs, type_mms, status, responsible_office_unit_id,
     is_international_voyage, is_commercial, has_ballast_water_tanks, is_self_propelled, propulsion_power_kw
   ) values (
-    '9870099', 'NON-SELF-PROPELLED BARGE', 2500, 4000, 80, 2018, date '2018-06-01',
+    '9870094', 'NON-SELF-PROPELLED BARGE', 2500, 4000, 80, 2018, date '2018-06-01',
     'PA', 'ZZ', 'OC', 'in_service', pg_temp._get('office_sh_id'),
     true, true, true, false, 0
   ) returning id into v_barge_id;

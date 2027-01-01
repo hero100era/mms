@@ -1,0 +1,489 @@
+import { createController } from 'remix/router'
+import { getCsrfToken } from 'remix/middleware/csrf'
+import { redirect } from 'remix/response/redirect'
+
+import { routes } from '../../routes.ts'
+import {
+  getPgrst,
+  notFoundResponse,
+  render,
+  requireAuth,
+  requireRole,
+} from '../context.ts'
+import { buildPaginationState, parsePaginationParams } from '../../lib/pagination.ts'
+import { actionStatusFor, safeActionError } from '../errors.ts'
+import { parseUuidOrNull } from '../utils.ts'
+import { PlanApprovalListPage } from './pages/list.tsx'
+import { PlanApprovalNewPage } from './pages/new.tsx'
+import { PlanApprovalDetailPage, type PlanApprovalTab } from './pages/detail.tsx'
+
+const ALLOWED_TABS = new Set<PlanApprovalTab>([
+  'overview',
+  'jobs',
+  'documents',
+  'review',
+  'letters',
+  'handover',
+])
+
+const PA_DISCIPLINES = [
+  { code: 'PA_2A', label: 'Hull Structures' },
+  { code: 'PA_2B', label: 'Stability & Load Lines' },
+  { code: 'PA_2C', label: 'Machinery & Propulsion' },
+  { code: 'PA_2D', label: 'Electrical & Automation' },
+  { code: 'PA_2E', label: 'Fire Protection & Safety' },
+  { code: 'PA_2F', label: 'LSA & Navigation' },
+  { code: 'PA_2G', label: 'Pollution Prevention (MARPOL)' },
+  { code: 'PA_2H', label: 'Materials & Welding' },
+  { code: 'PA_2I', label: 'Lifting Appliances' },
+  { code: 'PA_2J', label: 'Pressure Vessels & Piping' },
+  { code: 'PA_2K', label: 'Noise, Vibration & Habitability' },
+  { code: 'PA_2L', label: 'Special / Offshore Systems' },
+  { code: 'PA_CYBER', label: 'Cyber Resilience (UR E26/E27)' },
+] as const
+
+function resolveTab(raw: string | null): PlanApprovalTab {
+  if (raw && ALLOWED_TABS.has(raw as PlanApprovalTab)) return raw as PlanApprovalTab
+  return 'overview'
+}
+
+export default createController(routes.planApproval, {
+  actions: {
+    async index(context) {
+      let auth = requireAuth(context)
+      if (auth instanceof Response) return auth
+      let client = getPgrst(context)
+      let url = new URL(context.request.url)
+      let { page, pageSize, offset } = parsePaginationParams(url.searchParams)
+      let statusFilter = (url.searchParams.get('status') ?? '').trim()
+      let kindFilter = (url.searchParams.get('kind') ?? '').trim()
+
+      let query: Record<string, string> = { order: 'created_at.desc' }
+      if (statusFilter) query.status = `eq.${statusFilter}`
+      if (kindFilter) query.project_kind = `eq.${kindFilter}`
+
+      query.limit = String(pageSize)
+      query.offset = String(offset)
+      let { items: projects, total } = await client.selectWithCount('pa_projects', query)
+      let pagination = buildPaginationState(total, page, pageSize)
+      let canCreate = auth.activeRole === 'int_coordinator' || auth.activeRole === 'int_manager'
+
+      return render(
+        context,
+        <PlanApprovalListPage
+          role={auth.activeRole}
+          projects={projects}
+          pagination={pagination}
+          statusFilter={statusFilter}
+          kindFilter={kindFilter}
+          canCreate={canCreate}
+        />,
+      )
+    },
+
+    async new(context) {
+      let auth = requireRole(context, ['int_coordinator', 'int_manager'])
+      if (auth instanceof Response) return auth
+      let client = getPgrst(context)
+      let csrfToken = getCsrfToken(context)
+      let [units, orgs] = await Promise.all([
+        client.select('org_units', { active: 'eq.true', order: 'code.asc' }),
+        client.select('organizations', { status: 'eq.active', order: 'name.asc' }),
+      ])
+      let pacUnits = units
+        .filter((u) => u.unit_type === 'plan_approval_centre')
+        .map((u) => ({ id: u.id, code: u.code, name: u.name }))
+      let officeUnits = units
+        .filter((u) => u.unit_type === 'station' || u.unit_type === 'regional_office')
+        .map((u) => ({ id: u.id, code: u.code, name: u.name }))
+      let organizations = orgs.map((o) => ({ id: o.id, name: o.name }))
+
+      return render(
+        context,
+        <PlanApprovalNewPage
+          csrfToken={csrfToken}
+          pacUnits={pacUnits}
+          officeUnits={officeUnits}
+          organizations={organizations}
+        />,
+      )
+    },
+
+    async create(context) {
+      let auth = requireRole(context, ['int_coordinator', 'int_manager'])
+      if (auth instanceof Response) return auth
+      let client = getPgrst(context)
+      let csrfToken = getCsrfToken(context)
+      let form = await context.request.formData()
+      try {
+        let projectId = await client.rpc('pa_project_create', {
+          p_project_kind: String(form.get('project_kind') ?? 'newbuilding'),
+          p_title: String(form.get('title') ?? ''),
+          p_office_unit_id: String(form.get('office_unit_id') ?? ''),
+          p_handling_unit_id: String(form.get('handling_unit_id') ?? ''),
+          p_applicant_org_id: String(form.get('applicant_org_id') ?? ''),
+          p_reason: String(form.get('reason') ?? '') || null,
+        })
+        return redirect(routes.planApproval.detail.href({ id: projectId }))
+      } catch (err) {
+        let message = safeActionError(err, 'Unable to create plan approval project')
+        let [units, orgs] = await Promise.all([
+          client.select('org_units', { active: 'eq.true', order: 'code.asc' }),
+          client.select('organizations', { status: 'eq.active', order: 'name.asc' }),
+        ])
+        return render(
+          context,
+          <PlanApprovalNewPage
+            csrfToken={csrfToken}
+            pacUnits={units.filter((u) => u.unit_type === 'plan_approval_centre').map((u) => ({ id: u.id, code: u.code, name: u.name }))}
+            officeUnits={units.filter((u) => u.unit_type === 'station' || u.unit_type === 'regional_office').map((u) => ({ id: u.id, code: u.code, name: u.name }))}
+            organizations={orgs.map((o) => ({ id: o.id, name: o.name }))}
+            errorMessage={message}
+          />,
+          { status: actionStatusFor(err) },
+        )
+      }
+    },
+
+    async detail(context) {
+      let auth = requireAuth(context)
+      if (auth instanceof Response) return auth
+      let id = parseUuidOrNull(context.params.id)
+      if (!id) return notFoundResponse(context)
+
+      let client = getPgrst(context)
+      let csrfToken = getCsrfToken(context)
+      let url = new URL(context.request.url)
+      let tab = resolveTab(url.searchParams.get('tab'))
+      let flashMessage = url.searchParams.get('flash')
+      let errorMessage = url.searchParams.get('error')
+
+      let projects = await client.select('pa_projects', { id: `eq.${id}` })
+      if (projects.length === 0) {
+        return notFoundResponse(context)
+      }
+      let project = projects[0]
+      let isExternal = auth.activeRole === 'ext_user'
+
+      let [
+        parties,
+        contracts,
+        vessels,
+        jobs,
+        documents,
+        submissions,
+        revisions,
+        comments,
+        commentResponses,
+        consultations,
+        letters,
+        letterItems,
+        surveyAttention,
+        availableShips,
+      ] = await Promise.all([
+        client.select('pa_project_parties', { project_id: `eq.${id}` }),
+        client.select('pa_construction_contracts', { project_id: `eq.${id}`, order: 'signed_date.asc' }),
+        client.select('pa_project_vessels', { project_id: `eq.${id}`, order: 'created_at.asc' }),
+        client.select('pa_project_jobs', { project_id: `eq.${id}`, order: 'created_at.asc' }),
+        client.select('pa_documents', { project_id: `eq.${id}`, order: 'document_no.asc' }),
+        client.select('pa_submissions', { project_id: `eq.${id}`, order: 'created_at.desc' }),
+        client.select('pa_document_revisions', { project_id: `eq.${id}`, order: 'created_at.desc' }),
+        client.select('pa_comments', { project_id: `eq.${id}`, order: 'comment_no.asc' }),
+        client.select('pa_comment_responses', { project_id: `eq.${id}`, order: 'created_at.asc' }),
+        isExternal ? Promise.resolve([]) : client.select('pa_consultations', { project_id: `eq.${id}`, order: 'created_at.desc' }),
+        client.select('pa_letters', { project_id: `eq.${id}`, order: 'created_at.desc' }),
+        client.select('pa_letter_items', { project_id: `eq.${id}`, order: 'created_at.asc' }),
+        client.select('pa_survey_attention', { project_id: `eq.${id}`, order: 'created_at.desc' }),
+        isExternal
+          ? Promise.resolve([])
+          : client.select('ships', { order: 'name.asc', limit: '200' }).then((rows) =>
+              rows.map((s) => ({
+                id: s.id,
+                name: s.name,
+                imo_number: s.imo_number,
+                yard_hull_no: s.yard_hull_no ?? null,
+              })),
+            ),
+      ])
+
+      return render(
+        context,
+        <PlanApprovalDetailPage
+          role={auth.activeRole}
+          csrfToken={csrfToken}
+          tab={tab}
+          project={project}
+          parties={parties}
+          contracts={contracts}
+          vessels={vessels}
+          jobs={jobs}
+          documents={documents}
+          submissions={submissions}
+          revisions={revisions}
+          comments={comments}
+          commentResponses={commentResponses}
+          consultations={consultations}
+          letters={letters}
+          letterItems={letterItems}
+          surveyAttention={surveyAttention}
+          disciplines={PA_DISCIPLINES}
+          availableShips={availableShips}
+          flashMessage={flashMessage}
+          errorMessage={errorMessage}
+        />,
+      )
+    },
+
+    async contractCreate(context) {
+      let auth = requireRole(context, ['int_coordinator', 'int_manager', 'int_surveyor'])
+      if (auth instanceof Response) return auth
+      let id = parseUuidOrNull(context.params.id)
+      if (!id) return notFoundResponse(context)
+      let client = getPgrst(context)
+      let form = await context.request.formData()
+      try {
+        await client.rpc('pa_contract_create', {
+          p_project_id: id,
+          p_contract_kind: String(form.get('contract_kind') ?? 'original'),
+          p_contract_ref: String(form.get('contract_ref') ?? ''),
+          p_signed_date: String(form.get('signed_date') ?? ''),
+          p_class_rules_edition: String(form.get('class_rules_edition') ?? ''),
+        })
+        return redirect(`${routes.planApproval.detail.href({ id })}?tab=overview&flash=Contract+added`)
+      } catch (err) {
+        let message = safeActionError(err, 'Unable to add construction contract')
+        return redirect(`${routes.planApproval.detail.href({ id })}?tab=overview&error=${encodeURIComponent(message)}`)
+      }
+    },
+
+    async vesselAdd(context) {
+      let auth = requireRole(context, ['int_coordinator', 'int_manager', 'int_surveyor'])
+      if (auth instanceof Response) return auth
+      let id = parseUuidOrNull(context.params.id)
+      if (!id) return notFoundResponse(context)
+      let client = getPgrst(context)
+      let form = await context.request.formData()
+      let contractId = String(form.get('contract_id') ?? '').trim() || null
+      let contractBasis = String(form.get('contract_basis') ?? '').trim() || null
+      try {
+        await client.rpc('pa_project_vessel_add', {
+          p_project_id: id,
+          p_ship_id: String(form.get('ship_id') ?? ''),
+          p_rules_edition: String(form.get('rules_edition') ?? ''),
+          p_contract_id: contractId,
+          p_contract_basis: contractBasis,
+        })
+        return redirect(`${routes.planApproval.detail.href({ id })}?tab=overview&flash=Vessel+added`)
+      } catch (err) {
+        let message = safeActionError(err, 'Unable to add vessel to project')
+        return redirect(`${routes.planApproval.detail.href({ id })}?tab=overview&error=${encodeURIComponent(message)}`)
+      }
+    },
+
+    async jobCreate(context) {
+      let auth = requireRole(context, ['int_coordinator', 'int_manager'])
+      if (auth instanceof Response) return auth
+      let id = parseUuidOrNull(context.params.id)
+      if (!id) return notFoundResponse(context)
+      let client = getPgrst(context)
+      let form = await context.request.formData()
+      try {
+        await client.rpc('pa_project_job_create', {
+          p_project_id: id,
+          p_discipline_row_code: String(form.get('discipline_row_code') ?? ''),
+          p_description: String(form.get('description') ?? '') || null,
+        })
+        return redirect(`${routes.planApproval.detail.href({ id })}?tab=jobs&flash=Discipline+PAC+job+created`)
+      } catch (err) {
+        let message = safeActionError(err, 'Unable to create discipline job')
+        return redirect(`${routes.planApproval.detail.href({ id })}?tab=jobs&error=${encodeURIComponent(message)}`)
+      }
+    },
+
+    async documentRegister(context) {
+      let auth = requireAuth(context)
+      if (auth instanceof Response) return auth
+      let id = parseUuidOrNull(context.params.id)
+      if (!id) return notFoundResponse(context)
+      let client = getPgrst(context)
+      let form = await context.request.formData()
+      try {
+        await client.rpc('pa_document_register', {
+          p_project_id: id,
+          p_document_no: String(form.get('document_no') ?? ''),
+          p_title: String(form.get('title') ?? ''),
+          p_discipline_row_code: String(form.get('discipline_row_code') ?? ''),
+          p_primary_job_id: String(form.get('primary_job_id') ?? ''),
+        })
+        return redirect(`${routes.planApproval.detail.href({ id })}?tab=documents&flash=Document+registered`)
+      } catch (err) {
+        let message = safeActionError(err, 'Unable to register document')
+        return redirect(`${routes.planApproval.detail.href({ id })}?tab=documents&error=${encodeURIComponent(message)}`)
+      }
+    },
+
+    async submissionCreate(context) {
+      let auth = requireAuth(context)
+      if (auth instanceof Response) return auth
+      let id = parseUuidOrNull(context.params.id)
+      if (!id) return notFoundResponse(context)
+      let client = getPgrst(context)
+      let form = await context.request.formData()
+      try {
+        await client.rpc('pa_submission_create', {
+          p_project_id: id,
+          p_transmittal_ref: String(form.get('transmittal_ref') ?? '') || null,
+        })
+        return redirect(`${routes.planApproval.detail.href({ id })}?tab=documents&flash=Draft+submission+created`)
+      } catch (err) {
+        let message = safeActionError(err, 'Unable to create submission')
+        return redirect(`${routes.planApproval.detail.href({ id })}?tab=documents&error=${encodeURIComponent(message)}`)
+      }
+    },
+
+    async submissionSubmit(context) {
+      let auth = requireAuth(context)
+      if (auth instanceof Response) return auth
+      let id = parseUuidOrNull(context.params.id)
+      let subId = parseUuidOrNull(context.params.subId)
+      if (!id || !subId) return notFoundResponse(context)
+      let client = getPgrst(context)
+      let form = await context.request.formData()
+      try {
+        await client.rpc('pa_submission_submit', {
+          p_submission_id: subId,
+          p_expected_row_version: Number(form.get('row_version') ?? 1),
+        })
+        return redirect(`${routes.planApproval.detail.href({ id })}?tab=documents&flash=Submission+submitted`)
+      } catch (err) {
+        let message = safeActionError(err, 'Unable to submit transmittal')
+        return redirect(`${routes.planApproval.detail.href({ id })}?tab=documents&error=${encodeURIComponent(message)}`)
+      }
+    },
+
+    async submissionAcknowledge(context) {
+      let auth = requireRole(context, ['int_coordinator', 'int_manager', 'int_surveyor'])
+      if (auth instanceof Response) return auth
+      let id = parseUuidOrNull(context.params.id)
+      let subId = parseUuidOrNull(context.params.subId)
+      if (!id || !subId) return notFoundResponse(context)
+      let client = getPgrst(context)
+      let form = await context.request.formData()
+      try {
+        await client.rpc('pa_submission_acknowledge', {
+          p_submission_id: subId,
+          p_expected_row_version: Number(form.get('row_version') ?? 1),
+        })
+        return redirect(`${routes.planApproval.detail.href({ id })}?tab=documents&flash=Submission+acknowledged`)
+      } catch (err) {
+        let message = safeActionError(err, 'Unable to acknowledge submission')
+        return redirect(`${routes.planApproval.detail.href({ id })}?tab=documents&error=${encodeURIComponent(message)}`)
+      }
+    },
+
+    async commentCreate(context) {
+      let auth = requireRole(context, ['int_surveyor', 'int_manager', 'int_coordinator'])
+      if (auth instanceof Response) return auth
+      let id = parseUuidOrNull(context.params.id)
+      if (!id) return notFoundResponse(context)
+      let client = getPgrst(context)
+      let form = await context.request.formData()
+      try {
+        await client.rpc('pa_comment_create', {
+          p_revision_id: String(form.get('revision_id') ?? ''),
+          p_severity: String(form.get('severity') ?? 'observation'),
+          p_title: String(form.get('title') ?? ''),
+          p_body: String(form.get('body') ?? ''),
+        })
+        return redirect(`${routes.planApproval.detail.href({ id })}?tab=review&flash=Comment+raised`)
+      } catch (err) {
+        let message = safeActionError(err, 'Unable to raise comment')
+        return redirect(`${routes.planApproval.detail.href({ id })}?tab=review&error=${encodeURIComponent(message)}`)
+      }
+    },
+
+    async commentRespond(context) {
+      let auth = requireAuth(context)
+      if (auth instanceof Response) return auth
+      let id = parseUuidOrNull(context.params.id)
+      let commentId = parseUuidOrNull(context.params.commentId)
+      if (!id || !commentId) return notFoundResponse(context)
+      let client = getPgrst(context)
+      let form = await context.request.formData()
+      try {
+        await client.rpc('pa_comment_respond', {
+          p_comment_id: commentId,
+          p_body: String(form.get('body') ?? ''),
+        })
+        return redirect(`${routes.planApproval.detail.href({ id })}?tab=review&flash=Response+posted`)
+      } catch (err) {
+        let message = safeActionError(err, 'Unable to post comment response')
+        return redirect(`${routes.planApproval.detail.href({ id })}?tab=review&error=${encodeURIComponent(message)}`)
+      }
+    },
+
+    async letterCreate(context) {
+      let auth = requireRole(context, ['int_surveyor', 'int_manager', 'int_coordinator'])
+      if (auth instanceof Response) return auth
+      let id = parseUuidOrNull(context.params.id)
+      if (!id) return notFoundResponse(context)
+      let client = getPgrst(context)
+      let form = await context.request.formData()
+      try {
+        await client.rpc('pa_letter_create', {
+          p_project_id: id,
+          p_job_id: String(form.get('job_id') ?? ''),
+          p_title: String(form.get('title') ?? ''),
+          p_letter_kind: String(form.get('letter_kind') ?? 'approval'),
+        })
+        return redirect(`${routes.planApproval.detail.href({ id })}?tab=letters&flash=Draft+letter+created`)
+      } catch (err) {
+        let message = safeActionError(err, 'Unable to create draft letter')
+        return redirect(`${routes.planApproval.detail.href({ id })}?tab=letters&error=${encodeURIComponent(message)}`)
+      }
+    },
+
+    async letterIssue(context) {
+      let auth = requireRole(context, ['int_surveyor', 'int_manager'])
+      if (auth instanceof Response) return auth
+      let id = parseUuidOrNull(context.params.id)
+      let letterId = parseUuidOrNull(context.params.letterId)
+      if (!id || !letterId) return notFoundResponse(context)
+      let client = getPgrst(context)
+      let form = await context.request.formData()
+      try {
+        let letterNo = await client.rpc('pa_letter_issue', {
+          p_letter_id: letterId,
+          p_expected_row_version: Number(form.get('row_version') ?? 1),
+          p_reason: String(form.get('reason') ?? ''),
+        })
+        return redirect(`${routes.planApproval.detail.href({ id })}?tab=letters&flash=${encodeURIComponent(`Issued ${letterNo}`)}`)
+      } catch (err) {
+        let message = safeActionError(err, 'Unable to issue approval letter')
+        return redirect(`${routes.planApproval.detail.href({ id })}?tab=letters&error=${encodeURIComponent(message)}`)
+      }
+    },
+
+    async surveyAttentionVerify(context) {
+      let auth = requireRole(context, ['int_surveyor', 'int_manager', 'int_compliance'])
+      if (auth instanceof Response) return auth
+      let id = parseUuidOrNull(context.params.id)
+      let savId = parseUuidOrNull(context.params.savId)
+      if (!id || !savId) return notFoundResponse(context)
+      let client = getPgrst(context)
+      let form = await context.request.formData()
+      try {
+        await client.rpc('pa_survey_attention_verify', {
+          p_verification_id: savId,
+          p_status: 'verified',
+          p_verification_note: String(form.get('verification_note') ?? ''),
+          p_expected_row_version: Number(form.get('row_version') ?? 1),
+        })
+        return redirect(`${routes.planApproval.detail.href({ id })}?tab=handover&flash=Survey+attention+verified`)
+      } catch (err) {
+        let message = safeActionError(err, 'Unable to verify survey attention item')
+        return redirect(`${routes.planApproval.detail.href({ id })}?tab=handover&error=${encodeURIComponent(message)}`)
+      }
+    },
+  },
+})

@@ -262,12 +262,13 @@ $$;
 -- org_admin-configured portal_visible_party_roles.
 create function private.ext_can_read_ship(p_ship_id uuid)
 returns boolean
-language sql
+language plpgsql
 stable
 security definer
 set search_path = ''
 as $$
-  select exists (
+begin
+  if exists (
     select 1
       from fleet.ship_party sp
       join party.organization o on o.id = sp.org_id
@@ -275,7 +276,23 @@ as $$
        and sp.org_id = any (private.my_org_ids())
        and sp.valid @> now()
        and sp.party_role = any (o.portal_visible_party_roles)
-  );
+  ) then
+    return true;
+  end if;
+
+  -- ADR-0046 (PA-8): external orgs participating in a PA project covering this ship
+  if exists (
+    select 1
+      from pa.project_vessel pv
+      join pa.project_party pp on pp.project_id = pv.project_id
+     where pv.ship_id = p_ship_id
+       and pp.org_id = any (private.my_org_ids())
+  ) then
+    return true;
+  end if;
+
+  return false;
+end;
 $$;
 
 create function private.shares_active_org(p_user_id uuid)
@@ -312,6 +329,30 @@ as $$
        ) % 10
      ) = substring(p_imo, 7, 1)::int;
 $$;
+
+create function private.ship_identity_label(p_ship_id uuid)
+returns text
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select
+    case
+      when s.imo_number is not null then 'IMO ' || s.imo_number
+      when s.yard_hull_no is not null then 'Yard ' || coalesce(b.name, 'Unknown') || '/' || s.yard_hull_no
+      when s.official_number is not null then 'Official ' || s.official_number
+      when s.registry_number is not null then 'Reg ' || s.registry_number
+      else 'Unnumbered'
+    end || ' (Class #' || s.class_number::text || ')'
+  from fleet.ship s
+  left join party.organization b on b.id = s.builder_org_id
+  where s.id = p_ship_id;
+$$;
+revoke all on function private.ship_identity_label(uuid) from public;
+grant execute on function private.ship_identity_label(uuid) to
+  ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin, worker;
 
 create function private.org_active_member_count(p_org_id uuid)
 returns integer

@@ -134,7 +134,7 @@ select ok(
   'all application schemas are owned by mms_owner'
 )
 from (
-  values ('extensions'), ('private'), ('core'), ('party'), ('iam'), ('audit_trail'), ('auth'), ('fleet'), ('survey'), ('qual'), ('api')
+  values ('extensions'), ('private'), ('core'), ('party'), ('iam'), ('audit_trail'), ('auth'), ('fleet'), ('survey'), ('qual'), ('pa'), ('api')
 ) as s(schema_name);
 
 select ok(
@@ -240,8 +240,8 @@ select ok(
 );
 
 select is(
-  (select count(*)::integer from pg_namespace where nspname in ('private', 'core', 'party', 'iam', 'audit_trail', 'auth', 'fleet', 'survey', 'qual', 'api', 'extensions')),
-  11,
+  (select count(*)::integer from pg_namespace where nspname in ('private', 'core', 'party', 'iam', 'audit_trail', 'auth', 'fleet', 'survey', 'qual', 'pa', 'api', 'extensions')),
+  12,
   'all application schemas exist'
 );
 

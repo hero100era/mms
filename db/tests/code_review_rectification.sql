@@ -100,7 +100,7 @@ select is(
 -- Setup minimal synthetic ship + cycle for window tests
 insert into core.flag (code, name, fullname, is_hssc) values ('ZZ', 'Test Flag', 'Republic of Test Flag', true) on conflict do nothing;
 insert into fleet.ship (id, imo_number, name, flag_code)
-values ('e1000000-0000-0000-0000-000000000001', '9999997', 'MV WINDOW TEST', 'ZZ')
+values ('e1000000-0000-0000-0000-000000000001', '9999993', 'MV WINDOW TEST', 'ZZ')
 on conflict do nothing;
 insert into fleet.survey_cycle (id, ship_id, cycle_kind, cycle_start_date, cycle_expiry_date, anniversary_month, anniversary_day)
 values ('e1000000-0000-0000-0000-000000000002', 'e1000000-0000-0000-0000-000000000001', 'hssc', date '2025-06-15', date '2030-06-15', 6, 15)

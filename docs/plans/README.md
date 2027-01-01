@@ -11,7 +11,7 @@ This document is the **single unified record and master roadmap** of the Maritim
 | **Runtime & Framework** | Node `^24.7.0 \|\| ^26.0.0`, TypeScript `7.0.2`, Remix `3.5.0` | [package.json](../../package.json), [apps/web/package.json](../../apps/web/package.json), [ADR-0002](../adr/0002-remix-version.md) |
 | **Database & Data Plane** | PostgreSQL `18.7`, PostgREST `16.5`, pgschema `1.14.1` | [.tool-versions](../../.tool-versions), [db/scripts/postgres-policy.ts](../../db/scripts/postgres-policy.ts) |
 | **Workloads** | 3 isolated processes: `web` (`server.ts`), `worker` (`worker.ts`), `audit_sealer` (`sealer.ts`) | [ADR-0021](../adr/0021-separate-worker-and-sealer-deployments.md), [deployment-topology.md](../runbooks/deployment-topology.md) |
-| **Schema Topology** | `private`, `core`, `party`, `iam`, `auth`, `audit_trail`, `fleet`, `survey`, `qual` (with reserved `audit` namespace for future Company Audit) | [db/schemas.txt](../../db/schemas.txt), [ADR-0006](../adr/0006-schema-boundaries.md), [ADR-0032](../adr/0032-production-baseline-and-migration-immutability.md) |
+| **Schema Topology** | `private`, `core`, `party`, `iam`, `auth`, `audit_trail`, `fleet`, `survey`, `qual`, `pa` (with reserved `audit` namespace for future Company Audit) | [db/schemas.txt](../../db/schemas.txt), [ADR-0006](../adr/0006-schema-boundaries.md), [ADR-0032](../adr/0032-production-baseline-and-migration-immutability.md) |
 | **Migrations & Baseline** | Normalized pre-production migrations (authoritative count & latest migration in `db/FIRST_PRODUCTION_BASELINE.json` and `db/migrations.lock.json`); `FIRST_PRODUCTION_BASELINE = NOT_ESTABLISHED` | [db/migrations.lock.json](../../db/migrations.lock.json), [db/FIRST_PRODUCTION_BASELINE.json](../../db/FIRST_PRODUCTION_BASELINE.json) |
 | **Repo Layout Note** | `apps/web` (`@mms/web`), `packages/{pgrst-client,test-utils,totp}`, declarative SQL per schema in `db/src/` (`main.sql` or numbered `*.sql` files; zero `\i` includes) | [AGENTS.md](../../AGENTS.md), [ADR-0001](../adr/0001-monorepo.md) |
 
@@ -103,6 +103,7 @@ All code/database gates `R0`–`R8`, `R8.6`, and `P0`–`P7`/`P9` are closed on 
 
 ## 5. Active Forward Roadmap & Remaining Backlog (`Stage 5`: `P8`, `R9`–`R10`, `Gate F`)
 
+0. **Completed Domain Plan — [ADR-0046 Plan Approval Management Plan](plan-approval-plan.md):** Implemented end-to-end across `pa` schema, `api/53`–`57` RPCs/views, regulated `api.pa_letter_issue`, RML2PDF worker renderer, TOCA `plan_appraisal` gate, `/plan-approval` UI, and `/ships/:id?view=approved_plans`.
 1. **Active Approved Domain Plan — [ADR-0029 Unified Survey Lifecycle Plan](adr-0029-survey-lifecycle-plan.md):**
    - *Phase 1:* `survey.survey_request` amend/recall/cancel, `row_version` optimistic locking, ADR-0036 contact prefill, `survey_request_updated_email`.
    - *Phase 2–5:* Expand `survey.job` to all 6 job streams (`survey`, `audit`, `mc_testing`, `newbuilding`, `pac`, `manual_support`), `'survey_job'` attachments, triage-time dual Lead + Reviewer assignment & co-participant SoD, `manual_support` staged document-backed exceptions, `attendance_record`, `finding_comment` postponement/closure, billing milestones, and routed `int_mts` / `int_plan` roles (`H-15` / `H-16`).

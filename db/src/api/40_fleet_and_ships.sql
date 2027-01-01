@@ -73,8 +73,15 @@ select
   s.has_ballast_water_tanks,
   s.propulsion_power_kw,
   s.row_version,
-  s.is_self_propelled
+  s.is_self_propelled,
+  s.builder_org_id,
+  b.name as builder_name,
+  s.yard_hull_no,
+  s.imo_exemption_code,
+  s.imo_exemption_note,
+  private.ship_identity_label(s.id) as identity_label
 from fleet.ship s
+left join party.organization b on b.id = s.builder_org_id
 left join core.flag f on f.code = s.flag_code
 left join core.vessel_type_iacs vt on vt.code = s.type_iacs
 left join core.vessel_type_mms vtm on vtm.code = s.type_mms
@@ -726,11 +733,11 @@ grant select on api.class_statuses to
   int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 create function api.ship_create(
-  p_imo_number text,
-  p_name text,
-  p_flag_code text default 'PA',
-  p_type_iacs text default 'BC',
-  p_type_mms text default 'OC',
+  p_imo_number text default null,
+  p_name text default null,
+  p_flag_code text default null,
+  p_type_iacs text default null,
+  p_type_mms text default null,
   p_type_other text default null,
   p_status text default 'in_service',
   p_administration_type text default 'C',
@@ -767,7 +774,11 @@ create function api.ship_create(
   p_signal_letter text default null,
   p_mmsi_number text default null,
   p_parties jsonb default '[]'::jsonb,
-  p_responsible_office_unit_id uuid default null
+  p_responsible_office_unit_id uuid default null,
+  p_builder_org_id uuid default null,
+  p_yard_hull_no text default null,
+  p_imo_exemption_code text default null,
+  p_imo_exemption_note text default null
 )
 returns uuid
 language plpgsql
@@ -777,12 +788,15 @@ as $$
 declare
   v_id uuid;
   v_role text := coalesce(private.active_role(), '');
-  v_imo text := btrim(coalesce(p_imo_number, ''));
+  v_imo text := nullif(btrim(coalesce(p_imo_number, '')), '');
   v_name text := btrim(coalesce(p_name, ''));
   v_previous_names text := left(nullif(btrim(p_previous_names), ''), 500);
-  v_flag text := coalesce(nullif(upper(btrim(p_flag_code)), ''), 'PA');
-  v_type_iacs text := coalesce(nullif(upper(btrim(p_type_iacs)), ''), 'BC');
-  v_type_mms text := coalesce(nullif(upper(btrim(p_type_mms)), ''), 'OC');
+  v_flag text := nullif(upper(btrim(coalesce(p_flag_code, ''))), '');
+  v_type_iacs text := nullif(upper(btrim(coalesce(p_type_iacs, ''))), '');
+  v_type_mms text := nullif(upper(btrim(coalesce(p_type_mms, ''))), '');
+  v_yard_hull_no text := nullif(btrim(coalesce(p_yard_hull_no, '')), '');
+  v_imo_exemption_code text := nullif(lower(btrim(coalesce(p_imo_exemption_code, ''))), '');
+  v_imo_exemption_note text := nullif(btrim(coalesce(p_imo_exemption_note, '')), '');
   v_type_other text := left(nullif(btrim(p_type_other), ''), 50);
   v_status text := coalesce(nullif(lower(btrim(p_status)), ''), 'in_service');
   v_admin_type text := coalesce(nullif(upper(btrim(p_administration_type)), ''), 'C');
@@ -803,22 +817,71 @@ declare
   v_party_org_id uuid;
   v_party_role text;
 begin
-  if v_role not in ('int_surveyor', 'int_auditor', 'int_coordinator', 'int_manager') then
-    raise exception 'insufficient_privilege' using errcode = '42501';
+  if v_status = 'under_construction' then
+    if v_role not in ('int_coordinator', 'int_manager') then
+      raise exception 'insufficient_privilege' using errcode = '42501';
+    end if;
+    perform private.assert_not_break_glass('fleet.ship.newbuilding.register');
+    perform private.assert_authority('fleet.ship.newbuilding.register');
+  else
+    if v_role not in ('int_surveyor', 'int_auditor', 'int_coordinator', 'int_manager') then
+      raise exception 'insufficient_privilege' using errcode = '42501';
+    end if;
+    perform private.assert_not_break_glass('fleet.ship.create');
+    perform private.assert_authority('fleet.ship.create');
   end if;
-  perform private.assert_authority('fleet.ship.create');
 
   if v_name = '' then
     raise exception 'ship_name_required' using errcode = '22023';
   end if;
-  if v_imo !~ '^[0-9]{7}$' then
+  if v_type_iacs is null then
+    raise exception 'vessel_type_iacs_required' using errcode = '22023';
+  end if;
+  if v_type_mms is null then
+    raise exception 'vessel_type_mms_required' using errcode = '22023';
+  end if;
+  if v_flag is null and v_status <> 'under_construction' then
+    raise exception 'flag_required_for_status' using errcode = '22023';
+  end if;
+  if v_imo is not null and not private.is_valid_imo_number(v_imo) then
     raise exception 'invalid_imo_number' using errcode = '22023';
   end if;
-  if exists (select 1 from fleet.ship where imo_number = v_imo) then
+  if v_imo is not null and exists (select 1 from fleet.ship where imo_number = v_imo) then
     raise exception 'imo_number_already_exists' using errcode = '23505';
   end if;
+  if v_imo is not null and v_imo_exemption_code is not null then
+    raise exception 'imo_exemption_mutually_exclusive' using errcode = '22023';
+  end if;
+  if v_imo is null and v_status <> 'under_construction' and v_imo_exemption_code is null then
+    raise exception 'imo_or_exemption_required' using errcode = '22023';
+  end if;
+  if v_imo_exemption_code is not null and v_imo_exemption_code not in (
+    'below_scheme_tonnage', 'no_mechanical_propulsion', 'pleasure_yacht_not_trading', 'other'
+  ) then
+    raise exception 'invalid_imo_exemption_code' using errcode = '22023';
+  end if;
+  if v_imo_exemption_code = 'other' and length(coalesce(v_imo_exemption_note, '')) < 3 then
+    raise exception 'imo_exemption_note_required' using errcode = '22023';
+  end if;
+  if (p_builder_org_id is null) <> (v_yard_hull_no is null) then
+    raise exception 'yard_identity_incomplete' using errcode = '22023';
+  end if;
+  if p_builder_org_id is not null then
+    if not exists (select 1 from party.organization where id = p_builder_org_id and status = 'active') then
+      raise exception 'organization_not_found' using errcode = 'P0002';
+    end if;
+    if length(v_yard_hull_no) > 30 then
+      raise exception 'invalid_yard_hull_no' using errcode = '22023';
+    end if;
+    if exists (select 1 from fleet.ship where builder_org_id = p_builder_org_id and yard_hull_no = v_yard_hull_no) then
+      raise exception 'yard_identity_conflict' using errcode = '23505';
+    end if;
+  end if;
+  if v_imo is null and v_yard_hull_no is null and v_official_number is null and v_registry_number is null then
+    raise exception 'ship_identity_required' using errcode = '22023';
+  end if;
 
-  if not exists (select 1 from core.flag where code = v_flag and is_active is true) then
+  if v_flag is not null and not exists (select 1 from core.flag where code = v_flag and is_active is true) then
     raise exception 'flag_not_found' using errcode = 'P0002';
   end if;
   if not exists (select 1 from core.vessel_type_iacs where code = v_type_iacs) then
@@ -987,6 +1050,10 @@ begin
     call_sign,
     signal_letter,
     mmsi_number,
+    builder_org_id,
+    yard_hull_no,
+    imo_exemption_code,
+    imo_exemption_note,
     responsible_office_unit_id,
     created_by,
     updated_by
@@ -1031,10 +1098,22 @@ begin
     v_call_sign,
     v_signal_letter,
     v_mmsi,
+    p_builder_org_id,
+    v_yard_hull_no,
+    v_imo_exemption_code,
+    v_imo_exemption_note,
     v_responsible_office_unit_id,
     private.uid(),
     private.uid()
   ) returning id into v_id;
+
+  if p_builder_org_id is not null and not exists (
+    select 1 from fleet.ship_party
+     where ship_id = v_id and org_id = p_builder_org_id and party_role = 'builder'
+  ) then
+    insert into fleet.ship_party (ship_id, org_id, party_role, created_by, updated_by)
+    values (v_id, p_builder_org_id, 'builder', private.uid(), private.uid());
+  end if;
 
   for v_party in select value from jsonb_array_elements(v_parties) loop
     if jsonb_typeof(v_party) <> 'object' then
@@ -1092,7 +1171,7 @@ begin
   end loop;
 
   perform private.emit_event(
-    'fleet.ship.registered',
+    case when v_status = 'under_construction' then 'fleet.ship.newbuilding_registered' else 'fleet.ship.registered' end,
     'success',
     'ship',
     v_id,
@@ -1258,14 +1337,14 @@ revoke all on function api.ship_create(
   text, text, date, text, numeric, numeric, numeric, integer, numeric, numeric,
   integer, numeric, numeric, numeric, numeric, numeric, numeric, numeric, integer, date,
   date, date, date, text, date, text, text, text, text, text,
-  jsonb, uuid
+  jsonb, uuid, uuid, text, text, text
 ) from public;
 grant execute on function api.ship_create(
   text, text, text, text, text, text, text, text, text, text,
   text, text, date, text, numeric, numeric, numeric, integer, numeric, numeric,
   integer, numeric, numeric, numeric, numeric, numeric, numeric, numeric, integer, date,
   date, date, date, text, date, text, text, text, text, text,
-  jsonb, uuid
+  jsonb, uuid, uuid, text, text, text
 ) to
   int_surveyor, int_auditor, int_coordinator, int_manager;
 revoke all on function api.ship_set_responsible_office(uuid, uuid, text, integer) from public;
@@ -1297,7 +1376,8 @@ create function api.ship_update_particulars(
   p_port_of_registry text default null,
   p_call_sign text default null,
   p_mmsi_number text default null,
-  p_is_self_propelled boolean default null
+  p_is_self_propelled boolean default null,
+  p_status text default null
 )
 returns integer
 language plpgsql
@@ -1311,6 +1391,9 @@ declare
   v_flag text := nullif(upper(btrim(p_flag_code)), '');
   v_type_iacs text := nullif(upper(btrim(p_type_iacs)), '');
   v_type_mms text := nullif(upper(btrim(p_type_mms)), '');
+  v_status text := nullif(lower(btrim(p_status)), '');
+  v_eff_status text;
+  v_eff_flag text;
   v_new_version integer;
 begin
   v_role := private.assert_role_in(array['int_coordinator', 'int_manager', 'int_surveyor']);
@@ -1340,11 +1423,24 @@ begin
   if v_type_mms is not null and not exists (select 1 from core.vessel_type_mms where code = v_type_mms) then
     raise exception 'vessel_type_mms_not_found' using errcode = 'P0002';
   end if;
+  if v_status is not null and not exists (select 1 from core.ship_status where code = v_status) then
+    raise exception 'ship_status_not_found' using errcode = 'P0002';
+  end if;
+
+  v_eff_status := coalesce(v_status, v_ship.status);
+  v_eff_flag := coalesce(v_flag, v_ship.flag_code);
+  if v_eff_status <> 'under_construction' and v_eff_flag is null then
+    raise exception 'flag_required_for_status' using errcode = '22023';
+  end if;
+  if v_eff_status <> 'under_construction' and v_ship.imo_number is null and v_ship.imo_exemption_code is null then
+    raise exception 'imo_or_exemption_required' using errcode = '22023';
+  end if;
 
   perform private.set_change_context(v_reason);
 
   update fleet.ship
      set flag_code = coalesce(v_flag, flag_code),
+         status = coalesce(v_status, status),
          delivery_date = coalesce(p_delivery_date, delivery_date),
          gross_tonnage = coalesce(p_gross_tonnage, gross_tonnage),
          deadweight = coalesce(p_deadweight, deadweight),
@@ -1387,9 +1483,161 @@ $$;
 
 revoke all on function api.ship_update_particulars(
   uuid, integer, text, text, date, numeric, integer, numeric, text, text,
-  boolean, boolean, boolean, integer, integer, boolean, integer, text, text, text, boolean
+  boolean, boolean, boolean, integer, integer, boolean, integer, text, text, text, boolean, text
 ) from public;
 grant execute on function api.ship_update_particulars(
   uuid, integer, text, text, date, numeric, integer, numeric, text, text,
-  boolean, boolean, boolean, integer, integer, boolean, integer, text, text, text, boolean
+  boolean, boolean, boolean, integer, integer, boolean, integer, text, text, text, boolean, text
 ) to int_surveyor, int_coordinator, int_manager;
+
+create function api.ship_assign_imo(
+  p_ship_id uuid,
+  p_imo_number text,
+  p_expected_row_version integer,
+  p_reason text
+)
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_ship fleet.ship;
+  v_imo text := nullif(btrim(coalesce(p_imo_number, '')), '');
+  v_reason text := nullif(btrim(coalesce(p_reason, '')), '');
+  v_new_version integer;
+begin
+  perform private.assert_role_in(array['int_coordinator', 'int_manager']);
+  perform private.assert_not_break_glass('fleet.ship.newbuilding.register');
+  perform private.assert_authority('fleet.ship.newbuilding.register');
+
+  if v_reason is null then
+    raise exception 'reason_required' using errcode = '22023';
+  end if;
+  if v_imo is null or not private.is_valid_imo_number(v_imo) then
+    raise exception 'invalid_imo_number' using errcode = '22023';
+  end if;
+
+  select * into v_ship from fleet.ship where id = p_ship_id for update;
+  if not found then
+    raise exception 'ship_not_found' using errcode = 'P0002';
+  end if;
+
+  perform private.assert_ship_in_scope(v_ship.responsible_office_unit_id);
+
+  if v_ship.row_version <> p_expected_row_version then
+    raise exception 'workflow_conflict' using errcode = '40001';
+  end if;
+  if v_ship.imo_number is not null then
+    raise exception 'imo_already_assigned' using errcode = '22023';
+  end if;
+  if exists (select 1 from fleet.ship where imo_number = v_imo) then
+    raise exception 'imo_number_already_exists' using errcode = '23505';
+  end if;
+
+  perform private.set_change_context(v_reason);
+  perform set_config('mms.allow_imo_assign', 'on', true);
+
+  update fleet.ship
+     set imo_number = v_imo,
+         imo_exemption_code = null,
+         imo_exemption_note = null,
+         updated_by = private.uid()
+   where id = p_ship_id
+   returning row_version into v_new_version;
+
+  perform private.emit_event(
+    'fleet.ship.imo_assigned',
+    'success',
+    'ship',
+    p_ship_id,
+    v_ship.responsible_office_unit_id,
+    v_reason,
+    jsonb_build_object(
+      'imo_number', v_imo,
+      'cleared_exemption_code', v_ship.imo_exemption_code
+    )
+  );
+
+  return v_new_version;
+end;
+$$;
+revoke all on function api.ship_assign_imo(uuid, text, integer, text) from public;
+grant execute on function api.ship_assign_imo(uuid, text, integer, text) to int_coordinator, int_manager;
+
+create function api.ship_set_imo_exemption(
+  p_ship_id uuid,
+  p_code text,
+  p_note text,
+  p_expected_row_version integer,
+  p_reason text
+)
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_ship fleet.ship;
+  v_code text := nullif(lower(btrim(coalesce(p_code, ''))), '');
+  v_note text := nullif(btrim(coalesce(p_note, '')), '');
+  v_reason text := nullif(btrim(coalesce(p_reason, '')), '');
+  v_new_version integer;
+begin
+  perform private.assert_role_in(array['int_coordinator', 'int_manager']);
+  perform private.assert_not_break_glass('fleet.ship.newbuilding.register');
+  perform private.assert_authority('fleet.ship.newbuilding.register');
+
+  if v_reason is null then
+    raise exception 'reason_required' using errcode = '22023';
+  end if;
+  if v_code is null or v_code not in (
+    'below_scheme_tonnage', 'no_mechanical_propulsion', 'pleasure_yacht_not_trading', 'other'
+  ) then
+    raise exception 'invalid_imo_exemption_code' using errcode = '22023';
+  end if;
+  if v_code = 'other' and length(coalesce(v_note, '')) < 3 then
+    raise exception 'imo_exemption_note_required' using errcode = '22023';
+  end if;
+
+  select * into v_ship from fleet.ship where id = p_ship_id for update;
+  if not found then
+    raise exception 'ship_not_found' using errcode = 'P0002';
+  end if;
+
+  perform private.assert_ship_in_scope(v_ship.responsible_office_unit_id);
+
+  if v_ship.row_version <> p_expected_row_version then
+    raise exception 'workflow_conflict' using errcode = '40001';
+  end if;
+  if v_ship.imo_number is not null then
+    raise exception 'imo_already_assigned' using errcode = '22023';
+  end if;
+
+  perform private.set_change_context(v_reason);
+
+  update fleet.ship
+     set imo_exemption_code = v_code,
+         imo_exemption_note = v_note,
+         updated_by = private.uid()
+   where id = p_ship_id
+   returning row_version into v_new_version;
+
+  perform private.emit_event(
+    'fleet.ship.imo_exemption_set',
+    'success',
+    'ship',
+    p_ship_id,
+    v_ship.responsible_office_unit_id,
+    v_reason,
+    jsonb_build_object(
+      'imo_exemption_code', v_code,
+      'imo_exemption_note', v_note
+    )
+  );
+
+  return v_new_version;
+end;
+$$;
+revoke all on function api.ship_set_imo_exemption(uuid, text, text, integer, text) from public;
+grant execute on function api.ship_set_imo_exemption(uuid, text, text, integer, text) to int_coordinator, int_manager;

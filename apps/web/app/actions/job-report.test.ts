@@ -149,7 +149,7 @@ describe('ADR-0039 Survey Job Reporting Workflow, Workbench, Admin & Client Port
     )
     await adminPool.query(
       `insert into fleet.ship (id, imo_number, name, flag_code, type_iacs, type_mms, gross_tonnage, build_year, status, responsible_office_unit_id)
-       values ($1, '9939501', 'MV Report Workflow Test', 'PA', 'BC', 'BC', 45000, 2022, 'in_service', $2)`,
+       values ($1, '9939503', 'MV Report Workflow Test', 'PA', 'BC', 'BC', 45000, 2022, 'in_service', $2)`,
       [shipId, shaUnitId],
     )
     await adminPool.query(
@@ -242,14 +242,13 @@ describe('ADR-0039 Survey Job Reporting Workflow, Workbench, Admin & Client Port
     assert.equal(delRes.status, 303)
   })
 
-  it('Legacy /admin/report-templates redirects and draft checklist templates accept sections and items', async () => {
+  it('Legacy /admin/report-templates returns 404 and draft checklist templates accept sections and items', async () => {
     let legacyRes = await router.fetch(
       new Request('http://localhost:3000/admin/report-templates?template=CLS-AS-01', {
         headers: { Cookie: mgrSession.cookie },
       }),
     )
-    assert.equal(legacyRes.status, 302)
-    assert.equal(legacyRes.headers.get('location'), '/admin/checklist-templates?template=CLS-AS-01')
+    assert.equal(legacyRes.status, 404)
 
     let catRow = await adminPool.query<{ id: number }>(
       `select id from core.survey_audit_catalog order by id limit 1`,

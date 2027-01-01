@@ -211,6 +211,9 @@ insert into audit_trail.event_type (code, description, regulated, reason_require
   ('core.document.promoted', 'Quarantined clean document version promoted to permanent storage', true, false, 'RC-4'),
   ('fleet.ship.status_changed', 'Vessel service status changed', true, true, 'RC-3'),
   ('fleet.ship.registered', 'Vessel registered in fleet database', true, false, 'RC-3'),
+  ('fleet.ship.newbuilding_registered', 'Newbuilding vessel registered prior to IMO/flag assignment', true, false, 'RC-3'),
+  ('fleet.ship.imo_assigned', 'IMO number permanently assigned to vessel', true, true, 'RC-3'),
+  ('fleet.ship.imo_exemption_set', 'IMO scheme exemption recorded for non-IMO vessel', true, true, 'RC-3'),
   ('fleet.ship.responsible_office_changed', 'Vessel responsible office updated', true, false, 'RC-3'),
   ('fleet.ship.classification_society_changed', 'Vessel classification society updated', true, false, 'RC-3'),
   ('party.organization.created', 'Company registered in party directory', true, false, 'RC-6'),
@@ -700,39 +703,6 @@ on conflict (code) do update set
   is_mandatory = excluded.is_mandatory,
   is_periodical = excluded.is_periodical;
 
--- Re-point seeded breakdown template survey items from removed CL-CMS to canonical CL-R before cleanup
-update core.breakdown_template_node_survey_item b
-   set survey_catalog_id = (select id from core.survey_audit_catalog where code = 'CL-R' limit 1)
- where b.survey_catalog_id in (select id from core.survey_audit_catalog where code = 'CL-CMS')
-   and exists (select 1 from core.survey_audit_catalog where code = 'CL-R')
-   and not exists (
-     select 1 from core.breakdown_template_node_survey_item b2
-      where b2.template_node_id = b.template_node_id
-        and b2.survey_catalog_id = (select id from core.survey_audit_catalog where code = 'CL-R' limit 1)
-   );
-
-delete from core.class_notation_survey_requirement r
- where r.survey_catalog_id in (
-   select id from core.survey_audit_catalog
-    where code in ('CL-CMS', 'CL-CHS', 'CL-CBM', 'CL-DS', 'CL-UWILD', 'CL-TS', 'CL-BO', 'CL-ESP', 'CL-THK', 'CL-AUT', 'CL-IG', 'CL-COW', 'CL-DP', 'CL-ICE', 'CL-REC', 'CL-LAY')
- );
-
--- Remove duplicate/deprecated legacy CL-* catalog entries when unreferenced
-delete from core.survey_audit_catalog c
- where c.code in ('CL-TOC', 'CL-CMS', 'CL-CHS', 'CL-CBM', 'CL-DS', 'CL-UWILD', 'CL-TS', 'CL-BO', 'CL-ESP', 'CL-THK', 'CL-AUT', 'CL-IG', 'CL-COW', 'CL-DP', 'CL-ICE', 'CL-REC', 'CL-LAY')
-   and not exists (select 1 from fleet.survey_audit sa where sa.survey_catalog_id = c.id)
-   and not exists (select 1 from fleet.ship_breakdown_survey_item sbi where sbi.survey_catalog_id = c.id)
-   and not exists (select 1 from fleet.flag_case_authorization fca where fca.survey_catalog_id = c.id)
-   and not exists (select 1 from fleet.flag_authorization_evaluation fae where fae.survey_catalog_id = c.id)
-   and not exists (select 1 from survey.survey_request_item sri where sri.survey_catalog_id = c.id)
-   and not exists (select 1 from survey.survey_line sl where sl.survey_catalog_id = c.id)
-   and not exists (select 1 from survey.job_report_prior_survey jrps where jrps.survey_catalog_id = c.id)
-   and not exists (select 1 from core.checklist_template ct where ct.survey_catalog_id = c.id)
-   and not exists (select 1 from core.breakdown_template_node_survey_item btn where btn.survey_catalog_id = c.id)
-   and not exists (select 1 from core.class_notation_survey_requirement cnsr where cnsr.survey_catalog_id = c.id)
-   and not exists (select 1 from core.flag_survey_matrix fsm where fsm.survey_catalog_id = c.id)
-   and not exists (select 1 from core.retroactive_requirement rr where rr.due_survey_catalog_id = c.id);
-
 insert into core.checklist_result (
   code, description, outcome, requires_remark, requires_finding, credits_breakdown_item, sort_order
 ) values
@@ -795,6 +765,7 @@ insert into qual.matrix_column (section, code, group_label, label, survey_audit_
   ('plan_approval', 'CHEM_GAS',     'Ship-Type Scope', 'Chem & Gas',        array['I', 'A', 'In', 'R', 'O', 'Ad'], 30),
   ('plan_approval', 'PASSENGER',    'Ship-Type Scope', 'Passenger',         array['I', 'A', 'In', 'R', 'O', 'Ad'], 40),
   ('plan_approval', 'YACHT',        'Ship-Type Scope', 'Yacht',             array['I', 'A', 'In', 'R', 'O', 'Ad'], 50),
+  ('plan_approval', 'OFFSHORE',     'Ship-Type Scope', 'Offshore Units',    array['I', 'A', 'In', 'R', 'O', 'Ad'], 60),
   -- Grid 6: Materials, Components & Testing (IACS UR W/M/E/Z17 & EU MED Mod. B/D/E/F/G)
   ('materials_testing', 'WORKS_APPROVAL',  null, 'Works / QMS Audit (Mod. D/E)', array['I', 'A', 'In', 'R', 'O', 'Ad'], 10),
   ('materials_testing', 'PRODUCT_INSPECT', null, 'Product / Unit Test (Mod. F/G)', array['I', 'A', 'In', 'R', 'O', 'Ad'], 20),
@@ -822,10 +793,6 @@ insert into qual.matrix_row (
   ('HSC',   'class', 'HSC',   'High-Speed Craft (cargo & passenger)', 70, '{}', array['CH', 'PH'], null, '{}', 36, true),
   ('MODU',  'class', 'MODU',  'Mobile Offshore Drilling Units (MODU Code)', 80, '{}', array['MO'], null, '{}', 36, true),
   ('YACHT', 'class', 'YACHT', 'Yachts & superyachts (>= 24 m, private & commercial)', 85, '{}', array['YT'], null, '{}', 36, true),
-  -- Legacy vessel groups deactivated (merged into GEN/OIL or split into CHEM/GAS; MIL outside RO Code)
-  ('OTHER', 'class', 'OTHER', 'Other cargo & miscellaneous vessel types (merged into GEN / OIL)', 91, '{}', '{}', null, '{}', null, false),
-  ('CHE',   'class', 'CHE',   'Chemical & gas tankers (split into CHEM and GAS per RO Code App. 2)', 92, '{}', '{}', null, '{}', 36, false),
-  ('MIL',   'class', 'MIL',   'Naval / military vessels (outside RO Code scope)', 93, '{}', '{}', null, '{}', 36, false),
 
   -- Grid 2: Class Specific Modules (5 modules)
   ('BOILER', 'class_module', 'Boiler', 'Main and auxiliary boiler surveys', 10, '{}', '{}', null, array['Bo', 'Bo1', 'Bo2', 'Bo3', 'Bo4', 'Bo5', 'Bo6'], null, true),
@@ -891,11 +858,7 @@ insert into qual.matrix_row (
   ('MED_ENV',        'materials_testing', 'Environmental & Pollution Eq. (MED/2)', 'OWS, ODME, sewage plants, incinerators, BWMS & EGCS/scrubbers (EU MED/2 / MARPOL / BWM / AFS)', 80, '{}', '{}', null, '{}', 36, true),
   ('MED_FFE',        'materials_testing', 'Fire Protection & FTP (MED/3)',   'A/B/H divisions, FTP materials, fixed CO2/foam/mist, extinguishers & SCBA (EU MED/3 / FSS / FTP)', 90, '{}', '{}', null, '{}', 36, true),
   ('MED_NAV_RAD',    'materials_testing', 'Navigation & Radio Eq. (MED/4–5)', 'ECDIS, radar, gyro, VDR, AIS, GMDSS, EPIRB & SART (EU MED/4–5 / SOLAS IV–V / COLREG)', 100, '{}', '{}', null, '{}', 36, true),
-  ('SVC_SUPPLIER',   'materials_testing', 'Approved Service Suppliers',      'UTM, radio, LSA, FFE, diving/IWS & VDR supplier audits (IACS UR Z17)', 110, '{}', '{}', null, '{}', 36, true),
-
-  -- Grid 7: Legacy coarse rows deactivated (replaced by granular RO Code App. 2 PA_2A..PA_2L and Lead Surveyor authority)
-  ('PLAN_APP',    'technical', 'Plan Approval', 'Plan Drawing Approval (superseded by PA_2A..PA_2L)', 40, '{}', '{}', null, '{}', 36, false),
-  ('MTS_REV',     'technical', 'MTS Review',    'MTS Technical Review & Condition of Class Approval (legacy)', 50, '{}', '{}', null, '{}', 36, false)
+  ('SVC_SUPPLIER',   'materials_testing', 'Approved Service Suppliers',      'UTM, radio, LSA, FFE, diving/IWS & VDR supplier audits (IACS UR Z17)', 110, '{}', '{}', null, '{}', 36, true)
 on conflict (code) do update set
   section = excluded.section,
   label = excluded.label,
@@ -907,12 +870,6 @@ on conflict (code) do update set
   survey_catalog_codes = excluded.survey_catalog_codes,
   reverification_months = excluded.reverification_months,
   active = excluded.active;
-
--- Remove stale cell rules if a row moved to a new section (e.g. technical -> auditor / plan_approval).
-delete from qual.matrix_cell_rule cr
- using qual.matrix_row r
- where r.code = cr.row_code
-   and cr.section <> r.section;
 
 -- Populate all valid cell rules by cross-joining rows x columns within each section,
 -- marking the 11 IMO HSSC statutory N/A cells and 8 RO Code App. 2 plan approval ship-type N/A cells.
@@ -929,18 +886,18 @@ select
     or (r.code = 'ISPP'  and c.code in ('ANNUAL', 'INTERMEDIATE'))
     or (r.code = 'AFS'   and c.code in ('ANNUAL', 'INTERMEDIATE'))
     or (r.code = 'YACHT_PAX' and c.code in ('ANNUAL', 'INTERMEDIATE'))
-    or (r.code = 'PA_2I' and c.code in ('CONVENTIONAL', 'PASSENGER', 'YACHT'))
-    or (r.code = 'PA_2K' and c.code in ('CONVENTIONAL', 'BULK_OIL', 'PASSENGER', 'YACHT'))
-    or (r.code = 'PA_2L' and c.code in ('CONVENTIONAL', 'BULK_OIL', 'PASSENGER', 'YACHT'))
+    or (r.code = 'PA_2I' and c.code in ('CONVENTIONAL', 'PASSENGER', 'YACHT', 'OFFSHORE'))
+    or (r.code = 'PA_2K' and c.code in ('CONVENTIONAL', 'BULK_OIL', 'PASSENGER', 'YACHT', 'OFFSHORE'))
+    or (r.code = 'PA_2L' and c.code in ('CONVENTIONAL', 'BULK_OIL', 'PASSENGER', 'YACHT', 'OFFSHORE'))
     or (r.code = 'SVC_SUPPLIER' and c.code in ('PRODUCT_INSPECT', 'TYPE_APPROVAL'))
   ) as is_applicable,
   0,
   case
     when r.code = 'AFS' and c.code = 'RENEWAL' then 'Covers Additional / Change survey under AFS Annex 4 Reg. 1'
     when r.code = 'YACHT_PAX' and c.code in ('ANNUAL', 'INTERMEDIATE') then 'Passenger Yacht Code follows annual renewal cycle aligned with PSS'
-    when r.code = 'PA_2I' and c.code in ('CONVENTIONAL', 'PASSENGER', 'YACHT') then 'MARPOL Annex II NLS in bulk applies to chemical/NLS tankers'
-    when r.code = 'PA_2K' and c.code in ('CONVENTIONAL', 'BULK_OIL', 'PASSENGER', 'YACHT') then 'IBC Code applies only to chemical tankers'
-    when r.code = 'PA_2L' and c.code in ('CONVENTIONAL', 'BULK_OIL', 'PASSENGER', 'YACHT') then 'IGC Code applies only to liquefied gas carriers'
+    when r.code = 'PA_2I' and c.code in ('CONVENTIONAL', 'PASSENGER', 'YACHT', 'OFFSHORE') then 'MARPOL Annex II NLS in bulk applies to chemical/NLS tankers'
+    when r.code = 'PA_2K' and c.code in ('CONVENTIONAL', 'BULK_OIL', 'PASSENGER', 'YACHT', 'OFFSHORE') then 'IBC Code applies only to chemical tankers'
+    when r.code = 'PA_2L' and c.code in ('CONVENTIONAL', 'BULK_OIL', 'PASSENGER', 'YACHT', 'OFFSHORE') then 'IGC Code applies only to liquefied gas carriers'
     when r.code = 'SVC_SUPPLIER' and c.code in ('PRODUCT_INSPECT', 'TYPE_APPROVAL') then 'IACS UR Z17 covers supplier audits and approval only'
     else null
   end
@@ -1191,8 +1148,7 @@ insert into core.report_workflow_type (
   ('occasional_damage', 'Occasional / Damage Survey Report', 'survey', 'if_lead_lacks_release', 'mandatory', 'survey.report.release', 'survey.report.countersign', 7, true, true),
   ('audit', 'Management System Audit Report (ISM/ISPS/MLC)', 'audit', 'never', 'mandatory', 'audit_trail.report.release', null, 14, true, true),
   ('newbuilding_progress', 'Newbuilding Progress Survey Report', 'newbuilding', 'if_lead_lacks_release', 'optional', 'survey.report.release', 'survey.report.countersign', 14, true, true),
-  ('mc_testing', 'Materials & Components Testing Report', 'mc_testing', 'if_lead_lacks_release', 'mandatory', 'survey.report.release', 'survey.report.countersign', 10, true, true),
-  ('pac', 'Plan Approval Centre Technical Report', 'pac', 'never', 'mandatory', 'plan.drawing.approve', null, 14, false, true)
+  ('mc_testing', 'Materials & Components Testing Report', 'mc_testing', 'if_lead_lacks_release', 'mandatory', 'survey.report.release', 'survey.report.countersign', 10, true, true)
 on conflict (code) do update
   set name = excluded.name,
       job_type = excluded.job_type,
@@ -1221,8 +1177,7 @@ from (values
   ('class_periodical', 'esp_thickness_measurement', 'BC', 'SS', 'ESP Thickness Measurement Report (Bulk Carrier Special Survey)'),
   ('class_periodical', 'esp_thickness_measurement', 'BC', 'IS', 'ESP Thickness Measurement Report (Bulk Carrier Intermediate Survey)'),
   ('class_periodical', 'esp_thickness_measurement', 'OT', 'SS', 'ESP Thickness Measurement Report (Oil Tanker Special Survey)'),
-  ('class_periodical', 'esp_thickness_measurement', 'OT', 'IS', 'ESP Thickness Measurement Report (Oil Tanker Intermediate Survey)'),
-  ('pac', 'pac_approval_letter', null, null, 'Plan Approval Letter Document')
+  ('class_periodical', 'esp_thickness_measurement', 'OT', 'IS', 'ESP Thickness Measurement Report (Oil Tanker Intermediate Survey)')
 ) as v(wf, dt, vt, sat, descr)
 where exists (select 1 from core.report_workflow_type w where w.code = v.wf)
   and (v.vt is null or exists (select 1 from core.vessel_type_mms m where m.code = v.vt))
@@ -2083,3 +2038,123 @@ begin
      where code = 'TOCA-01';
   end if;
 end $$;
+
+
+-- ============================================================================
+-- ADR-0046 (PA-3): Plan Approval schema retention, audit events, ship scope map
+-- ============================================================================
+insert into audit_trail.table_retention_policy (schema_name, table_name, retention_class, description) values
+  ('pa', 'ship_scope_map', 'RC-3', 'Ship type to plan approval matrix scope column mapping'),
+  ('pa', 'project', 'RC-3', 'Plan approval projects'),
+  ('pa', 'project_party', 'RC-3', 'Plan approval project external parties'),
+  ('pa', 'construction_contract', 'RC-3', 'IACS PR 29 construction contracts for plan approval projects'),
+  ('pa', 'project_vessel', 'RC-3', 'Vessels linked to plan approval projects with PR 29 rules edition basis')
+on conflict (schema_name, table_name) do update
+  set retention_class = excluded.retention_class,
+      description = excluded.description;
+
+insert into audit_trail.event_type (code, description, regulated, reason_required, retention_class) values
+  ('pa.project.created', 'Plan approval project created', true, false, 'RC-3'),
+  ('pa.project.updated', 'Plan approval project updated', true, true, 'RC-3'),
+  ('pa.project.status_changed', 'Plan approval project status changed', true, true, 'RC-3'),
+  ('pa.project.party_updated', 'Plan approval project party added or removed', true, false, 'RC-3'),
+  ('pa.contract.created', 'IACS PR 29 construction contract recorded for plan approval project', true, false, 'RC-3'),
+  ('pa.contract.updated', 'IACS PR 29 construction contract updated', true, true, 'RC-3'),
+  ('pa.project.vessel_updated', 'Plan approval project vessel added, updated, or deactivated', true, false, 'RC-3')
+on conflict (code) do update
+  set description = excluded.description,
+      regulated = excluded.regulated,
+      reason_required = excluded.reason_required,
+      retention_class = excluded.retention_class;
+
+insert into pa.ship_scope_map (type_mms, section, col_code) values
+  ('BC', 'plan_approval', 'BULK_OIL'),
+  ('OT', 'plan_approval', 'BULK_OIL'),
+  ('CT', 'plan_approval', 'CHEM_GAS'),
+  ('GC', 'plan_approval', 'CHEM_GAS'),
+  ('PS', 'plan_approval', 'PASSENGER'),
+  ('PH', 'plan_approval', 'PASSENGER'),
+  ('YT', 'plan_approval', 'YACHT'),
+  ('OC', 'plan_approval', 'CONVENTIONAL'),
+  ('PR', 'plan_approval', 'CONVENTIONAL'),
+  ('CH', 'plan_approval', 'CONVENTIONAL'),
+  ('MO', 'plan_approval', 'OFFSHORE')
+on conflict (type_mms) do update
+  set section = excluded.section,
+      col_code = excluded.col_code;
+
+
+-- ============================================================================
+-- ADR-0046 (PA-4 / PA-5): Retention and audit events for PAC jobs, documents, submissions
+-- ============================================================================
+insert into audit_trail.table_retention_policy (schema_name, table_name, retention_class, description) values
+  ('pa', 'project_job', 'RC-3', 'PAC jobs linked to plan approval projects and matrix disciplines'),
+  ('pa', 'document', 'RC-3', 'Plan approval document register entries'),
+  ('pa', 'submission', 'RC-3', 'Plan approval document transmittals / submissions'),
+  ('pa', 'document_revision', 'RC-3', 'Plan approval document revisions linked to core document versions'),
+  ('pa', 'revision_vessel', 'RC-3', 'Vessels covered by a plan approval document revision')
+on conflict (schema_name, table_name) do update
+  set retention_class = excluded.retention_class,
+      description = excluded.description;
+
+insert into audit_trail.event_type (code, description, regulated, reason_required, retention_class) values
+  ('pa.document.registered', 'Plan approval document registered', true, false, 'RC-3'),
+  ('pa.document.updated', 'Plan approval document metadata updated', true, true, 'RC-3'),
+  ('pa.document.cancelled', 'Plan approval document cancelled', true, true, 'RC-3'),
+  ('pa.submission.submitted', 'Plan approval submission submitted for review', true, false, 'RC-3'),
+  ('pa.submission.acknowledged', 'Plan approval submission acknowledged by PAC', true, false, 'RC-3'),
+  ('pa.revision.vessels_changed', 'Plan approval revision vessel scope changed', true, true, 'RC-3'),
+  ('pa.revision.withdrawn', 'Plan approval document revision withdrawn', true, true, 'RC-3')
+on conflict (code) do update
+  set description = excluded.description,
+      regulated = excluded.regulated,
+      reason_required = excluded.reason_required,
+      retention_class = excluded.retention_class;
+
+
+-- ============================================================================
+-- ADR-0046 (PA-6 / PA-7): Retention and audit events for comments, consultations, letters
+-- ============================================================================
+insert into audit_trail.table_retention_policy (schema_name, table_name, retention_class, description) values
+  ('pa', 'comment', 'RC-3', 'Plan approval technical review comments'),
+  ('pa', 'comment_response', 'RC-3', 'Applicant and internal responses to plan approval comments'),
+  ('pa', 'consultation', 'RC-3', 'Cross-discipline plan approval consultation requests and answers'),
+  ('pa', 'letter', 'RC-3', 'Formal plan approval letters and determinations'),
+  ('pa', 'letter_item', 'RC-3', 'Individual document revision determinations in a plan approval letter'),
+  ('pa', 'item_vessel', 'RC-3', 'Vessel scope for each plan approval letter item')
+on conflict (schema_name, table_name) do update
+  set retention_class = excluded.retention_class,
+      description = excluded.description;
+
+insert into audit_trail.event_type (code, description, regulated, reason_required, retention_class) values
+  ('pa.comment.created', 'Plan approval review comment raised', true, false, 'RC-3'),
+  ('pa.comment.responded', 'Plan approval review comment responded to', true, false, 'RC-3'),
+  ('pa.comment.closed', 'Plan approval review comment closed or carried to survey', true, true, 'RC-3'),
+  ('pa.consultation.requested', 'Cross-discipline plan approval consultation requested', true, false, 'RC-3'),
+  ('pa.consultation.completed', 'Cross-discipline plan approval consultation completed', true, false, 'RC-3'),
+  ('pa.consultation.cancelled', 'Cross-discipline plan approval consultation cancelled', true, true, 'RC-3'),
+  ('pa.letter.created', 'Plan approval letter draft created', true, false, 'RC-3'),
+  ('pa.letter.issued', 'Formal plan approval letter issued', true, true, 'RC-3')
+on conflict (code) do update
+  set description = excluded.description,
+      regulated = excluded.regulated,
+      reason_required = excluded.reason_required,
+      retention_class = excluded.retention_class;
+
+
+-- ============================================================================
+-- ADR-0046 (PA-8): Retention and audit events for survey attention handover
+-- ============================================================================
+insert into audit_trail.table_retention_policy (schema_name, table_name, retention_class, description) values
+  ('pa', 'survey_attention_verification', 'RC-3', 'Surveyor onboard verification of plan approval survey-attention conditions')
+on conflict (schema_name, table_name) do update
+  set retention_class = excluded.retention_class,
+      description = excluded.description;
+
+insert into audit_trail.event_type (code, description, regulated, reason_required, retention_class) values
+  ('pa.survey_attention.verified', 'Plan approval survey attention condition verified or waived by surveyor', true, true, 'RC-3')
+on conflict (code) do update
+  set description = excluded.description,
+      regulated = excluded.regulated,
+      reason_required = excluded.reason_required,
+      retention_class = excluded.retention_class;

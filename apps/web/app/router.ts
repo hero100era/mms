@@ -42,6 +42,7 @@ import {
   testingController,
 } from './actions/jobs/stream-controller.tsx'
 import shipsController from './actions/ships/controller.tsx'
+import planApprovalController from './actions/plan-approval/controller.tsx'
 import adminBreakdownTemplatesController from './actions/admin/breakdown-templates/controller.tsx'
 import shipBreakdownController from './actions/ship-breakdown/controller.tsx'
 import jobReportsController from './actions/jobs/report/controller.tsx'
@@ -229,6 +230,7 @@ router.map(routes.approvals, approvalsController)
 router.map(routes.newbuildings, newbuildingsController)
 router.map(routes.msjobs, msjobsController)
 router.map(routes.ships, shipsController)
+router.map(routes.planApproval, planApprovalController)
 router.map(routes.admin.breakdownTemplates, adminBreakdownTemplatesController)
 router.map(routes.shipBreakdown, shipBreakdownController)
 router.map(routes.jobReports, jobReportsController)

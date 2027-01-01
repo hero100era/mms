@@ -14,8 +14,8 @@ select has_view('api', 'my_activity', 'api.my_activity view exists');
 
 select is(
   (select count(*) from audit_trail.regulated_function),
-  16::bigint,
-  'audit_trail.regulated_function registry contains 16 registered functions'
+  17::bigint,
+  'audit_trail.regulated_function registry contains 17 registered functions'
 );
 
 -- Verify that every registered function exists in pg_proc
@@ -24,7 +24,7 @@ select is(
      from audit_trail.regulated_function rf
      join pg_namespace n on n.nspname = rf.function_schema
      join pg_proc p on p.pronamespace = n.oid and p.proname = rf.function_name),
-  16::bigint,
+  17::bigint,
   'every registered regulated function exists in PostgreSQL catalog'
 );
 
@@ -518,7 +518,85 @@ select is(
   'api.role_assignment_revoke emits iam.assignment.revoked'
 );
 
--- 6.5 Full completeness check across all 16 registered functions
+-- 6.4b PA-7 regulated function: api.pa_letter_issue
+reset role;
+do $$
+declare
+  v_actor uuid := 'b0000000-0000-0000-0000-000000000010';
+  v_pac_unit uuid;
+  v_stn_unit uuid;
+  v_org uuid;
+  v_ship uuid;
+  v_row_code text;
+  v_col_code text;
+  v_prep uuid := 'b0000000-0000-0000-0000-000000000091';
+  v_sign uuid := 'b0000000-0000-0000-0000-000000000092';
+  v_proj uuid;
+  v_contract uuid;
+  v_pv uuid;
+  v_job uuid;
+  v_doc uuid;
+  v_core_doc uuid;
+  v_core_ver uuid;
+  v_sub uuid;
+  v_rev uuid;
+  v_letter uuid;
+begin
+  select id into v_pac_unit from core.org_unit where unit_type = 'plan_approval_centre' and active is true order by id limit 1;
+  select id into v_stn_unit from core.org_unit where unit_type = 'station' and active is true order by id limit 1;
+  select code into v_row_code from qual.matrix_row where section = 'plan_approval' and active is true order by code limit 1;
+  select col_code into v_col_code from pa.ship_scope_map where type_mms = 'BC';
+
+  insert into party.organization (name, org_type, status, responsible_office_unit_id)
+  values ('Completeness PA Org', 'company', 'active', v_stn_unit) returning id into v_org;
+
+  insert into fleet.ship (name, type_iacs, type_mms, status, administration_type, responsible_office_unit_id, builder_org_id, yard_hull_no, contract_date)
+  values ('COMP PA HULL', 'BC', 'BC', 'under_construction', 'C', v_stn_unit, v_org, 'CMP-01', date '2026-01-10') returning id into v_ship;
+
+  insert into iam.app_user (id, kind, display_name, email, status, entra_tenant_id, entra_object_id) values
+    (v_prep, 'internal', 'Comp PA Preparer', 'comp.pa.prep@mms.test', 'active', '11111111-1111-4111-8111-111111111111', v_prep),
+    (v_sign, 'internal', 'Comp PA Signatory', 'comp.pa.sign@mms.test', 'active', '11111111-1111-4111-8111-111111111111', v_sign);
+
+  insert into iam.staff_position (user_id, unit_id, job_title_code, job_family, valid, reason, set_by) values
+    (v_prep, v_pac_unit, 'senior_surveyors', 'plan', tstzrange(now() - interval '1 day', null), 'comp-pa', v_actor),
+    (v_sign, v_pac_unit, 'managers', 'management', tstzrange(now() - interval '1 day', null), 'comp-pa', v_actor);
+
+  insert into iam.role_assignment (user_id, db_role, scope_type, scope_unit_id, valid, source, granted_by, grant_reason) values
+    (v_prep, 'int_surveyor', 'unit', v_pac_unit, tstzrange(now() - interval '1 day', null), 'manual', v_actor, 'comp-pa'),
+    (v_prep, 'int_coordinator', 'unit', v_pac_unit, tstzrange(now() - interval '1 day', null), 'manual', v_actor, 'comp-pa'),
+    (v_sign, 'int_manager', 'unit', v_pac_unit, tstzrange(now() - interval '1 day', null), 'manual', v_actor, 'comp-pa');
+
+  insert into qual.staff_matrix_entry (user_id, row_code, col_code, level, status, valid, granted_by, grant_reason) values
+    (v_prep, v_row_code, v_col_code, 'Q', 'active', tstzrange(now() - interval '1 day', null), v_actor, 'comp-pa'),
+    (v_sign, v_row_code, v_col_code, 'L', 'active', tstzrange(now() - interval '1 day', null), v_actor, 'comp-pa');
+
+  -- Prepare project, doc, revision, and draft letter
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', v_prep, 'role', 'int_coordinator')::text, true);
+  v_proj := api.pa_project_create('newbuilding', 'Comp PA Project', v_stn_unit, v_pac_unit, v_org);
+  v_contract := api.pa_contract_create(v_proj, 'original', 'CMP-2026', date '2026-01-10', 'MMS Rules 2026');
+  v_pv := api.pa_project_vessel_add(v_proj, v_ship, 'MMS Rules 2026', v_contract, 'contract_vessel');
+  v_job := api.pa_project_job_create(v_proj, v_row_code, 'Comp PA Hull');
+  v_doc := api.pa_document_register(v_proj, 'CMP-D1', 'Midship', v_row_code, v_job);
+  insert into core.document (entity_type, entity_id, doc_type, title)
+  values ('pa_document', v_doc, 'pa_drawing', 'Midship') returning id into v_core_doc;
+  insert into core.document_version (document_id, revision_no, storage_path, file_name, mime_type, byte_size, sha256, scan_status)
+  values (v_core_doc, 1, 'pa/comp/d1.pdf', 'd1.pdf', 'application/pdf', 1024, decode(repeat('a', 64), 'hex'), 'clean')
+  returning id into v_core_ver;
+  v_sub := api.pa_submission_create(v_proj, 'T-1', v_org, 'initial');
+  v_rev := api.pa_revision_attach(v_sub, v_doc, 'A', v_core_ver, array[v_pv]);
+  perform api.pa_submission_submit(v_sub, 1, 'submit');
+  perform api.pa_submission_acknowledge(v_sub, 2, 'ack');
+
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', v_prep, 'role', 'int_surveyor')::text, true);
+  v_letter := api.pa_letter_create(v_proj, v_job, 'Approval Letter 1');
+  perform api.pa_letter_add_item(v_letter, v_rev, 'approved');
+
+  -- Issue as distinct signatory
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', v_sign, 'role', 'int_manager')::text, true);
+  perform api.pa_letter_issue(v_letter, 1, 'Approved per MMS Rules 2026');
+end $$;
+
+-- 6.5 Full completeness check across all 17 registered functions
 select is(
   (select count(distinct rf.function_name)
      from audit_trail.regulated_function rf
@@ -527,8 +605,8 @@ select is(
     where e.outcome = 'success'
       and e.actor_title is not null
       and e.actor_unit_id is not null),
-  16::bigint,
-  'all 16 regulated functions have verified event emission, changelog correlation, and non-null authority snapshot'
+  17::bigint,
+  'all 17 regulated functions have verified event emission, changelog correlation, and non-null authority snapshot'
 );
 
 reset role;

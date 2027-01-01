@@ -37,7 +37,7 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
 
   async function cleanup() {
     let testUserIds = [userAId, surveyorId, fleetMgrId]
-    let shipFilter = `id in ($1, $2) or imo_number in ('9777099', '9777098', '9777097')`
+    let shipFilter = `id in ($1, $2) or imo_number in ('9777113', '9777101', '9777096')`
     await adminPool.query(`delete from iam.session where user_id = any($1::uuid[])`, [testUserIds])
     await adminPool.query(
       `delete from iam.role_assignment where user_id = any($1::uuid[]) or granted_by = any($1::uuid[])`,
@@ -62,7 +62,7 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
     await adminPool.query(`delete from fleet.finding_comment where ship_id in (select id from fleet.ship where ${shipFilter})`, [shipAId, shipBId])
     await adminPool.query(`delete from fleet.ship_breakdown where ship_id in (select id from fleet.ship where ${shipFilter})`, [shipAId, shipBId])
     await adminPool.query(
-      `delete from fleet.ship_party where ship_id in (select id from fleet.ship where imo_number in ('9777099', '9777098', '9777097')) or ship_id in ($1, $2)`,
+      `delete from fleet.ship_party where ship_id in (select id from fleet.ship where imo_number in ('9777113', '9777101', '9777096')) or ship_id in ($1, $2)`,
       [shipAId, shipBId],
     )
     await adminPool.query(
@@ -90,11 +90,11 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
         call_sign, port_of_registry, deadweight, length_oa, moulded_breadth, design_draft, classed_by, previous_society
       ) values
         (
-          '${shipAId}', '9777001', 'MV ShipTest Alpha', 'BC', 'BC', 'PA', 42500, 2020, 'in_service',
+          '${shipAId}', '9777008', 'MV ShipTest Alpha', 'BC', 'BC', 'PA', 42500, 2020, 'in_service',
           '3EST1', 'Panama', 75000, 225.50, 32.20, 14.10, 'RINA', 'LR'
         ),
         (
-          '${shipBId}', '9777002', 'MV ShipTest Bravo', 'OT', 'OT', 'SG', 61000, 2021, 'laid_up',
+          '${shipBId}', '9777010', 'MV ShipTest Bravo', 'OT', 'OT', 'SG', 61000, 2021, 'laid_up',
           '9VST2', 'Singapore', 105000, 249.00, 44.00, 15.20, 'RINA', null
         );
 
@@ -486,7 +486,7 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
       body: new URLSearchParams({
         _csrf: 'csrf-' + userAId,
         name: 'MV Unauthorized Attempt',
-        imo_number: '9777098',
+        imo_number: '9777101',
       }),
     })
     assert.equal(extCreateRes.status, 403)
@@ -547,7 +547,7 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
     let multiPartyBody = new URLSearchParams({
       _csrf: 'csrf-' + surveyorId,
       name: 'MV ShipTest Registered',
-      imo_number: '9777099',
+      imo_number: '9777113',
       previous_names: 'MV Former Star',
       flag_code: 'SG',
       type_iacs: 'BC',
@@ -616,7 +616,7 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
     assert.equal(survCreatedDetail.status, 200)
     let survCreatedHtml = await survCreatedDetail.text()
     assert.ok(survCreatedHtml.includes('MV ShipTest Registered'))
-    assert.ok(survCreatedHtml.includes('9777099'))
+    assert.ok(survCreatedHtml.includes('9777113'))
     assert.ok(survCreatedHtml.includes('MV Former Star'))
     assert.ok(survCreatedHtml.includes('Panamax Gearless'))
     assert.ok(survCreatedHtml.includes('Previous Classification Society'))
@@ -806,7 +806,7 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
       body: new URLSearchParams({
         _csrf: 'csrf-' + surveyorId,
         name: 'MV Duplicate IMO',
-        imo_number: '9777099',
+        imo_number: '9777113',
         flag_code: 'PA',
         type_iacs: 'BC',
         type_mms: 'OC',
@@ -822,7 +822,7 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
     let autoOfficeBody = new URLSearchParams({
       _csrf: 'csrf-' + surveyorId,
       name: 'MV Auto Office ShipTest',
-      imo_number: '9777097',
+      imo_number: '9777096',
       flag_code: 'SG',
       type_iacs: 'BC',
       type_mms: 'BC',

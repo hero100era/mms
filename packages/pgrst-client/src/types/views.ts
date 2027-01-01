@@ -150,7 +150,7 @@ export interface BillingMilestoneRow {
 
 export interface ShipRow {
   id: string
-  imo_number: string
+  imo_number: string | null
   name: string
   type_iacs: string
   type_mms: string
@@ -220,6 +220,12 @@ export interface ShipRow {
   is_self_propelled?: boolean | null
   propulsion_power_kw?: number | null
   row_version?: number
+  builder_org_id?: string | null
+  builder_name?: string | null
+  yard_hull_no?: string | null
+  imo_exemption_code?: string | null
+  imo_exemption_note?: string | null
+  identity_label?: string | null
 }
 
 export interface ShipPartyRow {
@@ -438,7 +444,7 @@ export interface NotationSuspensionCandidateRow {
   ship_class_notation_id: string
   ship_id: string
   ship_name: string
-  imo_number: string
+  imo_number: string | null
   responsible_office_unit_id: string | null
   notation_id: number
   notation_code: string
@@ -1539,6 +1545,22 @@ export interface ApiViews {
   report_amendment_reasons: ReportAmendmentReasonRow
   checklist_templates: ChecklistTemplateRow
   checklist_results: ChecklistResultRow
+  pa_comment_responses: PaCommentResponsesRow
+  pa_comments: PaCommentsRow
+  pa_construction_contracts: PaConstructionContractsRow
+  pa_consultations: PaConsultationsRow
+  pa_document_revisions: PaDocumentRevisionsRow
+  pa_documents: PaDocumentsRow
+  pa_letter_items: PaLetterItemsRow
+  pa_letters: PaLettersRow
+  pa_project_jobs: PaProjectJobsRow
+  pa_project_parties: PaProjectPartiesRow
+  pa_project_vessels: PaProjectVesselsRow
+  pa_projects: PaProjectsRow
+  pa_ship_approved_documents: PaShipApprovedDocumentsRow
+  pa_submissions: PaSubmissionsRow
+  pa_survey_attention: PaSurveyAttentionRow
+  staff_pa_qualifications: StaffPaQualificationsRow
 }
 
 export interface PracticalTrainingLogRow {
@@ -2554,7 +2576,7 @@ export interface FlagCaseAuthorizationRow {
   flag_name: string
   ship_id: string
   ship_name: string
-  imo_number: string
+  imo_number: string | null
   auth_scope: 'certificate' | 'survey' | 'plan'
   cert_code: string | null
   survey_catalog_id: number | null
@@ -2582,7 +2604,7 @@ export interface FlagAuthorizationEvaluationRow {
   id: string
   ship_id: string
   ship_name: string
-  imo_number: string
+  imo_number: string | null
   flag_code: string
   eval_scope: 'certificate' | 'survey' | 'plan'
   cert_code: string | null
@@ -2613,7 +2635,7 @@ export interface ExternalAdminCertificateRow {
   id: string
   ship_id: string
   ship_name: string
-  imo_number: string
+  imo_number: string | null
   flag_code: string
   flag_name: string
   cert_code: string
@@ -2693,7 +2715,7 @@ export interface RetroactiveRequirementConditionRow {
 export interface ShipRetroactiveRequirementRow {
   id: string
   ship_id: string
-  imo_number: string
+  imo_number: string | null
   ship_name: string
   retroactive_requirement_id: string
   requirement_code: string
@@ -2891,4 +2913,389 @@ export interface ClassAdmissionStandingRuleConditionRow {
   condition_value: string
   condition_group: number
   created_at: string
+}
+
+export interface PaCommentResponsesRow {
+  id: string | null
+  comment_id: string | null
+  project_id: string | null
+  document_id: string | null
+  responder_org_id: string | null
+  responder_org_name: string | null
+  body: string | null
+  proposed_revision_id: string | null
+  created_at: string | null
+  created_by: string | null
+  created_by_name: string | null
+}
+
+export interface PaCommentsRow {
+  id: string | null
+  project_id: string | null
+  project_no: string | null
+  document_id: string | null
+  document_no: string | null
+  document_title: string | null
+  revision_id: string | null
+  revision_label: string | null
+  job_id: string | null
+  comment_no: number | null
+  severity: string | null
+  rule_reference: string | null
+  title: string | null
+  body: string | null
+  status: string | null
+  raised_by: string | null
+  raised_by_name: string | null
+  raised_at: string | null
+  closed_by: string | null
+  closed_by_name: string | null
+  closed_at: string | null
+  closure_note: string | null
+  resolved_in_revision_id: string | null
+  created_at: string | null
+  updated_at: string | null
+  row_version: number | null
+}
+
+export interface PaConstructionContractsRow {
+  id: string | null
+  project_id: string | null
+  contract_kind: string | null
+  contract_ref: string | null
+  signed_date: string | null
+  parent_contract_id: string | null
+  parent_contract_ref: string | null
+  class_rules_edition: string | null
+  evidence_document_id: string | null
+  active_vessel_count: number | null
+  created_at: string | null
+  created_by: string | null
+  updated_at: string | null
+  updated_by: string | null
+  row_version: number | null
+}
+
+export interface PaConsultationsRow {
+  id: string | null
+  project_id: string | null
+  project_no: string | null
+  document_id: string | null
+  document_no: string | null
+  document_title: string | null
+  revision_id: string | null
+  revision_label: string | null
+  requesting_job_id: string | null
+  target_discipline_row_code: string | null
+  target_discipline_label: string | null
+  assigned_user_id: string | null
+  assigned_user_name: string | null
+  question: string | null
+  status: string | null
+  response_text: string | null
+  responded_by: string | null
+  responded_by_name: string | null
+  responded_at: string | null
+  created_at: string | null
+  updated_at: string | null
+  row_version: number | null
+}
+
+export interface PaDocumentRevisionsRow {
+  id: string | null
+  document_id: string | null
+  project_id: string | null
+  document_no: string | null
+  document_title: string | null
+  discipline_row_code: string | null
+  plan_type_code: string | null
+  primary_job_id: string | null
+  revision_label: string | null
+  core_version_id: string | null
+  core_document_id: string | null
+  core_revision_no: number | null
+  file_name: string | null
+  mime_type: string | null
+  byte_size: number | null
+  scan_status: string | null
+  storage_path: string | null
+  submission_id: string | null
+  submission_no: number | null
+  submission_status: string | null
+  status: string | null
+  project_vessel_ids: string[] | null
+  vessel_count: number | null
+  created_at: string | null
+  created_by: string | null
+  updated_at: string | null
+  updated_by: string | null
+  row_version: number | null
+}
+
+export interface PaDocumentsRow {
+  id: string | null
+  project_id: string | null
+  project_no: string | null
+  document_no: string | null
+  title: string | null
+  discipline_row_code: string | null
+  discipline_label: string | null
+  plan_type_code: string | null
+  plan_type_name: string | null
+  is_statutory: boolean | null
+  purpose: string | null
+  primary_job_id: string | null
+  primary_job_description: string | null
+  default_vessel_scope: string | null
+  alteration_basis_kind: string | null
+  alteration_basis_date: string | null
+  alteration_rules_edition: string | null
+  core_document_id: string | null
+  status: string | null
+  revision_count: number | null
+  latest_revision_label: string | null
+  latest_revision_status: string | null
+  created_at: string | null
+  created_by: string | null
+  updated_at: string | null
+  updated_by: string | null
+  row_version: number | null
+}
+
+export interface PaLetterItemsRow {
+  id: string | null
+  letter_id: string | null
+  project_id: string | null
+  letter_no: string | null
+  letter_status: string | null
+  document_id: string | null
+  document_no: string | null
+  document_title: string | null
+  discipline_row_code: string | null
+  revision_id: string | null
+  revision_label: string | null
+  determination: string | null
+  conditions_text: string | null
+  requires_survey_verification: boolean | null
+  verification_scope: string | null
+  project_vessel_ids: string[] | null
+  created_at: string | null
+  updated_at: string | null
+  row_version: number | null
+}
+
+export interface PaLettersRow {
+  id: string | null
+  project_id: string | null
+  project_no: string | null
+  project_title: string | null
+  job_id: string | null
+  letter_no: string | null
+  letter_kind: string | null
+  status: string | null
+  title: string | null
+  summary_notes: string | null
+  prepared_by: string | null
+  prepared_by_name: string | null
+  issued_by: string | null
+  issued_by_name: string | null
+  issued_at: string | null
+  superseded_by_letter_id: string | null
+  pdf_document_id: string | null
+  pdf_version_id: string | null
+  render_status: string | null
+  render_error: string | null
+  item_count: number | null
+  created_at: string | null
+  updated_at: string | null
+  row_version: number | null
+}
+
+export interface PaProjectJobsRow {
+  job_id: string | null
+  project_id: string | null
+  project_no: string | null
+  project_title: string | null
+  discipline_row_code: string | null
+  discipline_label: string | null
+  job_type: string | null
+  job_status: string | null
+  description: string | null
+  office_unit_id: string | null
+  handling_unit_id: string | null
+  lead_user_id: string | null
+  lead_user_name: string | null
+  reviewer_user_id: string | null
+  reviewer_user_name: string | null
+  created_at: string | null
+  updated_at: string | null
+  row_version: number | null
+}
+
+export interface PaProjectPartiesRow {
+  id: string | null
+  project_id: string | null
+  org_id: string | null
+  org_name: string | null
+  org_type: string | null
+  party_role: string | null
+  created_at: string | null
+  created_by: string | null
+  updated_at: string | null
+  updated_by: string | null
+  row_version: number | null
+}
+
+export interface PaProjectVesselsRow {
+  id: string | null
+  project_id: string | null
+  ship_id: string | null
+  ship_name: string | null
+  identity_label: string | null
+  imo_number: string | null
+  yard_hull_no: string | null
+  builder_org_id: string | null
+  builder_name: string | null
+  flag_code: string | null
+  type_iacs: string | null
+  type_mms: string | null
+  scope_col_code: string | null
+  ship_status: string | null
+  contract_date: string | null
+  keel_laid_date: string | null
+  delivery_date: string | null
+  contract_id: string | null
+  contract_ref: string | null
+  contract_kind: string | null
+  contract_signed_date: string | null
+  contract_rules_edition: string | null
+  contract_basis: string | null
+  option_exercised_date: string | null
+  rules_edition: string | null
+  basis_note: string | null
+  is_active: boolean | null
+  series_size: number | null
+  created_at: string | null
+  created_by: string | null
+  updated_at: string | null
+  updated_by: string | null
+  row_version: number | null
+}
+
+export interface PaProjectsRow {
+  id: string | null
+  project_no: string | null
+  project_kind: string | null
+  title: string | null
+  office_unit_id: string | null
+  office_unit_code: string | null
+  office_unit_name: string | null
+  handling_unit_id: string | null
+  handling_unit_code: string | null
+  handling_unit_name: string | null
+  class_admission_requirement_id: string | null
+  status: string | null
+  closed_reason: string | null
+  active_vessel_count: number | null
+  contract_count: number | null
+  primary_applicant_name: string | null
+  created_at: string | null
+  created_by: string | null
+  updated_at: string | null
+  updated_by: string | null
+  row_version: number | null
+}
+
+export interface PaShipApprovedDocumentsRow {
+  ship_id: string | null
+  project_id: string | null
+  project_no: string | null
+  project_kind: string | null
+  document_id: string | null
+  document_no: string | null
+  document_title: string | null
+  discipline_row_code: string | null
+  discipline_label: string | null
+  plan_type_code: string | null
+  revision_id: string | null
+  revision_label: string | null
+  core_version_id: string | null
+  letter_item_id: string | null
+  letter_id: string | null
+  letter_no: string | null
+  issued_at: string | null
+  pdf_document_id: string | null
+  pdf_version_id: string | null
+  determination: string | null
+  conditions_text: string | null
+  requires_survey_verification: boolean | null
+  verification_scope: string | null
+}
+
+export interface PaSubmissionsRow {
+  id: string | null
+  project_id: string | null
+  project_no: string | null
+  submission_no: number | null
+  transmittal_ref: string | null
+  submitted_by_org_id: string | null
+  submitted_by_org_name: string | null
+  status: string | null
+  submitted_at: string | null
+  acknowledged_at: string | null
+  acknowledged_by: string | null
+  acknowledged_by_name: string | null
+  revision_count: number | null
+  created_at: string | null
+  created_by: string | null
+  updated_at: string | null
+  updated_by: string | null
+  row_version: number | null
+}
+
+export interface PaSurveyAttentionRow {
+  id: string | null
+  letter_item_id: string | null
+  letter_id: string | null
+  letter_no: string | null
+  project_id: string | null
+  project_no: string | null
+  project_title: string | null
+  document_id: string | null
+  document_no: string | null
+  document_title: string | null
+  discipline_row_code: string | null
+  revision_id: string | null
+  revision_label: string | null
+  determination: string | null
+  conditions_text: string | null
+  verification_scope: string | null
+  project_vessel_id: string | null
+  ship_id: string | null
+  ship_name: string | null
+  imo_number: string | null
+  yard_hull_no: string | null
+  survey_job_id: string | null
+  status: string | null
+  verified_by: string | null
+  verified_by_name: string | null
+  verified_at: string | null
+  verification_note: string | null
+  evidence_document_id: string | null
+  created_at: string | null
+  updated_at: string | null
+  row_version: number | null
+}
+
+export interface StaffPaQualificationsRow {
+  user_id: string | null
+  display_name: string | null
+  discipline_row_code: string | null
+  discipline_label: string | null
+  scope_col_code: string | null
+  scope_col_label: string | null
+  level: string | null
+  status: string | null
+  valid_from: string | null
+  valid_to: string | null
 }

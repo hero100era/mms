@@ -46,11 +46,11 @@ begin
   select id into v_unit_id from core.org_unit where active is true limit 1;
 
   insert into fleet.ship (name, imo_number, flag_code, type_iacs, gross_tonnage, keel_laid_date, status)
-  values ('MV ADDITIVE TEST', '9911223', 'PA', 'BC', 25000, date '2020-01-01', 'in_service')
+  values ('MV ADDITIVE TEST', '9911226', 'PA', 'BC', 25000, date '2020-01-01', 'in_service')
   returning id into v_ship_id;
 
   insert into fleet.ship (name, imo_number, flag_code, type_iacs, gross_tonnage, keel_laid_date, status)
-  values ('MT CHEM ADDITIVE', '9911224', 'PA', 'CT', 18000, date '2020-01-01', 'in_service')
+  values ('MT CHEM ADDITIVE', '9911238', 'PA', 'CT', 18000, date '2020-01-01', 'in_service')
   returning id into v_ct_ship_id;
 
   select u.id, coalesce(ra.scope_unit_id, v_unit_id) into v_surveyor_id, v_unit_id

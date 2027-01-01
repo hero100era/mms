@@ -352,7 +352,7 @@ create table core.upload (
   constraint upload_pk primary key (id),
   constraint upload_document_version_fk foreign key (document_version_id)
     references core.document_version (id),
-  constraint upload_entity_type_ck check (entity_type in ('survey_request', 'survey_job')),
+  constraint upload_entity_type_ck check (entity_type in ('survey_request', 'survey_job', 'pa_document')),
   constraint upload_state_ck check (
     upload_state in ('prepared', 'uploaded', 'finalizing', 'pending_scan', 'clean', 'infected', 'error', 'abandoned')
   ),
@@ -659,7 +659,7 @@ create table core.report_workflow_type (
   created_at timestamptz not null default current_timestamp,
   updated_at timestamptz not null default current_timestamp,
   constraint report_workflow_type_job_type_ck check (
-    job_type in ('survey', 'audit', 'mc_testing', 'newbuilding', 'pac')
+    job_type in ('survey', 'audit', 'mc_testing', 'newbuilding')
   ),
   constraint report_workflow_type_countersign_ck check (
     countersign_policy in ('never', 'if_lead_lacks_release', 'always')
@@ -970,7 +970,6 @@ create table core.checklist_item (
   description text,
   target_space_type varchar(30) references core.space_type (code) on delete set null,
   target_equipment_type varchar(30) references core.equipment_type (code) on delete set null,
-  required_notation_id integer,
   reg_reference text,
   referenced_item_id integer references core.checklist_item (id) on delete set null,
   is_mandatory boolean not null default true,
@@ -1228,16 +1227,12 @@ create index certificate_template_category_ix on core.certificate_template (cate
 create index certificate_template_internal_cat_ix on core.certificate_template (internal_category);
 create index survey_audit_catalog_cert_type_ix on core.survey_audit_catalog (certificate_type_code);
 create index survey_audit_catalog_type_ix on core.survey_audit_catalog (survey_audit_type_code);
-alter table core.checklist_item
-  add constraint checklist_item_notation_fk
-  foreign key (required_notation_id) references core.class_notation (id) on delete set null;
 
 create index checklist_template_catalog_id_ix on core.checklist_template (survey_catalog_id);
 create index checklist_template_workflow_type_ix on core.checklist_template (workflow_type_code);
 create index report_doc_req_workflow_ix on core.report_document_requirement (workflow_type_code);
 create index report_doc_req_vessel_type_ix on core.report_document_requirement (vessel_type_mms);
 create index report_doc_req_survey_type_ix on core.report_document_requirement (survey_audit_type_code);
-create index checklist_item_notation_ix on core.checklist_item (required_notation_id);
 alter table core.breakdown_template_node
   add constraint breakdown_template_node_notation_fk
   foreign key (class_notation_id) references core.class_notation (id) on delete set null;

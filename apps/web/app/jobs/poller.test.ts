@@ -77,17 +77,35 @@ describe('outbox poller worker execution', () => {
     assert.equal(secondPoll, 0)
   })
 
-  it('polls pending survey_request_submitted_email, delivers to each recipient with scope attachment, and marks done', async () => {
+  it('dead-letters survey_request_submitted_email missing single recipient and delivers single-recipient payload with scope attachment', async () => {
     devMailbox.clear()
     await adminPool.query(
       `delete from core.outbox where payload ->> 'request_id' = 'e0000000-0000-0000-0000-000000000777'`,
     )
 
+    let invalidInsert = await adminPool.query<{ id: string }>(
+      `insert into core.outbox (kind, payload, status)
+       values ('survey_request_submitted_email', $1::jsonb, 'pending')
+       returning id`,
+      [JSON.stringify({
+        request_id: 'e0000000-0000-0000-0000-000000000777',
+        request_no: 'SR-202612-09999',
+        additional_emails: ['legacy@acme.example.com'],
+      })],
+    )
+    let invalidJobId = invalidInsert.rows[0]!.id
+    await pollOnce()
+    let deadRes = await adminPool.query<{ status: string }>(
+      `select status from core.outbox where id = $1`,
+      [invalidJobId],
+    )
+    assert.equal(deadRes.rows[0]?.status, 'dead_letter')
+
     let payload = {
       request_id: 'e0000000-0000-0000-0000-000000000777',
       request_no: 'SR-202612-09999',
       request_kind: 'ship',
-      additional_emails: ['ops@acme.example.com', 'master@acme.example.com'],
+      recipient: 'ops@acme.example.com',
       ship_name: 'MV Poller Explorer',
       ship_imo_number: '9999888',
       org_name: 'Acme Shipping Line',
@@ -122,12 +140,7 @@ describe('outbox poller worker execution', () => {
       'ops@acme.example.com',
       'e0000000-0000-0000-0000-000000000777',
     )
-    let masterMail = devMailbox.findSurveyRequestNotification(
-      'master@acme.example.com',
-      'e0000000-0000-0000-0000-000000000777',
-    )
-    assert.ok(opsMail, 'first additional email received notification')
-    assert.ok(masterMail, 'second additional email received notification')
+    assert.ok(opsMail, 'single recipient received notification')
     assert.match(opsMail!.subject, /SR-202612-09999/)
     assert.equal(opsMail!.attachments?.length, 1)
     assert.equal(opsMail!.attachments?.[0]?.filename, 'survey-scope-SR-202612-09999.txt')

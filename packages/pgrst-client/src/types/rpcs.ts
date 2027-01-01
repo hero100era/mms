@@ -135,6 +135,7 @@ export interface ApiRpcs {
       p_call_sign?: string | null
       p_mmsi_number?: string | null
       p_is_self_propelled?: boolean | null
+      p_status?: string | null
     }
     result: number
   }
@@ -482,6 +483,7 @@ export interface ApiRpcs {
       p_add_notation_id?: number | null
       p_add_parameter_values?: Record<string, string> | null
       p_remove_ship_notation_id?: string | null
+      p_add_construction_mark?: string | null
     }
     result: {
       currentString: string | null
@@ -1225,11 +1227,11 @@ export interface ApiRpcs {
   }
   ship_create: {
     args: {
-      p_imo_number: string
+      p_imo_number?: string | null
       p_name: string
-      p_flag_code?: string
-      p_type_iacs?: string
-      p_type_mms?: string
+      p_flag_code?: string | null
+      p_type_iacs: string
+      p_type_mms: string
       p_type_other?: string | null
       p_status?: string
       p_administration_type?: string
@@ -1270,8 +1272,31 @@ export interface ApiRpcs {
         party_role: string
       }>
       p_responsible_office_unit_id?: string | null
+      p_builder_org_id?: string | null
+      p_yard_hull_no?: string | null
+      p_imo_exemption_code?: string | null
+      p_imo_exemption_note?: string | null
     }
     result: string
+  }
+  ship_assign_imo: {
+    args: {
+      p_ship_id: string
+      p_imo_number: string
+      p_expected_row_version: number
+      p_reason: string
+    }
+    result: number
+  }
+  ship_set_imo_exemption: {
+    args: {
+      p_ship_id: string
+      p_code: string | null
+      p_note: string | null
+      p_expected_row_version: number
+      p_reason: string
+    }
+    result: number
   }
   ship_set_responsible_office: {
     args: {
@@ -2490,7 +2515,6 @@ export interface ApiRpcs {
       p_content: string
       p_code?: string | null
       p_description?: string | null
-      p_required_notation_id?: number | null
       p_reg_reference?: string | null
       p_is_mandatory?: boolean
       p_sort_order?: number
@@ -3467,6 +3491,328 @@ export interface ApiRpcs {
       p_session_id: string
     }
     result: void
+  }
+  pa_comment_close: {
+    args: {
+      p_comment_id: string
+      p_status: string
+      p_closure_note: string
+      p_resolved_in_revision_id?: string | null
+      p_expected_row_version?: number | null
+      p_reason?: string | null
+    }
+    result: number
+  }
+  pa_comment_create: {
+    args: {
+      p_revision_id: string
+      p_severity: string
+      p_title: string
+      p_body: string
+      p_rule_reference?: string | null
+      p_job_id?: string | null
+      p_reason?: string | null
+    }
+    result: string
+  }
+  pa_comment_respond: {
+    args: {
+      p_comment_id: string
+      p_body: string
+      p_proposed_revision_id?: string | null
+      p_reason?: string | null
+    }
+    result: string
+  }
+  pa_consultation_cancel: {
+    args: {
+      p_consultation_id: string
+      p_expected_row_version: number
+      p_reason: string
+    }
+    result: number
+  }
+  pa_consultation_request: {
+    args: {
+      p_revision_id: string
+      p_requesting_job_id: string
+      p_target_discipline_row_code: string
+      p_question: string
+      p_assigned_user_id?: string | null
+      p_reason?: string | null
+    }
+    result: string
+  }
+  pa_consultation_respond: {
+    args: {
+      p_consultation_id: string
+      p_response_text: string
+      p_expected_row_version: number
+      p_reason?: string | null
+    }
+    result: number
+  }
+  pa_contract_create: {
+    args: {
+      p_project_id: string
+      p_contract_kind: string
+      p_contract_ref: string
+      p_signed_date: string
+      p_class_rules_edition: string
+      p_parent_contract_id?: string | null
+      p_evidence_document_id?: string | null
+      p_reason?: string | null
+    }
+    result: string
+  }
+  pa_contract_update: {
+    args: {
+      p_contract_id: string
+      p_contract_ref: string
+      p_signed_date: string
+      p_class_rules_edition: string
+      p_evidence_document_id: string
+      p_expected_row_version: number
+      p_reason: string
+    }
+    result: number
+  }
+  pa_document_cancel: {
+    args: {
+      p_document_id: string
+      p_expected_row_version: number
+      p_reason: string
+    }
+    result: number
+  }
+  pa_document_register: {
+    args: {
+      p_project_id: string
+      p_document_no: string
+      p_title: string
+      p_discipline_row_code: string
+      p_primary_job_id: string
+      p_plan_type_code?: string | null
+      p_purpose?: string | null
+      p_default_vessel_scope?: string | null
+      p_alteration_basis_kind?: string | null
+      p_alteration_basis_date?: string | null
+      p_alteration_rules_edition?: string | null
+      p_reason?: string | null
+    }
+    result: string
+  }
+  pa_document_update: {
+    args: {
+      p_document_id: string
+      p_title: string
+      p_plan_type_code: string
+      p_purpose: string
+      p_default_vessel_scope: string
+      p_alteration_basis_kind: string
+      p_alteration_basis_date: string
+      p_alteration_rules_edition: string
+      p_expected_row_version: number
+      p_reason: string
+    }
+    result: number
+  }
+  pa_letter_add_item: {
+    args: {
+      p_letter_id: string
+      p_revision_id: string
+      p_determination: string
+      p_conditions_text?: string | null
+      p_requires_survey_verification?: boolean | null
+      p_verification_scope?: string | null
+      p_project_vessel_ids?: string[] | null
+    }
+    result: string
+  }
+  pa_letter_create: {
+    args: {
+      p_project_id: string
+      p_job_id: string
+      p_title: string
+      p_letter_kind?: string | null
+      p_summary_notes?: string | null
+      p_reason?: string | null
+    }
+    result: string
+  }
+  pa_letter_issue: {
+    args: {
+      p_letter_id: string
+      p_expected_row_version: number
+      p_reason: string
+    }
+    result: string
+  }
+  pa_letter_remove_item: {
+    args: {
+      p_letter_item_id: string
+    }
+    result: void
+  }
+  pa_project_create: {
+    args: {
+      p_project_kind: string
+      p_title: string
+      p_office_unit_id: string
+      p_handling_unit_id: string
+      p_applicant_org_id: string
+      p_class_admission_requirement_id?: string | null
+      p_reason?: string | null
+    }
+    result: string
+  }
+  pa_project_job_create: {
+    args: {
+      p_project_id: string
+      p_discipline_row_code: string
+      p_description?: string | null
+      p_reason?: string | null
+    }
+    result: string
+  }
+  pa_project_party_remove: {
+    args: {
+      p_project_id: string
+      p_party_id: string
+      p_reason: string
+    }
+    result: void
+  }
+  pa_project_party_set: {
+    args: {
+      p_project_id: string
+      p_org_id: string
+      p_party_role: string
+      p_reason?: string | null
+    }
+    result: string
+  }
+  pa_project_set_status: {
+    args: {
+      p_project_id: string
+      p_status: string
+      p_expected_row_version: number
+      p_reason: string
+    }
+    result: number
+  }
+  pa_project_update: {
+    args: {
+      p_project_id: string
+      p_title: string
+      p_office_unit_id: string
+      p_expected_row_version: number
+      p_reason: string
+    }
+    result: number
+  }
+  pa_project_vessel_add: {
+    args: {
+      p_project_id: string
+      p_ship_id: string
+      p_rules_edition: string
+      p_contract_id?: string | null
+      p_contract_basis?: string | null
+      p_option_exercised_date?: string | null
+      p_basis_note?: string | null
+      p_reason?: string | null
+    }
+    result: string
+  }
+  pa_project_vessel_deactivate: {
+    args: {
+      p_project_vessel_id: string
+      p_expected_row_version: number
+      p_reason: string
+    }
+    result: number
+  }
+  pa_project_vessel_update: {
+    args: {
+      p_project_vessel_id: string
+      p_rules_edition: string
+      p_contract_id: string
+      p_contract_basis: string
+      p_option_exercised_date: string
+      p_basis_note: string
+      p_expected_row_version: number
+      p_reason: string
+    }
+    result: number
+  }
+  pa_revision_attach: {
+    args: {
+      p_submission_id: string
+      p_document_id: string
+      p_revision_label: string
+      p_core_version_id: string
+      p_project_vessel_ids?: string[] | null
+    }
+    result: string
+  }
+  pa_revision_detach: {
+    args: {
+      p_revision_id: string
+    }
+    result: void
+  }
+  pa_revision_set_vessels: {
+    args: {
+      p_revision_id: string
+      p_project_vessel_ids: string[]
+      p_reason: string
+    }
+    result: void
+  }
+  pa_revision_withdraw: {
+    args: {
+      p_revision_id: string
+      p_expected_row_version: number
+      p_reason: string
+    }
+    result: number
+  }
+  pa_submission_acknowledge: {
+    args: {
+      p_submission_id: string
+      p_expected_row_version: number
+      p_reason?: string | null
+    }
+    result: number
+  }
+  pa_submission_create: {
+    args: {
+      p_project_id: string
+      p_transmittal_ref?: string | null
+      p_submitted_by_org_id?: string | null
+      p_reason?: string | null
+    }
+    result: string
+  }
+  pa_submission_submit: {
+    args: {
+      p_submission_id: string
+      p_expected_row_version: number
+      p_reason?: string | null
+    }
+    result: number
+  }
+  pa_survey_attention_verify: {
+    args: {
+      p_verification_id: string
+      p_status: string
+      p_verification_note: string
+      p_survey_job_id?: string | null
+      p_evidence_document_id?: string | null
+      p_expected_row_version?: number | null
+      p_reason?: string | null
+    }
+    result: number
   }
 }
 

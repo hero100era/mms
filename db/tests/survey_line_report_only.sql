@@ -54,7 +54,7 @@ begin
   values (v_org, 'Report Only Test Co', 'company', 'active', v_sha);
 
   insert into fleet.ship (id, name, imo_number, flag_code, type_mms, type_iacs, responsible_office_unit_id, status)
-  values (v_ship, 'MV COF TEST', '9000301', v_flag, 'GC', 'GC', v_sha, 'in_service');
+  values (v_ship, 'MV COF TEST', '9000302', v_flag, 'GC', 'GC', v_sha, 'in_service');
 
   insert into iam.app_user (id, kind, display_name, email, status, entra_tenant_id, entra_object_id) values
     (v_mgr, 'internal', 'Mgr R', 'mgr_r@test.local', 'active', '00000000-0000-0000-0000-000000000001', 'e2000000-0000-0000-0000-000000000131'),

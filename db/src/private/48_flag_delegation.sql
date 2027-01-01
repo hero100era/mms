@@ -82,28 +82,18 @@ as $$
 $$;
 revoke all on function private.map_certificate_line_operation(text, text, text) from public;
 
--- Normalize incoming operation codes (supports both short matrix keys and legacy names).
+-- Validate canonical certificate matrix operation codes (strict; no legacy aliases).
 create function private.normalize_cert_matrix_operation(p_operation_code text)
 returns text
-language sql
+language plpgsql
 immutable
 as $$
-  select case p_operation_code
-    when 'full_term' then 'full_term'
-    when 'issue_full_term' then 'full_term'
-    when 'reissue' then 'full_term'
-    when 'issue_soc' then 'full_term'
-    when 'short_term' then 'short_term'
-    when 'issue_short_term' then 'short_term'
-    when 'issue_interim' then 'short_term'
-    when 'conditional' then 'conditional'
-    when 'issue_conditional' then 'conditional'
-    when 'endorse' then 'endorse'
-    when 'extend' then 'extend'
-    when 'exemption' then 'exemption'
-    when 'issue_exemption' then 'exemption'
-    else 'full_term'
-  end;
+begin
+  if p_operation_code in ('full_term', 'short_term', 'conditional', 'endorse', 'extend', 'exemption') then
+    return p_operation_code;
+  end if;
+  raise exception 'invalid_operation_code' using errcode = '22023';
+end;
 $$;
 revoke all on function private.normalize_cert_matrix_operation(text) from public;
 
@@ -207,6 +197,18 @@ begin
 
   if nullif(upper(btrim(coalesce(v_ctx->>'flag_code', ''))), '') is not null then
     v_ship.flag_code := upper(btrim(v_ctx->>'flag_code'));
+  end if;
+
+  if v_ship.flag_code is null then
+    return jsonb_build_object(
+      'eval_scope', 'certificate',
+      'decision', 'NOT_AUTHORIZED',
+      'reason_code', 'flag_not_declared',
+      'reason_detail', format('Ship %s has no declared flag.', v_ship.id),
+      'ship_id', v_ship.id,
+      'cert_code', p_cert_code,
+      'operation_code', v_op
+    );
   end if;
 
   v_input_snapshot := jsonb_build_object(
@@ -587,6 +589,18 @@ begin
     );
   end if;
 
+  if v_ship.flag_code is null then
+    return jsonb_build_object(
+      'eval_scope', 'survey',
+      'decision', 'NOT_AUTHORIZED',
+      'reason_code', 'flag_not_declared',
+      'reason_detail', format('Ship %s has no declared flag.', v_ship.id),
+      'ship_id', v_ship.id,
+      'survey_catalog_id', p_survey_catalog_id,
+      'operation_code', 'survey'
+    );
+  end if;
+
   select * into v_cat from core.survey_audit_catalog where id = p_survey_catalog_id;
   if not found then
     return jsonb_build_object(
@@ -795,6 +809,18 @@ begin
       'reason_code', 'ship_not_found',
       'reason_detail', format('Ship %s was not found.', p_ship_id),
       'ship_id', p_ship_id,
+      'plan_type_code', p_plan_type_code,
+      'operation_code', 'plan_approval'
+    );
+  end if;
+
+  if v_ship.flag_code is null then
+    return jsonb_build_object(
+      'eval_scope', 'plan',
+      'decision', 'NOT_AUTHORIZED',
+      'reason_code', 'flag_not_declared',
+      'reason_detail', format('Ship %s has no declared flag.', v_ship.id),
+      'ship_id', v_ship.id,
       'plan_type_code', p_plan_type_code,
       'operation_code', 'plan_approval'
     );

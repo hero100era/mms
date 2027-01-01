@@ -90,7 +90,6 @@ begin
           'description', ci.description,
           'targetSpaceType', ci.target_space_type,
           'targetEquipmentType', ci.target_equipment_type,
-          'requiredNotationId', ci.required_notation_id,
           'regReference', ci.reg_reference,
           'isMandatory', ci.is_mandatory,
           'completionStage', ci.completion_stage,
@@ -379,11 +378,11 @@ begin
     loop
       insert into core.checklist_item (
         section_id, code, item_number, content, description,
-        target_space_type, target_equipment_type, required_notation_id, reg_reference,
+        target_space_type, target_equipment_type, reg_reference,
         is_mandatory, completion_stage, sort_order, is_active
       ) values (
         v_new_sec_id, v_item.code, v_item.item_number, v_item.content, v_item.description,
-        v_item.target_space_type, v_item.target_equipment_type, v_item.required_notation_id, v_item.reg_reference,
+        v_item.target_space_type, v_item.target_equipment_type, v_item.reg_reference,
         v_item.is_mandatory, v_item.completion_stage, v_item.sort_order, v_item.is_active
       ) returning id into v_new_item_id;
 
@@ -770,7 +769,6 @@ create function api.checklist_item_upsert(
   p_content text,
   p_code text default null,
   p_description text default null,
-  p_required_notation_id integer default null,
   p_reg_reference text default null,
   p_is_mandatory boolean default true,
   p_sort_order integer default 0,
@@ -801,11 +799,11 @@ begin
     insert into core.checklist_item (
       section_id, code, item_number, content, description,
       target_space_type, target_equipment_type,
-      required_notation_id, reg_reference, is_mandatory, completion_stage, sort_order
+      reg_reference, is_mandatory, completion_stage, sort_order
     ) values (
       p_section_id, nullif(btrim(p_code), ''), p_item_number, left(p_content, 1000), p_description,
       nullif(btrim(p_target_space_type), ''), nullif(btrim(p_target_equipment_type), ''),
-      p_required_notation_id, p_reg_reference, coalesce(p_is_mandatory, true),
+      p_reg_reference, coalesce(p_is_mandatory, true),
       coalesce(nullif(btrim(p_completion_stage), ''), v_sec_default_stage, 'after_approval'),
       coalesce(p_sort_order, 0)
     ) returning id into v_id;
@@ -824,7 +822,6 @@ begin
            description = p_description,
            target_space_type = nullif(btrim(p_target_space_type), ''),
            target_equipment_type = nullif(btrim(p_target_equipment_type), ''),
-           required_notation_id = p_required_notation_id,
            reg_reference = p_reg_reference,
            is_mandatory = coalesce(p_is_mandatory, true),
            completion_stage = coalesce(nullif(btrim(p_completion_stage), ''), completion_stage),
@@ -1246,8 +1243,8 @@ revoke all on function api.checklist_section_delete(integer) from public;
 grant execute on function api.checklist_section_delete(integer) to
   int_manager, int_compliance, int_sysadmin;
 
-revoke all on function api.checklist_item_upsert(integer, integer, text, text, text, integer, text, boolean, integer, integer, text, text, text, integer) from public;
-grant execute on function api.checklist_item_upsert(integer, integer, text, text, text, integer, text, boolean, integer, integer, text, text, text, integer) to
+revoke all on function api.checklist_item_upsert(integer, integer, text, text, text, text, boolean, integer, integer, text, text, text, integer) from public;
+grant execute on function api.checklist_item_upsert(integer, integer, text, text, text, text, boolean, integer, integer, text, text, text, integer) to
   int_manager, int_compliance, int_sysadmin;
 
 revoke all on function api.checklist_item_delete(integer) from public;

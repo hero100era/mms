@@ -488,20 +488,6 @@ begin
     end if;
   end if;
 
-  -- 2. Legacy required_notation_id gate (if set on item)
-  if v_item.required_notation_id is not null then
-    if not exists (
-      select 1
-        from fleet.ship_class_notation scn
-       where scn.ship_id = p_ship_id
-         and scn.notation_id = v_item.required_notation_id
-         and scn.status = 'active'
-    ) then
-      return query select false, 'Required class notation not active on ship';
-      return;
-    end if;
-  end if;
-
   -- 3. Evaluate item-level applicability conditions (OR across groups, AND within group)
   select exists (
     select 1 from core.checklist_item_condition c where c.checklist_item_id = p_item_id

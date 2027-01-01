@@ -36,7 +36,7 @@ begin
   select code into v_int_cat_code from core.certificate_internal_category order by code asc limit 1;
 
   insert into fleet.ship (imo_number, name, gross_tonnage, type_iacs, type_mms, flag_code, responsible_office_unit_id)
-  values ('9876591', 'MV CONCURRENCY TEST', 24000, 'BC', 'BC', 'PA', v_unit_id)
+  values ('9876593', 'MV CONCURRENCY TEST', 24000, 'BC', 'BC', 'PA', v_unit_id)
   returning id into v_ship_id;
 
   insert into survey.job (job_type, ship_id, org_id, office_unit_id, lead_user_id, job_status)

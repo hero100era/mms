@@ -8,7 +8,7 @@ select is(
     select count(*)
     from pg_class c
     join pg_namespace n on n.oid = c.relnamespace
-    where n.nspname in ('private', 'core', 'party', 'iam', 'audit_trail', 'auth', 'fleet', 'survey', 'qual', 'api')
+    where n.nspname in ('private', 'core', 'party', 'iam', 'audit_trail', 'auth', 'fleet', 'survey', 'qual', 'pa', 'api')
       and c.relowner <> 'mms_owner'::regrole
   ),
   0::bigint,
@@ -20,7 +20,7 @@ select is(
     select count(*)
     from pg_proc p
     join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname in ('private', 'core', 'party', 'iam', 'audit_trail', 'auth', 'fleet', 'survey', 'qual', 'api')
+    where n.nspname in ('private', 'core', 'party', 'iam', 'audit_trail', 'auth', 'fleet', 'survey', 'qual', 'pa', 'api')
       and p.proowner <> 'mms_owner'::regrole
   ),
   0::bigint,
@@ -32,7 +32,7 @@ select is(
     select count(*)
     from pg_proc p
     join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname in ('private', 'core', 'party', 'iam', 'audit_trail', 'auth', 'fleet', 'survey', 'qual', 'api')
+    where n.nspname in ('private', 'core', 'party', 'iam', 'audit_trail', 'auth', 'fleet', 'survey', 'qual', 'pa', 'api')
       and (
         p.proacl is null
         or exists (
@@ -51,7 +51,7 @@ select is(
     select count(*)
     from pg_class c
     join pg_namespace n on n.oid = c.relnamespace
-    where n.nspname in ('private', 'core', 'party', 'iam', 'audit_trail', 'auth', 'fleet', 'survey', 'qual', 'api')
+    where n.nspname in ('private', 'core', 'party', 'iam', 'audit_trail', 'auth', 'fleet', 'survey', 'qual', 'pa', 'api')
       and c.relkind = 'v'
       and coalesce(array_to_string(c.reloptions, ','), '') not like '%security_invoker=true%'
   ),
@@ -78,7 +78,7 @@ select is(
     select count(*)
     from pg_proc p
     join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname in ('private', 'core', 'party', 'iam', 'audit_trail', 'auth', 'fleet', 'survey', 'qual', 'api')
+    where n.nspname in ('private', 'core', 'party', 'iam', 'audit_trail', 'auth', 'fleet', 'survey', 'qual', 'pa', 'api')
       and p.prosecdef is true
       and not exists (
         select 1
@@ -96,7 +96,7 @@ select is(
     select count(*)
     from pg_class c
     join pg_namespace n on n.oid = c.relnamespace
-    where n.nspname in ('core', 'party', 'iam', 'audit_trail', 'fleet', 'survey', 'qual')
+    where n.nspname in ('core', 'party', 'iam', 'audit_trail', 'fleet', 'survey', 'qual', 'pa')
       and c.relkind = 'r'
       and c.relrowsecurity is not true
   ),

@@ -17,8 +17,8 @@ update party.organization
 
 -- 2. Setup Test Fleet
 insert into fleet.ship (id, imo_number, name, type_iacs, type_mms, flag_code, gross_tonnage, build_year, status) values
-  ('c0000000-0000-0000-0000-000000000010', '9123456', 'MV Acme Pioneer', 'BC', 'BC', 'PA', 35000, 2018, 'in_service'),
-  ('c0000000-0000-0000-0000-000000000020', '9654321', 'MV Bravo Voyager', 'OT', 'OT', 'LR', 50000, 2021, 'in_service');
+  ('c0000000-0000-0000-0000-000000000010', '9123453', 'MV Acme Pioneer', 'BC', 'BC', 'PA', 35000, 2018, 'in_service'),
+  ('c0000000-0000-0000-0000-000000000020', '9654323', 'MV Bravo Voyager', 'OT', 'OT', 'LR', 50000, 2021, 'in_service');
 
 -- Affiliations
 insert into fleet.ship_party (ship_id, org_id, party_role, valid) values
@@ -1379,7 +1379,7 @@ select is(
 
 -- 24. Ship Registration (api.ship_create)
 select throws_ok(
-  $$ select api.ship_create('9788801', 'MV Denied External') $$,
+  $$ select api.ship_create('9788801', 'MV Denied External', 'PA', 'BC', 'OC') $$,
   '42501',
   null,
   'ext_user cannot execute api.ship_create'
@@ -1389,7 +1389,7 @@ reset role;
 select _set_context('c0000000-0000-0000-0000-000000000041', 'int_sysadmin');
 set local role int_sysadmin;
 select throws_ok(
-  $$ select api.ship_create('9788801', 'MV Denied Sysadmin') $$,
+  $$ select api.ship_create('9788801', 'MV Denied Sysadmin', 'PA', 'BC', 'OC') $$,
   '42501',
   null,
   'int_sysadmin cannot execute api.ship_create (SoD isolation)'
@@ -1400,14 +1400,14 @@ select _set_context('c0000000-0000-0000-0000-000000000041', 'int_coordinator');
 set local role int_coordinator;
 
 select throws_ok(
-  $$ select api.ship_create('12345', 'MV Invalid IMO') $$,
+  $$ select api.ship_create('12345', 'MV Invalid IMO', 'PA', 'BC', 'OC') $$,
   '22023',
   'invalid_imo_number',
   'api.ship_create rejects non-7-digit IMO numbers'
 );
 
 select throws_ok(
-  $$ select api.ship_create('9788899', 'MV Unscoped Denied') $$,
+  $$ select api.ship_create('9788899', 'MV Unscoped Denied', 'PA', 'BC', 'OC') $$,
   '42501',
   'out_of_scope',
   'Unit-scoped coordinator cannot register an unassigned vessel without global scope (SEC-02)'
@@ -1460,7 +1460,7 @@ select is(
 );
 
 select throws_ok(
-  $$ select api.ship_create('9788801', 'MV Duplicate IMO') $$,
+  $$ select api.ship_create('9788801', 'MV Duplicate IMO', 'PA', 'BC', 'OC') $$,
   '23505',
   'imo_number_already_exists',
   'Duplicate IMO number is rejected with imo_number_already_exists'
@@ -1479,7 +1479,10 @@ set local role int_coordinator;
 
 select lives_ok(
   $$ select _set_test_id('ship_resp_ro', api.ship_create(
-       p_imo_number => '9788802',
+       p_imo_number => '9788813',
+       p_flag_code => 'PA',
+       p_type_iacs => 'BC',
+       p_type_mms => 'OC',
        p_name => 'MV Regional Responsible',
        p_parties => '[{"org_id": "c0000000-0000-0000-0000-000000000001", "party_role": "registered_owner"}]'::jsonb,
        p_responsible_office_unit_id => _unit('CN-EAST-RO')
@@ -1654,7 +1657,10 @@ set local role int_coordinator;
 
 select lives_ok(
   $$ select _set_test_id('ship_office_only', api.ship_create(
-       p_imo_number => '9788803',
+       p_imo_number => '9788825',
+       p_flag_code => 'PA',
+       p_type_iacs => 'BC',
+       p_type_mms => 'OC',
        p_name => 'MV Ningbo Office Vessel',
        p_responsible_office_unit_id => _unit('NGB')
      )) $$,
@@ -1774,7 +1780,10 @@ set local role int_coordinator;
 
 select lives_ok(
   $$ select _set_test_id('ship_auto_office', api.ship_create(
-       p_imo_number => '9788804',
+       p_imo_number => '9788837',
+       p_flag_code => 'PA',
+       p_type_iacs => 'BC',
+       p_type_mms => 'OC',
        p_name => 'MV Auto Office Vessel',
        p_parties => '[{"org_id": "c0000000-0000-0000-0000-000000000002", "party_role": "doc_company"}]'::jsonb
      )) $$,

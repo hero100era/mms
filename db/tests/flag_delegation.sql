@@ -164,7 +164,7 @@ begin
   on conflict (code) do nothing;
 
   insert into fleet.ship (imo_number, name, gross_tonnage, type_iacs, type_mms, flag_code)
-  values ('9100001', 'MV TEST DELEGATION', 12000, 'BC', 'BC', 'T1')
+  values ('9100009', 'MV TEST DELEGATION', 12000, 'BC', 'BC', 'T1')
   returning id into v_ship_id;
 
   insert into core.document (entity_type, entity_id, doc_type, title, status, created_by)

@@ -17,7 +17,8 @@ values
   ('api', 'org_unit_close', 'org.unit.closed', null, 'Close organizational unit'),
   ('api', 'org_coverage_set', 'org.coverage.granted', null, 'Grant organizational coverage'),
   ('api', 'org_coverage_end', 'org.coverage.ended', null, 'End organizational coverage'),
-  ('api', 'routing_rule_set', 'org.routing_rule.changed', null, 'Set routing rule for work type')
+  ('api', 'routing_rule_set', 'org.routing_rule.changed', null, 'Set routing rule for work type'),
+  ('api', 'pa_letter_issue', 'pa.letter.issued', null, 'Issue formal plan approval letter')
 on conflict (function_schema, function_name) do update
   set event_type = excluded.event_type,
       action_code = excluded.action_code,

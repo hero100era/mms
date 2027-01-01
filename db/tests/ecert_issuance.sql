@@ -32,11 +32,11 @@ begin
   select id into v_unit_id from core.org_unit where name ilike '%shanghai%' limit 1;
 
   insert into fleet.ship (imo_number, name, gross_tonnage, type_iacs, type_mms, flag_code, responsible_office_unit_id)
-  values ('9876501', 'MV ECERT ALPHA', 32000, 'BC', 'BC', 'PA', v_unit_id)
+  values ('9876505', 'MV ECERT ALPHA', 32000, 'BC', 'BC', 'PA', v_unit_id)
   returning id into v_ship_a;
 
   insert into fleet.ship (imo_number, name, gross_tonnage, type_iacs, type_mms, flag_code, responsible_office_unit_id)
-  values ('9876502', 'MV ECERT BETA', 18000, 'BC', 'BC', 'PA', v_unit_id)
+  values ('9876517', 'MV ECERT BETA', 18000, 'BC', 'BC', 'PA', v_unit_id)
   returning id into v_ship_b;
 
   insert into fleet.certificate (
@@ -176,7 +176,7 @@ select is(
   (api.certificate_record_issued_pdf(
     p_certificate_id => (select v::uuid from _et where k = 'cert_valid'),
     p_utn => (select v from _et where k = 'utn1'),
-    p_data_snapshot => jsonb_build_object('ship', jsonb_build_object('name', 'MV ECERT ALPHA', 'imoNumber', '9876501')),
+    p_data_snapshot => jsonb_build_object('ship', jsonb_build_object('name', 'MV ECERT ALPHA', 'imoNumber', '9876505')),
     p_pdf_sha256 => repeat('a', 64),
     p_signed_at => now(),
     p_signer_subject => 'CN=Test CA',
@@ -220,7 +220,7 @@ select is(
 );
 
 select is(
-  (api.certificate_verify_public((select v from _et where k = 'utn1'), '9876501')->>'shipName'),
+  (api.certificate_verify_public((select v from _et where k = 'utn1'), '9876505')->>'shipName'),
   'MV ECERT ALPHA',
   'CE-6: verify_public with matching IMO returns vessel particulars'
 );
@@ -236,7 +236,7 @@ begin
   perform api.certificate_record_issued_pdf(
     p_certificate_line_id => (select v::uuid from _et where k = 'line_onboard'),
     p_utn => v_onb_alloc->>'utn',
-    p_data_snapshot => jsonb_build_object('ship', jsonb_build_object('name', 'MV ECERT ALPHA', 'imoNumber', '9876501')),
+    p_data_snapshot => jsonb_build_object('ship', jsonb_build_object('name', 'MV ECERT ALPHA', 'imoNumber', '9876505')),
     p_pdf_sha256 => repeat('c', 64),
     p_signed_at => now(),
     p_signer_subject => 'CN=Test CA',
@@ -248,7 +248,7 @@ end $$;
 
 set local role web_anon;
 select is(
-  (api.certificate_verify_public((select v from _et where k = 'utn_onboard'), '9876501')->>'issuanceStage'),
+  (api.certificate_verify_public((select v from _et where k = 'utn_onboard'), '9876505')->>'issuanceStage'),
   'onboard_pending_release',
   'EC-2: onboard-issued certificate_line UTN is publicly verifiable before office release'
 );
@@ -361,12 +361,12 @@ end $$;
 
 set local role web_anon;
 select is(
-  (api.certificate_verify_public((select v from _et where k = 'utn_cert_unsigned'), '9876501')->>'found')::boolean,
+  (api.certificate_verify_public((select v from _et where k = 'utn_cert_unsigned'), '9876505')->>'found')::boolean,
   false,
   'EC-12: fleet.certificate UTN allocated without signed PDF digest returns found=false'
 );
 select is(
-  (api.certificate_verify_public((select v from _et where k = 'utn_line_unsigned'), '9876501')->>'found')::boolean,
+  (api.certificate_verify_public((select v from _et where k = 'utn_line_unsigned'), '9876505')->>'found')::boolean,
   false,
   'EC-12: survey.certificate_line UTN allocated without signed PDF digest returns found=false'
 );
@@ -379,9 +379,9 @@ update survey.certificate_line
 
 set local role web_anon;
 select ok(
-  (api.certificate_verify_public((select v from _et where k = 'utn_onboard'), '9876501')->>'found')::boolean is true
-  and (api.certificate_verify_public((select v from _et where k = 'utn_onboard'), '9876501')->>'isValid')::boolean is false
-  and (api.certificate_verify_public((select v from _et where k = 'utn_onboard'), '9876501')->>'statusLabel') = 'Withdrawn',
+  (api.certificate_verify_public((select v from _et where k = 'utn_onboard'), '9876505')->>'found')::boolean is true
+  and (api.certificate_verify_public((select v from _et where k = 'utn_onboard'), '9876505')->>'isValid')::boolean is false
+  and (api.certificate_verify_public((select v from _et where k = 'utn_onboard'), '9876505')->>'statusLabel') = 'Withdrawn',
   'EC-17: withdrawn signed onboard certificate_line verifies explicitly as Withdrawn (isValid=false)'
 );
 

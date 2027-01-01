@@ -197,9 +197,9 @@ on conflict (id) do update set
 insert into fleet.ship (id, imo_number, name, type_iacs, type_mms, flag_code, status, responsible_office_unit_id)
 select v.id, v.imo_number, v.name, v.type_iacs, v.type_mms, v.flag_code, 'in_service', u.id
 from (values
-  ('00000000-0000-4000-8000-000000000a01'::uuid, '9990001', 'MV TEST ALPHA', 'BC', 'BC', 'PA', 'SIN'),
+  ('00000000-0000-4000-8000-000000000a01'::uuid, '9990014', 'MV TEST ALPHA', 'BC', 'BC', 'PA', 'SIN'),
   ('00000000-0000-4000-8000-000000000a02'::uuid, '9990002', 'MV TEST BRAVO', 'BC', 'BC', 'LR', 'SHA'),
-  ('00000000-0000-4000-8000-000000000b01'::uuid, '9990003', 'MV TEST CHARLIE', 'BC', 'BC', 'SG', 'SIN')
+  ('00000000-0000-4000-8000-000000000b01'::uuid, '9990026', 'MV TEST CHARLIE', 'BC', 'BC', 'SG', 'SIN')
 ) as v(id, imo_number, name, type_iacs, type_mms, flag_code, office_code)
 join core.org_unit u on u.code = v.office_code
 on conflict (id) do update set

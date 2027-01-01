@@ -8,6 +8,7 @@ import { buildAbsoluteUrl, createMailTransport } from './mail-transport.ts'
 import { buildSurveyScopeAttachment, sanitizeSingleLine } from './survey-scope-attachment.ts'
 import { runEntraDeprovisionSync } from './entra-sync.ts'
 import { scanQuarantinedDocumentVersion } from './malware-scanner.ts'
+import { handlePaLetterRenderJob } from './pa-letter-renderer.ts'
 import { createScheduler } from './scheduler.ts'
 import { getWorkerPool } from './worker-client.ts'
 import { logError, log } from '../logger.ts'
@@ -88,53 +89,28 @@ const outboxJobHandlers: Record<string, OutboxJobHandler> = {
   },
   survey_request_updated_email: async (job, signal) => {
     let transport = createMailTransport()
-    let singleRecipient = sanitizeSingleLine(job.payload.recipient).toLowerCase()
-    let rawEmails = singleRecipient
-      ? [singleRecipient]
-      : Array.isArray(job.payload.additional_emails)
-        ? job.payload.additional_emails
-        : []
-    let recipients = [
-      ...new Set(
-        rawEmails
-          .map((e) => sanitizeSingleLine(e).toLowerCase())
-          .filter((e) => e.length > 0),
-      ),
-    ]
-    if (recipients.length === 0) return
+    let recipient = sanitizeSingleLine(job.payload.recipient).toLowerCase()
+    if (!recipient) {
+      throw new Error('invalid_outbox_payload: survey_request_updated_email missing recipient')
+    }
 
     let requestNo = sanitizeSingleLine(job.payload.request_no) || 'Survey Request'
-    let subject = `MMS Survey Request Updated: ${requestNo}`
-    for (let recipient of recipients) {
-      await transport.send(
-        {
-          to: recipient,
-          subject,
-          text: `Survey request ${requestNo} has been updated in MMS.`,
-          payload: job.payload,
-        },
-        signal,
-      )
-    }
+    await transport.send(
+      {
+        to: recipient,
+        subject: `MMS Survey Request Updated: ${requestNo}`,
+        text: `Survey request ${requestNo} has been updated in MMS.`,
+        payload: job.payload,
+      },
+      signal,
+    )
   },
   survey_request_submitted_email: async (job, signal) => {
     let transport = createMailTransport()
-    // Primary path: one outbox job per recipient (isolates delivery retries per address).
-    // Fallback: legacy multi-recipient `additional_emails` array for any pre-migration rows.
-    let singleRecipient = sanitizeSingleLine(job.payload.recipient).toLowerCase()
-    let rawEmails = singleRecipient
-      ? [singleRecipient]
-      : Array.isArray(job.payload.additional_emails)
-        ? job.payload.additional_emails
-        : []
-    let recipients = [
-      ...new Set(
-        rawEmails
-          .map((e) => sanitizeSingleLine(e).toLowerCase())
-          .filter((e) => e.length > 0),
-      ),
-    ]
-    if (recipients.length === 0) return
+    let recipient = sanitizeSingleLine(job.payload.recipient).toLowerCase()
+    if (!recipient) {
+      throw new Error('invalid_outbox_payload: survey_request_submitted_email missing recipient')
+    }
 
     let requestNo = sanitizeSingleLine(job.payload.request_no) || 'Survey Request'
     let requestKind = sanitizeSingleLine(job.payload.request_kind) === 'doc' ? 'doc' : 'ship'
@@ -146,64 +122,48 @@ const outboxJobHandlers: Record<string, OutboxJobHandler> = {
     let statusVerb = isResubmission ? 'Resubmitted' : 'Submitted'
     let attachment = buildSurveyScopeAttachment(job.payload)
 
-    for (let email of recipients) {
-      await transport.send(
-        {
-          to: email,
-          subject: `Survey Request ${requestNo} ${statusVerb} — ${targetLabel}`,
-          text: `Survey Request ${requestNo} (${targetLabel}) has been ${statusVerb.toLowerCase()}. See attached scope summary.`,
-          payload: {
-            ...job.payload,
-            recipient: email,
-          },
-          attachments: [attachment],
+    await transport.send(
+      {
+        to: recipient,
+        subject: `Survey Request ${requestNo} ${statusVerb} — ${targetLabel}`,
+        text: `Survey Request ${requestNo} (${targetLabel}) has been ${statusVerb.toLowerCase()}. See attached scope summary.`,
+        payload: {
+          ...job.payload,
+          recipient,
         },
-        signal,
-      )
-    }
+        attachments: [attachment],
+      },
+      signal,
+    )
   },
   entra_deprovision_sync: async () => {
     await runEntraDeprovisionSync()
   },
   qual_expiry_reminder: async (job, signal) => {
     let transport = createMailTransport()
-    // C-6: Prefer single-recipient per-row payload from DB fan-out; keep legacy
-    // `recipients[]` fallback for any rows enqueued before migration 59.
-    let singleRecipient =
+    let recipient =
       typeof job.payload.recipient === 'string'
         ? sanitizeSingleLine(job.payload.recipient).toLowerCase()
         : ''
-    let rawRecipients = singleRecipient
-      ? [singleRecipient]
-      : Array.isArray(job.payload.recipients)
-        ? job.payload.recipients
-        : []
-    let recipients = [
-      ...new Set(
-        rawRecipients
-          .map((e) => sanitizeSingleLine(e).toLowerCase())
-          .filter((e) => e.length > 0),
-      ),
-    ]
-    if (recipients.length === 0) return
+    if (!recipient) {
+      throw new Error('invalid_outbox_payload: qual_expiry_reminder missing recipient')
+    }
     let totalItems = Number(job.payload.total_items ?? 0)
     let withinDays = Number(job.payload.within_days ?? 60)
     let subject = `MMS RO Code Qualification & Monitoring Reminder (${totalItems} item${totalItems === 1 ? '' : 's'} within ${withinDays}d)`
-    for (let email of recipients) {
-      await transport.send(
-        {
-          to: email,
-          subject,
-          text: `RO Code Qualification & Monitoring Reminder: ${totalItems} item(s) due within ${withinDays} days. Please review in MMS.`,
-          payload: {
-            ...job.payload,
-            recipient: email,
-            idempotency_key: `qual-expiry:${job.id}:${email}`,
-          },
+    await transport.send(
+      {
+        to: recipient,
+        subject,
+        text: `RO Code Qualification & Monitoring Reminder: ${totalItems} item(s) due within ${withinDays} days. Please review in MMS.`,
+        payload: {
+          ...job.payload,
+          recipient,
+          idempotency_key: `qual-expiry:${job.id}:${recipient}`,
         },
-        signal,
-      )
-    }
+      },
+      signal,
+    )
   },
   malware_scan: async (job, signal) => {
     let versionId = String(job.payload.versionId ?? '')
@@ -229,6 +189,17 @@ const outboxJobHandlers: Record<string, OutboxJobHandler> = {
       job.payload.reason == null ? null : String(job.payload.reason),
       { direct: true },
     )
+  },
+  pa_letter_render: async (job) => {
+    let letterId = String(job.payload.letter_id ?? '')
+    if (!letterId) return
+    await handlePaLetterRenderJob(letterId)
+  },
+  pa_submission_acknowledged: async (job) => {
+    log('info', 'pa_submission_acknowledged_processed', {
+      submissionId: String(job.payload.submission_id ?? ''),
+      projectId: String(job.payload.project_id ?? ''),
+    })
   },
   security_alert: async (job) => {
     let rawAlertType = String(job.payload.alert_type ?? '')
@@ -367,7 +338,7 @@ export async function pollOnce(options?: PollOptions): Promise<number> {
           let msg = error instanceof Error ? error.message : 'Unknown error'
           if (retryTransient) {
             let isFatal =
-              /(unknown_outbox_kind|malware_scan_fatal_error|Production email transport is not configured|INSTREAM size limit exceeded|clamd response exceeded|ClamAV response exceeded maximum length)/i.test(msg)
+              /(unknown_outbox_kind|invalid_outbox_payload|malware_scan_fatal_error|Production email transport is not configured|INSTREAM size limit exceeded|clamd response exceeded|ClamAV response exceeded maximum length)/i.test(msg)
             let status = isFatal ? 'dead_letter' : 'retry'
             let errorClass = isFatal ? 'fatal' : 'transient'
             await pool.query('select private.job_complete($1, $2, $3, $4, $5, $6)', [

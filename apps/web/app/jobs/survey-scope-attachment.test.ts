@@ -9,7 +9,7 @@ describe('buildSurveyScopeAttachment', () => {
       request_no: 'SR-202612-01001',
       request_kind: 'ship',
       ship_name: 'MV Acme Horizon',
-      ship_imo_number: '9111222',
+      ship_imo_number: '9111228',
       org_name: 'Acme Shipping Line',
       station_name: 'Shanghai Station',
       port_name: 'Port of Shanghai',
@@ -34,7 +34,7 @@ describe('buildSurveyScopeAttachment', () => {
     assert.equal(attachment.contentType, 'text/plain; charset=utf-8')
     assert.match(attachment.content, /Request No: SR-202612-01001/)
     assert.match(attachment.content, /Request Type: Vessel Survey/)
-    assert.match(attachment.content, /Vessel: MV Acme Horizon \(IMO 9111222\)/)
+    assert.match(attachment.content, /Vessel: MV Acme Horizon \(IMO 9111228\)/)
     assert.match(attachment.content, /Port: Port of Shanghai, CN \(CNSHA\)/)
     assert.match(attachment.content, /- Annual Class Survey \(CL-A\) — Annual hull and machinery/)
     assert.match(attachment.content, /- Intermediate Survey \(CL-I\)/)

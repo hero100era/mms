@@ -91,7 +91,7 @@ begin
   insert into fleet.ship (id, name, imo_number, flag_code, responsible_office_unit_id, status)
   values
     (v_ship, 'MV HSSC WINDOW TEST', '9941001', 'PA', v_hq, 'in_service'),
-    (v_ship_non_hssc, 'MV NON-HSSC TEST', '9941002', 'ZNH', v_hq, 'in_service');
+    (v_ship_non_hssc, 'MV NON-HSSC TEST', '9941013', 'ZNH', v_hq, 'in_service');
 
   insert into fleet.survey_cycle (
     id, ship_id, cycle_kind, anniversary_month, anniversary_day,

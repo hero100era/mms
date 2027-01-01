@@ -102,9 +102,9 @@ on conflict (id) do update set
 insert into fleet.ship (id, imo_number, name, type_iacs, type_mms, flag_code, status, responsible_office_unit_id)
 select v.id, v.imo_number, v.name, v.type_iacs, v.type_mms, v.flag_code, 'in_service', u.id
 from (values
-  ('00000000-0000-4000-8000-000000000a01'::uuid, '9990001', 'MV TEST ALPHA', 'BC', 'BC', 'PA', 'SIN'),
+  ('00000000-0000-4000-8000-000000000a01'::uuid, '9990014', 'MV TEST ALPHA', 'BC', 'BC', 'PA', 'SIN'),
   ('00000000-0000-4000-8000-000000000a02'::uuid, '9990002', 'MV TEST BRAVO', 'BC', 'BC', 'LR', 'SHA'),
-  ('00000000-0000-4000-8000-000000000b01'::uuid, '9990003', 'MV TEST CHARLIE', 'BC', 'BC', 'SG', 'SIN')
+  ('00000000-0000-4000-8000-000000000b01'::uuid, '9990026', 'MV TEST CHARLIE', 'BC', 'BC', 'SG', 'SIN')
 ) as v(id, imo_number, name, type_iacs, type_mms, flag_code, office_code)
 join core.org_unit u on u.code = v.office_code
 on conflict (id) do update set
@@ -379,7 +379,7 @@ on conflict (id) do update set
 update private.approved_scanner_engine set production = true where engine = 'mock';
 
 -- =============================================================================
--- 12. Full End-to-End Acceptance Vessel Seed: MV TEST ALPHA (IMO 9990001)
+-- 12. Full End-to-End Acceptance Vessel Seed: MV TEST ALPHA (IMO 9990014)
 -- Populates all applicable vessel particulars, class notations, BC-STD ship
 -- breakdown, open findings, and full surveyor qualifications / competency
 -- matrix / PA flag authorisations so the full Survey Request -> Triage &
@@ -482,7 +482,7 @@ begin
     (
       '00000000-0000-4000-8400-000000000001',
       v_alpha, 'C', false, (current_date - interval '45 days')::date, 'Singapore', (current_date + interval '45 days')::date,
-      'A', 'COC-9990001-01',
+      'A', 'COC-9990014-01',
       'No. 3 Cargo Hold hatch coaming stay bracket local wastage',
       'Localised corrosion wastage noted at port-side hatch coaming stay bracket No. 4 in Cargo Hold No. 3. Permanent crop and part-renewal to original scantlings to be verified at next annual/intermediate survey.',
       'MMS Rules Pt.1 Ch.3 / IACS UR Z10.2', null,
@@ -491,7 +491,7 @@ begin
     (
       '00000000-0000-4000-8400-000000000002',
       v_alpha, 'M', false, (current_date - interval '90 days')::date, 'Singapore', null,
-      'A', 'MEM-9990001-01',
+      'A', 'MEM-9990014-01',
       'ECDIS backup power supply annual battery load test verification',
       'Owner to present documented annual battery load test log for ECDIS emergency power changeover during upcoming Safety Equipment Annual / Periodical survey.',
       'SOLAS Ch.V Reg.19', null,
@@ -563,43 +563,26 @@ begin
     end loop;
   end loop;
 
-  -- MTS technical review & CoC approval matrix qualification for Asia MTS (0108)
-  if not exists (
-    select 1 from qual.staff_matrix_entry sme
-     where sme.user_id = '00000000-0000-4000-8000-000000000108'::uuid
-       and sme.row_code = 'MTS_REV'
-       and sme.col_code = 'AUTHORIZED'
-       and sme.revoked_at is null
-       and sme.valid @> now()
-  ) then
-    insert into qual.staff_matrix_entry (
-      user_id, row_code, col_code, level, status, valid, basis_type,
-      evidence_note, granted_by, grant_reason
-    ) values (
-      '00000000-0000-4000-8000-000000000108'::uuid, 'MTS_REV', 'AUTHORIZED', 'L', 'active',
-      tstzrange(now() - interval '1 year', null), 'grandfathered',
-      'Acceptance test fixture MTS review & CoC approval', v_admin, 'Acceptance test fixture'
-    );
-  end if;
-
-  -- Plan Approval matrix qualification for Plan Approval Central Engineer (0109)
-  if not exists (
-    select 1 from qual.staff_matrix_entry sme
-     where sme.user_id = '00000000-0000-4000-8000-000000000109'::uuid
-       and sme.row_code = 'PLAN_APP'
-       and sme.col_code = 'AUTHORIZED'
-       and sme.revoked_at is null
-       and sme.valid @> now()
-  ) then
-    insert into qual.staff_matrix_entry (
-      user_id, row_code, col_code, level, status, valid, basis_type,
-      evidence_note, granted_by, grant_reason
-    ) values (
-      '00000000-0000-4000-8000-000000000109'::uuid, 'PLAN_APP', 'AUTHORIZED', 'L', 'active',
-      tstzrange(now() - interval '1 year', null), 'grandfathered',
-      'Acceptance test fixture plan approval authorization', v_admin, 'Acceptance test fixture'
-    );
-  end if;
+  -- Plan Approval RO Code App. 2 matrix qualification for Plan Approval Central Engineer (0109)
+  foreach v_qcode in array array['BULK_OIL', 'CONVENTIONAL'] loop
+    if not exists (
+      select 1 from qual.staff_matrix_entry sme
+       where sme.user_id = '00000000-0000-4000-8000-000000000109'::uuid
+         and sme.row_code = 'PA_2A'
+         and sme.col_code = v_qcode
+         and sme.revoked_at is null
+         and sme.valid @> now()
+    ) then
+      insert into qual.staff_matrix_entry (
+        user_id, row_code, col_code, level, status, valid, basis_type,
+        evidence_note, granted_by, grant_reason
+      ) values (
+        '00000000-0000-4000-8000-000000000109'::uuid, 'PA_2A', v_qcode, 'L', 'active',
+        tstzrange(now() - interval '1 year', null), 'grandfathered',
+        'Acceptance test fixture plan approval matrix qualification', v_admin, 'Acceptance test fixture'
+      );
+    end if;
+  end loop;
 
   -- Audit matrix qualifications for Shanghai Auditor (0104)
   foreach v_qcode in array array['ISM', 'ISPS', 'MLC'] loop

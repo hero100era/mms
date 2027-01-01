@@ -42,6 +42,7 @@ The [MMS Unified Implementation Plan](plans/README.md) integrates the system's f
 | **Unified Development Record & Roadmap** | [**README.md**](plans/README.md) | **Single source of truth:** Chronological history (`Stage 0`–`Stage 4`), invariants (`D1`–`D17`, `T1`–`T9`, `I1`–`I15`), decision register (`Q1`–`Q27`), `OPEN_PRODUCTION_GATE`, remaining backlog (`P8`, `R9`–`R10`), and traceability matrix |
 | Active Refactoring Plan (2026-12) | [refactor-2026-12.md](plans/refactor-2026-12.md) | Verified codebase refactoring plan, critique matrix, exit gates, and phase execution record |
 | Active Feature Plan: Survey Request & Job Lifecycle | [adr-0029-survey-lifecycle-plan.md](plans/adr-0029-survey-lifecycle-plan.md) | Phased execution plan for request amendment/recall/cancel, 6 job streams, triage reviewer SoD, `manual_support`, and deficiency lifecycle ([ADR-0029](adr/0029-survey-job-separation-and-deficiency-lifecycle.md)) |
+| Active Feature Plan: Plan Approval Management | [plan-approval-plan.md](plans/plan-approval-plan.md) | Verified 11-card execution plan (PA-0–PA-10) for Plan Approval Management, pre-IMO vessel identity, and matrix-only qualification ([ADR-0046](adr/0046-plan-approval-management.md)) |
 
 ---
 
@@ -106,6 +107,7 @@ Formal architecture decisions organized by domain (existing numeric IDs remain s
 | [0028](adr/0028-canonical-party-and-vessel-identity.md) | Canonical party & vessel identity | Proposed *(Partial)* | IMO check-digit validation (`organization` done), registry history, and entity merge |
 | [0029](adr/0029-survey-job-separation-and-deficiency-lifecycle.md) | Unified survey request, multi-stream jobs & deficiencies | Accepted | Request update/recall/cancel, 6 job streams (`survey`, `audit`, `mc_testing`, `newbuilding`, `pac`, `manual_support`), triage reviewer SoD, and findings lifecycle |
 | [0030](adr/0030-maritime-qualifications-authorizations-and-controlled-certificates.md) | Maritime qualifications & certificates | Proposed | Surveyor competence catalog, controlled certificates, and class notations |
+| [0046](adr/0046-plan-approval-management.md) | Plan approval management & pre-IMO vessel identity | Accepted | New `pa` schema, PR 29 contracts, matrix-only qualification, four-eyes letters, optional IMO, no silent defaults |
 
 ---
 
@@ -127,6 +129,7 @@ Business workflows, lifecycle models, and domain data contracts.
 | Document | Description |
 | :--- | :--- |
 | [survey-request.md](domain/survey-request.md) | Specification for survey request intake, client validation, station triage, and approval workflow (SLICE-01) |
+| [plan-approval.md](domain/plan-approval.md) | Specification for Plan Approval (design appraisal) projects, PR 29 contracts, document register, review cycle, four-eyes letters, and handover |
 
 ---
 

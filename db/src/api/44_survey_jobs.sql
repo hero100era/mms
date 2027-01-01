@@ -221,7 +221,10 @@ declare
   v_ship_id uuid := p_ship_id;
   v_org_id uuid := p_org_id;
 begin
-  if p_job_type not in ('survey', 'audit', 'mc_testing', 'newbuilding', 'pac', 'manual_support') then
+  if p_job_type = 'pac' then
+    raise exception 'pac_job_requires_project' using errcode = '22023';
+  end if;
+  if p_job_type not in ('survey', 'audit', 'mc_testing', 'newbuilding', 'manual_support') then
     raise exception 'invalid_job_type' using errcode = '22023';
   end if;
 
@@ -406,7 +409,7 @@ begin
       coalesce(bool_or(r.section in ('class', 'class_module', 'statutory') and sme.level in ('Q', 'L')), false) as has_survey_release,
       coalesce(bool_or(r.section in ('class', 'class_module', 'statutory') and sme.level = 'L'), false) as has_survey_countersign,
       coalesce(bool_or(r.code in ('ISM', 'ISPS', 'MLC') and sme.level in ('Q', 'L')), false) as has_audit_release,
-      coalesce(bool_or((r.code like 'PA_%' or r.code = 'PLAN_APP') and sme.level in ('Q', 'L')), false) as has_plan_approve
+      coalesce(bool_or(r.section = 'plan_approval' and sme.level in ('Q', 'L')), false) as has_any_pa_qual
     from qual.staff_matrix_entry sme
     join qual.matrix_row r on r.code = sme.row_code
     where sme.revoked_at is null
@@ -584,7 +587,10 @@ begin
           and coalesce(aq.has_audit_release, false)
         when v_job.job_type = 'pac' then
           (coalesce(ap.job_family, '') in ('plan', 'mts', 'survey') or coalesce(ar.has_surveyor_role, false))
-          and (coalesce(ap.grade, 2) <= 1 or coalesce(aq.has_plan_approve, false))
+          and coalesce((
+            select private.pa_user_qualified_for_project_discipline(u.id, pj.project_id, pj.discipline_row_code)
+              from pa.project_job pj where pj.job_id = p_job_id
+          ), coalesce(aq.has_any_pa_qual, false))
         when v_job.job_type = 'mc_testing' then
           (coalesce(ap.job_family, '') in ('survey', 'mts', 'plan') or coalesce(ar.has_surveyor_role, false))
         when v_job.job_type = 'manual_support' then
@@ -601,7 +607,10 @@ begin
           and coalesce(aq.has_audit_release, false)
         when v_job.job_type = 'pac' then
           (coalesce(ap.job_family, '') in ('plan', 'mts', 'survey') or coalesce(ar.has_surveyor_role, false))
-          and coalesce(aq.has_plan_approve, false)
+          and coalesce((
+            select private.pa_user_qualified_for_project_discipline(u.id, pj.project_id, pj.discipline_row_code)
+              from pa.project_job pj where pj.job_id = p_job_id
+          ), coalesce(aq.has_any_pa_qual, false))
         when v_job.job_type = 'mc_testing' then
           (coalesce(ap.job_family, '') in ('survey', 'mts', 'plan') or coalesce(ar.has_surveyor_role, false))
         when v_job.job_type = 'manual_support' then
@@ -611,7 +620,10 @@ begin
       coalesce(aq.has_survey_countersign, false) as has_countersign_qual,
       case
         when v_job.job_type = 'audit' then coalesce(aq.has_audit_release, false)
-        when v_job.job_type = 'pac' then coalesce(aq.has_plan_approve, false)
+        when v_job.job_type = 'pac' then coalesce((
+            select private.pa_user_qualified_for_project_discipline(u.id, pj.project_id, pj.discipline_row_code)
+              from pa.project_job pj where pj.job_id = p_job_id
+          ), coalesce(aq.has_any_pa_qual, false))
         else coalesce(aq.has_survey_release, false)
       end as has_release_qual,
       coalesce(aq.qual_codes, '{}'::text[]) as qualifications,
@@ -776,8 +788,8 @@ begin
   if v_lead_grade is not null and v_lead_grade <= 1 and coalesce(v_reviewer_grade, 0) < 3 then
     raise exception 'junior_lead_requires_senior_reviewer' using errcode = '42501';
   end if;
-  perform private.assert_job_assignee_eligible(v_job.job_type, p_lead_user_id, 'lead', v_lead_grade);
-  perform private.assert_job_assignee_eligible(v_job.job_type, p_reviewer_user_id, 'reviewer', v_lead_grade);
+  perform private.assert_job_assignee_eligible(v_job.job_type, p_lead_user_id, 'lead', v_lead_grade, p_job_id);
+  perform private.assert_job_assignee_eligible(v_job.job_type, p_reviewer_user_id, 'reviewer', v_lead_grade, p_job_id);
   perform private.assert_job_competence(p_job_id, p_lead_user_id, 'lead');
   perform private.assert_job_competence(p_job_id, p_reviewer_user_id, 'reviewer');
 
@@ -869,10 +881,10 @@ begin
   if v_lead_grade is not null and v_lead_grade <= 1 and coalesce(v_reviewer_grade, 0) < 3 then
     raise exception 'junior_lead_requires_senior_reviewer' using errcode = '42501';
   end if;
-  perform private.assert_job_assignee_eligible(v_job.job_type, p_new_lead_user_id, 'lead', v_lead_grade);
+  perform private.assert_job_assignee_eligible(v_job.job_type, p_new_lead_user_id, 'lead', v_lead_grade, p_job_id);
   perform private.assert_job_competence(p_job_id, p_new_lead_user_id, 'lead');
   if v_job.reviewer_user_id is not null then
-    perform private.assert_job_assignee_eligible(v_job.job_type, v_job.reviewer_user_id, 'reviewer', v_lead_grade);
+    perform private.assert_job_assignee_eligible(v_job.job_type, v_job.reviewer_user_id, 'reviewer', v_lead_grade, p_job_id);
   end if;
 
   perform private.set_change_context(p_reason, v_job.org_id);
@@ -943,7 +955,7 @@ begin
   if v_lead_grade is not null and v_lead_grade <= 1 and coalesce(v_reviewer_grade, 0) < 3 then
     raise exception 'junior_lead_requires_senior_reviewer' using errcode = '42501';
   end if;
-  perform private.assert_job_assignee_eligible(v_job.job_type, p_new_reviewer_user_id, 'reviewer', v_lead_grade);
+  perform private.assert_job_assignee_eligible(v_job.job_type, p_new_reviewer_user_id, 'reviewer', v_lead_grade, p_job_id);
   perform private.assert_job_competence(p_job_id, p_new_reviewer_user_id, 'reviewer');
 
   perform private.set_change_context(p_reason, v_job.org_id);
@@ -1008,7 +1020,7 @@ begin
     raise exception 'workflow_conflict' using errcode = '40001';
   end if;
 
-  if v_job.job_type <> 'manual_support'
+  if v_job.job_type not in ('manual_support', 'pac')
      and not exists (select 1 from survey.job_report where job_id = p_job_id) then
     perform api.job_report_open(p_job_id, v_job.report_workflow_type_code, 'Report revision 1 opened on job start');
   end if;
@@ -1057,6 +1069,19 @@ begin
   end if;
 
   v_payload := coalesce(p_staged_payload, v_job.staged_payload);
+
+  if v_job.job_type = 'pac' then
+    if exists (
+      select 1
+        from pa.document d
+        join pa.document_revision r on r.document_id = d.id
+       where d.primary_job_id = p_job_id
+         and d.status = 'active'
+         and r.status in ('submitted', 'under_review')
+    ) then
+      raise exception 'pac_job_incomplete' using errcode = '40001';
+    end if;
+  end if;
 
   if v_job.job_type = 'manual_support' then
     perform private.assert_not_break_glass('manual_support.execute');
@@ -1188,7 +1213,7 @@ begin
   if v_lead_grade is not null and v_lead_grade <= 1 and coalesce(v_reviewer_grade, 0) < 3 then
     raise exception 'junior_lead_requires_senior_reviewer' using errcode = '42501';
   end if;
-  perform private.assert_job_assignee_eligible(v_job.job_type, private.uid(), 'reviewer', v_lead_grade);
+  perform private.assert_job_assignee_eligible(v_job.job_type, private.uid(), 'reviewer', v_lead_grade, p_job_id);
 
   perform private.set_change_context(p_reason, v_job.org_id);
 

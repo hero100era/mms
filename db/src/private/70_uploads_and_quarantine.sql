@@ -76,6 +76,8 @@ begin
   elsif v_doc.entity_type = 'survey_job' then
     select * into v_job from survey.job where id = v_doc.entity_id;
     v_unit_id := coalesce(v_job.handling_unit_id, v_job.office_unit_id);
+  elsif v_doc.entity_type in ('pa_document', 'pa_letter') then
+    v_unit_id := private.pa_entity_scope_unit(v_doc.entity_type, v_doc.entity_id);
   end if;
 
   if p_status = 'clean' then
@@ -567,6 +569,8 @@ begin
       if v_job.job_status in ('completed', 'cancelled', 'rejected') then
         raise exception 'invalid_state: cannot attach document to % job', v_job.job_status using errcode = '22023';
       end if;
+    elsif p_entity_type = 'pa_document' then
+      perform private.pa_assert_document_writable(p_entity_id);
     else
       raise exception 'unsupported_entity_type: %', p_entity_type using errcode = '22023';
     end if;
