@@ -114,7 +114,7 @@ export default createController(routes.planApproval, {
       if (auth instanceof Response) return auth
       let client = getPgrst(context)
       let csrfToken = getCsrfToken(context)
-      let form = await context.request.formData()
+      let form = (await context.get(FormData)) as FormData
       try {
         let projectId = await client.rpc('pa_project_create', {
           p_project_kind: String(form.get('project_kind') ?? 'newbuilding'),
@@ -240,7 +240,7 @@ export default createController(routes.planApproval, {
       let id = parseUuidOrNull(context.params.id)
       if (!id) return notFoundResponse(context)
       let client = getPgrst(context)
-      let form = await context.request.formData()
+      let form = (await context.get(FormData)) as FormData
       try {
         await client.rpc('pa_contract_create', {
           p_project_id: id,
@@ -262,7 +262,7 @@ export default createController(routes.planApproval, {
       let id = parseUuidOrNull(context.params.id)
       if (!id) return notFoundResponse(context)
       let client = getPgrst(context)
-      let form = await context.request.formData()
+      let form = (await context.get(FormData)) as FormData
       let contractId = String(form.get('contract_id') ?? '').trim() || null
       let contractBasis = String(form.get('contract_basis') ?? '').trim() || null
       try {
@@ -286,7 +286,7 @@ export default createController(routes.planApproval, {
       let id = parseUuidOrNull(context.params.id)
       if (!id) return notFoundResponse(context)
       let client = getPgrst(context)
-      let form = await context.request.formData()
+      let form = (await context.get(FormData)) as FormData
       try {
         await client.rpc('pa_project_job_create', {
           p_project_id: id,
@@ -306,7 +306,7 @@ export default createController(routes.planApproval, {
       let id = parseUuidOrNull(context.params.id)
       if (!id) return notFoundResponse(context)
       let client = getPgrst(context)
-      let form = await context.request.formData()
+      let form = (await context.get(FormData)) as FormData
       try {
         await client.rpc('pa_document_register', {
           p_project_id: id,
@@ -328,7 +328,7 @@ export default createController(routes.planApproval, {
       let id = parseUuidOrNull(context.params.id)
       if (!id) return notFoundResponse(context)
       let client = getPgrst(context)
-      let form = await context.request.formData()
+      let form = (await context.get(FormData)) as FormData
       try {
         await client.rpc('pa_submission_create', {
           p_project_id: id,
@@ -348,7 +348,7 @@ export default createController(routes.planApproval, {
       let subId = parseUuidOrNull(context.params.subId)
       if (!id || !subId) return notFoundResponse(context)
       let client = getPgrst(context)
-      let form = await context.request.formData()
+      let form = (await context.get(FormData)) as FormData
       try {
         await client.rpc('pa_submission_submit', {
           p_submission_id: subId,
@@ -368,7 +368,7 @@ export default createController(routes.planApproval, {
       let subId = parseUuidOrNull(context.params.subId)
       if (!id || !subId) return notFoundResponse(context)
       let client = getPgrst(context)
-      let form = await context.request.formData()
+      let form = (await context.get(FormData)) as FormData
       try {
         await client.rpc('pa_submission_acknowledge', {
           p_submission_id: subId,
@@ -387,7 +387,7 @@ export default createController(routes.planApproval, {
       let id = parseUuidOrNull(context.params.id)
       if (!id) return notFoundResponse(context)
       let client = getPgrst(context)
-      let form = await context.request.formData()
+      let form = (await context.get(FormData)) as FormData
       try {
         await client.rpc('pa_comment_create', {
           p_revision_id: String(form.get('revision_id') ?? ''),
@@ -409,7 +409,7 @@ export default createController(routes.planApproval, {
       let commentId = parseUuidOrNull(context.params.commentId)
       if (!id || !commentId) return notFoundResponse(context)
       let client = getPgrst(context)
-      let form = await context.request.formData()
+      let form = (await context.get(FormData)) as FormData
       try {
         await client.rpc('pa_comment_respond', {
           p_comment_id: commentId,
@@ -428,7 +428,7 @@ export default createController(routes.planApproval, {
       let id = parseUuidOrNull(context.params.id)
       if (!id) return notFoundResponse(context)
       let client = getPgrst(context)
-      let form = await context.request.formData()
+      let form = (await context.get(FormData)) as FormData
       try {
         await client.rpc('pa_letter_create', {
           p_project_id: id,
@@ -450,7 +450,7 @@ export default createController(routes.planApproval, {
       let letterId = parseUuidOrNull(context.params.letterId)
       if (!id || !letterId) return notFoundResponse(context)
       let client = getPgrst(context)
-      let form = await context.request.formData()
+      let form = (await context.get(FormData)) as FormData
       try {
         let letterNo = await client.rpc('pa_letter_issue', {
           p_letter_id: letterId,
@@ -471,7 +471,7 @@ export default createController(routes.planApproval, {
       let savId = parseUuidOrNull(context.params.savId)
       if (!id || !savId) return notFoundResponse(context)
       let client = getPgrst(context)
-      let form = await context.request.formData()
+      let form = (await context.get(FormData)) as FormData
       try {
         await client.rpc('pa_survey_attention_verify', {
           p_verification_id: savId,

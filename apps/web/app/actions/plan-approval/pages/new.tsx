@@ -99,10 +99,8 @@ export function PlanApprovalNewPage(handle: Handle<PlanApprovalNewProps>) {
                 <span>Project Kind</span>
                 <select name="project_kind" required mix={inputStyle}>
                   <option value="newbuilding">Newbuilding</option>
-                  <option value="conversion_modification">Conversion / Modification</option>
-                  <option value="transfer_of_class">Transfer of Class (TOCA)</option>
-                  <option value="statutory_standalone">Statutory Standalone</option>
-                  <option value="type_approval_project">Type Approval Project</option>
+                  <option value="alteration">Alteration / Modification</option>
+                  <option value="class_admission">Class Admission (TOCA)</option>
                 </select>
               </label>
 
