@@ -156,7 +156,9 @@ values
   ('00000000-0000-4000-8000-000000000113', 'internal', 'Test Sysadmin', 'sysadmin.test@test.mms.local', now(), 'active', '00000000-0000-4000-a000-000000000001', '00000000-0000-4000-b000-000000000113'),
   ('00000000-0000-4000-8000-000000000114', 'internal', 'Expired Qualification Surveyor', 'surveyor.expired@test.mms.local', now(), 'active', '00000000-0000-4000-a000-000000000001', '00000000-0000-4000-b000-000000000114'),
   ('00000000-0000-4000-8000-000000000115', 'internal', 'Test Break Glass', 'breakglass.test@test.mms.local', now(), 'active', '00000000-0000-4000-a000-000000000001', '00000000-0000-4000-b000-000000000115'),
-  ('00000000-0000-4000-8000-000000000116', 'internal', 'Test HO Training Officer', 'training.ho@test.mms.local', now(), 'active', '00000000-0000-4000-a000-000000000001', '00000000-0000-4000-b000-000000000116')
+  ('00000000-0000-4000-8000-000000000116', 'internal', 'Test HO Training Officer', 'training.ho@test.mms.local', now(), 'active', '00000000-0000-4000-a000-000000000001', '00000000-0000-4000-b000-000000000116'),
+  ('00000000-0000-4000-8000-000000000117', 'internal', 'Plan Approval Centre Manager', 'planapproval.manager@test.mms.local', now(), 'active', '00000000-0000-4000-a000-000000000001', '00000000-0000-4000-b000-000000000117'),
+  ('00000000-0000-4000-8000-000000000118', 'internal', 'Plan Approval Centre Coordinator', 'planapproval.coordinator@test.mms.local', now(), 'active', '00000000-0000-4000-a000-000000000001', '00000000-0000-4000-b000-000000000118')
 on conflict (id) do update set
   display_name = excluded.display_name,
   status = 'active',
@@ -257,6 +259,22 @@ begin
   values ('00000000-0000-4000-8000-000000000109', 'internal', 'int_surveyor', 'unit', v_pa_central_id, 'manual', tstzrange(now() - interval '1 year', null), v_admin_id, 'test fixture')
   on conflict do nothing;
 
+  -- planapproval.manager
+  insert into iam.staff_position (user_id, user_kind, job_title_code, job_family, unit_id, valid, set_by, reason)
+  values ('00000000-0000-4000-8000-000000000117', 'internal', 'managers', 'management', v_pa_central_id, tstzrange(now() - interval '1 year', null), v_admin_id, 'test fixture')
+  on conflict do nothing;
+  insert into iam.role_assignment (user_id, user_kind, db_role, scope_type, scope_unit_id, source, valid, granted_by, grant_reason)
+  values ('00000000-0000-4000-8000-000000000117', 'internal', 'int_manager', 'unit', v_pa_central_id, 'manual', tstzrange(now() - interval '1 year', null), v_admin_id, 'test fixture')
+  on conflict do nothing;
+
+  -- planapproval.coordinator
+  insert into iam.staff_position (user_id, user_kind, job_title_code, job_family, unit_id, valid, set_by, reason)
+  values ('00000000-0000-4000-8000-000000000118', 'internal', 'senior_admins', 'office_admin', v_pa_central_id, tstzrange(now() - interval '1 year', null), v_admin_id, 'test fixture')
+  on conflict do nothing;
+  insert into iam.role_assignment (user_id, user_kind, db_role, scope_type, scope_unit_id, source, valid, granted_by, grant_reason)
+  values ('00000000-0000-4000-8000-000000000118', 'internal', 'int_coordinator', 'unit', v_pa_central_id, 'manual', tstzrange(now() - interval '1 year', null), v_admin_id, 'test fixture')
+  on conflict do nothing;
+
   -- compliance.ho
   insert into iam.staff_position (user_id, user_kind, job_title_code, job_family, unit_id, valid, set_by, reason)
   values ('00000000-0000-4000-8000-000000000110', 'internal', 'senior_compliance_officers', 'compliance', v_ho_comp_id, tstzrange(now() - interval '1 year', null), v_admin_id, 'test fixture')
@@ -331,6 +349,34 @@ where not exists (
   select 1 from qual.staff_matrix_entry
    where user_id = '00000000-0000-4000-8000-000000000106' and row_code = 'GEN' and col_code = 'FIS_SPECIAL' and revoked_at is null
 );
+
+-- planapproval.central (0109) & planapproval.manager (0117): active Lead (L) across all valid plan_approval matrix cells
+insert into qual.staff_matrix_entry (user_id, row_code, col_code, level, status, valid, basis_type, evidence_note, granted_by, grant_reason)
+select u.user_id, r.code, c.code, 'L', 'active',
+       tstzrange(now() - interval '1 year', null), 'grandfathered', 'Plan Approval Centre Lead qualification',
+       '00000000-0000-4000-8000-000000000001', 'Plan Approval demo fixture'
+  from (values
+    ('00000000-0000-4000-8000-000000000109'::uuid),
+    ('00000000-0000-4000-8000-000000000117'::uuid)
+  ) as u(user_id)
+  cross join qual.matrix_row r
+  cross join qual.matrix_column c
+ where r.section = 'plan_approval'
+   and r.active is true
+   and c.section = 'plan_approval'
+   and not exists (
+     select 1 from qual.matrix_cell_rule na
+      where na.row_code = r.code
+        and na.col_code = c.code
+        and na.is_applicable is false
+   )
+   and not exists (
+     select 1 from qual.staff_matrix_entry e
+      where e.user_id = u.user_id
+        and e.row_code = r.code
+        and e.col_code = c.code
+        and e.revoked_at is null
+   );
 
 -- surveyor.expired (0114): EXPIRED GEN · FIS_ANNUAL (Q)
 insert into qual.staff_matrix_entry (user_id, row_code, col_code, level, status, valid, basis_type, evidence_note, granted_by, grant_reason)
@@ -990,3 +1036,159 @@ update core.checklist_template_version
        updated_at = now()
  where checklist_template_code = 'TOCA-01'
    and version_number = 1;
+
+-- =============================================================================
+-- 16. Plan Approval Demo Fixtures (ADR-0046)
+-- =============================================================================
+-- Pre-IMO Newbuilding Sister Vessels: MV TEST DELTA NB (NB-2026-001) & MV TEST EPSILON NB (NB-2026-002)
+insert into fleet.ship (
+  id, imo_number, name, type_iacs, type_mms, flag_code, gross_tonnage, build_year,
+  status, administration_type, responsible_office_unit_id, builder_org_id, yard_hull_no, contract_date
+)
+select
+  v.id, null, v.name, 'BC', 'BC', 'PA', 36500, 2027,
+  'under_construction', 'C', u.id, '00000000-0000-4000-8000-0000000000a1'::uuid,
+  v.hull_no, date '2026-03-01'
+  from (values
+    ('00000000-0000-4000-8000-000000000a04'::uuid, 'MV TEST DELTA NB',   'NB-2026-001'),
+    ('00000000-0000-4000-8000-000000000a05'::uuid, 'MV TEST EPSILON NB', 'NB-2026-002')
+  ) as v(id, name, hull_no)
+  cross join core.org_unit u
+ where u.code = 'SHA'
+on conflict (id) do update set
+  name = excluded.name,
+  status = excluded.status,
+  yard_hull_no = excluded.yard_hull_no;
+
+-- Seed complete demo Plan Approval Project (idempotent)
+do $$
+declare
+  v_pac_unit uuid;
+  v_sha_unit uuid;
+  v_org_abc uuid := '00000000-0000-4000-8000-0000000000a1'::uuid;
+  v_ship_nb uuid := '00000000-0000-4000-8000-000000000a04'::uuid;
+  v_ship_sister uuid := '00000000-0000-4000-8000-000000000a05'::uuid;
+  v_cust_a uuid := '00000000-0000-4000-8000-000000000101'::uuid;
+  v_pa_eng uuid := '00000000-0000-4000-8000-000000000109'::uuid;
+  v_pa_mgr uuid := '00000000-0000-4000-8000-000000000117'::uuid;
+  v_pa_crd uuid := '00000000-0000-4000-8000-000000000118'::uuid;
+  v_proj uuid;
+  v_contract uuid;
+  v_pv_nb uuid;
+  v_pv_sister uuid;
+  v_job_hull uuid;
+  v_job_fire uuid;
+  v_job_load uuid;
+  v_doc_hull uuid;
+  v_doc_fire uuid;
+  v_doc_load uuid;
+  v_cd uuid;
+  v_cv_hull uuid;
+  v_cv_fire uuid;
+  v_cv_load uuid;
+  v_sub uuid;
+  v_rev_hull uuid;
+  v_rev_fire uuid;
+  v_rev_load uuid;
+  v_c1 uuid;
+  v_l_draft uuid;
+  v_l_issued uuid;
+begin
+  if exists (select 1 from pa.project where title = '64,000 DWT Bulk Carrier Newbuilding Series') then
+    return;
+  end if;
+
+  select id into v_pac_unit from core.org_unit where code = 'PA-CENTRAL';
+  select id into v_sha_unit from core.org_unit where code = 'SHA';
+
+  -- 1. PA Coordinator creates project, contract, vessels, discipline jobs, and drawing register
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', v_pa_crd, 'role', 'int_coordinator')::text, true);
+  v_proj := api.pa_project_create('newbuilding', '64,000 DWT Bulk Carrier Newbuilding Series', v_sha_unit, v_pac_unit, v_org_abc);
+  v_contract := api.pa_contract_create(v_proj, 'original', 'PA-NB-2026-001', date '2026-03-01', 'MMS Rules 2026');
+  v_pv_nb := api.pa_project_vessel_add(v_proj, v_ship_nb, 'MMS Rules 2026', v_contract, 'contract_vessel');
+  v_pv_sister := api.pa_project_vessel_add(v_proj, v_ship_sister, 'MMS Rules 2026', v_contract, 'contract_vessel');
+
+  v_job_hull := api.pa_project_job_create(v_proj, 'PA_2A', 'Hull Structure Appraisal');
+  v_job_fire := api.pa_project_job_create(v_proj, 'PA_2F', 'Structural Fire Protection Review');
+  v_job_load := api.pa_project_job_create(v_proj, 'PA_2D', 'Load Line & Freeboard Appraisal');
+
+  v_doc_hull := api.pa_document_register(v_proj, 'DWG-HULL-001', 'Midship Section & Shell Expansion', 'PA_2A', v_job_hull);
+  v_doc_fire := api.pa_document_register(v_proj, 'DWG-FIRE-001', 'Structural Fire Protection Plan', 'PA_2F', v_job_fire);
+  v_doc_load := api.pa_document_register(v_proj, 'DWG-LOAD-001', 'Freeboard & Conditions of Assignment', 'PA_2D', v_job_load);
+
+  -- 2. Clean PDF document versions backing each drawing
+  insert into core.document (entity_type, entity_id, doc_type, title)
+  values ('pa_document', v_doc_hull, 'pa_drawing', 'Midship Section & Shell Expansion') returning id into v_cd;
+  insert into core.document_version (document_id, revision_no, storage_path, file_name, mime_type, byte_size, sha256, scan_status)
+  values (v_cd, 1, 'pa/demo/dwg-hull-001-revA.pdf', 'DWG-HULL-001-RevA.pdf', 'application/pdf', 4096, decode(repeat('1', 64), 'hex'), 'clean') returning id into v_cv_hull;
+
+  insert into core.document (entity_type, entity_id, doc_type, title)
+  values ('pa_document', v_doc_fire, 'pa_drawing', 'Structural Fire Protection Plan') returning id into v_cd;
+  insert into core.document_version (document_id, revision_no, storage_path, file_name, mime_type, byte_size, sha256, scan_status)
+  values (v_cd, 1, 'pa/demo/dwg-fire-001-revA.pdf', 'DWG-FIRE-001-RevA.pdf', 'application/pdf', 3072, decode(repeat('2', 64), 'hex'), 'clean') returning id into v_cv_fire;
+
+  insert into core.document (entity_type, entity_id, doc_type, title)
+  values ('pa_document', v_doc_load, 'pa_drawing', 'Freeboard & Conditions of Assignment') returning id into v_cd;
+  insert into core.document_version (document_id, revision_no, storage_path, file_name, mime_type, byte_size, sha256, scan_status)
+  values (v_cd, 1, 'pa/demo/dwg-load-001-revA.pdf', 'DWG-LOAD-001-RevA.pdf', 'application/pdf', 2560, decode(repeat('3', 64), 'hex'), 'clean') returning id into v_cv_load;
+
+  -- 3. External Customer A creates submission package, attaches Rev A drawings, and submits
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', v_cust_a, 'role', 'ext_user')::text, true);
+  v_sub := api.pa_submission_create(v_proj, 'T-2026-001', v_org_abc);
+  v_rev_hull := api.pa_revision_attach(v_sub, v_doc_hull, 'A', v_cv_hull, array[v_pv_nb, v_pv_sister]);
+  v_rev_fire := api.pa_revision_attach(v_sub, v_doc_fire, 'A', v_cv_fire, array[v_pv_nb]);
+  v_rev_load := api.pa_revision_attach(v_sub, v_doc_load, 'A', v_cv_load, array[v_pv_nb]);
+  perform api.pa_submission_submit(v_sub, 1, 'Initial newbuilding design submission');
+
+  -- 4. PA Coordinator acknowledges submission
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', v_pa_crd, 'role', 'int_coordinator')::text, true);
+  perform api.pa_submission_acknowledge(v_sub, 2, 'Submission complete and routed to PA-CENTRAL');
+
+  -- 5. Technical review comments (1 responded non-conformity on Hull, 1 open observation on Fire)
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', v_pa_eng, 'role', 'int_surveyor')::text, true);
+  v_c1 := api.pa_comment_create(
+    v_rev_hull,
+    'non_conformity',
+    'Sheer strake thickness below rule minimum',
+    'Increase sheer strake plate thickness from 16 mm to 18 mm per MMS Rules Pt 3 Ch 4 Sec 2.',
+    'Pt 3 Ch 4 Sec 2'
+  );
+
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', v_cust_a, 'role', 'ext_user')::text, true);
+  perform api.pa_comment_respond(v_c1, 'Agreed — updated sheer strake to 18 mm; revised calculation uploaded.');
+
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', v_pa_mgr, 'role', 'int_manager')::text, true);
+  perform api.pa_comment_create(
+    v_rev_fire,
+    'observation',
+    'Confirm A-60 bulkhead insulation continuity at Deck 3',
+    'Verify A-60 insulation overlap at machinery space casing penetrations during newbuilding survey.',
+    'SOLAS II-2 Reg. 9'
+  );
+
+  -- 6. Draft Approval Letter (prepared by PA Engineer -> ready for PA Manager to issue under 4-eyes SoD)
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', v_pa_eng, 'role', 'int_surveyor')::text, true);
+  v_l_draft := api.pa_letter_create(v_proj, v_job_fire, 'Structural Fire Protection Approval Letter (Draft)');
+  perform api.pa_letter_add_item(
+    v_l_draft,
+    v_rev_fire,
+    'approved',
+    'Approved subject to A-60 penetration check on board',
+    true,
+    'Verify A-60 bulkhead insulation continuity at Deck 3 machinery casing penetrations during newbuilding hull survey'
+  );
+
+  -- 7. Issued Approval Letter (prepared by PA Engineer, issued by PA Manager) -> auto-creates open SAV item for field survey handover
+  v_l_issued := api.pa_letter_create(v_proj, v_job_load, 'Load Line & Freeboard Approval Letter');
+  perform api.pa_letter_add_item(
+    v_l_issued,
+    v_rev_load,
+    'approved',
+    'Freeboard computation verified per ICLL 66/88',
+    true,
+    'Verify load line marks, draft marks, and hatch coaming heights (600 mm min) on MV TEST DELTA NB prior to delivery'
+  );
+
+  perform set_config('request.jwt.claims', jsonb_build_object('sub', v_pa_mgr, 'role', 'int_manager')::text, true);
+  perform api.pa_letter_issue(v_l_issued, 1, 'Issued Load Line approval letter under 4-eyes review');
+end $$;

@@ -65,9 +65,9 @@ export function seedTestDatabase(databaseUrl?: string): void {
 
   console.log(`[db:seed:test] Successfully seeded deterministic fixtures into ${database}:`)
   console.log(`  - 2 Organizations (TEST ABC SHIPPING LTD, TEST XYZ MARITIME LTD)`)
-  console.log(`  - 3 Synthetic Vessels (MV TEST ALPHA, MV TEST BRAVO, MV TEST CHARLIE)`)
-  console.log(`  - 15 Test Personas (customers, surveyors, managers, coordinators, compliance, hr, finance, sysadmin, expired, break-glass)`)
-  console.log(`  - 5 Workflow Requests (draft, submitted, triage, accepted, rejected)`)
+  console.log(`  - 4 Synthetic Vessels (MV TEST ALPHA, MV TEST BRAVO, MV TEST CHARLIE, MV TEST DELTA NB pre-IMO)`)
+  console.log(`  - 18 Test Personas (customers, surveyors, managers, coordinators, PA manager/coordinator/engineer, compliance, hr, training, finance, sysadmin, expired, break-glass)`)
+  console.log(`  - 7 Survey Workflow Requests + 1 Plan Approval Demo Project (vessels, jobs, drawings, submission, comments, draft & issued letters, SAV handover)`)
 }
 
 if (process.argv[1] && process.argv[1].endsWith('seed-test.ts')) {

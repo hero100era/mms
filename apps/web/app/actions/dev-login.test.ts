@@ -71,7 +71,7 @@ describe('Dev Persona Login (/dev/login)', () => {
     assert.equal(res.status, 404)
   })
 
-  it('GET /dev/login renders all 15 test personas when enabled', async () => {
+  it('GET /dev/login renders all test personas when enabled', async () => {
     let res = await router.fetch('/dev/login')
     assert.equal(res.status, 200)
     let html = await res.text()
