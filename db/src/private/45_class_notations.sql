@@ -324,7 +324,7 @@ begin
   end if;
 
   -- Ship type applicability: if rows exist in core.class_notation_ship_type,
-  -- the ship's type_mms must be in that set.
+  -- at least one of the ship's MMS types (primary or additional) must be in that set.
   if exists (
     select 1 from core.class_notation_ship_type st where st.notation_id = p_notation_id
   ) then
@@ -332,7 +332,7 @@ begin
       select 1
         from core.class_notation_ship_type st
        where st.notation_id = p_notation_id
-         and st.vessel_type_code = v_ship.type_mms
+         and st.vessel_type_code = any (private.ship_all_types_mms(p_ship_id))
     ) then
       raise exception 'notation_ship_type_not_applicable' using errcode = '22023';
     end if;

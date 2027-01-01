@@ -112,6 +112,22 @@ export interface OrgChartPersonFocusResult {
 }
 
 export interface ApiRpcs {
+  ship_additional_type_add: {
+    args: {
+      p_ship_id: string
+      p_type_iacs: string
+      p_type_mms: string
+      p_reason?: string | null
+    }
+    result: string
+  }
+  ship_additional_type_remove: {
+    args: {
+      p_additional_type_id: string
+      p_reason: string
+    }
+    result: boolean
+  }
   ship_update_particulars: {
     args: {
       p_ship_id: string

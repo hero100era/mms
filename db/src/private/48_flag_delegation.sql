@@ -219,6 +219,8 @@ begin
     'flag_code', v_ship.flag_code,
     'type_iacs', v_ship.type_iacs,
     'type_mms', v_ship.type_mms,
+    'types_iacs', to_jsonb(private.ship_all_types_iacs(v_ship.id)),
+    'types_mms', to_jsonb(private.ship_all_types_mms(v_ship.id)),
     'gross_tonnage', v_ship.gross_tonnage,
     'length', v_ship.length,
     'keel_laid_date', v_ship.keel_laid_date,
@@ -303,8 +305,8 @@ begin
     );
   end if;
 
-  -- Optional vessel scope guardrails on the matrix row
-  if (v_row.ship_type_iacs is not null and v_row.ship_type_iacs <> coalesce(v_ship.type_iacs, ''))
+  -- Optional vessel scope guardrails on the matrix row (multi-type aware)
+  if (v_row.ship_type_iacs is not null and not (upper(btrim(v_row.ship_type_iacs)) = any (private.ship_all_types_iacs(v_ship.id))))
      or (v_row.min_gt is not null and (v_ship.gross_tonnage is null or v_ship.gross_tonnage < v_row.min_gt))
      or (v_row.max_gt is not null and (v_ship.gross_tonnage is null or v_ship.gross_tonnage > v_row.max_gt))
   then
@@ -312,7 +314,7 @@ begin
       'eval_scope', 'certificate',
       'decision', 'NOT_AUTHORIZED',
       'reason_code', 'vessel_outside_matrix_scope',
-      'reason_detail', format('Vessel %s (GT %s, type %s) falls outside the matrix scope for %s under flag %s.', v_ship.name, coalesce(v_ship.gross_tonnage::text, 'N/A'), coalesce(v_ship.type_iacs, 'N/A'), p_cert_code, v_ship.flag_code),
+      'reason_detail', format('Vessel %s (GT %s, types %s) falls outside the matrix scope for %s under flag %s.', v_ship.name, coalesce(v_ship.gross_tonnage::text, 'N/A'), coalesce(array_to_string(private.ship_all_types_iacs(v_ship.id), '/'), 'N/A'), p_cert_code, v_ship.flag_code),
       'ship_id', v_ship.id,
       'flag_code', v_ship.flag_code,
       'cert_code', p_cert_code,

@@ -57,7 +57,7 @@ import {
 type ControllerType = ReturnType<typeof createController<typeof routes.ships>>
 type ActionMap = Parameters<typeof createController<typeof routes.ships>>[1]['actions']
 
-export const commandsPartB: Pick<ActionMap, 'setRetroactiveRequirementStatus' | 'updateParticulars' | 'applicabilityCreate' | 'applicabilityActivate' | 'admissionCreate' | 'admissionSubmit' | 'admissionApproveScope' | 'admissionUpdateRequirement' | 'admissionAddRequirement' | 'admissionRemoveRequirement' | 'admissionCreateRequest' | 'admissionCreateFinalEntryMsJob' | 'admissionDecide'> = {
+export const commandsPartB: Pick<ActionMap, 'setRetroactiveRequirementStatus' | 'updateParticulars' | 'additionalTypeAdd' | 'additionalTypeRemove' | 'applicabilityCreate' | 'applicabilityActivate' | 'admissionCreate' | 'admissionSubmit' | 'admissionApproveScope' | 'admissionUpdateRequirement' | 'admissionAddRequirement' | 'admissionRemoveRequirement' | 'admissionCreateRequest' | 'admissionCreateFinalEntryMsJob' | 'admissionDecide'> = {
     async setRetroactiveRequirementStatus(context) {
       let auth = requireRole(context, ['int_compliance', 'int_manager', 'int_surveyor', 'int_sysadmin'])
       if (auth instanceof Response) return auth
@@ -144,6 +144,49 @@ export const commandsPartB: Pick<ActionMap, 'setRetroactiveRequirementStatus' | 
         return redirect(`${routes.ships.detail.href({ id })}?notice=particulars_updated#ship-particulars-heading`)
       } catch (err) {
         return handleScheduleMutationError(context, client, id, auth.activeRole, auth.userId, err, 'Unable to update vessel particulars.')
+      }
+    },
+
+    async additionalTypeAdd(context) {
+      let auth = requireRole(context, ['int_surveyor', 'int_coordinator', 'int_manager'])
+      if (auth instanceof Response) return auth
+      let id = parseUuidOrNull(context.params.id)
+      if (!id) throw notFoundResponse(context)
+      let client = getPgrst(context)
+      try {
+        let fd = (await context.get(FormData)) as FormData
+        let typeIacs = requireText(fd, 'type_iacs').toUpperCase()
+        let typeMms = requireText(fd, 'type_mms').toUpperCase()
+        let reason = optionalText(fd, 'reason', 300)
+        await client.rpc('ship_additional_type_add', {
+          p_ship_id: id,
+          p_type_iacs: typeIacs,
+          p_type_mms: typeMms,
+          p_reason: reason,
+        })
+        return redirect(`${routes.ships.detail.href({ id })}?notice=additional_type_added#ship-particulars-heading`)
+      } catch (err) {
+        return handleScheduleMutationError(context, client, id, auth.activeRole, auth.userId, err, 'Unable to add additional vessel type.')
+      }
+    },
+
+    async additionalTypeRemove(context) {
+      let auth = requireRole(context, ['int_surveyor', 'int_coordinator', 'int_manager'])
+      if (auth instanceof Response) return auth
+      let id = parseUuidOrNull(context.params.id)
+      let additionalTypeId = parseUuidOrNull(context.params.additionalTypeId)
+      if (!id || !additionalTypeId) throw notFoundResponse(context)
+      let client = getPgrst(context)
+      try {
+        let fd = (await context.get(FormData)) as FormData
+        let reason = requireText(fd, 'reason', { minLength: 3 })
+        await client.rpc('ship_additional_type_remove', {
+          p_additional_type_id: additionalTypeId,
+          p_reason: reason,
+        })
+        return redirect(`${routes.ships.detail.href({ id })}?notice=additional_type_removed#ship-particulars-heading`)
+      } catch (err) {
+        return handleScheduleMutationError(context, client, id, auth.activeRole, auth.userId, err, 'Unable to remove additional vessel type.')
       }
     },
 

@@ -466,9 +466,10 @@ begin
     join core.survey_audit_catalog cat on cat.id = ids.survey_catalog_id
   ),
   job_ship as (
-    select s.type_iacs, s.type_mms
-      from fleet.ship s
-     where s.id = v_job.ship_id
+    select
+      private.ship_all_types_iacs(v_job.ship_id) as types_iacs,
+      private.ship_all_types_mms(v_job.ship_id) as types_mms
+     where v_job.ship_id is not null
   ),
   job_required_cells as (
     -- Statutory cells from job survey lines / request items
@@ -510,7 +511,7 @@ begin
     join qual.matrix_row r
       on r.section = 'class'
      and r.active
-     and (js.type_mms = any (r.vessel_type_mms_codes) or js.type_iacs = any (r.vessel_type_iacs_codes))
+     and (js.types_mms && r.vessel_type_mms_codes or js.types_iacs && r.vessel_type_iacs_codes)
     join job_catalog_items jci
       on jci.certificate_type_code = 'CL'
      and jci.survey_audit_type_code in ('A', 'In', 'R')
@@ -528,7 +529,7 @@ begin
       on v_job.job_type = 'newbuilding'
      and r.section = 'class'
      and r.active
-     and (js.type_mms = any (r.vessel_type_mms_codes) or js.type_iacs = any (r.vessel_type_iacs_codes))
+     and (js.types_mms && r.vessel_type_mms_codes or js.types_iacs && r.vessel_type_iacs_codes)
     join qual.matrix_column c
       on c.section = 'class'
      and c.code in ('NB_HULL', 'NB_MACHINERY')

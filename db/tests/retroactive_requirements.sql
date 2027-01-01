@@ -241,31 +241,13 @@ update fleet.ship
  where id = 'c4300000-0000-0000-0000-000000000101'::uuid;
 
 select ok(
-  private.evaluate_condition_clause(
-    'c4300000-0000-0000-0000-000000000101'::uuid, 'BC', 'OC', 30000, date '2011-01-01', 'PA', 180,
-    'dwt_gte', 'eq', '20000', 25000, 185.5, date '2010-06-01', (current_date - interval '16 years')::date, 16
-  )
-  and not private.evaluate_condition_clause(
-    'c4300000-0000-0000-0000-000000000101'::uuid, 'BC', 'OC', 30000, date '2011-01-01', 'PA', 180,
-    'dwt_lt', 'eq', '20000', 25000, 185.5, date '2010-06-01', (current_date - interval '16 years')::date, 16
-  )
-  and private.evaluate_condition_clause(
-    'c4300000-0000-0000-0000-000000000101'::uuid, 'BC', 'OC', 30000, date '2011-01-01', 'PA', 180,
-    'length_oa_gte', 'eq', '180', 25000, 185.5, date '2010-06-01', (current_date - interval '16 years')::date, 16
-  )
-  and private.evaluate_condition_clause(
-    'c4300000-0000-0000-0000-000000000101'::uuid, 'BC', 'OC', 30000, date '2011-01-01', 'PA', 180,
-    'contract_date_before', 'eq', '2011-01-01', 25000, 185.5, date '2010-06-01', (current_date - interval '16 years')::date, 16
-  )
-  and private.evaluate_condition_clause(
-    'c4300000-0000-0000-0000-000000000101'::uuid, 'BC', 'OC', 30000, date '2011-01-01', 'PA', 180,
-    'ship_age_gte', 'eq', '15', 25000, 185.5, date '2010-06-01', (current_date - interval '16 years')::date, 16
-  )
-  and not private.evaluate_condition_clause(
-    'c4300000-0000-0000-0000-000000000101'::uuid, 'BC', 'OC', 30000, date '2011-01-01', 'PA', 180,
-    'ship_age_lt', 'eq', '15', 25000, 185.5, date '2010-06-01', (current_date - interval '16 years')::date, 16
-  ),
-  'Checklist condition evaluator supports dwt, length_oa, contract_date, and ship_age thresholds'
+  (select state from private.evaluate_ship_condition('c4300000-0000-0000-0000-000000000101'::uuid, 'dwt_gte', 'eq', '20000')) = 'TRUE'
+  and (select state from private.evaluate_ship_condition('c4300000-0000-0000-0000-000000000101'::uuid, 'dwt_lt', 'eq', '20000')) = 'FALSE'
+  and (select state from private.evaluate_ship_condition('c4300000-0000-0000-0000-000000000101'::uuid, 'length_oa_gte', 'eq', '180')) = 'TRUE'
+  and (select state from private.evaluate_ship_condition('c4300000-0000-0000-0000-000000000101'::uuid, 'contract_date_before', 'eq', '2011-01-01')) = 'TRUE'
+  and (select state from private.evaluate_ship_condition('c4300000-0000-0000-0000-000000000101'::uuid, 'ship_age_gte', 'eq', '15')) = 'TRUE'
+  and (select state from private.evaluate_ship_condition('c4300000-0000-0000-0000-000000000101'::uuid, 'ship_age_lt', 'eq', '15')) = 'FALSE',
+  'Unified ship condition evaluator supports dwt, length_oa, contract_date, and ship_age thresholds'
 );
 
 -- 14. RR evaluator supports ship_age_gte, length_oa_gte, and certificate_code

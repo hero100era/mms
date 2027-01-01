@@ -1762,7 +1762,7 @@ begin
       from core.report_document_requirement r
      where r.workflow_type_code = v_wf.code
        and r.is_active is true
-       and (r.vessel_type_mms is null or r.vessel_type_mms = v_ship.type_mms)
+       and (r.vessel_type_mms is null or r.vessel_type_mms = any (private.ship_all_types_mms(v_job.ship_id)))
        and (
          r.survey_audit_type_code is null
          or exists (

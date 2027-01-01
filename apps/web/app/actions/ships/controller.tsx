@@ -454,6 +454,8 @@ export default createController(routes.ships, {
         notationCatalog,
         notationParameters,
         notationReasons,
+        vesselTypesIacs,
+        vesselTypesMms,
       } = await loadShipDetailViewData(client, detail.ship, auth.activeRole)
       let canRequestSurvey = SURVEY_REQUEST_ROLES.has(auth.activeRole)
       let canManageRetroactiveRequirements = ['int_compliance', 'int_manager', 'int_surveyor', 'int_coordinator', 'int_sysadmin'].includes(auth.activeRole)
@@ -599,6 +601,9 @@ export default createController(routes.ships, {
           canReinstateNotation={permissions.canReinstateNotation}
           canWithdrawNotation={permissions.canWithdrawNotation}
           ship={detail.ship}
+          additionalTypes={detail.additionalTypes ?? []}
+          vesselTypesIacs={vesselTypesIacs}
+          vesselTypesMms={vesselTypesMms}
           composedClassString={detail.composedClassString ?? detail.ship.composed_class_string ?? null}
           parties={detail.parties}
           notations={detail.notations}

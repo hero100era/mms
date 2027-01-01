@@ -94,7 +94,7 @@ export default createController(routes.shipBreakdown, {
       let targetNodeId = selectedNodeId ?? allNodes.find((n) => n.status === 'active')?.id ?? null
       let [sisterShipsRaw, selectedNodeDetailRaw, upgradeDiffRaw] = await Promise.all([
         !breakdown
-          ? softLoadValue(context, 'ships', () => client.select('ships', { type_mms: `eq.${ship.type_mms}`, id: `neq.${shipId}`, limit: '50' }), [], degradedLabels)
+          ? softLoadValue(context, 'ships', () => client.select('ships', { all_types_mms: `ov.{${(ship.all_types_mms && ship.all_types_mms.length > 0 ? ship.all_types_mms : [ship.type_mms]).join(',')}}`, id: `neq.${shipId}`, limit: '50' }), [], degradedLabels)
           : Promise.resolve([]),
         targetNodeId
           ? softLoadValue(context, 'ship_breakdown_node_detail', () => client.rpc('ship_breakdown_node_detail', { p_node_id: targetNodeId }), null, degradedLabels)

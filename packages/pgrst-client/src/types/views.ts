@@ -226,6 +226,20 @@ export interface ShipRow {
   imo_exemption_code?: string | null
   imo_exemption_note?: string | null
   identity_label?: string | null
+  all_types_iacs?: string[]
+  all_types_mms?: string[]
+}
+
+export interface ShipAdditionalTypeRow {
+  id: string
+  ship_id: string
+  type_iacs: string
+  type_iacs_name: string
+  type_mms: string
+  type_mms_name: string
+  created_at: string
+  created_by: string | null
+  updated_at: string
 }
 
 export interface ShipPartyRow {
@@ -1443,6 +1457,7 @@ export interface ApiViews {
   certificate_type_applicability_conditions: CertificateTypeApplicabilityConditionRow
   survey_requests: SurveyRequestRow
   ships: ShipRow
+  ship_additional_types: ShipAdditionalTypeRow
   ship_parties: ShipPartyRow
   ship_class_notations: ShipClassNotationRow
   ship_class_notation_events: ShipClassNotationEventRow
@@ -3171,7 +3186,9 @@ export interface PaProjectVesselsRow {
   flag_code: string | null
   type_iacs: string | null
   type_mms: string | null
-  scope_col_code: string | null
+  all_types_iacs: string[] | null
+  all_types_mms: string[] | null
+  scope_col_codes: string[] | null
   ship_status: string | null
   contract_date: string | null
   keel_laid_date: string | null

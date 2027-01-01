@@ -47,8 +47,8 @@ begin
   values (v_org, 'ADR0039 Test Shipping Co', 'company', v_sha, 'active')
   on conflict (id) do nothing;
 
-  insert into fleet.ship (id, imo_number, name, flag_code, type_mms, status, responsible_office_unit_id)
-  values (v_ship, '9390006', 'MV Report Workflow', 'PA', 'BC', 'in_service', v_sha)
+  insert into fleet.ship (id, imo_number, name, flag_code, type_iacs, type_mms, status, responsible_office_unit_id)
+  values (v_ship, '9390006', 'MV Report Workflow', 'PA', 'BC', 'BC', 'in_service', v_sha)
   on conflict (id) do nothing;
 
   insert into fleet.ship_party (ship_id, org_id, party_role, valid)
@@ -392,17 +392,27 @@ select throws_ok(
   '26. Deleting referenced report_workflow_type is blocked'
 );
 
--- 27. Critical #3: Missing ship data (NULL gross tonnage) fails safe to applicable
+-- 27. Critical #3: Missing ship data (NULL gross tonnage) returns UNKNOWN (fail-safe in checklist evaluation)
 reset role;
+do $$
+declare
+  v_gt numeric;
+begin
+  select gross_tonnage into v_gt from fleet.ship where id = 'f3900000-0000-0000-0000-000000000010'::uuid;
+  insert into _t39 (k, v) values ('saved_gt', coalesce(v_gt::text, '')) on conflict (k) do update set v = excluded.v;
+  update fleet.ship set gross_tonnage = null where id = 'f3900000-0000-0000-0000-000000000010'::uuid;
+end $$;
 select is(
-  private.evaluate_condition_clause(
+  (select state from private.evaluate_ship_condition(
     'f3900000-0000-0000-0000-000000000010'::uuid,
-    null, null, null::numeric, null::date, null, null::numeric,
     'gt_gte', 'eq', '500'
-  ),
-  true,
-  '27. Missing gross tonnage fails safe to applicable instead of silently dropping checklist item'
+  )),
+  'UNKNOWN',
+  '27. Missing gross tonnage returns UNKNOWN so checklist evaluation fails safe to applicable'
 );
+update fleet.ship
+   set gross_tonnage = nullif((select v from _t39 where k = 'saved_gt'), '')::numeric
+ where id = 'f3900000-0000-0000-0000-000000000010'::uuid;
 
 -- 28. F20: Non-attending int_manager cannot attest checklist results on draft report
 select set_config('request.jwt.claims', '{"sub":"f3900000-0000-0000-0000-000000000031","role":"int_manager"}', true);

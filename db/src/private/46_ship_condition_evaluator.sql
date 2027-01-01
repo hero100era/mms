@@ -149,22 +149,22 @@ begin
   end;
 
   case v_type
-    -- 1. Vessel identity & flag
+    -- 1. Vessel identity & flag (multi-type aware: primary + additional ship types)
     when 'vessel_type_iacs' then
-      if p_ship.type_iacs is null then
+      if coalesce(array_length(private.ship_all_types_iacs(p_ship.id), 1), 0) = 0 then
         return query select 'UNKNOWN'::text, 'type_iacs'::text;
         return;
       end if;
-      v_match := upper(btrim(p_ship.type_iacs)) = any (v_vals);
+      v_match := private.ship_all_types_iacs(p_ship.id) && v_vals;
       if v_op in ('neq', 'not_in') then v_match := not v_match; end if;
       return query select case when v_match then 'TRUE' else 'FALSE' end, null::text;
 
     when 'vessel_type_mms' then
-      if p_ship.type_mms is null then
+      if coalesce(array_length(private.ship_all_types_mms(p_ship.id), 1), 0) = 0 then
         return query select 'UNKNOWN'::text, 'type_mms'::text;
         return;
       end if;
-      v_match := upper(btrim(p_ship.type_mms)) = any (v_vals);
+      v_match := private.ship_all_types_mms(p_ship.id) && v_vals;
       if v_op in ('neq', 'not_in') then v_match := not v_match; end if;
       return query select case when v_match then 'TRUE' else 'FALSE' end, null::text;
 

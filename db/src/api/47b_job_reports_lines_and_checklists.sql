@@ -140,6 +140,8 @@ begin
       'shipFlagCode', v_ship.flag_code,
       'typeIacs', v_ship.type_iacs,
       'typeMms', v_ship.type_mms,
+      'typesIacs', to_jsonb(private.ship_all_types_iacs(v_job.ship_id)),
+      'typesMms', to_jsonb(private.ship_all_types_mms(v_job.ship_id)),
       'grossTonnage', v_ship.gross_tonnage,
       'length', coalesce(v_ship.length, v_ship.length_bp, v_ship.length_oa),
       'keelLaidDate', v_ship.keel_laid_date,

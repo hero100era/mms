@@ -87,6 +87,8 @@ begin
     'flag_code', v_ship.flag_code,
     'type_iacs', v_ship.type_iacs,
     'type_mms', v_ship.type_mms,
+    'types_iacs', to_jsonb(private.ship_all_types_iacs(p_ship_id)),
+    'types_mms', to_jsonb(private.ship_all_types_mms(p_ship_id)),
     'gross_tonnage', v_ship.gross_tonnage,
     'deadweight', v_ship.deadweight,
     'length', v_ship.length,

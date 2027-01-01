@@ -331,7 +331,7 @@ begin
   ))), '');
   v_prev_flag := coalesce(nullif(upper(btrim(p_inputs->>'previous_flag_code')), ''), p_ship.flag_code);
   v_new_flag := coalesce(nullif(upper(btrim(p_inputs->>'proposed_flag_code')), ''), p_ship.flag_code);
-  v_is_esp := coalesce((p_inputs->>'is_esp')::boolean, p_ship.type_iacs in ('BC', 'OT', 'CT'));
+  v_is_esp := coalesce((p_inputs->>'is_esp')::boolean, private.ship_all_types_iacs(p_ship.id) && array['BC', 'OT', 'CT']);
   if v_delivery_date is not null then
     v_age := round(((v_req_date - v_delivery_date)::numeric / 365.25), 2);
   end if;

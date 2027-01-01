@@ -2,29 +2,66 @@
 -- Note: functions referencing pa.* tables use LANGUAGE plpgsql so pgschema can
 -- apply schema `private` before schema `pa`.
 
-create or replace function private.pa_scope_col(p_type_mms text)
-returns text
+create or replace function private.pa_ship_scope_cols(p_ship_id uuid)
+returns text[]
 language plpgsql
 stable
 security definer
 set search_path = ''
 as $$
 declare
-  v_col text;
+  v_cols text[];
 begin
-  if p_type_mms is null then
-    return null;
+  if p_ship_id is null then
+    return '{}'::text[];
   end if;
-  select m.col_code
-    into v_col
+  select coalesce(array_agg(distinct m.col_code order by m.col_code), '{}'::text[])
+    into v_cols
     from pa.ship_scope_map m
-   where m.type_mms = p_type_mms;
-  return v_col;
+   where m.type_mms = any (private.ship_all_types_mms(p_ship_id));
+  return v_cols;
 end;
 $$;
 
-revoke all on function private.pa_scope_col(text) from public;
-grant execute on function private.pa_scope_col(text) to
+revoke all on function private.pa_ship_scope_cols(uuid) from public;
+grant execute on function private.pa_ship_scope_cols(uuid) to
+  ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin, worker;
+
+-- Returns applicable plan-approval matrix scope columns for a ship + discipline
+-- (filters out columns marked is_applicable = false in qual.matrix_cell_rule, e.g. PA_2K under BULK_OIL).
+create or replace function private.pa_ship_applicable_scope_cols(
+  p_ship_id uuid,
+  p_discipline_row_code text
+)
+returns text[]
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_cols text[];
+begin
+  if p_ship_id is null or p_discipline_row_code is null then
+    return '{}'::text[];
+  end if;
+  select coalesce(array_agg(u.col_code order by u.col_code), '{}'::text[])
+    into v_cols
+    from unnest(private.pa_ship_scope_cols(p_ship_id)) as u(col_code)
+   where not exists (
+     select 1
+       from qual.matrix_cell_rule cr
+      where cr.row_code = p_discipline_row_code
+        and cr.col_code = u.col_code
+        and cr.is_applicable is false
+   );
+  return v_cols;
+end;
+$$;
+
+revoke all on function private.pa_ship_applicable_scope_cols(uuid, text) from public;
+grant execute on function private.pa_ship_applicable_scope_cols(uuid, text) to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_training, int_finance, int_sysadmin, worker;
 
@@ -216,17 +253,23 @@ begin
     return exists (
       select 1
         from pa.project_vessel pv
-        join fleet.ship s on s.id = pv.ship_id
+        cross join lateral (
+          select private.pa_ship_applicable_scope_cols(pv.ship_id, p_discipline_row_code) as cols
+        ) sc
        where pv.project_id = p_project_id
          and pv.is_active is true
-         and private.pa_scope_col(s.type_mms) is not null
-         and private.qual_has_matrix_cell(
-               p_user_id,
-               p_discipline_row_code,
-               private.pa_scope_col(s.type_mms),
-               array['Q', 'L'],
-               p_at
-             )
+         and coalesce(array_length(sc.cols, 1), 0) > 0
+         and not exists (
+           select 1
+             from unnest(sc.cols) as col_code
+            where not private.qual_has_matrix_cell(
+              p_user_id,
+              p_discipline_row_code,
+              col_code,
+              array['Q', 'L'],
+              p_at
+            )
+         )
     );
   end if;
   -- No active vessels linked yet: require any active Q/L cell in this discipline
@@ -362,6 +405,8 @@ as $$
 declare
   v_doc record;
   v_v record;
+  v_all_cols text[];
+  v_app_cols text[];
   v_col text;
   v_count int := 0;
 begin
@@ -379,20 +424,26 @@ begin
   end if;
 
   for v_v in
-    select s.id as ship_id, s.type_mms
+    select s.id as ship_id
       from pa.revision_vessel rv
       join pa.project_vessel pv on pv.id = rv.project_vessel_id
       join fleet.ship s on s.id = pv.ship_id
      where rv.revision_id = p_revision_id
   loop
     v_count := v_count + 1;
-    v_col := private.pa_scope_col(v_v.type_mms);
-    if v_col is null then
+    v_all_cols := private.pa_ship_scope_cols(v_v.ship_id);
+    if coalesce(array_length(v_all_cols, 1), 0) = 0 then
       raise exception 'ship_scope_unmapped' using errcode = '22023';
     end if;
-    if not private.qual_has_matrix_cell(p_user_id, v_doc.discipline_row_code, v_col, array['Q', 'L'], p_at) then
+    v_app_cols := private.pa_ship_applicable_scope_cols(v_v.ship_id, v_doc.discipline_row_code);
+    if coalesce(array_length(v_app_cols, 1), 0) = 0 then
       raise exception 'unqualified_for_discipline_scope' using errcode = '42501';
     end if;
+    foreach v_col in array v_app_cols loop
+      if not private.qual_has_matrix_cell(p_user_id, v_doc.discipline_row_code, v_col, array['Q', 'L'], p_at) then
+        raise exception 'unqualified_for_discipline_scope' using errcode = '42501';
+      end if;
+    end loop;
   end loop;
 
   if v_count = 0 then

@@ -360,7 +360,11 @@ export function ShipsListPage(handle: Handle<ShipsListProps>) {
                         </td>
                         <td mix={tableTdStyle}>
                           {formatText(s.type_iacs_name ?? s.type_iacs)}
-                          {s.type_mms_name ? <span mix={subMetaStyle}>{s.type_mms_name}</span> : null}
+                          {s.all_types_iacs && s.all_types_iacs.length > 1 ? (
+                            <span mix={subMetaStyle}>Multi-type: {s.all_types_iacs.join(' / ')}</span>
+                          ) : s.type_mms_name ? (
+                            <span mix={subMetaStyle}>{s.type_mms_name}</span>
+                          ) : null}
                         </td>
                         <td mix={tableTdStyle}>{formatNumber(s.gross_tonnage)}</td>
                         <td mix={tableTdStyle}>{s.build_year ?? '—'}</td>

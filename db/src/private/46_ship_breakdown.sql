@@ -352,9 +352,10 @@ begin
 
   -- Check vessel type applicability if the template restricts ship types
   if exists (select 1 from core.breakdown_template_ship_type where template_id = p_template_id) then
-    if v_ship.type_mms is null or not exists (
+    if not exists (
       select 1 from core.breakdown_template_ship_type
-       where template_id = p_template_id and vessel_type_mms = v_ship.type_mms
+       where template_id = p_template_id
+         and vessel_type_mms = any (private.ship_all_types_mms(p_ship_id))
     ) then
       raise exception 'breakdown_template_ship_type_mismatch' using errcode = '22023';
     end if;

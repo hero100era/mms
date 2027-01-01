@@ -79,7 +79,9 @@ select
   s.yard_hull_no,
   s.imo_exemption_code,
   s.imo_exemption_note,
-  private.ship_identity_label(s.id) as identity_label
+  private.ship_identity_label(s.id) as identity_label,
+  private.ship_all_types_iacs(s.id) as all_types_iacs,
+  private.ship_all_types_mms(s.id) as all_types_mms
 from fleet.ship s
 left join party.organization b on b.id = s.builder_org_id
 left join core.flag f on f.code = s.flag_code
@@ -93,6 +95,27 @@ left join core.class_status cs on cs.code = s.class_status
 left join core.ship_status ss on ss.code = s.status
 left join fleet.ship_breakdown sb on sb.ship_id = s.id
 left join core.breakdown_template bt on bt.id = sb.template_id;
+
+create view api.ship_additional_types
+with (security_invoker = true)
+as
+select
+  sat.id,
+  sat.ship_id,
+  sat.type_iacs,
+  vt.name as type_iacs_name,
+  sat.type_mms,
+  vtm.name as type_mms_name,
+  sat.created_at,
+  sat.created_by,
+  sat.updated_at
+from fleet.ship_additional_type sat
+join core.vessel_type_iacs vt on vt.code = sat.type_iacs
+join core.vessel_type_mms vtm on vtm.code = sat.type_mms;
+
+grant select on api.ship_additional_types to
+  ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 create view api.ship_parties
 with (security_invoker = true)
@@ -589,6 +612,11 @@ as $$
     when exists (select 1 from api.ships s where s.id = p_ship_id) then
       jsonb_build_object(
         'ship', (select to_jsonb(s) from api.ships s where s.id = p_ship_id),
+        'additionalTypes', coalesce((
+          select jsonb_agg(to_jsonb(at) order by at.type_iacs, at.type_mms, at.created_at)
+          from api.ship_additional_types at
+          where at.ship_id = p_ship_id
+        ), '[]'::jsonb),
         'parties', coalesce((
           select jsonb_agg(to_jsonb(p) order by p.party_role)
           from api.ship_parties p
@@ -1462,6 +1490,14 @@ begin
    where id = p_ship_id
    returning row_version into v_new_version;
 
+  -- Keep additional ship types disjoint from updated primary type pair.
+  if v_type_iacs is not null or v_type_mms is not null then
+    delete from fleet.ship_additional_type
+     where ship_id = p_ship_id
+       and type_iacs = coalesce(v_type_iacs, v_ship.type_iacs)
+       and type_mms = coalesce(v_type_mms, v_ship.type_mms);
+  end if;
+
   perform private.emit_event(
     'fleet.ship.particulars_updated',
     'success',
@@ -1489,6 +1525,142 @@ grant execute on function api.ship_update_particulars(
   uuid, integer, text, text, date, numeric, integer, numeric, text, text,
   boolean, boolean, boolean, integer, integer, boolean, integer, text, text, text, boolean, text
 ) to int_surveyor, int_coordinator, int_manager;
+
+create function api.ship_additional_type_add(
+  p_ship_id uuid,
+  p_type_iacs text,
+  p_type_mms text,
+  p_reason text default null
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_role text;
+  v_ship fleet.ship;
+  v_type_iacs text := nullif(upper(btrim(p_type_iacs)), '');
+  v_type_mms text := nullif(upper(btrim(p_type_mms)), '');
+  v_reason text := coalesce(nullif(btrim(p_reason), ''), 'Added additional vessel type');
+  v_id uuid;
+begin
+  v_role := private.assert_role_in(array['int_coordinator', 'int_manager', 'int_surveyor']);
+  perform private.assert_authority('fleet.ship.create');
+
+  if v_type_iacs is null or not exists (select 1 from core.vessel_type_iacs where code = v_type_iacs) then
+    raise exception 'vessel_type_iacs_not_found' using errcode = 'P0002';
+  end if;
+  if v_type_mms is null or not exists (select 1 from core.vessel_type_mms where code = v_type_mms) then
+    raise exception 'vessel_type_mms_not_found' using errcode = 'P0002';
+  end if;
+
+  select * into v_ship from fleet.ship where id = p_ship_id for update;
+  if not found then
+    raise exception 'ship_not_found' using errcode = 'P0002';
+  end if;
+
+  perform private.assert_ship_in_scope(v_ship.responsible_office_unit_id);
+
+  if v_type_iacs = v_ship.type_iacs and v_type_mms = v_ship.type_mms then
+    raise exception 'additional_type_matches_primary' using errcode = '22023';
+  end if;
+
+  if exists (
+    select 1
+      from fleet.ship_additional_type
+     where ship_id = p_ship_id
+       and type_iacs = v_type_iacs
+       and type_mms = v_type_mms
+  ) then
+    raise exception 'additional_type_already_exists' using errcode = '23505';
+  end if;
+
+  perform private.set_change_context(v_reason);
+
+  insert into fleet.ship_additional_type (ship_id, type_iacs, type_mms, created_by, updated_by)
+  values (p_ship_id, v_type_iacs, v_type_mms, private.uid(), private.uid())
+  returning id into v_id;
+
+  perform private.emit_event(
+    'fleet.ship.additional_type_updated',
+    'success',
+    'ship',
+    p_ship_id,
+    v_ship.responsible_office_unit_id,
+    v_reason,
+    jsonb_build_object(
+      'action', 'add',
+      'additional_type_id', v_id,
+      'type_iacs', v_type_iacs,
+      'type_mms', v_type_mms
+    )
+  );
+
+  return v_id;
+end;
+$$;
+
+revoke all on function api.ship_additional_type_add(uuid, text, text, text) from public;
+grant execute on function api.ship_additional_type_add(uuid, text, text, text) to
+  int_surveyor, int_coordinator, int_manager;
+
+create function api.ship_additional_type_remove(
+  p_additional_type_id uuid,
+  p_reason text
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_role text;
+  v_row fleet.ship_additional_type;
+  v_ship fleet.ship;
+  v_reason text := nullif(btrim(p_reason), '');
+begin
+  v_role := private.assert_role_in(array['int_coordinator', 'int_manager', 'int_surveyor']);
+  perform private.assert_authority('fleet.ship.create');
+
+  if v_reason is null then
+    raise exception 'reason_required' using errcode = '22023';
+  end if;
+
+  select * into v_row from fleet.ship_additional_type where id = p_additional_type_id for update;
+  if not found then
+    raise exception 'additional_type_not_found' using errcode = 'P0002';
+  end if;
+
+  select * into v_ship from fleet.ship where id = v_row.ship_id for update;
+  perform private.assert_ship_in_scope(v_ship.responsible_office_unit_id);
+
+  perform private.set_change_context(v_reason);
+
+  delete from fleet.ship_additional_type where id = p_additional_type_id;
+
+  perform private.emit_event(
+    'fleet.ship.additional_type_updated',
+    'success',
+    'ship',
+    v_row.ship_id,
+    v_ship.responsible_office_unit_id,
+    v_reason,
+    jsonb_build_object(
+      'action', 'remove',
+      'additional_type_id', p_additional_type_id,
+      'type_iacs', v_row.type_iacs,
+      'type_mms', v_row.type_mms
+    )
+  );
+
+  return true;
+end;
+$$;
+
+revoke all on function api.ship_additional_type_remove(uuid, text) from public;
+grant execute on function api.ship_additional_type_remove(uuid, text) to
+  int_surveyor, int_coordinator, int_manager;
 
 create function api.ship_assign_imo(
   p_ship_id uuid,

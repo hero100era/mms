@@ -252,7 +252,7 @@ export function JobInfoAndParticipantsSections(
                     <div><strong>Ship Name:</strong> {shipDetail.name}</div>
                     <div><strong>IMO Number:</strong> <span mix={[monoTextStyle]}>{shipDetail.imo_number}</span></div>
                     <div><strong>Flag:</strong> {shipDetail.flag_name ?? shipDetail.flag_code ?? '—'}</div>
-                    <div><strong>Ship Type:</strong> {shipDetail.type_iacs ?? shipDetail.type_mms ?? '—'}</div>
+                    <div><strong>Ship Type:</strong> {shipDetail.all_types_iacs && shipDetail.all_types_iacs.length > 1 ? shipDetail.all_types_iacs.join(' / ') : (shipDetail.type_iacs ?? shipDetail.type_mms ?? '—')}</div>
                     <div><strong>Gross Tonnage:</strong> {shipDetail.gross_tonnage ?? '—'}</div>
                     <div><strong>Deadweight:</strong> {shipDetail.deadweight ?? '—'}</div>
                     <div><strong>Build Year:</strong> {shipDetail.build_year ?? '—'}</div>

@@ -300,11 +300,11 @@ select throws_ok(
   'PA-3: stale row_version raises workflow_conflict (40001)'
 );
 
--- 13. View exposes scope_col_code = BULK_OIL and series_size = 3
+-- 13. View exposes scope_col_codes = {BULK_OIL} and series_size = 3
 select is(
-  (select scope_col_code || ':' || series_size::text from api.pa_project_vessels where ship_id = (select v::uuid from _pa3_ctx where k = 'ship1')),
+  (select array_to_string(scope_col_codes, ',') || ':' || series_size::text from api.pa_project_vessels where ship_id = (select v::uuid from _pa3_ctx where k = 'ship1')),
   'BULK_OIL:3',
-  'PA-3: api.pa_project_vessels exposes scope_col_code and series_size = 3'
+  'PA-3: api.pa_project_vessels exposes scope_col_codes and series_size = 3'
 );
 
 -- 14. External applicant can read project and all 3 vessels

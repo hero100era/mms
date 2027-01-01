@@ -43,6 +43,59 @@ export const sectionAccordionHeadingStyle = css({
   gap: '0.5rem',
   flexWrap: 'wrap',
 })
+const additionalTypesListStyle = css({
+  display: 'flex',
+  flexDirection: 'column',
+  gap: '0.35rem',
+  alignItems: 'flex-end',
+})
+const additionalTypeRowStyle = css({
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: '0.4rem',
+  flexWrap: 'wrap',
+  justifyContent: 'flex-end',
+})
+const additionalTypeRemoveFormStyle = css({
+  display: 'inline-flex',
+  gap: '0.25rem',
+  alignItems: 'center',
+})
+const additionalTypeRemoveButtonStyle = css({
+  fontSize: '0.72rem',
+  padding: '0.1rem 0.4rem',
+  borderRadius: '4px',
+  border: '1px solid var(--line)',
+  background: 'transparent',
+  color: 'var(--muted)',
+  cursor: 'pointer',
+})
+const addAdditionalTypeDetailsStyle = css({
+  marginTop: '0.35rem',
+  textAlign: 'right',
+})
+const addAdditionalTypeSummaryStyle = css({
+  cursor: 'pointer',
+  fontSize: '0.76rem',
+  color: 'var(--accent)',
+  fontWeight: 600,
+})
+const addAdditionalTypeFormStyle = css({
+  display: 'flex',
+  flexDirection: 'column',
+  gap: '0.35rem',
+  marginTop: '0.4rem',
+  textAlign: 'left',
+})
+const addAdditionalTypeFieldStyle = css({
+  fontSize: '0.78rem',
+  padding: '0.25rem 0.4rem',
+})
+const addAdditionalTypeSubmitStyle = css({
+  fontSize: '0.78rem',
+  padding: '0.25rem 0.6rem',
+  cursor: 'pointer',
+})
 export const sectionAccordionRightStyle = css({
   display: 'inline-flex',
   alignItems: 'center',
@@ -126,6 +179,9 @@ export interface SocietyFieldConfig {
 
 export interface ShipParticularsSectionProps {
   ship: ShipDetailProps['ship']
+  additionalTypes?: NonNullable<ShipDetailProps['additionalTypes']>
+  vesselTypesIacs?: NonNullable<ShipDetailProps['vesselTypesIacs']>
+  vesselTypesMms?: NonNullable<ShipDetailProps['vesselTypesMms']>
   csrf: string
   composedClassString: string | null
   canSetResponsibleOffice: boolean
@@ -152,6 +208,9 @@ export function ShipParticularsSection(handle: Handle<ShipParticularsSectionProp
   return () => {
     let {
       ship,
+      additionalTypes = [],
+      vesselTypesIacs = [],
+      vesselTypesMms = [],
       csrf,
       composedClassString,
       canSetResponsibleOffice,
@@ -299,10 +358,80 @@ export function ShipParticularsSection(handle: Handle<ShipParticularsSectionProp
                       <h3 mix={propertyGroupTitleStyle}>Classification &amp; Dates</h3>
                       <dl mix={propertyGridStyle}>
                         <div mix={propertyCellStyle}>
-                          <dt mix={propertyLabelStyle}>Vessel Type</dt>
+                          <dt mix={propertyLabelStyle}>Primary Vessel Type</dt>
                           <dd mix={propertyValueStyle}>
                             {formatText(ship.type_iacs_name ?? ship.type_iacs)} ({ship.type_iacs})
-                            {ship.type_mms_name ? ` / MMS: ${ship.type_mms_name}` : ''}
+                            {ship.type_mms_name ? ` / MMS: ${ship.type_mms_name} (${ship.type_mms})` : ''}
+                          </dd>
+                        </div>
+                        <div mix={propertyCellStyle}>
+                          <dt mix={propertyLabelStyle}>Additional Types</dt>
+                          <dd mix={propertyValueStyle}>
+                            {additionalTypes.length > 0 ? (
+                              <div mix={additionalTypesListStyle}>
+                                {additionalTypes.map((at) => (
+                                  <div key={at.id} mix={additionalTypeRowStyle}>
+                                    <span mix={badgeToneStyles.info}>
+                                      {at.type_iacs_name} ({at.type_iacs}) / MMS: {at.type_mms_name} ({at.type_mms})
+                                    </span>
+                                    {canManageApplicability ? (
+                                      <form
+                                        method="post"
+                                        action={routes.ships.additionalTypeRemove.href({ id: ship.id, additionalTypeId: at.id })}
+                                        mix={additionalTypeRemoveFormStyle}
+                                      >
+                                        <input type="hidden" name="_csrf" value={csrf} />
+                                        <input type="hidden" name="reason" value={`Removed additional vessel type ${at.type_iacs}/${at.type_mms}`} />
+                                        <button
+                                          type="submit"
+                                          mix={additionalTypeRemoveButtonStyle}
+                                        >
+                                          Remove
+                                        </button>
+                                      </form>
+                                    ) : null}
+                                  </div>
+                                ))}
+                              </div>
+                            ) : (
+                              <span>None</span>
+                            )}
+                            {canManageApplicability && vesselTypesIacs.length > 0 && vesselTypesMms.length > 0 ? (
+                              <details mix={addAdditionalTypeDetailsStyle}>
+                                <summary mix={addAdditionalTypeSummaryStyle}>
+                                  + Add Additional Type
+                                </summary>
+                                <form
+                                  method="post"
+                                  action={routes.ships.additionalTypeAdd.href({ id: ship.id })}
+                                  mix={addAdditionalTypeFormStyle}
+                                >
+                                  <input type="hidden" name="_csrf" value={csrf} />
+                                  <select name="type_iacs" required mix={addAdditionalTypeFieldStyle}>
+                                    <option value="">-- Select IACS Type --</option>
+                                    {vesselTypesIacs.map((t) => (
+                                      <option key={t.code} value={t.code}>{t.code} — {t.name}</option>
+                                    ))}
+                                  </select>
+                                  <select name="type_mms" required mix={addAdditionalTypeFieldStyle}>
+                                    <option value="">-- Select MMS Type --</option>
+                                    {vesselTypesMms.map((t) => (
+                                      <option key={t.code} value={t.code}>{t.code} — {t.name}</option>
+                                    ))}
+                                  </select>
+                                  <input
+                                    type="text"
+                                    name="reason"
+                                    placeholder="Reason (e.g. Dual Oil/Chemical Tanker certification)"
+                                    maxLength={300}
+                                    mix={addAdditionalTypeFieldStyle}
+                                  />
+                                  <button type="submit" mix={addAdditionalTypeSubmitStyle}>
+                                    Add Type
+                                  </button>
+                                </form>
+                              </details>
+                            ) : null}
                           </dd>
                         </div>
                         <div mix={propertyCellStyle}>

@@ -1,3 +1,74 @@
+-- Multi-type vessel helpers: return primary + all additional IACS / MMS vessel type codes.
+create or replace function private.ship_all_types_iacs(p_ship_id uuid)
+returns text[]
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_codes text[];
+begin
+  if p_ship_id is null then
+    return '{}'::text[];
+  end if;
+  select coalesce(array_agg(distinct code order by code), '{}'::text[])
+    into v_codes
+    from (
+      select upper(btrim(s.type_iacs::text)) as code
+        from fleet.ship s
+       where s.id = p_ship_id
+         and s.type_iacs is not null
+      union
+      select upper(btrim(sat.type_iacs::text)) as code
+        from fleet.ship_additional_type sat
+       where sat.ship_id = p_ship_id
+         and sat.type_iacs is not null
+    ) t;
+  return v_codes;
+end;
+$$;
+
+revoke all on function private.ship_all_types_iacs(uuid) from public;
+grant execute on function private.ship_all_types_iacs(uuid) to
+  ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin, worker;
+
+create or replace function private.ship_all_types_mms(p_ship_id uuid)
+returns text[]
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_codes text[];
+begin
+  if p_ship_id is null then
+    return '{}'::text[];
+  end if;
+  select coalesce(array_agg(distinct code order by code), '{}'::text[])
+    into v_codes
+    from (
+      select upper(btrim(s.type_mms::text)) as code
+        from fleet.ship s
+       where s.id = p_ship_id
+         and s.type_mms is not null
+      union
+      select upper(btrim(sat.type_mms::text)) as code
+        from fleet.ship_additional_type sat
+       where sat.ship_id = p_ship_id
+         and sat.type_mms is not null
+    ) t;
+  return v_codes;
+end;
+$$;
+
+revoke all on function private.ship_all_types_mms(uuid) from public;
+grant execute on function private.ship_all_types_mms(uuid) to
+  ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin, worker;
+
 
 create function private.survey_request_office_check()
 returns trigger
@@ -782,9 +853,10 @@ begin
       and sri.survey_request_id = v_job.survey_request_id
   ),
   job_ship as (
-    select s.type_iacs, s.type_mms
-      from fleet.ship s
-     where s.id = v_job.ship_id
+    select
+      private.ship_all_types_iacs(v_job.ship_id) as types_iacs,
+      private.ship_all_types_mms(v_job.ship_id) as types_mms
+     where v_job.ship_id is not null
   ),
   job_required_cells as (
     select distinct r.code as row_code, c.code as col_code, (r.code || ':' || c.code) as cell_key
@@ -809,7 +881,7 @@ begin
     from job_ship js
     join qual.matrix_row r
       on r.section = 'class' and r.active
-     and (js.type_mms = any (r.vessel_type_mms_codes) or js.type_iacs = any (r.vessel_type_iacs_codes))
+     and (js.types_mms && r.vessel_type_mms_codes or js.types_iacs && r.vessel_type_iacs_codes)
     join job_catalog_items jci
       on jci.certificate_type_code = 'CL' and jci.survey_audit_type_code in ('A', 'In', 'R')
     join qual.matrix_column c
@@ -819,7 +891,7 @@ begin
     from job_ship js
     join qual.matrix_row r
       on v_job.job_type = 'newbuilding' and r.section = 'class' and r.active
-     and (js.type_mms = any (r.vessel_type_mms_codes) or js.type_iacs = any (r.vessel_type_iacs_codes))
+     and (js.types_mms && r.vessel_type_mms_codes or js.types_iacs && r.vessel_type_iacs_codes)
     join qual.matrix_column c
       on c.section = 'class' and c.code in ('NB_HULL', 'NB_MACHINERY')
   )

@@ -6,6 +6,7 @@ import type {
   NotationSuspensionCandidateRow,
   OrgUnitRow,
   PgrstClient,
+  ShipAdditionalTypeRow,
   ShipCertificateRow,
   ShipClassNotationEventRow,
   ShipClassNotationRow,
@@ -14,6 +15,7 @@ import type {
   ShipRow,
   ShipSurveyAuditRow,
   SurveyRequestRow,
+  VesselTypeRow,
 } from '@mms/pgrst-client'
 
 import { getCachedCatalog } from '../catalog-cache.ts'
@@ -39,6 +41,7 @@ export interface ShipSchedulePermissions {
 
 export interface ShipDetailData {
   ship: ShipRow
+  additionalTypes?: ShipAdditionalTypeRow[]
   composedClassString?: string | null
   parties: ShipPartyRow[]
   notations: ShipClassNotationRow[]
@@ -68,7 +71,7 @@ export async function loadShipsList(
     offset: String(filters.offset),
   }
   if (filters.status !== 'all') params.status = `eq.${filters.status}`
-  if (filters.typeIacs !== 'all') params.type_iacs = `eq.${filters.typeIacs}`
+  if (filters.typeIacs !== 'all') params.all_types_iacs = `cs.{${filters.typeIacs}}`
   if (filters.q) {
     let term = filters.q.replace(/[(),\\."*_%]/g, ' ').trim()
     if (term) {
@@ -189,6 +192,8 @@ export async function loadShipDetailViewData(
   notationCatalog?: ClassNotationCatalogRow[]
   notationParameters?: ClassNotationParameterRow[]
   notationReasons?: NotationStatusReasonRow[]
+  vesselTypesIacs?: VesselTypeRow[]
+  vesselTypesMms?: VesselTypeRow[]
 }> {
   let permissions = await loadShipSchedulePermissions(client, ship, activeRole)
   let needsNotationLookups =
@@ -198,12 +203,15 @@ export async function loadShipDetailViewData(
     permissions.canReinstateNotation ||
     permissions.canWithdrawNotation
 
+  let canEditTypes = ['int_surveyor', 'int_coordinator', 'int_manager'].includes(activeRole)
   let [
     officeUnits,
     classificationSocieties,
     notationCatalog,
     notationParameters,
     notationReasons,
+    vesselTypesIacs,
+    vesselTypesMms,
   ] = await Promise.all([
     permissions.canSetResponsibleOffice ? loadShipOfficeUnits(client) : Promise.resolve(undefined),
     getCachedCatalog('classification_societies', () =>
@@ -218,6 +226,12 @@ export async function loadShipDetailViewData(
     needsNotationLookups
       ? client.select('notation_status_reasons', { is_active: 'eq.true', order: 'applies_to.asc,display_order.asc' })
       : Promise.resolve(undefined),
+    canEditTypes
+      ? getCachedCatalog('vessel_types_iacs', () => client.select('vessel_types_iacs', { order: 'code.asc' }))
+      : Promise.resolve(undefined),
+    canEditTypes
+      ? getCachedCatalog('vessel_types_mms', () => client.select('vessel_types_mms', { order: 'code.asc' }))
+      : Promise.resolve(undefined),
   ])
 
   return {
@@ -227,6 +241,8 @@ export async function loadShipDetailViewData(
     notationCatalog,
     notationParameters,
     notationReasons,
+    vesselTypesIacs,
+    vesselTypesMms,
   }
 }
 
