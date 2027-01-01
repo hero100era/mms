@@ -508,7 +508,7 @@ begin
     s.imo_number,
     s.name as ship_name,
     s.flag_code,
-    s.type_iacs,
+    private.ship_primary_type_iacs(s.id) as type_iacs,
     s.gross_tonnage,
     s.keel_laid_date,
     ev.reason as match_reason,

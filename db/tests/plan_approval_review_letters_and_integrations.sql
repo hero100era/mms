@@ -56,8 +56,12 @@ begin
   values ('PA69 Shipyard Ltd', 'company', 'active', v_stn_unit) returning id into v_org_app;
 
   -- Ship WITHOUT ship_party to verify PA-8 ext_can_read_ship via PA project
-  insert into fleet.ship (name, type_iacs, type_mms, status, administration_type, responsible_office_unit_id, builder_org_id, yard_hull_no, contract_date)
-  values ('PA69 NEWBUILD', 'BC', 'BC', 'under_construction', 'C', v_stn_unit, v_org_app, 'PA69-01', date '2026-03-01') returning id into v_ship;
+  insert into fleet.ship (name, status, administration_type, responsible_office_unit_id, builder_org_id, yard_hull_no, contract_date)
+  values
+    ('PA69 NEWBUILD', 'under_construction', 'C', v_stn_unit, v_org_app, 'PA69-01', date '2026-03-01') returning id into v_ship;
+  insert into fleet.ship_type (ship_id, type_iacs, type_mms, is_primary) values
+    (v_ship, 'BC', 'BC', true)
+  on conflict (ship_id, type_iacs, type_mms) do nothing;
 
   insert into iam.app_user (id, kind, display_name, email, status, entra_tenant_id, entra_object_id) values
     (v_prep, 'internal', 'PA69 Preparer', 'pa69.prep@mms.test', 'active', '11111111-1111-4111-8111-111111111111', v_prep),

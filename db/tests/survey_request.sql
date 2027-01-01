@@ -16,9 +16,14 @@ update party.organization
               'c0000000-0000-0000-0000-000000000002');
 
 -- 2. Setup Test Fleet
-insert into fleet.ship (id, imo_number, name, type_iacs, type_mms, flag_code, gross_tonnage, build_year, status) values
-  ('c0000000-0000-0000-0000-000000000010', '9123453', 'MV Acme Pioneer', 'BC', 'BC', 'PA', 35000, 2018, 'in_service'),
-  ('c0000000-0000-0000-0000-000000000020', '9654323', 'MV Bravo Voyager', 'OT', 'OT', 'LR', 50000, 2021, 'in_service');
+insert into fleet.ship (id, imo_number, name, flag_code, gross_tonnage, build_year, status)
+values
+  ('c0000000-0000-0000-0000-000000000010', '9123453', 'MV Acme Pioneer', 'PA', 35000, 2018, 'in_service'),
+  ('c0000000-0000-0000-0000-000000000020', '9654323', 'MV Bravo Voyager', 'LR', 50000, 2021, 'in_service');
+insert into fleet.ship_type (ship_id, type_iacs, type_mms, is_primary) values
+  ('c0000000-0000-0000-0000-000000000010', 'BC', 'BC', true),
+  ('c0000000-0000-0000-0000-000000000020', 'OT', 'OT', true)
+on conflict (ship_id, type_iacs, type_mms) do nothing;
 
 -- Affiliations
 insert into fleet.ship_party (ship_id, org_id, party_role, valid) values

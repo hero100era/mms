@@ -230,13 +230,14 @@ export interface ShipRow {
   all_types_mms?: string[]
 }
 
-export interface ShipAdditionalTypeRow {
+export interface ShipTypeRow {
   id: string
   ship_id: string
   type_iacs: string
   type_iacs_name: string
   type_mms: string
   type_mms_name: string
+  is_primary: boolean
   created_at: string
   created_by: string | null
   updated_at: string
@@ -1457,7 +1458,7 @@ export interface ApiViews {
   certificate_type_applicability_conditions: CertificateTypeApplicabilityConditionRow
   survey_requests: SurveyRequestRow
   ships: ShipRow
-  ship_additional_types: ShipAdditionalTypeRow
+  ship_types: ShipTypeRow
   ship_parties: ShipPartyRow
   ship_class_notations: ShipClassNotationRow
   ship_class_notation_events: ShipClassNotationEventRow

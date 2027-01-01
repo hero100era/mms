@@ -6,7 +6,7 @@ import type {
   NotationSuspensionCandidateRow,
   OrgUnitRow,
   PgrstClient,
-  ShipAdditionalTypeRow,
+  ShipTypeRow,
   ShipCertificateRow,
   ShipClassNotationEventRow,
   ShipClassNotationRow,
@@ -41,7 +41,7 @@ export interface ShipSchedulePermissions {
 
 export interface ShipDetailData {
   ship: ShipRow
-  additionalTypes?: ShipAdditionalTypeRow[]
+  vesselTypes?: ShipTypeRow[]
   composedClassString?: string | null
   parties: ShipPartyRow[]
   notations: ShipClassNotationRow[]

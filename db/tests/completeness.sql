@@ -550,8 +550,12 @@ begin
   insert into party.organization (name, org_type, status, responsible_office_unit_id)
   values ('Completeness PA Org', 'company', 'active', v_stn_unit) returning id into v_org;
 
-  insert into fleet.ship (name, type_iacs, type_mms, status, administration_type, responsible_office_unit_id, builder_org_id, yard_hull_no, contract_date)
-  values ('COMP PA HULL', 'BC', 'BC', 'under_construction', 'C', v_stn_unit, v_org, 'CMP-01', date '2026-01-10') returning id into v_ship;
+  insert into fleet.ship (name, status, administration_type, responsible_office_unit_id, builder_org_id, yard_hull_no, contract_date)
+  values
+    ('COMP PA HULL', 'under_construction', 'C', v_stn_unit, v_org, 'CMP-01', date '2026-01-10') returning id into v_ship;
+  insert into fleet.ship_type (ship_id, type_iacs, type_mms, is_primary) values
+    (v_ship, 'BC', 'BC', true)
+  on conflict (ship_id, type_iacs, type_mms) do nothing;
 
   insert into iam.app_user (id, kind, display_name, email, status, entra_tenant_id, entra_object_id) values
     (v_prep, 'internal', 'Comp PA Preparer', 'comp.pa.prep@mms.test', 'active', '11111111-1111-4111-8111-111111111111', v_prep),

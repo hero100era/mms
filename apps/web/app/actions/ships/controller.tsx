@@ -601,7 +601,7 @@ export default createController(routes.ships, {
           canReinstateNotation={permissions.canReinstateNotation}
           canWithdrawNotation={permissions.canWithdrawNotation}
           ship={detail.ship}
-          additionalTypes={detail.additionalTypes ?? []}
+          vesselTypes={detail.vesselTypes ?? []}
           vesselTypesIacs={vesselTypesIacs}
           vesselTypesMms={vesselTypesMms}
           composedClassString={detail.composedClassString ?? detail.ship.composed_class_string ?? null}

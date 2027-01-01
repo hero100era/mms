@@ -32,8 +32,12 @@ begin
   insert into party.organization (id, name, org_type, status, responsible_office_unit_id)
   values (v_org, 'Tier B Test Shipping Co', 'company', 'active', v_sha);
 
-  insert into fleet.ship (id, name, imo_number, flag_code, type_mms, type_iacs, responsible_office_unit_id, status)
-  values (v_ship, 'MV TIER B', '9000015', (select code from core.flag limit 1), 'GC', 'GC', v_sha, 'in_service');
+  insert into fleet.ship (id, name, imo_number, flag_code, responsible_office_unit_id, status)
+  values
+    (v_ship, 'MV TIER B', '9000015', (select code from core.flag limit 1), v_sha, 'in_service');
+  insert into fleet.ship_type (ship_id, type_iacs, type_mms, is_primary) values
+    (v_ship, 'GC', 'GC', true)
+  on conflict (ship_id, type_iacs, type_mms) do nothing;
 
   insert into fleet.ship_party (ship_id, org_id, party_role, valid)
   values (v_ship, v_org, 'agent', tstzrange(now() - interval '1 day', null));

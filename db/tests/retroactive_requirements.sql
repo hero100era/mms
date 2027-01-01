@@ -43,9 +43,14 @@ begin
     (v_comp, 'int_compliance', 'global', null, tstzrange(now() - interval '1 day', null), 'manual', v_mgr, 'test43'),
     (v_mgr,  'int_manager',    'unit',   v_sha, tstzrange(now() - interval '1 day', null), 'manual', v_comp, 'test43');
 
-  insert into fleet.ship (id, imo_number, name, flag_code, type_iacs, type_mms, gross_tonnage, keel_laid_date, status, responsible_office_unit_id) values
-    (v_ship_match,   '9843003', 'MV RR MATCH',    'PA', 'BC', 'BC', 32000, date '2018-06-15', 'in_service', v_sha),
-    (v_ship_nomatch, '9843015', 'MV RR NO MATCH', 'PA', 'BC', 'BC', 32000, date '2026-05-01', 'in_service', v_sha);
+  insert into fleet.ship (id, imo_number, name, flag_code, gross_tonnage, keel_laid_date, status, responsible_office_unit_id)
+  values
+    (v_ship_match, '9843003', 'MV RR MATCH', 'PA', 32000, date '2018-06-15', 'in_service', v_sha),
+    (v_ship_nomatch, '9843015', 'MV RR NO MATCH', 'PA', 32000, date '2026-05-01', 'in_service', v_sha);
+  insert into fleet.ship_type (ship_id, type_iacs, type_mms, is_primary) values
+    (v_ship_match, 'BC', 'BC', true),
+    (v_ship_nomatch, 'BC', 'BC', true)
+  on conflict (ship_id, type_iacs, type_mms) do nothing;
 
   -- Schedule a matching survey on v_ship_match after 2026-01-01
   insert into fleet.survey_audit (ship_id, survey_catalog_id, description, place_held, due_date, is_active, completed_for_cycle)

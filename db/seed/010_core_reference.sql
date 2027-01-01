@@ -1891,7 +1891,7 @@ on conflict (code) do nothing;
 -- ============================================================================
 insert into audit_trail.event_type (code, description, regulated, reason_required, retention_class) values
   ('fleet.ship.particulars_updated', 'Vessel particulars, delivery date, or flag updated via controlled RPC', true, true, 'RC-3'),
-  ('fleet.ship.additional_type_updated', 'Additional vessel type added or removed on multi-type ship', true, true, 'RC-3'),
+  ('fleet.ship.type_updated', 'Vessel type added, removed, or updated on ship', true, true, 'RC-3'),
   ('fleet.ship.applicability_assessed', 'Vessel regulatory applicability assessment created', true, false, 'RC-2'),
   ('fleet.ship.applicability_approved', 'Vessel regulatory applicability assessment approved by Head Office', true, true, 'RC-2'),
   ('fleet.ship.applicability_activated', 'Approved vessel regulatory applicability materialized to survey cycles', true, true, 'RC-2'),
@@ -2049,7 +2049,7 @@ insert into audit_trail.table_retention_policy (schema_name, table_name, retenti
   ('pa', 'project', 'RC-3', 'Plan approval projects'),
   ('pa', 'project_party', 'RC-3', 'Plan approval project external parties'),
   ('pa', 'construction_contract', 'RC-3', 'IACS PR 29 construction contracts for plan approval projects'),
-  ('fleet', 'ship_additional_type', 'RC-3', 'Additional secondary IACS/MMS vessel types for multi-type ships'),
+  ('fleet', 'ship_type', 'RC-3', 'IACS and MMS vessel types assigned to ships (supports multi-type vessels)'),
   ('pa', 'project_vessel', 'RC-3', 'Vessels linked to plan approval projects with PR 29 rules edition basis')
 on conflict (schema_name, table_name) do update
   set retention_class = excluded.retention_class,

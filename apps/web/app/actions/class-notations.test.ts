@@ -104,18 +104,14 @@ describe('Class Notation Lifecycle, Catalog Admin, Integration & Governance (Pha
       insert into party.organization (id, name, org_type, status, responsible_office_unit_id) values
         ('${orgId}', 'NotationTest Shipping Ltd', 'company', 'active', (select id from core.org_unit where code = 'SHA'));
 
-      insert into fleet.ship (
-        id, imo_number, name, type_iacs, type_mms, flag_code, gross_tonnage, build_year, status,
-        classed_by, class_status, responsible_office_unit_id
-      ) values
-        (
-          '${shipId}', '9888003', 'MV Notation Alpha', 'BC', 'BC', 'PA', 52000, 2022, 'in_service',
-          'RINA', 'V', (select id from core.org_unit where code = 'SHA')
-        ),
-        (
-          '${shipBulkId}', '9888015', 'MV Notation Transfer', 'BC', 'BC', 'SG', 48000, 2021, 'in_service',
-          'RINA', 'V', (select id from core.org_unit where code = 'SHA')
-        );
+      insert into fleet.ship (id, imo_number, name, flag_code, gross_tonnage, build_year, status, classed_by, class_status, responsible_office_unit_id)
+      values
+        ('${shipId}', '9888003', 'MV Notation Alpha', 'PA', 52000, 2022, 'in_service', 'RINA', 'V', (select id from core.org_unit where code = 'SHA')),
+        ('${shipBulkId}', '9888015', 'MV Notation Transfer', 'SG', 48000, 2021, 'in_service', 'RINA', 'V', (select id from core.org_unit where code = 'SHA'));
+      insert into fleet.ship_type (ship_id, type_iacs, type_mms, is_primary) values
+        ('${shipId}', 'BC', 'BC', true),
+        ('${shipBulkId}', 'BC', 'BC', true)
+      on conflict (ship_id, type_iacs, type_mms) do nothing;
 
       insert into fleet.ship_party (ship_id, org_id, party_role, valid) values
         ('${shipId}', '${orgId}', 'registered_owner', tstzrange(now() - interval '1 year', null));

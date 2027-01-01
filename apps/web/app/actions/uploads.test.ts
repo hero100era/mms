@@ -93,9 +93,13 @@ describe('Card S-03: Uploads short-lived write-only SAS to quarantine -> finaliz
 
     // 2. Seed test ship & affiliation
     await adminPool.query(`
-      insert into fleet.ship (id, imo_number, name, type_iacs, type_mms, flag_code, gross_tonnage, build_year, status) values
-        ('${shipAId}', '9876543', 'MV Acme Pioneer', 'BC', 'BC', 'PA', 35000, 2018, 'in_service')
+      insert into fleet.ship (id, imo_number, name, flag_code, gross_tonnage, build_year, status)
+      values
+        ('${shipAId}', '9876543', 'MV Acme Pioneer', 'PA', 35000, 2018, 'in_service')
       on conflict (id) do nothing;
+      insert into fleet.ship_type (ship_id, type_iacs, type_mms, is_primary) values
+        ('${shipAId}', 'BC', 'BC', true)
+      on conflict (ship_id, type_iacs, type_mms) do nothing;
 
       insert into fleet.ship_party (ship_id, org_id, party_role, valid)
       select '${shipAId}', '${orgAId}', 'registered_owner', tstzrange(now() - interval '1 year', null)

@@ -136,18 +136,14 @@ describe('Ship Breakdown Lifecycle, Templates, CMS/CHS & ESP Advisories (Phases 
       insert into party.organization (id, name, org_type, status, responsible_office_unit_id) values
         ('${orgId}', 'BreakdownTest Shipping Ltd', 'company', 'active', (select id from core.org_unit where code = 'SHA'));
 
-      insert into fleet.ship (
-        id, imo_number, name, type_iacs, type_mms, flag_code, gross_tonnage, build_year, status,
-        classed_by, class_status, responsible_office_unit_id
-      ) values
-        (
-          '${shipAlphaId}', '9899014', 'MV Breakdown Alpha', 'BC', 'BC', 'PA', 58000, 2023, 'in_service',
-          'RINA', 'V', (select id from core.org_unit where code = 'SHA')
-        ),
-        (
-          '${shipSisterId}', '9899002', 'MV Breakdown Sister', 'BC', 'BC', 'PA', 58000, 2024, 'in_service',
-          'RINA', 'V', (select id from core.org_unit where code = 'SHA')
-        );
+      insert into fleet.ship (id, imo_number, name, flag_code, gross_tonnage, build_year, status, classed_by, class_status, responsible_office_unit_id)
+      values
+        ('${shipAlphaId}', '9899014', 'MV Breakdown Alpha', 'PA', 58000, 2023, 'in_service', 'RINA', 'V', (select id from core.org_unit where code = 'SHA')),
+        ('${shipSisterId}', '9899002', 'MV Breakdown Sister', 'PA', 58000, 2024, 'in_service', 'RINA', 'V', (select id from core.org_unit where code = 'SHA'));
+      insert into fleet.ship_type (ship_id, type_iacs, type_mms, is_primary) values
+        ('${shipAlphaId}', 'BC', 'BC', true),
+        ('${shipSisterId}', 'BC', 'BC', true)
+      on conflict (ship_id, type_iacs, type_mms) do nothing;
 
       insert into fleet.ship_party (ship_id, org_id, party_role, valid) values
         ('${shipAlphaId}', '${orgId}', 'registered_owner', tstzrange(now() - interval '1 year', null)),

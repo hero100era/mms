@@ -177,7 +177,7 @@ declare
   v_personnel_ok boolean := null;
   v_max_validity integer := null;
 begin
-  select s.id, s.flag_code, s.type_iacs, s.type_mms, s.gross_tonnage, s.length, s.keel_laid_date, s.imo_number, s.name
+  select s.id, s.flag_code, s.gross_tonnage, s.length, s.keel_laid_date, s.imo_number, s.name
     into v_ship
     from fleet.ship s
    where s.id = p_ship_id;
@@ -217,8 +217,8 @@ begin
     'imo_number', v_ship.imo_number,
     'ship_name', v_ship.name,
     'flag_code', v_ship.flag_code,
-    'type_iacs', v_ship.type_iacs,
-    'type_mms', v_ship.type_mms,
+    'type_iacs', private.ship_primary_type_iacs(v_ship.id),
+    'type_mms', private.ship_primary_type_mms(v_ship.id),
     'types_iacs', to_jsonb(private.ship_all_types_iacs(v_ship.id)),
     'types_mms', to_jsonb(private.ship_all_types_mms(v_ship.id)),
     'gross_tonnage', v_ship.gross_tonnage,

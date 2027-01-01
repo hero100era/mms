@@ -47,9 +47,13 @@ begin
   values (v_org, 'ADR0039 Test Shipping Co', 'company', v_sha, 'active')
   on conflict (id) do nothing;
 
-  insert into fleet.ship (id, imo_number, name, flag_code, type_iacs, type_mms, status, responsible_office_unit_id)
-  values (v_ship, '9390006', 'MV Report Workflow', 'PA', 'BC', 'BC', 'in_service', v_sha)
+  insert into fleet.ship (id, imo_number, name, flag_code, status, responsible_office_unit_id)
+  values
+    (v_ship, '9390006', 'MV Report Workflow', 'PA', 'in_service', v_sha)
   on conflict (id) do nothing;
+  insert into fleet.ship_type (ship_id, type_iacs, type_mms, is_primary) values
+    (v_ship, 'BC', 'BC', true)
+  on conflict (ship_id, type_iacs, type_mms) do nothing;
 
   insert into fleet.ship_party (ship_id, org_id, party_role, valid)
   values (v_ship, v_org, 'registered_owner', tstzrange(now() - interval '1 day', null))

@@ -30,9 +30,7 @@ create table fleet.ship (
   registry_number varchar(20),
   call_sign varchar(10),
   official_number varchar(10),
-  type_iacs varchar(2) not null references core.vessel_type_iacs (code),
   type_other varchar(50),
-  type_mms varchar(2) not null references core.vessel_type_mms (code),
   class_status varchar(2) references core.class_status (code),
   national_tons decimal(9, 2),
   deadweight integer,
@@ -141,21 +139,23 @@ create trigger ship_identity_guard_tg
   before update on fleet.ship
   for each row execute function fleet.ship_identity_guard();
 
-create table fleet.ship_additional_type (
+create table fleet.ship_type (
   id uuid not null default uuidv7(),
   ship_id uuid not null,
   type_iacs varchar(2) not null references core.vessel_type_iacs (code),
   type_mms varchar(2) not null references core.vessel_type_mms (code),
+  is_primary boolean not null default false,
   created_at timestamptz not null default now(),
   created_by uuid,
   updated_at timestamptz not null default now(),
   updated_by uuid,
   row_version int not null default 1,
-  constraint ship_additional_type_pk primary key (id),
-  constraint ship_additional_type_ship_fk foreign key (ship_id) references fleet.ship (id) on delete cascade,
-  constraint ship_additional_type_uk unique (ship_id, type_iacs, type_mms)
+  constraint ship_type_pk primary key (id),
+  constraint ship_type_ship_fk foreign key (ship_id) references fleet.ship (id) on delete cascade,
+  constraint ship_type_uk unique (ship_id, type_iacs, type_mms)
 );
-create index ship_additional_type_ship_ix on fleet.ship_additional_type (ship_id);
+create index ship_type_ship_ix on fleet.ship_type (ship_id);
+create unique index ship_type_one_primary_ux on fleet.ship_type (ship_id) where is_primary is true;
 
 create table fleet.ship_party (
   id uuid not null default uuidv7(),
@@ -383,12 +383,12 @@ create trigger ship_audit_capture
   after insert or update or delete on fleet.ship
   for each row execute function private.audit_capture();
 
-create trigger ship_additional_type_stamp
-  before insert or update on fleet.ship_additional_type
+create trigger ship_type_stamp
+  before insert or update on fleet.ship_type
   for each row execute function private.stamp();
 
-create trigger ship_additional_type_audit_capture
-  after insert or update or delete on fleet.ship_additional_type
+create trigger ship_type_audit_capture
+  after insert or update or delete on fleet.ship_type
   for each row execute function private.audit_capture();
 
 create trigger ship_party_stamp
@@ -448,7 +448,7 @@ create trigger ship_breakdown_condition_audit_capture
   for each row execute function private.audit_capture();
 
 alter table fleet.ship enable row level security;
-alter table fleet.ship_additional_type enable row level security;
+alter table fleet.ship_type enable row level security;
 alter table fleet.ship_party enable row level security;
 alter table fleet.ship_breakdown enable row level security;
 alter table fleet.ship_breakdown_node enable row level security;
@@ -466,14 +466,14 @@ create policy ship_ext_read on fleet.ship
   for select to ext_user
   using ((private.ext_can_read_ship(fleet.ship.id)));
 
-create policy ship_additional_type_staff_read on fleet.ship_additional_type
+create policy ship_type_staff_read on fleet.ship_type
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
                 int_compliance, int_hr, int_training, int_finance, int_sysadmin
   using (true);
 
-create policy ship_additional_type_ext_read on fleet.ship_additional_type
+create policy ship_type_ext_read on fleet.ship_type
   for select to ext_user
-  using ((private.ext_can_read_ship(fleet.ship_additional_type.ship_id)));
+  using ((private.ext_can_read_ship(fleet.ship_type.ship_id)));
 
 create policy ship_party_staff_read on fleet.ship_party
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
@@ -556,7 +556,7 @@ grant select on fleet.ship to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
-grant select on fleet.ship_additional_type to
+grant select on fleet.ship_type to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 

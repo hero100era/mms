@@ -49,9 +49,14 @@ begin
   insert into party.organization (id, name, org_type, status, responsible_office_unit_id, portal_visible_party_roles)
   values (v_org, 'F03-F10 Test Shipping Co', 'company', 'active', v_sha, array['registered_owner']);
 
-  insert into fleet.ship (id, name, imo_number, flag_code, type_mms, type_iacs, responsible_office_unit_id, status) values
-    (v_ship, 'MV REVIEW ALPHA', '9000106', v_flag, 'GC', 'GC', v_sha, 'in_service'),
-    (v_ship2, 'MV REVIEW BETA', '9000118', v_flag, 'GC', 'GC', v_sha, 'in_service');
+  insert into fleet.ship (id, name, imo_number, flag_code, responsible_office_unit_id, status)
+  values
+    (v_ship, 'MV REVIEW ALPHA', '9000106', v_flag, v_sha, 'in_service'),
+    (v_ship2, 'MV REVIEW BETA', '9000118', v_flag, v_sha, 'in_service');
+  insert into fleet.ship_type (ship_id, type_iacs, type_mms, is_primary) values
+    (v_ship, 'GC', 'GC', true),
+    (v_ship2, 'GC', 'GC', true)
+  on conflict (ship_id, type_iacs, type_mms) do nothing;
 
   -- Org is only an 'agent' on v_ship (excluded by portal_visible_party_roles)
   insert into fleet.ship_party (ship_id, org_id, party_role, valid)

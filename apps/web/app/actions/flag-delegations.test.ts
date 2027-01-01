@@ -97,12 +97,18 @@ describe('ADR-0041 3-Grid Flag Authorization Matrix (/admin/flag-delegations)', 
        on conflict (code) do nothing`,
     )
     let shipRes = await pool.query<{ id: string }>(
-      `insert into fleet.ship (imo_number, name, gross_tonnage, type_iacs, type_mms, flag_code)
-       values ('9300001', 'MV WEB FLAG TEST', 18000, 'BC', 'BC', 'W1')
+      `insert into fleet.ship (imo_number, name, gross_tonnage, flag_code)
+       values ('9300001', 'MV WEB FLAG TEST', 18000, 'W1')
        on conflict (imo_number) do update set flag_code = 'W1'
        returning id`,
     )
     testShipId = shipRes.rows[0]!.id
+    await pool.query(
+      `insert into fleet.ship_type (ship_id, type_iacs, type_mms, is_primary)
+       values ($1, 'BC', 'BC', true)
+       on conflict (ship_id, type_iacs, type_mms) do nothing`,
+      [testShipId],
+    )
   })
 
   after(async () => {

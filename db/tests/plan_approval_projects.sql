@@ -81,18 +81,30 @@ begin
     (v_org_foreign, v_ext_foreign, 'org_admin', tstzrange(now() - interval '1 day', null), v_actor);
 
   -- Create 3 pre-IMO newbuilding hulls (contract_date 2026-01-15) + 1 mismatched date hull
-  insert into fleet.ship (name, type_iacs, type_mms, status, administration_type, responsible_office_unit_id, builder_org_id, yard_hull_no, contract_date)
+  insert into fleet.ship (name, status, administration_type, responsible_office_unit_id, builder_org_id, yard_hull_no, contract_date)
   values
-    ('PA3 NB HULL 1', 'BC', 'BC', 'under_construction', 'C', v_station_unit, v_org_app, 'PA3-H01', date '2026-01-15') returning id into v_ship1;
-  insert into fleet.ship (name, type_iacs, type_mms, status, administration_type, responsible_office_unit_id, builder_org_id, yard_hull_no, contract_date)
+    ('PA3 NB HULL 1', 'under_construction', 'C', v_station_unit, v_org_app, 'PA3-H01', date '2026-01-15') returning id into v_ship1;
+  insert into fleet.ship_type (ship_id, type_iacs, type_mms, is_primary) values
+    (v_ship1, 'BC', 'BC', true)
+  on conflict (ship_id, type_iacs, type_mms) do nothing;
+  insert into fleet.ship (name, status, administration_type, responsible_office_unit_id, builder_org_id, yard_hull_no, contract_date)
   values
-    ('PA3 NB HULL 2', 'BC', 'BC', 'under_construction', 'C', v_station_unit, v_org_app, 'PA3-H02', date '2026-01-15') returning id into v_ship2;
-  insert into fleet.ship (name, type_iacs, type_mms, status, administration_type, responsible_office_unit_id, builder_org_id, yard_hull_no, contract_date)
+    ('PA3 NB HULL 2', 'under_construction', 'C', v_station_unit, v_org_app, 'PA3-H02', date '2026-01-15') returning id into v_ship2;
+  insert into fleet.ship_type (ship_id, type_iacs, type_mms, is_primary) values
+    (v_ship2, 'BC', 'BC', true)
+  on conflict (ship_id, type_iacs, type_mms) do nothing;
+  insert into fleet.ship (name, status, administration_type, responsible_office_unit_id, builder_org_id, yard_hull_no, contract_date)
   values
-    ('PA3 NB HULL 3', 'BC', 'BC', 'under_construction', 'C', v_station_unit, v_org_app, 'PA3-H03', date '2026-01-15') returning id into v_ship3;
-  insert into fleet.ship (name, type_iacs, type_mms, status, administration_type, responsible_office_unit_id, builder_org_id, yard_hull_no, contract_date)
+    ('PA3 NB HULL 3', 'under_construction', 'C', v_station_unit, v_org_app, 'PA3-H03', date '2026-01-15') returning id into v_ship3;
+  insert into fleet.ship_type (ship_id, type_iacs, type_mms, is_primary) values
+    (v_ship3, 'BC', 'BC', true)
+  on conflict (ship_id, type_iacs, type_mms) do nothing;
+  insert into fleet.ship (name, status, administration_type, responsible_office_unit_id, builder_org_id, yard_hull_no, contract_date)
   values
-    ('PA3 NB BAD DATE', 'BC', 'BC', 'under_construction', 'C', v_station_unit, v_org_app, 'PA3-H99', date '2026-06-01') returning id into v_ship_bad_date;
+    ('PA3 NB BAD DATE', 'under_construction', 'C', v_station_unit, v_org_app, 'PA3-H99', date '2026-06-01') returning id into v_ship_bad_date;
+  insert into fleet.ship_type (ship_id, type_iacs, type_mms, is_primary) values
+    (v_ship_bad_date, 'BC', 'BC', true)
+  on conflict (ship_id, type_iacs, type_mms) do nothing;
 
   insert into fleet.ship_party (ship_id, org_id, party_role, valid) values
     (v_ship1, v_org_app, 'registered_owner', tstzrange(now() - interval '1 day', null)),

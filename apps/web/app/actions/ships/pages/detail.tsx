@@ -372,7 +372,7 @@ export function ShipDetailPage(handle: Handle<ShipDetailProps>) {
 
               <ShipParticularsSection
                 ship={ship}
-                additionalTypes={handle.props.additionalTypes ?? []}
+                vesselTypes={handle.props.vesselTypes ?? []}
                 vesselTypesIacs={handle.props.vesselTypesIacs ?? []}
                 vesselTypesMms={handle.props.vesselTypesMms ?? []}
                 csrf={csrf}

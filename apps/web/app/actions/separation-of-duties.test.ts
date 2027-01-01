@@ -61,8 +61,15 @@ describe('Phase R6: Consolidated Authorization Matrix & Segregation of Duties (S
       [orgId],
     )
     await adminPool.query(
-      `insert into fleet.ship (id, imo_number, name, type_iacs, type_mms, flag_code, gross_tonnage, build_year, status)
-       values ($1, '7654329', 'R6 Integrity', 'GC', 'OC', 'LR', 50000, 2021, 'in_service')`,
+      `with ins_ship as (
+  insert into fleet.ship (id, imo_number, name, flag_code, gross_tonnage, build_year, status)
+  values
+    ($1, '7654329', 'R6 Integrity', 'LR', 50000, 2021, 'in_service')
+  returning id
+)
+insert into fleet.ship_type (ship_id, type_iacs, type_mms, is_primary)
+select id, 'GC', 'OC', true from ins_ship
+on conflict (ship_id, type_iacs, type_mms) do nothing`,
       [shipId],
     )
     await adminPool.query(

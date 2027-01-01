@@ -32,13 +32,21 @@ begin
     ('N1', 'NonPartyFlag', 'Synthetic Non-Party Flag N1', false)
   on conflict (code) do nothing;
 
-  insert into fleet.ship (imo_number, name, gross_tonnage, type_iacs, type_mms, flag_code)
-  values ('9200005', 'MV MATRIX PARTY', 25000, 'BC', 'BC', 'QP')
+  insert into fleet.ship (imo_number, name, gross_tonnage, flag_code)
+  values
+    ('9200005', 'MV MATRIX PARTY', 25000, 'QP')
   returning id into v_ship_p;
+  insert into fleet.ship_type (ship_id, type_iacs, type_mms, is_primary) values
+    (v_ship_p, 'BC', 'BC', true)
+  on conflict (ship_id, type_iacs, type_mms) do nothing;
 
-  insert into fleet.ship (imo_number, name, gross_tonnage, type_iacs, type_mms, flag_code)
-  values ('9200017', 'MV MATRIX NONPARTY', 15000, 'BC', 'BC', 'N1')
+  insert into fleet.ship (imo_number, name, gross_tonnage, flag_code)
+  values
+    ('9200017', 'MV MATRIX NONPARTY', 15000, 'N1')
   returning id into v_ship_np;
+  insert into fleet.ship_type (ship_id, type_iacs, type_mms, is_primary) values
+    (v_ship_np, 'BC', 'BC', true)
+  on conflict (ship_id, type_iacs, type_mms) do nothing;
 
   insert into _tp values
     ('comp_id', v_comp_id::text),

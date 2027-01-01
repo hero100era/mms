@@ -52,46 +52,36 @@ begin
   select id into v_org_id from party.organization where name = 'TEST ABC SHIPPING LTD' limit 1;
 
   -- Ship 1: Incomplete particulars (missing GT, length, delivery_date) -> tests 3-valued UNDETERMINED
-  insert into fleet.ship (
-    imo_number, name, flag_code, type_iacs, type_mms, gross_tonnage, length,
-    is_international_voyage, is_commercial, responsible_office_unit_id
-  ) values (
-    '9900007', 'MV TEST UNDETERMINED', 'PA', 'BC', 'BC', null, null,
-    true, true, v_sha_unit
-  ) returning id into v_ship_und_id;
+  insert into fleet.ship (imo_number, name, flag_code, gross_tonnage, length, is_international_voyage, is_commercial, responsible_office_unit_id)
+  values
+    ('9900007', 'MV TEST UNDETERMINED', 'PA', null, null, true, true, v_sha_unit) returning id into v_ship_und_id;
+  insert into fleet.ship_type (ship_id, type_iacs, type_mms, is_primary) values
+    (v_ship_und_id, 'BC', 'BC', true)
+  on conflict (ship_id, type_iacs, type_mms) do nothing;
 
   -- Ship 2: 14-year-old Bulk Carrier classed by LR (IACS QSCS) -> PR1A <15y
-  insert into fleet.ship (
-    imo_number, name, flag_code, type_iacs, type_mms, gross_tonnage, length,
-    delivery_date, is_international_voyage, is_commercial, has_ballast_water_tanks,
-    classed_by, responsible_office_unit_id
-  ) values (
-    '9900019', 'MV TEST PR1A AGE14', 'PA', 'BC', 'BC', 32000, 185.0,
-    (current_date - interval '14 years')::date, true, true, true,
-    'LR', v_sha_unit
-  ) returning id into v_ship_14_id;
+  insert into fleet.ship (imo_number, name, flag_code, gross_tonnage, length, delivery_date, is_international_voyage, is_commercial, has_ballast_water_tanks, classed_by, responsible_office_unit_id)
+  values
+    ('9900019', 'MV TEST PR1A AGE14', 'PA', 32000, 185.0, (current_date - interval '14 years')::date, true, true, true, 'LR', v_sha_unit) returning id into v_ship_14_id;
+  insert into fleet.ship_type (ship_id, type_iacs, type_mms, is_primary) values
+    (v_ship_14_id, 'BC', 'BC', true)
+  on conflict (ship_id, type_iacs, type_mms) do nothing;
 
   -- Ship 3: 15-year-old Oil Tanker classed by ABS (IACS QSCS) -> PR1A >=15y overdue gate
-  insert into fleet.ship (
-    imo_number, name, flag_code, type_iacs, type_mms, gross_tonnage, length,
-    delivery_date, is_international_voyage, is_commercial, has_ballast_water_tanks,
-    classed_by, responsible_office_unit_id
-  ) values (
-    '9900021', 'MT TEST PR1A AGE15', 'PA', 'OT', 'OT', 45000, 210.0,
-    (current_date - interval '15 years 2 months')::date, true, true, true,
-    'ABS', v_sha_unit
-  ) returning id into v_ship_15_id;
+  insert into fleet.ship (imo_number, name, flag_code, gross_tonnage, length, delivery_date, is_international_voyage, is_commercial, has_ballast_water_tanks, classed_by, responsible_office_unit_id)
+  values
+    ('9900021', 'MT TEST PR1A AGE15', 'PA', 45000, 210.0, (current_date - interval '15 years 2 months')::date, true, true, true, 'ABS', v_sha_unit) returning id into v_ship_15_id;
+  insert into fleet.ship_type (ship_id, type_iacs, type_mms, is_primary) values
+    (v_ship_15_id, 'OT', 'OT', true)
+  on conflict (ship_id, type_iacs, type_mms) do nothing;
 
   -- Ship 4: 8-year-old General Cargo classed by RS (non-QSCS) -> PR1D Rev.3
-  insert into fleet.ship (
-    imo_number, name, flag_code, type_iacs, type_mms, gross_tonnage, length,
-    delivery_date, is_international_voyage, is_commercial, has_ballast_water_tanks,
-    classed_by, responsible_office_unit_id
-  ) values (
-    '9900033', 'MV TEST PR1D NONQSCS', 'PA', 'GC', 'GC', 8500, 125.0,
-    (current_date - interval '8 years')::date, true, true, true,
-    'RS', v_sha_unit
-  ) returning id into v_ship_pr1d_id;
+  insert into fleet.ship (imo_number, name, flag_code, gross_tonnage, length, delivery_date, is_international_voyage, is_commercial, has_ballast_water_tanks, classed_by, responsible_office_unit_id)
+  values
+    ('9900033', 'MV TEST PR1D NONQSCS', 'PA', 8500, 125.0, (current_date - interval '8 years')::date, true, true, true, 'RS', v_sha_unit) returning id into v_ship_pr1d_id;
+  insert into fleet.ship_type (ship_id, type_iacs, type_mms, is_primary) values
+    (v_ship_pr1d_id, 'GC', 'GC', true)
+  on conflict (ship_id, type_iacs, type_mms) do nothing;
 
   insert into fleet.ship_party (ship_id, org_id, party_role)
   values
@@ -735,17 +725,12 @@ declare
   v_sha_id uuid;
 begin
   select id into v_sha_id from core.org_unit where code = 'SHA';
-  insert into fleet.ship (
-    imo_number, name, flag_code, type_iacs, type_mms, gross_tonnage, length,
-    delivery_date, is_international_voyage, is_commercial, max_passengers,
-    certified_persons_count, has_ballast_water_tanks, propulsion_power_kw,
-    classed_by, class_status, responsible_office_unit_id
-  ) values (
-    '9876608', 'MV RINA WITHDRAWN', 'PA', 'BC', 'OC', 32000, 180,
-    current_date - interval '10 years', true, true, 0,
-    24, true, 8500,
-    'RINA', 'W', v_sha_id
-  ) returning id into v_ship_w;
+  insert into fleet.ship (imo_number, name, flag_code, gross_tonnage, length, delivery_date, is_international_voyage, is_commercial, max_passengers, certified_persons_count, has_ballast_water_tanks, propulsion_power_kw, classed_by, class_status, responsible_office_unit_id)
+  values
+    ('9876608', 'MV RINA WITHDRAWN', 'PA', 32000, 180, current_date - interval '10 years', true, true, 0, 24, true, 8500, 'RINA', 'W', v_sha_id) returning id into v_ship_w;
+  insert into fleet.ship_type (ship_id, type_iacs, type_mms, is_primary) values
+    (v_ship_w, 'BC', 'OC', true)
+  on conflict (ship_id, type_iacs, type_mms) do nothing;
   insert into _tf values ('ship_w_id', v_ship_w::text);
 end $$;
 
@@ -1007,12 +992,13 @@ declare
 begin
   select * into v_ship_14 from fleet.ship where id = pg_temp._get('ship_14_id');
   select id into v_sha_id from core.org_unit where code = 'SHA';
-  insert into fleet.ship (
-    imo_number, name, flag_code, type_iacs, type_mms,
-    is_international_voyage, is_commercial, has_ballast_water_tanks,
-    responsible_office_unit_id
-  ) values ('9876581', 'MV NULL STATUTORY', 'PA', 'BC', 'OC', null, null, null, v_sha_id)
+  insert into fleet.ship (imo_number, name, flag_code, is_international_voyage, is_commercial, has_ballast_water_tanks, responsible_office_unit_id)
+  values
+    ('9876581', 'MV NULL STATUTORY', 'PA', null, null, null, v_sha_id)
   returning id into v_ship_null_id;
+  insert into fleet.ship_type (ship_id, type_iacs, type_mms, is_primary) values
+    (v_ship_null_id, 'BC', 'OC', true)
+  on conflict (ship_id, type_iacs, type_mms) do nothing;
   insert into _tf values ('ship_null_stat_id', v_ship_null_id::text);
 
   -- Pick an unconfigured certificate type and attach a ship_age_gte rule (previously checklist/retroactive-only)
@@ -1148,15 +1134,12 @@ declare
   v_sha_id uuid;
 begin
   select id into v_sha_id from core.org_unit where code = 'SHA';
-  insert into fleet.ship (
-    imo_number, name, flag_code, type_iacs, type_mms, gross_tonnage, length,
-    delivery_date, is_international_voyage, is_commercial, has_ballast_water_tanks,
-    classed_by, responsible_office_unit_id
-  ) values (
-    '9900057', 'MV REQUEST DRIVEN TOCA', 'PA', 'BC', 'BC', 34000, 188.0,
-    (current_date - interval '8 years')::date, true, true, true,
-    'LR', v_sha_id
-  ) returning id into v_ship_req;
+  insert into fleet.ship (imo_number, name, flag_code, gross_tonnage, length, delivery_date, is_international_voyage, is_commercial, has_ballast_water_tanks, classed_by, responsible_office_unit_id)
+  values
+    ('9900057', 'MV REQUEST DRIVEN TOCA', 'PA', 34000, 188.0, (current_date - interval '8 years')::date, true, true, true, 'LR', v_sha_id) returning id into v_ship_req;
+  insert into fleet.ship_type (ship_id, type_iacs, type_mms, is_primary) values
+    (v_ship_req, 'BC', 'BC', true)
+  on conflict (ship_id, type_iacs, type_mms) do nothing;
   insert into _tf values ('ship_req_toca', v_ship_req::text);
 end $$;
 
@@ -1718,15 +1701,12 @@ declare
   v_exp date := (current_date + interval '3 years')::date;
 begin
   select id into v_sha_id from core.org_unit where code = 'SHA';
-  insert into fleet.ship (
-    imo_number, name, flag_code, type_iacs, type_mms, gross_tonnage, length,
-    delivery_date, is_international_voyage, is_commercial, has_ballast_water_tanks,
-    classed_by, class_status, responsible_office_unit_id
-  ) values (
-    '9900071', 'MV IN SERVICE CERT ANCHOR', 'PA', 'BC', 'BC', 30000, 180.0,
-    (current_date - interval '5 years')::date, true, true, true,
-    'RINA', 'V', v_sha_id
-  ) returning id into v_ship_inserv;
+  insert into fleet.ship (imo_number, name, flag_code, gross_tonnage, length, delivery_date, is_international_voyage, is_commercial, has_ballast_water_tanks, classed_by, class_status, responsible_office_unit_id)
+  values
+    ('9900071', 'MV IN SERVICE CERT ANCHOR', 'PA', 30000, 180.0, (current_date - interval '5 years')::date, true, true, true, 'RINA', 'V', v_sha_id) returning id into v_ship_inserv;
+  insert into fleet.ship_type (ship_id, type_iacs, type_mms, is_primary) values
+    (v_ship_inserv, 'BC', 'BC', true)
+  on conflict (ship_id, type_iacs, type_mms) do nothing;
 
   -- Active Full-Term CL certificate with real expiry_date
   insert into fleet.certificate (
@@ -1798,15 +1778,12 @@ declare
   v_doc_id uuid;
 begin
   select id into v_sha_id from core.org_unit where code = 'SHA';
-  insert into fleet.ship (
-    imo_number, name, flag_code, type_iacs, type_mms, gross_tonnage, length,
-    delivery_date, is_international_voyage, is_commercial, has_ballast_water_tanks,
-    classed_by, class_status, responsible_office_unit_id
-  ) values (
-    '9900083', 'MV COF HARDENING', 'PA', 'BC', 'BC', 28000, 175.0,
-    (current_date - interval '6 years')::date, true, true, true,
-    'LR', 'V', v_sha_id
-  ) returning id into v_ship_cof;
+  insert into fleet.ship (imo_number, name, flag_code, gross_tonnage, length, delivery_date, is_international_voyage, is_commercial, has_ballast_water_tanks, classed_by, class_status, responsible_office_unit_id)
+  values
+    ('9900083', 'MV COF HARDENING', 'PA', 28000, 175.0, (current_date - interval '6 years')::date, true, true, true, 'LR', 'V', v_sha_id) returning id into v_ship_cof;
+  insert into fleet.ship_type (ship_id, type_iacs, type_mms, is_primary) values
+    (v_ship_cof, 'BC', 'BC', true)
+  on conflict (ship_id, type_iacs, type_mms) do nothing;
 
   -- Seed a valid old-flag statutory cert (LL under PA) to test A1 invalidation
   insert into fleet.certificate (
@@ -1921,15 +1898,12 @@ declare
   v_adm_new uuid;
 begin
   select id into v_sha_id from core.org_unit where code = 'SHA';
-  insert into fleet.ship (
-    imo_number, name, flag_code, type_iacs, type_mms, gross_tonnage, length,
-    delivery_date, is_international_voyage, is_commercial, has_ballast_water_tanks,
-    classed_by, class_status, responsible_office_unit_id
-  ) values (
-    '9900095', 'MV G2 SUPERSEDE', 'PA', 'BC', 'BC', 25000, 170.0,
-    (current_date - interval '7 years')::date, true, true, true,
-    'LR', 'V', v_sha_id
-  ) returning id into v_ship_g2;
+  insert into fleet.ship (imo_number, name, flag_code, gross_tonnage, length, delivery_date, is_international_voyage, is_commercial, has_ballast_water_tanks, classed_by, class_status, responsible_office_unit_id)
+  values
+    ('9900095', 'MV G2 SUPERSEDE', 'PA', 25000, 170.0, (current_date - interval '7 years')::date, true, true, true, 'LR', 'V', v_sha_id) returning id into v_ship_g2;
+  insert into fleet.ship_type (ship_id, type_iacs, type_mms, is_primary) values
+    (v_ship_g2, 'BC', 'BC', true)
+  on conflict (ship_id, type_iacs, type_mms) do nothing;
 
   perform pg_temp._set_ctx(pg_temp._get('coord_id'), 'int_coordinator');
   v_adm_old := api.class_admission_create(v_ship_g2, '{"previous_society":"LR","proposed_flag_code":"SG"}'::jsonb, 'Standalone study for SG');
@@ -1966,15 +1940,12 @@ declare
   v_res2 jsonb;
 begin
   select id into v_sha_id from core.org_unit where code = 'SHA';
-  insert into fleet.ship (
-    imo_number, name, flag_code, type_iacs, type_mms, gross_tonnage, length,
-    delivery_date, is_international_voyage, is_commercial, has_ballast_water_tanks,
-    classed_by, class_status, responsible_office_unit_id
-  ) values (
-    '9900069', 'MV WS2 ONECLICK', 'PA', 'BC', 'BC', 26000, 172.0,
-    (current_date - interval '5 years')::date, true, true, true,
-    'LR', 'V', v_sha_id
-  ) returning id into v_ship_ws2;
+  insert into fleet.ship (imo_number, name, flag_code, gross_tonnage, length, delivery_date, is_international_voyage, is_commercial, has_ballast_water_tanks, classed_by, class_status, responsible_office_unit_id)
+  values
+    ('9900069', 'MV WS2 ONECLICK', 'PA', 26000, 172.0, (current_date - interval '5 years')::date, true, true, true, 'LR', 'V', v_sha_id) returning id into v_ship_ws2;
+  insert into fleet.ship_type (ship_id, type_iacs, type_mms, is_primary) values
+    (v_ship_ws2, 'BC', 'BC', true)
+  on conflict (ship_id, type_iacs, type_mms) do nothing;
 
   insert into fleet.ship_party (ship_id, org_id, party_role)
   values (v_ship_ws2, pg_temp._get('org_id'), 'registered_owner');
@@ -2037,15 +2008,12 @@ begin
    where certificate_type_code = 'CL' and is_periodical is true and is_active is true
    order by id limit 1;
 
-  insert into fleet.ship (
-    imo_number, name, flag_code, type_iacs, type_mms, gross_tonnage, length,
-    delivery_date, is_international_voyage, is_commercial, has_ballast_water_tanks,
-    classed_by, class_status, responsible_office_unit_id
-  ) values (
-    '9900100', 'MV A3 WS3 HARMONIZED', 'PA', 'BC', 'BC', 25000, 175.0,
-    (current_date - interval '8 years')::date, true, true, true,
-    'LR', 'V', v_sha_id
-  ) returning id into v_ship_a3;
+  insert into fleet.ship (imo_number, name, flag_code, gross_tonnage, length, delivery_date, is_international_voyage, is_commercial, has_ballast_water_tanks, classed_by, class_status, responsible_office_unit_id)
+  values
+    ('9900100', 'MV A3 WS3 HARMONIZED', 'PA', 25000, 175.0, (current_date - interval '8 years')::date, true, true, true, 'LR', 'V', v_sha_id) returning id into v_ship_a3;
+  insert into fleet.ship_type (ship_id, type_iacs, type_mms, is_primary) values
+    (v_ship_a3, 'BC', 'BC', true)
+  on conflict (ship_id, type_iacs, type_mms) do nothing;
 
   insert into fleet.ship_party (ship_id, org_id, party_role)
   values (v_ship_a3, pg_temp._get('org_id'), 'ism_manager');
@@ -2204,15 +2172,12 @@ begin
      and (obligation_kind = 'intermediate' or window_rule = 'second_or_third_anniversary')
    order by id limit 1;
 
-  insert into fleet.ship (
-    imo_number, name, flag_code, type_iacs, type_mms, gross_tonnage, length,
-    delivery_date, is_international_voyage, is_commercial, has_ballast_water_tanks,
-    classed_by, class_status, responsible_office_unit_id
-  ) values (
-    '9900112', 'MV MIDCYCLE PR1A', 'PA', 'BC', 'BC', 30000, 180.0,
-    (current_date - interval '7 years')::date, true, true, true,
-    'LR', 'V', v_sha_id
-  ) returning id into v_ship_mc;
+  insert into fleet.ship (imo_number, name, flag_code, gross_tonnage, length, delivery_date, is_international_voyage, is_commercial, has_ballast_water_tanks, classed_by, class_status, responsible_office_unit_id)
+  values
+    ('9900112', 'MV MIDCYCLE PR1A', 'PA', 30000, 180.0, (current_date - interval '7 years')::date, true, true, true, 'LR', 'V', v_sha_id) returning id into v_ship_mc;
+  insert into fleet.ship_type (ship_id, type_iacs, type_mms, is_primary) values
+    (v_ship_mc, 'BC', 'BC', true)
+  on conflict (ship_id, type_iacs, type_mms) do nothing;
 
   insert into fleet.ship_party (ship_id, org_id, party_role)
   values (v_ship_mc, pg_temp._get('org_id'), 'ism_manager');
@@ -2291,15 +2256,12 @@ declare
   v_eval_neq record;
   v_eval_null record;
 begin
-  insert into fleet.ship (
-    imo_number, name, gross_tonnage, deadweight, length, build_year, build_date,
-    flag_code, type_iacs, type_mms, status, responsible_office_unit_id,
-    is_international_voyage, is_commercial, has_ballast_water_tanks, is_self_propelled, propulsion_power_kw
-  ) values (
-    '9870094', 'NON-SELF-PROPELLED BARGE', 2500, 4000, 80, 2018, date '2018-06-01',
-    'PA', 'ZZ', 'OC', 'in_service', pg_temp._get('office_sh_id'),
-    true, true, true, false, 0
-  ) returning id into v_barge_id;
+  insert into fleet.ship (imo_number, name, gross_tonnage, deadweight, length, build_year, build_date, flag_code, status, responsible_office_unit_id, is_international_voyage, is_commercial, has_ballast_water_tanks, is_self_propelled, propulsion_power_kw)
+  values
+    ('9870094', 'NON-SELF-PROPELLED BARGE', 2500, 4000, 80, 2018, date '2018-06-01', 'PA', 'in_service', pg_temp._get('office_sh_id'), true, true, true, false, 0) returning id into v_barge_id;
+  insert into fleet.ship_type (ship_id, type_iacs, type_mms, is_primary) values
+    (v_barge_id, 'ZZ', 'OC', true)
+  on conflict (ship_id, type_iacs, type_mms) do nothing;
 
   select * into v_eval_true from private.evaluate_ship_condition(v_barge_id, 'is_self_propelled', 'eq', 'true');
   select * into v_eval_false from private.evaluate_ship_condition(v_barge_id, 'is_self_propelled', 'eq', 'false');

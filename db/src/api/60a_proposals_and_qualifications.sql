@@ -850,7 +850,7 @@ begin
   end if;
 
   if v_has_job and v_job.ship_id is not null then
-    select s.type_iacs into v_vessel_type from fleet.ship s where s.id = v_job.ship_id;
+    v_vessel_type := private.ship_primary_type_iacs(v_job.ship_id);
   end if;
 
   if v_has_job then

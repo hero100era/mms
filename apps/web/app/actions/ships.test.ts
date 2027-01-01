@@ -85,18 +85,14 @@ describe('Fleet Ships List & Particular Details (/ships, /ships/:id)', () => {
         ('${orgAId}', 'ShipTest Maritime Ltd', 'company', 'active', (select id from core.org_unit where code = 'SHA')),
         ('${orgBId}', 'ShipTest Rival Shipping', 'company', 'active', null);
 
-      insert into fleet.ship (
-        id, imo_number, name, type_iacs, type_mms, flag_code, gross_tonnage, build_year, status,
-        call_sign, port_of_registry, deadweight, length_oa, moulded_breadth, design_draft, classed_by, previous_society
-      ) values
-        (
-          '${shipAId}', '9777008', 'MV ShipTest Alpha', 'BC', 'BC', 'PA', 42500, 2020, 'in_service',
-          '3EST1', 'Panama', 75000, 225.50, 32.20, 14.10, 'RINA', 'LR'
-        ),
-        (
-          '${shipBId}', '9777010', 'MV ShipTest Bravo', 'OT', 'OT', 'SG', 61000, 2021, 'laid_up',
-          '9VST2', 'Singapore', 105000, 249.00, 44.00, 15.20, 'RINA', null
-        );
+      insert into fleet.ship (id, imo_number, name, flag_code, gross_tonnage, build_year, status, call_sign, port_of_registry, deadweight, length_oa, moulded_breadth, design_draft, classed_by, previous_society)
+      values
+        ('${shipAId}', '9777008', 'MV ShipTest Alpha', 'PA', 42500, 2020, 'in_service', '3EST1', 'Panama', 75000, 225.50, 32.20, 14.10, 'RINA', 'LR'),
+        ('${shipBId}', '9777010', 'MV ShipTest Bravo', 'SG', 61000, 2021, 'laid_up', '9VST2', 'Singapore', 105000, 249.00, 44.00, 15.20, 'RINA', null);
+      insert into fleet.ship_type (ship_id, type_iacs, type_mms, is_primary) values
+        ('${shipAId}', 'BC', 'BC', true),
+        ('${shipBId}', 'OT', 'OT', true)
+      on conflict (ship_id, type_iacs, type_mms) do nothing;
 
       update fleet.ship
          set responsible_office_unit_id = (select id from core.org_unit where code = 'SHA')

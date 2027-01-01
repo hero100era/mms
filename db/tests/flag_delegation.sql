@@ -163,9 +163,13 @@ begin
   values ('T1', 'TestFlag1', 'Test Flag Administration 1', true)
   on conflict (code) do nothing;
 
-  insert into fleet.ship (imo_number, name, gross_tonnage, type_iacs, type_mms, flag_code)
-  values ('9100009', 'MV TEST DELEGATION', 12000, 'BC', 'BC', 'T1')
+  insert into fleet.ship (imo_number, name, gross_tonnage, flag_code)
+  values
+    ('9100009', 'MV TEST DELEGATION', 12000, 'T1')
   returning id into v_ship_id;
+  insert into fleet.ship_type (ship_id, type_iacs, type_mms, is_primary) values
+    (v_ship_id, 'BC', 'BC', true)
+  on conflict (ship_id, type_iacs, type_mms) do nothing;
 
   insert into core.document (entity_type, entity_id, doc_type, title, status, created_by)
   values ('ship', v_ship_id, 'ro_unscanned', 'Unscanned RO Agreement', 'active', v_comp_id)

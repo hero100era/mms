@@ -109,10 +109,15 @@ describe('Card S-04: Survey Request & Station Triage Whole-Slice (SLICE-01)', ()
 
     // 4. Seed Ships and Affiliations
     await adminPool.query(`
-      insert into fleet.ship (id, imo_number, name, type_iacs, type_mms, flag_code, gross_tonnage, build_year, status) values
-        ('${shipAId}', '9111228', 'MV Acme Horizon', 'BC', 'BC', 'PA', 38000, 2019, 'in_service'),
-        ('${shipBId}', '9333448', 'MV Bravo Neptune', 'OT', 'OT', 'LR', 52000, 2022, 'in_service')
+      insert into fleet.ship (id, imo_number, name, flag_code, gross_tonnage, build_year, status)
+      values
+        ('${shipAId}', '9111228', 'MV Acme Horizon', 'PA', 38000, 2019, 'in_service'),
+        ('${shipBId}', '9333448', 'MV Bravo Neptune', 'LR', 52000, 2022, 'in_service')
       on conflict (id) do nothing;
+      insert into fleet.ship_type (ship_id, type_iacs, type_mms, is_primary) values
+        ('${shipAId}', 'BC', 'BC', true),
+        ('${shipBId}', 'OT', 'OT', true)
+      on conflict (ship_id, type_iacs, type_mms) do nothing;
 
       insert into fleet.ship_party (ship_id, org_id, party_role, valid) values
         ('${shipAId}', '${orgAId}', 'registered_owner', tstzrange(now() - interval '1 year', null)),

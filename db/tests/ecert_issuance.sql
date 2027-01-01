@@ -31,13 +31,21 @@ begin
   select id into v_org_id from party.organization limit 1;
   select id into v_unit_id from core.org_unit where name ilike '%shanghai%' limit 1;
 
-  insert into fleet.ship (imo_number, name, gross_tonnage, type_iacs, type_mms, flag_code, responsible_office_unit_id)
-  values ('9876505', 'MV ECERT ALPHA', 32000, 'BC', 'BC', 'PA', v_unit_id)
+  insert into fleet.ship (imo_number, name, gross_tonnage, flag_code, responsible_office_unit_id)
+  values
+    ('9876505', 'MV ECERT ALPHA', 32000, 'PA', v_unit_id)
   returning id into v_ship_a;
+  insert into fleet.ship_type (ship_id, type_iacs, type_mms, is_primary) values
+    (v_ship_a, 'BC', 'BC', true)
+  on conflict (ship_id, type_iacs, type_mms) do nothing;
 
-  insert into fleet.ship (imo_number, name, gross_tonnage, type_iacs, type_mms, flag_code, responsible_office_unit_id)
-  values ('9876517', 'MV ECERT BETA', 18000, 'BC', 'BC', 'PA', v_unit_id)
+  insert into fleet.ship (imo_number, name, gross_tonnage, flag_code, responsible_office_unit_id)
+  values
+    ('9876517', 'MV ECERT BETA', 18000, 'PA', v_unit_id)
   returning id into v_ship_b;
+  insert into fleet.ship_type (ship_id, type_iacs, type_mms, is_primary) values
+    (v_ship_b, 'BC', 'BC', true)
+  on conflict (ship_id, type_iacs, type_mms) do nothing;
 
   insert into fleet.certificate (
     certificate_no, version, ship_id, org_id, status, issuing_society_code,

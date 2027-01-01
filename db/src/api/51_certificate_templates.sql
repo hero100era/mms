@@ -621,7 +621,8 @@ begin
       'mouldedBreadth', v_ship.moulded_breadth,
       'mouldedDepth', v_ship.moulded_depth,
       'mouldedDraft', v_ship.moulded_draft,
-      'vesselTypeIacs', v_ship.type_iacs,
+      'vesselTypeIacs', private.ship_primary_type_iacs(v_ship.id),
+      'vesselTypesIacs', to_jsonb(private.ship_all_types_iacs(v_ship.id)),
       'classNotations', coalesce(
         case when v_mode = 'certificate' then v_cert.class_notation_text else null end,
         v_notations,

@@ -56,9 +56,13 @@ begin
   values (v_org, 'TwoStage Test Shipping', 'company', v_sha, 'active')
   on conflict (id) do nothing;
 
-  insert into fleet.ship (id, imo_number, name, flag_code, type_mms, status, responsible_office_unit_id)
-  values (v_ship, '9490002', 'MV Two Stage', 'PA', 'BC', 'in_service', v_sha)
+  insert into fleet.ship (id, imo_number, name, flag_code, status, responsible_office_unit_id)
+  values
+    (v_ship, '9490002', 'MV Two Stage', 'PA', 'in_service', v_sha)
   on conflict (id) do nothing;
+  insert into fleet.ship_type (ship_id, type_iacs, type_mms, is_primary) values
+    (v_ship, 'OT', 'BC', true)
+  on conflict (ship_id, type_iacs, type_mms) do nothing;
 
   insert into fleet.ship_party (ship_id, org_id, party_role, valid)
   values (v_ship, v_org, 'registered_owner', tstzrange(now() - interval '1 day', null))

@@ -34,9 +34,16 @@ describe('R2.2 concurrent first revision', () => {
       [ORG],
     )
     await pool.query(
-      `insert into fleet.ship (id, imo_number, name, type_iacs, type_mms, flag_code, gross_tonnage, build_year, status)
-       values ($1, '9123776', 'MV Concurrency', 'BC', 'BC', 'PA', 30000, 2020, 'in_service')
-       on conflict (id) do nothing`,
+      `with ins_ship as (
+  insert into fleet.ship (id, imo_number, name, flag_code, gross_tonnage, build_year, status)
+  values
+    ($1, '9123776', 'MV Concurrency', 'PA', 30000, 2020, 'in_service')
+       on conflict (id) do nothing
+  returning id
+)
+insert into fleet.ship_type (ship_id, type_iacs, type_mms, is_primary)
+select id, 'BC', 'BC', true from ins_ship
+on conflict (ship_id, type_iacs, type_mms) do nothing`,
       [SHIP],
     )
     await pool.query(

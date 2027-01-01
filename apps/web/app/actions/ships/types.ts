@@ -11,7 +11,7 @@ import type {
   OrganizationRow,
   PaShipApprovedDocumentsRow,
   PaSurveyAttentionRow,
-  ShipAdditionalTypeRow,
+  ShipTypeRow,
   ShipBreakdownSurveyItemRow,
   ShipCertificateRow,
   ShipClassNotationEventRow,
@@ -116,7 +116,7 @@ export type ShipDetailProps = {
   canReinstateNotation: boolean
   canWithdrawNotation: boolean
   ship: ShipRow
-  additionalTypes?: ShipAdditionalTypeRow[]
+  vesselTypes?: ShipTypeRow[]
   vesselTypesIacs?: VesselTypeRow[]
   vesselTypesMms?: VesselTypeRow[]
   composedClassString: string | null

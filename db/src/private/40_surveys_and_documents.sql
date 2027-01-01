@@ -1,4 +1,4 @@
--- Multi-type vessel helpers: return primary + all additional IACS / MMS vessel type codes.
+-- Multi-type vessel helpers backed by fleet.ship_type.
 create or replace function private.ship_all_types_iacs(p_ship_id uuid)
 returns text[]
 language plpgsql
@@ -12,19 +12,11 @@ begin
   if p_ship_id is null then
     return '{}'::text[];
   end if;
-  select coalesce(array_agg(distinct code order by code), '{}'::text[])
+  select coalesce(array_agg(distinct upper(btrim(st.type_iacs::text)) order by upper(btrim(st.type_iacs::text))), '{}'::text[])
     into v_codes
-    from (
-      select upper(btrim(s.type_iacs::text)) as code
-        from fleet.ship s
-       where s.id = p_ship_id
-         and s.type_iacs is not null
-      union
-      select upper(btrim(sat.type_iacs::text)) as code
-        from fleet.ship_additional_type sat
-       where sat.ship_id = p_ship_id
-         and sat.type_iacs is not null
-    ) t;
+    from fleet.ship_type st
+   where st.ship_id = p_ship_id
+     and st.type_iacs is not null;
   return v_codes;
 end;
 $$;
@@ -47,25 +39,73 @@ begin
   if p_ship_id is null then
     return '{}'::text[];
   end if;
-  select coalesce(array_agg(distinct code order by code), '{}'::text[])
+  select coalesce(array_agg(distinct upper(btrim(st.type_mms::text)) order by upper(btrim(st.type_mms::text))), '{}'::text[])
     into v_codes
-    from (
-      select upper(btrim(s.type_mms::text)) as code
-        from fleet.ship s
-       where s.id = p_ship_id
-         and s.type_mms is not null
-      union
-      select upper(btrim(sat.type_mms::text)) as code
-        from fleet.ship_additional_type sat
-       where sat.ship_id = p_ship_id
-         and sat.type_mms is not null
-    ) t;
+    from fleet.ship_type st
+   where st.ship_id = p_ship_id
+     and st.type_mms is not null;
   return v_codes;
 end;
 $$;
 
 revoke all on function private.ship_all_types_mms(uuid) from public;
 grant execute on function private.ship_all_types_mms(uuid) to
+  ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin, worker;
+
+create or replace function private.ship_primary_type_iacs(p_ship_id uuid)
+returns varchar(2)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_code varchar(2);
+begin
+  if p_ship_id is null then
+    return null;
+  end if;
+  select st.type_iacs
+    into v_code
+    from fleet.ship_type st
+   where st.ship_id = p_ship_id
+   order by st.is_primary desc, st.created_at asc, st.id asc
+   limit 1;
+  return v_code;
+end;
+$$;
+
+revoke all on function private.ship_primary_type_iacs(uuid) from public;
+grant execute on function private.ship_primary_type_iacs(uuid) to
+  ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin, worker;
+
+create or replace function private.ship_primary_type_mms(p_ship_id uuid)
+returns varchar(2)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_code varchar(2);
+begin
+  if p_ship_id is null then
+    return null;
+  end if;
+  select st.type_mms
+    into v_code
+    from fleet.ship_type st
+   where st.ship_id = p_ship_id
+   order by st.is_primary desc, st.created_at asc, st.id asc
+   limit 1;
+  return v_code;
+end;
+$$;
+
+revoke all on function private.ship_primary_type_mms(uuid) from public;
+grant execute on function private.ship_primary_type_mms(uuid) to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_training, int_finance, int_sysadmin, worker;
 

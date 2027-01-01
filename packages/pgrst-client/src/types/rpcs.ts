@@ -112,18 +112,19 @@ export interface OrgChartPersonFocusResult {
 }
 
 export interface ApiRpcs {
-  ship_additional_type_add: {
+  ship_type_add: {
     args: {
       p_ship_id: string
       p_type_iacs: string
       p_type_mms: string
+      p_is_primary?: boolean
       p_reason?: string | null
     }
     result: string
   }
-  ship_additional_type_remove: {
+  ship_type_remove: {
     args: {
-      p_additional_type_id: string
+      p_ship_type_id: string
       p_reason: string
     }
     result: boolean
@@ -138,8 +139,6 @@ export interface ApiRpcs {
       p_gross_tonnage?: number | null
       p_deadweight?: number | null
       p_length?: number | null
-      p_type_iacs?: string | null
-      p_type_mms?: string | null
       p_is_international_voyage?: boolean | null
       p_is_commercial?: boolean | null
       p_is_inland_waterway?: boolean | null

@@ -1,7 +1,7 @@
 -- pgTAP tests for Option A: Multi-type vessels (e.g. Oil/Chemical Tanker OT + CT)
 begin;
 set local search_path = public, extensions;
-select plan(18);
+select plan(20);
 
 create temporary table _mtv_ctx (k text primary key, v text) on commit drop;
 grant all on _mtv_ctx to int_coordinator, int_manager, int_surveyor, int_sysadmin;
@@ -33,13 +33,16 @@ begin
 
   -- Create a fresh Oil Tanker (primary OT / OT)
   insert into fleet.ship (
-    imo_number, name, type_iacs, type_mms, flag_code, gross_tonnage, build_year,
+    imo_number, name, flag_code, gross_tonnage, build_year,
     status, responsible_office_unit_id, is_international_voyage, is_commercial
   ) values (
-    '9998884', 'MT DUAL CHEM OIL', 'OT', 'OT', v_flag_code, 25000, 2022,
+    '9998884', 'MT DUAL CHEM OIL', v_flag_code, 25000, 2022,
     'in_service', v_office, true, true
   )
   returning id into v_ship;
+
+  insert into fleet.ship_type (ship_id, type_iacs, type_mms, is_primary)
+  values (v_ship, 'OT', 'OT', true);
 
   -- Ensure manager has global int_manager session for RPC tests
   perform set_config('request.jwt.claims', jsonb_build_object('sub', v_mgr::text, 'role', 'int_manager')::text, true);
@@ -129,37 +132,37 @@ end $$;
 -- Switch to int_manager for RPC calls
 set local role int_manager;
 
--- 1. Rejects adding duplicate of primary type (OT, OT)
+-- 1. Rejects adding duplicate of existing type (OT, OT)
 select throws_ok(
-  $$select api.ship_additional_type_add((select v::uuid from _mtv_ctx where k = 'ship'), 'OT', 'OT', 'Duplicate primary')$$,
-  '22023',
-  'additional_type_matches_primary',
-  'ship_additional_type_add rejects duplicate of primary ship type'
+  $$select api.ship_type_add((select v::uuid from _mtv_ctx where k = 'ship'), 'OT', 'OT', false, 'Duplicate existing')$$,
+  '23505',
+  'ship_type_already_exists',
+  'ship_type_add rejects duplicate of existing ship type'
 );
 
--- 2. Adds Chemical Tanker (CT, CT) as additional type
+-- 2. Adds Chemical Tanker (CT, CT) as vessel type
 do $$
 declare
   v_id uuid;
 begin
-  v_id := api.ship_additional_type_add(
+  v_id := api.ship_type_add(
     (select v::uuid from _mtv_ctx where k = 'ship'),
-    'CT', 'CT', 'Dual Oil/Chemical Tanker certification'
+    'CT', 'CT', false, 'Dual Oil/Chemical Tanker certification'
   );
   insert into _mtv_ctx values ('add_id', v_id::text);
 end $$;
 
 select ok(
   (select v is not null from _mtv_ctx where k = 'add_id'),
-  'ship_additional_type_add succeeds for CT/CT on OT ship'
+  'ship_type_add succeeds for CT/CT on OT ship'
 );
 
--- 3. Rejects duplicate additional type (CT, CT)
+-- 3. Rejects duplicate vessel type (CT, CT)
 select throws_ok(
-  $$select api.ship_additional_type_add((select v::uuid from _mtv_ctx where k = 'ship'), 'CT', 'CT', 'Duplicate additional')$$,
+  $$select api.ship_type_add((select v::uuid from _mtv_ctx where k = 'ship'), 'CT', 'CT', false, 'Duplicate secondary')$$,
   '23505',
-  'additional_type_already_exists',
-  'ship_additional_type_add rejects duplicate additional ship type'
+  'ship_type_already_exists',
+  'ship_type_add rejects duplicate ship type'
 );
 
 -- 4. api.ships exposes all_types_iacs = {CT,OT} and all_types_mms = {CT,OT}
@@ -170,11 +173,11 @@ select is(
   'api.ships exposes combined all_types_iacs and all_types_mms'
 );
 
--- 5. api.ship_detail includes additionalTypes
+-- 5. api.ship_detail includes vesselTypes with both primary OT and secondary CT
 select is(
-  (select jsonb_array_length(api.ship_detail((select v::uuid from _mtv_ctx where k = 'ship'))->'additionalTypes')),
-  1,
-  'api.ship_detail includes additionalTypes array'
+  (select jsonb_array_length(api.ship_detail((select v::uuid from _mtv_ctx where k = 'ship'))->'vesselTypes')),
+  2,
+  'api.ship_detail includes unified vesselTypes array with 2 types'
 );
 
 reset role;
@@ -315,19 +318,37 @@ select is(
   'Flag delegation passes vessel scope for CT-scoped IBC and rejects BC-scoped IMSBC on OT+CT vessel'
 );
 
--- 11. Remove additional type restores single-type arrays
+-- 11. Remove primary OT auto-promotes CT to primary; cannot remove last remaining type
 set local role int_manager;
 do $$
+declare
+  v_ot_id uuid;
 begin
-  perform api.ship_additional_type_remove(
-    (select v::uuid from _mtv_ctx where k = 'add_id'),
-    'Reconfigured to oil tanker only'
-  );
+  select id into v_ot_id
+    from api.ship_types
+   where ship_id = (select v::uuid from _mtv_ctx where k = 'ship')
+     and type_iacs = 'OT'
+   limit 1;
+  perform api.ship_type_remove(v_ot_id, 'Converted to chemical tanker only');
 end $$;
+
 select is(
-  (select array_to_string(all_types_iacs, ',') from api.ships where id = (select v::uuid from _mtv_ctx where k = 'ship')),
-  'OT',
-  'ship_additional_type_remove removes CT and restores all_types_iacs to OT'
+  (select type_iacs || '|' || array_to_string(all_types_iacs, ',') from api.ships where id = (select v::uuid from _mtv_ctx where k = 'ship')),
+  'CT|CT',
+  'ship_type_remove of primary OT auto-promotes CT to primary'
+);
+
+select is(
+  (select is_primary from api.ship_types where id = (select v::uuid from _mtv_ctx where k = 'add_id')),
+  true,
+  'remaining CT row is marked is_primary = true after OT removal'
+);
+
+select throws_ok(
+  $$select api.ship_type_remove((select v::uuid from _mtv_ctx where k = 'add_id'), 'Try removing last type')$$,
+  '22023',
+  'cannot_remove_last_ship_type',
+  'ship_type_remove refuses to remove the last remaining vessel type'
 );
 
 select * from finish();

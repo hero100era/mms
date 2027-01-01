@@ -297,7 +297,7 @@ declare
   v_conflict_code text;
   v_missing_req text;
 begin
-  select s.id, s.classed_by, s.dual_class, s.type_mms
+  select s.id, s.classed_by, s.dual_class
     into v_ship
     from fleet.ship s
    where s.id = p_ship_id;

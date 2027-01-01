@@ -25,8 +25,12 @@ begin
   insert into party.organization (id, name, org_type, status, responsible_office_unit_id)
   values (v_org, 'Job Desc Test Co', 'company', 'active', v_sha);
 
-  insert into fleet.ship (id, name, imo_number, flag_code, type_mms, type_iacs, responsible_office_unit_id, status)
-  values (v_ship, 'MV DESC TEST', '9000209', v_flag, 'GC', 'GC', v_sha, 'in_service');
+  insert into fleet.ship (id, name, imo_number, flag_code, responsible_office_unit_id, status)
+  values
+    (v_ship, 'MV DESC TEST', '9000209', v_flag, v_sha, 'in_service');
+  insert into fleet.ship_type (ship_id, type_iacs, type_mms, is_primary) values
+    (v_ship, 'GC', 'GC', true)
+  on conflict (ship_id, type_iacs, type_mms) do nothing;
 
   insert into iam.app_user (id, kind, display_name, email, status, entra_tenant_id, entra_object_id) values
     (v_mgr, 'internal', 'Mgr D', 'mgr_d@test.local', 'active', '00000000-0000-0000-0000-000000000001', 'd1000000-0000-0000-0000-000000000131'),

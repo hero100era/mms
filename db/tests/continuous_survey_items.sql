@@ -43,8 +43,12 @@ begin
     (v_mgr, 'int_manager', 'unit', v_sha, tstzrange(now() - interval '1 day', null), 'manual', v_surv, 'test42'),
     (v_surv, 'int_surveyor', 'unit', v_sha, tstzrange(now() - interval '1 day', null), 'manual', v_mgr, 'test42');
 
-  insert into fleet.ship (id, imo_number, name, type_iacs, type_mms, flag_code, status, responsible_office_unit_id)
-  values (v_ship, '9842009', 'MV Continuous Test', 'BC', 'BC', 'PA', 'in_service', v_sha);
+  insert into fleet.ship (id, imo_number, name, flag_code, status, responsible_office_unit_id)
+  values
+    (v_ship, '9842009', 'MV Continuous Test', 'PA', 'in_service', v_sha);
+  insert into fleet.ship_type (ship_id, type_iacs, type_mms, is_primary) values
+    (v_ship, 'BC', 'BC', true)
+  on conflict (ship_id, type_iacs, type_mms) do nothing;
 
   insert into fleet.ship_breakdown (id, ship_id)
   values (v_bd, v_ship);

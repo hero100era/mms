@@ -45,13 +45,21 @@ begin
   select id into v_org_id from party.organization limit 1;
   select id into v_unit_id from core.org_unit where active is true limit 1;
 
-  insert into fleet.ship (name, imo_number, flag_code, type_iacs, gross_tonnage, keel_laid_date, status)
-  values ('MV ADDITIVE TEST', '9911226', 'PA', 'BC', 25000, date '2020-01-01', 'in_service')
+  insert into fleet.ship (name, imo_number, flag_code, gross_tonnage, keel_laid_date, status)
+  values
+    ('MV ADDITIVE TEST', '9911226', 'PA', 25000, date '2020-01-01', 'in_service')
   returning id into v_ship_id;
+  insert into fleet.ship_type (ship_id, type_iacs, type_mms, is_primary) values
+    (v_ship_id, 'BC', 'OT', true)
+  on conflict (ship_id, type_iacs, type_mms) do nothing;
 
-  insert into fleet.ship (name, imo_number, flag_code, type_iacs, gross_tonnage, keel_laid_date, status)
-  values ('MT CHEM ADDITIVE', '9911238', 'PA', 'CT', 18000, date '2020-01-01', 'in_service')
+  insert into fleet.ship (name, imo_number, flag_code, gross_tonnage, keel_laid_date, status)
+  values
+    ('MT CHEM ADDITIVE', '9911238', 'PA', 18000, date '2020-01-01', 'in_service')
   returning id into v_ct_ship_id;
+  insert into fleet.ship_type (ship_id, type_iacs, type_mms, is_primary) values
+    (v_ct_ship_id, 'CT', 'OT', true)
+  on conflict (ship_id, type_iacs, type_mms) do nothing;
 
   select u.id, coalesce(ra.scope_unit_id, v_unit_id) into v_surveyor_id, v_unit_id
     from iam.app_user u

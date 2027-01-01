@@ -100,10 +100,18 @@ begin
     (v_qual_rev, v_row_code, v_col_code, 'Q', 'active', tstzrange(now() - interval '1 day', null), v_actor, 'pa45-test'),
     (v_qual_lead2, v_row_code, v_col_code, 'L', 'active', tstzrange(now() - interval '1 day', null), v_actor, 'pa45-test');
 
-  insert into fleet.ship (name, type_iacs, type_mms, status, administration_type, responsible_office_unit_id, builder_org_id, yard_hull_no, contract_date)
-  values ('PA45 HULL 1', 'BC', 'BC', 'under_construction', 'C', v_station_unit, v_org_app, 'PA45-H01', date '2026-02-01') returning id into v_ship1;
-  insert into fleet.ship (name, type_iacs, type_mms, status, administration_type, responsible_office_unit_id, builder_org_id, yard_hull_no, contract_date)
-  values ('PA45 HULL 2', 'BC', 'BC', 'under_construction', 'C', v_station_unit, v_org_app, 'PA45-H02', date '2026-02-01') returning id into v_ship2;
+  insert into fleet.ship (name, status, administration_type, responsible_office_unit_id, builder_org_id, yard_hull_no, contract_date)
+  values
+    ('PA45 HULL 1', 'under_construction', 'C', v_station_unit, v_org_app, 'PA45-H01', date '2026-02-01') returning id into v_ship1;
+  insert into fleet.ship_type (ship_id, type_iacs, type_mms, is_primary) values
+    (v_ship1, 'BC', 'BC', true)
+  on conflict (ship_id, type_iacs, type_mms) do nothing;
+  insert into fleet.ship (name, status, administration_type, responsible_office_unit_id, builder_org_id, yard_hull_no, contract_date)
+  values
+    ('PA45 HULL 2', 'under_construction', 'C', v_station_unit, v_org_app, 'PA45-H02', date '2026-02-01') returning id into v_ship2;
+  insert into fleet.ship_type (ship_id, type_iacs, type_mms, is_primary) values
+    (v_ship2, 'BC', 'BC', true)
+  on conflict (ship_id, type_iacs, type_mms) do nothing;
 
   insert into fleet.ship_party (ship_id, org_id, party_role, valid) values
     (v_ship1, v_org_app, 'registered_owner', tstzrange(now() - interval '1 day', null)),
