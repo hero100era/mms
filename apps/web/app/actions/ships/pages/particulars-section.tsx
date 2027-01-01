@@ -43,35 +43,60 @@ export const sectionAccordionHeadingStyle = css({
   gap: '0.5rem',
   flexWrap: 'wrap',
 })
+const additionalTypesCellStyle = css({
+  alignItems: 'flex-start',
+})
+const additionalTypesValueStyle = css({
+  flex: 1,
+  minWidth: 0,
+  maxWidth: '100%',
+  display: 'flex',
+  flexDirection: 'column',
+  alignItems: 'flex-end',
+  gap: '0.35rem',
+})
 const additionalTypesListStyle = css({
   display: 'flex',
   flexDirection: 'column',
   gap: '0.35rem',
   alignItems: 'flex-end',
+  width: '100%',
+  maxWidth: '100%',
 })
 const additionalTypeRowStyle = css({
-  display: 'inline-flex',
+  display: 'flex',
   alignItems: 'center',
   gap: '0.4rem',
   flexWrap: 'wrap',
   justifyContent: 'flex-end',
+  maxWidth: '100%',
+})
+const additionalTypeTextStyle = css({
+  textAlign: 'right',
+  lineHeight: 1.35,
+  overflowWrap: 'anywhere',
 })
 const additionalTypeRemoveFormStyle = css({
   display: 'inline-flex',
   gap: '0.25rem',
   alignItems: 'center',
+  flexShrink: 0,
 })
 const additionalTypeRemoveButtonStyle = css({
   fontSize: '0.72rem',
-  padding: '0.1rem 0.4rem',
+  padding: '0.15rem 0.45rem',
   borderRadius: '4px',
   border: '1px solid var(--line)',
   background: 'transparent',
   color: 'var(--muted)',
   cursor: 'pointer',
+  flexShrink: 0,
 })
 const addAdditionalTypeDetailsStyle = css({
-  marginTop: '0.35rem',
+  marginTop: '0.2rem',
+  width: '100%',
+  maxWidth: '100%',
+  minWidth: 0,
   textAlign: 'right',
 })
 const addAdditionalTypeSummaryStyle = css({
@@ -83,18 +108,26 @@ const addAdditionalTypeSummaryStyle = css({
 const addAdditionalTypeFormStyle = css({
   display: 'flex',
   flexDirection: 'column',
-  gap: '0.35rem',
-  marginTop: '0.4rem',
+  gap: '0.4rem',
+  marginTop: '0.45rem',
   textAlign: 'left',
+  width: '100%',
+  maxWidth: '100%',
+  boxSizing: 'border-box',
 })
 const addAdditionalTypeFieldStyle = css({
   fontSize: '0.78rem',
-  padding: '0.25rem 0.4rem',
+  padding: '0.3rem 0.45rem',
+  width: '100%',
+  maxWidth: '100%',
+  minWidth: 0,
+  boxSizing: 'border-box',
 })
 const addAdditionalTypeSubmitStyle = css({
   fontSize: '0.78rem',
-  padding: '0.25rem 0.6rem',
+  padding: '0.3rem 0.7rem',
   cursor: 'pointer',
+  alignSelf: 'flex-end',
 })
 export const sectionAccordionRightStyle = css({
   display: 'inline-flex',
@@ -364,14 +397,14 @@ export function ShipParticularsSection(handle: Handle<ShipParticularsSectionProp
                             {ship.type_mms_name ? ` / MMS: ${ship.type_mms_name} (${ship.type_mms})` : ''}
                           </dd>
                         </div>
-                        <div mix={propertyCellStyle}>
+                        <div mix={[propertyCellStyle, additionalTypesCellStyle]}>
                           <dt mix={propertyLabelStyle}>Additional Types</dt>
-                          <dd mix={propertyValueStyle}>
+                          <dd mix={[propertyValueStyle, additionalTypesValueStyle]}>
                             {additionalTypes.length > 0 ? (
                               <div mix={additionalTypesListStyle}>
                                 {additionalTypes.map((at) => (
                                   <div key={at.id} mix={additionalTypeRowStyle}>
-                                    <span mix={badgeToneStyles.info}>
+                                    <span mix={additionalTypeTextStyle}>
                                       {at.type_iacs_name} ({at.type_iacs}) / MMS: {at.type_mms_name} ({at.type_mms})
                                     </span>
                                     {canManageApplicability ? (
