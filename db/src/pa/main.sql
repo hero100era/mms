@@ -235,33 +235,46 @@ grant select on pa.project_vessel to
   int_compliance, int_hr, int_training, int_finance, int_sysadmin, worker;
 
 -- ============================================================================
--- PA-4: pa.project_job
+-- PA-4: pa.project_discipline & pa.project_discipline_member (project-oriented)
 -- ============================================================================
-create table pa.project_job (
-  job_id uuid primary key,
+create table pa.project_discipline (
+  id uuid primary key default uuidv7(),
   project_id uuid not null,
   discipline_row_code text not null,
+  description text,
+  status text not null default 'open',
+  lead_user_id uuid,
+  reviewer_user_id uuid,
+  closed_at timestamptz,
+  closed_by uuid,
+  close_reason text,
   created_at timestamptz not null default now(),
   created_by uuid,
-  constraint project_job_job_fk foreign key (job_id) references survey.job (id),
-  constraint project_job_project_fk foreign key (project_id) references pa.project (id)
+  updated_at timestamptz not null default now(),
+  updated_by uuid,
+  row_version integer not null default 1,
+  constraint project_discipline_project_fk foreign key (project_id) references pa.project (id),
+  constraint project_discipline_row_fk foreign key (discipline_row_code) references qual.matrix_row (code),
+  constraint project_discipline_lead_fk foreign key (lead_user_id) references iam.app_user (id),
+  constraint project_discipline_reviewer_fk foreign key (reviewer_user_id) references iam.app_user (id),
+  constraint project_discipline_closed_by_fk foreign key (closed_by) references iam.app_user (id),
+  constraint project_discipline_status_ck check (status in ('open', 'closed')),
+  constraint project_discipline_sod_ck check (
+    lead_user_id is null or reviewer_user_id is null or lead_user_id <> reviewer_user_id
+  )
 );
 
-create index project_job_project_ix on pa.project_job (project_id, discipline_row_code);
+create index project_discipline_project_ix on pa.project_discipline (project_id, discipline_row_code);
+create index project_discipline_lead_ix on pa.project_discipline (lead_user_id) where lead_user_id is not null;
+create index project_discipline_reviewer_ix on pa.project_discipline (reviewer_user_id) where reviewer_user_id is not null;
 
-create or replace function pa.project_job_validate()
+create or replace function pa.project_discipline_validate()
 returns trigger
 language plpgsql
 security definer
 set search_path = ''
 as $$
-declare
-  v_job_type text;
 begin
-  select j.job_type into v_job_type from survey.job j where j.id = new.job_id;
-  if v_job_type is distinct from 'pac' then
-    raise exception 'invalid_job_type' using errcode = '22023';
-  end if;
   if not exists (
     select 1 from qual.matrix_row r
      where r.section = 'plan_approval'
@@ -274,25 +287,66 @@ begin
 end;
 $$;
 
-revoke all on function pa.project_job_validate() from public;
+revoke all on function pa.project_discipline_validate() from public;
 
-create trigger project_job_validate_trg
-  before insert or update on pa.project_job
-  for each row execute function pa.project_job_validate();
+create trigger project_discipline_validate_trg
+  before insert or update on pa.project_discipline
+  for each row execute function pa.project_discipline_validate();
 
-create trigger project_job_audit
-  after insert or update or delete on pa.project_job
+create trigger project_discipline_stamp
+  before insert or update on pa.project_discipline
+  for each row execute function private.stamp();
+
+create trigger project_discipline_audit
+  after insert or update or delete on pa.project_discipline
   for each row execute function private.audit_capture();
 
-alter table pa.project_job enable row level security;
+alter table pa.project_discipline enable row level security;
 
-create policy project_job_select on pa.project_job
+create policy project_discipline_select on pa.project_discipline
   for select to
     ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
     int_compliance, int_hr, int_training, int_finance, int_sysadmin, worker
   using (private.pa_can_read_project(project_id));
 
-grant select on pa.project_job to
+grant select on pa.project_discipline to
+  ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin, worker;
+
+create table pa.project_discipline_member (
+  discipline_id uuid not null,
+  user_id uuid not null,
+  member_role text not null default 'participant',
+  added_at timestamptz not null default now(),
+  added_by uuid,
+  constraint project_discipline_member_pk primary key (discipline_id, user_id),
+  constraint project_discipline_member_disc_fk foreign key (discipline_id) references pa.project_discipline (id) on delete cascade,
+  constraint project_discipline_member_user_fk foreign key (user_id) references iam.app_user (id),
+  constraint project_discipline_member_added_by_fk foreign key (added_by) references iam.app_user (id),
+  constraint project_discipline_member_role_ck check (member_role in ('participant', 'trainee'))
+);
+
+create index project_discipline_member_user_ix on pa.project_discipline_member (user_id);
+
+create trigger project_discipline_member_audit
+  after insert or update or delete on pa.project_discipline_member
+  for each row execute function private.audit_capture();
+
+alter table pa.project_discipline_member enable row level security;
+
+create policy project_discipline_member_select on pa.project_discipline_member
+  for select to
+    ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+    int_compliance, int_hr, int_training, int_finance, int_sysadmin, worker
+  using (
+    exists (
+      select 1 from pa.project_discipline pd
+       where pd.id = discipline_id
+         and private.pa_can_read_project(pd.project_id)
+    )
+  );
+
+grant select on pa.project_discipline_member to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_training, int_finance, int_sysadmin, worker;
 
@@ -307,7 +361,7 @@ create table pa.document (
   discipline_row_code text not null,
   plan_type_code text,
   purpose text not null default 'approval',
-  primary_job_id uuid not null,
+  primary_discipline_id uuid not null,
   default_vessel_scope text not null default 'all',
   alteration_basis_kind text,
   alteration_basis_date date,
@@ -335,12 +389,12 @@ create table pa.document (
   ),
   constraint document_project_fk foreign key (project_id) references pa.project (id),
   constraint document_plan_type_fk foreign key (plan_type_code) references core.plan_approval_type (code),
-  constraint document_primary_job_fk foreign key (primary_job_id) references pa.project_job (job_id),
+  constraint document_primary_discipline_fk foreign key (primary_discipline_id) references pa.project_discipline (id),
   constraint document_core_doc_fk foreign key (core_document_id) references core.document (id)
 );
 
 create index document_project_status_ix on pa.document (project_id, status);
-create index document_primary_job_ix on pa.document (primary_job_id);
+create index document_primary_discipline_ix on pa.document (primary_discipline_id);
 
 create trigger document_stamp
   before insert or update on pa.document
@@ -498,7 +552,7 @@ create table pa.comment (
   project_id uuid not null,
   document_id uuid not null,
   revision_id uuid not null,
-  job_id uuid,
+  discipline_id uuid,
   comment_no integer not null,
   severity text not null,
   rule_reference text,
@@ -519,7 +573,7 @@ create table pa.comment (
   constraint comment_project_fk foreign key (project_id) references pa.project (id),
   constraint comment_document_fk foreign key (document_id) references pa.document (id),
   constraint comment_revision_fk foreign key (revision_id) references pa.document_revision (id),
-  constraint comment_job_fk foreign key (job_id) references survey.job (id),
+  constraint comment_discipline_fk foreign key (discipline_id) references pa.project_discipline (id),
   constraint comment_raised_by_fk foreign key (raised_by) references iam.app_user (id),
   constraint comment_closed_by_fk foreign key (closed_by) references iam.app_user (id),
   constraint comment_resolved_rev_fk foreign key (resolved_in_revision_id) references pa.document_revision (id),
@@ -600,7 +654,7 @@ create table pa.consultation (
   project_id uuid not null,
   document_id uuid not null,
   revision_id uuid not null,
-  requesting_job_id uuid not null,
+  requesting_discipline_id uuid not null,
   target_discipline_row_code text not null,
   assigned_user_id uuid,
   question text not null,
@@ -616,7 +670,7 @@ create table pa.consultation (
   constraint consultation_project_fk foreign key (project_id) references pa.project (id),
   constraint consultation_document_fk foreign key (document_id) references pa.document (id),
   constraint consultation_revision_fk foreign key (revision_id) references pa.document_revision (id),
-  constraint consultation_job_fk foreign key (requesting_job_id) references survey.job (id),
+  constraint consultation_discipline_req_fk foreign key (requesting_discipline_id) references pa.project_discipline (id),
   constraint consultation_discipline_fk foreign key (target_discipline_row_code)
     references qual.matrix_row (code),
   constraint consultation_assigned_fk foreign key (assigned_user_id) references iam.app_user (id),
@@ -659,7 +713,7 @@ create sequence pa.letter_no_seq start with 1 increment by 1 no cycle;
 create table pa.letter (
   id uuid primary key default uuidv7(),
   project_id uuid not null,
-  job_id uuid not null,
+  discipline_id uuid not null,
   letter_no text,
   letter_kind text not null default 'approval',
   status text not null default 'draft',
@@ -679,7 +733,7 @@ create table pa.letter (
   updated_by uuid,
   row_version integer not null default 1,
   constraint letter_project_fk foreign key (project_id) references pa.project (id),
-  constraint letter_job_fk foreign key (job_id) references survey.job (id),
+  constraint letter_discipline_fk foreign key (discipline_id) references pa.project_discipline (id),
   constraint letter_prepared_by_fk foreign key (prepared_by) references iam.app_user (id),
   constraint letter_issued_by_fk foreign key (issued_by) references iam.app_user (id),
   constraint letter_superseded_fk foreign key (superseded_by_letter_id) references pa.letter (id),
@@ -702,7 +756,7 @@ create table pa.letter (
 );
 
 create index letter_project_ix on pa.letter (project_id);
-create index letter_job_ix on pa.letter (job_id);
+create index letter_discipline_ix on pa.letter (discipline_id);
 create index letter_status_ix on pa.letter (project_id, status);
 
 create or replace function pa.letter_immutability_guard()
@@ -720,7 +774,7 @@ begin
 
   if old.status <> 'draft' then
     if new.project_id <> old.project_id
-       or new.job_id <> old.job_id
+       or new.discipline_id <> old.discipline_id
        or new.letter_no is distinct from old.letter_no
        or new.letter_kind <> old.letter_kind
        or new.title <> old.title

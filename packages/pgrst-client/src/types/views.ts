@@ -32,7 +32,7 @@ export interface SurveyRequestRow {
   row_version: number
 }
 
-export type JobType = 'survey' | 'audit' | 'mc_testing' | 'newbuilding' | 'pac' | 'manual_support'
+export type JobType = 'survey' | 'audit' | 'mc_testing' | 'newbuilding' | 'manual_support'
 export type JobStatus =
   | 'draft'
   | 'assigned'
@@ -1553,7 +1553,8 @@ export interface ApiViews {
   pa_documents: PaDocumentsRow
   pa_letter_items: PaLetterItemsRow
   pa_letters: PaLettersRow
-  pa_project_jobs: PaProjectJobsRow
+  pa_project_discipline_members: PaProjectDisciplineMembersRow
+  pa_project_disciplines: PaProjectDisciplinesRow
   pa_project_parties: PaProjectPartiesRow
   pa_project_vessels: PaProjectVesselsRow
   pa_projects: PaProjectsRow
@@ -2938,7 +2939,7 @@ export interface PaCommentsRow {
   document_title: string | null
   revision_id: string | null
   revision_label: string | null
-  job_id: string | null
+  discipline_id: string | null
   comment_no: number | null
   severity: string | null
   rule_reference: string | null
@@ -2985,7 +2986,7 @@ export interface PaConsultationsRow {
   document_title: string | null
   revision_id: string | null
   revision_label: string | null
-  requesting_job_id: string | null
+  requesting_discipline_id: string | null
   target_discipline_row_code: string | null
   target_discipline_label: string | null
   assigned_user_id: string | null
@@ -3009,7 +3010,7 @@ export interface PaDocumentRevisionsRow {
   document_title: string | null
   discipline_row_code: string | null
   plan_type_code: string | null
-  primary_job_id: string | null
+  primary_discipline_id: string | null
   revision_label: string | null
   core_version_id: string | null
   core_document_id: string | null
@@ -3044,8 +3045,8 @@ export interface PaDocumentsRow {
   plan_type_name: string | null
   is_statutory: boolean | null
   purpose: string | null
-  primary_job_id: string | null
-  primary_job_description: string | null
+  primary_discipline_id: string | null
+  primary_discipline_description: string | null
   default_vessel_scope: string | null
   alteration_basis_kind: string | null
   alteration_basis_date: string | null
@@ -3089,7 +3090,7 @@ export interface PaLettersRow {
   project_id: string | null
   project_no: string | null
   project_title: string | null
-  job_id: string | null
+  discipline_id: string | null
   letter_no: string | null
   letter_kind: string | null
   status: string | null
@@ -3111,22 +3112,33 @@ export interface PaLettersRow {
   row_version: number | null
 }
 
-export interface PaProjectJobsRow {
-  job_id: string | null
+export interface PaProjectDisciplineMembersRow {
+  discipline_id: string | null
+  project_id: string | null
+  user_id: string | null
+  user_name: string | null
+  member_role: string | null
+  added_at: string | null
+}
+
+export interface PaProjectDisciplinesRow {
+  id: string | null
   project_id: string | null
   project_no: string | null
   project_title: string | null
   discipline_row_code: string | null
   discipline_label: string | null
-  job_type: string | null
-  job_status: string | null
   description: string | null
+  status: string | null
   office_unit_id: string | null
   handling_unit_id: string | null
   lead_user_id: string | null
   lead_user_name: string | null
   reviewer_user_id: string | null
   reviewer_user_name: string | null
+  closed_at: string | null
+  closed_by: string | null
+  close_reason: string | null
   created_at: string | null
   updated_at: string | null
   row_version: number | null

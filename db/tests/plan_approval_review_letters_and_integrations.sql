@@ -117,7 +117,7 @@ begin
   v_proj := api.pa_project_create('newbuilding', 'PA69 Series', (select v::uuid from _pa69_ctx where k = 'stn_unit'), (select v::uuid from _pa69_ctx where k = 'pac_unit'), (select v::uuid from _pa69_ctx where k = 'org_app'));
   v_contract := api.pa_contract_create(v_proj, 'original', 'PA69-C1', date '2026-03-01', 'MMS Rules 2026');
   v_pv := api.pa_project_vessel_add(v_proj, (select v::uuid from _pa69_ctx where k = 'ship'), 'MMS Rules 2026', v_contract, 'contract_vessel');
-  v_job := api.pa_project_job_create(v_proj, (select v from _pa69_ctx where k = 'row1'), 'Hull Structural Review');
+  v_job := api.pa_project_discipline_create(v_proj, (select v from _pa69_ctx where k = 'row1'), 'Hull Structural Review');
   v_doc := api.pa_document_register(v_proj, 'PA69-H1', 'Shell Expansion', (select v from _pa69_ctx where k = 'row1'), v_job);
   insert into _pa69_ctx values ('proj', v_proj::text), ('pv', v_pv::text), ('job', v_job::text), ('doc', v_doc::text);
 end $$;

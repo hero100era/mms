@@ -10,7 +10,7 @@ select
   l.project_id,
   p.project_no,
   p.title as project_title,
-  l.job_id,
+  l.discipline_id,
   l.letter_no,
   l.letter_kind,
   l.status,
@@ -78,7 +78,7 @@ grant select on api.pa_letter_items to
 
 create or replace function api.pa_letter_create(
   p_project_id uuid,
-  p_job_id uuid,
+  p_discipline_id uuid,
   p_title text,
   p_letter_kind text default 'approval',
   p_summary_notes text default null,
@@ -91,7 +91,7 @@ set search_path = ''
 as $$
 declare
   v_proj pa.project;
-  v_pj pa.project_job;
+  v_pd pa.project_discipline;
   v_id uuid;
 begin
   perform private.assert_not_break_glass('pa.letter.prepare');
@@ -112,21 +112,21 @@ begin
     raise exception 'out_of_scope' using errcode = '42501';
   end if;
 
-  select * into v_pj from pa.project_job where job_id = p_job_id and project_id = p_project_id;
+  select * into v_pd from pa.project_discipline where id = p_discipline_id and project_id = p_project_id;
   if not found then
-    raise exception 'job_project_mismatch' using errcode = '22023';
+    raise exception 'discipline_project_mismatch' using errcode = '22023';
   end if;
 
-  if not private.pa_user_qualified_for_project_discipline(private.uid(), v_proj.id, v_pj.discipline_row_code) then
+  if not private.pa_user_qualified_for_project_discipline(private.uid(), v_proj.id, v_pd.discipline_row_code) then
     raise exception 'preparer_not_qualified' using errcode = '42501';
   end if;
 
   perform private.set_change_context(coalesce(nullif(btrim(p_reason), ''), 'PA letter draft created'));
 
   insert into pa.letter (
-    project_id, job_id, letter_kind, title, summary_notes, prepared_by
+    project_id, discipline_id, letter_kind, title, summary_notes, prepared_by
   ) values (
-    v_proj.id, p_job_id, p_letter_kind, btrim(p_title),
+    v_proj.id, p_discipline_id, p_letter_kind, btrim(p_title),
     nullif(btrim(p_summary_notes), ''), private.uid()
   )
   returning id into v_id;
@@ -138,7 +138,7 @@ begin
     v_id,
     v_proj.handling_unit_id,
     coalesce(nullif(btrim(p_reason), ''), 'PA letter draft created'),
-    jsonb_build_object('project_id', v_proj.id, 'job_id', p_job_id, 'letter_kind', p_letter_kind)
+    jsonb_build_object('project_id', v_proj.id, 'discipline_id', p_discipline_id, 'letter_kind', p_letter_kind)
   );
 
   return v_id;
@@ -410,7 +410,7 @@ begin
     btrim(p_reason),
     jsonb_build_object(
       'project_id', v_proj.id,
-      'job_id', v_letter.job_id,
+      'discipline_id', v_letter.discipline_id,
       'letter_no', v_letter_no,
       'letter_kind', v_letter.letter_kind,
       'item_count', v_item_count

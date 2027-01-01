@@ -57,7 +57,7 @@ const STREAM_WORKSPACE_NAV: readonly NavItem[] = [
   { href: routes.surveys.index.href(), label: 'Surveys', description: 'Classification & statutory vessel surveys and reports' },
   { href: routes.audits.index.href(), label: 'Audits', description: 'ISM, ISPS, and MLC shipboard & company audits' },
   { href: routes.testing.index.href(), label: 'MC Testing', description: 'Marine component, material, and factory testing' },
-  { href: routes.approvals.index.href(), label: 'Plan Approvals (PAC)', description: 'Drawing appraisal and plan approval workflows' },
+  { href: routes.planApproval.index.href(), label: 'Plan Approval (PAC)', description: 'Project-oriented drawing appraisal, comments, and approval letters' },
   { href: routes.newbuildings.index.href(), label: 'Newbuildings', description: 'Shipyard supervision and stage sub-jobs' },
   { href: routes.msjobs.index.href(), label: 'Manual Support', description: 'Four-eyes controlled register adjustments' },
   { href: routes.jobReports.worklist.href(), label: 'Report Worklist', description: 'Open report revisions awaiting draft, countersign, review, or release' },

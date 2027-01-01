@@ -221,9 +221,6 @@ declare
   v_ship_id uuid := p_ship_id;
   v_org_id uuid := p_org_id;
 begin
-  if p_job_type = 'pac' then
-    raise exception 'pac_job_requires_project' using errcode = '22023';
-  end if;
   if p_job_type not in ('survey', 'audit', 'mc_testing', 'newbuilding', 'manual_support') then
     raise exception 'invalid_job_type' using errcode = '22023';
   end if;
@@ -573,7 +570,7 @@ begin
         else 'other'
       end as scope_tier,
       case
-        when v_job.job_type in ('survey', 'newbuilding', 'audit', 'pac')
+        when v_job.job_type in ('survey', 'newbuilding', 'audit')
              and coalesce(lm.monitoring_status, 'none') in ('overdue', 'unsatisfactory') then false
         when v_job.job_type in ('survey', 'newbuilding') then
           (coalesce(ap.job_family, '') = 'survey' or coalesce(ar.has_surveyor_role, false))
@@ -585,12 +582,6 @@ begin
         when v_job.job_type = 'audit' then
           (coalesce(ap.job_family, '') = 'audit' or coalesce(ar.has_auditor_role, false))
           and coalesce(aq.has_audit_release, false)
-        when v_job.job_type = 'pac' then
-          (coalesce(ap.job_family, '') in ('plan', 'mts', 'survey') or coalesce(ar.has_surveyor_role, false))
-          and coalesce((
-            select private.pa_user_qualified_for_project_discipline(u.id, pj.project_id, pj.discipline_row_code)
-              from pa.project_job pj where pj.job_id = p_job_id
-          ), coalesce(aq.has_any_pa_qual, false))
         when v_job.job_type = 'mc_testing' then
           (coalesce(ap.job_family, '') in ('survey', 'mts', 'plan') or coalesce(ar.has_surveyor_role, false))
         when v_job.job_type = 'manual_support' then
@@ -605,12 +596,6 @@ begin
         when v_job.job_type = 'audit' then
           (coalesce(ap.job_family, '') = 'audit' or coalesce(ar.has_auditor_role, false))
           and coalesce(aq.has_audit_release, false)
-        when v_job.job_type = 'pac' then
-          (coalesce(ap.job_family, '') in ('plan', 'mts', 'survey') or coalesce(ar.has_surveyor_role, false))
-          and coalesce((
-            select private.pa_user_qualified_for_project_discipline(u.id, pj.project_id, pj.discipline_row_code)
-              from pa.project_job pj where pj.job_id = p_job_id
-          ), coalesce(aq.has_any_pa_qual, false))
         when v_job.job_type = 'mc_testing' then
           (coalesce(ap.job_family, '') in ('survey', 'mts', 'plan') or coalesce(ar.has_surveyor_role, false))
         when v_job.job_type = 'manual_support' then
@@ -620,10 +605,6 @@ begin
       coalesce(aq.has_survey_countersign, false) as has_countersign_qual,
       case
         when v_job.job_type = 'audit' then coalesce(aq.has_audit_release, false)
-        when v_job.job_type = 'pac' then coalesce((
-            select private.pa_user_qualified_for_project_discipline(u.id, pj.project_id, pj.discipline_row_code)
-              from pa.project_job pj where pj.job_id = p_job_id
-          ), coalesce(aq.has_any_pa_qual, false))
         else coalesce(aq.has_survey_release, false)
       end as has_release_qual,
       coalesce(aq.qual_codes, '{}'::text[]) as qualifications,
@@ -745,11 +726,7 @@ begin
     perform private.assert_in_scope(coalesce(v_job.handling_unit_id, v_job.office_unit_id));
   end if;
 
-  if v_job.job_type = 'pac' then
-    perform private.assert_authority('pac.job.assign');
-  else
-    perform private.assert_authority('survey.job.assign');
-  end if;
+  perform private.assert_authority('survey.job.assign');
 
   -- Verify lead and reviewer are active internal users
   if not exists (select 1 from iam.app_user where id = p_lead_user_id and kind = 'internal' and status = 'active') then
@@ -1020,7 +997,7 @@ begin
     raise exception 'workflow_conflict' using errcode = '40001';
   end if;
 
-  if v_job.job_type not in ('manual_support', 'pac')
+  if v_job.job_type <> 'manual_support'
      and not exists (select 1 from survey.job_report where job_id = p_job_id) then
     perform api.job_report_open(p_job_id, v_job.report_workflow_type_code, 'Report revision 1 opened on job start');
   end if;
@@ -1069,19 +1046,6 @@ begin
   end if;
 
   v_payload := coalesce(p_staged_payload, v_job.staged_payload);
-
-  if v_job.job_type = 'pac' then
-    if exists (
-      select 1
-        from pa.document d
-        join pa.document_revision r on r.document_id = d.id
-       where d.primary_job_id = p_job_id
-         and d.status = 'active'
-         and r.status in ('submitted', 'under_review')
-    ) then
-      raise exception 'pac_job_incomplete' using errcode = '40001';
-    end if;
-  end if;
 
   if v_job.job_type = 'manual_support' then
     perform private.assert_not_break_glass('manual_support.execute');
@@ -1199,9 +1163,6 @@ begin
       raise exception 'insufficient_privilege: sysadmin cannot approve manual_support' using errcode = '42501';
     end if;
     perform private.assert_authority('manual_support.approve');
-  elsif v_job.job_type = 'pac' then
-    perform private.assert_not_break_glass('pac.job.review');
-    perform private.assert_authority('pac.job.review');
   else
     perform private.assert_not_break_glass('survey.job.review');
     perform private.assert_authority('survey.job.review');

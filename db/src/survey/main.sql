@@ -163,7 +163,7 @@ create table survey.job (
   updated_by uuid,
   row_version int not null default 1,
   constraint job_pk primary key (id),
-  constraint job_type_ck check (job_type in ('survey', 'audit', 'mc_testing', 'newbuilding', 'pac', 'manual_support')),
+  constraint job_type_ck check (job_type in ('survey', 'audit', 'mc_testing', 'newbuilding', 'manual_support')),
   constraint job_review_status_ck check (review_status is null or review_status in ('pending', 'approved', 'revision_requested')),
   constraint job_target_ck check (ship_id is not null or org_id is not null),
   constraint job_no_self_parent_ck check (parent_job_id is null or parent_job_id <> id),
@@ -959,7 +959,6 @@ create policy job_staff_read on survey.job
   using (
     office_unit_id = any (private.my_handling_offices())
     or (handling_unit_id is not null and handling_unit_id = any (private.my_handling_offices()))
-    or (job_type = 'pac' and handling_unit_id is not null and handling_unit_id = any (private.my_units()))
   );
 
 create policy job_ext_read on survey.job

@@ -1108,9 +1108,9 @@ begin
   v_pv_nb := api.pa_project_vessel_add(v_proj, v_ship_nb, 'MMS Rules 2026', v_contract, 'contract_vessel');
   v_pv_sister := api.pa_project_vessel_add(v_proj, v_ship_sister, 'MMS Rules 2026', v_contract, 'contract_vessel');
 
-  v_job_hull := api.pa_project_job_create(v_proj, 'PA_2A', 'Hull Structure Appraisal');
-  v_job_fire := api.pa_project_job_create(v_proj, 'PA_2F', 'Structural Fire Protection Review');
-  v_job_load := api.pa_project_job_create(v_proj, 'PA_2D', 'Load Line & Freeboard Appraisal');
+  v_job_hull := api.pa_project_discipline_create(v_proj, 'PA_2A', 'Hull Structure Appraisal', v_pa_eng, v_pa_mgr);
+  v_job_fire := api.pa_project_discipline_create(v_proj, 'PA_2F', 'Structural Fire Protection Review', v_pa_eng, v_pa_mgr);
+  v_job_load := api.pa_project_discipline_create(v_proj, 'PA_2D', 'Load Line & Freeboard Appraisal', v_pa_eng, v_pa_mgr);
 
   v_doc_hull := api.pa_document_register(v_proj, 'DWG-HULL-001', 'Midship Section & Shell Expansion', 'PA_2A', v_job_hull);
   v_doc_fire := api.pa_document_register(v_proj, 'DWG-FIRE-001', 'Structural Fire Protection Plan', 'PA_2F', v_job_fire);

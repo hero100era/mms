@@ -3510,7 +3510,7 @@ export interface ApiRpcs {
       p_title: string
       p_body: string
       p_rule_reference?: string | null
-      p_job_id?: string | null
+      p_discipline_id?: string | null
       p_reason?: string | null
     }
     result: string
@@ -3535,7 +3535,7 @@ export interface ApiRpcs {
   pa_consultation_request: {
     args: {
       p_revision_id: string
-      p_requesting_job_id: string
+      p_requesting_discipline_id: string
       p_target_discipline_row_code: string
       p_question: string
       p_assigned_user_id?: string | null
@@ -3591,7 +3591,7 @@ export interface ApiRpcs {
       p_document_no: string
       p_title: string
       p_discipline_row_code: string
-      p_primary_job_id: string
+      p_primary_discipline_id: string
       p_plan_type_code?: string | null
       p_purpose?: string | null
       p_default_vessel_scope?: string | null
@@ -3632,7 +3632,7 @@ export interface ApiRpcs {
   pa_letter_create: {
     args: {
       p_project_id: string
-      p_job_id: string
+      p_discipline_id: string
       p_title: string
       p_letter_kind?: string | null
       p_summary_notes?: string | null
@@ -3666,11 +3666,49 @@ export interface ApiRpcs {
     }
     result: string
   }
-  pa_project_job_create: {
+  pa_assignable_staff: {
+    args: {
+      p_project_id: string
+      p_discipline_row_code: string
+    }
+    result: Array<{
+      user_id: string
+      display_name: string
+      email: string | null
+      unit_code: string
+      job_title_code: string
+      job_family: string
+      can_lead: boolean
+      can_review: boolean
+      monitoring_status: string
+    }>
+  }
+  pa_project_discipline_assign: {
+    args: {
+      p_discipline_id: string
+      p_lead_user_id: string
+      p_reviewer_user_id: string
+      p_member_ids?: string[] | null
+      p_expected_row_version?: number | null
+      p_reason?: string | null
+    }
+    result: string
+  }
+  pa_project_discipline_close: {
+    args: {
+      p_discipline_id: string
+      p_expected_row_version: number
+      p_reason: string
+    }
+    result: string
+  }
+  pa_project_discipline_create: {
     args: {
       p_project_id: string
       p_discipline_row_code: string
       p_description?: string | null
+      p_lead_user_id?: string | null
+      p_reviewer_user_id?: string | null
       p_reason?: string | null
     }
     result: string

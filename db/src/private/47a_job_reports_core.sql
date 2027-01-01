@@ -151,7 +151,7 @@ begin
     return 'newbuilding_progress';
   elsif v_job.job_type = 'mc_testing' then
     return 'mc_testing';
-  elsif v_job.job_type in ('manual_support', 'pac') then
+  elsif v_job.job_type = 'manual_support' then
     return null;
   end if;
 

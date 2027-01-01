@@ -330,7 +330,9 @@ export const routes = route({
     detail: get('/plan-approval/:id'),
     contractCreate: post('/plan-approval/:id/contracts'),
     vesselAdd: post('/plan-approval/:id/vessels'),
-    jobCreate: post('/plan-approval/:id/jobs'),
+    disciplineCreate: post('/plan-approval/:id/disciplines'),
+    disciplineAssign: post('/plan-approval/:id/disciplines/:disciplineId/assign'),
+    disciplineClose: post('/plan-approval/:id/disciplines/:disciplineId/close'),
     documentRegister: post('/plan-approval/:id/documents'),
     submissionCreate: post('/plan-approval/:id/submissions'),
     submissionSubmit: post('/plan-approval/:id/submissions/:subId/submit'),
@@ -419,11 +421,6 @@ export const routes = route({
     index: get('/testing'),
     new: get('/testing/new'),
     detail: get('/testing/:id'),
-  },
-  approvals: {
-    index: get('/approvals'),
-    new: get('/approvals/new'),
-    detail: get('/approvals/:id'),
   },
   newbuildings: {
     index: get('/newbuildings'),

@@ -14,7 +14,7 @@ select
   d.title as document_title,
   c.revision_id,
   r.revision_label,
-  c.job_id,
+  c.discipline_id,
   c.comment_no,
   c.severity,
   c.rule_reference,
@@ -72,7 +72,7 @@ select
   d.title as document_title,
   cn.revision_id,
   r.revision_label,
-  cn.requesting_job_id,
+  cn.requesting_discipline_id,
   cn.target_discipline_row_code,
   mr.label as target_discipline_label,
   cn.assigned_user_id,
@@ -108,7 +108,7 @@ create or replace function api.pa_comment_create(
   p_title text,
   p_body text,
   p_rule_reference text default null,
-  p_job_id uuid default null,
+  p_discipline_id uuid default null,
   p_reason text default null
 )
 returns uuid
@@ -158,10 +158,10 @@ begin
   perform private.set_change_context(coalesce(nullif(btrim(p_reason), ''), 'PA comment raised'));
 
   insert into pa.comment (
-    project_id, document_id, revision_id, job_id,
+    project_id, document_id, revision_id, discipline_id,
     comment_no, severity, rule_reference, title, body, raised_by
   ) values (
-    v_proj.id, v_doc.id, v_rev.id, coalesce(p_job_id, v_doc.primary_job_id),
+    v_proj.id, v_doc.id, v_rev.id, coalesce(p_discipline_id, v_doc.primary_discipline_id),
     v_next_no, p_severity, nullif(btrim(p_rule_reference), ''),
     btrim(p_title), btrim(p_body), private.uid()
   )
@@ -361,7 +361,7 @@ grant execute on function api.pa_comment_close(uuid, text, text, uuid, int, text
 
 create or replace function api.pa_consultation_request(
   p_revision_id uuid,
-  p_requesting_job_id uuid,
+  p_requesting_discipline_id uuid,
   p_target_discipline_row_code text,
   p_question text,
   p_assigned_user_id uuid default null,
@@ -394,11 +394,11 @@ begin
   end if;
 
   if not exists (
-    select 1 from pa.project_job pj
-     where pj.job_id = p_requesting_job_id
-       and pj.project_id = v_proj.id
+    select 1 from pa.project_discipline pd
+     where pd.id = p_requesting_discipline_id
+       and pd.project_id = v_proj.id
   ) then
-    raise exception 'job_project_mismatch' using errcode = '22023';
+    raise exception 'discipline_project_mismatch' using errcode = '22023';
   end if;
 
   if not exists (
@@ -419,10 +419,10 @@ begin
   perform private.set_change_context(coalesce(nullif(btrim(p_reason), ''), 'PA consultation requested'));
 
   insert into pa.consultation (
-    project_id, document_id, revision_id, requesting_job_id,
+    project_id, document_id, revision_id, requesting_discipline_id,
     target_discipline_row_code, assigned_user_id, question
   ) values (
-    v_proj.id, v_doc.id, v_rev.id, p_requesting_job_id,
+    v_proj.id, v_doc.id, v_rev.id, p_requesting_discipline_id,
     p_target_discipline_row_code, p_assigned_user_id, btrim(p_question)
   )
   returning id into v_id;

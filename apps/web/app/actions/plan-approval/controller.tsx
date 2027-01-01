@@ -15,11 +15,15 @@ import { actionStatusFor, safeActionError } from '../errors.ts'
 import { parseUuidOrNull } from '../utils.ts'
 import { PlanApprovalListPage } from './pages/list.tsx'
 import { PlanApprovalNewPage } from './pages/new.tsx'
-import { PlanApprovalDetailPage, type PlanApprovalTab } from './pages/detail.tsx'
+import {
+  PlanApprovalDetailPage,
+  type AssignablePaStaff,
+  type PlanApprovalTab,
+} from './pages/detail.tsx'
 
 const ALLOWED_TABS = new Set<PlanApprovalTab>([
   'overview',
-  'jobs',
+  'disciplines',
   'documents',
   'review',
   'letters',
@@ -164,12 +168,13 @@ export default createController(routes.planApproval, {
       }
       let project = projects[0]
       let isExternal = auth.activeRole === 'ext_user'
+      let canManage = auth.activeRole === 'int_coordinator' || auth.activeRole === 'int_manager'
 
       let [
         parties,
         contracts,
         vessels,
-        jobs,
+        projectDisciplines,
         documents,
         submissions,
         revisions,
@@ -184,7 +189,7 @@ export default createController(routes.planApproval, {
         client.select('pa_project_parties', { project_id: `eq.${id}` }),
         client.select('pa_construction_contracts', { project_id: `eq.${id}`, order: 'signed_date.asc' }),
         client.select('pa_project_vessels', { project_id: `eq.${id}`, order: 'created_at.asc' }),
-        client.select('pa_project_jobs', { project_id: `eq.${id}`, order: 'created_at.asc' }),
+        client.select('pa_project_disciplines', { project_id: `eq.${id}`, order: 'created_at.asc' }),
         client.select('pa_documents', { project_id: `eq.${id}`, order: 'document_no.asc' }),
         client.select('pa_submissions', { project_id: `eq.${id}`, order: 'created_at.desc' }),
         client.select('pa_document_revisions', { project_id: `eq.${id}`, order: 'created_at.desc' }),
@@ -206,6 +211,33 @@ export default createController(routes.planApproval, {
             ),
       ])
 
+      let assignableStaffByDiscipline: Record<string, AssignablePaStaff[]> = {}
+      if (tab === 'disciplines' && canManage && projectDisciplines.length > 0) {
+        let uniqueCodes = Array.from(
+          new Set(
+            projectDisciplines
+              .filter((d) => d.status === 'open' && d.discipline_row_code)
+              .map((d) => d.discipline_row_code as string),
+          ),
+        )
+        let staffResults = await Promise.all(
+          uniqueCodes.map(async (code) => {
+            try {
+              let rows = await client.rpc('pa_assignable_staff', {
+                p_project_id: id,
+                p_discipline_row_code: code,
+              })
+              return [code, rows] as const
+            } catch {
+              return [code, [] as AssignablePaStaff[]] as const
+            }
+          }),
+        )
+        for (let [code, rows] of staffResults) {
+          assignableStaffByDiscipline[code] = rows
+        }
+      }
+
       return render(
         context,
         <PlanApprovalDetailPage
@@ -216,7 +248,8 @@ export default createController(routes.planApproval, {
           parties={parties}
           contracts={contracts}
           vessels={vessels}
-          jobs={jobs}
+          projectDisciplines={projectDisciplines}
+          assignableStaffByDiscipline={assignableStaffByDiscipline}
           documents={documents}
           submissions={submissions}
           revisions={revisions}
@@ -280,7 +313,7 @@ export default createController(routes.planApproval, {
       }
     },
 
-    async jobCreate(context) {
+    async disciplineCreate(context) {
       let auth = requireRole(context, ['int_coordinator', 'int_manager'])
       if (auth instanceof Response) return auth
       let id = parseUuidOrNull(context.params.id)
@@ -288,15 +321,59 @@ export default createController(routes.planApproval, {
       let client = getPgrst(context)
       let form = (await context.get(FormData)) as FormData
       try {
-        await client.rpc('pa_project_job_create', {
+        await client.rpc('pa_project_discipline_create', {
           p_project_id: id,
           p_discipline_row_code: String(form.get('discipline_row_code') ?? ''),
           p_description: String(form.get('description') ?? '') || null,
         })
-        return redirect(`${routes.planApproval.detail.href({ id })}?tab=jobs&flash=Discipline+PAC+job+created`)
+        return redirect(`${routes.planApproval.detail.href({ id })}?tab=disciplines&flash=Discipline+added`)
       } catch (err) {
-        let message = safeActionError(err, 'Unable to create discipline job')
-        return redirect(`${routes.planApproval.detail.href({ id })}?tab=jobs&error=${encodeURIComponent(message)}`)
+        let message = safeActionError(err, 'Unable to add discipline')
+        return redirect(`${routes.planApproval.detail.href({ id })}?tab=disciplines&error=${encodeURIComponent(message)}`)
+      }
+    },
+
+    async disciplineAssign(context) {
+      let auth = requireRole(context, ['int_coordinator', 'int_manager'])
+      if (auth instanceof Response) return auth
+      let id = parseUuidOrNull(context.params.id)
+      let disciplineId = parseUuidOrNull(context.params.disciplineId)
+      if (!id || !disciplineId) return notFoundResponse(context)
+      let client = getPgrst(context)
+      let form = (await context.get(FormData)) as FormData
+      try {
+        await client.rpc('pa_project_discipline_assign', {
+          p_discipline_id: disciplineId,
+          p_lead_user_id: String(form.get('lead_user_id') ?? ''),
+          p_reviewer_user_id: String(form.get('reviewer_user_id') ?? ''),
+          p_expected_row_version: Number(form.get('row_version') ?? 1),
+          p_reason: String(form.get('reason') ?? '') || null,
+        })
+        return redirect(`${routes.planApproval.detail.href({ id })}?tab=disciplines&flash=Discipline+team+assigned`)
+      } catch (err) {
+        let message = safeActionError(err, 'Unable to assign discipline team')
+        return redirect(`${routes.planApproval.detail.href({ id })}?tab=disciplines&error=${encodeURIComponent(message)}`)
+      }
+    },
+
+    async disciplineClose(context) {
+      let auth = requireRole(context, ['int_coordinator', 'int_manager'])
+      if (auth instanceof Response) return auth
+      let id = parseUuidOrNull(context.params.id)
+      let disciplineId = parseUuidOrNull(context.params.disciplineId)
+      if (!id || !disciplineId) return notFoundResponse(context)
+      let client = getPgrst(context)
+      let form = (await context.get(FormData)) as FormData
+      try {
+        await client.rpc('pa_project_discipline_close', {
+          p_discipline_id: disciplineId,
+          p_expected_row_version: Number(form.get('row_version') ?? 1),
+          p_reason: String(form.get('reason') ?? ''),
+        })
+        return redirect(`${routes.planApproval.detail.href({ id })}?tab=disciplines&flash=Discipline+closed`)
+      } catch (err) {
+        let message = safeActionError(err, 'Unable to close discipline')
+        return redirect(`${routes.planApproval.detail.href({ id })}?tab=disciplines&error=${encodeURIComponent(message)}`)
       }
     },
 
@@ -313,7 +390,7 @@ export default createController(routes.planApproval, {
           p_document_no: String(form.get('document_no') ?? ''),
           p_title: String(form.get('title') ?? ''),
           p_discipline_row_code: String(form.get('discipline_row_code') ?? ''),
-          p_primary_job_id: String(form.get('primary_job_id') ?? ''),
+          p_primary_discipline_id: String(form.get('primary_discipline_id') ?? ''),
         })
         return redirect(`${routes.planApproval.detail.href({ id })}?tab=documents&flash=Document+registered`)
       } catch (err) {
@@ -432,7 +509,7 @@ export default createController(routes.planApproval, {
       try {
         await client.rpc('pa_letter_create', {
           p_project_id: id,
-          p_job_id: String(form.get('job_id') ?? ''),
+          p_discipline_id: String(form.get('discipline_id') ?? ''),
           p_title: String(form.get('title') ?? ''),
           p_letter_kind: String(form.get('letter_kind') ?? 'approval'),
         })

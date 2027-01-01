@@ -575,7 +575,7 @@ begin
   v_proj := api.pa_project_create('newbuilding', 'Comp PA Project', v_stn_unit, v_pac_unit, v_org);
   v_contract := api.pa_contract_create(v_proj, 'original', 'CMP-2026', date '2026-01-10', 'MMS Rules 2026');
   v_pv := api.pa_project_vessel_add(v_proj, v_ship, 'MMS Rules 2026', v_contract, 'contract_vessel');
-  v_job := api.pa_project_job_create(v_proj, v_row_code, 'Comp PA Hull');
+  v_job := api.pa_project_discipline_create(v_proj, v_row_code, 'Comp PA Hull');
   v_doc := api.pa_document_register(v_proj, 'CMP-D1', 'Midship', v_row_code, v_job);
   insert into core.document (entity_type, entity_id, doc_type, title)
   values ('pa_document', v_doc, 'pa_drawing', 'Midship') returning id into v_core_doc;

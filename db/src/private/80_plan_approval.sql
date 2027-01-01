@@ -117,17 +117,16 @@ begin
 
   if exists (
     select 1
-      from pa.project_job pj
-      join survey.job j on j.id = pj.job_id
-     where pj.project_id = p_project_id
+      from pa.project_discipline pd
+     where pd.project_id = p_project_id
        and (
-         j.lead_user_id = v_uid
-         or j.reviewer_user_id = v_uid
+         pd.lead_user_id = v_uid
+         or pd.reviewer_user_id = v_uid
          or exists (
            select 1
-             from survey.job_participant jp
-            where jp.job_id = j.id
-              and jp.user_id = v_uid
+             from pa.project_discipline_member pm
+            where pm.discipline_id = pd.id
+              and pm.user_id = v_uid
          )
        )
   ) then
@@ -256,7 +255,7 @@ grant execute on function private.pa_user_qualified_for_project_discipline(uuid,
 -- PA-5: Assert caller can write/upload to a PA project (register/submission)
 create or replace function private.pa_assert_project_submission_writable(
   p_project_id uuid,
-  p_primary_job_id uuid default null
+  p_primary_discipline_id uuid default null
 )
 returns void
 language plpgsql
@@ -296,21 +295,20 @@ begin
     raise exception 'sysadmin_cannot_manage_pa_project' using errcode = '42501';
   end if;
 
-  -- Lead of primary PAC job may also manage documents/submissions
-  if p_primary_job_id is not null and exists (
-    select 1 from survey.job j
-     where j.id = p_primary_job_id
-       and j.lead_user_id = v_uid
+  -- Lead of primary PA discipline may also manage documents/submissions
+  if p_primary_discipline_id is not null and exists (
+    select 1 from pa.project_discipline pd
+     where pd.id = p_primary_discipline_id
+       and pd.lead_user_id = v_uid
   ) then
     return;
   end if;
 
   if v_role in ('int_surveyor', 'int_manager') and exists (
     select 1
-      from pa.project_job pj
-      join survey.job j on j.id = pj.job_id
-     where pj.project_id = p_project_id
-       and j.lead_user_id = v_uid
+      from pa.project_discipline pd
+     where pd.project_id = p_project_id
+       and pd.lead_user_id = v_uid
   ) then
     return;
   end if;
@@ -332,7 +330,7 @@ as $$
 declare
   v_doc record;
 begin
-  select d.id, d.project_id, d.primary_job_id, d.status
+  select d.id, d.project_id, d.primary_discipline_id, d.status
     into v_doc
     from pa.document d
    where d.id = p_document_id;
@@ -342,7 +340,7 @@ begin
   if v_doc.status <> 'active' then
     raise exception 'invalid_state_transition' using errcode = '22023';
   end if;
-  perform private.pa_assert_project_submission_writable(v_doc.project_id, v_doc.primary_job_id);
+  perform private.pa_assert_project_submission_writable(v_doc.project_id, v_doc.primary_discipline_id);
 end;
 $$;
 

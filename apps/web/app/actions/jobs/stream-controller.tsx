@@ -40,7 +40,7 @@ const REPORT_ONLY_SECTIONS = new Set<JobWorkspaceSection>([
 /**
  * Shared unified Job + Report 2-column workspace loader used by both `/jobs/:id`
  * and the dedicated stream routes (`/surveys/:id`, `/audits/:id`, `/testing/:id`,
- * `/approvals/:id`, `/newbuildings/:id`, `/msjobs/:id`).
+ * `/newbuildings/:id`, `/msjobs/:id`).
  */
 export async function renderUnifiedJobDetail(
   context: AppContext,
@@ -412,7 +412,6 @@ type StreamRouteMap =
   | typeof routes.surveys
   | typeof routes.audits
   | typeof routes.testing
-  | typeof routes.approvals
   | typeof routes.newbuildings
   | typeof routes.msjobs
 
@@ -484,6 +483,5 @@ export function createStreamController(routeGroup: StreamRouteMap, jobType: JobT
 export const surveysController = createStreamController(routes.surveys, 'survey')
 export const auditsController = createStreamController(routes.audits, 'audit')
 export const testingController = createStreamController(routes.testing, 'mc_testing')
-export const approvalsController = createStreamController(routes.approvals, 'pac')
 export const newbuildingsController = createStreamController(routes.newbuildings, 'newbuilding')
 export const msjobsController = createStreamController(routes.msjobs, 'manual_support')

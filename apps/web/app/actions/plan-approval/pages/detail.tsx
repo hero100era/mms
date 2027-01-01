@@ -9,7 +9,7 @@ import type {
   PaDocumentsRow,
   PaLetterItemsRow,
   PaLettersRow,
-  PaProjectJobsRow,
+  PaProjectDisciplinesRow,
   PaProjectPartiesRow,
   PaProjectVesselsRow,
   PaProjectsRow,
@@ -39,7 +39,19 @@ import {
   tableTrStyle,
 } from '../../theme.ts'
 
-export type PlanApprovalTab = 'overview' | 'jobs' | 'documents' | 'review' | 'letters' | 'handover'
+export type PlanApprovalTab = 'overview' | 'disciplines' | 'documents' | 'review' | 'letters' | 'handover'
+
+export interface AssignablePaStaff {
+  user_id: string
+  display_name: string
+  email: string | null
+  unit_code: string
+  job_title_code: string
+  job_family: string
+  can_lead: boolean
+  can_review: boolean
+  monitoring_status: string
+}
 
 export interface PlanApprovalDetailProps {
   role: string
@@ -49,7 +61,8 @@ export interface PlanApprovalDetailProps {
   parties: PaProjectPartiesRow[]
   contracts: PaConstructionContractsRow[]
   vessels: PaProjectVesselsRow[]
-  jobs: PaProjectJobsRow[]
+  projectDisciplines: PaProjectDisciplinesRow[]
+  assignableStaffByDiscipline: Record<string, AssignablePaStaff[]>
   documents: PaDocumentsRow[]
   submissions: PaSubmissionsRow[]
   revisions: PaDocumentRevisionsRow[]
@@ -159,7 +172,7 @@ const commentCardStyle = css({
 
 const TABS: Array<{ id: PlanApprovalTab; label: string }> = [
   { id: 'overview', label: 'Overview & Vessels' },
-  { id: 'jobs', label: 'Discipline Jobs' },
+  { id: 'disciplines', label: 'Disciplines' },
   { id: 'documents', label: 'Documents & Submissions' },
   { id: 'review', label: 'Review & Comments' },
   { id: 'letters', label: 'Approval Letters' },
@@ -176,7 +189,8 @@ export function PlanApprovalDetailPage(handle: Handle<PlanApprovalDetailProps>) 
       parties,
       contracts,
       vessels,
-      jobs,
+      projectDisciplines,
+      assignableStaffByDiscipline,
       documents,
       submissions,
       revisions,
@@ -388,11 +402,11 @@ export function PlanApprovalDetailPage(handle: Handle<PlanApprovalDetailProps>) 
             </div>
           ) : null}
 
-          {tab === 'jobs' ? (
+          {tab === 'disciplines' ? (
             <section mix={panelCardStyle}>
-              <h2>Discipline PAC Jobs</h2>
+              <h2>Project Disciplines</h2>
               {canManage ? (
-                <form method="post" action={routes.planApproval.jobCreate.href({ id: projectId })} mix={inlineFormStyle}>
+                <form method="post" action={routes.planApproval.disciplineCreate.href({ id: projectId })} mix={inlineFormStyle}>
                   <input type="hidden" name="_csrf" value={csrfToken} />
                   <select name="discipline_row_code" required mix={inputStyle}>
                     <option value="">Select discipline...</option>
@@ -402,14 +416,14 @@ export function PlanApprovalDetailPage(handle: Handle<PlanApprovalDetailProps>) 
                       </option>
                     ))}
                   </select>
-                  <input type="text" name="description" placeholder="Job description (optional)" mix={inputStyle} />
+                  <input type="text" name="description" placeholder="Scope description (optional)" mix={inputStyle} />
                   <button type="submit" mix={btnStyle}>
-                    + Create Discipline Job
+                    + Add Discipline
                   </button>
                 </form>
               ) : null}
-              {jobs.length === 0 ? (
-                <p mix={emptyStateStyle}>No discipline jobs created yet.</p>
+              {projectDisciplines.length === 0 ? (
+                <p mix={emptyStateStyle}>No disciplines added to this project yet.</p>
               ) : (
                 <div mix={tableRegionStyle}>
                   <table mix={dataTableStyle}>
@@ -420,26 +434,76 @@ export function PlanApprovalDetailPage(handle: Handle<PlanApprovalDetailProps>) 
                         <th mix={tableThStyle}>Lead</th>
                         <th mix={tableThStyle}>Reviewer</th>
                         <th mix={tableThStyle}>Status</th>
-                        <th mix={tableThStyle}>Job</th>
+                        {canManage ? <th mix={tableThStyle}>Actions</th> : null}
                       </tr>
                     </thead>
                     <tbody>
-                      {jobs.map((j) => (
-                        <tr key={j.job_id ?? ''} mix={tableTrStyle}>
-                          <td mix={tableTdBoldStyle}>
-                            <span mix={monoTextStyle}>{j.discipline_row_code}</span> {j.discipline_label}
-                          </td>
-                          <td mix={tableTdStyle}>{j.description ?? '—'}</td>
-                          <td mix={tableTdStyle}>{j.lead_user_name ?? 'Unassigned'}</td>
-                          <td mix={tableTdStyle}>{j.reviewer_user_name ?? '—'}</td>
-                          <td mix={tableTdStyle}>{j.job_status}</td>
-                          <td mix={tableTdStyle}>
-                            {j.job_id ? (
-                              <a href={routes.jobs.detail.href({ id: j.job_id })}>Open Job &rarr;</a>
+                      {projectDisciplines.map((d) => {
+                        let discId = d.id ?? ''
+                        let staff = assignableStaffByDiscipline[d.discipline_row_code ?? ''] ?? []
+                        let leads = staff.filter((u) => u.can_lead)
+                        let reviewers = staff.filter((u) => u.can_review)
+                        return (
+                          <tr key={discId} mix={tableTrStyle}>
+                            <td mix={tableTdBoldStyle}>
+                              <span mix={monoTextStyle}>{d.discipline_row_code}</span> {d.discipline_label}
+                            </td>
+                            <td mix={tableTdStyle}>{d.description ?? '—'}</td>
+                            <td mix={tableTdStyle}>{d.lead_user_name ?? 'Unassigned'}</td>
+                            <td mix={tableTdStyle}>{d.reviewer_user_name ?? '—'}</td>
+                            <td mix={tableTdStyle}>{d.status}</td>
+                            {canManage ? (
+                              <td mix={tableTdStyle}>
+                                {d.status === 'open' && discId ? (
+                                  <div mix={sectionStackStyle}>
+                                    <form
+                                      method="post"
+                                      action={routes.planApproval.disciplineAssign.href({ id: projectId, disciplineId: discId })}
+                                      mix={inlineFormStyle}
+                                    >
+                                      <input type="hidden" name="_csrf" value={csrfToken} />
+                                      <input type="hidden" name="row_version" value={String(d.row_version ?? 1)} />
+                                      <select name="lead_user_id" required mix={inputStyle}>
+                                        <option value="">Lead...</option>
+                                        {leads.map((u) => (
+                                          <option key={u.user_id} value={u.user_id} selected={u.user_id === d.lead_user_id}>
+                                            {u.display_name} ({u.unit_code})
+                                          </option>
+                                        ))}
+                                      </select>
+                                      <select name="reviewer_user_id" required mix={inputStyle}>
+                                        <option value="">Reviewer...</option>
+                                        {reviewers.map((u) => (
+                                          <option key={u.user_id} value={u.user_id} selected={u.user_id === d.reviewer_user_id}>
+                                            {u.display_name} ({u.unit_code})
+                                          </option>
+                                        ))}
+                                      </select>
+                                      <button type="submit" mix={btnStyle}>
+                                        Assign Team
+                                      </button>
+                                    </form>
+                                    <form
+                                      method="post"
+                                      action={routes.planApproval.disciplineClose.href({ id: projectId, disciplineId: discId })}
+                                      mix={inlineFormStyle}
+                                    >
+                                      <input type="hidden" name="_csrf" value={csrfToken} />
+                                      <input type="hidden" name="row_version" value={String(d.row_version ?? 1)} />
+                                      <input type="text" name="reason" required placeholder="Close reason" mix={inputStyle} />
+                                      <button type="submit" mix={btnStyle}>
+                                        Close
+                                      </button>
+                                    </form>
+                                  </div>
+                                ) : (
+                                  d.close_reason ?? 'Closed'
+                                )}
+                              </td>
                             ) : null}
-                          </td>
-                        </tr>
-                      ))}
+                          </tr>
+                        )
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -463,11 +527,11 @@ export function PlanApprovalDetailPage(handle: Handle<PlanApprovalDetailProps>) 
                       </option>
                     ))}
                   </select>
-                  <select name="primary_job_id" required mix={inputStyle}>
-                    <option value="">Primary PAC job...</option>
-                    {jobs.map((j) => (
-                      <option key={j.job_id ?? ''} value={j.job_id ?? ''}>
-                        {j.discipline_row_code} — {j.description ?? j.discipline_label}
+                  <select name="primary_discipline_id" required mix={inputStyle}>
+                    <option value="">Primary discipline...</option>
+                    {projectDisciplines.map((d) => (
+                      <option key={d.id ?? ''} value={d.id ?? ''}>
+                        {d.discipline_row_code} — {d.description ?? d.discipline_label}
                       </option>
                     ))}
                   </select>
@@ -687,14 +751,14 @@ export function PlanApprovalDetailPage(handle: Handle<PlanApprovalDetailProps>) 
           {tab === 'letters' ? (
             <section mix={panelCardStyle}>
               <h2>Approval &amp; Examination Letters</h2>
-              {canReview && jobs.length > 0 ? (
+              {canReview && projectDisciplines.length > 0 ? (
                 <form method="post" action={routes.planApproval.letterCreate.href({ id: projectId })} mix={inlineFormStyle}>
                   <input type="hidden" name="_csrf" value={csrfToken} />
-                  <select name="job_id" required mix={inputStyle}>
-                    <option value="">Select PAC job...</option>
-                    {jobs.map((j) => (
-                      <option key={j.job_id ?? ''} value={j.job_id ?? ''}>
-                        {j.discipline_row_code} — {j.description ?? j.discipline_label}
+                  <select name="discipline_id" required mix={inputStyle}>
+                    <option value="">Select discipline...</option>
+                    {projectDisciplines.map((d) => (
+                      <option key={d.id ?? ''} value={d.id ?? ''}>
+                        {d.discipline_row_code} — {d.description ?? d.discipline_label}
                       </option>
                     ))}
                   </select>

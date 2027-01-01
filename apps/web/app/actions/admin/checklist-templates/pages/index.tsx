@@ -813,7 +813,6 @@ export function ChecklistTemplatesAdminPage(handle: Handle<ChecklistTemplatesAdm
                       <option value="audit">audit</option>
                       <option value="mc_testing">mc_testing</option>
                       <option value="newbuilding">newbuilding</option>
-                      <option value="pac">pac</option>
                     </select>
                   </div>
                   <div>

@@ -142,7 +142,6 @@ function formatCandidateOption(c: JobAssignableStaffRow): string {
 function requiredQualHint(jobType: string): string {
   if (jobType === 'survey' || jobType === 'newbuilding') return 'survey.report.release / survey.report.countersign'
   if (jobType === 'audit') return 'audit_trail.report.release'
-  if (jobType === 'pac') return 'RO Code App. 2 plan approval matrix cell (Q/L)'
   return 'active operational staff position'
 }
 

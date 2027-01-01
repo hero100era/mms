@@ -62,7 +62,7 @@ export interface StreamMenuGroupDef {
 
 export interface JobStreamConfig {
   jobType: JobType
-  slug: 'surveys' | 'audits' | 'testing' | 'approvals' | 'newbuildings' | 'msjobs'
+  slug: 'surveys' | 'audits' | 'testing' | 'newbuildings' | 'msjobs'
   label: string
   singularLabel: string
   shortCode: string
@@ -298,75 +298,6 @@ export const JOB_STREAM_CONFIGS: Record<JobType, JobStreamConfig> = {
       trainingAudit: 'Audit Trail',
     },
   },
-  pac: {
-    jobType: 'pac',
-    slug: 'approvals',
-    label: 'Plan Approvals (PAC)',
-    singularLabel: 'Plan Approval Job',
-    shortCode: 'PAC',
-    description: 'Drawing appraisal, rule compliance verification, appraisal comments, and approval letters.',
-    hasReportWorkflow: false,
-    isFieldStream: false,
-    supportsOnboardStatement: false,
-    menuGroups: [
-      {
-        key: 'information',
-        label: 'Information',
-        items: [
-          { key: 'ship_info', label: 'Ship / Project Info' },
-          { key: 'job_info', label: 'Job Info' },
-          { key: 'latest_job_info', label: 'Latest PAC Info' },
-        ],
-      },
-      {
-        key: 'preparation',
-        label: 'Appraisal Preparation',
-        items: [
-          { key: 'participants', label: 'Appraisal Team' },
-          { key: 'scope', label: 'Appraisal Scope' },
-          { key: 'prep_docs', label: 'Submitted Drawings' },
-        ],
-      },
-      {
-        key: 'execution',
-        label: 'Appraisal Execution',
-        items: [
-          { key: 'checklists', label: 'Rule Checklists', requiresReport: true },
-          { key: 'findings', label: 'Appraisal Comments', requiresReport: true },
-          { key: 'surveys', label: 'Appraisal Items', requiresReport: true },
-          { key: 'certificates', label: 'Approval Letters / Certs', requiresReport: true },
-        ],
-      },
-      {
-        key: 'conclusion',
-        label: 'Job Conclusion',
-        items: [
-          { key: 'approval', label: 'PAC Approval' },
-          { key: 'attach_docs', label: 'Attach Documents' },
-          { key: 'training_audit', label: 'Audit Trail' },
-        ],
-      },
-      {
-        key: 'fees',
-        label: 'Statement of Fees',
-        items: [
-          { key: 'report_hours', label: 'Appraisal Hours' },
-          { key: 'invoices', label: 'Invoices' },
-        ],
-      },
-    ],
-    sectionLabels: {
-      overview: 'Job Info',
-      lines: 'Appraisal Items',
-      checklists: 'Rule Checklists',
-      findings: 'Appraisal Comments',
-      certificates: 'Approval Letters / Certs',
-      statement: 'Appraisal Statement',
-      attendanceBilling: 'Statement of Fees',
-      reviewHistory: 'PAC Approval & History',
-      trainingAudit: 'Audit Trail',
-    },
-  },
   newbuilding: {
     jobType: 'newbuilding',
     slug: 'newbuildings',
@@ -500,7 +431,6 @@ export const ALL_JOB_STREAMS: JobStreamConfig[] = [
   JOB_STREAM_CONFIGS.survey,
   JOB_STREAM_CONFIGS.audit,
   JOB_STREAM_CONFIGS.mc_testing,
-  JOB_STREAM_CONFIGS.pac,
   JOB_STREAM_CONFIGS.newbuilding,
   JOB_STREAM_CONFIGS.manual_support,
 ]
@@ -517,8 +447,6 @@ export function streamIndexHref(jobType: JobType): string {
       return routes.audits.index.href()
     case 'mc_testing':
       return routes.testing.index.href()
-    case 'pac':
-      return routes.approvals.index.href()
     case 'newbuilding':
       return routes.newbuildings.index.href()
     case 'manual_support':
@@ -537,9 +465,6 @@ export function streamNewHref(jobType: JobType, query?: string): string {
       break
     case 'mc_testing':
       base = routes.testing.new.href()
-      break
-    case 'pac':
-      base = routes.approvals.new.href()
       break
     case 'newbuilding':
       base = routes.newbuildings.new.href()
@@ -562,9 +487,6 @@ export function streamDetailHref(jobType: JobType | string, id: string, query?: 
       break
     case 'mc_testing':
       base = routes.testing.detail.href({ id })
-      break
-    case 'pac':
-      base = routes.approvals.detail.href({ id })
       break
     case 'newbuilding':
       base = routes.newbuildings.detail.href({ id })

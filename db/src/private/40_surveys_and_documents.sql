@@ -277,7 +277,7 @@ $$;
 
 revoke all on function private.job_reviewer_sod_check() from public;
 
--- ADR-0029 Phase 5: Resolve handling_unit_id for routed streams (pac, routed manual_support).
+-- ADR-0029 Phase 5: Resolve handling_unit_id for routed streams (routed manual_support).
 create function private.resolve_job_handling_unit(
   p_job_type text,
   p_office_unit_id uuid
@@ -291,28 +291,7 @@ as $$
 declare
   v_unit_id uuid;
 begin
-  if p_job_type = 'pac' then
-    select rr.handling_unit_id
-      into v_unit_id
-      from core.routing_rule rr
-      join core.org_unit u on u.id = rr.handling_unit_id
-     where rr.work_type in ('pac.job', 'plan.submission')
-       and rr.valid @> now()
-       and u.active is true
-     order by u.code asc
-     limit 1;
-
-    if v_unit_id is null then
-      select u.id
-        into v_unit_id
-        from core.org_unit u
-       where u.unit_type = 'plan_approval_centre'
-         and u.active is true
-       order by u.code asc
-       limit 1;
-    end if;
-    return v_unit_id;
-  elsif p_job_type = 'manual_support' then
+  if p_job_type = 'manual_support' then
     select rr.handling_unit_id
       into v_unit_id
       from core.routing_rule rr
@@ -496,7 +475,7 @@ begin
      and ra.revoked_at is null;
 
   if p_role_slot = 'lead'
-     and p_job_type in ('survey', 'newbuilding', 'audit', 'pac')
+     and p_job_type in ('survey', 'newbuilding', 'audit')
      and private.user_has_overdue_monitoring(p_user_id) then
     raise exception 'monitoring_overdue_or_unsatisfactory' using errcode = '42501';
   end if;
@@ -539,43 +518,6 @@ begin
         raise exception 'unqualified_lead' using errcode = '42501';
       else
         raise exception 'unqualified_reviewer' using errcode = '42501';
-      end if;
-    end if;
-
-  elsif p_job_type = 'pac' then
-    if coalesce(v_family, '') not in ('plan', 'mts', 'survey') and not v_has_surveyor_role then
-      raise exception 'ineligible_job_family' using errcode = '42501';
-    end if;
-    if p_job_id is not null then
-      if not exists (
-        select 1
-          from pa.project_job pj
-         where pj.job_id = p_job_id
-           and private.pa_user_qualified_for_project_discipline(p_user_id, pj.project_id, pj.discipline_row_code)
-      ) then
-        if p_role_slot = 'lead' then
-          raise exception 'unqualified_lead' using errcode = '42501';
-        else
-          raise exception 'unqualified_reviewer' using errcode = '42501';
-        end if;
-      end if;
-    else
-      if not exists (
-        select 1
-          from qual.staff_matrix_entry sme
-          join qual.matrix_row r on r.section = 'plan_approval' and r.code = sme.row_code
-         where sme.user_id = p_user_id
-           and sme.status = 'active'
-           and sme.revoked_at is null
-           and sme.valid @> now()
-           and sme.level in ('Q', 'L')
-           and r.active is true
-      ) then
-        if p_role_slot = 'lead' then
-          raise exception 'unqualified_lead' using errcode = '42501';
-        else
-          raise exception 'unqualified_reviewer' using errcode = '42501';
-        end if;
       end if;
     end if;
 

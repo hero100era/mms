@@ -34,7 +34,6 @@ import requestsController from './actions/requests/controller.tsx'
 import triageController from './actions/triage/controller.tsx'
 import jobsController from './actions/jobs/controller.tsx'
 import {
-  approvalsController,
   auditsController,
   msjobsController,
   newbuildingsController,
@@ -226,7 +225,6 @@ router.map(routes.jobs, jobsController)
 router.map(routes.surveys, surveysController)
 router.map(routes.audits, auditsController)
 router.map(routes.testing, testingController)
-router.map(routes.approvals, approvalsController)
 router.map(routes.newbuildings, newbuildingsController)
 router.map(routes.msjobs, msjobsController)
 router.map(routes.ships, shipsController)

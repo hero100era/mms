@@ -21,7 +21,7 @@ import {
   QUAL_MONITORING_CREATE_ROLES,
   QUAL_PRACTICAL_RECORD_ROLES,
 } from '../../auth/capabilities.ts'
-const VALID_JOB_TYPES = new Set<JobType>(['survey', 'audit', 'mc_testing', 'newbuilding', 'pac', 'manual_support'])
+const VALID_JOB_TYPES = new Set<JobType>(['survey', 'audit', 'mc_testing', 'newbuilding', 'manual_support'])
 
 
 

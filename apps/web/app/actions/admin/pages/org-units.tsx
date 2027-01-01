@@ -295,7 +295,7 @@ export function OrgUnitsPage(handle: Handle<OrgUnitsPageProps>) {
                   <div mix={formGridStyle}>
                     <div>
                       <label htmlFor="rr-work" mix={fieldLabelStyle}>Work Type *</label>
-                      <input id="rr-work" name="work_type" type="text" required placeholder="e.g., pac.job" mix={inputStyle} />
+                      <input id="rr-work" name="work_type" type="text" required placeholder="e.g., manual_support.job" mix={inputStyle} />
                     </div>
                     <div>
                       <label htmlFor="rr-region" mix={fieldLabelStyle}>Region Code (optional)</label>

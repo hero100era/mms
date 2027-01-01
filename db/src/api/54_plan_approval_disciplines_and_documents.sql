@@ -1,35 +1,50 @@
--- Plan Approval Management (ADR-0046) — PA-4 (PAC Jobs) & PA-5 (Document Register, Submissions, Revisions)
+-- Plan Approval Management (ADR-0046) — PA-4 (Project Disciplines) & PA-5 (Document Register, Submissions, Revisions)
 
 -- ============================================================================
 -- PA-4 Views
 -- ============================================================================
 
-create or replace view api.pa_project_jobs with (security_invoker = true) as
+create or replace view api.pa_project_disciplines with (security_invoker = true) as
 select
-  pj.job_id,
-  pj.project_id,
+  pd.id,
+  pd.project_id,
   p.project_no,
   p.title as project_title,
-  pj.discipline_row_code,
-  private.pa_discipline_label(pj.discipline_row_code) as discipline_label,
-  j.job_type,
-  j.job_status,
-  j.description,
-  j.office_unit_id,
-  j.handling_unit_id,
-  j.lead_user_id,
-  private.user_display_name(j.lead_user_id) as lead_user_name,
-  j.reviewer_user_id,
-  private.user_display_name(j.reviewer_user_id) as reviewer_user_name,
-  j.created_at,
-  j.updated_at,
-  j.row_version
-from pa.project_job pj
-join pa.project p on p.id = pj.project_id
-join survey.job j on j.id = pj.job_id
-;
+  pd.discipline_row_code,
+  private.pa_discipline_label(pd.discipline_row_code) as discipline_label,
+  pd.description,
+  pd.status,
+  p.office_unit_id,
+  p.handling_unit_id,
+  pd.lead_user_id,
+  private.user_display_name(pd.lead_user_id) as lead_user_name,
+  pd.reviewer_user_id,
+  private.user_display_name(pd.reviewer_user_id) as reviewer_user_name,
+  pd.closed_at,
+  pd.closed_by,
+  pd.close_reason,
+  pd.created_at,
+  pd.updated_at,
+  pd.row_version
+from pa.project_discipline pd
+join pa.project p on p.id = pd.project_id;
 
-grant select on api.pa_project_jobs to
+grant select on api.pa_project_disciplines to
+  ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
+  int_compliance, int_hr, int_training, int_finance, int_sysadmin;
+
+create or replace view api.pa_project_discipline_members with (security_invoker = true) as
+select
+  pm.discipline_id,
+  pd.project_id,
+  pm.user_id,
+  private.user_display_name(pm.user_id) as user_name,
+  pm.member_role,
+  pm.added_at
+from pa.project_discipline_member pm
+join pa.project_discipline pd on pd.id = pm.discipline_id;
+
+grant select on api.pa_project_discipline_members to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
   int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
@@ -76,8 +91,8 @@ select
   pat.name as plan_type_name,
   (d.plan_type_code is not null) as is_statutory,
   d.purpose,
-  d.primary_job_id,
-  j.description as primary_job_description,
+  d.primary_discipline_id,
+  pd.description as primary_discipline_description,
   d.default_vessel_scope,
   d.alteration_basis_kind,
   d.alteration_basis_date,
@@ -94,7 +109,7 @@ select
   d.row_version
 from pa.document d
 join pa.project p on p.id = d.project_id
-join survey.job j on j.id = d.primary_job_id
+join pa.project_discipline pd on pd.id = d.primary_discipline_id
 left join core.plan_approval_type pat on pat.code = d.plan_type_code;
 
 grant select on api.pa_documents to
@@ -138,7 +153,7 @@ select
   d.title as document_title,
   d.discipline_row_code,
   d.plan_type_code,
-  d.primary_job_id,
+  d.primary_discipline_id,
   r.revision_label,
   r.core_version_id,
   cv.document_id as core_document_id,
@@ -173,13 +188,15 @@ grant select on api.pa_document_revisions to
   int_compliance, int_hr, int_training, int_finance, int_sysadmin;
 
 -- ============================================================================
--- PA-4 RPC: api.pa_project_job_create
+-- PA-4 RPCs: Project Disciplines & Staff Assignment (project-oriented)
 -- ============================================================================
 
-create or replace function api.pa_project_job_create(
+create or replace function api.pa_project_discipline_create(
   p_project_id uuid,
   p_discipline_row_code text,
   p_description text default null,
+  p_lead_user_id uuid default null,
+  p_reviewer_user_id uuid default null,
   p_reason text default null
 )
 returns uuid
@@ -189,12 +206,10 @@ set search_path = ''
 as $$
 declare
   v_proj pa.project%rowtype;
-  v_applicant_org_id uuid;
-  v_primary_ship_id uuid;
-  v_job_id uuid;
-  v_reason text := coalesce(nullif(btrim(p_reason), ''), 'PAC job created in plan approval project');
+  v_disc_id uuid;
+  v_reason text := coalesce(nullif(btrim(p_reason), ''), 'Plan approval discipline created');
 begin
-  perform private.pa_assert_project_manage_access(p_project_id, 'pac.job.assign');
+  perform private.pa_assert_project_manage_access(p_project_id, 'pa.project.manage');
 
   select * into v_proj from pa.project where id = p_project_id for update;
   if not found then
@@ -213,53 +228,340 @@ begin
     raise exception 'discipline_not_plan_approval' using errcode = '22023';
   end if;
 
-  select pp.org_id into v_applicant_org_id
-    from pa.project_party pp
-   where pp.project_id = p_project_id and pp.party_role = 'applicant'
-   order by pp.created_at asc limit 1;
+  if p_lead_user_id is not null and p_reviewer_user_id is not null and p_lead_user_id = p_reviewer_user_id then
+    raise exception 'lead_and_reviewer_must_differ' using errcode = '42501';
+  end if;
 
-  select pv.ship_id into v_primary_ship_id
-    from pa.project_vessel pv
-   where pv.project_id = p_project_id and pv.is_active is true
-   order by pv.created_at asc limit 1;
+  if p_lead_user_id is not null then
+    if not exists (select 1 from iam.app_user where id = p_lead_user_id and kind = 'internal' and status = 'active') then
+      raise exception 'invalid_lead_user' using errcode = '22023';
+    end if;
+    if private.user_has_overdue_monitoring(p_lead_user_id) then
+      raise exception 'monitoring_overdue_or_unsatisfactory' using errcode = '42501';
+    end if;
+    if not private.pa_user_qualified_for_project_discipline(p_lead_user_id, p_project_id, p_discipline_row_code) then
+      raise exception 'unqualified_lead' using errcode = '42501';
+    end if;
+  end if;
 
-  perform private.set_change_context(v_reason, v_applicant_org_id);
+  if p_reviewer_user_id is not null then
+    if not exists (select 1 from iam.app_user where id = p_reviewer_user_id and kind = 'internal' and status = 'active') then
+      raise exception 'invalid_reviewer_user' using errcode = '22023';
+    end if;
+    if private.user_has_overdue_monitoring(p_reviewer_user_id) then
+      raise exception 'monitoring_overdue_or_unsatisfactory' using errcode = '42501';
+    end if;
+    if not private.pa_user_qualified_for_project_discipline(p_reviewer_user_id, p_project_id, p_discipline_row_code) then
+      raise exception 'unqualified_reviewer' using errcode = '42501';
+    end if;
+  end if;
 
-  insert into survey.job (
-    job_type, ship_id, org_id, office_unit_id, handling_unit_id,
-    job_status, description, created_by
+  perform private.set_change_context(v_reason);
+
+  insert into pa.project_discipline (
+    project_id, discipline_row_code, description, status,
+    lead_user_id, reviewer_user_id
   )
   values (
-    'pac', v_primary_ship_id, v_applicant_org_id, v_proj.office_unit_id, v_proj.handling_unit_id,
-    'draft', left(coalesce(nullif(btrim(p_description), ''), v_proj.project_no || ' — ' || p_discipline_row_code), 200),
-    private.uid()
+    p_project_id,
+    p_discipline_row_code,
+    left(coalesce(nullif(btrim(p_description), ''), v_proj.project_no || ' — ' || p_discipline_row_code), 200),
+    'open',
+    p_lead_user_id,
+    p_reviewer_user_id
   )
-  returning id into v_job_id;
-
-  insert into pa.project_job (job_id, project_id, discipline_row_code, created_by)
-  values (v_job_id, p_project_id, p_discipline_row_code, private.uid());
+  returning id into v_disc_id;
 
   perform private.emit_event(
-    'survey.job.created',
+    'pa.discipline.created',
     'success',
-    'survey_job',
-    v_job_id,
+    'pa.project_discipline',
+    v_disc_id,
     v_proj.handling_unit_id,
     v_reason,
     jsonb_build_object(
-      'job_type', 'pac',
       'project_id', p_project_id,
-      'discipline_row_code', p_discipline_row_code
+      'discipline_row_code', p_discipline_row_code,
+      'lead_user_id', p_lead_user_id,
+      'reviewer_user_id', p_reviewer_user_id
     )
   );
 
-  return v_job_id;
+  return v_disc_id;
 end;
 $$;
 
-revoke all on function api.pa_project_job_create(uuid, text, text, text) from public;
-grant execute on function api.pa_project_job_create(uuid, text, text, text) to
+revoke all on function api.pa_project_discipline_create(uuid, text, text, uuid, uuid, text) from public;
+grant execute on function api.pa_project_discipline_create(uuid, text, text, uuid, uuid, text) to
   int_coordinator, int_manager;
+
+create or replace function api.pa_project_discipline_assign(
+  p_discipline_id uuid,
+  p_lead_user_id uuid,
+  p_reviewer_user_id uuid,
+  p_member_ids uuid[] default null,
+  p_expected_row_version int default null,
+  p_reason text default null
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_disc pa.project_discipline%rowtype;
+  v_proj pa.project%rowtype;
+  v_uid uuid;
+  v_reason text := coalesce(nullif(btrim(p_reason), ''), 'Plan approval discipline team assigned');
+begin
+  select * into v_disc from pa.project_discipline where id = p_discipline_id for update;
+  if not found then
+    raise exception 'discipline_not_found' using errcode = 'P0002';
+  end if;
+
+  perform private.pa_assert_project_manage_access(v_disc.project_id, 'pa.project.manage');
+
+  select * into v_proj from pa.project where id = v_disc.project_id;
+  if v_proj.status <> 'open' or v_disc.status <> 'open' then
+    raise exception 'invalid_state_transition' using errcode = '22023';
+  end if;
+  if p_expected_row_version is not null and v_disc.row_version <> p_expected_row_version then
+    raise exception 'workflow_conflict' using errcode = '40001';
+  end if;
+
+  if p_lead_user_id is null or p_reviewer_user_id is null then
+    raise exception 'lead_and_reviewer_required' using errcode = '22023';
+  end if;
+  if p_lead_user_id = p_reviewer_user_id then
+    raise exception 'lead_and_reviewer_must_differ' using errcode = '42501';
+  end if;
+  if not exists (select 1 from iam.app_user where id = p_lead_user_id and kind = 'internal' and status = 'active') then
+    raise exception 'invalid_lead_user' using errcode = '22023';
+  end if;
+  if not exists (select 1 from iam.app_user where id = p_reviewer_user_id and kind = 'internal' and status = 'active') then
+    raise exception 'invalid_reviewer_user' using errcode = '22023';
+  end if;
+  if p_member_ids is not null and p_reviewer_user_id = any(p_member_ids) then
+    raise exception 'reviewer_cannot_be_participant' using errcode = '42501';
+  end if;
+
+  if private.user_has_overdue_monitoring(p_lead_user_id) or private.user_has_overdue_monitoring(p_reviewer_user_id) then
+    raise exception 'monitoring_overdue_or_unsatisfactory' using errcode = '42501';
+  end if;
+  if not private.pa_user_qualified_for_project_discipline(p_lead_user_id, v_disc.project_id, v_disc.discipline_row_code) then
+    raise exception 'unqualified_lead' using errcode = '42501';
+  end if;
+  if not private.pa_user_qualified_for_project_discipline(p_reviewer_user_id, v_disc.project_id, v_disc.discipline_row_code) then
+    raise exception 'unqualified_reviewer' using errcode = '42501';
+  end if;
+
+  perform private.set_change_context(v_reason);
+
+  update pa.project_discipline
+     set lead_user_id = p_lead_user_id,
+         reviewer_user_id = p_reviewer_user_id,
+         row_version = row_version + 1
+   where id = p_discipline_id;
+
+  if p_member_ids is not null then
+    delete from pa.project_discipline_member
+     where discipline_id = p_discipline_id
+       and not (user_id = any(p_member_ids));
+
+    foreach v_uid in array p_member_ids loop
+      if v_uid is not null and v_uid <> p_lead_user_id and v_uid <> p_reviewer_user_id then
+        insert into pa.project_discipline_member (discipline_id, user_id, member_role, added_by)
+        values (p_discipline_id, v_uid, 'participant', private.uid())
+        on conflict (discipline_id, user_id) do nothing;
+      end if;
+    end loop;
+  end if;
+
+  perform private.emit_event(
+    'pa.discipline.assigned',
+    'success',
+    'pa.project_discipline',
+    p_discipline_id,
+    v_proj.handling_unit_id,
+    v_reason,
+    jsonb_build_object(
+      'project_id', v_disc.project_id,
+      'discipline_row_code', v_disc.discipline_row_code,
+      'lead_user_id', p_lead_user_id,
+      'reviewer_user_id', p_reviewer_user_id
+    )
+  );
+
+  return p_discipline_id;
+end;
+$$;
+
+revoke all on function api.pa_project_discipline_assign(uuid, uuid, uuid, uuid[], int, text) from public;
+grant execute on function api.pa_project_discipline_assign(uuid, uuid, uuid, uuid[], int, text) to
+  int_coordinator, int_manager;
+
+create or replace function api.pa_project_discipline_close(
+  p_discipline_id uuid,
+  p_expected_row_version int,
+  p_reason text
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_disc pa.project_discipline%rowtype;
+  v_proj pa.project%rowtype;
+begin
+  if p_reason is null or btrim(p_reason) = '' then
+    raise exception 'reason_required' using errcode = '22023';
+  end if;
+
+  select * into v_disc from pa.project_discipline where id = p_discipline_id for update;
+  if not found then
+    raise exception 'discipline_not_found' using errcode = 'P0002';
+  end if;
+
+  perform private.pa_assert_project_manage_access(v_disc.project_id, 'pa.project.manage');
+
+  if v_disc.row_version <> p_expected_row_version then
+    raise exception 'workflow_conflict' using errcode = '40001';
+  end if;
+  if v_disc.status <> 'open' then
+    raise exception 'invalid_state_transition' using errcode = '22023';
+  end if;
+
+  if exists (
+    select 1
+      from pa.document d
+      join pa.document_revision r on r.document_id = d.id
+     where d.primary_discipline_id = p_discipline_id
+       and d.status = 'active'
+       and r.status in ('submitted', 'under_review')
+  ) then
+    raise exception 'pa_discipline_has_open_revisions' using errcode = '40001';
+  end if;
+
+  if exists (
+    select 1
+      from pa.letter l
+     where l.discipline_id = p_discipline_id
+       and l.status = 'draft'
+  ) then
+    raise exception 'pa_discipline_has_draft_letters' using errcode = '40001';
+  end if;
+
+  if exists (
+    select 1
+      from pa.comment c
+     where c.discipline_id = p_discipline_id
+       and c.severity = 'non_conformity'
+       and c.status in ('open', 'responded')
+  ) then
+    raise exception 'pa_discipline_has_open_non_conformities' using errcode = '40001';
+  end if;
+
+  select * into v_proj from pa.project where id = v_disc.project_id;
+  perform private.set_change_context(btrim(p_reason));
+
+  update pa.project_discipline
+     set status = 'closed',
+         closed_at = now(),
+         closed_by = private.uid(),
+         close_reason = btrim(p_reason),
+         row_version = row_version + 1
+   where id = p_discipline_id;
+
+  perform private.emit_event(
+    'pa.discipline.closed',
+    'success',
+    'pa.project_discipline',
+    p_discipline_id,
+    v_proj.handling_unit_id,
+    btrim(p_reason),
+    jsonb_build_object(
+      'project_id', v_disc.project_id,
+      'discipline_row_code', v_disc.discipline_row_code
+    )
+  );
+
+  return p_discipline_id;
+end;
+$$;
+
+revoke all on function api.pa_project_discipline_close(uuid, int, text) from public;
+grant execute on function api.pa_project_discipline_close(uuid, int, text) to
+  int_coordinator, int_manager;
+
+create or replace function api.pa_assignable_staff(
+  p_project_id uuid,
+  p_discipline_row_code text
+)
+returns table (
+  user_id uuid,
+  display_name text,
+  email text,
+  unit_code text,
+  job_title_code text,
+  job_family text,
+  can_lead boolean,
+  can_review boolean,
+  monitoring_status text
+)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  if not private.pa_can_read_project(p_project_id) then
+    raise exception 'out_of_scope' using errcode = '42501';
+  end if;
+
+  return query
+  with active_pos as (
+    select distinct on (sp.user_id)
+      sp.user_id,
+      sp.job_title_code,
+      sp.job_family,
+      u.code as unit_code
+    from iam.staff_position sp
+    join core.org_unit u on u.id = sp.unit_id
+    where sp.valid @> now()
+    order by sp.user_id, lower(sp.valid) desc
+  )
+  select
+    au.id as user_id,
+    au.display_name,
+    au.email,
+    ap.unit_code,
+    ap.job_title_code,
+    ap.job_family,
+    (
+      not private.user_has_overdue_monitoring(au.id)
+      and private.pa_user_qualified_for_project_discipline(au.id, p_project_id, p_discipline_row_code)
+    ) as can_lead,
+    (
+      not private.user_has_overdue_monitoring(au.id)
+      and private.pa_user_qualified_for_project_discipline(au.id, p_project_id, p_discipline_row_code)
+    ) as can_review,
+    case when private.user_has_overdue_monitoring(au.id) then 'overdue' else 'current' end as monitoring_status
+  from iam.app_user au
+  join active_pos ap on ap.user_id = au.id
+  where au.kind = 'internal'
+    and au.status = 'active'
+    and (
+      private.pa_user_qualified_for_project_discipline(au.id, p_project_id, p_discipline_row_code)
+      or ap.job_family in ('plan', 'management')
+    )
+  order by can_lead desc, au.display_name asc;
+end;
+$$;
+
+revoke all on function api.pa_assignable_staff(uuid, text) from public;
+grant execute on function api.pa_assignable_staff(uuid, text) to
+  int_surveyor, int_coordinator, int_manager, int_compliance;
 
 -- ============================================================================
 -- PA-5 RPCs: Documents, Submissions, Revisions
@@ -270,7 +572,7 @@ create or replace function api.pa_document_register(
   p_document_no text,
   p_title text,
   p_discipline_row_code text,
-  p_primary_job_id uuid,
+  p_primary_discipline_id uuid,
   p_plan_type_code text default null,
   p_purpose text default 'approval',
   p_default_vessel_scope text default 'all',
@@ -285,20 +587,20 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_pj pa.project_job%rowtype;
+  v_pd pa.project_discipline%rowtype;
   v_proj pa.project%rowtype;
   v_doc_id uuid;
   v_reason text := coalesce(nullif(btrim(p_reason), ''), 'Plan approval document registered');
 begin
-  perform private.pa_assert_project_submission_writable(p_project_id, p_primary_job_id);
+  perform private.pa_assert_project_submission_writable(p_project_id, p_primary_discipline_id);
 
   select * into v_proj from pa.project where id = p_project_id;
-  select * into v_pj from pa.project_job where job_id = p_primary_job_id and project_id = p_project_id;
+  select * into v_pd from pa.project_discipline where id = p_primary_discipline_id and project_id = p_project_id;
   if not found then
-    raise exception 'primary_job_not_in_project' using errcode = '22023';
+    raise exception 'primary_discipline_not_in_project' using errcode = '22023';
   end if;
-  if v_pj.discipline_row_code <> p_discipline_row_code then
-    raise exception 'primary_job_discipline_mismatch' using errcode = '22023';
+  if v_pd.discipline_row_code <> p_discipline_row_code then
+    raise exception 'primary_discipline_mismatch' using errcode = '22023';
   end if;
   if p_document_no is null or length(btrim(p_document_no)) < 1 then
     raise exception 'document_no_required' using errcode = '22023';
@@ -317,12 +619,12 @@ begin
 
   insert into pa.document (
     project_id, document_no, title, discipline_row_code, plan_type_code,
-    purpose, primary_job_id, default_vessel_scope,
+    purpose, primary_discipline_id, default_vessel_scope,
     alteration_basis_kind, alteration_basis_date, alteration_rules_edition, status
   )
   values (
     p_project_id, btrim(p_document_no), btrim(p_title), p_discipline_row_code, nullif(btrim(p_plan_type_code), ''),
-    p_purpose, p_primary_job_id, p_default_vessel_scope,
+    p_purpose, p_primary_discipline_id, p_default_vessel_scope,
     nullif(btrim(p_alteration_basis_kind), ''), p_alteration_basis_date, nullif(btrim(p_alteration_rules_edition), ''), 'active'
   )
   returning id into v_doc_id;
@@ -339,7 +641,7 @@ begin
       'document_no', btrim(p_document_no),
       'discipline_row_code', p_discipline_row_code,
       'plan_type_code', nullif(btrim(p_plan_type_code), ''),
-      'primary_job_id', p_primary_job_id
+      'primary_discipline_id', p_primary_discipline_id
     )
   );
 

@@ -2060,7 +2060,10 @@ insert into audit_trail.event_type (code, description, regulated, reason_require
   ('pa.project.party_updated', 'Plan approval project party added or removed', true, false, 'RC-3'),
   ('pa.contract.created', 'IACS PR 29 construction contract recorded for plan approval project', true, false, 'RC-3'),
   ('pa.contract.updated', 'IACS PR 29 construction contract updated', true, true, 'RC-3'),
-  ('pa.project.vessel_updated', 'Plan approval project vessel added, updated, or deactivated', true, false, 'RC-3')
+  ('pa.project.vessel_updated', 'Plan approval project vessel added, updated, or deactivated', true, false, 'RC-3'),
+  ('pa.discipline.created', 'Plan approval project discipline scope created', true, false, 'RC-3'),
+  ('pa.discipline.assigned', 'Plan approval discipline team assigned (lead, reviewer, members)', true, true, 'RC-3'),
+  ('pa.discipline.closed', 'Plan approval project discipline closed', true, true, 'RC-3')
 on conflict (code) do update
   set description = excluded.description,
       regulated = excluded.regulated,
@@ -2085,10 +2088,11 @@ on conflict (type_mms) do update
 
 
 -- ============================================================================
--- ADR-0046 (PA-4 / PA-5): Retention and audit events for PAC jobs, documents, submissions
+-- ADR-0046 (PA-4 / PA-5): Retention and audit events for project disciplines, documents, submissions
 -- ============================================================================
 insert into audit_trail.table_retention_policy (schema_name, table_name, retention_class, description) values
-  ('pa', 'project_job', 'RC-3', 'PAC jobs linked to plan approval projects and matrix disciplines'),
+  ('pa', 'project_discipline', 'RC-3', 'Plan approval project disciplines and lead/reviewer assignments'),
+  ('pa', 'project_discipline_member', 'RC-3', 'Plan approval discipline team participants and trainees'),
   ('pa', 'document', 'RC-3', 'Plan approval document register entries'),
   ('pa', 'submission', 'RC-3', 'Plan approval document transmittals / submissions'),
   ('pa', 'document_revision', 'RC-3', 'Plan approval document revisions linked to core document versions'),

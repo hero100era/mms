@@ -155,7 +155,7 @@ select throws_ok(
       'Direct PAC job not allowed'
     )$$,
   '22023',
-  'pac_job_requires_project',
+  'invalid_job_type',
   'PA-4: api.job_create rejects pac job_type'
 );
 
@@ -186,12 +186,12 @@ begin
   insert into _pa45_ctx values ('proj', v_proj::text), ('pv1', v_pv1::text), ('pv2', v_pv2::text);
 end $$;
 
--- 2. pa_project_job_create creates linked PAC survey.job
+-- 2. pa_project_discipline_create creates a discipline under the project
 do $$
 declare
   v_job uuid;
 begin
-  v_job := api.pa_project_job_create(
+  v_job := api.pa_project_discipline_create(
     (select v::uuid from _pa45_ctx where k = 'proj'),
     (select v from _pa45_ctx where k = 'row_code'),
     'Hull structural drawings appraisal'
@@ -200,39 +200,39 @@ begin
 end $$;
 
 select is(
-  (select count(*)::int from api.pa_project_jobs where project_id = (select v::uuid from _pa45_ctx where k = 'proj')),
+  (select count(*)::int from api.pa_project_disciplines where project_id = (select v::uuid from _pa45_ctx where k = 'proj')),
   1,
-  'PA-4: pa_project_job_create links a PAC survey.job to the project'
+  'PA-4: pa_project_discipline_create adds a discipline to the project'
 );
 
--- 3. Unqualified reviewer is rejected by job_assign
+-- 3. Unqualified reviewer is rejected by pa_project_discipline_assign
 set local role int_manager;
 select set_config('request.jwt.claims', jsonb_build_object('sub', (select v from _pa45_ctx where k = 'pac_mgr'), 'role', 'int_manager')::text, true);
 select throws_ok(
-  $$select api.job_assign(
+  $$select api.pa_project_discipline_assign(
       (select v::uuid from _pa45_ctx where k = 'job1'),
-      1,
       (select v::uuid from _pa45_ctx where k = 'unqual_rev'),
       (select v::uuid from _pa45_ctx where k = 'qual_lead2'),
-      '{}',
+      '{}'::uuid[],
+      1,
       'Assign unqualified lead'
     )$$,
   '42501',
   null,
-  'PA-4: unqualified reviewer rejected by job_assign for PAC job'
+  'PA-4: unqualified reviewer rejected by pa_project_discipline_assign'
 );
 
--- 4. Qualified reviewer + lead accepted by job_assign
+-- 4. Qualified reviewer + lead accepted by pa_project_discipline_assign
 select lives_ok(
-  $$select api.job_assign(
+  $$select api.pa_project_discipline_assign(
       (select v::uuid from _pa45_ctx where k = 'job1'),
-      1,
       (select v::uuid from _pa45_ctx where k = 'qual_rev'),
       (select v::uuid from _pa45_ctx where k = 'qual_lead2'),
-      '{}',
+      '{}'::uuid[],
+      1,
       'Assign qualified lead and reviewer'
     )$$,
-  'PA-4: qualified reviewers accepted by job_assign for PAC job'
+  'PA-4: qualified reviewers accepted by pa_project_discipline_assign'
 );
 
 -- 5. api.staff_pa_qualifications surfaces the qualified reviewer (self-read)

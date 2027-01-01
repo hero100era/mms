@@ -650,7 +650,6 @@ describe('ADR-0039 Survey Job Reporting Workflow, Workbench, Admin & Client Port
       routes.surveys.index.href(),
       routes.audits.index.href(),
       routes.testing.index.href(),
-      routes.approvals.index.href(),
       routes.newbuildings.index.href(),
       routes.msjobs.index.href(),
     ]
