@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import { parseDatabaseUrl, probePostgrest, psql, REQUIRED_DB_ROLES } from '../db/scripts/lib.ts'
+import { AZURITE_DEFAULT_ENDPOINT, probeAzurite } from './lib/azurite.ts'
 
 export interface ServiceStatus {
   name: string
@@ -81,6 +82,17 @@ export async function checkTestenvStatus(databaseUrl?: string): Promise<{
     name: 'Audit Sealer',
     running: sealerRunning,
     detail: sealerRunning ? 'active daemon process' : 'inactive (run npm run start:sealer)',
+  })
+
+  // 4b. Check Azurite local blob storage
+  let azuriteEndpoint = process.env.AZURE_STORAGE_ENDPOINT || AZURITE_DEFAULT_ENDPOINT
+  let azuriteProbe = await probeAzurite(azuriteEndpoint, 1500)
+  services.push({
+    name: 'Azurite Blob Storage',
+    running: azuriteProbe.alive,
+    detail: azuriteProbe.alive
+      ? `running at ${azuriteEndpoint} (HTTP ${azuriteProbe.status})`
+      : 'stopped (run npm run testenv:start)',
   })
 
   // 5. Test Scanner & Notification Sink

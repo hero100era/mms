@@ -1,6 +1,7 @@
 import * as fs from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { getPostgrestPidFile, repoRoot } from '../db/scripts/lib.ts'
+import { stopAzuriteDaemon } from './lib/azurite.ts'
 
 const pgrstPidFile = getPostgrestPidFile()
 
@@ -48,6 +49,11 @@ export function stopAcceptanceProcesses(): { stopped: string[] } {
   let stoppedPgrst = stopPostgrestDaemon()
   if (stoppedPgrst) {
     stopped.push(stoppedPgrst)
+  }
+
+  let stoppedAzurite = stopAzuriteDaemon()
+  if (stoppedAzurite) {
+    stopped.push(stoppedAzurite)
   }
 
   return { stopped }

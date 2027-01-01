@@ -11,8 +11,9 @@ import {
 } from '../db/scripts/lib.ts'
 import { verifyPostgresVersion } from '../db/scripts/postgres-policy.ts'
 import { ensureAcceptanceKeys } from './lib/test-keys.ts'
+import { startAzuriteIfAvailable } from './lib/azurite.ts'
 
-export async function startAcceptanceEnvironment(): Promise<void> {
+export async function startAcceptanceEnvironment(): Promise<{ running: boolean; endpoint: string; container: string }> {
   let rawUrl = requireDatabaseUrl()
   let parsed = parseDatabaseUrl(rawUrl)
   let pgrstUrl = process.env.MMS_PGRST_URL ?? 'http://127.0.0.1:3001'
@@ -120,12 +121,25 @@ export async function startAcceptanceEnvironment(): Promise<void> {
     console.log(`✓ Native PostgREST ${pgrstInfo.major}.${pgrstInfo.minor} ready at ${pgrstUrl} (PID ${pgrstProc.pid})`)
   }
 
+  // 4. Start Azurite local blob storage if installed (npm install -g azurite)
+  let azurite = await startAzuriteIfAvailable()
+  if (azurite.running) {
+    if (azurite.alreadyRunning) {
+      console.log(`✓ Azurite Blob Storage verified running at ${azurite.endpoint} (container "${azurite.container}" + CORS ready)`)
+    } else {
+      console.log(`✓ Azurite Blob Storage started at ${azurite.endpoint} (PID ${azurite.pid}, container "${azurite.container}" + CORS ready)`)
+    }
+  } else {
+    console.log('ℹ Azurite (azurite-blob) not found on PATH; uploads will fall back to in-memory storage. Install with: npm install -g azurite')
+  }
+
   console.log('----------------------------------------------------------------')
   console.log('Ready to start application server! You can run:')
   console.log('  npm run dev          # Start MMS Web server')
   console.log('  npm run start:worker # Start separate worker process')
   console.log('  npm run start:sealer # Start separate audit sealer process')
   console.log('================================================================')
+  return { running: azurite.running, endpoint: azurite.endpoint, container: azurite.container }
 }
 
 if (process.argv[1] && process.argv[1].endsWith('testenv-start.ts')) {

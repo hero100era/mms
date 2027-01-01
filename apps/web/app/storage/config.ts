@@ -23,6 +23,40 @@ export function getAzureStorageHelper(): ReturnType<typeof createAzureBlobFileSt
   return azureStorageHelper
 }
 
+function resolveAzureStorageCredentials(container: string): {
+  accountName: string
+  accountKey: string
+  endpoint: string
+  container: string
+} | null {
+  // Check env for Azure configuration (Azurite is strictly disallowed in production)
+  let allowAzurite = process.env.AZURITE_ENABLED === '1' && isDevEnvironment()
+  let hasFullAzureEnv = Boolean(
+    process.env.AZURE_STORAGE_ACCOUNT &&
+      process.env.AZURE_STORAGE_KEY &&
+      process.env.AZURE_STORAGE_ENDPOINT,
+  )
+  let accountName = hasFullAzureEnv
+    ? process.env.AZURE_STORAGE_ACCOUNT!
+    : allowAzurite
+      ? 'devstoreaccount1'
+      : ''
+  let accountKey = hasFullAzureEnv
+    ? process.env.AZURE_STORAGE_KEY!
+    : allowAzurite
+      ? 'Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw=='
+      : ''
+  let endpoint = hasFullAzureEnv
+    ? process.env.AZURE_STORAGE_ENDPOINT!
+    : allowAzurite
+      ? process.env.AZURE_STORAGE_ENDPOINT || 'http://127.0.0.1:10000/devstoreaccount1'
+      : ''
+  if (accountName && accountKey && endpoint) {
+    return { accountName, accountKey, endpoint, container }
+  }
+  return null
+}
+
 export function initStorage(config?: Partial<StorageConfig>): FileStorage<File> {
   if (config?.backend === 'azure' && config.azureOptions) {
     let az = createAzureBlobFileStorage(config.azureOptions)
@@ -31,15 +65,10 @@ export function initStorage(config?: Partial<StorageConfig>): FileStorage<File> 
     return az
   }
 
-  // Check env for Azure configuration (Azurite is strictly disallowed in production)
-  let allowAzurite = process.env.AZURITE_ENABLED === '1' && isDevEnvironment()
-  let accountName = process.env.AZURE_STORAGE_ACCOUNT || (allowAzurite ? 'devstoreaccount1' : '')
-  let accountKey = process.env.AZURE_STORAGE_KEY || (allowAzurite ? 'Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==' : '')
-  let endpoint = process.env.AZURE_STORAGE_ENDPOINT || (allowAzurite ? 'http://127.0.0.1:10000/devstoreaccount1' : '')
   let container = process.env.AZURE_STORAGE_CONTAINER || 'mms-files'
-
-  if (accountName && accountKey && endpoint) {
-    let az = createAzureBlobFileStorage({ accountName, accountKey, endpoint, container })
+  let azureOptions = resolveAzureStorageCredentials(container)
+  if (azureOptions) {
+    let az = createAzureBlobFileStorage(azureOptions)
     azureStorageHelper = az
     globalStorage = az
     return az
@@ -75,17 +104,9 @@ export function getEcertStorage(): FileStorage<File> {
   if (ecertStorage) return ecertStorage
   let ecertContainer = process.env.AZURE_ECERT_STORAGE_CONTAINER?.trim()
   if (ecertContainer) {
-    let allowAzurite = process.env.AZURITE_ENABLED === '1' && isDevEnvironment()
-    let accountName = process.env.AZURE_STORAGE_ACCOUNT || (allowAzurite ? 'devstoreaccount1' : '')
-    let accountKey = process.env.AZURE_STORAGE_KEY || (allowAzurite ? 'Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==' : '')
-    let endpoint = process.env.AZURE_STORAGE_ENDPOINT || (allowAzurite ? 'http://127.0.0.1:10000/devstoreaccount1' : '')
-    if (accountName && accountKey && endpoint) {
-      ecertStorage = createAzureBlobFileStorage({
-        accountName,
-        accountKey,
-        endpoint,
-        container: ecertContainer,
-      })
+    let azureOptions = resolveAzureStorageCredentials(ecertContainer)
+    if (azureOptions) {
+      ecertStorage = createAzureBlobFileStorage(azureOptions)
       return ecertStorage
     }
   }

@@ -49,7 +49,7 @@
     "testenv:check": "node scripts/testenv-check.ts",
     "testenv:reset": "node scripts/testenv-reset.ts",
     "testenv:status": "node scripts/testenv-status.ts",
-    "testenv:start": "node scripts/testenv-start.ts",
+    "testenv:start": "node --env-file-if-exists=.env scripts/testenv-start.ts",
     "testenv:stop": "node scripts/testenv-stop.ts",
     "db:seed:test": "node db/scripts/seed-test.ts",
     "postgrest:start": "node scripts/testenv-start.ts",

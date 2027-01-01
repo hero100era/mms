@@ -197,11 +197,9 @@ export function createAzureBlobFileStorage(options: AzureBlobOptions): FileStora
       .join('\n')
     if (canonicalHeaders) canonicalHeaders += '\n'
 
-    let endpointPath = new URL(options.endpoint).pathname.replace(/\/+$/, '')
-    let hasAccountPrefix =
-      endpointPath === `/${options.accountName}` || endpointPath.startsWith(`/${options.accountName}/`)
-    let pathPart = url.pathname
-    let canonicalResource = hasAccountPrefix ? pathPart : `/${options.accountName}${pathPart}`
+    // Azure SharedKey CanonicalizedResource always prefixes /{accountName} before the request URI path,
+    // including path-style Azurite endpoints where the account name already appears in url.pathname.
+    let canonicalResource = `/${options.accountName}${url.pathname}`
 
     let grouped = new Map<string, string[]>()
     for (let [k, v] of url.searchParams.entries()) {
