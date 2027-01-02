@@ -120,6 +120,7 @@ function sectionsFor(auth: SessionAuth | null): NavSection[] {
           { href: routes.ships.index.href(), label: 'Fleet vessels', description: 'Vessels and particulars in your scope' },
           { href: routes.requests.index.href(), label: 'My survey requests', description: 'Track and submit survey requests' },
           { href: routes.requests.new.href(), label: 'New survey request', description: 'Raise a new request for a vessel' },
+          { href: routes.planApproval.index.href(), label: 'Plan Approval', description: 'Submit drawings, respond to review comments, and download approval letters' },
           { href: routes.jobReports.clientPortal.href(), label: 'Released survey reports', description: 'Official released survey and audit reports for your fleet' },
           { href: routes.session.profile.href(), label: 'Profile', description: 'Personal contacts, sign-in methods and sessions' },
         ],

@@ -537,11 +537,13 @@ export default createController(routes.planApproval, {
 
       try {
         let submissionId: string | null = null
+        let createdSubmission = false
         if (!rawSubmissionId || rawSubmissionId === '__new__') {
           submissionId = await client.rpc('pa_submission_create', {
             p_project_id: id,
             p_transmittal_ref: null,
           })
+          createdSubmission = true
         } else {
           submissionId = parseUuidOrNull(rawSubmissionId)
           if (!submissionId) {
@@ -559,7 +561,19 @@ export default createController(routes.planApproval, {
         })
 
         if (wantsJson) {
-          return Response.json({ revisionId, submissionId, revisionLabel }, { status: 201 })
+          let submissionLabel: string | undefined
+          if (createdSubmission && submissionId) {
+            try {
+              let rows = await client.select('pa_submissions', { id: `eq.${submissionId}`, limit: '1' })
+              let created = rows[0]
+              if (created?.submission_no != null) {
+                submissionLabel = `#${created.submission_no}${created.transmittal_ref ? ` — ${created.transmittal_ref}` : ''} (draft)`
+              }
+            } catch {
+              // Fall back to client-side label if read fails
+            }
+          }
+          return Response.json({ revisionId, submissionId, revisionLabel, submissionLabel }, { status: 201 })
         }
         return redirect(
           `${routes.planApproval.detail.href({ id })}?tab=documents&flash=${encodeURIComponent(`Revision ${revisionLabel} attached`)}`,
@@ -728,6 +742,30 @@ export default createController(routes.planApproval, {
       }
     },
 
+    async commentClose(context) {
+      let auth = requireRole(context, ['int_surveyor', 'int_manager'])
+      if (auth instanceof Response) return auth
+      let id = parseUuidOrNull(context.params.id)
+      let commentId = parseUuidOrNull(context.params.commentId)
+      if (!id || !commentId) return notFoundResponse(context)
+      let client = getPgrst(context)
+      let form = (await context.get(FormData)) as FormData
+      let resolvedRevId = parseUuidOrNull(String(form.get('resolved_in_revision_id') ?? ''))
+      try {
+        await client.rpc('pa_comment_close', {
+          p_comment_id: commentId,
+          p_status: String(form.get('status') ?? 'closed'),
+          p_closure_note: String(form.get('closure_note') ?? ''),
+          p_resolved_in_revision_id: resolvedRevId,
+          p_expected_row_version: Number(form.get('row_version') ?? 1),
+        })
+        return redirect(`${routes.planApproval.detail.href({ id })}?tab=review&flash=Comment+closed`)
+      } catch (err) {
+        let message = safeActionError(err, 'Unable to close comment')
+        return redirect(`${routes.planApproval.detail.href({ id })}?tab=review&error=${encodeURIComponent(message)}`)
+      }
+    },
+
     async letterCreate(context) {
       let auth = requireRole(context, ['int_surveyor', 'int_manager', 'int_coordinator'])
       if (auth instanceof Response) return auth
@@ -745,6 +783,37 @@ export default createController(routes.planApproval, {
         return redirect(`${routes.planApproval.detail.href({ id })}?tab=letters&flash=Draft+letter+created`)
       } catch (err) {
         let message = safeActionError(err, 'Unable to create draft letter')
+        return redirect(`${routes.planApproval.detail.href({ id })}?tab=letters&error=${encodeURIComponent(message)}`)
+      }
+    },
+
+    async letterAddItem(context) {
+      let auth = requireRole(context, ['int_surveyor', 'int_manager', 'int_coordinator'])
+      if (auth instanceof Response) return auth
+      let id = parseUuidOrNull(context.params.id)
+      let letterId = parseUuidOrNull(context.params.letterId)
+      if (!id || !letterId) return notFoundResponse(context)
+      let client = getPgrst(context)
+      let form = (await context.get(FormData)) as FormData
+      let revisionId = parseUuidOrNull(String(form.get('revision_id') ?? ''))
+      if (!revisionId) {
+        return redirect(`${routes.planApproval.detail.href({ id })}?tab=letters&error=${encodeURIComponent('Select a drawing revision to add')}`)
+      }
+      let conditionsText = String(form.get('conditions_text') ?? '').trim()
+      let requiresSav = form.get('requires_survey_verification') === 'on'
+      let verificationScope = String(form.get('verification_scope') ?? '').trim()
+      try {
+        await client.rpc('pa_letter_add_item', {
+          p_letter_id: letterId,
+          p_revision_id: revisionId,
+          p_determination: String(form.get('determination') ?? 'approved'),
+          p_conditions_text: conditionsText || null,
+          p_requires_survey_verification: requiresSav,
+          p_verification_scope: requiresSav && verificationScope ? verificationScope : null,
+        })
+        return redirect(`${routes.planApproval.detail.href({ id })}?tab=letters&flash=Drawing+item+added+to+draft+letter`)
+      } catch (err) {
+        let message = safeActionError(err, 'Unable to add drawing item to letter')
         return redirect(`${routes.planApproval.detail.href({ id })}?tab=letters&error=${encodeURIComponent(message)}`)
       }
     },

@@ -1104,10 +1104,10 @@ export function PlanApprovalDetailPage(handle: Handle<PlanApprovalDetailProps>) 
                       ))}
                     </select>
                     <select name="severity" mix={inputStyle}>
-                      <option value="major">Major (blocks approval)</option>
-                      <option value="minor">Minor</option>
+                      <option value="non_conformity">Non-Conformity (blocks approval)</option>
                       <option value="observation">Observation</option>
-                      <option value="info_only">Info Only</option>
+                      <option value="for_information">For Information</option>
+                      <option value="survey_attention">Survey Attention</option>
                     </select>
                     <input type="text" name="title" required placeholder="Comment title" mix={inputStyle} />
                     <input type="text" name="body" required placeholder="Technical comment details" mix={inputStyle} />
@@ -1123,9 +1123,9 @@ export function PlanApprovalDetailPage(handle: Handle<PlanApprovalDetailProps>) 
                   comments.map((c) => {
                     let responses = commentResponses.filter((r) => r.comment_id === c.id)
                     let severityStyle =
-                      c.severity === 'major'
+                      c.severity === 'non_conformity'
                         ? badgeToneStyles.danger
-                        : c.severity === 'minor'
+                        : c.severity === 'survey_attention'
                           ? badgeToneStyles.warn
                           : badgeToneStyles.neutral
                     return (
@@ -1146,18 +1146,45 @@ export function PlanApprovalDetailPage(handle: Handle<PlanApprovalDetailProps>) 
                             ))}
                           </ul>
                         ) : null}
-                        {c.status !== 'closed' && c.id ? (
-                          <form
-                            method="post"
-                            action={routes.planApproval.commentRespond.href({ id: projectId, commentId: c.id })}
-                            mix={inlineFormStyle}
-                          >
-                            <input type="hidden" name="_csrf" value={csrfToken} />
-                            <input type="text" name="body" required placeholder="Post response..." mix={inputStyle} />
-                            <button type="submit" mix={btnStyle}>
-                              Respond
-                            </button>
-                          </form>
+                        {c.status !== 'closed' && c.status !== 'carried_to_survey' && c.status !== 'withdrawn' && c.id ? (
+                          <div mix={sectionStackStyle}>
+                            <form
+                              method="post"
+                              action={routes.planApproval.commentRespond.href({ id: projectId, commentId: c.id })}
+                              mix={inlineFormStyle}
+                            >
+                              <input type="hidden" name="_csrf" value={csrfToken} />
+                              <input type="text" name="body" required placeholder="Post response..." mix={inputStyle} />
+                              <button type="submit" mix={btnStyle}>
+                                Respond
+                              </button>
+                            </form>
+                            {role === 'int_surveyor' || role === 'int_manager' ? (
+                              <form
+                                method="post"
+                                action={routes.planApproval.commentClose.href({ id: projectId, commentId: c.id })}
+                                mix={inlineFormStyle}
+                              >
+                                <input type="hidden" name="_csrf" value={csrfToken} />
+                                <input type="hidden" name="row_version" value={String(c.row_version ?? 1)} />
+                                <select name="status" mix={inputStyle}>
+                                  <option value="closed">Close</option>
+                                  <option value="carried_to_survey">Carry to Survey</option>
+                                  <option value="withdrawn">Withdraw</option>
+                                </select>
+                                <input
+                                  type="text"
+                                  name="closure_note"
+                                  required
+                                  placeholder="Closure note (e.g. verified in Rev B)"
+                                  mix={inputStyle}
+                                />
+                                <button type="submit" mix={btnStyle}>
+                                  Close Comment
+                                </button>
+                              </form>
+                            ) : null}
+                          </div>
                         ) : null}
                       </article>
                     )
@@ -1219,9 +1246,9 @@ export function PlanApprovalDetailPage(handle: Handle<PlanApprovalDetailProps>) 
                   </select>
                   <select name="letter_kind" mix={inputStyle}>
                     <option value="approval">Approval</option>
-                    <option value="comment_only">Comment Only</option>
-                    <option value="acknowledgement">Acknowledgement</option>
-                    <option value="superseded_reissue">Superseded Reissue</option>
+                    <option value="comment_sheet">Comment Sheet</option>
+                    <option value="rejection">Rejection</option>
+                    <option value="superseding_approval">Superseding Approval</option>
                   </select>
                   <input type="text" name="title" required placeholder="Letter title" mix={inputStyle} />
                   <button type="submit" mix={btnStyle}>
@@ -1256,36 +1283,102 @@ export function PlanApprovalDetailPage(handle: Handle<PlanApprovalDetailProps>) 
                             </td>
                             <td mix={tableTdStyle}>{l.title}</td>
                             <td mix={tableTdStyle}>{l.letter_kind}</td>
-                            <td mix={tableTdStyle}>{items.length}</td>
+                            <td mix={tableTdStyle}>
+                              {items.length === 0 ? (
+                                <span mix={emptyStateStyle}>0 items</span>
+                              ) : (
+                                <div mix={sectionStackStyle}>
+                                  {items.map((li) => (
+                                    <div key={li.id ?? ''} mix={artifactLineStyle}>
+                                      <span mix={monoTextStyle}>
+                                        {li.document_no} Rev {li.revision_label}
+                                      </span>
+                                      <span mix={[pillBaseStyle, determinationTone(li.determination)]}>
+                                        {formatDetermination(li.determination)}
+                                      </span>
+                                      {li.requires_survey_verification ? (
+                                        <span mix={[pillBaseStyle, badgeToneStyles.warn]}>SAV</span>
+                                      ) : null}
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </td>
                             <td mix={tableTdStyle}>{l.status}</td>
                             <td mix={tableTdStyle}>{l.render_status}</td>
                             <td mix={tableTdStyle}>
-                              <div mix={artifactLineStyle}>
-                                {l.pdf_document_id && l.pdf_version_id ? (
-                                  <a
-                                    href={routes.uploads.documentDownload.href({
-                                      documentId: l.pdf_document_id,
-                                      versionId: l.pdf_version_id,
-                                    })}
-                                    download={`${l.letter_no ?? 'approval-letter'}.pdf`}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    mix={compactActionLinkStyle}
-                                  >
-                                    Download PDF
-                                  </a>
-                                ) : null}
-                                {l.status === 'draft' && (role === 'int_surveyor' || role === 'int_manager') && l.id ? (
+                              <div mix={sectionStackStyle}>
+                                <div mix={artifactLineStyle}>
+                                  {l.pdf_document_id && l.pdf_version_id ? (
+                                    <a
+                                      href={routes.uploads.documentDownload.href({
+                                        documentId: l.pdf_document_id,
+                                        versionId: l.pdf_version_id,
+                                      })}
+                                      download={`${l.letter_no ?? 'approval-letter'}.pdf`}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      mix={compactActionLinkStyle}
+                                    >
+                                      Download PDF
+                                    </a>
+                                  ) : null}
+                                  {l.status === 'draft' && (role === 'int_surveyor' || role === 'int_manager') && l.id ? (
+                                    <form
+                                      method="post"
+                                      action={routes.planApproval.letterIssue.href({ id: projectId, letterId: l.id })}
+                                      mix={inlineFormStyle}
+                                    >
+                                      <input type="hidden" name="_csrf" value={csrfToken} />
+                                      <input type="hidden" name="row_version" value={String(l.row_version ?? 1)} />
+                                      <input type="text" name="reason" required placeholder="Issuance reason" mix={inputStyle} />
+                                      <button type="submit" mix={btnStyle}>
+                                        Issue Letter
+                                      </button>
+                                    </form>
+                                  ) : null}
+                                </div>
+                                {l.status === 'draft' && canReview && revisions.length > 0 && l.id ? (
                                   <form
                                     method="post"
-                                    action={routes.planApproval.letterIssue.href({ id: projectId, letterId: l.id })}
+                                    action={routes.planApproval.letterAddItem.href({ id: projectId, letterId: l.id })}
                                     mix={inlineFormStyle}
                                   >
                                     <input type="hidden" name="_csrf" value={csrfToken} />
-                                    <input type="hidden" name="row_version" value={String(l.row_version ?? 1)} />
-                                    <input type="text" name="reason" required placeholder="Issuance reason" mix={inputStyle} />
+                                    <select name="revision_id" required mix={inputStyle}>
+                                      <option value="">Add drawing revision...</option>
+                                      {revisions.map((r) => (
+                                        <option key={r.id ?? ''} value={r.id ?? ''}>
+                                          {r.document_no} Rev {r.revision_label} ({r.status})
+                                        </option>
+                                      ))}
+                                    </select>
+                                    <select name="determination" mix={inputStyle}>
+                                      <option value="approved">Approved</option>
+                                      <option value="approved_with_comments">Approved with Comments</option>
+                                      <option value="examined_no_objection">Examined (No Objection)</option>
+                                      <option value="returned_for_resubmission">Returned for Resubmission</option>
+                                      <option value="rejected">Rejected</option>
+                                      <option value="noted_for_information">Noted for Information</option>
+                                    </select>
+                                    <input
+                                      type="text"
+                                      name="conditions_text"
+                                      placeholder="Remarks / conditions (optional)"
+                                      mix={inputStyle}
+                                    />
+                                    <label mix={artifactLineStyle}>
+                                      <input type="checkbox" name="requires_survey_verification" />
+                                      <span>SAV</span>
+                                    </label>
+                                    <input
+                                      type="text"
+                                      name="verification_scope"
+                                      placeholder="Survey verification scope (if SAV)"
+                                      mix={inputStyle}
+                                    />
                                     <button type="submit" mix={btnStyle}>
-                                      Issue Letter
+                                      + Add Item
                                     </button>
                                   </form>
                                 ) : null}

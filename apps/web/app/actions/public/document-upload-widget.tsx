@@ -256,6 +256,7 @@ export const DocumentUploadWidget = clientEntry(
     let titleInput = ''
     let revisionLabelInput = ''
     let selectedSubmissionId = ''
+    let createdDraftSubmissions: Array<{ id: string; label: string }> = []
     let selectedStampedRevisionId = ''
     let initialized = false
     let uploading = false
@@ -426,6 +427,29 @@ export const DocumentUploadWidget = clientEntry(
           })
           if (attachRes.ok) {
             attachedRevisionLabel = revLabel
+            try {
+              let attachData = (await attachRes.json()) as {
+                submissionId?: string
+                submissionLabel?: string
+              }
+              if (attachData?.submissionId) {
+                let exists =
+                  revCfg.draftSubmissions.some((s) => s.id === attachData.submissionId) ||
+                  createdDraftSubmissions.some((s) => s.id === attachData.submissionId)
+                if (!exists) {
+                  createdDraftSubmissions = [
+                    {
+                      id: attachData.submissionId,
+                      label: attachData.submissionLabel || 'Draft transmittal (draft)',
+                    },
+                    ...createdDraftSubmissions,
+                  ]
+                }
+                selectedSubmissionId = attachData.submissionId
+              }
+            } catch {
+              // Ignore non-JSON response; keep current selection
+            }
           } else {
             attachWarning = await extractErrorMessage(
               attachRes,
@@ -495,6 +519,22 @@ export const DocumentUploadWidget = clientEntry(
       let revCfg = props.revisionAttach
       let attachTypes = revCfg?.attachForDocTypes ?? ['drawings']
       let showRevisionFields = Boolean(revCfg && attachTypes.includes(selectedDocType))
+      let allDraftSubmissions: Array<{ id: string; label: string }> = []
+      if (revCfg) {
+        let seenSubmissionIds = new Set<string>()
+        for (let s of createdDraftSubmissions) {
+          if (!seenSubmissionIds.has(s.id)) {
+            seenSubmissionIds.add(s.id)
+            allDraftSubmissions.push(s)
+          }
+        }
+        for (let s of revCfg.draftSubmissions) {
+          if (!seenSubmissionIds.has(s.id)) {
+            seenSubmissionIds.add(s.id)
+            allDraftSubmissions.push(s)
+          }
+        }
+      }
       let stampedCfg = props.stampedAttach
       let stampedTypes = stampedCfg?.attachForDocTypes ?? ['approved_drawings']
       let showStampedFields = Boolean(stampedCfg && stampedTypes.includes(selectedDocType))
@@ -627,7 +667,7 @@ export const DocumentUploadWidget = clientEntry(
                     }),
                   ]}
                 >
-                  {revCfg.draftSubmissions.map((s) => (
+                  {allDraftSubmissions.map((s) => (
                     <option key={s.id} value={s.id} selected={s.id === selectedSubmissionId}>
                       {s.label}
                     </option>

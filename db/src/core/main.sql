@@ -148,7 +148,7 @@ create policy org_unit_read on core.org_unit
 
 create policy org_unit_ext_read on core.org_unit
   for select to ext_user
-  using (unit_type in ('station', 'regional_office') and active);
+  using (unit_type in ('station', 'regional_office', 'plan_approval_centre') and active);
 
 create policy org_unit_alias_read on core.org_unit_alias
   for select to int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,

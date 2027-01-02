@@ -32,8 +32,8 @@ select
   p.updated_by,
   p.row_version
 from pa.project p
-join core.org_unit ou on ou.id = p.office_unit_id
-join core.org_unit hu on hu.id = p.handling_unit_id;
+left join core.org_unit ou on ou.id = p.office_unit_id
+left join core.org_unit hu on hu.id = p.handling_unit_id;
 
 grant select on api.pa_projects to
   ext_user, int_viewer, int_surveyor, int_auditor, int_coordinator, int_manager,
