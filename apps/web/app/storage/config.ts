@@ -167,9 +167,11 @@ export const DOCUMENT_CATEGORY_LIMITS: Record<string, number> = {
   spec_drawing: 100 * 1024 * 1024,
   plans: 100 * 1024 * 1024,
   drawings: 100 * 1024 * 1024,
+  approved_drawings: 100 * 1024 * 1024,
 
   // Technical specifications, survey reports, logs
   specification: 25 * 1024 * 1024,
+  calculations: 25 * 1024 * 1024,
   hull_report: 25 * 1024 * 1024,
   boiler_log: 25 * 1024 * 1024,
   radar_spec: 25 * 1024 * 1024,

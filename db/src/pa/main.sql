@@ -464,6 +464,9 @@ create table pa.document_revision (
   document_id uuid not null,
   revision_label text not null,
   core_version_id uuid not null,
+  stamped_core_version_id uuid,
+  stamped_at timestamptz,
+  stamped_by uuid,
   submission_id uuid not null,
   status text not null default 'submitted',
   created_at timestamptz not null default now(),
@@ -473,10 +476,13 @@ create table pa.document_revision (
   row_version int not null default 1,
   constraint document_revision_label_uk unique (document_id, revision_label),
   constraint document_revision_version_uk unique (core_version_id),
+  constraint document_revision_stamped_version_uk unique (stamped_core_version_id),
+  constraint document_revision_stamped_distinct_ck check (stamped_core_version_id is null or stamped_core_version_id <> core_version_id),
   constraint document_revision_label_ck check (revision_label ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,9}$'),
   constraint document_revision_status_ck check (status in ('submitted', 'under_review', 'disposed', 'superseded', 'withdrawn')),
   constraint document_revision_doc_fk foreign key (document_id) references pa.document (id),
   constraint document_revision_version_fk foreign key (core_version_id) references core.document_version (id),
+  constraint document_revision_stamped_version_fk foreign key (stamped_core_version_id) references core.document_version (id),
   constraint document_revision_submission_fk foreign key (submission_id) references pa.submission (id)
 );
 

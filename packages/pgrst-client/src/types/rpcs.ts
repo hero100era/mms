@@ -3808,6 +3808,14 @@ export interface ApiRpcs {
     }
     result: string
   }
+  pa_revision_attach_stamped: {
+    args: {
+      p_revision_id: string
+      p_stamped_core_version_id: string
+      p_reason?: string | null
+    }
+    result: number
+  }
   pa_revision_detach: {
     args: {
       p_revision_id: string

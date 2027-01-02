@@ -6,6 +6,25 @@ export interface DocumentUploadOption {
   label: string
 }
 
+export interface RevisionAttachConfig {
+  attachUrl: string
+  draftSubmissions: Array<{ id: string; label: string }>
+  defaultRevisionLabel?: string
+  attachForDocTypes?: string[]
+}
+
+export interface StampedAttachRevisionOption {
+  id: string
+  documentId: string
+  label: string
+}
+
+export interface StampedAttachConfig {
+  attachUrl: string
+  revisions: StampedAttachRevisionOption[]
+  attachForDocTypes?: string[]
+}
+
 export interface DocumentUploadWidgetProps {
   csrf: string
   entityType: 'survey_request' | 'survey_job' | 'pa_document'
@@ -14,6 +33,9 @@ export interface DocumentUploadWidgetProps {
   entitySelectLabel?: string
   docTypeOptions: DocumentUploadOption[]
   defaultDocType?: string
+  hideTitle?: boolean
+  revisionAttach?: RevisionAttachConfig
+  stampedAttach?: StampedAttachConfig
   heading?: string
   buttonLabel?: string
   accept?: string
@@ -28,6 +50,9 @@ interface UploadSuccessResult {
   byteSize: number
   scanStatus: string
   isQuarantined: boolean
+  attachedRevisionLabel?: string
+  attachedStampedLabel?: string
+  attachWarning?: string
 }
 
 const widgetBoxStyle = css({
@@ -229,6 +254,9 @@ export const DocumentUploadWidget = clientEntry(
     let selectedEntityId = ''
     let selectedDocType = ''
     let titleInput = ''
+    let revisionLabelInput = ''
+    let selectedSubmissionId = ''
+    let selectedStampedRevisionId = ''
     let initialized = false
     let uploading = false
     let statusMessage = ''
@@ -251,15 +279,46 @@ export const DocumentUploadWidget = clientEntry(
         return
       }
 
+      let revCfg = props.revisionAttach
+      let attachTypes = revCfg?.attachForDocTypes ?? ['drawings']
+      let shouldAttachRevision = Boolean(
+        revCfg && attachTypes.includes(docType) && selectedSubmissionId !== '__none__',
+      )
+      let revLabel = revisionLabelInput.trim()
+      if (shouldAttachRevision && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,9}$/.test(revLabel)) {
+        errorMessage = 'Revision label must be 1–10 alphanumeric characters (e.g. 0, A, B, 1.0).'
+        handle.update()
+        return
+      }
+
+      let stampedCfg = props.stampedAttach
+      let stampedTypes = stampedCfg?.attachForDocTypes ?? ['approved_drawings']
+      let shouldAttachStamped = Boolean(stampedCfg && stampedTypes.includes(docType))
+      let matchingStampedRevs = stampedCfg
+        ? stampedCfg.revisions.filter((r) => r.documentId === targetEntityId)
+        : []
+      let targetStampedRev =
+        matchingStampedRevs.find((r) => r.id === selectedStampedRevisionId) ?? matchingStampedRevs[0] ?? null
+      if (shouldAttachStamped && !targetStampedRev) {
+        errorMessage = 'No active drawing revision found for this document. Upload a Drawing / Plan revision first.'
+        handle.update()
+        return
+      }
+
       let file = selectedFile
-      let title = titleInput.trim() || defaultTitleFromFileName(file.name)
+      let selectedEntityLabel =
+        props.entityOptions?.find((o) => o.value === targetEntityId)?.label ?? ''
+      let title = props.hideTitle
+        ? selectedEntityLabel || defaultTitleFromFileName(file.name)
+        : titleInput.trim() || defaultTitleFromFileName(file.name)
       let prepareUrl = props.prepareUrl ?? '/api/uploads/prepare'
       let finalizeUrl = props.finalizeUrl ?? '/api/uploads/finalize'
+      let totalSteps = shouldAttachRevision || shouldAttachStamped ? 4 : 3
 
       uploading = true
       errorMessage = ''
       successResult = null
-      statusMessage = '1/3 Preparing secure upload slot...'
+      statusMessage = `1/${totalSteps} Preparing secure upload slot...`
       handle.update()
 
       try {
@@ -293,7 +352,7 @@ export const DocumentUploadWidget = clientEntry(
         }
 
         // Step 2: Upload raw bytes to quarantine (Azure Blob / Azurite SAS or local quarantine endpoint)
-        statusMessage = '2/3 Uploading file to quarantine storage...'
+        statusMessage = `2/${totalSteps} Uploading file to quarantine storage...`
         handle.update()
 
         let resolvedUploadUrl = new URL(prep.uploadUrl, window.location.origin)
@@ -316,7 +375,7 @@ export const DocumentUploadWidget = clientEntry(
         }
 
         // Step 3: Finalize, scan & promote to clean container
-        statusMessage = '3/3 Scanning and promoting document...'
+        statusMessage = `3/${totalSteps} Scanning and promoting document...`
         handle.update()
 
         let finalizeForm = new FormData()
@@ -346,6 +405,57 @@ export const DocumentUploadWidget = clientEntry(
           isQuarantined?: boolean
         }
 
+        let attachedRevisionLabel: string | undefined
+        let attachedStampedLabel: string | undefined
+        let attachWarning: string | undefined
+        if (shouldAttachRevision && revCfg) {
+          statusMessage = `4/${totalSteps} Attaching Rev ${revLabel} to transmittal...`
+          handle.update()
+          let attachForm = new FormData()
+          attachForm.set('_csrf', props.csrf)
+          attachForm.set('document_id', targetEntityId)
+          attachForm.set('submission_id', selectedSubmissionId || '__new__')
+          attachForm.set('revision_label', revLabel)
+          attachForm.set('core_version_id', fin.versionId)
+
+          let attachRes = await fetch(revCfg.attachUrl, {
+            method: 'POST',
+            headers: { Accept: 'application/json' },
+            body: attachForm,
+            credentials: 'same-origin',
+          })
+          if (attachRes.ok) {
+            attachedRevisionLabel = revLabel
+          } else {
+            attachWarning = await extractErrorMessage(
+              attachRes,
+              'File uploaded, but attaching it as a formal revision failed',
+            )
+          }
+        } else if (shouldAttachStamped && stampedCfg && targetStampedRev) {
+          statusMessage = `4/${totalSteps} Attaching stamped drawing to ${targetStampedRev.label}...`
+          handle.update()
+          let attachForm = new FormData()
+          attachForm.set('_csrf', props.csrf)
+          attachForm.set('revision_id', targetStampedRev.id)
+          attachForm.set('stamped_core_version_id', fin.versionId)
+
+          let attachRes = await fetch(stampedCfg.attachUrl, {
+            method: 'POST',
+            headers: { Accept: 'application/json' },
+            body: attachForm,
+            credentials: 'same-origin',
+          })
+          if (attachRes.ok) {
+            attachedStampedLabel = targetStampedRev.label
+          } else {
+            attachWarning = await extractErrorMessage(
+              attachRes,
+              'File uploaded, but attaching it as the stamped drawing failed',
+            )
+          }
+        }
+
         successResult = {
           documentId: fin.documentId,
           versionId: fin.versionId,
@@ -353,6 +463,9 @@ export const DocumentUploadWidget = clientEntry(
           byteSize: fin.byteSize ?? file.size,
           scanStatus: fin.scanStatus ?? 'clean',
           isQuarantined: Boolean(fin.isQuarantined),
+          attachedRevisionLabel,
+          attachedStampedLabel,
+          attachWarning,
         }
         selectedFile = null
         titleInput = ''
@@ -373,11 +486,34 @@ export const DocumentUploadWidget = clientEntry(
         initialized = true
         selectedEntityId = props.entityOptions?.[0]?.value ?? props.entityId ?? ''
         selectedDocType = props.defaultDocType ?? props.docTypeOptions[0]?.value ?? 'supporting_docs'
+        revisionLabelInput = props.revisionAttach?.defaultRevisionLabel ?? 'A'
+        selectedSubmissionId = props.revisionAttach?.draftSubmissions?.[0]?.id ?? '__new__'
       }
 
       let hasEntitySelector = Boolean(props.entityOptions && props.entityOptions.length > 0)
       let hasDocTypeSelector = props.docTypeOptions.length > 1
-      let canSubmit = !uploading && Boolean(selectedFile) && Boolean(hasEntitySelector ? selectedEntityId : props.entityId)
+      let revCfg = props.revisionAttach
+      let attachTypes = revCfg?.attachForDocTypes ?? ['drawings']
+      let showRevisionFields = Boolean(revCfg && attachTypes.includes(selectedDocType))
+      let stampedCfg = props.stampedAttach
+      let stampedTypes = stampedCfg?.attachForDocTypes ?? ['approved_drawings']
+      let showStampedFields = Boolean(stampedCfg && stampedTypes.includes(selectedDocType))
+      let currentTargetEntityId = hasEntitySelector ? selectedEntityId : (props.entityId ?? '')
+      let matchingStampedRevs = stampedCfg
+        ? stampedCfg.revisions.filter((r) => r.documentId === currentTargetEntityId)
+        : []
+      if (
+        showStampedFields &&
+        matchingStampedRevs.length > 0 &&
+        !matchingStampedRevs.some((r) => r.id === selectedStampedRevisionId)
+      ) {
+        selectedStampedRevisionId = matchingStampedRevs[0].id
+      }
+      let canSubmit =
+        !uploading &&
+        Boolean(selectedFile) &&
+        Boolean(currentTargetEntityId) &&
+        (!showStampedFields || matchingStampedRevs.length > 0)
 
       return (
         <div mix={[widgetBoxStyle]}>
@@ -433,25 +569,107 @@ export const DocumentUploadWidget = clientEntry(
               </div>
             ) : null}
 
-            <div mix={[fieldGroupStyle]}>
-              <label mix={[fieldLabelStyle]}>Document Title (optional)</label>
-              <input
-                type="text"
-                value={titleInput}
-                placeholder="Defaults to file name"
-                disabled={uploading}
-                mix={[
-                  controlInputStyle,
-                  on('input', (e) => {
-                    let el = e.currentTarget
-                    if (el instanceof HTMLInputElement) {
-                      titleInput = el.value
+            {!props.hideTitle ? (
+              <div mix={[fieldGroupStyle]}>
+                <label mix={[fieldLabelStyle]}>Document Title (optional)</label>
+                <input
+                  type="text"
+                  value={titleInput}
+                  placeholder="Defaults to file name"
+                  disabled={uploading}
+                  mix={[
+                    controlInputStyle,
+                    on('input', (e) => {
+                      let el = e.currentTarget
+                      if (el instanceof HTMLInputElement) {
+                        titleInput = el.value
+                        handle.update()
+                      }
+                    }),
+                  ]}
+                />
+              </div>
+            ) : null}
+
+            {showRevisionFields && revCfg ? (
+              <div mix={[fieldGroupStyle]}>
+                <label mix={[fieldLabelStyle]}>Revision Label</label>
+                <input
+                  type="text"
+                  value={revisionLabelInput}
+                  placeholder="e.g. 0, A, B, 1"
+                  disabled={uploading || selectedSubmissionId === '__none__'}
+                  mix={[
+                    controlInputStyle,
+                    on('input', (e) => {
+                      let el = e.currentTarget
+                      if (el instanceof HTMLInputElement) {
+                        revisionLabelInput = el.value
+                        handle.update()
+                      }
+                    }),
+                  ]}
+                />
+              </div>
+            ) : null}
+
+            {showRevisionFields && revCfg ? (
+              <div mix={[fieldGroupStyle]}>
+                <label mix={[fieldLabelStyle]}>Draft Transmittal</label>
+                <select
+                  value={selectedSubmissionId}
+                  disabled={uploading}
+                  mix={[
+                    controlInputStyle,
+                    on('change', (e) => {
+                      selectedSubmissionId = (e.currentTarget as HTMLSelectElement).value
                       handle.update()
-                    }
-                  }),
-                ]}
-              />
-            </div>
+                    }),
+                  ]}
+                >
+                  {revCfg.draftSubmissions.map((s) => (
+                    <option key={s.id} value={s.id} selected={s.id === selectedSubmissionId}>
+                      {s.label}
+                    </option>
+                  ))}
+                  <option value="__new__" selected={selectedSubmissionId === '__new__'}>
+                    + Create new draft transmittal
+                  </option>
+                  <option value="__none__" selected={selectedSubmissionId === '__none__'}>
+                    Do not attach to transmittal (file only)
+                  </option>
+                </select>
+              </div>
+            ) : null}
+
+            {showStampedFields && stampedCfg ? (
+              <div mix={[fieldGroupStyle]}>
+                <label mix={[fieldLabelStyle]}>Target Drawing Revision</label>
+                {matchingStampedRevs.length > 0 ? (
+                  <select
+                    value={selectedStampedRevisionId}
+                    disabled={uploading}
+                    mix={[
+                      controlInputStyle,
+                      on('change', (e) => {
+                        selectedStampedRevisionId = (e.currentTarget as HTMLSelectElement).value
+                        handle.update()
+                      }),
+                    ]}
+                  >
+                    {matchingStampedRevs.map((r) => (
+                      <option key={r.id} value={r.id} selected={r.id === selectedStampedRevisionId}>
+                        {r.label}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <span mix={[widgetHintStyle]}>
+                    No active revisions for this drawing yet — upload a Drawing / Plan revision first.
+                  </span>
+                )}
+              </div>
+            ) : null}
 
             <div mix={[fieldGroupStyle]}>
               <label mix={[fieldLabelStyle]}>Select File</label>
@@ -517,8 +735,25 @@ export const DocumentUploadWidget = clientEntry(
             ) : (
               <div role="status" mix={[statusBannerSuccessStyle]}>
                 <span>
-                  Uploaded <strong>{successResult.fileName}</strong> ({formatFileSize(successResult.byteSize)}) · Scan:{' '}
-                  <strong>{successResult.scanStatus}</strong>
+                  Uploaded <strong>{successResult.fileName}</strong> ({formatFileSize(successResult.byteSize)})
+                  {successResult.attachedRevisionLabel ? (
+                    <>
+                      {' '}
+                      · Attached as <strong>Rev {successResult.attachedRevisionLabel}</strong>
+                    </>
+                  ) : null}
+                  {successResult.attachedStampedLabel ? (
+                    <>
+                      {' '}
+                      · Stamped drawing attached to <strong>{successResult.attachedStampedLabel}</strong>
+                    </>
+                  ) : null}
+                  {' '}· Scan: <strong>{successResult.scanStatus}</strong>
+                  {successResult.attachWarning ? (
+                    <>
+                      {' '}· <em>Note: {successResult.attachWarning}</em>
+                    </>
+                  ) : null}
                 </span>
                 <span mix={[actionRowStyle]}>
                   <a

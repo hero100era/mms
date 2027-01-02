@@ -70,6 +70,16 @@ import { log } from './logger.ts'
 assertDevAuthAllowed()
 
 /**
+ * Returns true when an error is the exact abort reason emitted for the inbound
+ * request lifecycle (client disconnected or aborted before the response finished).
+ */
+function isClientRequestAbort(request: Request | undefined, err: unknown): boolean {
+  let signal = request?.signal
+  if (!signal?.aborted) return false
+  return err !== undefined && err === signal.reason
+}
+
+/**
  * Records an unexpected failure server-side. The response the caller receives stays
  * generic (see the router catch below); this is the copy that keeps the stack trace,
  * correlated to the request by the id the request-context middleware minted.
@@ -127,6 +137,11 @@ export const router = createRouter({
               'Cache-Control': 'no-store',
             },
           })
+        }
+        // Let @remix-run/node-fetch-server suppress client disconnects cleanly
+        // instead of recording them as unexpected 500s.
+        if (isClientRequestAbort(context.request, err)) {
+          throw err
         }
         // Only unexpected failures reach this branch. The response stays generic,
         // but the failure is the one thing the server has to record: without this

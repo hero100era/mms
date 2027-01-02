@@ -1,5 +1,4 @@
 import { createController } from 'remix/router'
-import type { DocumentVersionRow } from '@mms/pgrst-client'
 import { getCsrfToken } from 'remix/middleware/csrf'
 import { redirect } from 'remix/response/redirect'
 
@@ -17,7 +16,11 @@ import { parseUuidOrNull } from '../utils.ts'
 import { PlanApprovalListPage } from './pages/list.tsx'
 import { PlanApprovalNewPage } from './pages/new.tsx'
 import type { StaffPickerOption, StaffPickerUnitOption } from '../public/staff-picker.tsx'
-import { PlanApprovalDetailPage, type PlanApprovalTab } from './pages/detail.tsx'
+import {
+  PlanApprovalDetailPage,
+  type PaUploadedFileRow,
+  type PlanApprovalTab,
+} from './pages/detail.tsx'
 
 const ALLOWED_TABS = new Set<PlanApprovalTab>([
   'overview',
@@ -207,7 +210,7 @@ export default createController(routes.planApproval, {
             ),
       ])
 
-      let filesByPaDocumentId: Record<string, DocumentVersionRow[]> = {}
+      let filesByPaDocumentId: Record<string, PaUploadedFileRow[]> = {}
       let paDocIds = documents.map((d) => d.id).filter((docId): docId is string => Boolean(docId))
       if (paDocIds.length > 0) {
         let coreDocs = await client.select('documents', {
@@ -215,23 +218,31 @@ export default createController(routes.planApproval, {
           entity_id: `in.(${paDocIds.join(',')})`,
         })
         if (coreDocs.length > 0) {
-          let docIdToPaDocId = new Map<string, string>()
+          let docMetaById = new Map<string, { paDocId: string; docType: string; docTitle: string }>()
           for (let cd of coreDocs) {
-            docIdToPaDocId.set(cd.id, cd.entity_id)
+            docMetaById.set(cd.id, {
+              paDocId: cd.entity_id,
+              docType: cd.doc_type,
+              docTitle: cd.title,
+            })
           }
           let docVersions = await client.select('document_versions', {
             document_id: `in.(${coreDocs.map((cd) => cd.id).join(',')})`,
             order: 'created_at.desc',
           })
           for (let v of docVersions) {
-            let paDocId = docIdToPaDocId.get(v.document_id)
-            if (!paDocId) continue
-            let bucket = filesByPaDocumentId[paDocId]
+            let meta = docMetaById.get(v.document_id)
+            if (!meta) continue
+            let bucket = filesByPaDocumentId[meta.paDocId]
             if (!bucket) {
               bucket = []
-              filesByPaDocumentId[paDocId] = bucket
+              filesByPaDocumentId[meta.paDocId] = bucket
             }
-            bucket.push(v)
+            bucket.push({
+              ...v,
+              doc_type: meta.docType,
+              doc_title: meta.docTitle,
+            })
           }
         }
       }
@@ -472,17 +483,147 @@ export default createController(routes.planApproval, {
       if (!id) return notFoundResponse(context)
       let client = getPgrst(context)
       let form = (await context.get(FormData)) as FormData
+      let primaryDisciplineId = parseUuidOrNull(String(form.get('primary_discipline_id') ?? ''))
+      if (!primaryDisciplineId) {
+        return redirect(
+          `${routes.planApproval.detail.href({ id })}?tab=documents&error=${encodeURIComponent('Please select a primary discipline')}`,
+        )
+      }
       try {
+        let projectDisciplines = await client.select('pa_project_disciplines', {
+          id: `eq.${primaryDisciplineId}`,
+          project_id: `eq.${id}`,
+        })
+        let primaryDiscipline = projectDisciplines[0]
+        if (!primaryDiscipline?.discipline_row_code) {
+          return redirect(
+            `${routes.planApproval.detail.href({ id })}?tab=documents&error=${encodeURIComponent('Selected primary discipline was not found on this project')}`,
+          )
+        }
         await client.rpc('pa_document_register', {
           p_project_id: id,
           p_document_no: String(form.get('document_no') ?? ''),
           p_title: String(form.get('title') ?? ''),
-          p_discipline_row_code: String(form.get('discipline_row_code') ?? ''),
-          p_primary_discipline_id: String(form.get('primary_discipline_id') ?? ''),
+          p_discipline_row_code: primaryDiscipline.discipline_row_code,
+          p_primary_discipline_id: primaryDisciplineId,
         })
         return redirect(`${routes.planApproval.detail.href({ id })}?tab=documents&flash=Document+registered`)
       } catch (err) {
         let message = safeActionError(err, 'Unable to register document')
+        return redirect(`${routes.planApproval.detail.href({ id })}?tab=documents&error=${encodeURIComponent(message)}`)
+      }
+    },
+
+    async revisionAttach(context) {
+      let auth = requireAuth(context)
+      if (auth instanceof Response) return auth
+      let wantsJson = (context.request.headers.get('accept') ?? '').includes('application/json')
+      let id = parseUuidOrNull(context.params.id)
+      if (!id) {
+        return wantsJson ? Response.json({ error: 'Project not found' }, { status: 404 }) : notFoundResponse(context)
+      }
+      let client = getPgrst(context)
+      let form = (await context.get(FormData)) as FormData
+      let documentId = parseUuidOrNull(String(form.get('document_id') ?? ''))
+      let coreVersionId = parseUuidOrNull(String(form.get('core_version_id') ?? ''))
+      let revisionLabel = String(form.get('revision_label') ?? '').trim()
+      let rawSubmissionId = String(form.get('submission_id') ?? '').trim()
+
+      if (!documentId || !coreVersionId || !revisionLabel) {
+        let msg = 'Document, uploaded file version, and revision label are required'
+        if (wantsJson) return Response.json({ error: msg, detail: msg }, { status: 400 })
+        return redirect(`${routes.planApproval.detail.href({ id })}?tab=documents&error=${encodeURIComponent(msg)}`)
+      }
+
+      try {
+        let submissionId: string | null = null
+        if (!rawSubmissionId || rawSubmissionId === '__new__') {
+          submissionId = await client.rpc('pa_submission_create', {
+            p_project_id: id,
+            p_transmittal_ref: null,
+          })
+        } else {
+          submissionId = parseUuidOrNull(rawSubmissionId)
+          if (!submissionId) {
+            let msg = 'Invalid draft transmittal selected'
+            if (wantsJson) return Response.json({ error: msg, detail: msg }, { status: 400 })
+            return redirect(`${routes.planApproval.detail.href({ id })}?tab=documents&error=${encodeURIComponent(msg)}`)
+          }
+        }
+
+        let revisionId = await client.rpc('pa_revision_attach', {
+          p_submission_id: submissionId,
+          p_document_id: documentId,
+          p_revision_label: revisionLabel,
+          p_core_version_id: coreVersionId,
+        })
+
+        if (wantsJson) {
+          return Response.json({ revisionId, submissionId, revisionLabel }, { status: 201 })
+        }
+        return redirect(
+          `${routes.planApproval.detail.href({ id })}?tab=documents&flash=${encodeURIComponent(`Revision ${revisionLabel} attached`)}`,
+        )
+      } catch (err) {
+        let message = safeActionError(err, 'Unable to attach revision to transmittal')
+        if (wantsJson) {
+          return Response.json({ error: message, detail: message }, { status: actionStatusFor(err) })
+        }
+        return redirect(`${routes.planApproval.detail.href({ id })}?tab=documents&error=${encodeURIComponent(message)}`)
+      }
+    },
+
+    async revisionDetach(context) {
+      let auth = requireAuth(context)
+      if (auth instanceof Response) return auth
+      let id = parseUuidOrNull(context.params.id)
+      let revId = parseUuidOrNull(context.params.revId)
+      if (!id || !revId) return notFoundResponse(context)
+      let client = getPgrst(context)
+      try {
+        await client.rpc('pa_revision_detach', { p_revision_id: revId })
+        return redirect(`${routes.planApproval.detail.href({ id })}?tab=documents&flash=Revision+detached`)
+      } catch (err) {
+        let message = safeActionError(err, 'Unable to detach revision')
+        return redirect(`${routes.planApproval.detail.href({ id })}?tab=documents&error=${encodeURIComponent(message)}`)
+      }
+    },
+
+    async revisionAttachStamped(context) {
+      let auth = requireRole(context, ['int_surveyor', 'int_coordinator', 'int_manager'])
+      if (auth instanceof Response) return auth
+      let wantsJson = (context.request.headers.get('accept') ?? '').includes('application/json')
+      let id = parseUuidOrNull(context.params.id)
+      if (!id) {
+        return wantsJson ? Response.json({ error: 'Project not found' }, { status: 404 }) : notFoundResponse(context)
+      }
+      let client = getPgrst(context)
+      let form = (await context.get(FormData)) as FormData
+      let revisionId = parseUuidOrNull(String(form.get('revision_id') ?? ''))
+      let stampedCoreVersionId = parseUuidOrNull(String(form.get('stamped_core_version_id') ?? ''))
+      let reason = String(form.get('reason') ?? '').trim() || null
+
+      if (!revisionId || !stampedCoreVersionId) {
+        let msg = 'Target revision and uploaded stamped file version are required'
+        if (wantsJson) return Response.json({ error: msg, detail: msg }, { status: 400 })
+        return redirect(`${routes.planApproval.detail.href({ id })}?tab=documents&error=${encodeURIComponent(msg)}`)
+      }
+
+      try {
+        let rowVersion = await client.rpc('pa_revision_attach_stamped', {
+          p_revision_id: revisionId,
+          p_stamped_core_version_id: stampedCoreVersionId,
+          p_reason: reason,
+        })
+        if (wantsJson) {
+          return Response.json({ revisionId, stampedCoreVersionId, rowVersion }, { status: 200 })
+        }
+        return redirect(`${routes.planApproval.detail.href({ id })}?tab=documents&flash=Stamped+drawing+attached`)
+      } catch (err) {
+        let message = safeActionError(err, 'Unable to attach stamped drawing to revision')
+        if (wantsJson) {
+          return Response.json({ error: message, detail: message }, { status: actionStatusFor(err) })
+        }
         return redirect(`${routes.planApproval.detail.href({ id })}?tab=documents&error=${encodeURIComponent(message)}`)
       }
     },

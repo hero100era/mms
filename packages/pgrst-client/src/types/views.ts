@@ -3047,6 +3047,15 @@ export interface PaDocumentRevisionsRow {
   updated_at: string | null
   updated_by: string | null
   row_version: number | null
+  stamped_core_version_id: string | null
+  stamped_core_document_id: string | null
+  stamped_core_revision_no: number | null
+  stamped_file_name: string | null
+  stamped_mime_type: string | null
+  stamped_byte_size: number | null
+  stamped_scan_status: string | null
+  stamped_at: string | null
+  stamped_by: string | null
 }
 
 export interface PaDocumentsRow {
