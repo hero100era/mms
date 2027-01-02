@@ -6,6 +6,7 @@ import { Document } from '../../document.tsx'
 import { PaginationBar } from '../../components/pagination-bar.tsx'
 import type { PaginationState } from '../../../lib/pagination.ts'
 import { routes } from '../../../routes.ts'
+import type { PaProjectStatusFilter } from '../workflow.ts'
 import {
   actionGroupStyle,
   badgeToneStyles,
@@ -32,8 +33,9 @@ export interface PlanApprovalListProps {
   role: string
   projects: PaProjectsRow[]
   pagination: PaginationState
-  statusFilter: string
+  statusFilter: PaProjectStatusFilter
   kindFilter: string
+  searchQuery?: string
   canCreate: boolean
 }
 
@@ -43,6 +45,27 @@ const filterFormStyle = css({
   gap: '0.75rem',
   alignItems: 'end',
   marginBottom: '1rem',
+  padding: '0.75rem 0.9rem',
+  borderRadius: '8px',
+  border: '1px solid var(--line)',
+  backgroundColor: 'var(--panel-subtle)',
+})
+
+const fieldStackStyle = css({
+  display: 'grid',
+  gap: '0.25rem',
+})
+
+const searchFieldStackStyle = css({
+  display: 'grid',
+  gap: '0.25rem',
+  flex: '1 1 280px',
+})
+
+const fieldLabelStyle = css({
+  fontSize: '0.78rem',
+  fontWeight: 600,
+  color: 'var(--ink)',
 })
 
 const selectStyle = css({
@@ -51,7 +74,7 @@ const selectStyle = css({
   border: '1px solid var(--line-strong)',
   borderRadius: '7px',
   fontSize: '0.92rem',
-  backgroundColor: 'var(--panel-subtle)',
+  backgroundColor: 'var(--panel)',
   color: 'var(--ink)',
 })
 
@@ -67,6 +90,20 @@ const filterBtnStyle = css({
   cursor: 'pointer',
 })
 
+const clearLinkStyle = css({
+  minBlockSize: '38px',
+  padding: '0.45rem 0.9rem',
+  backgroundColor: 'var(--panel)',
+  color: 'var(--ink)',
+  border: '1px solid var(--line-strong)',
+  borderRadius: '7px',
+  fontWeight: 600,
+  fontSize: '0.88rem',
+  textDecoration: 'none',
+  display: 'inline-flex',
+  alignItems: 'center',
+})
+
 const pillBaseStyle = css({
   display: 'inline-block',
   padding: '0.15rem 0.55rem',
@@ -78,9 +115,9 @@ const pillBaseStyle = css({
 
 function statusBadgeStyle(status: string | null) {
   switch (status) {
-    case 'active':
+    case 'open':
       return badgeToneStyles.info
-    case 'completed':
+    case 'closed':
       return badgeToneStyles.success
     case 'on_hold':
       return badgeToneStyles.warn
@@ -93,7 +130,8 @@ function statusBadgeStyle(status: string | null) {
 
 export function PlanApprovalListPage(handle: Handle<PlanApprovalListProps>) {
   return () => {
-    let { projects, pagination, statusFilter, kindFilter, canCreate } = handle.props
+    let { projects, pagination, statusFilter, kindFilter, searchQuery = '', canCreate } = handle.props
+    let hasNonDefaultFilters = statusFilter !== 'open' || Boolean(kindFilter) || Boolean(searchQuery)
 
     return (
       <Document title="Plan Approval Projects | MMS">
@@ -122,19 +160,28 @@ export function PlanApprovalListPage(handle: Handle<PlanApprovalListProps>) {
 
           <section mix={panelCardStyle}>
             <form method="get" action={routes.planApproval.index.href()} mix={filterFormStyle}>
-              <label>
-                <span>Status </span>
+              <label mix={searchFieldStackStyle}>
+                <span mix={fieldLabelStyle}>Search</span>
+                <input
+                  type="search"
+                  name="q"
+                  value={searchQuery}
+                  placeholder="Project no, title, ship name, IMO, class no, hull no..."
+                  mix={selectStyle}
+                />
+              </label>
+              <label mix={fieldStackStyle}>
+                <span mix={fieldLabelStyle}>Status</span>
                 <select name="status" value={statusFilter} mix={selectStyle}>
-                  <option value="">All statuses</option>
-                  <option value="draft">Draft</option>
-                  <option value="active">Active</option>
+                  <option value="open">Open</option>
                   <option value="on_hold">On Hold</option>
-                  <option value="completed">Completed</option>
+                  <option value="closed">Closed</option>
                   <option value="cancelled">Cancelled</option>
+                  <option value="all">All statuses</option>
                 </select>
               </label>
-              <label>
-                <span>Kind </span>
+              <label mix={fieldStackStyle}>
+                <span mix={fieldLabelStyle}>Kind</span>
                 <select name="kind" value={kindFilter} mix={selectStyle}>
                   <option value="">All kinds</option>
                   <option value="newbuilding">Newbuilding</option>
@@ -145,6 +192,11 @@ export function PlanApprovalListPage(handle: Handle<PlanApprovalListProps>) {
               <button type="submit" mix={filterBtnStyle}>
                 Filter
               </button>
+              {hasNonDefaultFilters ? (
+                <a href={routes.planApproval.index.href()} mix={clearLinkStyle}>
+                  Reset
+                </a>
+              ) : null}
             </form>
 
             {projects.length === 0 ? (
@@ -194,7 +246,8 @@ export function PlanApprovalListPage(handle: Handle<PlanApprovalListProps>) {
               pagination={pagination}
               basePath={routes.planApproval.index.href()}
               query={{
-                status: statusFilter || undefined,
+                q: searchQuery || undefined,
+                status: statusFilter,
                 kind: kindFilter || undefined,
               }}
               itemLabel="projects"

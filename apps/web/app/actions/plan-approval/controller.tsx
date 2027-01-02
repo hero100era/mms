@@ -10,26 +10,26 @@ import {
   requireAuth,
   requireRole,
 } from '../context.ts'
-import { buildPaginationState, parsePaginationParams } from '../../lib/pagination.ts'
+import { buildPaginationState, parsePaginationParams, sliceForPage } from '../../lib/pagination.ts'
 import { actionStatusFor, safeActionError } from '../errors.ts'
-import { parseUuidOrNull } from '../utils.ts'
+import { parseUuidOrNull, safeReturnTo } from '../utils.ts'
 import { PlanApprovalListPage } from './pages/list.tsx'
 import { PlanApprovalNewPage } from './pages/new.tsx'
 import type { StaffPickerOption, StaffPickerUnitOption } from '../public/staff-picker.tsx'
 import {
   PlanApprovalDetailPage,
   type PaUploadedFileRow,
-  type PlanApprovalTab,
 } from './pages/detail.tsx'
-
-const ALLOWED_TABS = new Set<PlanApprovalTab>([
-  'overview',
-  'disciplines',
-  'documents',
-  'review',
-  'letters',
-  'handover',
-])
+import { PlanApprovalDocumentDetailPage } from './pages/document-detail.tsx'
+import {
+  buildDrawingWorkflowMap,
+  buildProjectSearchOrClause,
+  normalizeCommentFilter,
+  normalizePlanApprovalView,
+  normalizeProjectStatusFilter,
+  sanitizeIlikeTerm,
+  type PlanApprovalView,
+} from './workflow.ts'
 
 const PA_DISCIPLINES = [
   { code: 'PA_2A', label: 'Hull Structures' },
@@ -47,9 +47,13 @@ const PA_DISCIPLINES = [
   { code: 'PA_CYBER', label: 'Cyber Resilience (UR E26/E27)' },
 ] as const
 
-function resolveTab(raw: string | null): PlanApprovalTab {
-  if (raw && ALLOWED_TABS.has(raw as PlanApprovalTab)) return raw as PlanApprovalTab
-  return 'overview'
+function resolveTab(raw: string | null): PlanApprovalView {
+  return normalizePlanApprovalView(raw)
+}
+
+function redirectWithNotice(target: string, kind: 'flash' | 'error', message: string): Response {
+  let sep = target.includes('?') ? '&' : '?'
+  return redirect(`${target}${sep}${kind}=${encodeURIComponent(message)}`)
 }
 
 export default createController(routes.planApproval, {
@@ -60,12 +64,53 @@ export default createController(routes.planApproval, {
       let client = getPgrst(context)
       let url = new URL(context.request.url)
       let { page, pageSize, offset } = parsePaginationParams(url.searchParams)
-      let statusFilter = (url.searchParams.get('status') ?? '').trim()
+      let statusFilter = normalizeProjectStatusFilter(url.searchParams.get('status'))
       let kindFilter = (url.searchParams.get('kind') ?? '').trim()
+      let searchQuery = (url.searchParams.get('q') ?? '').trim()
 
       let query: Record<string, string> = { order: 'created_at.desc' }
-      if (statusFilter) query.status = `eq.${statusFilter}`
+      if (statusFilter !== 'all') query.status = `eq.${statusFilter}`
       if (kindFilter) query.project_kind = `eq.${kindFilter}`
+
+      let term = sanitizeIlikeTerm(searchQuery)
+      if (term) {
+        let matchedProjectIds = new Set<string>()
+        let [vesselHits, classShipHits] = await Promise.all([
+          client
+            .select('pa_project_vessels', {
+              select: 'project_id',
+              or: `(ship_name.ilike.*${term}*,imo_number.ilike.*${term}*,yard_hull_no.ilike.*${term}*,identity_label.ilike.*${term}*,builder_name.ilike.*${term}*,contract_ref.ilike.*${term}*)`,
+              limit: '200',
+            })
+            .catch(() => []),
+          /^\d+$/.test(term)
+            ? client
+                .select('ships', {
+                  select: 'id',
+                  class_number: `eq.${term}`,
+                  limit: '50',
+                })
+                .catch(() => [])
+            : Promise.resolve([]),
+        ])
+        for (let row of vesselHits) {
+          if (row.project_id) matchedProjectIds.add(row.project_id)
+        }
+        let shipIds = classShipHits.map((s) => s.id).filter((sid): sid is string => Boolean(sid))
+        if (shipIds.length > 0) {
+          let classVesselHits = await client
+            .select('pa_project_vessels', {
+              select: 'project_id',
+              ship_id: `in.(${shipIds.join(',')})`,
+              limit: '200',
+            })
+            .catch(() => [])
+          for (let row of classVesselHits) {
+            if (row.project_id) matchedProjectIds.add(row.project_id)
+          }
+        }
+        query.or = buildProjectSearchOrClause(term, Array.from(matchedProjectIds))
+      }
 
       query.limit = String(pageSize)
       query.offset = String(offset)
@@ -81,6 +126,7 @@ export default createController(routes.planApproval, {
           pagination={pagination}
           statusFilter={statusFilter}
           kindFilter={kindFilter}
+          searchQuery={searchQuery}
           canCreate={canCreate}
         />,
       )
@@ -160,6 +206,11 @@ export default createController(routes.planApproval, {
       let csrfToken = getCsrfToken(context)
       let url = new URL(context.request.url)
       let tab = resolveTab(url.searchParams.get('tab'))
+      let disciplineFilter = (url.searchParams.get('discipline') ?? '').trim()
+      let statusFilter = (url.searchParams.get('status') ?? '').trim()
+      let searchQuery = (url.searchParams.get('q') ?? '').trim()
+      let commentFilter = normalizeCommentFilter(url.searchParams.get('cfilter'))
+      let { page, pageSize } = parsePaginationParams(url.searchParams)
       let flashMessage = url.searchParams.get('flash')
       let errorMessage = url.searchParams.get('error')
 
@@ -247,10 +298,37 @@ export default createController(routes.planApproval, {
         }
       }
 
+      let drawingWorkflowMap = buildDrawingWorkflowMap({
+        documents,
+        revisions,
+        comments,
+        letters,
+        letterItems,
+      })
+      let qLower = searchQuery.toLowerCase()
+      let filteredDocuments = documents.filter((d) => {
+        if (disciplineFilter && d.discipline_row_code !== disciplineFilter) return false
+        if (statusFilter) {
+          let wf = d.id ? drawingWorkflowMap.get(d.id) : undefined
+          if (!wf || wf.statusKey !== statusFilter) return false
+        }
+        if (qLower) {
+          let hay = `${d.document_no ?? ''} ${d.title ?? ''}`.toLowerCase()
+          if (!hay.includes(qLower)) return false
+        }
+        return true
+      })
+      let { items: paginatedDocuments, pagination: documentsPagination } = sliceForPage(
+        filteredDocuments,
+        page,
+        pageSize,
+      )
+
       return render(
         context,
         <PlanApprovalDetailPage
           role={auth.activeRole}
+          currentUserId={auth.userId}
           csrfToken={csrfToken}
           tab={tab}
           project={project}
@@ -259,6 +337,12 @@ export default createController(routes.planApproval, {
           vessels={vessels}
           projectDisciplines={projectDisciplines}
           documents={documents}
+          paginatedDocuments={paginatedDocuments}
+          documentsPagination={documentsPagination}
+          disciplineFilter={disciplineFilter}
+          statusFilter={statusFilter}
+          searchQuery={searchQuery}
+          commentFilter={commentFilter}
           filesByPaDocumentId={filesByPaDocumentId}
           submissions={submissions}
           revisions={revisions}
@@ -274,6 +358,34 @@ export default createController(routes.planApproval, {
           errorMessage={errorMessage}
         />,
       )
+    },
+
+    async projectSetStatus(context) {
+      let auth = requireRole(context, ['int_coordinator', 'int_manager'])
+      if (auth instanceof Response) return auth
+      let id = parseUuidOrNull(context.params.id)
+      if (!id) return notFoundResponse(context)
+      let client = getPgrst(context)
+      let form = (await context.get(FormData)) as FormData
+      let fallback = `${routes.planApproval.detail.href({ id })}?tab=setup`
+      let target = safeReturnTo(String(form.get('return_to') ?? ''), fallback)
+      let status = String(form.get('status') ?? '').trim()
+      let reason = String(form.get('reason') ?? '').trim()
+      if (reason.length < 3) {
+        return redirectWithNotice(target, 'error', 'Reason must be at least 3 characters')
+      }
+      try {
+        await client.rpc('pa_project_set_status', {
+          p_project_id: id,
+          p_status: status,
+          p_expected_row_version: Number(form.get('row_version') ?? 1),
+          p_reason: reason,
+        })
+        return redirectWithNotice(target, 'flash', `Project status updated to ${status.replace(/_/g, ' ')}`)
+      } catch (err) {
+        let message = safeActionError(err, 'Unable to update project status')
+        return redirectWithNotice(target, 'error', message)
+      }
     },
 
     async contractCreate(context) {
@@ -507,10 +619,178 @@ export default createController(routes.planApproval, {
           p_discipline_row_code: primaryDiscipline.discipline_row_code,
           p_primary_discipline_id: primaryDisciplineId,
         })
-        return redirect(`${routes.planApproval.detail.href({ id })}?tab=documents&flash=Document+registered`)
+        return redirect(`${routes.planApproval.detail.href({ id })}?tab=drawings&flash=Drawing+registered`)
       } catch (err) {
         let message = safeActionError(err, 'Unable to register document')
-        return redirect(`${routes.planApproval.detail.href({ id })}?tab=documents&error=${encodeURIComponent(message)}`)
+        return redirect(`${routes.planApproval.detail.href({ id })}?tab=drawings&error=${encodeURIComponent(message)}`)
+      }
+    },
+
+    async documentDetail(context) {
+      let auth = requireAuth(context)
+      if (auth instanceof Response) return auth
+      let id = parseUuidOrNull(context.params.id)
+      let docId = parseUuidOrNull(context.params.docId)
+      if (!id || !docId) return notFoundResponse(context)
+
+      let client = getPgrst(context)
+      let csrfToken = getCsrfToken(context)
+      let url = new URL(context.request.url)
+      let flashMessage = url.searchParams.get('flash')
+      let errorMessage = url.searchParams.get('error')
+
+      let [projects, docs] = await Promise.all([
+        client.select('pa_projects', { id: `eq.${id}` }),
+        client.select('pa_documents', { id: `eq.${docId}`, project_id: `eq.${id}` }),
+      ])
+      if (projects.length === 0 || docs.length === 0) return notFoundResponse(context)
+      let project = projects[0]
+      let doc = docs[0]
+
+      let [submissions, revisions, comments, commentResponses, letters, letterItems] = await Promise.all([
+        client.select('pa_submissions', { project_id: `eq.${id}`, order: 'created_at.desc' }),
+        client.select('pa_document_revisions', {
+          project_id: `eq.${id}`,
+          document_id: `eq.${docId}`,
+          order: 'created_at.desc',
+        }),
+        client.select('pa_comments', { project_id: `eq.${id}`, order: 'comment_no.asc' }),
+        client.select('pa_comment_responses', { project_id: `eq.${id}`, order: 'created_at.asc' }),
+        client.select('pa_letters', { project_id: `eq.${id}`, order: 'created_at.desc' }),
+        client.select('pa_letter_items', { project_id: `eq.${id}`, order: 'created_at.asc' }),
+      ])
+
+      let revIds = new Set(revisions.map((r) => r.id).filter((rid): rid is string => Boolean(rid)))
+      let docComments = comments.filter((c) => Boolean(c.revision_id && revIds.has(c.revision_id)))
+      let docCommentIds = new Set(docComments.map((c) => c.id).filter((cid): cid is string => Boolean(cid)))
+      let docCommentResponses = commentResponses.filter((cr) => Boolean(cr.comment_id && docCommentIds.has(cr.comment_id)))
+
+      let uploadedFiles: PaUploadedFileRow[] = []
+      let coreDocs = await client.select('documents', {
+        entity_type: 'eq.pa_document',
+        entity_id: `eq.${docId}`,
+      })
+      if (coreDocs.length > 0) {
+        let metaById = new Map<string, { docType: string; docTitle: string }>()
+        for (let cd of coreDocs) {
+          metaById.set(cd.id, { docType: cd.doc_type, docTitle: cd.title })
+        }
+        let versions = await client.select('document_versions', {
+          document_id: `in.(${coreDocs.map((cd) => cd.id).join(',')})`,
+          order: 'created_at.desc',
+        })
+        for (let v of versions) {
+          let meta = metaById.get(v.document_id)
+          if (!meta) continue
+          uploadedFiles.push({ ...v, doc_type: meta.docType, doc_title: meta.docTitle })
+        }
+      }
+
+      let wfMap = buildDrawingWorkflowMap({
+        documents: [doc],
+        revisions,
+        comments: docComments,
+        letters,
+        letterItems,
+      })
+      let workflow = wfMap.get(docId)!
+
+      let disciplineDraftLetters = letters.filter(
+        (l) => l.status === 'draft' && (!doc.primary_discipline_id || l.discipline_id === doc.primary_discipline_id),
+      )
+
+      let letterById: Record<string, (typeof letters)[number]> = {}
+      for (let l of letters) {
+        if (l.id) letterById[l.id] = l
+      }
+      let letterItemsByRevisionId: Record<string, (typeof letterItems)> = {}
+      for (let li of letterItems) {
+        if (!li.revision_id || !revIds.has(li.revision_id)) continue
+        let bucket = letterItemsByRevisionId[li.revision_id]
+        if (!bucket) {
+          bucket = []
+          letterItemsByRevisionId[li.revision_id] = bucket
+        }
+        bucket.push(li)
+      }
+
+      return render(
+        context,
+        <PlanApprovalDocumentDetailPage
+          role={auth.activeRole}
+          csrfToken={csrfToken}
+          project={project}
+          document={doc}
+          workflow={workflow}
+          revisions={revisions}
+          uploadedFiles={uploadedFiles}
+          submissions={submissions}
+          comments={docComments}
+          commentResponses={docCommentResponses}
+          disciplineDraftLetters={disciplineDraftLetters}
+          letterById={letterById}
+          letterItemsByRevisionId={letterItemsByRevisionId}
+          flashMessage={flashMessage}
+          errorMessage={errorMessage}
+        />,
+      )
+    },
+
+    async documentStageForLetter(context) {
+      let auth = requireRole(context, ['int_surveyor', 'int_manager', 'int_coordinator'])
+      if (auth instanceof Response) return auth
+      let id = parseUuidOrNull(context.params.id)
+      let docId = parseUuidOrNull(context.params.docId)
+      if (!id || !docId) return notFoundResponse(context)
+
+      let client = getPgrst(context)
+      let form = (await context.get(FormData)) as FormData
+      let docHref = routes.planApproval.documentDetail.href({ id, docId })
+      let revisionId = parseUuidOrNull(String(form.get('revision_id') ?? ''))
+      if (!revisionId) {
+        return redirectWithNotice(docHref, 'error', 'No drawing revision selected to stage')
+      }
+
+      let rawLetterId = String(form.get('letter_id') ?? '').trim()
+      let determination = String(form.get('determination') ?? 'approved')
+      let conditionsText = String(form.get('conditions_text') ?? '').trim()
+      let requiresSav = form.get('requires_survey_verification') === 'on'
+      let verificationScope = String(form.get('verification_scope') ?? '').trim()
+
+      try {
+        let letterId: string | null = null
+        if (!rawLetterId || rawLetterId === '__new__') {
+          let docs = await client.select('pa_documents', { id: `eq.${docId}`, project_id: `eq.${id}`, limit: '1' })
+          let doc = docs[0]
+          if (!doc?.primary_discipline_id) {
+            return redirectWithNotice(docHref, 'error', 'Drawing has no primary discipline assigned')
+          }
+          let title = `${doc.discipline_row_code ?? 'PA'} Approval Letter`
+          letterId = await client.rpc('pa_letter_create', {
+            p_project_id: id,
+            p_discipline_id: doc.primary_discipline_id,
+            p_title: title,
+            p_letter_kind: 'approval',
+          })
+        } else {
+          letterId = parseUuidOrNull(rawLetterId)
+          if (!letterId) {
+            return redirectWithNotice(docHref, 'error', 'Invalid draft letter selected')
+          }
+        }
+
+        await client.rpc('pa_letter_add_item', {
+          p_letter_id: letterId,
+          p_revision_id: revisionId,
+          p_determination: determination,
+          p_conditions_text: conditionsText || null,
+          p_requires_survey_verification: requiresSav,
+          p_verification_scope: requiresSav && verificationScope ? verificationScope : null,
+        })
+        return redirectWithNotice(docHref, 'flash', 'Drawing staged in draft Approval Letter')
+      } catch (err) {
+        let message = safeActionError(err, 'Unable to stage drawing for Approval Letter')
+        return redirectWithNotice(docHref, 'error', message)
       }
     },
 
@@ -594,12 +874,15 @@ export default createController(routes.planApproval, {
       let revId = parseUuidOrNull(context.params.revId)
       if (!id || !revId) return notFoundResponse(context)
       let client = getPgrst(context)
+      let form = (await context.get(FormData)) as FormData
+      let fallback = `${routes.planApproval.detail.href({ id })}?tab=drawings`
+      let target = safeReturnTo(String(form.get('return_to') ?? ''), fallback)
       try {
         await client.rpc('pa_revision_detach', { p_revision_id: revId })
-        return redirect(`${routes.planApproval.detail.href({ id })}?tab=documents&flash=Revision+detached`)
+        return redirectWithNotice(target, 'flash', 'Revision detached')
       } catch (err) {
         let message = safeActionError(err, 'Unable to detach revision')
-        return redirect(`${routes.planApproval.detail.href({ id })}?tab=documents&error=${encodeURIComponent(message)}`)
+        return redirectWithNotice(target, 'error', message)
       }
     },
 
@@ -669,15 +952,17 @@ export default createController(routes.planApproval, {
       if (!id || !subId) return notFoundResponse(context)
       let client = getPgrst(context)
       let form = (await context.get(FormData)) as FormData
+      let fallback = `${routes.planApproval.detail.href({ id })}?tab=drawings`
+      let target = safeReturnTo(String(form.get('return_to') ?? ''), fallback)
       try {
         await client.rpc('pa_submission_submit', {
           p_submission_id: subId,
           p_expected_row_version: Number(form.get('row_version') ?? 1),
         })
-        return redirect(`${routes.planApproval.detail.href({ id })}?tab=documents&flash=Submission+submitted`)
+        return redirectWithNotice(target, 'flash', 'Transmittal submitted')
       } catch (err) {
         let message = safeActionError(err, 'Unable to submit transmittal')
-        return redirect(`${routes.planApproval.detail.href({ id })}?tab=documents&error=${encodeURIComponent(message)}`)
+        return redirectWithNotice(target, 'error', message)
       }
     },
 
@@ -689,15 +974,17 @@ export default createController(routes.planApproval, {
       if (!id || !subId) return notFoundResponse(context)
       let client = getPgrst(context)
       let form = (await context.get(FormData)) as FormData
+      let fallback = `${routes.planApproval.detail.href({ id })}?tab=drawings`
+      let target = safeReturnTo(String(form.get('return_to') ?? ''), fallback)
       try {
         await client.rpc('pa_submission_acknowledge', {
           p_submission_id: subId,
           p_expected_row_version: Number(form.get('row_version') ?? 1),
         })
-        return redirect(`${routes.planApproval.detail.href({ id })}?tab=documents&flash=Submission+acknowledged`)
+        return redirectWithNotice(target, 'flash', 'Transmittal acknowledged')
       } catch (err) {
         let message = safeActionError(err, 'Unable to acknowledge submission')
-        return redirect(`${routes.planApproval.detail.href({ id })}?tab=documents&error=${encodeURIComponent(message)}`)
+        return redirectWithNotice(target, 'error', message)
       }
     },
 
@@ -708,6 +995,8 @@ export default createController(routes.planApproval, {
       if (!id) return notFoundResponse(context)
       let client = getPgrst(context)
       let form = (await context.get(FormData)) as FormData
+      let fallback = `${routes.planApproval.detail.href({ id })}?tab=drawings`
+      let target = safeReturnTo(String(form.get('return_to') ?? ''), fallback)
       try {
         await client.rpc('pa_comment_create', {
           p_revision_id: String(form.get('revision_id') ?? ''),
@@ -715,10 +1004,10 @@ export default createController(routes.planApproval, {
           p_title: String(form.get('title') ?? ''),
           p_body: String(form.get('body') ?? ''),
         })
-        return redirect(`${routes.planApproval.detail.href({ id })}?tab=review&flash=Comment+raised`)
+        return redirectWithNotice(target, 'flash', 'Comment raised')
       } catch (err) {
         let message = safeActionError(err, 'Unable to raise comment')
-        return redirect(`${routes.planApproval.detail.href({ id })}?tab=review&error=${encodeURIComponent(message)}`)
+        return redirectWithNotice(target, 'error', message)
       }
     },
 
@@ -730,15 +1019,17 @@ export default createController(routes.planApproval, {
       if (!id || !commentId) return notFoundResponse(context)
       let client = getPgrst(context)
       let form = (await context.get(FormData)) as FormData
+      let fallback = `${routes.planApproval.detail.href({ id })}?tab=drawings`
+      let target = safeReturnTo(String(form.get('return_to') ?? ''), fallback)
       try {
         await client.rpc('pa_comment_respond', {
           p_comment_id: commentId,
           p_body: String(form.get('body') ?? ''),
         })
-        return redirect(`${routes.planApproval.detail.href({ id })}?tab=review&flash=Response+posted`)
+        return redirectWithNotice(target, 'flash', 'Response posted')
       } catch (err) {
         let message = safeActionError(err, 'Unable to post comment response')
-        return redirect(`${routes.planApproval.detail.href({ id })}?tab=review&error=${encodeURIComponent(message)}`)
+        return redirectWithNotice(target, 'error', message)
       }
     },
 
@@ -751,6 +1042,8 @@ export default createController(routes.planApproval, {
       let client = getPgrst(context)
       let form = (await context.get(FormData)) as FormData
       let resolvedRevId = parseUuidOrNull(String(form.get('resolved_in_revision_id') ?? ''))
+      let fallback = `${routes.planApproval.detail.href({ id })}?tab=drawings`
+      let target = safeReturnTo(String(form.get('return_to') ?? ''), fallback)
       try {
         await client.rpc('pa_comment_close', {
           p_comment_id: commentId,
@@ -759,10 +1052,10 @@ export default createController(routes.planApproval, {
           p_resolved_in_revision_id: resolvedRevId,
           p_expected_row_version: Number(form.get('row_version') ?? 1),
         })
-        return redirect(`${routes.planApproval.detail.href({ id })}?tab=review&flash=Comment+closed`)
+        return redirectWithNotice(target, 'flash', 'Comment status updated')
       } catch (err) {
         let message = safeActionError(err, 'Unable to close comment')
-        return redirect(`${routes.planApproval.detail.href({ id })}?tab=review&error=${encodeURIComponent(message)}`)
+        return redirectWithNotice(target, 'error', message)
       }
     },
 
@@ -815,6 +1108,26 @@ export default createController(routes.planApproval, {
       } catch (err) {
         let message = safeActionError(err, 'Unable to add drawing item to letter')
         return redirect(`${routes.planApproval.detail.href({ id })}?tab=letters&error=${encodeURIComponent(message)}`)
+      }
+    },
+
+    async letterRemoveItem(context) {
+      let auth = requireRole(context, ['int_surveyor', 'int_manager', 'int_coordinator'])
+      if (auth instanceof Response) return auth
+      let id = parseUuidOrNull(context.params.id)
+      let letterId = parseUuidOrNull(context.params.letterId)
+      let itemId = parseUuidOrNull(context.params.itemId)
+      if (!id || !letterId || !itemId) return notFoundResponse(context)
+      let client = getPgrst(context)
+      let form = (await context.get(FormData)) as FormData
+      let fallback = `${routes.planApproval.detail.href({ id })}?tab=letters`
+      let target = safeReturnTo(String(form.get('return_to') ?? ''), fallback)
+      try {
+        await client.rpc('pa_letter_remove_item', { p_letter_item_id: itemId })
+        return redirectWithNotice(target, 'flash', 'Drawing removed from draft letter')
+      } catch (err) {
+        let message = safeActionError(err, 'Unable to remove drawing from draft letter')
+        return redirectWithNotice(target, 'error', message)
       }
     },
 

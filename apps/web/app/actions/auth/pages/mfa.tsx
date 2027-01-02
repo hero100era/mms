@@ -2,6 +2,7 @@ import type { Handle } from 'remix/component'
 import { css } from 'remix/component'
 
 import { Document } from '../../document.tsx'
+import { BrandMark } from '../../components/brand-mark.tsx'
 import {
   actionGroupStyle,
   alertBannerStyle,
@@ -28,7 +29,17 @@ export type StepUpProps = {
   entraEnabled?: boolean
 }
 
-const narrowBoxStyle = css({ maxWidth: '38rem', marginInline: 'auto' })
+const narrowBoxStyle = css({ maxWidth: '34rem', marginInline: 'auto' })
+const authTopBarStyle = css({
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'center',
+  justifyContent: 'space-between',
+  gap: '0.75rem 1.25rem',
+  paddingBlockEnd: '1rem',
+  marginBlockEnd: '1.35rem',
+  borderBlockEnd: '1px solid var(--line)',
+})
 const oauthSectionStyle = css({ marginBlockStart: '1.5rem', borderTop: '1px solid var(--line)', paddingBlockStart: '1.25rem' })
 const subHeadingStyle = css({ margin: '0 0 0.75rem', fontSize: '1.02rem' })
 const codeBoxStyle = css({
@@ -47,6 +58,10 @@ export function StepUpPage(handle: Handle<StepUpProps>) {
       <Document title="Confirm identity | MMS">
         <main mix={pageShellStyle}>
           <div mix={narrowBoxStyle}>
+            <header mix={authTopBarStyle}>
+              <BrandMark href={routes.session.home.href()} size="md" showSubtitle />
+            </header>
+
             <header mix={heroHeaderStyle}>
               <div>
                 <h1 mix={heroTitleStyle}>Security verification</h1>
@@ -126,6 +141,10 @@ export function MfaPage(handle: Handle<MfaProps>) {
       <Document title="Two-step verification | MMS">
         <main mix={pageShellStyle}>
           <div mix={narrowBoxStyle}>
+            <header mix={authTopBarStyle}>
+              <BrandMark href={routes.session.home.href()} size="md" showSubtitle />
+            </header>
+
             <header mix={heroHeaderStyle}>
               <div>
                 <h1 mix={heroTitleStyle}>Two-step verification</h1>
@@ -188,6 +207,10 @@ export function MfaEnrolPage(handle: Handle<MfaEnrolProps>) {
       <Document title="Set up two-step verification | MMS">
         <main mix={pageShellStyle}>
           <div mix={narrowBoxStyle}>
+            <header mix={authTopBarStyle}>
+              <BrandMark href={routes.session.home.href()} size="md" showSubtitle />
+            </header>
+
             <header mix={heroHeaderStyle}>
               <div>
                 <h1 mix={heroTitleStyle}>Set up two-step verification</h1>

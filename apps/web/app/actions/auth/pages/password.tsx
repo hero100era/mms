@@ -2,6 +2,8 @@ import type { Handle } from 'remix/component'
 import { css } from 'remix/component'
 
 import { Document } from '../../document.tsx'
+import { BrandMark } from '../../components/brand-mark.tsx'
+import { FrontIcon } from '../../components/front-icons.tsx'
 import {
   actionGroupStyle,
   alertBannerStyle,
@@ -26,7 +28,30 @@ export type ForgotPasswordProps = {
   error?: string
 }
 
-const narrowBoxStyle = css({ maxWidth: '38rem', marginInline: 'auto' })
+const narrowBoxStyle = css({ maxWidth: '34rem', marginInline: 'auto' })
+const authTopBarStyle = css({
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'center',
+  justifyContent: 'space-between',
+  gap: '0.75rem 1.25rem',
+  paddingBlockEnd: '1rem',
+  marginBlockEnd: '1.35rem',
+  borderBlockEnd: '1px solid var(--line)',
+})
+const topLinkStyle = css({
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: '0.35rem',
+  minBlockSize: '36px',
+  padding: '0.35rem 0.7rem',
+  borderRadius: '8px',
+  textDecoration: 'none',
+  fontSize: '0.88rem',
+  fontWeight: 600,
+  color: 'var(--ink)',
+  '&:hover': { backgroundColor: 'var(--row-hover)', color: 'var(--accent)' },
+})
 const oauthSectionStyle = css({ marginBlockStart: '1.5rem', borderTop: '1px solid var(--line)', paddingBlockStart: '1.25rem' })
 const subHeadingStyle = css({ margin: '0 0 0.75rem', fontSize: '1.02rem' })
 
@@ -37,6 +62,14 @@ export function ForgotPasswordPage(handle: Handle<ForgotPasswordProps>) {
       <Document title="Reset password | MMS">
         <main mix={pageShellStyle}>
           <div mix={narrowBoxStyle}>
+            <header mix={authTopBarStyle}>
+              <BrandMark href={routes.session.home.href()} size="md" showSubtitle />
+              <a href={routes.session.login.href()} mix={topLinkStyle}>
+                <FrontIcon name="arrow-left" size={16} />
+                <span>Sign in</span>
+              </a>
+            </header>
+
             <nav aria-label="Breadcrumb" mix={breadcrumbNavStyle}>
               <a href={routes.session.home.href()}>Home</a>
               <span aria-hidden="true">/</span>
@@ -116,6 +149,14 @@ export function ResetPasswordPage(handle: Handle<ResetPasswordProps>) {
       <Document title="Set new password | MMS">
         <main mix={pageShellStyle}>
           <div mix={narrowBoxStyle}>
+            <header mix={authTopBarStyle}>
+              <BrandMark href={routes.session.home.href()} size="md" showSubtitle />
+              <a href={routes.session.login.href()} mix={topLinkStyle}>
+                <FrontIcon name="arrow-left" size={16} />
+                <span>Sign in</span>
+              </a>
+            </header>
+
             <header mix={heroHeaderStyle}>
               <div>
                 <h1 mix={heroTitleStyle}>Set new password</h1>
@@ -186,6 +227,10 @@ export function InvitePage(handle: Handle<InviteProps>) {
       <Document title="Accept invitation | MMS">
         <main mix={pageShellStyle}>
           <div mix={narrowBoxStyle}>
+            <header mix={authTopBarStyle}>
+              <BrandMark href={routes.session.home.href()} size="md" showSubtitle />
+            </header>
+
             <header mix={heroHeaderStyle}>
               <div>
                 <h1 mix={heroTitleStyle}>Welcome to MMS</h1>

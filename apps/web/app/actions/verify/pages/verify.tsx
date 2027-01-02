@@ -2,6 +2,8 @@ import type { Handle } from 'remix/component'
 import { css } from 'remix/component'
 
 import { routes } from '../../../routes.ts'
+import { BrandMark } from '../../components/brand-mark.tsx'
+import { FrontIcon } from '../../components/front-icons.tsx'
 import { Document } from '../../document.tsx'
 import {
   alertBannerStyle,
@@ -16,7 +18,11 @@ import {
   primaryLinkButtonStyle,
   sectionTitleStyle,
   successBannerStyle,
+  tableHeadStyle,
   tableRegionStyle,
+  tableTdStyle,
+  tableThStyle,
+  tableTrStyle,
 } from '../../theme.ts'
 
 export interface PublicVerifyResult {
@@ -67,19 +73,35 @@ export function VerifyCertificatePage(handle: Handle<VerifyPageProps>) {
     return (
       <Document title="Verify Electronic Certificate · IMO FAL.5/Circ.39/Rev.2 · MMS">
         <main mix={[pageShellStyle, verifyContainerStyle]}>
-          <header mix={headerBoxStyle}>
-            <div mix={eyebrowStyle}>IMO FAL.5/Circ.39/Rev.2 Electronic Certificate Verification</div>
-            <h1 mix={titleStyle}>Verify Electronic Certificate</h1>
+          <header mix={topBarStyle}>
+            <BrandMark href={routes.session.home.href()} size="md" showSubtitle />
+            <nav aria-label="Primary" mix={topNavStyle}>
+              <a href={routes.session.home.href()} mix={topLinkStyle}>
+                <FrontIcon name="arrow-left" size={16} />
+                <span>Home</span>
+              </a>
+              <a href={routes.session.login.href()} mix={primaryLinkButtonStyle}>
+                Sign in
+              </a>
+            </nav>
+          </header>
+
+          <section aria-labelledby="verify-title" mix={verifyHeroStyle}>
+            <span mix={eyebrowPillStyle}>
+              <FrontIcon name="shield" size={14} />
+              <span>IMO FAL.5/Circ.39/Rev.2 Electronic Certificate Verification</span>
+            </span>
+            <h1 id="verify-title" mix={titleStyle}>Verify Electronic Certificate</h1>
             <p mix={subtitleStyle}>
               Enter the Unique Tracking Number (UTN) printed on the certificate or scan the QR code
               to verify authenticity, validity status, endorsements, and digital signature
               integrity.
             </p>
-          </header>
+          </section>
 
-          <section mix={panelCardStyle}>
+          <section aria-label="Certificate lookup" mix={panelCardStyle}>
             <form method="get" action={routes.verify.index.href()} mix={searchFormStyle}>
-              <div mix={fieldGroupStyle}>
+              <div mix={[fieldGroupStyle, noMarginBottomStyle]}>
                 <label htmlFor="verify-utn" mix={fieldLabelStyle}>
                   Unique Tracking Number (UTN) *
                 </label>
@@ -89,13 +111,17 @@ export function VerifyCertificatePage(handle: Handle<VerifyPageProps>) {
                   type="text"
                   required
                   maxLength={64}
+                  autoCorrect="off"
+                  autoCapitalize="characters"
+                  spellCheck={false}
+                  enterKeyHint="next"
                   defaultValue={utnQuery}
                   placeholder="e.g. MMS-2026-A1B2C3D4"
                   mix={inputFieldStyle}
                 />
               </div>
 
-              <div mix={fieldGroupStyle}>
+              <div mix={[fieldGroupStyle, noMarginBottomStyle]}>
                 <label htmlFor="verify-imo" mix={fieldLabelStyle}>
                   IMO Number (optional)
                 </label>
@@ -103,31 +129,40 @@ export function VerifyCertificatePage(handle: Handle<VerifyPageProps>) {
                   id="verify-imo"
                   name="imo"
                   type="text"
+                  inputMode="numeric"
                   maxLength={12}
+                  enterKeyHint="search"
                   defaultValue={imoQuery}
                   placeholder="e.g. 9876543"
                   mix={inputFieldStyle}
                 />
               </div>
 
-              <div mix={submitWrapStyle}>
-                <button type="submit" mix={primaryLinkButtonStyle}>
-                  Verify Certificate
-                </button>
-              </div>
+              <button type="submit" mix={submitButtonStyle}>
+                <FrontIcon name="search" size={16} />
+                <span>Verify Certificate</span>
+              </button>
             </form>
           </section>
 
-          {error ? <div mix={[alertBannerStyle, resultGapStyle]}>{error}</div> : null}
+          {error ? (
+            <div role="alert" mix={[alertBannerStyle, bannerRowIconStyle, resultGapStyle]}>
+              <FrontIcon name="alert-circle" size={18} />
+              <span>{error}</span>
+            </div>
+          ) : null}
 
           {result ? (
             <section mix={[panelCardStyle, resultGapStyle]}>
               {!result.found ? (
-                <div mix={alertBannerStyle}>
-                  <strong>Certificate not found.</strong> No electronic certificate matches UTN{' '}
-                  <span mix={monoTextStyle}>{utnQuery}</span>
-                  {imoQuery ? ` and IMO ${imoQuery}` : ''}. Please check the tracking number and try
-                  again.
+                <div role="status" mix={[alertBannerStyle, bannerRowIconStyle, noMarginBottomStyle]}>
+                  <FrontIcon name="alert-circle" size={18} />
+                  <div>
+                    <strong>Certificate not found.</strong> No electronic certificate matches UTN{' '}
+                    <span mix={monoTextStyle}>{utnQuery}</span>
+                    {imoQuery ? ` and IMO ${imoQuery}` : ''}. Please check the tracking number and try
+                    again.
+                  </div>
                 </div>
               ) : (
                 <>
@@ -135,15 +170,21 @@ export function VerifyCertificatePage(handle: Handle<VerifyPageProps>) {
                     mix={result.isValid ? successBannerStyle : alertBannerStyle}
                   >
                     <div mix={bannerRowStyle}>
-                      <div>
-                        <strong>
-                          {result.isValid
-                            ? 'AUTHENTIC & VALID ELECTRONIC CERTIFICATE'
-                            : `CERTIFICATE STATUS: ${(result.statusLabel ?? result.status ?? 'INVALID').toUpperCase()}`}
-                        </strong>
-                        <div mix={tinyTextStyle}>
-                          UTN <span mix={monoTextStyle}>{result.utn}</span> · Certificate No.{' '}
-                          {result.certificateNo} (Rev {result.version ?? 1})
+                      <div mix={bannerTitleGroupStyle}>
+                        <FrontIcon
+                          name={result.isValid ? 'check-circle' : 'alert-circle'}
+                          size={20}
+                        />
+                        <div>
+                          <strong>
+                            {result.isValid
+                              ? 'AUTHENTIC & VALID ELECTRONIC CERTIFICATE'
+                              : `CERTIFICATE STATUS: ${(result.statusLabel ?? result.status ?? 'INVALID').toUpperCase()}`}
+                          </strong>
+                          <div mix={tinyTextStyle}>
+                            UTN <span mix={monoTextStyle}>{result.utn}</span> · Certificate No.{' '}
+                            {result.certificateNo} (Rev {result.version ?? 1})
+                          </div>
                         </div>
                       </div>
                       <span mix={result.isValid ? badgeToneStyles.success : badgeToneStyles.danger}>
@@ -163,41 +204,41 @@ export function VerifyCertificatePage(handle: Handle<VerifyPageProps>) {
 
                   <h2 mix={[sectionTitleStyle, sectionGapStyle]}>Certificate Particulars</h2>
                   <dl mix={detailsGridStyle}>
-                    <div>
+                    <div mix={detailCellStyle}>
                       <dt mix={dtStyle}>Certificate Type</dt>
                       <dd mix={ddStyle}>
                         {result.certTypeName} ({result.certCode})
                       </dd>
                     </div>
-                    <div>
+                    <div mix={detailCellStyle}>
                       <dt mix={dtStyle}>Validity Type</dt>
                       <dd mix={ddStyle}>
                         {result.validityTypeName} ({result.validityType})
                       </dd>
                     </div>
-                    <div>
+                    <div mix={detailCellStyle}>
                       <dt mix={dtStyle}>Ship Name</dt>
                       <dd mix={ddStyle}>{result.shipName || '—'}</dd>
                     </div>
-                    <div>
+                    <div mix={detailCellStyle}>
                       <dt mix={dtStyle}>IMO Number</dt>
                       <dd mix={[ddStyle, monoTextStyle]}>{result.imoNumber || '—'}</dd>
                     </div>
-                    <div>
+                    <div mix={detailCellStyle}>
                       <dt mix={dtStyle}>Flag Administration</dt>
                       <dd mix={ddStyle}>
                         {result.flagName || result.flagCode || '—'}
                       </dd>
                     </div>
-                    <div>
+                    <div mix={detailCellStyle}>
                       <dt mix={dtStyle}>Issuing Organization</dt>
                       <dd mix={ddStyle}>{result.issuingSocietyCode || 'MMS'}</dd>
                     </div>
-                    <div>
+                    <div mix={detailCellStyle}>
                       <dt mix={dtStyle}>Date of Issue</dt>
                       <dd mix={ddStyle}>{result.issueDate || '—'}</dd>
                     </div>
-                    <div>
+                    <div mix={detailCellStyle}>
                       <dt mix={dtStyle}>Expiry / Extended Date</dt>
                       <dd mix={ddStyle}>
                         {result.extendedDate
@@ -205,7 +246,7 @@ export function VerifyCertificatePage(handle: Handle<VerifyPageProps>) {
                           : result.expiryDate || '—'}
                       </dd>
                     </div>
-                    <div>
+                    <div mix={detailCellStyle}>
                       <dt mix={dtStyle}>Place of Issue</dt>
                       <dd mix={ddStyle}>{result.placeOfIssue || '—'}</dd>
                     </div>
@@ -213,7 +254,7 @@ export function VerifyCertificatePage(handle: Handle<VerifyPageProps>) {
 
                   <h2 mix={[sectionTitleStyle, sectionGapStyle]}>Digital Integrity &amp; PAdES Signature</h2>
                   <dl mix={detailsGridStyle}>
-                    <div>
+                    <div mix={detailCellStyle}>
                       <dt mix={dtStyle}>Signature Level</dt>
                       <dd mix={ddStyle}>
                         <span
@@ -229,15 +270,15 @@ export function VerifyCertificatePage(handle: Handle<VerifyPageProps>) {
                         </span>
                       </dd>
                     </div>
-                    <div>
+                    <div mix={detailCellStyle}>
                       <dt mix={dtStyle}>Signer</dt>
                       <dd mix={ddStyle}>{result.signerSubject || '—'}</dd>
                     </div>
-                    <div>
+                    <div mix={detailCellStyle}>
                       <dt mix={dtStyle}>Signed Timestamp (UTC)</dt>
                       <dd mix={ddStyle}>{result.signedAt || '—'}</dd>
                     </div>
-                    <div>
+                    <div mix={detailCellStyle}>
                       <dt mix={dtStyle}>PDF SHA-256 Digest</dt>
                       <dd mix={[ddStyle, monoTextStyle, wrapBreakStyle]}>
                         {result.pdfSha256 || '—'}
@@ -248,23 +289,23 @@ export function VerifyCertificatePage(handle: Handle<VerifyPageProps>) {
                   {result.endorsements && result.endorsements.length > 0 ? (
                     <>
                       <h2 mix={[sectionTitleStyle, sectionGapStyle]}>Recorded Endorsements</h2>
-                      <div mix={tableRegionStyle}>
+                      <div mix={[tableRegionStyle, tableGapStyle]}>
                         <table mix={dataTableStyle}>
-                          <thead>
+                          <thead mix={tableHeadStyle}>
                             <tr>
-                              <th>Kind</th>
-                              <th>Anniversary</th>
-                              <th>Endorsed Date</th>
-                              <th>Place</th>
+                              <th mix={tableThStyle}>Kind</th>
+                              <th mix={tableThStyle}>Anniversary</th>
+                              <th mix={tableThStyle}>Endorsed Date</th>
+                              <th mix={tableThStyle}>Place</th>
                             </tr>
                           </thead>
                           <tbody>
                             {result.endorsements.map((e, i) => (
-                              <tr key={`${e.kind}-${e.endorsedDate}-${i}`}>
-                                <td>{e.kind}</td>
-                                <td>{e.anniversaryIndex ?? '—'}</td>
-                                <td>{e.endorsedDate}</td>
-                                <td>{e.placeEndorsed || '—'}</td>
+                              <tr key={`${e.kind}-${e.endorsedDate}-${i}`} mix={tableTrStyle}>
+                                <td mix={tableTdStyle}>{e.kind}</td>
+                                <td mix={tableTdStyle}>{e.anniversaryIndex ?? '—'}</td>
+                                <td mix={tableTdStyle}>{e.endorsedDate}</td>
+                                <td mix={tableTdStyle}>{e.placeEndorsed || '—'}</td>
                               </tr>
                             ))}
                           </tbody>
@@ -283,48 +324,151 @@ export function VerifyCertificatePage(handle: Handle<VerifyPageProps>) {
 }
 
 const verifyContainerStyle = css({
-  maxWidth: '58rem',
+  maxWidth: '60rem',
 })
 
-const headerBoxStyle = css({
-  marginBottom: '1.25rem',
+const topBarStyle = css({
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'center',
+  justifyContent: 'space-between',
+  gap: '0.75rem 1.25rem',
+  paddingBlockEnd: '1rem',
+  marginBlockEnd: '1.35rem',
+  borderBlockEnd: '1px solid var(--line)',
 })
 
-const eyebrowStyle = css({
-  fontSize: '0.76rem',
+const topNavStyle = css({
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'center',
+  gap: '0.5rem 0.65rem',
+})
+
+const topLinkStyle = css({
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: '0.35rem',
+  minBlockSize: '36px',
+  padding: '0.35rem 0.7rem',
+  borderRadius: '8px',
+  textDecoration: 'none',
+  fontSize: '0.88rem',
+  fontWeight: 600,
+  color: 'var(--ink)',
+  '&:hover': {
+    backgroundColor: 'var(--row-hover)',
+    color: 'var(--accent)',
+  },
+})
+
+const verifyHeroStyle = css({
+  background: 'linear-gradient(135deg, #07192f 0%, #0d2e54 55%, #0e5266 100%)',
+  color: '#f8fafc',
+  borderRadius: '16px',
+  padding: 'clamp(1.35rem, 1rem + 1.6vw, 2.1rem)',
+  marginBlockEnd: '1.25rem',
+  border: '1px solid rgba(255, 255, 255, 0.14)',
+  boxShadow: 'var(--shadow-sm)',
+  '@media (forced-colors: active)': {
+    background: 'Canvas',
+    color: 'CanvasText',
+    borderColor: 'CanvasText',
+  },
+})
+
+const eyebrowPillStyle = css({
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: '0.4rem',
+  padding: '0.24rem 0.65rem',
+  borderRadius: '999px',
+  fontSize: '0.73rem',
   fontWeight: 700,
   textTransform: 'uppercase',
-  letterSpacing: '0.06em',
-  color: 'var(--accent)',
-  marginBottom: '0.3rem',
+  letterSpacing: '0.05em',
+  backgroundColor: 'rgba(255, 255, 255, 0.12)',
+  border: '1px solid rgba(255, 255, 255, 0.24)',
+  color: '#bae6fd',
+  marginBlockEnd: '0.7rem',
+  '@media (forced-colors: active)': {
+    backgroundColor: 'Canvas',
+    color: 'CanvasText',
+    borderColor: 'CanvasText',
+  },
 })
 
 const titleStyle = css({
-  margin: '0 0 0.35rem',
-  fontSize: '1.65rem',
-  fontWeight: 700,
-  color: 'var(--ink)',
+  margin: '0 0 0.4rem',
+  fontSize: 'clamp(1.5rem, 1.15rem + 1.3vw, 2rem)',
+  fontWeight: 800,
+  lineHeight: 1.18,
+  letterSpacing: '-0.02em',
+  color: '#ffffff',
+  textWrap: 'balance',
+  '@media (forced-colors: active)': { color: 'CanvasText' },
 })
 
 const subtitleStyle = css({
   margin: 0,
-  color: 'var(--muted)',
-  fontSize: '0.92rem',
+  color: 'rgba(226, 232, 240, 0.9)',
+  fontSize: '0.94rem',
+  lineHeight: 1.55,
+  maxWidth: '64ch',
+  textWrap: 'pretty',
+  '@media (forced-colors: active)': { color: 'CanvasText' },
 })
 
 const searchFormStyle = css({
   display: 'grid',
-  gridTemplateColumns: 'minmax(14rem, 1.4fr) minmax(10rem, 1fr) auto',
-  gap: '0.75rem',
+  gridTemplateColumns: 'minmax(0, 1.4fr) minmax(0, 1fr) auto',
+  gap: '0.85rem',
   alignItems: 'end',
+  '@media (max-width: 720px)': {
+    gridTemplateColumns: '1fr',
+  },
 })
 
-const submitWrapStyle = css({
-  paddingBottom: '0.1rem',
+const submitButtonStyle = css({
+  display: 'inline-flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  gap: '0.45rem',
+  minBlockSize: '44px',
+  padding: '0.55rem 1.2rem',
+  borderRadius: '8px',
+  border: '1px solid transparent',
+  backgroundColor: 'var(--accent)',
+  color: 'var(--accent-ink)',
+  fontFamily: 'inherit',
+  fontWeight: 700,
+  fontSize: '0.92rem',
+  whiteSpace: 'nowrap',
+  cursor: 'pointer',
+  boxShadow: 'var(--shadow-xs)',
+  transition: 'background-color 120ms ease, box-shadow 120ms ease',
+  '&:hover:not(:disabled)': {
+    backgroundColor: 'var(--accent-hover)',
+    boxShadow: 'var(--shadow-sm)',
+  },
 })
 
 const resultGapStyle = css({
   marginTop: '1rem',
+})
+
+const tableGapStyle = css({
+  marginTop: '0.55rem',
+})
+
+const noMarginBottomStyle = css({
+  marginBottom: 0,
+})
+
+const bannerRowIconStyle = css({
+  display: 'flex',
+  alignItems: 'flex-start',
+  gap: '0.6rem',
 })
 
 const bannerRowStyle = css({
@@ -333,6 +477,13 @@ const bannerRowStyle = css({
   alignItems: 'center',
   gap: '0.75rem',
   flexWrap: 'wrap',
+})
+
+const bannerTitleGroupStyle = css({
+  display: 'flex',
+  alignItems: 'flex-start',
+  gap: '0.65rem',
+  minWidth: 0,
 })
 
 const tinyTextStyle = css({
@@ -346,29 +497,38 @@ const supersededLineStyle = css({
 })
 
 const sectionGapStyle = css({
-  marginTop: '1.15rem',
+  marginTop: '1.25rem',
 })
 
 const detailsGridStyle = css({
   display: 'grid',
-  gridTemplateColumns: 'repeat(auto-fit, minmax(15rem, 1fr))',
-  gap: '0.75rem 1.25rem',
-  margin: '0.5rem 0 0',
+  gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))',
+  gap: '0.7rem',
+  margin: '0.6rem 0 0',
+})
+
+const detailCellStyle = css({
+  padding: '0.7rem 0.9rem',
+  borderRadius: '9px',
+  backgroundColor: 'var(--panel-subtle)',
+  border: '1px solid var(--line)',
+  minWidth: 0,
 })
 
 const dtStyle = css({
-  fontSize: '0.76rem',
-  fontWeight: 600,
+  fontSize: '0.72rem',
+  fontWeight: 700,
   color: 'var(--muted)',
   textTransform: 'uppercase',
-  letterSpacing: '0.03em',
+  letterSpacing: '0.04em',
 })
 
 const ddStyle = css({
-  margin: '0.15rem 0 0',
+  margin: '0.2rem 0 0',
   fontSize: '0.92rem',
   color: 'var(--ink)',
-  fontWeight: 500,
+  fontWeight: 600,
+  overflowWrap: 'anywhere',
 })
 
 const wrapBreakStyle = css({
