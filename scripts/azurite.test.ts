@@ -46,14 +46,17 @@ describe('Azurite testenv helper', () => {
       fetchImpl: mockFetch,
     })
 
-    assert.equal(calls.length, 2)
+    assert.equal(calls.length, 4)
     assert.equal(calls[0]!.method, 'PUT')
     assert.ok(calls[0]!.url.endsWith('/devstoreaccount1/mms-files?restype=container'))
     assert.ok(calls[0]!.auth?.startsWith('SharedKey devstoreaccount1:'))
+    assert.ok(calls[1]!.url.endsWith('/devstoreaccount1/audit-worm?restype=container'))
+    assert.ok(calls[2]!.url.endsWith('/devstoreaccount1/mms-ecerts?restype=container'))
 
-    assert.equal(calls[1]!.method, 'PUT')
-    assert.ok(calls[1]!.url.endsWith('/devstoreaccount1/?restype=service&comp=properties'))
-    assert.ok(calls[1]!.body?.includes('<AllowedMethods>GET,HEAD,POST,PUT,DELETE,OPTIONS</AllowedMethods>'))
-    assert.ok(calls[1]!.body?.includes('<AllowedOrigins>*</AllowedOrigins>'))
+    let corsCall = calls[3]!
+    assert.equal(corsCall.method, 'PUT')
+    assert.ok(corsCall.url.endsWith('/devstoreaccount1/?restype=service&comp=properties'))
+    assert.ok(corsCall.body?.includes('<AllowedMethods>GET,HEAD,POST,PUT,DELETE,OPTIONS</AllowedMethods>'))
+    assert.ok(corsCall.body?.includes('<AllowedOrigins>*</AllowedOrigins>'))
   })
 })

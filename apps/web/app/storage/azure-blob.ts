@@ -214,11 +214,14 @@ export function createAzureBlobFileStorage(options: AzureBlobOptions): FileStora
         '\n' + sortedKeys.map((k) => `${k}:${grouped.get(k)!.join(',')}`).join('\n')
     }
 
+    let contentLength = headers['Content-Length'] ?? ''
+    if (contentLength === '0') contentLength = ''
+
     let stringToSign = [
       method.toUpperCase(),
       headers['Content-Encoding'] ?? '',
       headers['Content-Language'] ?? '',
-      headers['Content-Length'] ?? '',
+      contentLength,
       headers['Content-MD5'] ?? '',
       headers['Content-Type'] ?? '',
       '', // Date is blank because x-ms-date is present
@@ -382,17 +385,12 @@ export function createAzureBlobFileStorage(options: AzureBlobOptions): FileStora
         'Content-Type': file.type || 'application/octet-stream',
         ...(options?.ifNoneMatch ? { 'If-None-Match': '*' } : {}),
       }
-      let body: BodyInit
-      let streamable = file as Blob & { stream?: () => ReadableStream<Uint8Array> }
-      let streamAvailable = typeof streamable.stream === 'function' && typeof file.size === 'number'
-      if (streamAvailable && streamable.stream) {
-        headers['Content-Length'] = String(file.size)
-        body = streamable.stream()
-      } else {
-        let buffer = Buffer.from(await file.arrayBuffer())
-        headers['Content-Length'] = String(buffer.byteLength)
-        body = new Uint8Array(buffer)
-      }
+      // Send a concrete Uint8Array rather than a ReadableStream so Node's fetch/undici
+      // always transmits the exact Content-Length header signed in the SharedKey HMAC
+      // instead of switching to Transfer-Encoding: chunked.
+      let buffer = Buffer.from(await file.arrayBuffer())
+      headers['Content-Length'] = String(buffer.byteLength)
+      let body = new Uint8Array(buffer)
       signRequest('PUT', url, headers)
 
       let res = await customFetch(url.toString(), {
@@ -400,11 +398,13 @@ export function createAzureBlobFileStorage(options: AzureBlobOptions): FileStora
         headers,
         body,
         signal: AbortSignal.timeout(TRANSFER_TIMEOUT_MS),
-        ...(streamAvailable ? { duplex: 'half' as const } : {}),
       })
       if (!res.ok) {
-        await res.body?.cancel().catch(() => {})
-        let err = new Error(`AzureBlob.set failed: ${res.status} ${res.statusText}`) as Error & { status?: number }
+        let detail = await res.text().catch(() => '')
+        let snippet = detail.replace(/\s+/g, ' ').trim().slice(0, 400)
+        let err = new Error(
+          `AzureBlob.set failed: ${res.status} ${res.statusText}${snippet ? ` — ${snippet}` : ''}`,
+        ) as Error & { status?: number }
         err.status = res.status
         throw err
       }

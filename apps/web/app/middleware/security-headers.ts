@@ -27,6 +27,24 @@ function getFormActionOrigins(): string[] {
   return Array.from(origins)
 }
 
+function getConnectSrcOrigins(): string[] {
+  let origins = new Set<string>(["'self'"])
+  let storageEndpoint = process.env.AZURE_STORAGE_ENDPOINT
+  if (storageEndpoint) {
+    try {
+      let parsed = new URL(storageEndpoint)
+      if (parsed.protocol === 'https:' || (parsed.protocol === 'http:' && !isProductionEnv())) {
+        origins.add(parsed.origin)
+      }
+    } catch {
+      // Ignore malformed storage endpoint URLs
+    }
+  } else if (process.env.AZURITE_ENABLED === '1' && !isProductionEnv()) {
+    origins.add('http://127.0.0.1:10000')
+  }
+  return Array.from(origins)
+}
+
 export function contentSecurityPolicy() {
   return csp({
     policy({ nonce }) {
@@ -36,7 +54,7 @@ export function contentSecurityPolicy() {
         styleSrc: ["'self'", `'nonce-${nonce}'`],
         imgSrc: ["'self'"],
         fontSrc: ["'self'"],
-        connectSrc: ["'self'"],
+        connectSrc: getConnectSrcOrigins(),
         objectSrc: ["'none'"],
         baseUri: ["'self'"],
         formAction: getFormActionOrigins(),

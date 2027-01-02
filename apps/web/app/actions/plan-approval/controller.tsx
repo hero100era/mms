@@ -1,4 +1,5 @@
 import { createController } from 'remix/router'
+import type { DocumentVersionRow } from '@mms/pgrst-client'
 import { getCsrfToken } from 'remix/middleware/csrf'
 import { redirect } from 'remix/response/redirect'
 
@@ -206,6 +207,35 @@ export default createController(routes.planApproval, {
             ),
       ])
 
+      let filesByPaDocumentId: Record<string, DocumentVersionRow[]> = {}
+      let paDocIds = documents.map((d) => d.id).filter((docId): docId is string => Boolean(docId))
+      if (paDocIds.length > 0) {
+        let coreDocs = await client.select('documents', {
+          entity_type: 'eq.pa_document',
+          entity_id: `in.(${paDocIds.join(',')})`,
+        })
+        if (coreDocs.length > 0) {
+          let docIdToPaDocId = new Map<string, string>()
+          for (let cd of coreDocs) {
+            docIdToPaDocId.set(cd.id, cd.entity_id)
+          }
+          let docVersions = await client.select('document_versions', {
+            document_id: `in.(${coreDocs.map((cd) => cd.id).join(',')})`,
+            order: 'created_at.desc',
+          })
+          for (let v of docVersions) {
+            let paDocId = docIdToPaDocId.get(v.document_id)
+            if (!paDocId) continue
+            let bucket = filesByPaDocumentId[paDocId]
+            if (!bucket) {
+              bucket = []
+              filesByPaDocumentId[paDocId] = bucket
+            }
+            bucket.push(v)
+          }
+        }
+      }
+
       return render(
         context,
         <PlanApprovalDetailPage
@@ -218,6 +248,7 @@ export default createController(routes.planApproval, {
           vessels={vessels}
           projectDisciplines={projectDisciplines}
           documents={documents}
+          filesByPaDocumentId={filesByPaDocumentId}
           submissions={submissions}
           revisions={revisions}
           comments={comments}

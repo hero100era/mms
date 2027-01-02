@@ -342,7 +342,20 @@ export function SurveyDetailPage(handle: Handle<SurveyDetailProps>) {
 
         <RequestDetailsGrid request={request} />
 
-        <RequestDocumentsPanel versions={versions} />
+        <RequestDocumentsPanel
+          versions={versions}
+          uploadConfig={
+            (role === 'ext_user' ||
+              role === 'int_surveyor' ||
+              role === 'int_coordinator' ||
+              role === 'int_manager' ||
+              role === 'int_sysadmin') &&
+            request.status !== 'rejected' &&
+            request.status !== 'cancelled'
+              ? { csrf, entityId: request.id }
+              : null
+          }
+        />
 
         {classAdmission ? (
           <section mix={[panelCardStyle]}>

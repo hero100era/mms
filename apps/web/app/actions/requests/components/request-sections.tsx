@@ -1,6 +1,7 @@
 import type { Handle } from 'remix/component'
 import { css } from 'remix/component'
 import { routes } from '../../../routes.ts'
+import { DocumentUploadWidget } from '../../public/document-upload-widget.tsx'
 import {
   compactActionLinkStyle,
   countPillStyle,
@@ -120,16 +121,28 @@ export function RequestDetailsGrid(handle: Handle<{
   }
 }
 
+const REQUEST_DOC_TYPE_OPTIONS = [
+  { value: 'supporting_docs', label: 'Supporting Document' },
+  { value: 'drawings', label: 'Drawing / Plan' },
+  { value: 'certificates', label: 'Existing Certificate' },
+  { value: 'correspondence', label: 'Correspondence' },
+]
+
 export function RequestDocumentsPanel(handle: Handle<{
   versions: DocumentVersionItem[]
   headingId?: string
   emptyMessage?: string
+  uploadConfig?: {
+    csrf: string
+    entityId: string
+  } | null
 }>) {
   return () => {
     let {
       versions,
       headingId = 'survey-docs-heading',
       emptyMessage = 'No documents attached to this survey request.',
+      uploadConfig = null,
     } = handle.props
 
     return (
@@ -169,6 +182,9 @@ export function RequestDocumentsPanel(handle: Handle<{
                           documentId: v.document_id,
                           versionId: v.id,
                         })}
+                        download={v.file_name}
+                        target="_blank"
+                        rel="noopener noreferrer"
                         mix={compactActionLinkStyle}
                       >
                         Download
@@ -180,6 +196,17 @@ export function RequestDocumentsPanel(handle: Handle<{
             </table>
           </div>
         )}
+        {uploadConfig ? (
+          <DocumentUploadWidget
+            csrf={uploadConfig.csrf}
+            entityType="survey_request"
+            entityId={uploadConfig.entityId}
+            docTypeOptions={REQUEST_DOC_TYPE_OPTIONS}
+            defaultDocType="supporting_docs"
+            heading="Upload Supporting Document or Drawing"
+            buttonLabel="Upload Document"
+          />
+        ) : null}
       </section>
     )
   }

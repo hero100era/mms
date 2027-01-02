@@ -32,6 +32,7 @@ import { StaffPicker } from '../../public/staff-picker.tsx'
 import { UtcOffsetInput } from '../../public/utc-offset-input.tsx'
 import { AutoSubmitCheckbox } from '../../public/auto-submit-checkbox.tsx'
 import { InlineSelectDialogEditor } from '../../public/inline-select-dialog-editor.tsx'
+import { DocumentUploadWidget } from '../../public/document-upload-widget.tsx'
 import {
   getStreamConfig,
   streamDetailHref,
@@ -42,6 +43,7 @@ import {
 import {
   actionGroupStyle,
   badgeToneStyles,
+  compactActionLinkStyle,
   compactDangerButtonStyle,
   compactSecondaryButtonStyle,
   countPillStyle,
@@ -520,14 +522,86 @@ export function JobExecutionAndConclusionSections(
             {versions.length === 0 ? (
               <div mix={[emptyStateStyle]}>No documents attached to this job yet.</div>
             ) : (
-              <ul mix={[listStyle]}>
-                {versions.map((v) => (
-                  <li key={v.id} mix={[listItemStyle]}>
-                    <strong>{v.file_name}</strong> · <span mix={[monoTextStyle]}>{v.scan_status}</span>
-                  </li>
-                ))}
-              </ul>
+              <div tabIndex={0} role="region" aria-label="Job supporting documents" mix={[tableRegionStyle]}>
+                <table mix={[dataTableStyle]}>
+                  <thead mix={[tableHeadStyle]}>
+                    <tr>
+                      <th scope="col" mix={[tableThStyle]}>File Name</th>
+                      <th scope="col" mix={[tableThStyle]}>Rev</th>
+                      <th scope="col" mix={[tableThStyle]}>Type</th>
+                      <th scope="col" mix={[tableThStyle]}>Size</th>
+                      <th scope="col" mix={[tableThStyle]}>Scan</th>
+                      <th scope="col" mix={[tableThStyle]}>Uploaded</th>
+                      <th scope="col" mix={[tableThStyle]}>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {versions.map((v) => (
+                      <tr key={v.id} mix={[tableTrStyle]}>
+                        <td mix={[tableTdBoldStyle]}>{v.file_name}</td>
+                        <td mix={[tableTdStyle]}>r{v.revision_no}</td>
+                        <td mix={[tableTdStyle]}>{v.mime_type}</td>
+                        <td mix={[tableTdStyle]}>{(v.byte_size / 1024).toFixed(1)} KB</td>
+                        <td mix={[tableTdStyle]}>
+                          <span
+                            mix={[
+                              v.scan_status === 'clean'
+                                ? badgeToneStyles.success
+                                : v.scan_status === 'infected'
+                                  ? badgeToneStyles.danger
+                                  : badgeToneStyles.warn,
+                            ]}
+                          >
+                            {v.scan_status}
+                          </span>
+                        </td>
+                        <td mix={[tableTdStyle]}>{formatDateCell(v.created_at)}</td>
+                        <td mix={[tableTdStyle]}>
+                          {v.scan_status === 'clean' ? (
+                            <a
+                              href={routes.uploads.documentDownload.href({
+                                documentId: v.document_id,
+                                versionId: v.id,
+                              })}
+                              download={v.file_name}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              mix={[compactActionLinkStyle]}
+                            >
+                              Download
+                            </a>
+                          ) : (
+                            <span mix={[monoTextStyle]}>Quarantined</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
+            {(role === 'int_surveyor' ||
+              role === 'int_coordinator' ||
+              role === 'int_manager' ||
+              role === 'int_sysadmin') &&
+            job.job_status !== 'completed' &&
+            job.job_status !== 'cancelled' &&
+            job.job_status !== 'rejected' ? (
+              <DocumentUploadWidget
+                csrf={csrf}
+                entityType="survey_job"
+                entityId={job.id}
+                docTypeOptions={[
+                  { value: 'survey_evidence', label: 'Survey Evidence / Photo' },
+                  { value: 'supporting_docs', label: 'Supporting Document' },
+                  { value: 'drawings', label: 'Drawing / Plan' },
+                  { value: 'report_attachment', label: 'Report Attachment' },
+                ]}
+                defaultDocType="survey_evidence"
+                heading="Upload Job Supporting Document"
+                buttonLabel="Upload Document"
+              />
+            ) : null}
           </section>
         ) : null}
 

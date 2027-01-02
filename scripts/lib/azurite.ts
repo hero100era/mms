@@ -111,32 +111,40 @@ export async function ensureAzuriteContainerAndCors(options?: {
   accountName?: string
   accountKey?: string
   container?: string
+  extraContainers?: string[]
   fetchImpl?: typeof fetch
 }): Promise<void> {
   let endpoint = (options?.endpoint ?? AZURITE_DEFAULT_ENDPOINT).replace(/\/$/, '')
   let accountName = options?.accountName ?? AZURITE_DEFAULT_ACCOUNT
   let accountKey = options?.accountKey ?? AZURITE_DEFAULT_KEY
   let container = options?.container ?? AZURITE_DEFAULT_CONTAINER
+  let extraContainers = options?.extraContainers ?? [
+    process.env.AZURE_WORM_CONTAINER || 'audit-worm',
+    process.env.AZURE_ECERT_CONTAINER || 'mms-ecerts',
+  ]
+  let containers = Array.from(new Set([container, ...extraContainers].filter(Boolean)))
   let fetchImpl = options?.fetchImpl ?? fetch
 
-  // 1. Create container (idempotent: 201 Created or 409 ContainerAlreadyExists)
-  let containerUrl = new URL(`${endpoint}/${encodeURIComponent(container)}?restype=container`)
-  let containerHeaders = signAzureSharedKey({
-    method: 'PUT',
-    url: containerUrl,
-    accountName,
-    accountKey,
-    headers: {},
-  })
-  let containerRes = await fetchImpl(containerUrl, {
-    method: 'PUT',
-    headers: containerHeaders,
-  })
-  if (containerRes.status !== 201 && containerRes.status !== 409) {
-    let body = await containerRes.text().catch(() => '')
-    throw new Error(
-      `Failed to create Azurite container "${container}" (HTTP ${containerRes.status}): ${body}`,
-    )
+  // 1. Create containers (idempotent: 201 Created or 409 ContainerAlreadyExists)
+  for (let name of containers) {
+    let containerUrl = new URL(`${endpoint}/${encodeURIComponent(name)}?restype=container`)
+    let containerHeaders = signAzureSharedKey({
+      method: 'PUT',
+      url: containerUrl,
+      accountName,
+      accountKey,
+      headers: {},
+    })
+    let containerRes = await fetchImpl(containerUrl, {
+      method: 'PUT',
+      headers: containerHeaders,
+    })
+    if (containerRes.status !== 201 && containerRes.status !== 409) {
+      let body = await containerRes.text().catch(() => '')
+      throw new Error(
+        `Failed to create Azurite container "${name}" (HTTP ${containerRes.status}): ${body}`,
+      )
+    }
   }
 
   // 2. Configure CORS so browser direct-to-blob SAS PUT/GET uploads work from localhost/127.0.0.1

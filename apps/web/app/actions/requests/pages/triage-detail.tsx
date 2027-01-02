@@ -360,6 +360,16 @@ export function TriageDetailPage(handle: Handle<TriageDetailProps>) {
           versions={versions}
           headingId="triage-docs-heading"
           emptyMessage="No documents attached by client."
+          uploadConfig={
+            (role === 'int_surveyor' ||
+              role === 'int_coordinator' ||
+              role === 'int_manager' ||
+              role === 'int_sysadmin') &&
+            request.status !== 'rejected' &&
+            request.status !== 'cancelled'
+              ? { csrf, entityId: request.id }
+              : null
+          }
         />
 
         {jobs.length > 0 ? (

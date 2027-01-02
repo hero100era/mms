@@ -1,6 +1,7 @@
 import type { Handle } from 'remix/component'
 import { css } from 'remix/component'
 import type {
+  DocumentVersionRow,
   PaCommentResponsesRow,
   PaCommentsRow,
   PaConstructionContractsRow,
@@ -19,11 +20,13 @@ import type {
 
 import { Document } from '../../document.tsx'
 import { StaffPicker } from '../../public/staff-picker.tsx'
+import { DocumentUploadWidget } from '../../public/document-upload-widget.tsx'
 import { routes } from '../../../routes.ts'
 import {
   alertBannerStyle,
   badgeToneStyles,
   breadcrumbNavStyle,
+  compactActionLinkStyle,
   dataTableStyle,
   emptyStateStyle,
   heroHeaderStyle,
@@ -52,6 +55,7 @@ export interface PlanApprovalDetailProps {
   vessels: PaProjectVesselsRow[]
   projectDisciplines: PaProjectDisciplinesRow[]
   documents: PaDocumentsRow[]
+  filesByPaDocumentId?: Record<string, DocumentVersionRow[]>
   submissions: PaSubmissionsRow[]
   revisions: PaDocumentRevisionsRow[]
   comments: PaCommentsRow[]
@@ -179,6 +183,7 @@ export function PlanApprovalDetailPage(handle: Handle<PlanApprovalDetailProps>) 
       vessels,
       projectDisciplines,
       documents,
+      filesByPaDocumentId = {},
       submissions,
       revisions,
       comments,
@@ -559,25 +564,84 @@ export function PlanApprovalDetailPage(handle: Handle<PlanApprovalDetailProps>) 
                           <th mix={tableThStyle}>Title</th>
                           <th mix={tableThStyle}>Discipline</th>
                           <th mix={tableThStyle}>Latest Rev</th>
+                          <th mix={tableThStyle}>Uploaded Files</th>
                           <th mix={tableThStyle}>Status</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {documents.map((d) => (
-                          <tr key={d.id ?? ''} mix={tableTrStyle}>
-                            <td mix={tableTdBoldStyle}>
-                              <span mix={monoTextStyle}>{d.document_no}</span>
-                            </td>
-                            <td mix={tableTdStyle}>{d.title}</td>
-                            <td mix={tableTdStyle}>{d.discipline_row_code}</td>
-                            <td mix={tableTdStyle}>{d.latest_revision_label ?? '—'}</td>
-                            <td mix={tableTdStyle}>{d.status}</td>
-                          </tr>
-                        ))}
+                        {documents.map((d) => {
+                          let uploadedFiles = d.id ? (filesByPaDocumentId[d.id] ?? []) : []
+                          return (
+                            <tr key={d.id ?? ''} mix={tableTrStyle}>
+                              <td mix={tableTdBoldStyle}>
+                                <span mix={monoTextStyle}>{d.document_no}</span>
+                              </td>
+                              <td mix={tableTdStyle}>{d.title}</td>
+                              <td mix={tableTdStyle}>{d.discipline_row_code}</td>
+                              <td mix={tableTdStyle}>{d.latest_revision_label ?? '—'}</td>
+                              <td mix={tableTdStyle}>
+                                {uploadedFiles.length === 0 ? (
+                                  <span mix={monoTextStyle}>None</span>
+                                ) : (
+                                  uploadedFiles.slice(0, 3).map((v) => (
+                                    <div key={v.id}>
+                                      <span>{v.file_name}</span>{' '}
+                                      <span mix={monoTextStyle}>(r{v.revision_no})</span>{' '}
+                                      {v.scan_status === 'clean' ? (
+                                        <a
+                                          href={routes.uploads.documentDownload.href({
+                                            documentId: v.document_id,
+                                            versionId: v.id,
+                                          })}
+                                          download={v.file_name}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          mix={compactActionLinkStyle}
+                                        >
+                                          Download
+                                        </a>
+                                      ) : (
+                                        <span mix={badgeToneStyles.warn}>{v.scan_status}</span>
+                                      )}
+                                    </div>
+                                  ))
+                                )}
+                              </td>
+                              <td mix={tableTdStyle}>{d.status}</td>
+                            </tr>
+                          )
+                        })}
                       </tbody>
                     </table>
                   </div>
                 )}
+
+                {documents.length > 0 &&
+                (role === 'ext_user' ||
+                  role === 'int_surveyor' ||
+                  role === 'int_coordinator' ||
+                  role === 'int_manager' ||
+                  role === 'int_sysadmin') ? (
+                  <DocumentUploadWidget
+                    csrf={csrfToken}
+                    entityType="pa_document"
+                    entityOptions={documents
+                      .filter((d): d is PaDocumentsRow & { id: string } => Boolean(d.id))
+                      .map((d) => ({
+                        value: d.id,
+                        label: `${d.document_no} — ${d.title}`,
+                      }))}
+                    entitySelectLabel="Registered Document"
+                    docTypeOptions={[
+                      { value: 'drawings', label: 'Drawing / Plan' },
+                      { value: 'calculations', label: 'Calculation / Spec' },
+                      { value: 'supporting_docs', label: 'Supporting Document' },
+                    ]}
+                    defaultDocType="drawings"
+                    heading="Upload Drawing / Document File"
+                    buttonLabel="Upload Drawing"
+                  />
+                ) : null}
               </section>
 
               <section mix={panelCardStyle}>

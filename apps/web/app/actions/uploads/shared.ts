@@ -129,6 +129,49 @@ export async function assertUploadEntityAccess(
     return null
   }
 
+  if (entityType === 'survey_job') {
+    const JOB_UPLOAD_ROLES = new Set([
+      'int_surveyor',
+      'int_coordinator',
+      'int_manager',
+      'int_sysadmin',
+    ])
+    if (!JOB_UPLOAD_ROLES.has(auth.activeRole)) {
+      return actionProblemResponse(context, new Error('insufficient_privilege'), {
+        status: 403,
+        detail: `Insufficient privileges to ${actionName} upload for survey job`,
+        extra: { error: 'insufficient_privilege' },
+      })
+    }
+    let client = getPgrst(context)
+    let jobs: any[] = []
+    try {
+      jobs = await client.select('survey_jobs', { id: `eq.${entityId}` })
+    } catch {
+      return actionProblemResponse(context, new Error('unauthorized'), {
+        status: 403,
+        detail: 'Unauthorized',
+        extra: { error: 'unauthorized' },
+      })
+    }
+    if (!jobs || jobs.length === 0) {
+      return actionProblemResponse(context, new Error('survey_job_not_found'), {
+        status: 404,
+        detail: 'Survey job not found',
+        extra: { error: 'survey_job_not_found' },
+      })
+    }
+    let job = jobs[0]
+    if (job.job_status === 'completed' || job.job_status === 'cancelled' || job.job_status === 'rejected') {
+      return actionProblemResponse(context, new Error('invalid_state'), {
+        status: 400,
+        detail: `cannot attach document to ${job.job_status} survey job`,
+        extra: { error: `invalid_state: cannot attach document to ${job.job_status} survey job` },
+      })
+    }
+    return null
+  }
+
   if (entityType === 'pa_document' || entityType === 'pa_letter') {
     if (!SURVEY_UPLOAD_ROLES.has(auth.activeRole)) {
       return actionProblemResponse(context, new Error('insufficient_privilege'), {
