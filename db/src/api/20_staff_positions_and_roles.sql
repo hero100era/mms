@@ -836,8 +836,16 @@ begin
   end if;
 
   if not private.is_sysadmin() then
-    perform private.assert_in_scope(v_org.responsible_office_unit_id);
-    perform private.assert_in_scope(p_responsible_office_unit_id);
+    if v_org.responsible_office_unit_id is not null then
+      perform private.assert_in_scope(v_org.responsible_office_unit_id);
+    elsif not exists (select 1 from private.my_scope() where is_global) then
+      raise exception 'out_of_scope' using errcode = '42501';
+    end if;
+    if p_responsible_office_unit_id is not null then
+      perform private.assert_in_scope(p_responsible_office_unit_id);
+    elsif not exists (select 1 from private.my_scope() where is_global) then
+      raise exception 'out_of_scope' using errcode = '42501';
+    end if;
   end if;
 
   if p_responsible_office_unit_id is not null and not exists (

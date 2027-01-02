@@ -1,7 +1,7 @@
 begin;
 set search_path = extensions, public;
 
-select plan(181);
+select plan(184);
 
 \i db/fixtures/org.sql
 delete from survey.survey_request;
@@ -1513,9 +1513,44 @@ select is(
 );
 
 select lives_ok(
-  $$ select api.organization_set_responsible_office('c0000000-0000-0000-0000-000000000002', _unit('CN-EAST-RO'), 'DOC handled by East China RO') $$,
-  'Coordinator can configure responsible office on DOC organization'
+  $$ select api.organization_set_responsible_office('c0000000-0000-0000-0000-000000000002', null, 'Clear DOC office to test null scope handling') $$,
+  'Global coordinator can clear organization responsible office'
 );
+
+reset role;
+select _set_context('c0000000-0000-0000-0000-000000000042', 'int_coordinator');
+set local role int_coordinator;
+
+select throws_ok(
+  $$ select api.organization_set_responsible_office('c0000000-0000-0000-0000-000000000002', _unit('SZX'), 'Station coordinator cannot claim unassigned company') $$,
+  '42501',
+  'out_of_scope',
+  'Non-global coordinator receives out_of_scope (not unit_required) on unassigned organization'
+);
+
+reset role;
+select _set_context('c0000000-0000-0000-0000-000000000041', 'int_coordinator');
+set local role int_coordinator;
+
+select lives_ok(
+  $$ select api.organization_set_responsible_office('c0000000-0000-0000-0000-000000000002', _unit('CN-EAST-RO'), 'DOC handled by East China RO') $$,
+  'Global coordinator can configure responsible office on unassigned DOC organization'
+);
+
+reset role;
+select _set_context('c0000000-0000-0000-0000-000000000042', 'int_coordinator');
+set local role int_coordinator;
+
+select throws_ok(
+  $$ select api.organization_set_responsible_office('c0000000-0000-0000-0000-000000000002', null, 'Station coordinator cannot clear office') $$,
+  '42501',
+  'out_of_scope',
+  'Non-global coordinator receives out_of_scope (not unit_required) when clearing organization office'
+);
+
+reset role;
+select _set_context('c0000000-0000-0000-0000-000000000041', 'int_coordinator');
+set local role int_coordinator;
 
 select lives_ok(
   $$ select api.ship_set_responsible_office(_get_test_id('ship_reg_1'), null, 'Clear office to exercise DOC company fallback') $$,

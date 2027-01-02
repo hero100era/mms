@@ -312,7 +312,10 @@ export default createController(routes.admin.organizations, {
             csrf={getCsrfToken(context)}
             organizations={organizations}
             officeUnits={officeUnits}
-            error={safeActionError(error, 'Could not update company responsible office')}
+            error={safeActionError(
+              error,
+              mapCompanyActionError(error, 'Could not update company responsible office'),
+            )}
           />,
           { status: actionStatusFor(error) },
         )

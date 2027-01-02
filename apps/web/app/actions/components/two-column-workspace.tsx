@@ -12,7 +12,7 @@ import {
 } from '../theme.ts'
 
 export const workspaceShellStyle = css({
-  maxWidth: '94rem',
+  maxWidth: '100%',
 })
 
 export const workspaceHeaderStyle = css({

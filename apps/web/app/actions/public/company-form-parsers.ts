@@ -211,5 +211,8 @@ export function mapCompanyActionError(error: unknown, fallback: string): string 
   if (msg.includes('organization_already_exists')) {
     return 'An active company with this name or IMO number already exists.'
   }
+  if (msg.includes('out_of_scope')) {
+    return 'This office change is outside your scope. Assigning an unassigned company, clearing a responsible office, or moving a company outside your region requires global scope or a system administrator.'
+  }
   return fallback
 }

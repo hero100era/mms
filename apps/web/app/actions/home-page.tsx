@@ -266,7 +266,7 @@ export function HomePage(handle: Handle<HomePageProps>) {
 
     return (
       <Document title="MMS — Marine Management System">
-        <main mix={pageShellStyle}>
+        <main mix={auth ? pageShellStyle : [pageShellStyle, publicShellStyle]}>
           {/* Top navigation bar */}
           <header mix={topBarStyle}>
             <BrandMark href={routes.session.home.href()} size="md" showSubtitle />
@@ -575,6 +575,7 @@ export function HomePage(handle: Handle<HomePageProps>) {
 }
 
 const minWidthZeroStyle = css({ minWidth: 0 })
+const publicShellStyle = css({ maxWidth: '92rem' })
 
 /* --- Top Bar --- */
 const topBarStyle = css({

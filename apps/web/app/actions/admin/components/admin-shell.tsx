@@ -110,7 +110,7 @@ export function AdminQuickNavBar(handle: Handle<AdminQuickNavBarProps>) {
 }
 
 const adminShellContainerStyle = css({
-  maxWidth: '94rem',
+  maxWidth: '100%',
 })
 
 const breadcrumbRowStyle = css({

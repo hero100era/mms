@@ -43,7 +43,7 @@ import {
 } from '../../../jobs/streams.ts'
 
 const filterRowStyle = css({ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '1.15rem' })
-const wideShellStyle = css({ maxWidth: '88rem' })
+const wideShellStyle = css({ maxWidth: '100%' })
 const statusStackStyle = css({ display: 'flex', flexDirection: 'column', gap: '0.3rem', alignItems: 'flex-start' })
 
 export interface JobsListProps {
